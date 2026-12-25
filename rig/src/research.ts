@@ -442,7 +442,7 @@ export type Queued = {
   /** The science packs of the named technologies and of what they still need. */ packs?: Record<string, string[]>;
 };
 /** first: to the front of the queue. after: with first, behind the last of these that is queued. behind: with first, this queued one stands right behind them, whatever packs it needs. */
-export type Place = { first?: boolean; after?: string[]; behind?: string };
+export type Place = { first?: boolean; after?: string[]; behind?: string; /** With first: never taken out of a full queue, nor what they need. */ keep?: string[] };
 
 /**
  * Starts technologies, or adds them to the queue, in one visit to the screen: T, then for each one search
@@ -479,8 +479,8 @@ export async function startResearchAll(p: Player, names: string[], opts: Place &
   const o = await openScreen(p);
   if (!o.ok) return o;
   const out: Queued = { current: null, queue: [], queued: [], already: [], packs };
-  const keep = [...(opts.after ?? []), ...(opts.behind ? [opts.behind] : [])];
-  const stays = (n: string) => onTheWay.has(n) || keep.includes(n); // never taken out to make room
+  const kept = new Set<string>();
+  const stays = (n: string) => onTheWay.has(n) || kept.has(n); // never taken out to make room
   const failed: string[] = [], notFit: string[] = [];
   const clearSearch = async () => { if (ctx.searchAt) { await p.click(ctx.searchAt); ctx.searchAt = null; await sleep(250); } }; // closing the box clears the filter
   try {
@@ -492,6 +492,9 @@ export async function startResearchAll(p: Player, names: string[], opts: Place &
     // What each name needs, itself last; a name that cannot be queued is left out with its reason.
     const wanted: string[] = [];
     const { queue: standing } = await researchGlance(p);
+    if (opts.first && standing.length) for (const n of new Set([...(opts.after ?? []), ...(opts.behind ? [opts.behind] : []), ...(opts.keep ?? [])])) {
+      if (standing.includes(n)) for (const c of (await techState(p, n)).chain!) kept.add(c.name); // the game would take it out with what it needs
+    }
     // With first, the entries that are not on the way make room, from the end of the queue.
     let room = QUEUE_MAX - (opts.first ? standing.filter(stays) : standing).length;
     for (const name of new Set(names)) {

@@ -74,7 +74,7 @@ import { keptChests, PIERCING, turretAmmoDuty } from './turret-ammo.ts';
 import { ammoHandsOf } from '../../rig/src/routines/turret-ammo.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
-import { namedIn, withResearchWish } from './research-order.ts';
+import { wished, withResearchWish, type Order } from './research-order.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { drillDuty, drillHandsOf } from './drill-duty.ts';
 import { fallDuty, fallHandsOf, fallWorker } from './fall-duty.ts';
@@ -458,10 +458,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const near = read ? closeAlarm(read) : undefined;
     const labCount = async () => (conn.memory && conn.tick ? machineFacts(conn.memory, await conn.tick()).filter((h) => h.type === 'lab').length : 0)
       || (d.board && a.team ? await d.board.researchRecord((r) => Object.keys(r.labs ?? {}).length) : 0) || undefined;
-    /** What the owner wants first: the names in open orders and plans of humans (the newest first), then what the holder of an order put first. */
-    const wishes = async (known: string[]) => [...new Set([
-      ...(d.board?.read() ?? []).filter((p) => p.by.startsWith(HUMAN_PREFIX) && p.closedAt === undefined).sort((x, y) => y.at - x.at).flatMap((p) => namedIn(p.text, known)),
-      ...((d.board && a.team ? await d.board.researchRecord((r) => r.wish?.names) : undefined) ?? [])])];
+    /** What humans want first: read from their open orders and plans each time, so that a closed one ends its wish. */
+    const wishes = async (known: string[], researched?: string[]) => {
+      const open: Order[] = (d.board?.read() ?? []).filter((p) => p.by.startsWith(HUMAN_PREFIX) && p.closedAt === undefined);
+      return wished(open, d.board && a.team ? await d.board.researchRecord((r) => r.wish) : undefined, known, researched);
+    };
+    let techs: ReturnType<typeof loadGameData>['techs'] | undefined;
+    const endless = (name: string) => { const t = (techs ??= loadGameData().techs)[name]; return !!t && t.count === null && !t.trigger; }; // units by a formula: levels without end
     const research = conn.tick ? researchDuty({
       glance: async () => (await researchGlance(powerHands(hands) as unknown as Player)).current, // the queue is not on screen: not used
       ...(d.board ? { goal: () => d.board!.researchGoal(), unknownGoal: async (name: string) => { if (await d.board!.tellUnknownGoal(name)) await hands.chat(`I do not know a technology called ${name}.`); } } : {}),
@@ -478,11 +481,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(d.board && a.team ? { known: async () => (await d.board!.packHold(Infinity))?.packs } : {}),
       labs: labCount,
       wishes,
-      start: async (name, behind) => { // between two steps, by the way start_research goes; an enemy close by ends it
+      endless,
+      start: async (name, behind, keep) => { // between two steps, by the way start_research goes; an enemy close by ends it
         if (!hands.looks || !(await free())) return undefined;
         const close = near?.();
         try {
-          const c = await stoppable(() => coded(() => hands.looks.startResearch([name], { first: true, judged: true, ...(behind ? { behind } : {}) })), { hands: hands as StopHands, limitMs: 90_000,
+          const c = await stoppable(() => coded(() => hands.looks.startResearch([name], { first: true, judged: true, keep, ...(behind ? { behind } : {}) })), { hands: hands as StopHands, limitMs: 90_000,
             ...(d.signal ? { signals: [d.signal] } : {}), ...(close ? { watch: async () => ((await close()) ? 'alarm' as const : undefined) } : {}) });
           if (c.why) return undefined;
           if (!c.value) throw c.error;
@@ -537,8 +541,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (body) useWalkNests(body, conn.memory!); // and every walk keeps clear of the nests (walk-nests.ts)
     // start_research keeps the owner's order in front and says which packs are lacking.
     const orderedResearch = (reg: ReturnType<typeof toolset>) => (d.board && a.team && conn.memory && conn.tick ? withResearchWish(reg, {
-      agent: a.agent, queueMax: QUEUE_MAX, wishes, labs: labCount, orders: async () => (await d.board!.orders(a.agent)).map((p) => p.text),
-      note: (w) => d.board!.researchRecord((r) => { r.wish = w; }),
+      agent: a.agent, queueMax: QUEUE_MAX, wishes, labs: labCount, endless, orders: () => d.board!.orders(a.agent),
+      note: (first, w) => d.board!.researchRecord((r) => { if (w) r.wish = w; if (first) r.first = first; }),
       view: () => conn.memory!.recall<ResearchView>('technologies', 'me', { tick: 0, wall: 0 })?.value,
       supply: async () => {
         const tick = await conn.tick!(), rows = conn.memory!.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 })?.value.rows ?? [];

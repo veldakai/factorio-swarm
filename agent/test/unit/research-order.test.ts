@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { researchDuty, SAY_AGAIN_MS, SLOW_MS } from '../../src/research-duty.ts';
-import { aboutResearch, CHANGE_MS, enough, lackLine, namedIn, standIn, standsOn, withResearchWish, WORK_MIN, type Wish } from '../../src/research-order.ts';
+import { CHANGE_MS, enough, lackLine, asksResearch, meant, namedIn, standIn, standsOn, wished, withResearchWish, WORK_MIN, type First, type Order, type Wish } from '../../src/research-order.ts';
 import { ToolRegistry } from '../../src/tools.ts';
 import type { ResearchView, Tech } from '../../../rig/src/research.ts';
 
@@ -17,21 +17,22 @@ const inserter = tech('inserter-capacity-bonus-4', 250, [RED, GREEN, BLUE, PURPL
 const laser = tech('laser-weapons-damage-3', 200, [RED, GREEN, BLUE, MIL]), plain = tech('braking-force-3', 250, [RED, GREEN, BLUE]);
 const MIN = 60_000, STEP = 10_000, LABS = 29, AGENTS = ['mike', 'pax', 'kit', 'jo'];
 
-type Game = { topics: Tech[]; queue: string[]; rates: (ms: number) => Record<string, number>; stock?: Record<string, number>; wishes?: string[]; minutes?: number; busy?: string[]; fail?: string; dark?: boolean; unseen?: boolean; restart?: number };
+type Game = { topics: Tech[]; queue: string[]; rates: (ms: number) => Record<string, number>; stock?: Record<string, number>; wishes?: string[]; /** When they were ordered. */ wishAt?: number; ordered?: string[]; endless?: string[]; /** Someone puts one first with the mouse; by: noted by start_research. */ hand?: { at: number; name: string; by?: 'order' | 'own' }; minutes?: number; busy?: string[]; fail?: string; dark?: boolean; unseen?: boolean; restart?: number };
 /** Plays the game with four agents; the labs use a pack of each kind for a unit as far as they are there. */
 async function play(g: Game) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'order-')), T0 = 1_000_000_000, queue = [...g.queue], lying: Record<string, number> = { ...g.stock }, units: Record<string, number> = {}, done: string[] = [];
-  const puts: { at: number; by: string; name: string; second?: string }[] = [], jobs: string[] = [];
+  const puts: { at: number; by: string; name: string; second?: string }[] = [], jobs: string[] = [], keeps: string[][] = [];
   let t = T0, idle = 0, acting = 0, most = 0;
   const of = (n: string) => g.topics.find((x) => x.name === n)!, current = () => (queue[0] ? { name: queue[0], progress: (units[queue[0]] ?? 0) / of(queue[0]).units } : null);
   const view = (): ResearchView => ({ current: current(), queue: [...queue], researched: [...done], by_action: [], available: g.topics.filter((x) => !done.includes(x.name)) });
   const agent = (name: string) => {
     const board = new Board(dir, { now: () => t });
     return researchDuty({ now: () => t, glance: async () => current(), view: async () => view(), goals: async () => [], labs: async () => LABS, packs: async () => Object.keys(g.rates(t - T0)), rates: async () => g.rates(t - T0),
-      stock: async () => (g.unseen ? {} : { ...lying }), labsSeen: async () => !g.unseen, claim: (ms) => board.claimResearch(name, ms), record: (f) => board.researchRecord(f), wishes: async () => g.wishes ?? [], dark: async () => !!g.dark,
+      stock: async () => (g.unseen ? {} : { ...lying }), labsSeen: async () => !g.unseen, claim: (ms) => board.claimResearch(name, ms), record: (f) => board.researchRecord(f), wishes: async () => ({ names: g.wishes ?? [], at: T0 + (g.wishAt ?? 0), ordered: [...(g.wishes ?? []), ...(g.ordered ?? [])] }), endless: (n) => !!g.endless?.includes(n), dark: async () => !!g.dark,
       maker: async (p) => (p === MIL ? 'assembling-machine-3 at 12, 40 makes it (item ingredient shortage)' : undefined),
       stuck: async (s) => { const due = await board.holdPack(name, s, SAY_AGAIN_MS); if (due) await board.message(name, 'all', s!.line); return due; },
-      start: async (n, behind) => {
+      start: async (n, behind, keep) => {
+        keeps.push(keep);
         if (g.busy?.includes(name)) return undefined;
         most = Math.max(most, ++acting); await new Promise((r) => setTimeout(r, 1)); acting--;
         if (done.includes(n)) return { ok: false, queue: [...queue], reason: 'already researched' };
@@ -46,6 +47,11 @@ async function play(g: Game) {
     let team = AGENTS.map(agent);
     for (; t < T0 + (g.minutes ?? 60) * MIN; t += STEP) {
       if (t - T0 === g.restart) team = AGENTS.map(agent);
+      if (g.hand && t - T0 === g.hand.at) {
+        queue.splice(0, queue.length, g.hand.name, ...queue.filter((x) => x !== g.hand!.name));
+        const first: First = { name: g.hand.name, at: t, ...(g.hand.by ? { by: g.hand.by } : {}) };
+        if (g.hand.by) await new Board(dir, { now: () => t }).researchRecord((r) => { r.first = first; });
+      }
       for (const x of await Promise.all(team.map((d) => d.job()))) if (x) jobs.push(x);
       for (const [p, r] of Object.entries(g.rates(t - T0))) lying[p] = Math.min((lying[p] ?? 0) + (r * STEP) / MIN, 400);
       const head = queue[0]; if (!head) { idle += STEP; continue; }
@@ -56,7 +62,7 @@ async function play(g: Game) {
       if (units[head]! >= of(head).units - 1e-6) { done.push(head); queue.shift(); }
     }
     const lines = (JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8')) as { messages?: { text: string }[] }).messages?.map((m) => m.text) ?? [];
-    return { puts, jobs, queue, done, units, idle, lines, most };
+    return { puts, keeps, jobs, queue, done, units, idle, lines, most };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 const made = (r: Record<string, number>) => () => ({ [RED]: 58, [GREEN]: 58, [BLUE]: 40, ...r });
@@ -158,31 +164,98 @@ test('a full queue: what stands in it goes first, nothing is taken out for anoth
 test('the note while the current one waits for packs too: the one that will run is named; under one pack a minute is lacking also with one lab', async () => {
   const view: ResearchView = { current: { name: laser.name, progress: 0 }, queue: [laser.name], researched: [], by_action: [], available: [laser, inserter, robots] };
   const tool = withResearchWish(new ToolRegistry().add({ name: 'start_research', run: async () => ({ ok: true, current: view.current, queue: [laser.name, inserter.name], packs: { [inserter.name]: Object.keys(inserter.packs) } }) } as never),
-    { agent: 'pax', orders: async () => [], wishes: async () => [], note: async () => {}, view: () => view, supply: async () => ({ made: { [PURPLE]: 0.4, [MIL]: 0.4 }, stock: { [RED]: 40, [GREEN]: 40, [BLUE]: 40, [YELLOW]: 100 } }), labs: async () => 1, queueMax: 7 }).get('start_research')!;
+    { agent: 'pax', orders: async () => [], wishes: async () => ({ names: [], at: 0, ordered: [] }), note: async () => {}, view: () => view, supply: async () => ({ made: { [PURPLE]: 0.4, [MIL]: 0.4 }, stock: { [RED]: 40, [GREEN]: 40, [BLUE]: 40, [YELLOW]: 100 } }), labs: async () => 1, queueMax: 7 }).get('start_research')!;
   assert.equal((await tool.run({} as never, { names: [inserter.name], first: false }) as { note?: string }).note, 'inserter-capacity-bonus-4 lacks science packs now: production (0 seen, 0.4 a minute made); when the labs stand still, worker-robots-speed-4 is put first by itself and runs meanwhile. It comes back to first place by itself when its packs suffice.');
 });
 
-test('names in an order: by the game name, with spaces when known, not after "not", a single word only after research', () => {
-  const known = ['laser-weapons-damage-3', 'laser-weapons-damage-30', 'logistics', 'worker-robots-speed-4'];
-  assert.deepEqual(namedIn('NOW mike: research Laser weapons damage 3 first, then worker-robots-speed-4.', known), ['laser-weapons-damage-3', 'worker-robots-speed-4']);
-  assert.deepEqual(namedIn('do not research worker-robots-speed-4; build logistics at the north', known), []);
-  assert.deepEqual(namedIn('research logistics', known), ['logistics']);
-  assert.equal(aboutResearch('NOW mike: laser damage research first', known), true);
-  assert.equal(aboutResearch('NOW mike: build 4 labs at 3, 4', known), false);
+const KNOWN = ['laser-weapons-damage-3', 'laser-weapons-damage-30', 'logistics', 'worker-robots-speed-4', 'braking-force-3'];
+test('names in an order: by the game name, with spaces when known, a single word only after research; not what it denies or puts off', () => {
+  const is = (text: string, want: string[]) => assert.deepEqual(namedIn(text, KNOWN), want, text);
+  is('NOW mike: research Laser weapons damage 3 first, then worker-robots-speed-4.', ['laser-weapons-damage-3', 'worker-robots-speed-4']);
+  is('do not research worker-robots-speed-4; build logistics at the north', []);
+  is('research logistics', ['logistics']);
+  is('NOW: pause worker-robots-speed-4', []);
+  is('pause worker-robots-speed-4 and research laser-weapons-damage-3', ['laser-weapons-damage-3']);
+  is('research laser-weapons-damage-3 instead of worker-robots-speed-4', ['laser-weapons-damage-3']);
+  is('instead of worker robots speed 4 research laser weapons damage 3', ['laser-weapons-damage-3']);
+  is('worker-robots-speed-4 can wait, research braking-force-3', ['braking-force-3']);
+  is('put worker-robots-speed-4 on hold', []);
+});
+
+test('an order that only speaks of research makes no wish of what the agent chose; one that asks for it does', () => {
+  const called = ['laser-weapons-damage-3'];
+  for (const x of ['NOW pax: bring packs so that research runs', 'NOW: bring military packs to the labs, research stands still', 'NOW pax: build 4 labs at 3, 4', 'NOW pax: pause worker-robots-speed-4', 'NOW pax: research braking-force-3']) assert.deepEqual(meant(x, called, KNOWN), [], x);
+  for (const x of ['NOW pax: laser damage research first', 'NOW pax: research the laser damage', 'NOW pax: research laser-weapons-damage-3']) assert.deepEqual(meant(x, called, KNOWN), called, x);
+  assert.equal(asksResearch('bring packs so that research runs'), false);
+});
+
+test('a wish lives as long as its order: not when it is closed, researched, or a later one names another', () => {
+  const o1: Order = { id: 'p1', at: 10, text: 'NOW pax: laser damage research first' }, o2: Order = { id: 'p2', at: 30, text: 'research worker-robots-speed-4' }, o3: Order = { id: 'p3', at: 40, text: 'bring iron-plate to the labs' };
+  const w: Wish = { names: ['laser-weapons-damage-3'], by: 'pax', at: 20, order: 'p1' };
+  assert.deepEqual(wished([o1], w, KNOWN), { names: ['laser-weapons-damage-3'], at: 10, ordered: ['laser-weapons-damage-3'] });
+  assert.deepEqual(wished([], w, KNOWN), { names: [], at: 0, ordered: [] });
+  assert.deepEqual(wished([o1], w, KNOWN, ['laser-weapons-damage-3']).names, []);
+  const later = wished([o1, o2, o3], w, KNOWN); // iron-plate is no technology
+  assert.deepEqual([later.names, later.at], [['worker-robots-speed-4'], 30]);
+  assert.deepEqual([...later.ordered].sort(), ['laser-weapons-damage-3', 'worker-robots-speed-4']); // still never taken out of a full queue
+  assert.deepEqual(wished([o1], { names: w.names, by: 'pax', at: 20 } as Wish, KNOWN).names, []); // a record of before
+});
+
+test('queued ones that can run go before one nobody queued, an endless one comes last; unrounded shares decide', () => {
+  const mining = tech('mining-productivity-3', 1000, [RED, GREEN]), a = tech('a', 100, [RED, YELLOW]), b = tech('b', 100, [RED, PURPLE]);
+  const pick = (available: Tech[], queue: string[], m: Record<string, number>) => standIn({ view: { available: [laser, ...available], queue: [laser.name, ...queue] }, current: laser.name, supply: { made: { [RED]: 60, [GREEN]: 60, [BLUE]: 60, ...m }, stock: {} }, now: 0, labs: LABS, queueMax: 7, endless: (n) => n === mining.name })?.name;
+  assert.equal(pick([mining, robots], [robots.name], { [YELLOW]: 15 }), robots.name); // half of the labs against all of them
+  assert.equal(pick([mining, plain], [], {}), plain.name);
+  assert.equal(pick([mining, plain], [mining.name], {}), mining.name); // queued by somebody
+  assert.equal(pick([mining], [], {}), mining.name);
+  assert.equal(pick([a, b], ['a', 'b'], { [YELLOW]: 1, [PURPLE]: 3 }), 'b');
+});
+
+test('one nobody queued only fills in: a queued one goes ahead of it as soon as its packs are there', async () => {
+  const g = await play({ topics: [laser, { ...inserter, units: 9000 }, { ...plain, units: 9000 }], queue: [laser.name, inserter.name], rates: (ms) => made({ [PURPLE]: ms > 8 * MIN ? 40 : 0 })(), minutes: 20 });
+  assert.deepEqual(g.puts.map((p) => p.name), [plain.name, inserter.name]);
+});
+
+test('a full queue of which nothing can run: what is ordered or waits is kept; all kept: nothing is put into it', async () => {
+  const names = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7'], stuck = names.map((n) => tech(n, 100, [RED, MIL]));
+  const g = await play({ topics: [...stuck, plain], queue: names, rates: made({}), ordered: ['l7'], minutes: 3 });
+  assert.equal(g.puts[0]!.name, plain.name);
+  assert.ok(g.keeps[0]!.includes('l7') && g.keeps[0]!.includes('l1'), String(g.keeps[0]));
+  assert.equal((await play({ topics: [...stuck, plain], queue: names, rates: made({}), ordered: names, minutes: 3 })).puts.length, 0);
+});
+
+test('what was put first by hand or for an order stays while its packs are there; at a standstill another runs and it comes back', async () => {
+  const long = [{ ...robots, units: 9000 }, { ...laser, units: 9000 }, { ...plain, units: 9000 }], queue = [robots.name, laser.name], all = made({ [YELLOW]: 40, [MIL]: 40 });
+  for (const by of [undefined, 'order'] as const) {
+    const g = await play({ topics: long, queue, rates: all, wishes: [robots.name], hand: { at: 5 * MIN, name: laser.name, ...(by ? { by } : {}) }, minutes: 25 });
+    assert.deepEqual([g.puts, g.queue[0]], [[], laser.name], String(by));
+  }
+  // an order given later, and the own choice of an agent, give way
+  assert.equal((await play({ topics: long, queue, rates: all, wishes: [robots.name], wishAt: 9 * MIN, hand: { at: 5 * MIN, name: laser.name }, minutes: 25 })).puts[0]?.name, robots.name);
+  assert.equal((await play({ topics: long, queue, rates: all, wishes: [robots.name], hand: { at: 5 * MIN, name: laser.name, by: 'own' }, minutes: 25 })).puts[0]?.name, robots.name);
+  const h = await play({ topics: [long[1]!, long[2]!], queue: [plain.name], rates: (ms) => made({ [MIL]: ms > 12 * MIN ? 40 : 0 })(), hand: { at: 5 * MIN, name: laser.name }, minutes: 25 });
+  assert.deepEqual(h.puts.map((p) => p.name), [plain.name, laser.name]);
+});
+
+test('the turn of a queued one came by itself: an older order still goes ahead once its packs are there', async () => {
+  const g = await play({ topics: [plain, { ...robots, units: 9000 }, laser], queue: [plain.name, robots.name, laser.name], rates: (ms) => made({ [YELLOW]: 40, [MIL]: ms > 15 * MIN ? 40 : 0 })(), wishes: [laser.name], minutes: 25 });
+  assert.deepEqual([g.done, g.puts.map((p) => p.name)], [[plain.name, laser.name].slice(0, g.done.length), [laser.name]]);
 });
 
 test('start_research: another agent stays behind the order; the holder of the order sets the wish; the note names the packs and what runs', async () => {
-  const calls: Record<string, unknown>[] = [], notes: Wish[] = [];
-  const tool = (orders: string[], wishes: string[]) => withResearchWish(new ToolRegistry().add({ name: 'start_research', run: async (_h: unknown, i: Record<string, unknown>) => {
-    calls.push(i); return { ok: true, current: { name: 'worker-robots-speed-4', progress: 0 }, queue: ['worker-robots-speed-4', 'laser-weapons-damage-3', 'inserter-capacity-bonus-4'], packs: { 'inserter-capacity-bonus-4': [RED, PURPLE], 'laser-weapons-damage-3': [RED, MIL] } };
-  } } as never), { agent: 'pax', orders: async () => orders, wishes: async () => wishes, note: async (w) => { notes.push(w); }, view: () => undefined, supply: async () => ({ made: { [RED]: 50, [PURPLE]: 1 }, stock: { [MIL]: 2 } }), labs: async () => LABS, queueMax: 7, now: () => 5 }).get('start_research')!;
+  const calls: Record<string, unknown>[] = [], notes: Wish[] = [], firsts: (First | undefined)[] = [];
+  const tool = (orders: Order[], wishes: string[]) => withResearchWish(new ToolRegistry().add({ name: 'start_research', run: async (_h: unknown, i: Record<string, unknown>) => {
+    calls.push(i); return { ok: true, current: { name: 'worker-robots-speed-4', progress: 0 }, queue: ['worker-robots-speed-4', 'laser-weapons-damage-3', 'inserter-capacity-bonus-4'], packs: Object.fromEntries(Object.entries({ 'inserter-capacity-bonus-4': [RED, PURPLE], 'laser-weapons-damage-3': [RED, MIL] }).filter(([n]) => (i.names as string[]).includes(n))) };
+  } } as never), { agent: 'pax', orders: async () => orders, wishes: async () => ({ names: wishes, at: wishes.length ? 1 : 0, ordered: wishes }), note: async (f, w) => { firsts.push(f); if (w) notes.push(w); }, view: () => undefined, supply: async () => ({ made: { [RED]: 50, [PURPLE]: 1 }, stock: { [MIL]: 2 } }), labs: async () => LABS, queueMax: 7, now: () => 5 }).get('start_research')!;
   const a = await tool([], ['laser-weapons-damage-3']).run({} as never, { names: ['inserter-capacity-bonus-4'], first: true }) as Record<string, unknown>;
-  assert.deepEqual(calls[0], { names: ['inserter-capacity-bonus-4'], first: true, after: ['laser-weapons-damage-3'] });
+  assert.deepEqual(calls[0], { names: ['inserter-capacity-bonus-4'], first: true, after: ['laser-weapons-damage-3'], keep: ['laser-weapons-damage-3'] });
   assert.equal(a.note, 'laser-weapons-damage-3 stays ahead: a human ordered it. inserter-capacity-bonus-4 lacks science packs now: production (0 seen, 1 a minute made); worker-robots-speed-4 runs meanwhile. It comes back to first place by itself when its packs suffice.');
   assert.equal('packs' in a, false);
   assert.equal(notes.length, 0);
-  await tool(['NOW pax: laser damage research first'], []).run({} as never, { names: ['laser-weapons-damage-3'], first: true });
+  await tool([{ id: 'p1', at: 2, text: 'NOW pax: laser damage research first' }], []).run({} as never, { names: ['laser-weapons-damage-3'], first: true });
   assert.equal('after' in calls[1]!, false);
-  assert.deepEqual([notes.length, notes[0]!.by, notes[0]!.at, notes[0]!.names.includes('laser-weapons-damage-3')], [1, 'pax', 5, true]);
+  assert.deepEqual(notes, [{ names: ['laser-weapons-damage-3'], by: 'pax', at: 5, order: 'p1' }]);
+  await tool([{ id: 'p2', at: 2, text: 'NOW pax: bring packs so that research runs' }], []).run({} as never, { names: ['laser-weapons-damage-3'], first: true });
+  assert.equal(notes.length, 1);
   assert.equal(lackLine('x', [RED], { made: { [RED]: 50 }, stock: {} }, { labs: LABS }), undefined);
 });

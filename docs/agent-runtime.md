@@ -115,10 +115,12 @@ the clicks and drags of `start_research`; never in a fight, with a window open o
 
 | Case | What happens |
 | --- | --- |
-| The labs do less than half of their work for 30 s (progress on the screen; without a lab looked at: none) | Goes first: an available technology whose packs lie in labs, on belts and in chests seen, or are made. An ordered one before the others, then the one that keeps most labs at work, then one already queued. The one that waits stands second and keeps its progress. A full queue loses nothing |
+| The labs do less than half of their work for 30 s (progress on the screen; without a lab looked at: none) | Goes first: an available technology whose packs lie in labs, on belts and in chests seen, or are made. An ordered one before the others, then queued ones, then ones nobody queued; an endless one after the rest of its kind; of equals the one that keeps most labs at work. The one that waits stands second and keeps its progress |
+| The queue is full | One in it that can run goes first. When none can, the last entry goes out for another, but never one that is ordered or waits, nor what these need; with only such ones nothing is changed |
 | The packs of the one that waits, or of an ordered one, suffice | It goes first again: each pack is made at three quarters of the labs' use, or lasts 5 minutes with what lies about. Looked at every 3 minutes |
+| Put first with the mouse or for an order | It stays while the labs work; only a later order goes ahead of it. When the labs stand still another runs, and it comes back |
 | Between two changes | At least 3 minutes, for the team, also after a restart (`research.json` beside the board) |
-| Ordered | Names in open orders and plans of humans, the newest first; then what an agent with an order about research put first with `first`. `first` of any other agent goes behind them |
+| Ordered | What the newest open order or plan of a human that names technologies wants ("pause X", "instead of X", "X can wait" do not count), or what an agent put first with `first` for an order that asks for research in words. It ends when the order is closed, a later one names another, or it is researched. `first` of any other agent goes behind it |
 | Nothing can run | One line on the board, at most every 20 minutes: the pack that is missing and the machine known to make it |
 | The labs seen last had no power, or the hands failed | Nothing is changed; after a failure the model gets the job |
 

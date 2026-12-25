@@ -7,7 +7,7 @@ import type { ResearchView, Tech } from '../../rig/src/research.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import type { ToolRegistry } from './tools.ts';
 import { HUMAN_PREFIX } from './board.ts';
-import { CHANGE_MS, comesBack, scarcest, shortOf, standIn, standsOn, type Stood, type Supply, type Wish } from './research-order.ts';
+import { CHANGE_MS, comesBack, scarcest, shortOf, standIn, standsOn, type First, type Stood, type Supply, type Wish, type Wished } from './research-order.ts';
 
 const NOT_QUEUED = 'technology was not queued';
 /** The glance is taken at most this often. */
@@ -153,7 +153,11 @@ export type Switch = {
   /** What the holder of an order put first. */ wish?: Wish;
   /** Found researched when it was to go first: no agent tries it again. */ gone?: string[];
   /** The technology that waits for its packs behind the one that runs in its place. */ waits?: string;
+  /** How the waiting one came to be first: so it stands again when it is back. */ waitsNow?: First;
   /** The one the duty put first. */ put?: Tech;
+  /** That one only fills in (endless, or it was not queued): the queue it was put before, whose technologies go ahead of it once they can run. */ over?: string[];
+  /** What could be researched when a teammate last looked: an agent that never looked checks with it. */ topics?: Tech[];
+  /** The first technology, and who put it there. */ first?: First;
   /** What the labs stood still on lately. */ stood?: Record<string, Stood>;
   /** When it was last looked whether the packs suffice again. */ checked?: number;
   /** No look at a standstill before this: nothing can run. */ rest?: number;
@@ -185,10 +189,12 @@ export type DutyOptions = {
   /** Takes the job for this agent, or sets anew how long it holds (false: a teammate has it). Absent: this agent alone. */
   claim?: (forMs: number) => Promise<boolean>;
   goals(): Promise<string[]>;
-  /** Puts a technology first by hand (behind: the queued one that stands second). undefined: not now (a fight, a window in use). Absent: the model gets the job. */
-  start?: (name: string, behind?: string) => Promise<{ ok: boolean; queue: string[]; reason?: string } | undefined>;
-  /** What the owner's orders put first, the first wish first, among these names. */
-  wishes?: (known: string[]) => Promise<string[]>;
+  /** Puts a technology first by hand (behind: the queued one that stands second; keep: never taken out of a full queue). undefined: not now (a fight, a window in use). Absent: the model gets the job. */
+  start?: (name: string, behind: string | undefined, keep: string[]) => Promise<{ ok: boolean; queue: string[]; reason?: string } | undefined>;
+  /** What humans want first (research-order.ts wished). researched: names that are done. */
+  wishes?: (known: string[], researched?: string[]) => Promise<Wished>;
+  /** A technology with endless levels. */
+  endless?: (name: string) => boolean;
   /** The labs have no or too little power, as last seen: no pack helps. */
   dark?: () => Promise<boolean>;
   /** The machine that makes this pack, in words; undefined: none is known. */
@@ -252,10 +258,10 @@ export function researchDuty(o: DutyOptions) {
     return labs ? gained * t!.units < labs * ms / 1000 / t!.seconds / FASTER : gained <= 0;
   };
   /** Puts one first by hand. False: not done; the team waits CHANGE_MS, or nothing when it was only not the moment. */
-  const putFirst = async (tech: Tech, instead: string, behind: string | undefined, reason: string, noted: (r: Switch) => void): Promise<boolean | undefined> => {
+  const putFirst = async (tech: Tech, instead: string, behind: string | undefined, keep: string[], reason: string, noted: (r: Switch) => void): Promise<boolean | undefined> => {
     const before = await record((r) => { if (now() - (r.at ?? -Infinity) < CHANGE_MS) return undefined; const at = r.at ?? 0; r.at = now(); return { at }; });
     if (!before) return undefined; // a teammate was quicker
-    const got = await o.start!(tech.name, behind).catch((e: unknown) => ({ ok: false, queue: [] as string[], reason: (e as Error).message }));
+    const got = await o.start!(tech.name, behind, keep).catch((e: unknown) => ({ ok: false, queue: [] as string[], reason: (e as Error).message }));
     if (!got) { await record((r) => { r.at = before.at; }); return undefined; }
     const done = got.queue[0] === tech.name;
     o.put?.({ name: tech.name, instead, ok: done, reason: done ? reason : got.reason ?? 'not first in the queue' });
@@ -266,10 +272,18 @@ export function researchDuty(o: DutyOptions) {
       }
       return false;
     }
-    await record((r) => { r.put = tech; noted(r); });
+    await record((r) => { r.put = tech; r.first = { name: tech.name, at: now(), by: 'duty' }; delete r.over; noted(r); });
     seen = got.queue; last = { name: tech.name, progress: tech.progress }; since = undefined; pace = undefined;
     await o.stuck?.(undefined);
     return true;
+  };
+  const NONE: Wished = { names: [], at: 0, ordered: [] };
+  /** Who put the current technology first. One nobody noted stands there by hand, or because its turn came: since when it is seen. */
+  const firstOf = (r: Switch, c: NonNullable<Current>): First => {
+    if (r.first?.name === c.name) { r.first.progress = c.progress; return r.first; }
+    if (r.first && r.first.at >= glanceAt) return { name: c.name, at: r.first.at }; // changed since this agent's glance
+    // the one before was as good as done: the turn of this one came, nobody chose it, and any order goes ahead
+    return (r.first = { name: c.name, at: r.first && (r.first.progress ?? 0) < .8 ? now() : 0, progress: c.progress });
   };
   /** The labs stand still on the current technology: what can run goes first. A text: the hands failed, the model gets the job. */
   const instead = async (c: NonNullable<Current>): Promise<string | undefined> => {
@@ -288,15 +302,17 @@ export function researchDuty(o: DutyOptions) {
     const cur = view.available.find((t) => t.name === view.current?.name);
     if (!cur || cur.name !== c.name) return undefined;
     const supply: Supply = { made, stock }, labs = await o.labs?.(), queue = view.queue;
-    const wishes = [...((await o.wishes?.([...queue, ...topics.map((t) => t.name)])) ?? []), ...(view.goal?.known && !view.goal.researched ? view.goal.chain.map((t) => t.name) : [])];
+    const want = (await o.wishes?.([...queue, ...topics.map((t) => t.name)], view.researched)) ?? NONE;
+    const wishes = [...want.names, ...(view.goal?.known && !view.goal.researched ? view.goal.chain.map((t) => t.name) : [])];
     const stood = await record((r) => {
-      r.seen = now();
+      r.seen = now(); r.topics = topics;
       for (const n of Object.keys(r.stood ?? {})) if (!topics.some((t) => t.name === n)) delete r.stood![n]; // researched since
-      (r.stood ??= {})[cur.name] = standsOn(cur, supply, now(), labs, r.put?.name === cur.name && now() - (r.at ?? -Infinity) < CHANGE_MS + 2 * SLOW_MS);
+      (r.stood ??= {})[cur.name] = standsOn(cur, supply, now(), labs, r.put?.name === cur.name && r.first?.name === cur.name && r.first.by === 'duty' && now() - (r.at ?? -Infinity) < CHANGE_MS + 2 * SLOW_MS);
       return { ...r.stood };
     });
-    const known = inside ? undefined : await packsNow();
-    const best = standIn({ view, current: cur.name, supply, now: now(), ...(pace ? { pace } : {}), ...(labs ? { labs } : {}), wishes, stood, ...(known ? { known } : {}), queueMax: QUEUE_SIZE });
+    const { waits, was } = await record((r) => { const f = firstOf(r, cur); return r.waits && f.by === 'duty' && queue.includes(r.waits) ? { waits: r.waits, was: r.waitsNow } : { waits: cur.name, was: f }; });
+    const known = inside ? undefined : await packsNow(), keep = [...new Set([...want.ordered, ...wishes, waits])];
+    const best = standIn({ view, current: cur.name, supply, now: now(), ...(pace ? { pace } : {}), ...(labs ? { labs } : {}), wishes, stood, ...(known ? { known } : {}), queueMax: QUEUE_SIZE, keep, ...(o.endless ? { endless: o.endless } : {}) });
     if (!best) {
       await record((r) => { r.rest = now() + LOOK_MS; });
       if (!inside) return undefined; // nobody saw inside a lab: which pack is missing is not known
@@ -310,10 +326,10 @@ export function researchDuty(o: DutyOptions) {
       await o.stuck?.({ pack: wait.pack, line: `${wait.line}; ${by ?? `no machine that makes ${colour(wait.pack)} packs is known: build one`}`, packs: Object.keys(supply.made).filter((p) => supply.made[p]! > 0) });
       return undefined;
     }
-    const waits = await record((r) => (r.waits && r.put?.name === cur.name && queue.includes(r.waits) ? r.waits : cur.name));
     const lack = colour(scarcest(cur, supply));
-    const ok = await putFirst(best, cur.name, waits === best.name ? undefined : waits, `the labs stood still, short of ${lack} science packs`, (r) => {
-      if (waits === best.name) delete r.waits; else r.waits = waits;
+    const ok = await putFirst(best, cur.name, waits === best.name ? undefined : waits, keep, `the labs stood still, short of ${lack} science packs`, (r) => {
+      if (waits === best.name) { delete r.waits; delete r.waitsNow; if (was) r.first = { ...was, name: best.name }; } else { r.waits = waits; if (was) r.waitsNow = was; else delete r.waitsNow; }
+      if (!queue.includes(best.name) || o.endless?.(best.name)) r.over = queue.filter((n) => !o.endless?.(n));
       delete r.stood?.[best.name];
     });
     if (ok !== false) return undefined;
@@ -325,25 +341,30 @@ export function researchDuty(o: DutyOptions) {
   const backAgain = async (c: NonNullable<Current>): Promise<void> => {
     if (now() - checkAt < SLOW_MS) return;
     checkAt = now();
-    const names = topics.map((t) => t.name), wishes = (await o.wishes?.(names)) ?? [];
+    const listed = await record((r) => r.topics ?? []), all = [...topics, ...listed.filter((t) => !topics.some((x) => x.name === t.name))];
+    const names = all.map((t) => t.name), want = (await o.wishes?.([...(seen ?? []), ...names])) ?? NONE;
     const r = await record((x) => {
-      if (x.waits === c.name) { delete x.waits; delete x.put; }
-      return { waits: x.waits, put: x.put, stood: { ...x.stood }, gone: x.gone ?? [], free: now() - (x.at ?? -Infinity) >= CHANGE_MS && now() - (x.checked ?? -Infinity) >= CHANGE_MS };
+      if (x.waits === c.name) { delete x.waits; delete x.waitsNow; delete x.put; }
+      return { first: firstOf(x, c), over: x.over, waits: x.waits, was: x.waitsNow, put: x.put, stood: { ...x.stood }, gone: x.gone ?? [], free: now() - (x.at ?? -Infinity) >= CHANGE_MS && now() - (x.checked ?? -Infinity) >= CHANGE_MS };
     });
-    const order = [...new Set([...wishes, ...(r.waits ? [r.waits] : [])])], at = order.indexOf(c.name);
+    // What was put first by hand, or whose turn came, stays while the labs work: only a later order goes ahead of it.
+    const duty = r.first.by === 'duty', wishes = duty || r.first.by === 'own' || want.at > r.first.at ? want.names : [];
+    const order = [...new Set([...wishes, ...(duty ? [...(r.waits ? [r.waits] : []), ...(r.over ?? [])] : [])])], at = order.indexOf(c.name);
     const targets = (at < 0 ? order : order.slice(0, at)).flatMap((n) => {
       if (r.gone.includes(n)) return [];
-      const stood = r.stood[n], tech = topics.find((t) => t.name === n) ?? stood?.tech;
+      const stood = r.stood[n], tech = all.find((t) => t.name === n) ?? stood?.tech;
       return tech && Object.keys(tech.packs).length ? [{ tech, ...(stood ? { stood } : {}) }] : [];
     });
     if (!targets.length || !r.free || await o.dark?.()) return;
     if (!(await record((x) => { if (now() - (x.checked ?? -Infinity) < CHANGE_MS) return false; x.checked = now(); return true; }))) return;
     const made = await o.rates!();
     if (!made) { await record((x) => { x.checked = 0; }); return; } // not the moment
-    const stock = (await o.stock?.()) ?? {}, labs = await o.labs?.(), current = topics.find((t) => t.name === c.name) ?? (r.put?.name === c.name ? r.put : undefined);
+    const stock = (await o.stock?.()) ?? {}, labs = await o.labs?.(), current = all.find((t) => t.name === c.name) ?? (r.put?.name === c.name ? r.put : undefined);
     const back = comesBack(targets, { supply: { made, stock }, now: now(), ...(labs ? { labs } : {}), ...(current ? { current } : {}) });
     if (!back) return;
-    await putFirst(back, c.name, undefined, 'its packs suffice for some minutes', (x) => { if (x.waits === back.name) delete x.waits; });
+    await putFirst(back, c.name, undefined, [...want.ordered, ...(r.waits ? [r.waits] : [])], 'its packs suffice for some minutes', (x) => {
+      if (x.waits === back.name) { delete x.waits; delete x.waitsNow; if (r.was) x.first = { ...r.was, name: back.name }; }
+    });
   };
   /** The job that puts faster topics first; undefined: none is due (or only the team's line was). */
   const putAhead = async (): Promise<string | undefined> => {
@@ -436,6 +457,7 @@ export function researchDuty(o: DutyOptions) {
         if (goal && view.goal && !view.goal.known) await o.unknownGoal?.(goal);
         seen = view.queue;
         last = view.current;
+        if (o.start) await record((r) => { r.topics = topics; });
         if (view.queue.length >= WANTED) { await record((r) => { r.seen = now(); }); await o.stuck?.(undefined); return undefined; }
         const packs = await packsNow();
         const held = !view.current && !view.queue.length && packs ? stuckOn(view, packs, await o.labs?.()) : undefined;

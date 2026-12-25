@@ -17,8 +17,14 @@ export type Packs = Record<string, number>;
 export type Supply = { made: Packs; stock: Packs };
 /** A technology the labs stood still on: when, and for each pack it lacked what lay about then (that did not reach the labs, so only what comes later counts). */
 export type Stood = { tech: Tech; at: number; had: Packs };
-/** What the owner or the lead wants first, as the agent holding the order named it. */
-export type Wish = { names: string[]; by: string; at: number };
+/** What the holder of an order put first for it. order: the id of that order on the board. */
+export type Wish = { names: string[]; by: string; at: number; order: string };
+/** An open order or plan of a human. */
+export type Order = { id: string; at: number; text: string };
+/** What humans want first. at: when it was ordered. ordered: whatever any open order names, also an older one. */
+export type Wished = { names: string[]; at: number; ordered: string[] };
+/** The first technology of the queue: since when, and who put it there (absent: by hand or by the queue itself). */
+export type First = { name: string; at: number; by?: 'duty' | 'order' | 'own'; /** Its progress when last seen. */ progress?: number };
 
 export const short = (p: string): string => p.replace(/-science-pack$/, '');
 const packsOf = (t: Tech) => Object.entries(t.packs);
@@ -43,30 +49,61 @@ export const scarcest = (t: Tech, s: Supply): string =>
   packsOf(t).map(([p, n]) => ({ p, per: ((s.made[p] ?? 0) + (s.stock[p] ?? 0) / WORK_MIN) / n })).sort((a, b) => a.per - b.per)[0]?.p ?? '';
 
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** What is denied up to the end of the clause, and what only for the names right behind it. */
+const NEVER = /^(not|never|no|don|dont|without|avoid)$/, SKIP = /^(pause|instead|rather|stop|skip|cancel|drop|remove|postpone|delay|hold|except|forget|dequeue|unlike)$/;
+const VERB = /^(research|start|queue|put|do|take|finish)$/;
 /**
- * The technologies a text names, in its order: written as the game's name (laser-weapons-damage-3) or, of the known ones, with
- * spaces. One word alone ("logistics") counts only after "research". A name after "not", "never" or "no" in the same clause does not count.
+ * The technologies a text wants researched, in its order: written as the game's name (laser-weapons-damage-3) or, of the known ones and
+ * in a text about research, with spaces. One word alone ("logistics") counts only after "research". What the text denies or puts off
+ * ("not X", "pause X", "instead of X", "X can wait") does not count.
  */
 export function namedIn(text: string, known: string[] = []): string[] {
-  const out: string[] = [];
+  const out: string[] = [], spaced = /\b(research|technolog)/i.test(text);
   const dashed = new Set(known.filter((n) => n.includes('-')).map(plain)), single = new Set(known.filter((n) => !n.includes('-')));
   for (const clause of text.split(/[.;,:\n]+/)) {
-    const words = clause.toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) ?? [];
-    let no = false;
+    const words = clause.toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) ?? [], here: string[] = [];
+    let no = false, skip = false, skipped = false;
     for (let i = 0; i < words.length; i++) {
-      const w = words[i]!;
-      if (/^(not|never|no|don|without|stop)$/.test(w)) { no = true; continue; }
+      const w = words[i]!, before = words[i - 1] ?? '';
+      if (w === 'but') { no = skip = false; continue; }
+      if (NEVER.test(w)) { no = true; continue; }
+      if (SKIP.test(w) && !(w === 'hold' && before === 'on')) { skip = true; skipped = false; continue; }
+      if (VERB.test(w) && skip && (skipped || /^(and|then)$/.test(before))) skip = false;
+      if (w === 'paused' || w === 'later' || (w === 'hold' && before === 'on') || (w === 'wait' && /^(can|must|should|may|to)$/.test(before))) { here.length = 0; continue; }
       let name: string | undefined;
-      for (let k = Math.min(7, words.length - i); k > 1 && !name; k--) { const s = plain(words.slice(i, i + k).join(' ')); if (dashed.has(s)) { name = s.replace(/ /g, '-'); i += k - 1; } }
+      for (let k = Math.min(7, words.length - i); spaced && k > 1 && !name; k--) { const x = plain(words.slice(i, i + k).join(' ')); if (dashed.has(x)) { name = x.replace(/ /g, '-'); i += k - 1; } }
       if (!name && w.includes('-')) name = w;
-      if (!name && single.has(w) && words[i - 1] === 'research') name = w;
-      if (name && !no && !out.includes(name)) out.push(name);
+      if (!name && single.has(w) && before === 'research') name = w;
+      if (!name) continue;
+      if (skip) skipped = true;
+      if (!no && !skip) here.push(name);
     }
+    for (const n of here) if (!out.includes(n)) out.push(n);
   }
   return out;
 }
-/** An order that is about research, whether or not it names a technology. */
-export const aboutResearch = (text: string, known: string[] = []): boolean => /\b(research|technolog(y|ies))\b/i.test(text) || namedIn(text, known).some((n) => known.includes(n));
+/** A text that asks for research in words ("research the laser damage first"), not one that only speaks of it ("bring packs so that research runs"). */
+export const asksResearch = (text: string): boolean => text.replace(/^NOW(?: +[\w-]+)? *:/, '').split(/[.;,:\n]+|\b(?:and|then)\b/i).some((c) => {
+  const x = plain(c);
+  return !/\b(not|never|don|stop|pause)\b/.test(x) && (/^(?:(?:please|now|also|next|first) )*(?:start |queue |do |put )?(?:the )?research (?!(?:runs?|is|stands?|goes|continues|needs?|works?|waits?|packs?|stops?|must|should|can|will|queue|labs?)\b)\w/.test(x)
+    || /^(?!.*\b(?:packs?|labs?|so|because|when|until|while)\b).*\b(?:research|technolog(?:y|ies))\b.*\b(?:first|next)$/.test(x));
+});
+/** The text speaks of this technology in words: one of them (four letters or more) is in its name. */
+const speaksOf = (text: string, name: string): boolean => { const said = plain(text).split(' ').filter((w) => w.length > 3); return plain(name).split(' ').some((w) => w.length > 3 && w !== 'bonus' && w !== 'equipment' && said.some((x) => x.startsWith(w) || w.startsWith(x))); };
+/** Which of the technologies an agent called for are what this order wants: those it names, or, when it asks for research in words only, those the words fit. */
+export function meant(text: string, called: string[], known: string[] = []): string[] {
+  const named = namedIn(text, known).filter((n) => known.includes(n) || called.includes(n));
+  return named.length ? called.filter((n) => named.includes(n)) : asksResearch(text) ? called.filter((n) => speaksOf(text, n)) : [];
+}
+/** What humans want first now: the newest open order that names technologies, or what its holder put first for it. A wish ends with its order, when a later one names another, and when it is researched. */
+export function wished(orders: Order[], wish: Wish | undefined, known: string[] = [], researched: string[] = []): Wished {
+  const left = (names: string[]) => [...new Set(names)].filter((n) => !researched.includes(n));
+  const naming = orders.map((o) => ({ o, names: left(namedIn(o.text, known)).filter((n) => known.includes(n)) })).filter((x) => x.names.length).sort((x, y) => y.o.at - x.o.at);
+  const newest = naming[0], from = wish && orders.find((o) => o.id === wish.order && o.at <= wish.at);
+  const held = from && wish ? left(wish.names) : [], ordered = left([...naming.flatMap((x) => x.names), ...held]);
+  if (from && held.length && (!newest || newest.o.at <= from.at)) return { names: left([...(newest?.o.id === from.id ? newest.names : []), ...held]), at: from.at, ordered };
+  return { names: newest?.names ?? [], at: newest?.o.at ?? 0, ordered };
+}
 
 export type Choice = {
   view: Pick<ResearchView, 'available' | 'queue'>; current: string; supply: Supply; now: number;
@@ -74,6 +111,8 @@ export type Choice = {
   labs?: number; wishes?: string[]; stood?: Record<string, Stood>;
   /** Packs that can be had, when nobody has seen inside a lab: tried when nothing better is known. */ known?: string[];
   queueMax: number;
+  /** Never taken out of a full queue: what humans ordered, and the one that waits. */ keep?: string[];
+  /** A technology with endless levels: never done, so it only fills in. */ endless?: (name: string) => boolean;
 };
 /** The technology that goes first while the labs stand still on the current one; undefined: nothing can run. */
 export function standIn(o: Choice): Tech | undefined {
@@ -88,12 +127,15 @@ export function standIn(o: Choice): Tech | undefined {
   if (!list.length && o.known && cur) {
     list = open.filter((t) => Object.keys(cur.packs).some((p) => !t.packs[p]) && Object.keys(t.packs).every((p) => o.known!.includes(p)));
   }
-  if (o.view.queue.length >= o.queueMax && list.some(queued)) list = list.filter(queued); // nothing is taken out of the queue for it
+  // a full queue loses an entry only when none of it can run, and never one that is kept
+  if (o.view.queue.length >= o.queueMax && (list.some(queued) || o.view.queue.every((n) => n === o.current || o.keep?.includes(n)))) list = list.filter(queued);
   const best = Math.max(0, ...list.map(share));
   const wish = (t: Tech) => { const i = o.wishes?.indexOf(t.name) ?? -1; return i >= 0 && share(t) >= FAIR * best ? i : Infinity; };
-  const place = (t: Tech) => (queued(t) ? o.view.queue.indexOf(t.name) : Infinity), step = (t: Tech) => Math.round(share(t) * 4);
+  const place = (t: Tech) => (queued(t) ? o.view.queue.indexOf(t.name) : Infinity);
+  // What feeds under a quarter of the labs the best one feeds cannot run. Of the others queued ones first, and endless ones after the rest of their kind.
+  const rank = (t: Tech) => (share(t) < best / 4 ? 4 : (queued(t) ? 0 : 2) + (o.endless?.(t.name) ? 1 : 0));
   const by = (a: number, b: number) => (a === b ? 0 : a - b); // Infinity - Infinity is no number
-  return list.sort((a, b) => by(wish(a), wish(b)) || step(b) - step(a) || by(place(a), place(b)) || a.units - b.units)[0];
+  return list.sort((a, b) => by(wish(a), wish(b)) || rank(a) - rank(b) || share(b) - share(a) || by(place(a), place(b)) || a.units - b.units)[0];
 }
 
 /** Of the technologies wanted before the current one, the first whose packs suffice now. need: the share of the labs the current one keeps at work. */
@@ -123,9 +165,10 @@ export function lackLine(name: string, packs: string[], s: Supply, o: { labs?: n
 
 export type WishOptions = {
   agent: string; now?: () => number;
-  /** This agent's open orders. */ orders: () => Promise<string[]>;
-  /** What the board wants first: names in orders and plans of humans, then the wish on record. */ wishes: (known: string[]) => Promise<string[]>;
-  /** Notes what the holder of an order put first. */ note: (w: Wish) => Promise<unknown>;
+  /** This agent's open orders. */ orders: () => Promise<Order[]>;
+  /** What humans want first (wished). */ wishes: (known: string[]) => Promise<Wished>;
+  /** Notes what this call put first, and the wish when it was for an order. */ note: (f: First | undefined, w: Wish | undefined) => Promise<unknown>;
+  endless?: (name: string) => boolean;
   /** What this agent remembers of the technology screen. */ view: () => ResearchView | undefined;
   supply: () => Promise<Supply>; labs: () => Promise<number | undefined>;
   queueMax: number;
@@ -137,15 +180,18 @@ export function withResearchWish(reg: ToolRegistry, o: WishOptions): ToolRegistr
   const run: Tool['run'] = async (h, input, ...rest) => {
     const names = input.names as string[], view = o.view(); // before the call: it makes the look stale, not untrue
     const known = [...new Set([...names, ...(view ? [...view.queue, ...view.available.map((x) => x.name)] : [])])];
-    const wishes: string[] = await o.wishes(known).catch(() => []);
-    const holds = (await o.orders().catch(() => [])).some((x) => aboutResearch(x, known)) || names.some((n) => wishes.includes(n));
-    const after = input.first && !holds ? wishes : [];
-    const r = await t.run(h, { ...input, ...(after.length ? { after } : {}) }, ...rest) as ToolResult & { queue?: string[]; current?: { name: string } | null; packs?: Record<string, string[]> };
-    const { packs = {}, ...out } = r, queue = r.queue ?? [];
-    if (input.first && holds) {
-      const got = queue.filter((n) => names.includes(n) || n in packs);
-      if (got.length) await o.note({ names: got, by: o.agent, at: (o.now ?? Date.now)() }).catch(() => {});
-    }
+    const orders = (await o.orders().catch(() => [])).sort((x, y) => y.at - x.at);
+    // the board cannot be read: nothing known in the queue may be lost
+    const want: Wished = await o.wishes(known).catch(() => ({ names: [], at: 0, ordered: view?.queue ?? [] }));
+    const order = orders.find((x) => x.at >= want.at && meant(x.text, names, known).length), mine = order ? meant(order.text, names, known) : []; // a later order that names another ends it
+    const wishes = want.names, wanted = names.filter((n) => mine.includes(n) || wishes.includes(n)), others = names.filter((n) => !wanted.includes(n));
+    // what a human ordered comes before this agent's own choice, also within the call
+    const after = input.first && others.length ? wishes.filter((n) => !names.includes(n)) : [], keep = input.first ? want.ordered : [];
+    const r = await t.run(h, { ...input, names: input.first ? [...wanted, ...others] : names, ...(after.length ? { after } : {}), ...(keep.length ? { keep } : {}) }, ...rest) as ToolResult & { queue?: string[]; already?: string[]; current?: { name: string } | null; packs?: Record<string, string[]> };
+    const { packs = {}, ...out } = r, queue = r.queue ?? [], at = (o.now ?? Date.now)();
+    const head = queue[0], put = head && (names.includes(head) || head in packs) && (input.first || !r.already?.includes(head)) ? head : undefined;
+    const got = order && input.first ? queue.filter((n) => mine.includes(n) || (!others.length && n in packs)) : [];
+    if (put || got.length) await o.note(put ? { name: put, at, by: mine.length && !others.includes(put) ? 'order' : 'own' } : undefined, order && got.length ? { names: got, by: o.agent, at, order: order.id } : undefined).catch(() => {});
     const said: string[] = [];
     const ahead = after.filter((n) => queue.includes(n) && names.some((x) => queue.indexOf(x) > queue.indexOf(n)));
     if (ahead.length) said.push(`${ahead.join(', ')} stays ahead: a human ordered it.`);
@@ -154,7 +200,7 @@ export function withResearchWish(reg: ToolRegistry, o: WishOptions): ToolRegistr
     if (first && supply) {
       const cur = r.current?.name, runs = view?.available.find((x) => x.name === cur);
       const stands = !cur || cur === first || (!!runs && shortOf(Object.keys(runs.packs), supply, labs).length > 0); // the current one waits for packs too
-      const next = view && cur && stands ? standIn({ view: { available: view.available, queue }, current: cur, supply, now: 0, ...(labs ? { labs } : {}), wishes, queueMax: o.queueMax }) : undefined;
+      const next = view && cur && stands ? standIn({ view: { available: view.available, queue }, current: cur, supply, now: 0, ...(labs ? { labs } : {}), wishes, queueMax: o.queueMax, keep: want.ordered, ...(o.endless ? { endless: o.endless } : {}) }) : undefined;
       said.push(lackLine(first, packs[first]!, supply, { ...(labs ? { labs } : {}), ...(stands ? {} : { current: cur }), ...(next && next.name !== first ? { next: next.name } : {}) })!);
     }
     return { ...out, ...(said.length ? { note: said.join(' ') } : {}) } as ToolResult;

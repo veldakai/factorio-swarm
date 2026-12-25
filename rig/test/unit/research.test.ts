@@ -202,6 +202,17 @@ test('first with after: behind what a human ordered, wherever that stands; what 
   assert.deepEqual(g.queue, ['laser', 'inserter', 'lamp', 'radar', 'wall', 'turret', 'rail']);
 });
 
+test('first with keep on a full queue: an ordered one and what it needs are not taken out; when all are kept nothing is', async () => {
+  const start = ['laser', 'inserter', 'lamp', 'radar', 'wall', 'alpha', 'bravo'], f = fakeScreen(SILO, start);
+  const r = await startResearchAll(f.p, ['rail'], { first: true, keep: ['bravo', 'delta'] });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.removed, ['wall']);
+  assert.deepEqual(f.queue, ['rail', 'laser', 'inserter', 'lamp', 'radar', 'alpha', 'bravo']);
+  const g = fakeScreen(SILO, start), s = await startResearchAll(g.p, ['rail'], { first: true, keep: start });
+  assert.ok(!s.ok && /queue is full/.test(s.reason), JSON.stringify(s));
+  assert.deepEqual(g.queue, start);
+});
+
 test('first with behind: the one that waits stands second, whatever packs it needs', async () => {
   const f = fakeScreen(SILO, ['laser', 'inserter', 'lamp', 'radar'], { packs: { radar: ['red'], inserter: ['red', 'production'] } });
   const r = await startResearchAll(f.p, ['radar'], { first: true, behind: 'inserter', made: async () => ({ ok: true as const, packs: new Set(['red']) }) });

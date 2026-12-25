@@ -1959,8 +1959,8 @@ export const startResearch: Tool = changing({
   input_schema: schema({ names: { type: 'array', items: { type: 'string' }, description: 'Technology names in the order to research them, for example ["automation", "lamp"].' }, first: { type: 'boolean', description: 'Put these before the other queued technologies. false to add at the end.' } }),
   nearOnly: true, // a call for an attack far away does not end it: it takes seconds and the labs wait for it
   deadlineSeconds: () => 90,
-  // after: set by code only (research-order.ts), what a human ordered and this call must not push back
-  run: (h, i) => (i.first ? h.looks.startResearch(i.names as string[], { first: true, ...(i.after ? { after: i.after as string[] } : {}) }) : h.looks.startResearch(i.names as string[])),
+  // after, keep: set by code only (research-order.ts), what a human ordered and this call must not push back, nor take out of a full queue
+  run: (h, i) => (i.first ? h.looks.startResearch(i.names as string[], { first: true, ...(i.after ? { after: i.after as string[] } : {}), ...(i.keep ? { keep: i.keep as string[] } : {}) }) : h.looks.startResearch(i.names as string[])),
 }, ['research', 'technologies']); // the queue and the HUD progress; inventory, entities and the map do not change
 
 export const setRecipe: Tool = changing({
