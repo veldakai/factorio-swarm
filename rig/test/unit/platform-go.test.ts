@@ -52,7 +52,7 @@ test('where it is, in words: standing, on the way there and back, paused between
 
 type Cond = { type: string; mode: string; ticks?: number; item?: string; kind?: string; sign?: string; count?: number };
 type FakeStop = { planet: string; conditions: Cond[] };
-type Options = { /** What the open hub requests and its planet has. */ asks?: unknown; stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; slowLists?: boolean; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean; /** what the hub holds beside magazines; one of each critical spare unless given */ spares?: string[]; /** where the thruster stands, from the hub's middle */ thruster?: { x: number; y: number }; places?: string[]; /** the stop it waits at or heads for */ current?: number; /** where it is between two planets */ way?: { from: string; to: string; km: number; length: number; speed: number }; /** free slots of the hub, and what else it holds: item, count, slots */ free?: number; cargo?: [string, number, number][]; /** the platform's things with their health */ things?: unknown[]; /** the wires of its tanks as the game shows them; none: not read */ wires?: Wires; /** the click on the hub while a wire is drawn is lost */ deafWire?: boolean | number[]; /** the hub's requests */ asked?: unknown[]; interrupts?: number };
+type Options = { /** What the open hub requests and its planet has. */ asks?: unknown; stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; slowLists?: boolean; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean; /** what the hub holds beside magazines; one of each critical spare unless given */ spares?: string[]; /** where the thruster stands, from the hub's middle */ thruster?: { x: number; y: number }; places?: string[]; /** the stop it waits at or heads for */ current?: number; /** where it is between two planets */ way?: { from: string; to: string; km: number; length: number; speed: number }; /** free slots of the hub, and what else it holds: item, count, slots */ free?: number; cargo?: [string, number, number][]; /** the platform's things with their health */ things?: unknown[]; /** the wires of its tanks as the game shows them; none: not read */ wires?: Wires; /** the click on the hub while a wire is drawn is lost */ deafWire?: boolean | number[]; /** A silo below loads a rocket for it. */ loading?: boolean; /** the hub's requests */ asked?: unknown[]; interrupts?: number };
 /** A platform and its hub window: the list of stops scrolls, a click reaches what is drawn there and in sight. */
 function fake(o: Options = {}) {
   const s = { mode: 1, open: false, automatic: o.automatic ?? false, stops: structuredClone(o.stops ?? []) as FakeStop[], scroll: 0, zoomed: 0, cursor: { x: 0, y: 0 }, clicks: 0, tip: o.tip ?? false, now: 0, history: [] as string[], current: o.current ?? 1,
@@ -135,7 +135,7 @@ function fake(o: Options = {}) {
       if (o.throwAfter !== undefined && s.clicks > o.throwAfter) throw new Error('lost');
       return s.open ? { current: s.current, automatic: s.automatic, stops: s.stops, interrupts: 0 } : {};
     }
-    if (code.includes('space_connection')) { const at = o.leaves && s.automatic ? null : o.at; return { state: s.automatic ? (at === null ? 'on_the_path' : 'waiting_at_station') : 'paused', paused: !s.automatic, speed: at === null ? 150 : 0, tons: 80, ...(at === null ? o.way ?? { from: 'nauvis', to: 'vulcanus', km: 5000, length: 15000 } : { at: at ?? 'nauvis' }) }; }
+    if (code.includes('space_connection')) { const at = o.leaves && s.automatic ? null : o.at; return { state: s.automatic ? (at === null ? 'on_the_path' : o.loading ? 'no_schedule' : 'waiting_at_station') : 'paused', paused: !s.automatic, speed: at === null ? 150 : 0, tons: 80, ...(at === null ? o.way ?? { from: 'nauvis', to: 'vulcanus', km: 5000, length: 15000 } : { at: at ?? 'nauvis' }) }; }
     if (code.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'Pelican', location: 'nauvis', state: 'paused', hub: true }] };
     if (code.includes('is_space_location_unlocked')) return places;
     if (code.includes('damaged_tiles')) return { parts, damaged: [{ name: 'gun-turret', x: 3, y: -6, health: 0.456 }], tiles: 2, ghosts: o.ghosts ?? [], floor: o.floor ?? 0 };
@@ -1044,6 +1044,15 @@ test('the stop it stands at is kept or made stricter, whichever stop the call na
   odd.s.stops[1].conditions.push({ ...or, mode: 'and' }, or);
   assert.match((await platformGo(odd.h, { stops: ROUND, start: false })).reason!, /^the stop over vulcanus has conditions this tool does not know .*Nothing was changed$/);
   assert.deepEqual([odd.s.history, odd.s.automatic], [[], true]);
+});
+
+test('a silo below loads a rocket for it: the game shows no schedule until that has come, no fault of the plan (lab, 2026-12-25)', async () => {
+  const f = await loading({ asked: asksFor(20), loading: true }), r = await platformGo(f.h, { stops: ROUND, start: true });
+  assert.deepEqual([r.ok, f.s.automatic], [true, true], r.reason);
+  assert.match(r.note!, /shows no schedule while a silo below loads a rocket for the ship: the plan goes on when it has come/);
+  const h = await loading({ loading: true }), held = await platformGo(h.h, { stops: [{ planet: 'vulcanus', wait_seconds: 900 }], hold: true });
+  assert.deepEqual([held.ok, /shows no schedule while/.test(held.note!)], [true, true], held.reason);
+  assert.doesNotMatch((await platformGo((await loading({})).h, { stops: ROUND, start: true })).note ?? '', /no schedule/);
 });
 
 test('a plan changed in place half way: it stays paused and says so', async () => {

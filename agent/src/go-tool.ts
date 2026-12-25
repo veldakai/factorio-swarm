@@ -42,7 +42,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
           type: 'object', additionalProperties: false, required: ['planet'],
           properties: {
             planet: { type: 'string', description: 'e.g. nauvis, vulcanus.' },
-            wait_seconds: { type: 'integer', description: `Stay so long. The stop names nothing to wait for: ${LOAD_WAIT} where rockets load a ready ship (vulcanus), else ${DEFAULT_WAIT}.` },
+            wait_seconds: { type: 'integer', description: `Stay so long; over nauvis with wired tanks only the latest. The stop names nothing to wait for: ${LOAD_WAIT} where rockets load a ready ship (vulcanus), else ${DEFAULT_WAIT}.` },
             item: { type: 'string', description: 'Also wait until the hub holds count of it: the way to wait for cargo.' },
             count: { type: 'integer', description: 'For item.' },
             until: { type: 'string', enum: ['', 'requests_satisfied'], description: 'Also wait until the hub has all it requests.' },

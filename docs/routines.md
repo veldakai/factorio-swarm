@@ -1828,7 +1828,7 @@ in at the start): 138 minutes, five rockets, one full round and the first coal o
 | Silo on Vulcanus | `silo_auto` on, a roboport, robots, provider chests with coal and iron-plate |
 | Hub | `ship_request` coal 1000 and iron-plate 1000, both from vulcanus. Not 2000 coal: 40 of 59 slots |
 | Pad on Nauvis | `pad_request` coal 400, or what the base uses in two hours |
-| `platform_go` | `{"planet": "vulcanus", "item": "coal", "count": 1000}`, `{"planet": "nauvis", "wait_seconds": 300}`. It adds 400 magazines over Vulcanus; over Nauvis 800 magazines, 13,000 of each fluid and the coal unloaded, at the latest after 3300 s |
+| `platform_go` | `{"planet": "vulcanus", "item": "coal", "count": 1000}`, `{"planet": "nauvis", "wait_seconds": 300}`. It adds 400 magazines over Vulcanus; over Nauvis 800 magazines, 13,000 of each fluid and the coal unloaded, at the latest after 2376 s (cargo-ship) |
 
 | Part of the round | Minutes | |
 |---|---|---|
@@ -1938,14 +1938,17 @@ tank, hub) and reads it back. The stop over Nauvis is then one of two groups, wh
 
 | Group | Holds when |
 |---|---|
-| Facts | `depart` magazines in the hub; `depart_fluid` of fuel and of oxidizer; nothing left of each item another stop names; up to 3 loads the hub requests from nauvis on board (not iron-plate and magazines: they are eaten on the way) |
-| At the latest | 3300 s, or `wait_seconds` when that is more, and `depart` magazines: a full landing pad or a request nobody serves does not hold it for ever |
+| Facts | `depart` magazines in the hub; `depart_fluid` of fuel and of oxidizer; nothing left of each item another stop names; up to 8 loads the hub requests from nauvis on board (not iron-plate and magazines: they are eaten on the way; `note` names any others) |
+| At the latest | a full refill of the layout and a fifth (cargo-ship 2376 s, vulcanus-ship 4536 s), or `wait_seconds` when that is more, and `depart` magazines: a full landing pad or a request nobody serves does not hold it for ever |
 
 | Case | Behaviour |
 |---|---|
 | `start` over Nauvis while something is missing | automatic: it leaves by itself when the facts are there |
-| Not researched, out of reach, or the wire does not hold | the plan waits by the clock, `note` says why |
-| A plan by the clock is in force, away from Nauvis | left as it is, `note`: over Nauvis the same stops with `start` true |
+| Not researched, out of reach, or the wire does not hold | the plan waits by the clock, `note` says why. A plan by facts that is in force stays |
+| Wires | drawn only over a planet, after every check that may refuse. When one does not hold, those of this call are taken away again, or the answer names the one that stands |
+| A plan by the clock is in force | over any planet the same stops with `start` true make it one by facts |
+| The same round again over Vulcanus, or over Nauvis by facts | changed in place: the stop where the ship stands is kept or made stricter, the other stops are set anew, it does not leave. `go_anyway` sends it off |
+| `hold` over Nauvis | goes above both groups: seconds raise the latest time too, an item or the requests lift it to a day |
 | "All requests satisfied" | not used by itself: a request for iron-plate from any planet never holds, the magazine machine eats it |
 
 ### Staying longer, and turning round
@@ -1954,7 +1957,7 @@ tank, hub) and reads it back. The stop over Nauvis is then one of two groups, wh
 |---|---|
 | `hold` where it waits | the new wait is added to that stop, or its number raised; nothing it waits for is dropped or lowered, the other stops stay, the switch ends as it was. `min_magazines` is added in the same way. A higher count is one click; anything else pauses the ship for some seconds and the whole time of the stop counts anew from then, over Nauvis the long one. The new wait stays for later trips. The answer says both |
 | `hold` under way, for another planet, with an item the hub holds already, or beside conditions the tool does not know | refused, nothing is changed |
-| `start` true while it waits away from Nauvis, the new plan begins elsewhere and the hub is under the number needed | its plan holds it there (a single stop, or it waits for more magazines than the hub has and at least 400): refused, nothing is changed: "this sends it off now with 473 of 570 magazines". Else the new plan is set and the ship paused. A look with the same stops says it before |
+| `start` true while it waits away from Nauvis, the new plan begins elsewhere and the hub is under the number needed | its plan holds it there (a single stop, or it waits for more magazines than the hub has and at least 400): refused, nothing is changed: "the hub has 473 of 570 magazines, and its plan lets it leave with 500". Else the new plan is set and the ship paused. A look with the same stops says it before |
 | Between planets, a plan whose first stop is not the one it flies to | refused, nothing is changed: how far, how many magazines, when it lands |
 | The same with `go_anyway` | it turns only when the hub holds enough for the way back, at 400 magazines for a whole crossing (measured: up to 396), or when the way back is at most half of the way on. For a ship that is no ready layout nobody knows, it turns |
 | Between planets, the stop it flies to stays the first | later stops and waits may change. The ship is paused meanwhile, about 8 s, and slows from 157 to 4 km/s; `note` says so, a look beforehand |
@@ -1964,6 +1967,8 @@ A new plan is read back before the switch goes to automatic; when it reads diffe
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|
 | Stops offered | the planets discovered, in the game's order |
+| A rocket launched for the ship | the ship waits for it: its plan let it go while the rocket rose, it left 26 s later with the cargo aboard. A rocket still in the silo does not hold it |
+| Plan touched over a planet while a silo loads a rocket for the ship | the game shows "no schedule" until that rocket has come, then the stop goes on, its clock from the start. With the request away, start false and start true do the same |
 | Wait conditions offered | 12: all requests satisfied, any request not satisfied, any request zero, circuit, damage taken, inactivity, item count, passenger not present, passenger present, request not satisfied, request satisfied, time passed. No fluid count: only the circuit condition sees them, over a wire |
 | Not used by the tool | the other eight conditions, interrupts, unload box, the arrow that sends it to a stop at once |
 | Pause on the way | slows from 126 to 12 km/s in 6 s, then drifts on at 10 km/s |
