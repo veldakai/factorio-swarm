@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { Bridge } from '../../src/bridge.ts';
-import { DRILLS, DRY_DRILLS, dugAt, emptyFields, EMPTY, LINE_ORES, noteDug, readDrills, type DrillSeen } from '../../src/dry-drills.ts';
+import { DRILLS, DRY_DRILLS, dugAt, emptyFields, EMPTY, LINE_MS, LINE_ORES, MAX_BELTS, noteDug, readDrills, type DrillSeen } from '../../src/dry-drills.ts';
 import { Memory } from '../../src/memory.ts';
 import { groundOf, LAVA, TAKEN, BELTS } from '../../src/routines/belt-route.ts';
 import { emptyGroup, MIN_MINUTES, planMove, strangeLine, unfinishedMoves, POLES, type MoveLook, type MovePlan, type SeenBelt, type SeenDrill } from '../../src/routines/move-drills.ts';
@@ -211,9 +211,9 @@ test('places where the drills share the ore down to less than MIN_MINUTES are na
 
 const skip = spawnSync('lua', ['-v']).status === 0 ? false : 'no lua on this machine';
 type Piece = { x: number; y: number; on?: string[]; to: number[]; type?: string; pair?: number; fog?: boolean };
+const t = (v: unknown): string => Array.isArray(v) ? `{${v.map(t).join(',')}}` : v && typeof v === 'object' ? `{${Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${k}=${t(x)}`).join(',')}}` : JSON.stringify(v);
 /** Runs a read's own Lua on a drawn line of belt: to names the pieces each runs into. */
 function lua(code: string, belts: Piece[], drills: { x: number; y: number; empty: boolean; ore?: string; drop: [number, number] }[], args: string): any {
-  const t = (v: unknown): string => Array.isArray(v) ? `{${v.map(t).join(',')}}` : v && typeof v === 'object' ? `{${Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${k}=${t(x)}`).join(',')}}` : JSON.stringify(v);
   const world = `local B, D = ${t(belts)}, ${t(drills)}
 defines = {entity_status = {no_minable_resources = 1, working = 2}}
 local ore = {type = 'resource'}
@@ -262,4 +262,67 @@ test('the Lua: an empty drop tile takes the ore of the whole line, up and down i
   assert.deepEqual(ores([...LINE, { x: 9, y: 9, to: [], on: ['copper-ore'] }]), ['iron-ore'], 'another belt');
   assert.deepEqual(ores(LINE.map((b, i) => (i === 4 ? { ...b, x: 40, fog: true } : b))), {}, 'under the fog no load is seen');
   assert.deepEqual(lua(LINE_ORES, LINE, [], "{player = 'a', at = {{x = 0, y = 0}, {x = 30, y = 30}}}").ores, ['iron-ore']);
+});
+
+/** A client that runs the look on a drawn world; walks: how many lines each look followed. */
+function drawn(world: { belts: Piece[]; drills: Parameters<typeof lua>[2] }) {
+  const walks: number[] = [];
+  return { walks, bridge: { raw: async (q: { code: string }) => {
+    const [, args, code] = /^local A = helpers\.json_to_table\(\[==\[(.*)\]==\]\)\n([\s\S]*)$/.exec(q.code)!, r = lua(code!, world.belts, world.drills, t(JSON.parse(args!)));
+    walks.push(Array.isArray(r.lines) ? r.lines.length : 0);
+    return { ok: true, result: JSON.stringify(r) };
+  } } as unknown as Bridge };
+}
+
+test('a line of belt is followed once in 10 minutes: the next look follows only what is new, and none when the known drills are forgotten', { skip }, async (c) => {
+  c.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const world = { belts: [...LINE, { x: 0, y: 9, to: [], on: ['copper-ore'] }], drills: [...twoEmpty] }, { bridge, walks } = drawn(world), ores = (l: DrillSeen[]) => l.map((d) => d.ore);
+  const first = await readDrills(bridge, 'a');
+  assert.deepEqual([ores(first), walks], [['iron-ore', 'iron-ore'], [1]]);
+  let known = await readDrills(bridge, 'a', first);
+  assert.deepEqual([ores(known), walks], [['iron-ore', 'iron-ore'], [1, 0]]);
+  world.drills.push({ x: 0.5, y: 11, empty: true, drop: [0, 9] });
+  c.mock.timers.tick(LINE_MS - 1);
+  known = await readDrills(bridge, 'a', known);
+  assert.deepEqual([ores(known), walks], [['iron-ore', 'iron-ore', 'copper-ore'], [1, 0, 1]], 'only the new tile');
+  c.mock.timers.tick(1);
+  known = await readDrills(bridge, 'a', known);
+  assert.deepEqual([ores(known), walks.at(-1)], [['iron-ore', 'iron-ore', 'copper-ore'], 1], 'the first line again, the new one not yet');
+  await readDrills(bridge, 'a', known);
+  assert.equal(walks.at(-1), 0);
+  await readDrills(bridge, 'a', []); // what a change of planet leaves
+  assert.equal(walks.at(-1), 2);
+});
+
+test('what a new drill shows of a line counts for the drills whose line was kept', { skip }, async () => {
+  const bare = LINE.map(({ on: _, ...b }) => b), world = { belts: bare, drills: [twoEmpty[0]!] as Parameters<typeof lua>[2] }, { bridge, walks } = drawn(world), m = new Memory();
+  noteDug(m, [{ x: 0.5, y: 2, ore: 'iron-ore' }, { x: 1.5, y: 2, ore: 'copper-ore' }], { tick: 1, wall: 1 });
+  let known = await readDrills(bridge, 'a', [], m);
+  assert.deepEqual(known.map((d) => d.ore), ['iron-ore']);
+  world.drills = [...twoEmpty];
+  known = await readDrills(bridge, 'a', known, m);
+  assert.deepEqual(known.map((d) => d.ore), [undefined, undefined], 'one line, two ores');
+  // a working drill put on a kept tile, with nothing followed
+  world.belts = LINE; world.drills = [...twoEmpty];
+  known = await readDrills(bridge, 'a');
+  world.drills = [...twoEmpty, { x: 0.5, y: -2, empty: false, ore: 'copper-ore', drop: [0, 0] }];
+  assert.deepEqual((await readDrills(bridge, 'a', known)).map((d) => d.ore), [undefined, undefined, 'copper-ore']);
+  assert.deepEqual(walks, [1, 1, 1, 0]);
+});
+
+test('a line that was not followed to its end is of an unknown ore: 3000 belts are followed, 3001 are not', { skip }, async () => {
+  const belts = (n: number, end?: string): Piece[] => Array.from({ length: n }, (_, i) => ({ x: i, y: 0, to: i + 1 < n ? [i + 2] : [], ...(i === 0 ? { on: ['iron-ore'] } : i === n - 1 && end ? { on: [end] } : {}) }));
+  const ends = (n: number) => [twoEmpty[0]!, { x: n - 0.5, y: 2, empty: true, drop: [n - 1, 0] as [number, number] }];
+  const ores = async (n: number, end?: string) => (await readDrills(drawn({ belts: belts(n, end), drills: ends(n) }).bridge, 'a')).map((d) => d.ore);
+  assert.deepEqual(await ores(MAX_BELTS), ['iron-ore', 'iron-ore']);
+  assert.deepEqual(await ores(MAX_BELTS + 1), [undefined, undefined]);
+  assert.deepEqual(await ores(MAX_BELTS + 1, 'copper-ore'), [undefined, undefined]);
+  assert.deepEqual(await ores(MAX_BELTS + 100, 'copper-ore'), [undefined, undefined], 'nor is the rest of it a line of its own');
+  // nothing on the belts followed: still not known, whatever its drills dug
+  const m = new Memory(), bare = belts(MAX_BELTS + 1).map(({ on: _, ...b }) => b);
+  noteDug(m, [{ x: 0.5, y: 2, ore: 'iron-ore' }], { tick: 1, wall: 1 });
+  for (const memory of [undefined, m]) assert.equal((await readDrills(drawn({ belts: bare, drills: [twoEmpty[0]!] }).bridge, 'a', [], memory))[0]!.ore, undefined);
+  // the last look of move_drills refuses it too
+  const last = lua(LINE_ORES, belts(MAX_BELTS + 1), [], "{player = 'a', at = {{x = 0, y = 0}}}").ores as string[];
+  assert.ok(last.some((x) => x !== 'iron-ore'));
 });
