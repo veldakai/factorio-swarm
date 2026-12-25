@@ -185,7 +185,7 @@ if pick then
   local q = {name = pick.name, enabled = pick.enabled, machines = machines(pick), fluid = false, products = #pick.products, ingredients = {}, built = (item.place_result or item.place_as_equipment_result or item.type == 'module' or item.type == 'armor' or item.type == 'gun') and true or false, rate = {energy = pick.energy, amount = 1, bonus = pick.productivity_bonus or 0}}
   for _, i in ipairs(pick.ingredients) do if i.type == 'fluid' then q.fluid = true else q.ingredients[#q.ingredients+1] = {name = i.name, amount = i.amount} end end
   for _, p in ipairs(pick.products) do if p.type == 'fluid' then q.fluid = true elseif p.name == A.item then q.rate.amount = (p.amount or (p.amount_min + p.amount_max) / 2) * (p.probability or 1) end end
-  for _, m in ipairs(q.machines) do local e = prototypes.entity[m] o.kinds[m] = {speed = e.get_crafting_speed(), slots = e.module_inventory_size or 0} end
+  for _, m in ipairs(q.machines) do local proto = prototypes.entity[m] o.kinds[m] = {speed = proto.get_crafting_speed(), slots = proto.module_inventory_size or 0} end
   for _, n in ipairs(A.speeds) do local i = prototypes.item[n] o.speeds[n] = i and i.module_effects and i.module_effects.speed or nil end
   for _, c in ipairs(pick.prototype.surface_conditions or {}) do
     local v = surf.get_property(c.property)
