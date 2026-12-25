@@ -160,3 +160,56 @@ test('real: steel at the end of a circuit belt whose only consumer is an inserte
   const [j] = judge([end(lanes([steel, steel], [circuit, []]), on('assembling-machine-1', [...circuit, ...gear, ...plate], circuit))]);
   assert.deepEqual(j!.foreign, steel);
 });
+
+// a dead end is judged by who takes at its tile or nearer to the end, whatever hangs on the line further up
+const pipe = ['pipe'];
+const acid = (n = 0, over: Partial<Taker> = {}): Taker => on('chemical-plant', ['iron-plate', 'sulfur', 'water'], plate, { x: 7, y: 9, on: n, here: pipe, ...over });
+const upstream = [on('stone-furnace', plate, plate, { x: 60 }), on('chemical-plant', [...plate, ...pipe], [], { x: 80 }), { ...on('passive-provider-chest', []), takes: 'any' as const, x: 90 }];
+const long = (t: End['tail'], ...takers: Taker[]): End => ({ ...end(t, ...takers, ...upstream), whole: false });
+const pipes = lanes([pipe, []], [[...plate, ...pipe], []], [plate, []], [plate, []]);
+
+test('real: 3 pipes at the dead end of an iron belt of over 400 tiles with a chest and pipe users upstream; the acid plant starves', () => {
+  const [j] = judge([long(pipes, acid())]);
+  assert.deepEqual([j!.foreign, j!.at, j!.from], [pipe, { x: 0.5, y: -58 }, { x: 1.5, y: -58 }]);
+  assert.deepEqual(j!.waiting.map((t) => t.name), ['chemical-plant']);
+  assert.equal(judge([{ ...long(pipes, acid()), whole: true }]).length, 1, 'a chest upstream of a line known whole');
+  const mixed = [...lanes([pipe, pipe]), { x: 1.5, y: -58, items: [...plate, ...pipe] }];
+  assert.equal(judge([long(mixed, acid())]).length, 1, 'both lanes stuck: what lies behind a side-load is held too');
+  assert.deepEqual(judge([long([...lanes([pipe, []]), mixed[1]!], acid())]), [], 'one lane stuck: it may come on the other');
+});
+
+test('a long dead end: who can still take the item, or may, keeps it silent', () => {
+  quiet(
+    { ...long(pipes, acid()), dead: false },
+    long(pipes, acid(0, { waiting: false })),
+    long(pipes, acid(0, { here: [...plate, ...pipe] })),
+    long(pipes, acid(), on('assembling-machine-2', pipe, [], { on: 0 })), // it uses pipes at the end
+    long(pipes, acid(), { ...on('iron-chest', []), takes: 'any', on: 0 }),
+    { ...long(pipes, acid()), unknown: [0] }, // a machine without a recipe, an inserter not seen
+    long(pipes, acid(), acid(3, { here: plate })), // its other inserter finds plates
+    long(pipes, acid(1)), // plates lie on its own tile
+    long(lanes([pipe, []], [pipe, []]), acid()), // no plates seen behind: not arrived
+    long(lanes([pipe, []], [[], plate]), acid()), // they come on the other lane
+    long(lanes([[], []], [pipe, []], [plate, []]), acid(1)), // the pipe still moves on
+    long(row(plate, circuit), on('assembling-machine-1', [...plate, ...circuit], circuit, { on: 0, here: plate })), // a two item belt, one short
+    long(row(plate, plate), acid(0, { here: plate })),
+    long(pipes),
+  );
+});
+
+test('a long dead end: only those at the tile or nearer to the end count', () => {
+  const user = (n: number) => on('assembling-machine-2', pipe, [], { x: 20, on: n });
+  assert.equal(judge([long(pipes, acid(), user(1))]).length, 1, 'the pipes on the last tile went past the pipe user');
+  assert.deepEqual(judge([long(pipes, acid(), user(1))])[0]!.from, { x: 0.5, y: -58 }, 'the one at its tile is left to it');
+  assert.equal(judge([{ ...long(pipes, acid()), unknown: [1] }]).length, 1);
+  const past = lanes([plate, []], [pipe, []], [plate, []]);
+  assert.deepEqual(judge([long(past, acid(1))])[0]!.foreign, pipe, 'plates beyond the last machine are not named');
+  quiet(long(past, acid(1), acid(0, { x: 30, waiting: false, lacks: [], here: plate }))); // a machine at the end still draws plates
+});
+
+test('more of the same item further up is named by stretches, the lifted tiles not', () => {
+  const at = (x: number, item = 'pipe') => ({ x: x + 0.5, y: -58, item });
+  const [j] = judge([{ ...long(pipes, acid()), more: [at(0), at(1), at(40), at(41), at(42, 'wood'), at(300)] }]);
+  assert.deepEqual(j!.more, [{ from: { x: 41.5, y: -58 }, to: { x: 40.5, y: -58 } }, { from: { x: 300.5, y: -58 }, to: { x: 300.5, y: -58 } }]);
+  assert.equal(judge([long(pipes, acid())])[0]!.more, undefined);
+});

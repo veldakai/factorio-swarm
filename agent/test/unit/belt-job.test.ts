@@ -245,3 +245,29 @@ test('a stay run under an order gets the line before a model step', async () => 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a dead end of a line longer than is read: report, job and offer, each with the pipes further up', async () => {
+  const at = (x: number) => ({ x, y: 142.5, item: 'pipe' });
+  const long: End = {
+    whole: false, dead: true, sources: [], more: [at(0.5), at(40.5), at(41.5), at(90.5)],
+    tail: [{ x: 0.5, y: 142.5, items: ['pipe'], lanes: [['pipe'], []] }, { x: 1.5, y: 142.5, items: ['iron-plate'], lanes: [['iron-plate'], []] }],
+    takers: [{ name: 'chemical-plant', x: 0.5, y: 145.5, takes: ['iron-plate', 'sulfur'], lacks: ['iron-plate'], here: ['pipe'], waiting: true, on: 0 }, { name: 'passive-provider-chest', x: 60.5, y: 140.5, takes: 'any', waiting: false }],
+  };
+  const r = rig();
+  r.world.ends = [long];
+  const agent = r.agent('a1');
+  assert.equal(await agent(), undefined, '39 tiles off: a nearer one goes first');
+  r.pass(LOOK_MS);
+  const job = await agent();
+  assert.equal(r.texts()[0], 'Belt blocked at 0.5, 142.5: pipe stands there, chemical-plant waits; likely from somewhere not seen. More of it further up on the line: 41.5, 142.5 to 40.5, 142.5 and 90.5, 142.5.');
+  assert.match(job!.text, /call clear_belt with from_x 0.5, from_y 142.5, to_x 0.5, to_y 142.5.*\nMore of it lies further up on this line: 41.5, 142.5 to 40.5, 142.5 and 90.5, 142.5\. Clear those tiles with clear_belt too, before the end/s);
+  r.end();
+  const s = rig();
+  s.world.ends = [long];
+  await s.board.addPlan('human:pat', 'NOW: build the silo');
+  const offer = s.offer('a1');
+  assert.equal(await offer(), undefined);
+  s.pass(OFFER_MS + LOOK_MS);
+  assert.match((await offer())!, /nobody is free: pipe stands there.*call clear_belt .*to_y 142.5\. More of it lies further up/);
+  s.end();
+});

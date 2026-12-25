@@ -102,6 +102,10 @@ const OFFER_KEY = 'belt-offer';
 export const FIGHT = /\b(attack|fight|kill|defen[cd]|nests?|clear_nest|biters?|enem(y|ies)|spawners?)/i;
 
 type TellBoard = Pick<Board, 'claimFuel' | 'message' | 'events'>;
+/** Where more of the same items lies further up on the line: undefined when none was seen. */
+const furtherUp = (j: Jam) => j.more?.length
+  ? `${j.more.slice(0, 3).map((m) => (m.from.x === m.to.x && m.from.y === m.to.y ? '' : `${m.from.x}, ${m.from.y} to `) + `${m.to.x}, ${m.to.y}`).join(' and ')}${j.more.length > 3 ? ` and ${j.more.length - 3} more places` : ''}`
+  : undefined;
 const blocked = (j: Jam) => `Belt blocked at ${where(j)}:`;
 /** Says a jam not said lately, by any agent or before a restart (the board's events keep every line). */
 async function tell(board: TellBoard, agent: string, jams: Jam[], tick: number, now: number): Promise<void> {
@@ -109,7 +113,7 @@ async function tell(board: TellBoard, agent: string, jams: Jam[], tick: number, 
   const jam = jams.find((j) => !sent.some((m) => String(m.text).startsWith(blocked(j)) && now - m.at < SAY_MS));
   if (!jam || !(await board.claimFuel(agent, [CLAIM_KEY], CLAIM_MS)).length) return;
   const waits = [...new Set(jam.waiting.map((t) => t.name))].join(' and ');
-  await board.message(agent, 'all', `${blocked(jam)} ${jam.foreign.join(', ')} stands there, ${waits} waits; likely from ${sourceText(jam.sources)}.`, tick, true);
+  await board.message(agent, 'all', `${blocked(jam)} ${jam.foreign.join(', ')} stands there, ${waits} waits; likely from ${sourceText(jam.sources)}.${furtherUp(jam) ? ` More of it further up on the line: ${furtherUp(jam)}.` : ''}`, tick, true);
 }
 
 /** What the board says of the jobs at a place: how many are spent, when the last one failed, whether it is gone now and whether it came back.
@@ -171,13 +175,14 @@ export function beltOffer(o: BeltJobOptions): () => Promise<string | undefined> 
       if (!(await o.board.claimFuel(o.agent, [OFFER_KEY], LOOK_MS)).length) return undefined;
       await o.board.message(o.agent, 'all', `${start}to ${o.agent}.`, tick, true);
       await o.board.claimFuel(o.agent, [OFFER_KEY], 0);
-      return `Belt blocked at ${where(j)} and nobody is free: ${j.foreign.join(', ')} stands there. Your order stays first; when it allows, ${clearCall(j)}.`;
+      return `Belt blocked at ${where(j)} and nobody is free: ${j.foreign.join(', ')} stands there. Your order stays first; when it allows, ${clearCall(j)}.${furtherUp(j) ? ` ${clearMore(j)}` : ''}`;
     }
     return undefined;
   };
 }
 
 const clearCall = (j: Jam) => `call clear_belt with from_x ${j.from.x}, from_y ${j.from.y}, to_x ${j.at.x}, to_y ${j.at.y}`;
+const clearMore = (j: Jam) => `More of it lies further up on this line: ${furtherUp(j)}. Clear those tiles with clear_belt too, before the end and while the belt still stands, or it jams again in minutes; leave what a machine up there uses.`;
 
 export function jobText(j: Jam, back: boolean): string {
   const names = j.foreign.join(', '), waits = [...new Set(j.waiting.map((t) => `${t.name} at ${t.x}, ${t.y}`))].join(' and ');
@@ -187,6 +192,7 @@ export function jobText(j: Jam, back: boolean): string {
     j.sources.length
       ? `Fix the source first: ${sourceText(j.sources)} can still put ${names} on this belt. Stop that (turn, move or take up what drops it), or the jam comes back. Then ${clear}`
       : `The source was not seen. First ${clear} Then look upstream for what puts ${names} on it.`,
+    ...(furtherUp(j) ? [clearMore(j)] : []),
     'Put what came off into a chest that already holds the same item (not one that feeds the belt), else keep it in your bag.',
     'Then call finish_task with status done, or failed with the reason.',
   ].join('\n');
