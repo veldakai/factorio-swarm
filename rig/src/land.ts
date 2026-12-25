@@ -21,7 +21,7 @@ export function run(cmd: string, args: string[], cwd: string, opts: { env?: Reco
   return { ok: r.status === 0 && !r.error, out: ((r.stdout ?? '') + (r.stderr ?? '')).trimEnd() + (timedOut ? `\n(timed out after ${(opts.timeoutMs ?? GIT_MS) / 1000} s)` : '') };
 }
 const git = (cwd: string, args: string[], opts?: { env?: Record<string, string>; timeoutMs?: number }): Out => run('git', args, cwd, opts);
-const lines = (s: string): string[] => s.split('\n').map((l) => l.trim()).filter(Boolean);
+export const lines = (s: string): string[] => s.split('\n').map((l) => l.trim()).filter(Boolean);
 const real = (p: string): string => { try { return fs.realpathSync(p); } catch { return p; } };
 
 /** Paths with uncommitted changes (tracked or untracked) in a checkout. */
@@ -229,16 +229,16 @@ export type CleanRow = { path: string; action: 'keep' | 'remove' | 'removed' | '
 export const CLEAN_IDLE_HOURS = 2;
 
 /** A git call that has to succeed, as bytes: file contents are not always UTF-8. A failure or a timeout throws. */
-function call(cwd: string, args: string[], input?: Buffer): { stdout: Buffer; stderr: string } {
+export function call(cwd: string, args: string[], input?: Buffer): { stdout: Buffer; stderr: string } {
   const r = spawnSync('git', args, { cwd, input, timeout: GIT_MS, maxBuffer: 512 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   if (r.status !== 0 || r.error) throw new Error(`git ${args.find((a) => !a.startsWith('-'))} failed in ${cwd}: ${r.error?.message ?? String(r.stderr)}`);
   return { stdout: r.stdout, stderr: String(r.stderr).trim() };
 }
-const read = (cwd: string, args: string[]): string => call(cwd, args).stdout.toString('utf8');
+export const read = (cwd: string, args: string[]): string => call(cwd, args).stdout.toString('utf8');
 /** The path as the file system spells it, so that paths differing only in letter case compare equal. */
-const onDisk = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return p; } };
+export const onDisk = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return p; } };
 /** Commit hash to patch id, for the non-merge commits git log selects. An empty commit has none. */
-function patchIds(main: string, range: string[]): Map<string, string> {
+export function patchIds(main: string, range: string[]): Map<string, string> {
   const log = call(main, ['log', '-p', '--no-merges', '--no-color', '--no-ext-diff', '--no-textconv', '--full-index', '--format=commit %H', ...range]).stdout;
   // --verbatim: a change of whitespace alone is a change
   return new Map(lines(call(main, ['patch-id', '--verbatim'], log).stdout.toString('utf8')).map((l) => { const [id, hash] = l.split(' '); return [hash, id]; }));
