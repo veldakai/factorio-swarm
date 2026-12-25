@@ -591,8 +591,10 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const short = !!least && !opening && !p.alone && inNet < least.lasers + gl && inNet >= p.lasers.length + mend + gl && p.lasers.length >= GUARD.least && !outranged(p.lasers, r.foes).length;
     const leftOut = short ? least!.lasers - p.lasers.length - mend : 0;
     if (short) { least = { lasers: p.lasers.length + mend, poles: poled, packs: least!.packs }; inStore = []; }
-    // A block on its own is drawn whole with two thirds of its lasers in the store: fewer do not hold it, and no block covers it.
-    if (p.alone && least) { least = { lasers: Math.ceil(p.lasers.length * ENOUGH) + (baits.length ? mend : 0), poles: poled, packs: least.packs }; inStore = []; }
+    // A block on its own is drawn whole with four fifths of its lasers in the store: fewer do not hold it, and no block covers it.
+    // At two thirds, the least that stand, one lost laser would have it given up.
+    const aloneLeast = Math.ceil((p.lasers.length * 4) / 5);
+    if (p.alone && least) { least = { lasers: aloneLeast + (baits.length ? mend : 0), poles: poled, packs: least.packs }; inStore = []; }
     // Block by block: a substation as long as the store has one, medium poles only for the blocks that have none.
     const sub = kindOf(SUBSTATION), medium = kindOf(MEDIUM), polesFor = (n: number, k: Kind) => blockAt({ x: 0, y: 0 }, { x: 0, y: 1 }, n, k).poles.length;
     const stored = (name: string) => Math.max(0, (net!.supply[name] ?? 0) - owed(name));
@@ -600,19 +602,27 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     for (const [i, b] of [p, ...inStore].entries()) {
       const big_ = p.kind.name === SUBSTATION, one_ = i === 0 && big_ ? parts(p) : polesFor(b.lasers.length, sub);
       asked += one_;
-      if (subs >= one_) subs -= one_;
+      if (big_ && subs >= one_) subs -= one_;
       else mediums += !big_ ? (i === 0 ? SPARE_POLES * parts(p) : b.poles.length + 2) : polesFor(b.lasers.length, medium) + 2;
     }
     const fewPoles = mediums > stored(MEDIUM), isSub = p.kind.name === SUBSTATION;
-    const poleName = !fewPoles ? p.kind.name : isSub ? `${SUBSTATION} (or as substitute ${mediums} ${MEDIUM}, there ${stored(MEDIUM)})` : `${SUBSTATION} (${asked}), or as substitute ${MEDIUM}`;
+    const poleName = !fewPoles || (!isSub && stored(SUBSTATION) > 0) ? p.kind.name : isSub ? `${SUBSTATION} (or as substitute ${mediums} ${MEDIUM}, there ${stored(MEDIUM)})` : `${SUBSTATION} (${asked}), or as substitute ${MEDIUM}`;
     const poles_ = isSub ? { there: stored(SUBSTATION), need: fewPoles ? asked : Math.min(asked, stored(SUBSTATION)) } : { there: stored(MEDIUM), need: mediums };
     // The guard comes out of the same store, before the block.
     const same = own_?.kind.name === p.kind.name ? gp : 0, besides = least ? Math.max(waiting, thirds(baits)) : 0;
     whole.lasers += gl; whole.packs += gl; whole.poles += same;
     const need = { lasers: (least?.lasers ?? p.lasers.length) + gl, packs: creeping ? 0 : p.lasers.length + gl, poles: poles_.need + same };
     const where = { chest: chest ? `the ${chest.name} at ${chest.position.x}, ${chest.position.y}` : 'a passive-provider-chest inside the logistic square of the roboport' }, job = { besides, stage: opening ? 1 : Math.max(p.lasers.length + besides, parts(p) + p.trees) }; // 1: the fewest robots there are (10) do for the opening
-    supplied.push(...lacking(p.lasers.length + gl, parts(p) + same, poleName, p.trees, { ...have(p), poles: poles_.there }, where, { ...job, whole, least: need }));
-    if (own_ && !same && stored(own_.kind.name) < gp) supplied.push(`bring for the guard of the store: ${own_.kind.name} needed ${gp}, there ${stored(own_.kind.name)}`);
+    // A refused block on its own asks for all of it and not only the least to go: one trip.
+    const toBring = (h_: { lasers: number; poles: number }, l: typeof need) => (p.alone && (h_.lasers < l.lasers || h_.poles < l.poles) ? { ...l, lasers: l.lasers + p.lasers.length - aloneLeast } : l);
+    const here = { ...have(p), poles: poles_.there };
+    supplied.push(...lacking(p.lasers.length + gl, parts(p) + same, poleName, p.trees, here, where, { ...job, whole, least: toBring(here, need) }));
+    if (own_ && !same) {
+      const there = stored(own_.kind.name), line = `${own_.kind.name} needed ${gp}, there ${there}`, list = supplied.findIndex((m) => m.startsWith('bring in one trip'));
+      // For a block on its own the guard's poles of another kind stand in the same list.
+      if (p.alone && list >= 0) supplied[list] += `; for the guard of the store ${line}, missing ${Math.max(0, gp - there)}`;
+      else if (there < gp) supplied.push(`bring for the guard of the store: ${line}`);
+    }
     missing.push(...supplied);
     if (way) notes.push(`the way as far as the roboport reaches: ${1 + rest.length} blocks, ${total} lasers, ${Math.round((total * LASER_WATTS * r.rate) / 1e5) / 10} MW when all fire at once${way.left.length ? `; ${said(way.left)} stand beyond it and need the next roboport` : ''}`);
     if (short) notes.push(`drawn with what is there: this block of ${p.lasers.length} ${LASER} alone, the store holds ${inNet}. Left out: ${leftOut} ${LASER} for ${next.length ? `the ${next.length} blocks after it (${sum(next)}) and their mending` : 'the spare that replaces what falls'}; bring them before the next stage`);
@@ -653,8 +663,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     // Supply for the guard or the block but not both: the guard goes up alone.
     const h_ = have(p), each = h_.each;
     if (own_ && !o.dryRun && supplied.length && missing.length === supplied.length && h_.lasers >= gl && (creeping || h_.packs >= gl) && stored(own_.kind.name) >= gp && h_.robots > 0 && h_.watts >= gl * each) {
-      own_.short = lacking(p.lasers.length, parts(p), poleName, p.trees, { ...h_, lasers: h_.lasers - gl, packs: h_.packs - gl, poles: poles_.there - same, watts: h_.watts - gl * each }, where,
-        { ...job, whole: { lasers: whole.lasers - gl, packs: whole.packs - gl, poles: whole.poles - same }, least: { lasers: need.lasers - gl, packs: creeping ? 0 : need.packs - gl, poles: need.poles - same } });
+      const after_ = { ...h_, lasers: h_.lasers - gl, packs: h_.packs - gl, poles: poles_.there - same, watts: h_.watts - gl * each };
+      own_.short = lacking(p.lasers.length, parts(p), poleName, p.trees, after_, where,
+        { ...job, whole: { lasers: whole.lasers - gl, packs: whole.packs - gl, poles: whole.poles - same }, least: toBring(after_, { lasers: need.lasers - gl, packs: creeping ? 0 : need.packs - gl, poles: need.poles - same }) });
       missing.length = 0;
     }
     // Only robots lack: between two stages of a creep they are waited for.

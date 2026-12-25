@@ -725,11 +725,11 @@ const openCreep = async (ports: number, more: Site = {}) => {
 };
 test('creep on open ground with a front that cannot cover a next block draws one forward out of every reach and asks for no roboport', async () => {
   for (const ports of [1, 3]) {
-    // The stores as they were, without a guard: 30 lasers are drawn for, and the guard's come on top of the two thirds.
+    // The stores as they were, without a guard: 30 lasers are drawn for, and the guard's come on top of the four fifths.
     const bare = await openCreep(ports);
     assert.match(bare.plan!, /^30 laser/, bare.plan);
     assert.equal(bare.roboport_at, undefined, bare.next);
-    const r = await openCreep(ports, { lasers: GUARDED });
+    const r = await openCreep(ports, { lasers: GUARDED, nets: [{ id: 1, free: 35, all: 35, supply: { 'laser-turret': 24, 'medium-electric-pole': 24, substation: 6 } }] });
     assert.equal(r.ok, true, r.reason ?? r.next);
     assert.equal(r.roboport_at, undefined, r.next);
     assert.match(r.plan!, /^30 laser/, r.plan);
@@ -744,14 +744,26 @@ test('a creep that no block and no nearer roboport can help says so and asks for
   assert.match(r.next!, /^no block fits ahead of the front at -618, -100, and another roboport would not help: .* 15 tiles nearer to the nest than the one at -618, -88/);
 });
 
-test('a block on its own goes with two thirds of its lasers in the store: 23 of 30 go, 13 are 7 short', async () => {
+test('a block on its own goes with four fifths of its lasers in the store: 24 of 30 go, 23 do not', async () => {
   const stock = (n: number) => openCreep(1, { lasers: GUARDED, nets: [{ id: 1, free: 35, all: 35, supply: { 'laser-turret': n, 'medium-electric-pole': 24, substation: 6 } }] });
-  const some = await stock(23), few = await stock(13), least = await stock(20), under = await stock(19);
-  assert.equal(some.ok, true, some.reason);
-  assert.match(some.notes!.join(), /a block on its own of 30 laser-turret, the store holds 23: .* bring 7 laser-turret/);
-  assert.deepEqual([least.ok, under.ok], [true, false], under.reason);
-  assert.equal(few.ok, false);
-  assert.match(few.missing!.join(), /laser-turret needed 20, there 13, missing 7/);
+  const least = await stock(24), under = await stock(23);
+  assert.equal(least.ok, true, least.reason);
+  assert.match(least.notes!.join(), /a block on its own of 30 laser-turret, the store holds 24: .* bring 6 laser-turret/);
+  assert.equal(under.ok, false, under.notes?.join());
+});
+
+test('the refusal of a block on its own names in its own line all to bring for the whole block, not the least to go', async () => {
+  const r = await openCreep(1, { lasers: GUARDED, nets: [{ id: 1, free: 35, all: 35, supply: { 'laser-turret': 19, 'medium-electric-pole': 24, substation: 6 } }] });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /bring in one trip [^:]*: laser-turret needed 30, there 19, missing 11 \(whole nest \d+\); (substation|medium-electric-pole) needed \d+, there \d+, missing 0 /);
+});
+
+test('a plan of medium poles counts no substation for them: 3 substations and no medium pole are refused', async () => {
+  const r = await openCreep(1, { lasers: GUARDED, nets: [{ id: 1, free: 35, all: 35, supply: { 'laser-turret': 40, substation: 3 } }] });
+  assert.equal(r.ok, false, r.plan);
+  assert.match(r.plan!, /medium-electric-pole/);
+  assert.match(r.reason!, /medium-electric-pole needed \d+, there 0, missing \d+/);
+  assert.doesNotMatch(r.reason!, /substation/);
 });
 
 test('the stuck creep names no strike for a nest one block cannot take, so strike and creep do not send the caller to each other', async () => {
