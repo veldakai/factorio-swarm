@@ -72,6 +72,7 @@ const WANTS: Want[] = [
       'inserter: crusher metallic-asteroid-crushing > electric-furnace': 1,
       'long-handed-inserter: electric-furnace > assembling-machine-2 firearm-magazine': 1,
       'inserter: assembling-machine-2 firearm-magazine > hub': 1,
+      'inserter: hub > assembling-machine-2 firearm-magazine only iron-plate': 1,
     },
   },
 ];

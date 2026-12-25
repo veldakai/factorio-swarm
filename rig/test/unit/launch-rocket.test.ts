@@ -1,7 +1,7 @@
 // launch_rocket against fake hands: what is missing, what comes next, every refusal launches nothing, a failing sense ends it cleanly.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describe, hubSlots, kindsOf, lacking, launchRocket, listOrder, nextStep, comeBack, planLoad, siloState, STARTER_PACK, type Kind, type LaunchHands, type PartRecipe, type Platform } from '../../src/routines/launch-rocket.ts';
+import { countParts, describe, foundsText, hubSlots, kindsOf, lacking, launchRocket, listOrder, nextStep, comeBack, planLoad, scarce, secondsLeft, siloState, STARTER_PACK, type Kind, type LaunchHands, type PartRecipe, type Platform } from '../../src/routines/launch-rocket.ts';
 import { destinationRows, newPlatformButton, parseTree, siloButtons } from '../../src/layout.ts';
 import { Cancelled } from '../../src/cancel.ts';
 import { readFileSync } from 'node:fs';
@@ -25,7 +25,28 @@ test('what is missing counts the parts made, the part in work and what lies in t
 test('a built rocket misses nothing, although the counter starts again for the next one', () => {
   for (const stage of ['create_rocket', 'rocket_rising', 'rocket_ready', 'rocket_flying']) assert.deepEqual(siloState(silo({ parts: 3, stage }), RECIPE).missing, {}, stage);
   assert.equal(siloState(silo({ stage: 'rocket_ready' }), RECIPE).ready, true);
-  assert.match(describe(siloState(silo({ stage: 'rocket_ready', cargo: { [STARTER_PACK]: 1 } }), RECIPE)), /ready to launch; cargo: 1 space-platform-starter-pack/);
+  assert.match(describe(siloState(silo({ stage: 'rocket_ready', cargo: { [STARTER_PACK]: 1 } }), RECIPE)), /^ready: launch now, .* with 1 space-platform-starter-pack in it; 0 of 50 parts made for the next rocket$/);
+});
+
+test('the first words say whether a finished rocket stands there; its counter is never told as its own', () => {
+  const text = (o: Parameters<typeof silo>[0]) => describe(siloState(silo({ parts: 29, ...o }), RECIPE));
+  assert.equal(text({ stage: 'rocket_ready', cargo: { 'firearm-magazine': 100 } }), 'ready: launch now, a finished rocket stands in the silo with 100 firearm-magazine in it; 29 of 50 parts made for the next rocket');
+  assert.equal(text({ stage: 'rocket_ready' }), 'a finished rocket stands in the silo, empty: load it and launch; 29 of 50 parts made for the next rocket');
+  assert.match(text({ stage: 'rocket_rising', cargo: { pipe: 1 } }), /^the rocket is built and being raised \(about 15 s\); cargo: 1 pipe; 29 of 50 parts made for the next rocket$/);
+  assert.match(text({}), /^no finished rocket stands in the silo yet; no cargo; 29 of 50 rocket parts made; still to put in: 21 processing-unit/);
+});
+
+test('the rate comes from the counter over the last minutes, over a finished rocket too; too short or too old says nothing', () => {
+  const s = siloState(silo({ parts: 10 }), RECIPE), at = (...l: [number, number][]) => l.reduce((seen, [tick, parts]) => countParts(seen, tick, parts, 50), [] as ReturnType<typeof countParts>);
+  assert.equal(secondsLeft(s, at([0, 5], [3600, 10]), RECIPE), 495); // 5 a minute: 40 parts in 480 s, and 15 s to raise it
+  assert.equal(secondsLeft(s, at([0, 45], [3600, 0], [7200, 10]), RECIPE), 335);
+  assert.equal(secondsLeft(s, at([0, 5], [1799, 10]), RECIPE), undefined);
+  assert.equal(secondsLeft(s, at([0, 5], [1800, 10]), RECIPE), 255);
+  assert.equal(secondsLeft(s, at([0, 10], [3600, 10]), RECIPE), undefined);
+  assert.equal(at([0, 5], [36_001, 10]).length, 1); // seen too long ago
+  assert.equal(at([9000, 5], [10, 10]).length, 1); // another game
+  assert.equal(secondsLeft(siloState(silo({ stage: 'rocket_ready' }), RECIPE), [], RECIPE), 0);
+  assert.equal(scarce(siloState(silo({ parts: 40, input: { 'processing-unit': 1, 'low-density-structure': 3, 'rocket-fuel': 20 } }), RECIPE), RECIPE), 'processing-unit (1 in the silo, 9 still to come)');
 });
 
 test('lacking is what the bag does not cover, nothing at the exact number', () => {
@@ -36,7 +57,9 @@ test('the next step names what to bring, the pack, the platforms and the power',
   const s = siloState(silo({ parts: 40 }), RECIPE);
   assert.match(nextStep(s, { 'processing-unit': 10, 'low-density-structure': 10, 'rocket-fuel': 4 }, 'new', []), /^bring 6 rocket-fuel, or wait, the belt brings them, when inserters feed the silo; make one space-platform-starter-pack/);
   const ready = siloState(silo({ stage: 'rocket_ready' }), RECIPE);
-  assert.equal(nextStep(ready, { [STARTER_PACK]: 1 }, 'new', []), 'call launch_rocket with dry_run false');
+  assert.equal(nextStep(ready, { [STARTER_PACK]: 1 }, 'new', []), 'launch now: call launch_rocket with the same inputs and dry_run false');
+  assert.equal(nextStep(ready, {}, 'mike', [mike], false), 'name the cargo');
+  assert.equal(nextStep(siloState(silo({ stage: 'rocket_ready', cargo: { pipe: 1 } }), RECIPE), {}, 'mike', [mike], false), 'launch now: call launch_rocket with the same inputs and dry_run false');
   assert.match(nextStep(ready, {}, 'bravo', [mike]), /in orbit here: mike/);
   assert.match(nextStep(ready, {}, 'bravo', []), /target new makes the first/);
   assert.match(nextStep({ ...s, status: 'no_power' }, {}, 'new', []), /fix_power/);
@@ -45,14 +68,15 @@ test('the next step names what to bring, the pack, the platforms and the power',
 test('the destination list goes by letter, capitals alike', () => assert.deepEqual(listOrder(['zulu', 'i like trains', 'mike', 'Alpha']), ['Alpha', 'i like trains', 'mike', 'zulu']));
 
 /** Hands with a silo that never changes by itself; log holds every act. */
-function hands(o: { open?: () => Opened; bag?: Record<string, number>; platforms?: Platform[]; none?: boolean; hub?: { stock: Record<string, number>; free: number; size: number }; alarm?: boolean; stuck?: boolean } = {}) {
+function hands(o: { tick?: () => number; things?: unknown[]; open?: () => Opened; bag?: Record<string, number>; platforms?: Platform[]; none?: boolean; hub?: { stock: Record<string, number>; free: number; size: number }; alarm?: boolean; stuck?: boolean } = {}) {
   // What the look into a platform's hub reads, by its Lua.
   const reply = (code: string): unknown => {
+    if (code.includes('return tostring(game.tick)')) return o.tick?.() ?? 0;
     if (code.includes('physical_position')) return { health: 300, alerts: o.alarm ? [{ key: 'hit', d: 0, fresh: true, tick: 0 }] : [], now: 0 };
     if (code.includes('cursor_ghost')) return { surface: 'platform-1', opened: 0, mode: 3, zoom: 1, tick: 1 };
     if (code.includes('q.surface.name')) return { name: 'platform-1' };
     if (code.includes('hub_main')) return o.hub ?? { stock: {}, free: 59, size: 59 };
-    if (code.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [[0, 0]], tileGhosts: [], things: [] };
+    if (code.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [[0, 0]], tileGhosts: [], things: o.things ?? [] };
     if (code.includes('A.names')) return [];
     return code.includes('force.platforms') ? { here: 'nauvis', list: o.platforms ?? [] } : RECIPE;
   };
@@ -217,7 +241,7 @@ test('a full hub is said before anything is loaded or clicked, also in dry_run; 
     const { h, log } = hands({ platforms: [mike], open, bag: { 'iron-plate': 100 }, hub: { stock, free: 0, size: 59 } });
     const r = await launchRocket(h, { at, target: 'mike', cargo: { item: 'iron-plate' }, dryRun });
     assert.equal(r.ok, false);
-    assert.equal(r.reason, 'the hub of mike is full (59 of 59 slots: 23 metallic-asteroid-chunk, 20 carbonic-asteroid-chunk, 12 oxide-asteroid-chunk, ...): the game lets no rocket go there. Next: free slots with orbital_drop (it sends items down to the planet, one item per call: a mixed hub needs one call per kind), then call again');
+    assert.equal(r.reason, 'a finished rocket stands in the silo with 5 iron-plate in it. the hub of mike is full (59 of 59 slots: 23 metallic-asteroid-chunk, 20 carbonic-asteroid-chunk, 12 oxide-asteroid-chunk, ...): the game lets no rocket go there. Next: free slots with orbital_drop (it sends items down to the planet, one item per call: a mixed hub needs one call per kind), then call again');
     assert.ok(log.includes('hover') && !log.some((l) => /insert|click/.test(l)), log.join());
   }
   const r = await launchRocket(hands({ platforms: [mike], open, hub: { stock, free: 1, size: 59 } }).h, { at, target: 'mike', dryRun: true });
@@ -423,4 +447,87 @@ test('hub slots: what tops up a stack takes none, one piece more takes one', () 
   assert.equal(hubSlots({ 'iron-plate': 20 }, { 'iron-plate': 80 }, KINDS), 0);
   assert.equal(hubSlots({ 'iron-plate': 21 }, { 'iron-plate': 80 }, KINDS), 1);
   assert.equal(hubSlots({ 'iron-plate': 100, pipe: 1 }, { 'iron-plate': 200 }, KINDS), 2);
+});
+
+/** A silo that makes a part every `every` seconds from what inserters bring, on a clock that only the wait moves. x: a place of its own, the counts are kept by silo. */
+function feeding(t: { mock: { timers: { enable(o: object): void; setTime(ms: number): void } } }, x: number, o: { parts: number; every: number; stop?: number }) {
+  let ms = 1_000_000;
+  t.mock.timers.enable({ apis: ['Date'], now: ms });
+  const start = ms, made = () => o.parts + Math.floor((ms - start) / 1000 / o.every);
+  const w = hands({ platforms: [mike], bag: { 'firearm-magazine': 100 }, tick: () => Math.round((ms - start) * 60 / 1000) + 100, open: () => {
+    const n = made(), loaded: Record<string, number> = w.log.some((l) => l.endsWith('firearm-magazine')) ? { 'firearm-magazine': 100 } : {};
+    return n >= 50 ? silo({ parts: n - 50, stage: 'rocket_ready', status: 'waiting_to_launch_rocket', cargo: loaded }) : silo({ parts: n, cargo: loaded, input: { 'low-density-structure': 3, 'rocket-fuel': 3 } });
+  } });
+  w.h.nearby = (async () => [{ name: 'rocket-silo', position: { x, y: 0.5 }, reachable: true }]) as never;
+  let polls = 0;
+  w.h.until = (async (read: () => Promise<unknown>, pred: (v: unknown) => boolean, limit = 0, every = 50) => {
+    for (const end = ms + limit; ;) {
+      const value = await read();
+      if (pred(value)) return { held: true, value };
+      if (ms > end) return { held: false, value };
+      if (every >= 1000 && ++polls === o.stop) throw new Cancelled('alarm');
+      t.mock.timers.setTime(ms += every);
+    }
+  }) as never;
+  return { ...w, passed: () => (ms - start) / 1000 };
+}
+const MAGS = { target: 'mike', cargo: { item: 'firearm-magazine', count: 100 } };
+
+test('a wait at the silo: the cargo goes in first, the rocket is launched as soon as it is up', async (t) => {
+  const w = feeding(t as never, 101, { parts: 45, every: 10 }), r = await launchRocket(w.h, { at, ...MAGS, waitSeconds: 120 });
+  assert.equal(w.log.filter((l) => l.startsWith('insert')).join(), 'insert 100 firearm-magazine');
+  assert.ok(w.passed() >= 50 && w.passed() <= 60, String(w.passed()));
+  assert.match(r.reason!, /^a finished rocket stands in the silo with 100 firearm-magazine in it\. the launch buttons were not found/); // it went on to the launch
+  assert.ok(r.waited_seconds! >= 49);
+});
+
+test('a wait that would take longer than its limit ends as soon as the pace is known: minutes and the part it waits for, no failure', async (t) => {
+  const w = feeding(t as never, 102, { parts: 2, every: 10 }), r = await launchRocket(w.h, { at, ...MAGS, waitSeconds: 300 });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.launched, false);
+  assert.ok(w.passed() < 60, String(w.passed()));
+  assert.match(r.line!, /^assembling, come back in about \d+ minutes \(at the rate of the last minutes; it waits for processing-unit \(0 in the silo, 4\d still to come\)\): no finished rocket stands in the silo yet; cargo: 100 firearm-magazine; /);
+  // The next call knows the pace at once, without a wait too.
+  const again = await launchRocket(w.h, { at, ...MAGS, waitSeconds: 0 });
+  assert.equal(again.ok, true, again.reason);
+  assert.match(again.line!, /^assembling, come back in about \d+ minutes/);
+  assert.match((await launchRocket(w.h, { at, ...MAGS, dryRun: true })).line!, /finished in about \d+ minutes, it waits for processing-unit/);
+});
+
+test('a silo that makes nothing is watched for a minute, then named with what to bring', async (t) => {
+  const w = feeding(t as never, 103, { parts: 29, every: 1e9 }), r = await launchRocket(w.h, { at, ...MAGS, waitSeconds: 300 });
+  assert.equal(r.ok, false);
+  assert.ok(w.passed() >= 60 && w.passed() < 70, String(w.passed()));
+  assert.match(r.reason!, /^not launched, no finished rocket stands in the silo yet; .*29 of 50 rocket parts made.*bring 21 processing-unit/);
+});
+
+test('an attack ends the wait: nothing is clicked, and the same call goes on', async (t) => {
+  const w = feeding(t as never, 104, { parts: 40, every: 10, stop: 5 }), r = await launchRocket(w.h, { at, ...MAGS, waitSeconds: 300 });
+  assert.deepEqual([r.ok, r.launched, r.interrupted], [false, false, 'alarm']);
+  assert.match(r.reason!, /while you stood by for the rocket \(no finished rocket .*cargo: 100 firearm-magazine.*\)\. Next: the same call goes on$/);
+  assert.ok(!w.log.includes('click'));
+});
+
+test('target new in a dry run: the first words say that it would found another platform, and name those that exist', async () => {
+  const two = [mike, { ...mike, index: 2, name: 'Ramon', location: null }], w = { bag: { [STARTER_PACK]: 1 }, open: () => silo({ stage: 'rocket_ready' }) };
+  const r = await launchRocket(hands({ ...w, platforms: two }).h, { at, target: 'new', dryRun: true });
+  assert.match(r.line!, /^target new would found ANOTHER platform; you have mike \(nauvis\), Ramon \(on its way\): .*a finished rocket stands in the silo, empty/);
+  assert.deepEqual(Object.keys(r).slice(0, 2), ['ok', 'line']);
+  assert.match(foundsText([]), /your first platform/);
+});
+
+test('an answer beside a finished rocket calls the counter the next one\'s', async () => {
+  const open = (stage: string) => () => silo({ parts: 29, stage, cargo: { 'iron-plate': 5 } });
+  const ready = (await launchRocket(hands({ platforms: [mike], open: open('rocket_ready') }).h, { at, target: 'mike', dryRun: true })).silo!;
+  assert.deepEqual([ready.next_rocket_parts, 'parts' in ready, 'parts_needed' in ready], ['29 of 50', false, false]);
+  const made = (await launchRocket(hands({ platforms: [mike], open: open('building_rocket') }).h, { at, target: 'mike', dryRun: true })).silo!;
+  assert.deepEqual([made.next_rocket_parts, made.parts, made.parts_needed], [undefined, 29, 50]);
+});
+
+test('magazines for a ship that makes them from plates: the answer names the better cargo; for another ship or cargo it does not', async () => {
+  const things = [{ name: 'space-platform-hub', ghost: false, x: 0, y: 0, dir: 0, w: 8, h: 8 }, { name: 'inserter', ghost: false, x: 4.5, y: 1.5, dir: 12, w: 1, h: 1 }, { name: 'assembling-machine-2', ghost: false, x: 6.5, y: 2.5, dir: 0, w: 3, h: 3, recipe: 'firearm-magazine' }];
+  const ask = (more: object, item = 'firearm-magazine') => launchRocket(hands({ platforms: [mike], bag: { [item]: 100 }, open: () => silo({ stage: 'rocket_ready' }), ...more }).h, { at, target: 'mike', cargo: { item }, dryRun: true });
+  assert.match((await ask({ things })).advice!, /^mike makes magazines itself .*1000 iron-plate becomes 250 firearm-magazine on board, one of magazines brings 100/);
+  assert.equal((await ask({})).advice, undefined);
+  assert.equal((await ask({ things }, 'pipe')).advice, undefined);
 });

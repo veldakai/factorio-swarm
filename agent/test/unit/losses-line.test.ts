@@ -411,7 +411,7 @@ test('a run in the middle of a long tool: the tool ends, the call goes out befor
 });
 
 test('a run in the middle of launch_rocket: the call does not end it', async () => {
-  const { heard } = await cutRun('launch_rocket', { x: 200, y: 0, target: 'new platform', cargo: [], count: 0, dry_run: false }, 7500); // the losses are read every 5 s
+  const { heard } = await cutRun('launch_rocket', { x: 200, y: 0, target: 'new platform', cargo: [], count: 0, dry_run: false, wait_seconds: 0 }, 7500); // the losses are read every 5 s
   assert.match(heard, /could not walk to the silo: a cliff/);
   assert.doesNotMatch(heard, /something needs you at once/);
 });

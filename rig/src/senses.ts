@@ -381,6 +381,8 @@ export type Hovered = {
   ends?: { pickup: InserterEnd; drop: InserterEnd };
   /** Machines with module slots: how many, how many of them are empty, and the modules in the others. */
   modules?: { slots: number; empty: number; items?: Item[] };
+  /** Rocket silos only: what the silo does with its rocket (a finished one stands in it for all to see) and the cargo in it, which contents has too. */
+  rocket?: { stage: string; cargo?: Item[] };
   /** Chests with the red X set only: how many slots stay open. */
   limit?: number;
   /** Inserters and splitters, in alt mode only: the filter icons on them (an inserter draws the first 4 at most) and a splitter's priority arrows. */
@@ -505,6 +507,8 @@ if t == 'assembling-machine' or t == 'furnace' or t == 'lab' or t == 'mining-dri
   local m = e.get_module_inventory()
   if m and #m > 0 then modules = {slots = #m, empty = m.count_empty_stacks(), items = items(m)} end
 end
+local rocket
+if t == 'rocket-silo' then rocket = {stage = rev(defines.rocket_silo_status, e.rocket_silo_status), cargo = items(e.get_inventory(defines.inventory.rocket_silo_rocket))} end
 -- what alt mode and the hover panel show of fluids
 local fluid, ports
 if t == 'pipe' or t == 'pipe-to-ground' or t == 'storage-tank' then
@@ -546,7 +550,7 @@ return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, posi
   underground = t == 'underground-belt' and e.belt_to_ground_type or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,
-  ends = ends, limit = limit, slots = slots, filter = filter, modules = modules, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
+  ends = ends, limit = limit, slots = slots, filter = filter, modules = modules, rocket = rocket, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
 
 /** The entity under this player's cursor with what the hover panel shows, or null. */
 export async function hovered(b: Bridge, player: string): Promise<Hovered | null> {

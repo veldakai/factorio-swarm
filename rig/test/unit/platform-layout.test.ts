@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { FOUNDATION, needs, normalize, type Entry } from '../../src/routines/platform-build.ts';
-import { asteroidsOver, counts, due, gaps, holes, inTheWay, layoutNames, missing, mustBeEmpty, PACK_TILES, progress, readLayout, rockets, silent, silentText, stages, takesFromHub, type Layout } from '../../src/routines/platform-layout.ts';
+import { asteroidsOver, counts, due, gaps, holes, inTheWay, layoutNames, missing, mustBeEmpty, PACK_TILES, platesFeed, progress, readLayout, rockets, silent, silentText, stages, takesFromHub, type Layout } from '../../src/routines/platform-layout.ts';
 import type { Proto, Surface, Thing } from '../../src/routines/platform-look.ts';
 
 /** Width, height and kilograms on 2.1.28. */
@@ -82,7 +82,7 @@ test('the cargo ship from nothing: 5 rockets for the ship and a sixth with the s
 test('the stages: guns with what reloads them, then what makes magazines, then the rest; each floor hangs together and has no hole', () => {
   const [guns, line, rest] = stages(cargoPlan.things);
   assert.deepEqual(kinds(guns), { 'gun-turret': 6, 'fast-inserter': 6, 'solar-panel': 1 });
-  assert.deepEqual(kinds(line), { 'assembling-machine-2': 1, inserter: 6, 'long-handed-inserter': 1, 'electric-furnace': 1, crusher: 1, 'transport-belt': 8, 'asteroid-collector': 1, 'solar-panel': 2 });
+  assert.deepEqual(kinds(line), { 'assembling-machine-2': 1, inserter: 7, 'long-handed-inserter': 1, 'electric-furnace': 1, crusher: 1, 'transport-belt': 8, 'asteroid-collector': 1, 'solar-panel': 2 });
   assert.equal(line.find((p) => p.name === 'crusher')!.recipe, 'metallic-asteroid-crushing');
   assert.equal(guns.length + line.length + rest.length, cargoPlan.things.length);
   assert.deepEqual(kinds(stages(whole.things)[0]), { 'gun-turret': 6, 'fast-inserter': 8, 'transport-belt': 28, 'solar-panel': 1 });
@@ -111,7 +111,7 @@ test('a ship half built over Vulcanus, hub empty: the next load is what the guns
   const s = surface({ tiles: [...PACK_TILES, ...cargoPlan.tiles.slice(0, 141)], tileGhosts: cargoPlan.tiles.slice(141), things: [HUB, ...cargoPlan.things.map((p) => ({ name: p.name, ghost: !stands.includes(p), x: p.x, y: p.y, dir: p.dir, w: p.w, h: p.h }))] });
   assert.equal(s.tiles.length, 241);
   const list = rockets(cargoLack(s, {}, true), grams), first = counts(list[0].cargo);
-  assert.deepEqual([first['gun-turret'], first['solar-panel'], first['firearm-magazine'], first['fast-inserter'], first.thruster], [4, 2, 20, undefined, undefined]);
+  assert.deepEqual([first['gun-turret'], first['solar-panel'], first['firearm-magazine'], first['fast-inserter'], first.thruster], [4, 1, 20, undefined, undefined]);
   assert.ok(list.every((r) => r.kg <= 1000));
   assert.equal(counts(cargoLack(s, { 'firearm-magazine': 19 }, true))['firearm-magazine'], 1);
   assert.equal(counts(cargoLack(s, { 'firearm-magazine': 20 }, true))['firearm-magazine'], undefined);
@@ -209,4 +209,28 @@ test('a platform that makes science packs is no place for the ship', () => {
   }).filter((r) => r.name !== FOUNDATION);
   const way = inTheWay(whole, surface({ things: [HUB, ...rows.map((r) => thing(r))] }));
   assert.ok(way.some((w) => w.startsWith('assembling-machine-2 1.5,6.5')) && way.some((w) => w.startsWith('crusher 6,-2.5')), way.join('; '));
+});
+
+/** A layout as it stands on the platform, icons and all. */
+const standing = (p: typeof plan): Thing[] => [HUB, ...p.things.map((t) => ({ name: t.name, ghost: false, x: t.x, y: t.y, dir: t.dir, w: t.w, h: t.h, ...(t.recipe ? { recipe: t.recipe } : {}), ...(t.filters ? { filter: { mode: 'whitelist' as const, items: t.filters } } : {}) }))];
+
+test('plates from the hub become magazines: only with an inserter that stands, faces the hub and lets plates pass, and an assembler with that recipe', () => {
+  const rows = cargo.groups.flatMap((g) => g.rows), feed = rows.find((r) => r.x === 4.5 && r.y === 1.5)!, maker = rows.find((r) => r.recipe === 'firearm-magazine')!;
+  assert.deepEqual([platesFeed(standing(cargoPlan)), platesFeed(standing(plan))], [true, false]); // vulcanus-ship has no such inserter
+  assert.equal(platesFeed([HUB, thing(feed), thing(maker)]), true);
+  assert.equal(platesFeed([HUB, thing(feed, { filter: undefined }), thing(maker)]), true);
+  assert.equal(platesFeed([HUB, thing(feed, { ghost: true }), thing(maker)]), false);
+  assert.equal(platesFeed([HUB, thing(feed), thing(maker, { recipe: 'iron-stick' })]), false);
+  assert.equal(platesFeed([HUB, thing(feed, { dir: 4 }), thing(maker)]), false); // carries into the hub
+  assert.equal(platesFeed([HUB, thing(feed, { filter: { mode: 'whitelist', items: ['pipe'] } }), thing(maker)]), false);
+});
+
+test('a cargo ship that stands without the inserter for plates: only that is open, one inserter goes up, nothing is in the way', () => {
+  const s = surface({ tiles: [...PACK_TILES, ...cargoPlan.tiles], things: standing(cargoPlan).filter((t) => !(t.x === 4.5 && t.y === 1.5)) });
+  assert.deepEqual(inTheWay(cargoPlan, s), []);
+  const p = progress(small, cargoPlan.tiles, s);
+  assert.deepEqual([p.open.map((x) => `${x.name} ${x.x},${x.y}`), p.wrong], [['inserter 4.5,1.5'], []]);
+  assert.ok(due(cargoPlan.tiles, cargoPlan.things, s).things.some((x) => x.x === 4.5 && x.y === 1.5)); // its turn has come
+  assert.deepEqual(cargoLack(s, { ...cargo.spares, 'firearm-magazine': 800 }).map((x) => [x.item, x.count]), [['inserter', 1]]);
+  assert.deepEqual(cargoLack(s, { ...cargo.spares, inserter: 3, 'firearm-magazine': 800 }), []);
 });

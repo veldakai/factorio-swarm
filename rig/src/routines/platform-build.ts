@@ -13,7 +13,7 @@ import { FILTER_ICONS } from '../senses.ts';
 import type { Player } from '../player.ts';
 import { DIRECTIONS, face, ghostHand } from './ghost-hand.ts';
 import { howMany, LIFT, readKind } from './launch-rocket.ts';
-import { AMMO, asteroidsOver, counts, due, faces, gaps, holes, inTheWay, MAGAZINE, PACK_TILES, missing, progress, rockets, silent, silentText, takesFromHub, type Layout, type Rocket } from './platform-layout.ts';
+import { AMMO, asteroidsOver, counts, due, faces, gaps, holes, inTheWay, MAGAZINE, PACK_TILES, PLATES_BETTER, platesFeed, missing, progress, rockets, silent, silentText, takesFromHub, type Layout, type Rocket } from './platform-layout.ts';
 import type { Orders, Proto, Surface, Thing } from './platform-look.ts';
 import type { Pos } from '../senses.ts';
 
@@ -288,6 +288,8 @@ export type BuildResult = ViewResult & {
   /** The filters of the plan's inserters as their windows or icons show them now. */
   filters?: string[];
   /** A layout: whether all of it stands as the file says, what does not (recipe, direction, filters), what is in its way, the rockets still to send in their order, and the same as counts to make on the ground. */
+  /** The ship turns iron-plate from its hub into magazines (platform-layout.ts); advice says so where magazines are short. */
+  plates_feed?: boolean; advice?: string;
   layout?: string; finished?: boolean; wrong?: string[]; in_the_way?: string[]; loads?: Rocket[]; make?: Record<string, number>;
 };
 
@@ -525,6 +527,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     res.send = shipping(res.needs, stock, grams);
     const rockets = loads(res.send, grams);
     res.launches = rockets.length;
+    res.plates_feed = platesFeed(s.things) || undefined;
     res.line = `${s.tiles.length} foundation, ${built.length} things stand, ${ghosts.length + s.tileGhosts.length} ghosts open`;
     const unset = plan.things.flatMap((p) => {
       const t = p.recipe ? s.things.find((x) => sameSpot(x, p)) : undefined;
@@ -551,7 +554,9 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     // An inserter in the hub before the ghost has its filters would be built without them.
     const edge = plan.things.filter((p) => { const t = s.things.find((x) => sameSpot(x, p)); return (!t || (t.ghost && !filtersShown(t, p.filters ?? []))) && spills(p, plan, s); }).map((p) => `${p.name} ${p.x},${p.y}`);
     if (edge.length) res.next = `launch no inserter yet: first ${res.problems ? 'solve what problems says, then ' : ''}${again}, which gives the ghost of ${edge.join(', ')} its filters. Launch inserters after that`;
-    res.next = armFirst(s, protos, stock, onBelts) + res.next;
+    const arm = armFirst(s, protos, stock, onBelts);
+    if (arm.includes(MAGAZINE) && res.plates_feed) res.advice = `${res.platform} ${PLATES_BETTER}`;
+    res.next = arm + res.next;
   };
 
   /** The magazines on the belts, read only where the hub has none and guns that stand need them. */
@@ -638,6 +643,8 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
       // What the guns lack is the first load of the list.
       const bald = now.things.some((p) => { const t = p.filters && s.things.find((x) => sameSpot(x, p)); return p.filters && (!t || !filtersShown(t, p.filters)); });
       if (alarm) res.next = `${alarm}. ${load && !bald ? `Send first: ${load}. Then ${again}` : res.next}`;
+      res.plates_feed = platesFeed(s.things) || undefined;
+      if (res.plates_feed && (silent(s, stock, onBelts).magazines || list[0]?.cargo.some((c) => c.item === MAGAZINE))) res.advice = `${res.platform} ${PLATES_BETTER}`;
       if (locked.length) res.next += `. Research first what opens ${locked.join(', ')} (start_research)`;
     };
 

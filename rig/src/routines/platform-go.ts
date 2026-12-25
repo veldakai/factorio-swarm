@@ -8,7 +8,8 @@ import { MOUSE } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
 import { readHub, totals } from './orbital-drop.ts';
 import { fitZoom, FOUNDATION } from './platform-build.ts';
-import { layoutNames, readLayout, shipOf, type Layout, type Rate } from './platform-layout.ts';
+import { layoutNames, PLATES_BETTER, platesFeed, readLayout, shipOf, type Layout, type Rate } from './platform-layout.ts';
+import { readSurface } from './platform-look.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import type { Player } from '../player.ts';
 
@@ -76,6 +77,7 @@ export type GoResult = ViewResult & {
   fuel?: number; oxidizer?: number; thrusters?: Ready['thrusters']; turrets?: Ready['turrets']; hub_magazines?: number;
   /** The ready layout this ship is, when it is one. */ layout?: string;
   damaged?: string[]; /** What is missing or broken; line, note and reason say whether it holds the platform. */ not_ready?: string[]; note?: string;
+  /** With too few magazines in the hub: the better cargo, for a ship that turns iron-plate into them. */ advice?: string;
 };
 
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
@@ -517,6 +519,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const lacks = flies ? notReady(ready, now.at, need) : planned ? ['the thruster is still a ghost: it cannot fly yet', ...unbuilt(ready)] : ['no thruster: it cannot fly'];
     const finish = 'finish the platform with platform_build, or wait until the hub has built the thruster';
     if (lacks.length) res.not_ready = lacks;
+    if (flies && now.at !== null && hubShort(ready, now.at, need).length && platesFeed((await readSurface(h)).things)) res.advice = `${res.platform} ${PLATES_BETTER}`;
     let s = await plan();
     tell(now, s);
     const low = (from: string | null, hold: 'here' | 'next' | ''): string => (flies && !lowTanks(ready, from, need).length ? lowFuel(res.fuel!, res.oxidizer!, from, hold) : '');

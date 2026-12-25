@@ -57,6 +57,7 @@ import { planRoute } from '../../rig/src/safe-route.ts';
 import { lookByHand } from './by-hand-tool.ts';
 import { nestTool } from './nest-tool.ts';
 import { rocketTool } from './rocket-tool.ts';
+import { launchText, nextParts, rocketText } from '../../rig/src/routines/launch-rocket.ts';
 import { platformTool } from './platform-tool.ts';
 import { baseTool } from './base-tool.ts';
 import { orbitalTool } from './orbital-tool.ts';
@@ -403,8 +404,11 @@ function facing(type: string, n: number | undefined): { direction?: string; carr
   return ['transport-belt', 'underground-belt', 'splitter', 'fluid-turret'].includes(type) ? { direction: d } : {};
 }
 
+const itemCounts = (l: { name: string; count: number }[] = []): Record<string, number> => { const out: Record<string, number> = {}; for (const i of l) out[i.name] = (out[i.name] ?? 0) + i.count; return out; };
+
 function hoveredOut(v: Hovered): Record<string, unknown> {
-  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), ...(v.limit === undefined ? {} : { limit_open_slots: v.limit }), ...(v.filter ? { filter: filterText(v.type, v.filter, true) } : {}), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
+  // A silo: first whether a finished rocket stands in it, and with what.
+  const out: Record<string, unknown> = { ...(v.rocket ? { rocket: launchText(v.rocket.stage, itemCounts(v.rocket.cargo)) } : {}), name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), ...(v.limit === undefined ? {} : { limit_open_slots: v.limit }), ...(v.filter ? { filter: filterText(v.type, v.filter, true) } : {}), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
   for (const k of ['contents', 'fuel', 'ammo'] as const) {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
@@ -1728,13 +1732,18 @@ export const closeGui: Tool = {
 // Transfers change the inventory and the entity's hover panel ('at', which shows contents). 'around' lists only positions and
 // names, so it is left; 'research' is left: a lab fed with packs changes research over time and its short window covers that.
 
+/** A silo's window: beside a finished rocket the counter is the next one's, and is called so. */
+function siloRocket(o: Opened): Record<string, unknown> {
+  const { parts, parts_needed, stage } = o.rocket!, cargo = itemCounts(o.inventories.cargo?.items);
+  return stage === 'building_rocket' ? { state: rocketText(stage, cargo), parts, parts_needed, stage } : { state: launchText(stage, cargo), stage, next_rocket: nextParts(parts, parts_needed) };
+}
 function openedOut(o: Opened): Record<string, unknown> {
   const inventories: Record<string, unknown> = {};
   for (const [role, s] of Object.entries(o.inventories)) {
     const f = first(s.items, 30);
     inventories[role] = { size: s.size, items: f.list, ...(f.omitted ? { omitted: f.omitted } : {}) };
   }
-  return { name: o.name, type: o.type, position: pos(o.position), status: o.status, recipe: o.recipe, progress: o.progress, ...(o.limit === undefined ? {} : { limit_open_slots: o.limit }), ...(o.filter ? { filter: openedFilterText(o.type, o.filter) } : {}), ...(o.rocket ? { rocket: o.rocket } : {}), inventories };
+  return { name: o.name, type: o.type, position: pos(o.position), status: o.status, recipe: o.recipe, progress: o.progress, ...(o.limit === undefined ? {} : { limit_open_slots: o.limit }), ...(o.filter ? { filter: openedFilterText(o.type, o.filter) } : {}), ...(o.rocket ? { rocket: siloRocket(o) } : {}), inventories };
 }
 
 export const openEntity: Tool = changing({

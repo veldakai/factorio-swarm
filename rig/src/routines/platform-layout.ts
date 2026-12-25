@@ -152,7 +152,20 @@ export function takesFromHub(p: Placed, s: Surface): boolean {
   return s.things.some((t) => t.name === HUB && covered(t).some(([a, b]) => key(a, b) === from));
 }
 
-export const MAGAZINE = 'firearm-magazine';
+export const MAGAZINE = 'firearm-magazine', PLATE = 'iron-plate';
+/** Why plates are the better cargo for a ship that platesFeed is true of (4 plates a magazine, 10 kg a magazine, 1 kg a plate); follows its name. */
+export const PLATES_BETTER = `makes magazines itself from the ${PLATE} in its hub: a rocket of 1000 ${PLATE} becomes 250 ${MAGAZINE} on board, one of magazines brings 100. So send ${PLATE}, and ready magazines only as many as empty guns need at once`;
+/** Whether an inserter that stands carries plates from the hub to an assembling machine that makes magazines. */
+export function platesFeed(things: Thing[]): boolean {
+  const stands = things.filter((t) => !t.ghost), over = (t: Thing, x: number, y: number) => Math.abs(x - t.x) < t.w / 2 && Math.abs(y - t.y) < t.h / 2;
+  return stands.some((i) => {
+    if (!i.name.endsWith('inserter')) return false;
+    const n = i.name === 'long-handed-inserter' ? 2 : 1, dx = i.dir === 4 ? n : i.dir === 12 ? -n : 0, dy = i.dir === 8 ? n : i.dir === 0 ? -n : 0;
+    // It faces the side it takes from. Without icons (no filter, or alt mode off) it takes what the machine wants.
+    const passes = !i.filter || (i.filter.items ?? []).includes(PLATE) !== (i.filter.mode === 'blacklist');
+    return passes && stands.some((t) => t.name === HUB && over(t, i.x + dx, i.y + dy)) && stands.some((t) => t.recipe === MAGAZINE && over(t, i.x - dx, i.y - dy));
+  });
+}
 const TURRET = 'gun-turret', PANEL = 'solar-panel', BELT = 'transport-belt';
 /** One solar panel feeds so many fast inserters that reload guns: one is enough for the six of cargo-ship over Vulcanus (measured on 2.1.28). */
 const RELOADERS_A_PANEL = 8;

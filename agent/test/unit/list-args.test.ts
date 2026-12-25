@@ -104,7 +104,7 @@ test('a wrong row is named with the right form, and the routine is not called', 
 
 test('launch_rocket takes one item name with a count, or a list, as objects or as JSON text', () => {
   const list = [{ item: 'speed-module', count: 4 }, { item: 'pipe', count: 0 }], schema = rocketTool({} as never).input_schema;
-  for (const cargo of ['pipe', '', list, JSON.stringify(list)]) assert.equal(validateInput(schema, { x: 0, y: 0, target: 'mike', cargo, count: 0, dry_run: true }), null);
+  for (const cargo of ['pipe', '', list, JSON.stringify(list)]) assert.equal(validateInput(schema, { x: 0, y: 0, target: 'mike', cargo, count: 0, dry_run: true, wait_seconds: 0 }), null);
   assert.deepEqual(cargoList(' pipe ', 100), { cargo: [{ item: 'pipe', count: 100 }] });
   assert.deepEqual(cargoList('', 0), { cargo: [] });
   assert.deepEqual(cargoList([], 0), { cargo: [] });
