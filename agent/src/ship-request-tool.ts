@@ -45,7 +45,7 @@ export function onOff(v: unknown): boolean | undefined | null {
 export const siloAutoTool = (run: typeof siloAuto = siloAuto): Tool => ({
   name: 'silo_auto',
   description:
-    'Tick or untick "Automatic requests from space platforms" of your rocket-silo. On: the silo has logistic robots bring what a platform overhead requests (ship_request) and starts the rocket by itself when the load is in. Walks to the silo. Says what the silo is filling and whether a roboport or robots are missing.',
+    'Tick or untick "Automatic requests from space platforms" of your rocket-silo. On: the silo has logistic robots bring what a platform overhead requests (ship_request) and starts the rocket by itself when the load is in; by hand (launch_rocket) no cargo goes in then. Walks to the silo. Says what the silo is filling and whether a roboport or robots are missing.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'on'],
     properties: {

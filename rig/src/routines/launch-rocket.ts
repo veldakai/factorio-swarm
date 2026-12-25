@@ -9,7 +9,7 @@ import { Cancelled, type StopReason } from '../cancel.ts';
 import { platformBuild, type BuildHands } from './platform-build.ts';
 import { hubFull } from './platform-look.ts';
 import { MAGAZINE, PLATES_BETTER } from './platform-layout.ts';
-import { autoText, readAuto } from './silo-auto.ts';
+import { autoText, readAuto, type Auto } from './silo-auto.ts';
 import type { Player } from '../player.ts';
 import type { Entity, Pos } from '../senses.ts';
 
@@ -321,7 +321,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
   let waiting = false;
   let silo: Entity | undefined, recipe: PartRecipe | undefined;
   /** The silo's window as last looked at. */
-  let shown: Opened | undefined, last: SiloState | undefined;
+  let shown: Opened | undefined, last: SiloState | undefined, auto: Auto | null = null;
   /** Reads the clock beside the counter of the last look. */
   const count = async (s: SiloState): Promise<Made[]> => {
     const key = `${h.name} ${at(silo!.position)}`, tick = await senses.tick(h.bridge).catch(() => NaN);
@@ -337,8 +337,8 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     shown = r.opened;
     const s = siloState(r.opened, recipe);
     last = s;
-    const auto = await readAuto(h), own = auto ? autoText(auto) : '';
-    if (own) res.automatic = `${own}. A launch by hand goes on all the same; silo_auto unticks the box`; else delete res.automatic;
+    auto = await readAuto(h);
+    if (auto?.on) res.automatic = autoText(auto); else delete res.automatic;
     res.silo = { ...shownSilo(s), x: silo!.position.x, y: silo!.position.y };
     res.line = describe(s);
     return s;
@@ -433,6 +433,9 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       const takes = hubHas ? hubSlots(items, hubHas.stock, kinds) : 0;
       return !hubHas || takes <= hubHas.free ? null : `the hub of ${o.target} has ${hubHas.free} free slot${hubHas.free === 1 ? '' : 's'} and ${words(items)} takes ${takes}: the game lets a rocket go only when all of it fits. Next: free slots with orbital_drop, or send fewer kinds, then call again`;
     };
+    /** With its box for automatic requests ticked the game lets nobody put cargo into the silo (measured). */
+    const boxed = (load: boolean): string | null => (load && auto?.on
+      ? `${autoText(auto)}. While its box for automatic requests is on the silo takes no cargo by hand: nothing was loaded. Next: ship_request has the robots bring it; or silo_auto with on "false", then this call again, then silo_auto with on "true"` : null);
     /** What speaks against the cargo asked for, before anything is moved; the load it comes to goes into the result. */
     const check = (): string | null => {
       if (!cargo.length) return noRoom(s.cargo);
@@ -441,7 +444,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       const { heavy, ...load } = planLoad(s, bag, cargo, kinds);
       res.load = load;
       res.line = `${describe(s)}; the cargo asked for: ${words(load.items)}, ${load.kg} of ${load.lifts_kg} kg, ${load.slots} cargo slot${load.slots === 1 ? '' : 's'}`;
-      return otherCargo(s, cargo) ?? heavy ?? shortCargo(s, bag, cargo) ?? noRoom(load.items);
+      return boxed(cargo.some(({ item }) => (s.cargo[item] ?? 0) < load.items[item])) ?? otherCargo(s, cargo) ?? heavy ?? shortCargo(s, bag, cargo) ?? noRoom(load.items);
     };
     if (o.dryRun) {
       const fault = !fresh && !LEAVING.has(s.stage) && !wrongTarget() ? check() : null;
@@ -449,7 +452,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       res.next = nextStep(s, bag, o.target, here, cargo.length > 0);
       const left = secondsLeft(s, await count(s), recipe!);
       if (left && Object.keys(s.missing).length) res.line += `; at the rate of the last minutes it is finished in about ${span(left)}, it waits for ${scarce(s, recipe!)}`;
-      if (fresh) res.line = `${foundsText(seen.list)}. ${res.line}`;
+      if (fresh) { res.line = `${foundsText(seen.list)}. ${res.line}`; if (auto?.on && !s.cargo[STARTER_PACK]) res.next = `silo_auto with on "false" first: with its box on the silo takes no cargo by hand; ${res.next}`; }
       res.ok = true;
       return;
     }
@@ -464,7 +467,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       if (LEAVING.has(s.stage)) refuse('the last rocket is still leaving. Next: call again in half a minute');
     }
 
-    const wrong = fresh ? null : check();
+    const wrong = fresh ? boxed(!s.cargo[STARTER_PACK]) : check();
     if (wrong) refuse(wrong);
 
     // The cargo goes in first: the silo takes it before the rocket is built.

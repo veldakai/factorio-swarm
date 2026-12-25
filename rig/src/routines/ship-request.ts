@@ -178,19 +178,21 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
     await h.click(await remote.pointOf(hub));
     const open = await remote.until(read, (x) => x !== null, 2000);
     if (!open.held) remote.refuse('the hub window did not open. Next: call again');
-    // Without a planet the request of that item is meant, when there is only one.
-    const same = open.value!.sections.flatMap((s) => s.slots).filter((s) => s.name === item);
-    if (item && !count && !from && same.length > 1) remote.refuse(`the hub has ${same.length} requests of ${item} (from ${same.map((s) => s.from ?? ANY).join(', ')}): name the planet in from; nothing was changed`);
+    const before = findRequest(open.value!, item)?.slot;
     const load = open.value!.loads[item]?.load;
     if (least && load && least > load) remote.refuse(`smallest_load ${least} is more than the ${load} ${item} a rocket lifts; nothing was changed`);
     await editRequest<Ship>(h as unknown as RequestHands, {
       noun: 'hub', name: 'space-platform-hub', at: hub as Pos, item, count,
       read, tell,
       settled: (p) => { const r = requestsOf(p).find((x) => x.item === item && x.from === from); return !r || r.on_the_way > 0 || r.in_hub >= r.count; },
-      hub: { mine: (s) => !from || s.from === from, right: (s) => (s.least ?? 0) === (least ?? 0), fill: fill(cell, origins.length) },
+      hub: {
+        // The window takes an item once: for another planet its request is changed. Taking away means the one of the planet named.
+        mine: (s) => count > 0 || !from || s.from === from,
+        right: (s) => !count || (s.from === from && (s.least ?? 0) === (least ?? 0)),
+        fill: fill(cell, origins.length),
+      },
     }, res);
-    const now = await read().catch(() => null);
-    if (res.ok && item && count && now && !findRequest(now, item, (s) => s.from === from)) { res.ok = false; res.reason = `the request of ${item} from ${from} is gone from the hub window. Next: call again`; }
+    if (res.ok && count && before && before.from !== from) res.note = [`it came from ${before.from ?? ANY} before: a hub has one request of an item`, res.note].filter(Boolean).join('. ');
   };
   await remote.run(run, SHIP_REQUEST_SECONDS);
   return res;

@@ -108,7 +108,7 @@ export type Edit<P> = {
   finish?: (res: Answer, p: P) => void;
   /** A platform's hub, seen in remote view: the caller has it open and closes it, and a request has more to it than item and count. */
   hub?: {
-    /** Which request of the item is meant: there may be one for each planet. */
+    /** Which request of the item is meant. */
     mine: (s: Slot) => boolean;
     /** Whether a request has the rest asked for, too. */
     right: (s: Slot) => boolean;
@@ -200,7 +200,6 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
       p = (await until((x) => !x.sections[section].slots.some((y) => y.slot === got.slot))).value;
       if (p.sections[section].slots.some((y) => y.slot === got.slot)) refuse(`${got.name} was requested by mistake and could not be cleared`);
       wrong = null;
-      if (got.name === item) refuse(`${item} was requested, but not from the planet asked for: taken away again. Next: call again; when it stays so, tell a person`);
       stepToward(cell, found, got.name, item);
     }
     return refuse(`${item} was not found in the selection window: probably not unlocked yet`);
@@ -227,7 +226,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
       else if (count) p = await add(p);
       o.tell(res, p);
       if ((minOf(p) ?? 0) !== count) refuse(`the request reads ${minOf(p) ?? 0} ${item} instead of ${count}. Next: call again`);
-      if (!stands(p)) refuse(`the request of ${count} ${item} stands, but its smallest load was not taken. Next: call again`);
+      if (!stands(p)) refuse(`the request of ${count} ${item} stands, but not its planet or smallest load as asked. Next: call again`);
       const r = find(p);
       if (r && o.settled) { // hover it, as a player does to see what is on the way
         await h.moveMouse(centre((await button(p, r.section, r.slot.slot)).at));

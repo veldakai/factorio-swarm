@@ -1,6 +1,6 @@
 // silo_auto: ticks or unticks the box 'Automatic requests from space platforms' in the window of a rocket silo and reads it back. Ticked,
 // the silo has robots bring what the hub of a platform overhead requests (ship-request.ts) and starts the rocket by itself.
-// launch_rocket reads the same box. Measured on 2.1.28 (docs/routines.md, silo_auto).
+// By hand no cargo goes in while it is ticked; launch_rocket reads it too and says so. Measured on 2.1.28 (docs/routines.md, silo_auto).
 import { query, type Pos } from '../senses.ts';
 import { centre, readTree, siloBox } from '../layout.ts';
 import { cleanup } from '../cancel.ts';
@@ -39,7 +39,7 @@ export function autoText(a: Auto): string {
   return `the silo fills a request of ${a.for} by itself: ${words(a.cargo) || 'nothing'} in the rocket${Object.keys(a.asks).length ? ` of ${words(a.asks)}` : ''}, it starts when that is in`;
 }
 
-export type SiloHands = Pick<Player, 'nearby' | 'walkTo' | 'openEntity' | 'closeGui' | 'click' | 'until' | 'bridge' | 'name' | 'window'>;
+export type SiloHands = Pick<Player, 'nearby' | 'walkTo' | 'openEntity' | 'closeGui' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'>;
 /** on: true ticks the box, false unticks it, undefined only looks. */
 export type SiloAutoOptions = { at: Pos; on?: boolean };
 export type SiloAutoResult = { ok: boolean; reason?: string; line?: string; next?: string; automatic?: boolean };
@@ -51,6 +51,8 @@ const refuse = (why: string): never => { throw new Refused(why); };
 export async function siloAuto(h: SiloHands, o: SiloAutoOptions): Promise<SiloAutoResult> {
   const res: SiloAutoResult = { ok: false };
   try {
+    const ground = await h.closeMap();
+    if (!ground.ok) refuse(`the remote view is still open (${ground.reason}). Next: close_map, then call again`);
     const [silo] = await h.nearby(4, { center: o.at, names: [SILO], limit: 1, reach: true });
     if (!silo) refuse(`no rocket silo stands at ${o.at.x}, ${o.at.y}. Next: find it with look_around`);
     if (!silo.reachable) {
