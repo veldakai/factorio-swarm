@@ -327,3 +327,11 @@ test('packed: silent for a chest filled up to its red bar with the item, and whi
   const gap = full(6).map((x, k) => (k ? x : { ...x, items: fuel, lanes: [[], fuel] as [string[], string[]] })); // the circuits have a hole at the end
   quiet(end(gap, redCircuit(0)));
 });
+
+test('no drain for a line not read to its start: a boiler further up may burn the items', () => {
+  const taker = on('assembling-machine-2', CIRCUIT, plastic, { x: 0, on: 1, here: circuit });
+  const tail = [...full(29), { ...lanes([circuit, plastic])[0]!, x: 29.5 }];
+  const [j] = judge([{ ...end(tail, taker), whole: false }]);
+  assert.deepEqual([j!.foreign, j!.drain, j!.partial], [fuel, undefined, true]);
+  assert.equal(judge([end(tail, taker)])[0]!.drain!.tiles, 29);
+});

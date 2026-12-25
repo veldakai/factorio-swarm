@@ -111,7 +111,7 @@ const drainShort = (j: Jam) => packJam(j) ? `Clearing does not last, it is ${j.d
 /** Packs of another research: the drain at the end of the belt, or beside it for a long stretch; what brings them stays. */
 const packDrain = (j: Jam) => `put an inserter with a filter for ${j.foreign.join(', ')} and a chest ${j.drain && !atEnd(j) ? `beside the belt at ${j.drain.at.x}, ${j.drain.at.y}` : 'at the end of the belt'}; another research needs these packs again, so do not stop what brings them`;
 /** For a short stretch of such packs, after the clear_belt call. */
-const packCure = (j: Jam) => `The lasting cure is a drain: ${packDrain(j)}.`;
+const packCure = (j: Jam) => (j.partial ? 'Another research needs these packs again, so do not stop what brings them.' : `The lasting cure is a drain: ${packDrain(j)}.`);
 const atEnd = (j: Jam) => j.drain!.at.x === j.at.x && j.drain!.at.y === j.at.y;
 const drainPlace = (j: Jam) => (atEnd(j) ? `at the end of the belt (a free tile ahead of its last tile ${where(j)}, or beside it)` : `beside the belt at ${j.drain!.at.x}, ${j.drain!.at.y}`);
 /** The inserters without a filter that let it in: the one that fills the chest first, or the chest fills up with it. */

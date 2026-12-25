@@ -26,7 +26,9 @@ export type Source = Pos & { name: string; from?: string; to?: Pos; items: strin
 export type End = { tail: (Pos & { items: string[]; lanes?: [string[], string[]] })[]; takers: Taker[]; sources: Source[]; whole?: boolean; dead?: boolean; unknown?: number[]; more?: (Pos & { item: string })[] };
 /** more: stretches further up that hold the same items, in the direction the belt runs, the nearest first.
  *  drain: the foreign items fill more than LONG tiles in a row and nobody uses them: the tile of the stretch nearest to the end, and its length. */
-export type Jam = { at: Pos; from: Pos; foreign: string[]; waiting: Taker[]; sources: Source[]; more?: { from: Pos; to: Pos }[]; drain?: { at: Pos; tiles: number } };
+export type Jam = { at: Pos; from: Pos; foreign: string[]; waiting: Taker[]; sources: Source[]; more?: { from: Pos; to: Pos }[]; drain?: { at: Pos; tiles: number };
+  /** The line was not read to its start with all takers known: somebody further up may use the items, so no drain is told. */
+  partial?: true };
 
 /** A foreign item this many tiles from the end or nearer stands at the end of the lane. */
 export const FRONT = 3;
@@ -222,8 +224,9 @@ export function judge(ends: End[]): Jam[] {
     // only the stretch that holds foreign items is lifted
     const last = Math.max(...jams.map((j) => j.last));
     const at = e.tail[0]!, from = e.tail[last]!;
-    const more = furtherUp(e, foreign, last), drain = drainOf(e, foreign, last);
-    out.push({ at: { x: at.x, y: at.y }, from: { x: from.x, y: from.y }, foreign, waiting, sources: sourcesOf(e, foreign), ...(more.length ? { more } : {}), ...(drain ? { drain } : {}) });
+    const partial = e.whole === false;
+    const more = furtherUp(e, foreign, last), drain = partial ? undefined : drainOf(e, foreign, last);
+    out.push({ at: { x: at.x, y: at.y }, from: { x: from.x, y: from.y }, foreign, waiting, sources: sourcesOf(e, foreign), ...(more.length ? { more } : {}), ...(drain ? { drain } : {}), ...(partial ? { partial } : {}) });
   }
   return out;
 }
