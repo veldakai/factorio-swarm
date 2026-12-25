@@ -367,7 +367,7 @@ lifted; inserter filters are not read.
 
 ## Who goes to an attack
 
-Nobody when the turrets hold, or for a lone turret. Else one agent: the nearest that is fit and has a
+Nobody when the turrets hold, for a lone turret, or at a [laser front](#laser-front). Else one agent: the nearest that is fit and has a
 safe way, within 200 tiles, or from any distance once a turret or a building with a purpose fell. A
 second when the first asks for help, falls back, dies or does not get there in time, when the damage
 goes on 30 s after it got there, or at once for more than 40 enemies. After it the one who went does
@@ -396,6 +396,19 @@ overrun earlier.
 An agent without armour, under 95 % health or less than a minute after a death is not sent while
 another is whole. With nobody whole (an early base has no armour) the nearest goes: it
 stands behind the turrets within 40 tiles of the place, and with none there it goes to the place itself.
+
+## Laser front
+
+A creep's block under a nest is bait, meant to be shot at, so nobody goes. Code: `front` in
+`agent/src/board.ts`. Unit tested; not tried in a game.
+
+| What | Rule |
+| --- | --- |
+| Front | Only lasers, poles, walls or the creep's robots are hit, a worm or nest that a look showed within the last hour stands within 50 tiles, and every known roboport and chest is farther from it than the place |
+| Not a front | A place a human names, a character that was hit, a defender that asks for help, a working building within 25 tiles, or 10 lasers, walls and poles destroyed there in 5 minutes with a building of a base within 40 tiles |
+| Guard of the store | A hit laser on a guard spot round a roboport is answered, at the roboport |
+| The one called | Told to stand at a roboport or chest that no known worm reaches. With none it gets no stand and does not walk |
+| Heavy losses | A front without a base that loses 10 in 5 minutes gets one line on the board; still nobody goes |
 
 ## Turrets that need nobody
 
