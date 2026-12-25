@@ -11,7 +11,7 @@ import { ghostsLeft, robotsLine } from './robots-wait.ts';
 import { hold, isHeldBack, isListed, lostOfPlants, mustFace, noteRefusals, planOf, release, revive, unknownLine, type Entry, type Loss } from './losses.ts';
 import { viewRect } from '../../rig/src/looks.ts';
 import { REMOVE_SECONDS } from '../../rig/src/routines/remove-ghosts.ts';
-import { dropGunGhosts, forLaser, inBag, lasersKnown, placeKey, planLasers, swapEntries, writeOffCovered, type LaserChest, type LaserPlan, type Swap } from './losses-lasers.ts';
+import { chestFailed, dropGunGhosts, forLaser, inBag, lasersKnown, placeKey, planLasers, powerProof, swapEntries, writeOffCovered, type LaserChest, type LaserPlan, type Swap } from './losses-lasers.ts';
 import { LASER } from './carry.ts';
 import type { Player } from '../../rig/src/player.ts';
 import { notAsBefore, readStood, ROW_TILES, rowFacing, type StoodPlace } from '../../rig/src/as-it-stood.ts';
@@ -128,7 +128,7 @@ async function walk(h: Hands, to: Pos, tiles: number, nests: Nest[], signal?: Ab
   return w.ok ? undefined : `could not walk there: ${w.reason}`;
 }
 
-/** Fetches what the bag lacks of n lasers from these chests; the reason when it got none. */
+/** Fetches what the bag lacks of n lasers from these chests; the reason when it got none. A chest that gave none is left out of the next plans (chestFailed). */
 async function fetchLasers(h: Hands, from: LaserChest[], n: number, nests: Nest[], signal?: AbortSignal): Promise<string | undefined> {
   let short = n - (await inBag(h)).lasers, why: string | undefined;
   for (const c of from) {
@@ -141,8 +141,12 @@ async function fetchLasers(h: Hands, from: LaserChest[], n: number, nests: Nest[
       h.looks.changed('inventory');
       await h.looks.at(chest, { refresh: true }).catch(() => {}); // what is left in it, for the team
     }
-    if (why) why = `no laser turrets from the ${c.name} at ${c.x}, ${c.y}: ${why}`;
+    const before = short;
     short = n - (await inBag(h)).lasers;
+    if (!why && short >= before) why = 'none came into the bag';
+    if (!why) continue;
+    if (!signal?.aborted) await chestFailed(h, c); // a call that was stopped says nothing of the chest
+    why = `no laser turrets from the ${c.name} at ${c.x}, ${c.y}: ${why}`;
   }
   return short > 0 ? why : undefined;
 }
@@ -190,10 +194,13 @@ function laserSwap(board: Board, agent: string, h: Hands, guns: Loss[], plan: La
       const to = last?.swapped[0];
       return !to || dist((await h.self()).position, to) <= SEE_TILES ? undefined : walk(h, to, SEE_TILES, o.nests, o.signal);
     },
-    /** The build comes next: what the bag holds now decides, and only the ghosts of places that get a laser go. */
+    /** The build comes next: what the bag holds and what is known of the power now decide, and only the ghosts of places that get a laser go. */
     async last(): Promise<Entry[]> {
-      last = swapEntries(wanted, { ...needs, ...await inBag(h) });
-      if (last.swapped.length) await o.drop(h, last.swapped);
+      last = swapEntries(wanted, { ...needs, ...await inBag(h), live: await powerProof(board, agent, h).catch(() => () => false) });
+      const gone = last.swapped;
+      // noted before they go: a call stopped from here on leaves a loss that no ghost tells of
+      if (gone.length) await board.losses(agent, (book) => { for (const l of book.list) if (l.name === 'gun-turret' && !l.done && gone.some((e) => dist(e, l) < 0.5)) l.noGhost = true; });
+      if (gone.length) await o.drop(h, gone);
       return last.entries;
     },
     /** The lasers of these entries that stand without power: not done. */
@@ -290,7 +297,7 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         guns = mine.filter((l) => plan?.needs.guns.has(placeKey(l)) && forLaser(book, l, h.looks.memory));
         return mine;
       });
-      if (off.length && await drop(h, off)) await board.losses(agent, (book) => { for (const l of book.list) if (l.ghostOff && off.some((o) => dist(o, l) < 0.5)) { delete l.ghostOff; delete l.ghostRest; } });
+      if (off.length && await drop(h, off)) await board.losses(agent, (book) => { for (const l of book.list) if (l.ghostOff && off.some((o) => dist(o, l) < 0.5)) { l.noGhost = true; delete l.ghostOff; delete l.ghostRest; } });
       const written = off.length ? { written_off: `${off.length} gun turrets: powered laser turrets cover the place, nothing is built there` } : {};
       if (typeof picked === 'string') {
         if (off.length && picked === NONE) return { ok: true, rebuilt: 0, ...written };

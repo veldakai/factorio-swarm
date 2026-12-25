@@ -9,6 +9,7 @@ import { removeGhosts, type GhostHands } from '../../rig/src/routines/remove-gho
 import { STANDS_MS, type Board, type LaserNote, type LossBook } from './board.ts';
 import { LASER } from './carry.ts';
 import { allTeamChests, CHEST_TICKS } from './chests.ts';
+import type { Hovered } from '../../rig/src/senses.ts';
 import { powerHands } from './hands-guard.ts';
 import { knownStanding, type Entry, type Loss } from './losses.ts';
 import type { Hands } from './tools.ts';
@@ -20,8 +21,10 @@ export const LASER_COVER_TILES = 18;
 export const LASER_COVER = 2;
 /** An inserter this near the turret's middle (either axis) is taken to feed it: beside it, or a long-handed one. */
 const FEED_REACH = 2.6;
-/** Unpowered lasers this near a place speak for its poles too. */
-const DARK_TILES = 20;
+/** Lasers this near a place speak for its poles too. */
+const PROOF_TILES = 20;
+/** The logistic chests a look for lasers lists: the buffer chest that holds them must not be one left out. */
+export const LASER_CHESTS = 300;
 /** Half the side of what each pole supplies and how far its wire goes (data/base). */
 const POLES: Record<string, { supply: number; wire: number }> = {
   'small-electric-pole': { supply: 2.5, wire: 7.5 }, 'medium-electric-pole': { supply: 3.5, wire: 9 }, 'big-electric-pole': { supply: 2, wire: 30 }, substation: { supply: 9, wire: 18 },
@@ -58,21 +61,24 @@ const passing = (book: LossBook, n: LaserNote): boolean =>
   book.list.some((o) => o.name === LASER && same(o, n) && (!o.done || o.tick >= n.tick)) || book.assault.some((t) => t.name === LASER && same(t, n));
 const around = (book: LossBook, p: Pos): LaserNote[] => (book.lasers ?? []).filter((n) => !n.dead && dist(n, p) <= LASER_COVER_TILES);
 
+/** Seen with power, and since the power outage that is on, if any. */
+const lit = (book: LossBook, n: LaserNote): boolean => n.power && n.tick >= (book.outage ?? -Infinity);
+
 /** Enough lasers there were seen with power lately and since the turret fell, and none without: at night the base may go dark. */
 export function covered(book: LossBook, l: Pos & { tick: number }): boolean {
   const near = around(book, l);
-  return near.every((n) => n.power) && near.filter((n) => book.now - n.at <= STANDS_MS && n.tick >= l.tick && !passing(book, n)).length >= LASER_COVER;
+  return near.every((n) => n.power) && near.filter((n) => lit(book, n) && book.now - n.at <= STANDS_MS && n.tick >= l.tick && !passing(book, n)).length >= LASER_COVER;
 }
 
 /**
  * Closes the covered ones and marks their ghosts to be taken away; those a teammate has reserved are left to it. One written off earlier is a
- * loss again as soon as its lasers are known to be dark or gone; notes that only grow old change nothing.
+ * loss again as soon as its lasers are known to be dark or gone, or an outage began since they were seen; notes that only grow old change nothing.
  */
 export function writeOffCovered(book: LossBook, agent: string, memory: Memory, inserters: Pos[] = []): Loss[] {
   for (const l of book.list) {
     if (l.closed !== WRITTEN) continue;
     const near = around(book, l);
-    if (near.every((n) => n.power) && near.filter((n) => !passing(book, n)).length >= LASER_COVER) continue;
+    if (near.every((n) => n.power) && near.filter((n) => lit(book, n) && !passing(book, n)).length >= LASER_COVER) continue;
     l.done = false; l.at = book.now;
     delete l.closed; delete l.ghostOff; delete l.ghostRest;
   }
@@ -148,15 +154,16 @@ const countOf = (l: { name: string; count: number }[] | undefined): number => (l
 
 /** The lasers in the bag, in chests the team looked into lately and in the chests of the robot networks, each chest once: the network's list goes before a note. */
 export async function laserStock(board: Board, agent: string, h: Hands, read: typeof readRobots = readRobots): Promise<LaserStock> {
+  const look = (b: Bridge, name: string) => read(b, name, LASER_CHESTS);
   const { lasers: bag, smallPoles: poles } = await inBag(h);
   const noted = await (async () => { const { tick } = await h.self(); return (await allTeamChests(board, agent, h.looks.memory, tick)).filter((c) => c.feeds || tick - c.tick <= CHEST_TICKS); })().catch(() => []);
   const eyes = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } }).p;
   let view: RobotView | undefined;
   if (eyes?.bridge && eyes.name) {
     try {
-      view = await read(eyes.bridge, eyes.name);
+      view = await look(eyes.bridge, eyes.name);
       // the gesture that goes with it, as in robots-wait.ts: the network window of the map
-      if (view.ports.length && (await h.openMap?.())?.ok) try { view = await read(eyes.bridge, eyes.name); } finally { await h.closeMap?.(); }
+      if (view.ports.length && (await h.openMap?.())?.ok) try { view = await look(eyes.bridge, eyes.name); } finally { await h.closeMap?.(); }
     } catch { /* only the bag and the notes count then */ }
   }
   const feeds = noted.filter((c) => c.feeds), live = (view?.chests ?? []).filter((c) => c.items && c.mode !== 'requester');
@@ -166,6 +173,17 @@ export async function laserStock(board: Board, agent: string, h: Hands, read: ty
   const total = (view?.networks ?? []).reduce((s, n) => s + countOf(n.items), 0);
   return { bag, poles, chests: [...chests, ...old].filter((c) => c.n > 0 && !feeds.some((f) => same(f, c))), unseen: Math.max(0, total - inNet) };
 }
+
+const FAILED = 'laser_chest_failed';
+/** No laser came from this chest (no way there, nothing in it): this agent leaves it out for CHEST_TICKS, so that the next job brings gun turrets. In its memory, which a restart keeps. */
+export async function chestFailed(h: Hands, c: Pos): Promise<void> {
+  const tick = (await h.self().catch(() => undefined))?.tick;
+  if (tick !== undefined) h.looks.memory.remember(FAILED, placeKey(c), true, { tick, wall: Date.now() });
+}
+const failedLately = (memory: Memory, c: Pos, tick: number): boolean => {
+  const at = memory.recall(FAILED, placeKey(c), { tick, wall: 0 })?.tick;
+  return at !== undefined && at <= tick && tick - at < CHEST_TICKS;
+};
 
 /** The chests to fetch n lasers from: one that has them all, the nearest on the way, else the nearest few. */
 export function chestsFor(chests: LaserChest[], n: number, me: Pos, to: Pos): LaserChest[] {
@@ -181,7 +199,7 @@ export function chestsFor(chests: LaserChest[], n: number, me: Pos, to: Pos): La
 
 /**
  * How a laser at p gets power from the poles that stand: {} a pole supplies it, {pole} one small pole set beside it does,
- * undefined no way. Whether the network has power is not read here.
+ * undefined no way. Whether a pole has power is not judged here (powerProof).
  */
 export function powerFor(p: Pos, poles: Pole[]): { pole?: Entry } | undefined {
   const known = poles.filter((q) => POLES[q.name]);
@@ -192,63 +210,85 @@ export function powerFor(p: Pos, poles: Pole[]): { pole?: Entry } | undefined {
   return best ? { pole: { name: SMALL_POLE, ...best.s } } : undefined;
 }
 
-/** guns: the places (placeKey) that are to have a laser. stands: those of them where one stands without power. lasers, poles: how many are to be had. */
-export type SwapNeeds = { guns: Set<string>; stands?: Set<string>; lasers: number; smallPoles: number; poles: Pole[]; dark?: (p: Pos) => boolean };
-/** entries: the plan with lasers in place of the guns, poles added at the end. swapped: the places of new lasers. extra: how many poles. lacks: what the others are short of, for the reader. */
-export type Swap = { entries: Entry[]; swapped: Entry[]; extra: number; lacks?: string };
+/** Whether it is proven that this pole has power, for a laser at p. */
+export type Live = (p: Pos, pole: Pole) => boolean;
+/**
+ * What proves it: a laser near p seen with power, or an electric machine in the pole's square that this agent hovered and saw working; both within
+ * STANDS_MS, and since the outage that is on, since a pole near p fell and since a laser near p was last seen dark. A pole that stands proves nothing.
+ */
+export async function powerProof(board: Board, agent: string, h: Hands): Promise<Live> {
+  const memory = h.looks.memory, tick = (await h.self().catch(() => undefined))?.tick;
+  const { now, outage, lasers, fell } = await board.losses(agent, (b) => ({ now: b.now, outage: b.outage ?? -Infinity, lasers: (b.lasers ?? []).filter((n) => !n.dead),
+    fell: b.list.filter((l) => !l.done && l.kind === 'electric-pole').map(({ x, y, tick }) => ({ x, y, tick })) }));
+  const running = tick === undefined ? [] : memory.keys('at').flatMap((k) => {
+    const f = memory.recall<Partial<Hovered>>('at', k, { tick, wall: 0 }), v = f?.value;
+    return f && v?.position && v.electric?.connected && v.status === 'working' && f.tick <= tick && tick - f.tick <= STANDS_MS * 0.06 ? [{ ...v.position, tick: f.tick }] : [];
+  });
+  return (p, pole) => {
+    const near = lasers.filter((n) => dist(n, p) <= PROOF_TILES), supply = POLES[pole.name]?.supply ?? 0;
+    const since = Math.max(outage, ...[...near.filter((n) => !n.power), ...fell.filter((l) => dist(l, p) <= PROOF_TILES)].map((n) => n.tick));
+    return near.some((n) => n.power && now - n.at <= STANDS_MS && n.tick >= since)
+      || running.some((m) => m.tick >= since && Math.max(Math.abs(m.x - pole.x), Math.abs(m.y - pole.y)) <= supply + 0.5);
+  };
+}
+
+/** guns: the places (placeKey) that are to have a laser. stands: those of them where one stands without power. lasers, smallPoles: how many are to be had. */
+export type SwapNeeds = { guns: Set<string>; stands?: Set<string>; lasers: number; smallPoles: number; poles: Pole[]; live: Live };
+/** entries: the plan with lasers in place of the guns, poles added at the end. swapped: the places of new lasers. lacks: what the others are short of, for the reader. */
+export type Swap = { entries: Entry[]; swapped: Entry[]; lacks?: string };
 
 /** Puts a laser turret into the plan for each of these guns, as far as the lasers go and power reaches; the rest stay gun turrets. */
 export function swapEntries(entries: Entry[], o: SwapNeeds): Swap {
   const out: Entry[] = [], extra: Entry[] = [], swapped: Entry[] = [];
-  let noLaser = 0, noPower = 0, noPole = 0, left = o.lasers;
+  let noLaser = 0, noPower = 0, unproven = 0, noPole = 0, left = o.lasers;
   for (const e of entries) {
     const key = placeKey(e);
     if (e.name !== 'gun-turret' || !o.guns.has(key)) { out.push(e); continue; }
-    const power = o.dark?.(e) ? undefined : powerFor(e, [...o.poles, ...extra]), stands = !!o.stands?.has(key);
+    const power = powerFor(e, [...o.poles.filter((q) => o.live(e, q)), ...extra]), stands = !!o.stands?.has(key);
     const bare = !!power?.pole && extra.length >= o.smallPoles;
-    if (!stands) { if (!left) noLaser++; else if (!power) noPower++; else if (bare) noPole++; }
+    if (!stands) { if (!left) noLaser++; else if (!power) { if (powerFor(e, o.poles)) unproven++; else noPower++; } else if (bare) noPole++; }
     if (!stands && (!left || !power || bare)) { out.push(e); continue; }
     if (power?.pole && !bare) extra.push(power.pole);
     if (!stands) { left--; swapped.push(e); }
     out.push({ name: LASER, x: e.x, y: e.y });
   }
   const lacks = [noLaser ? `lasers for ${noLaser} (none left in the bag, a team chest or a robot network chest in sight): make laser turrets` : '',
-    noPower ? `power for ${noPower} (no pole with power reaches): run a pole line there` : '', noPole ? `a small-electric-pole each for ${noPole}` : ''].filter(Boolean).join('; ');
-  return { entries: [...out, ...extra], swapped, extra: extra.length, ...(lacks ? { lacks } : {}) };
+    noPower ? `power for ${noPower} (no pole reaches): run a pole line there` : '',
+    unproven ? `a sign that the pole there has power, for ${unproven}: hover a machine in its square that needs electricity (look_at), or see a laser turret near it with power` : '', noPole ? `a small-electric-pole each for ${noPole}` : ''].filter(Boolean).join('; ');
+  return { entries: [...out, ...extra], swapped, ...(lacks ? { lacks } : {}) };
 }
 
 /** What is known of lost gun turrets before anybody walks. take: the places (placeKey) that get a laser; from: where to fetch those the bag lacks. */
-export type LaserPlan = { take: Set<string>; needs: SwapNeeds; bag: number; from: LaserChest[]; smallPoles: number; fed: Pos[]; lacks?: string; /** For the trace. */ line: string };
+export type LaserPlan = { take: Set<string>; needs: SwapNeeds; bag: number; from: LaserChest[]; fed: Pos[]; lacks?: string; /** For the trace. */ line: string };
 
-/** Which of these lost gun turrets go up as lasers: those no inserter feeds, that a pole reaches, as many as there are lasers. */
+/** Which of these lost gun turrets go up as lasers: those no inserter feeds, that a pole proven to have power reaches (with the small poles in the bag), as many as there are lasers. */
 export async function planLasers(board: Board, agent: string, h: Hands, lost: Loss[], read: typeof readRobots = readRobots): Promise<LaserPlan> {
   const guns = lost.slice(0, MAX_PLANNED), there = async (p: Pos, radius: number, type: string) =>
     (await h.nearby(radius, { center: { x: p.x, y: p.y }, types: [type], resources: false, limit: 20 }).catch(() => [])).map((e) => ({ name: e.name, x: e.position.x, y: e.position.y }));
   // the inserter may be standing, not only remembered
   const fed: Pos[] = [], poles: Pole[] = [];
   for (const l of guns) { if ((await there(l, FEED_REACH, 'inserter')).length) fed.push({ x: l.x, y: l.y }); poles.push(...await there(l, 12, 'electric-pole')); }
-  const lasers = await board.losses(agent, (b) => [...(b.lasers ?? [])]);
-  // lasers are noted near and none of them has power
-  const dark = (p: Pos) => { const near = lasers.filter((n) => !n.dead && dist(n, p) <= DARK_TILES); return !!near.length && near.every((n) => !n.power); };
   const mine = guns.filter((l) => l.dark === undefined && !fed.some((f) => same(f, l)));
-  const stock = await laserStock(board, agent, h, read), me = (await h.self().catch(() => undefined))?.position ?? mine[0] ?? { x: 0, y: 0 };
-  const from = mine.length ? chestsFor(stock.chests, mine.length - stock.bag, me, mine[0]!) : [];
+  const stock = await laserStock(board, agent, h, read), self = await h.self().catch(() => undefined), me = self?.position ?? mine[0] ?? { x: 0, y: 0 };
+  const failed = stock.chests.filter((c) => failedLately(h.looks.memory, c, self?.tick ?? 0)), chests = stock.chests.filter((c) => !failed.includes(c));
+  const from = mine.length ? chestsFor(chests, mine.length - stock.bag, me, mine[0]!) : [];
   const needs: SwapNeeds = { guns: new Set(guns.filter((l) => !fed.some((f) => same(f, l))).map(placeKey)), stands: new Set(guns.filter((l) => l.dark !== undefined).map(placeKey)),
-    lasers: stock.bag + from.reduce((s, c) => s + c.n, 0), smallPoles: Infinity, poles, dark };
+    lasers: stock.bag + from.reduce((s, c) => s + c.n, 0), smallPoles: stock.poles, poles, live: await powerProof(board, agent, h) };
   const s = swapEntries(mine.map((l) => ({ name: 'gun-turret', x: l.x, y: l.y })), needs), short = s.swapped.length - stock.bag;
   const unseen = s.lacks?.includes('lasers for') && stock.unseen ? `; the robot networks hold ${stock.unseen}, but no chest in sight shows them: look into the buffer and storage chests` : '';
-  return { take: new Set(s.swapped.map(placeKey)), needs, bag: stock.bag, from: chestsFor(from, short, me, mine[0] ?? me), smallPoles: Math.max(0, s.extra - stock.poles), fed, ...(s.lacks ? { lacks: s.lacks + unseen } : {}),
+  const shut = s.lacks?.includes('lasers for') && failed.length ? `; none could be fetched from the ${failed.slice(0, 2).map((c) => `${c.name} at ${c.x}, ${c.y}`).join(' and the ')} lately: left out for 30 minutes` : '';
+  return { take: new Set(s.swapped.map(placeKey)), needs, bag: stock.bag, from: chestsFor(from, short, me, mine[0] ?? me), fed, ...(s.lacks ? { lacks: s.lacks + unseen + shut } : {}),
     line: `${s.swapped.length} of ${lost.length} lost gun turrets go up as lasers; bag ${stock.bag}, chests ${stock.chests.reduce((n, c) => n + c.n, 0)}, in networks but not in sight ${stock.unseen}` };
 }
 
 const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 /** What the job says of the gun turrets lost: n of them go up as lasers, guns stay gun turrets, dark: a laser stands there without power. */
-export type LaserJob = { n: number; guns: number; bag: number; from: LaserChest[]; smallPoles: number; lacks?: string; dark: Pos[] };
+export type LaserJob = { n: number; guns: number; bag: number; from: LaserChest[]; lacks?: string; dark: Pos[] };
 /** What to bring, as the job's text says it. */
 export function bringText(j: LaserJob): string {
-  const short = Math.max(0, j.n - j.bag), poles = j.smallPoles ? `; bring ${many(j.smallPoles, 'small electric pole')} too` : '';
-  const lasers = (short ? `Take ${many(short, 'laser turret')} first, in one trip, from the ${j.from.map((c) => `${c.name} at ${c.x}, ${c.y} (${c.n} there)`).join(' and the ')}`
-    : `You carry the ${many(j.n, 'laser turret')} for it`) + poles;
+  const short = Math.max(0, j.n - j.bag);
+  const lasers = short ? `Take ${many(short, 'laser turret')} first, in one trip, from the ${j.from.map((c) => `${c.name} at ${c.x}, ${c.y} (${c.n} there)`).join(' and the ')}`
+    : `You carry the ${many(j.n, 'laser turret')} for it`;
   return j.guns ? `${lasers}. Take gun turrets and magazines from a team stock too` : lasers;
 }
 /** What becomes of the turrets, as the job's text says it. */

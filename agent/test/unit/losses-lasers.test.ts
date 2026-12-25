@@ -9,8 +9,9 @@ import type { LossRead, Lost } from '../../../rig/src/losses.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Chest, RobotView } from '../../../rig/src/robots.ts';
 import { Board, STANDS_MS } from '../../src/board.ts';
-import { chestsFor, dropGunGhosts, GHOST_TRIES, laserStock, planLasers } from '../../src/losses-lasers.ts';
-import { lossTracker, PAUSES_MS, QUIET_MS, type Loss } from '../../src/losses.ts';
+import { CHEST_TICKS } from '../../src/chests.ts';
+import { chestsFor, dropGunGhosts, GHOST_TRIES, LASER_CHESTS, laserStock, planLasers } from '../../src/losses-lasers.ts';
+import { KEEP_MS, lossTracker, PAUSES_MS, QUIET_MS, type Loss } from '../../src/losses.ts';
 import { sortOut } from '../../src/losses-nests.ts';
 import { rebuildTool } from '../../src/rebuild.ts';
 
@@ -18,6 +19,8 @@ type Pos = { x: number; y: number };
 type Thing = Pos & { name: string };
 const LASER = 'laser-turret', GUN: Lost = { name: 'gun-turret', x: 10, y: 10, kind: 'ammo-turret', tick: 500 };
 const COVER = [{ x: 20, y: 10, power: true }, { x: 10, y: 28, power: true }];
+/** Seen with power near enough to prove that the poles have it, too far to cover the place. */
+const PROOF = [{ x: 10, y: 29.5, power: true }];
 const POLE = [{ name: 'small-electric-pole', x: 11.5, y: 10.5 }];
 const researched = (): Memory => {
   const m = new Memory();
@@ -29,7 +32,7 @@ const chest = (name: string, x: number, y: number, items: Record<string, number>
   ({ name, position: { x, y }, mode, network: 1, items: Object.entries(items).map(([n, count]) => ({ name: n, count })) });
 
 type World = {
-  memory?: Memory; lasers?: (Pos & { power: boolean })[]; /** ms between the look at the lasers and the loss */ age?: number; lost?: Lost[]; bag?: Record<string, number>; poles?: Thing[]; inserters?: Thing[];
+  memory?: Memory; /** Seen at tick 900; without it PROOF. */ lasers?: (Pos & { power: boolean })[]; /** The tick of a power outage noted on the board. */ outage?: number; /** ms between the look at the lasers and the loss */ age?: number; lost?: Lost[]; bag?: Record<string, number>; poles?: Thing[]; inserters?: Thing[];
   chests?: Chest[]; /** What the network holds beyond the chests in sight. */ hidden?: number; robots?: number; ghosts?: Thing[]; /** The chest cannot be reached. */ barred?: boolean;
   /** Biters there, seen only from near. */ biters?: Pos; /** What is put up gets power. */ power?: boolean; unghost?: (spots: Pos[]) => boolean;
 };
@@ -39,7 +42,7 @@ async function setup(t: TestContext, o: World = {}) {
   const board = new Board(dir, { now: () => clock.t }), memory = o.memory ?? researched();
   const me = { x: 0, y: 0 }, bag: Record<string, number> = { ...o.bag }, chests = o.chests ?? [], stand: Thing[] = [];
   const did: string[] = [], dropped: Pos[] = [], unghosted: Pos[][] = [], supplied: { turrets: number; magazines: number }[] = [];
-  const seen = { tick: 1000, lost: o.lost ?? [GUN], places: [] as LossRead['places'], power: o.power ?? true };
+  const asked: string[] = [], seen = { tick: 1000, lost: o.lost ?? [GUN], places: [] as LossRead['places'], power: o.power ?? true };
   const view = (): RobotView => ({
     ports: chests.length || o.robots ? [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1, on: true }] : [], chests, omitted: { ports: 0, chests: 0 },
     networks: [{ id: 1, construction: { free: o.robots ?? 0, all: o.robots ?? 0 }, logistic: { free: 0, all: 0 }, items: [...chests.filter((c) => c.mode !== 'requester').flatMap((c) => c.items ?? []), { name: LASER, count: o.hidden ?? 0 }] }],
@@ -48,7 +51,7 @@ async function setup(t: TestContext, o: World = {}) {
   const h = {
     self: async () => ({ crafting: [], tick: seen.tick, position: { ...me } }), craft: async (name: string) => { did.push(`craft ${name}`); return { ok: false, reason: 'no parts' }; },
     openMap: async () => ({ ok: true }), closeMap: async () => ({ ok: true }),
-    walkTo: async (p: Pos) => { did.push(`walk ${p.x},${p.y}`); if (o.barred) return { ok: false, reason: 'no path' }; Object.assign(me, p); return { ok: true, position: p }; },
+    walkTo: async (p: Pos) => { did.push(`walk ${p.x},${p.y}`); if (o.barred && chests.some((c) => c.position.x === p.x)) return { ok: false, reason: 'no path' }; Object.assign(me, p); return { ok: true, position: p }; },
     takeFrom: async (c: { name: string; position: Pos }, item: string, q: { count: number }) => {
       const i = chests.find((e) => e.position.x === c.position.x && near(c.position, 5))?.items?.find((e) => e.name === item);
       if (!i) return { ok: false, reason: 'nothing to take' };
@@ -59,28 +62,32 @@ async function setup(t: TestContext, o: World = {}) {
     nearby: async (_r: number, q: { types: string[] }) => (q.types[0] === 'electric-pole' ? o.poles ?? [] : q.types[0] === 'inserter' ? o.inserters ?? [] : q.types[0] === 'entity-ghost' ? (o.ghosts ?? []).filter((g) => !dropped.some((d) => d.x === g.x && d.y === g.y)) : [])
       .map((p) => ({ name: q.types[0] === 'entity-ghost' ? 'entity-ghost' : p.name, position: { x: p.x, y: p.y }, ...(q.types[0] === 'entity-ghost' ? { ghost: p.name } : {}) })),
     looks: { memory, changed: () => {}, at: async () => ({ ok: false, reason: 'nothing' }),
-      p: { bridge: { raw: async ({ code }: { code: string }) => ({ ok: true, result: JSON.stringify(code.includes("type = 'roboport'") ? view() : []) }) }, name: 'mira' },
+      p: { bridge: { raw: async ({ code }: { code: string }) => (asked.push(code), { ok: true, result: JSON.stringify(code.includes("type = 'roboport'") ? view() : []) }) }, name: 'mira' },
       combat: async () => ({ tick: ++seen.tick, position: { ...me }, alerts: [], turrets: stand.filter((e) => e.name === LASER).map((e) => ({ x: e.x, y: e.y, laser: true, loaded: seen.power })),
         enemies: o.biters && near(o.biters, 30) ? [{ kind: 'unit', name: 'small-biter', count: 3, nearest: o.biters, distance: 5 }] : [] }),
       inventory: async () => ({ ok: true, value: Object.entries(bag).map(([name, count]) => ({ name, count })) }) },
   };
-  if (o.lasers) await board.laserLooks('mira', o.lasers.map((l) => ({ ...l, tick: 900 })));
+  await board.laserLooks('mira', (o.lasers ?? PROOF).map((l) => ({ ...l, tick: 900 })));
+  if (o.outage) await board.powerSeen(1, true, [], o.outage, 0.2);
   clock.t += o.age ?? 0;
   const tracker = lossTracker({ board, agent: 'mira', memory, now: () => clock.t, read: async () => ({ tick: seen.tick, position: { ...me }, lost: seen.lost, hot: [], places: seen.places }),
-    lasers: (guns) => planLasers(board, 'mira', h as never, guns), supply: async (n) => { supplied.push(n); return undefined; },
+    lasers: (guns) => planLasers(board, 'mira', h as never, guns), supply: async (n) => { supplied.push(n); bag['gun-turret'] = (bag['gun-turret'] ?? 0) + n.turrets; bag['firearm-magazine'] = (bag['firearm-magazine'] ?? 0) + n.magazines; return undefined; },
     unghost: async (s) => { unghosted.push(s); return o.unghost?.(s) ?? true; } });
   await tracker.scan();
   clock.t += QUIET_MS + 1;
-  const build = async (_h: unknown, a: { entities: Thing[] }) => {
+  const missing: Record<string, number> = {};
+  const build = async (_h: unknown, a: { entities: Thing[]; signal?: AbortSignal }) => {
+    if (a.signal?.aborted) return { ok: false, reason: 'stopped', placed: [], already: [], rotated: [], missing, failed: [] };
     did.push(`build ${a.entities.map((e) => e.name).join(' ')}`);
     const already = a.entities.flatMap((e, index) => (stand.some((s) => s.name === e.name && s.x === e.x && s.y === e.y) ? [{ index }] : []));
-    const placed = a.entities.flatMap((e, index) => { if (already.some((s) => s.index === index)) return []; stand.push(e); if (bag[e.name]) bag[e.name]!--; return [{ index }]; });
-    return { ok: true, placed, already, rotated: [], missing: {}, failed: [] };
+    const placed = a.entities.flatMap((e, index) => { if (already.some((s) => s.index === index)) return []; if (!bag[e.name]) { missing[e.name] = 1; return []; } stand.push(e); bag[e.name]!--; return [{ index }]; });
+    return { ok: true, placed, already, rotated: [], missing, failed: [] };
   };
-  const tool = rebuildTool(board, 'mira', build as never, 10_000, async (_h, spots) => { did.push('ghost'); dropped.push(...spots.map(({ x, y }) => ({ x, y }))); return true; }, 25);
-  return { board, memory, clock, tracker, h, seen, bag, did, dropped, unghosted, supplied, stand,
+  const stop = new AbortController(), at: { drop?: () => void } = {};
+  const tool = rebuildTool(board, 'mira', build as never, 10_000, async (_h, spots) => { did.push('ghost'); at.drop?.(); dropped.push(...spots.map(({ x, y }) => ({ x, y }))); return true; }, 25);
+  return { board, memory, clock, tracker, h, seen, bag, asked, stop, at, did, dropped, unghosted, supplied, stand,
     list: (): Promise<Loss[]> => board.losses('mira', (b) => b.list), loss: async (): Promise<Loss> => (await board.losses('mira', (b) => b.list)).find((l) => l.name === 'gun-turret')!,
-    rebuild: async (p: Pos = GUN) => await tool.run(h as never, { x: p.x, y: p.y, radius: 5 }) as Record<string, unknown> & { ok: boolean; reason?: string } };
+    rebuild: async (p: Pos = GUN) => await tool.run(h as never, { x: p.x, y: p.y, radius: 5 }, { signal: stop.signal } as never) as Record<string, unknown> & { ok: boolean; reason?: string } };
 }
 const far = () => [chest('buffer-chest', 210, 10, { [LASER]: 215 })];
 
@@ -128,13 +135,13 @@ test('2: a pole within wire reach gets a small pole beside the laser, and withou
   const s = await setup(t, { bag: { [LASER]: 1, 'small-electric-pole': 1 }, poles });
   await s.rebuild();
   assert.deepEqual(s.stand.map((e) => e.name), [LASER, 'small-electric-pole']);
-  const w = await setup(t, { bag: { [LASER]: 1 }, poles }), r = await w.rebuild();
+  const w = await setup(t, { bag: { [LASER]: 1, 'gun-turret': 1 }, poles }), r = await w.rebuild();
   assert.deepEqual([w.stand.map((e) => e.name), w.dropped], [['gun-turret'], []]);
   assert.match(String(r.lasers_missing), /small-electric-pole/);
 });
 
 test('2: a failed fetch leaves the ghost and puts up the gun turret; an attack leaves the ghost and builds nothing', async (t) => {
-  const s = await setup(t, { chests: far(), poles: POLE, barred: true }), r = await s.rebuild();
+  const s = await setup(t, { chests: far(), poles: POLE, barred: true, bag: { 'gun-turret': 1 } }), r = await s.rebuild();
   assert.deepEqual([s.dropped, s.stand.map((e) => e.name)], [[], ['gun-turret']]);
   assert.match(String(r.lasers_missing), /no laser turrets from the buffer-chest at 210, 10: .*no path/);
   const w = await setup(t, { chests: far(), poles: POLE, biters: { x: 12, y: 12 } });
@@ -299,5 +306,149 @@ test('the next step names laser turrets once researched, with the gun turret as 
     const s = await setup(t);
     const next = await s.board.losses('mira', (b) => sortOut(b, 'mira', [{ ...b.list[0]!, leave: { why: 'lost', x: 10, y: 10, what: 'w' } } as never], [], undefined, false, laser).left!);
     assert.match(next, laser ? /put a laser turret with power \(a loaded gun turret while none is to be had\)/ : /put a loaded gun turret/);
+  }
+});
+
+/** One job as an agent does it: what the job says, then the call. */
+const oneJob = async (s: Awaited<ReturnType<typeof setup>>) => { const text = await s.tracker.job(); return { text, r: text ? await s.rebuild() : undefined }; };
+const loaded = (s: Awaited<ReturnType<typeof setup>>) => [s.stand.map((e) => e.name), s.dropped, (s.bag['firearm-magazine'] ?? 0) >= 10];
+const GUN_STANDS = [['gun-turret'], [], true];
+
+test('10: a chest that cannot be reached is left out for 30 min: the second job brings the gun turret and its magazines', async (t) => {
+  const s = await setup(t, { chests: far(), poles: POLE, barred: true });
+  assert.match((await oneJob(s)).text!, /from the buffer-chest at 210, 10/);
+  assert.deepEqual([s.stand, s.dropped], [[], []]);
+  const { text } = await oneJob(s);
+  assert.match(text!, /none could be fetched from the buffer-chest at 210, 10 lately: left out for 30 minutes/);
+  assert.deepEqual([loaded(s), s.supplied], [GUN_STANDS, [{ turrets: 1, magazines: 10 }]]);
+  assert.equal(s.did.filter((d) => d === 'walk 210,10').length, 1);
+  // until the 30 min are over, also after a restart of the agent
+  const [failedAt] = Object.values(s.memory.snapshot().laser_chest_failed!).map((f) => f.tick), again = new Memory();
+  again.restore(JSON.parse(JSON.stringify(s.memory.snapshot())));
+  Object.assign(s.h.looks, { memory: again });
+  const from = async (tick: number) => { s.seen.tick = tick; return (await planLasers(s.board, 'mira', s.h as never, [await s.loss()])).from.length; };
+  assert.deepEqual([await from(failedAt! + CHEST_TICKS - 1), await from(failedAt! + CHEST_TICKS)], [0, 1]);
+});
+
+test('10: a chest that turns out empty is left out too, one of a stopped call is not', async (t) => {
+  const s = await setup(t, { chests: far(), poles: POLE });
+  s.h.takeFrom = async () => ({ ok: true, taken: {} });
+  await oneJob(s);
+  await oneJob(s);
+  assert.deepEqual(loaded(s), GUN_STANDS);
+  const w = await setup(t, { chests: far(), poles: POLE, barred: true }), walk = w.h.walkTo;
+  w.h.walkTo = async (p) => { w.stop.abort(); return walk(p); };
+  await w.rebuild();
+  assert.deepEqual(w.memory.keys('laser_chest_failed'), []);
+});
+
+test('11: with a power outage noted only lasers seen lit since cover a place', async (t) => {
+  const s = await setup(t, { lasers: COVER, age: 14 * 60_000, outage: 950 });
+  assert.ok(!(await s.loss()).done);
+  assert.deepEqual(s.unghosted, []);
+  for (const [tick, done] of [[949, false], [950, true]] as const) {
+    await s.board.laserLooks('mira', COVER.map((l) => ({ ...l, tick })));
+    await s.tracker.fresh();
+    assert.equal(!!(await s.loss()).done, done);
+  }
+});
+
+test('11: a turret written off is a loss again when an outage begins', async (t) => {
+  const s = await setup(t, { lasers: COVER });
+  assert.ok((await s.loss()).done);
+  await s.board.powerSeen(1, true, [], 1001, 0.2);
+  await s.tracker.fresh();
+  assert.equal((await s.loss()).done, false);
+});
+
+test('12: a pole that nobody saw powered gets a loaded gun turret after one job, and the job says what proves it', async (t) => {
+  const s = await setup(t, { bag: { [LASER]: 1 }, poles: POLE, lasers: [] }), { text, r } = await oneJob(s);
+  assert.match(text!, /missing: a sign that the pole there has power, for 1: hover a machine/);
+  assert.deepEqual([loaded(s), r!.ok, s.bag[LASER]], [GUN_STANDS, true, 1]);
+});
+
+test('12: what proves power: a laser within 20 tiles lit within 15 min, since an outage, a fallen pole and a dark laser near', async (t) => {
+  const at = (y: number) => [{ x: 10, y, power: true }], pole = (tick: number, x = 12): Lost => ({ name: 'small-electric-pole', x, y: 8, kind: 'electric-pole', tick });
+  const goesUp = async (o: World) => { const s = await setup(t, { bag: { [LASER]: 1, 'gun-turret': 1 }, poles: POLE, ...o }); await s.rebuild(); return s.stand.some((e) => e.name === LASER) && s.dropped.length === 1; };
+  assert.deepEqual([await goesUp({ lasers: at(30) }), await goesUp({ lasers: at(30.5) })], [true, false]);
+  const wait = QUIET_MS + 1;
+  assert.deepEqual([await goesUp({ age: STANDS_MS - wait }), await goesUp({ age: STANDS_MS - wait + 1 })], [true, false]);
+  assert.deepEqual([await goesUp({ outage: 900 }), await goesUp({ outage: 901 })], [true, false]);
+  assert.deepEqual([await goesUp({ lost: [GUN, pole(900)] }), await goesUp({ lost: [GUN, pole(901)] }), await goesUp({ lost: [GUN, pole(901, 32)] })], [true, false, true]);
+  const s = await setup(t, { bag: { [LASER]: 1, 'gun-turret': 1 }, poles: POLE });
+  await s.board.laserLooks('mira', [{ x: 20, y: 10, tick: 901, power: false }]);
+  await s.rebuild();
+  assert.deepEqual(s.stand.map((e) => e.name), ['gun-turret']);
+});
+
+test('12: an electric machine in the square of the pole seen at work proves it too, nothing else of a machine does', async (t) => {
+  const lab = { name: 'lab', type: 'lab', position: { x: 13.5, y: 12.5 }, status: 'working', electric: { connected: true, charge: 1 } };
+  for (const [v, tick, up] of [[lab, 1000, true], [{ ...lab, status: 'no_power' }, 1000, false], [{ ...lab, status: 'low_power' }, 1000, false], [{ ...lab, electric: undefined }, 1000, false],
+    [{ ...lab, position: { x: 15.5, y: 12.5 } }, 1000, false], [lab, 949, false]] as const) {
+    const s = await setup(t, { bag: { [LASER]: 1, 'gun-turret': 1 }, poles: POLE, lasers: [], outage: 950 });
+    s.memory.remember('at', 'lab', v, { tick, wall: 0 });
+    await s.rebuild();
+    assert.deepEqual(s.stand.map((e) => e.name), [up ? LASER : 'gun-turret'], JSON.stringify([v, tick]));
+  }
+  const old = await setup(t, { bag: { [LASER]: 1, 'gun-turret': 1 }, poles: POLE, lasers: [] });
+  old.memory.remember('at', 'lab', lab, { tick: 1000, wall: 0 });
+  old.seen.tick = 1000 + STANDS_MS * 0.06 + 1;
+  await old.rebuild();
+  assert.deepEqual(old.stand.map((e) => e.name), ['gun-turret']);
+});
+
+test('12: an outage noted while the lasers are fetched leaves the ghost and puts up the gun turret', async (t) => {
+  const s = await setup(t, { chests: far(), poles: POLE, bag: { 'gun-turret': 1 } }), take = s.h.takeFrom;
+  s.h.takeFrom = async (...a) => { await s.board.powerSeen(1, true, [], 1001, 0.2); return take(...a); };
+  await s.rebuild();
+  assert.deepEqual([s.bag[LASER], s.stand.map((e) => e.name), s.dropped], [1, ['gun-turret'], []]);
+});
+
+test('13: a call stopped after the ghost went leaves the loss on the list past an hour, until it is built', async (t) => {
+  const s = await setup(t, { bag: { [LASER]: 1 }, poles: POLE });
+  s.at.drop = () => s.stop.abort();
+  await s.rebuild();
+  assert.deepEqual([s.stand, s.dropped.length], [[], 1]);
+  s.seen.lost = []; // the alert is long gone
+  s.clock.t += KEEP_MS + 60_000;
+  await s.tracker.fresh();
+  assert.ok(await s.loss() && !(await s.loss()).done);
+  assert.match((await s.tracker.job())!, /destroyed 1 gun-turret/);
+  await s.board.losses('mira', (b) => { b.list[0]!.done = true; });
+  s.seen.lost = [{ name: 'transport-belt', x: 5, y: 5, kind: 'transport-belt', tick: 1000 }];
+  await s.tracker.fresh();
+  assert.deepEqual((await s.list()).map((l) => l.name), ['transport-belt']);
+});
+
+test('13: a turret written off, its ghost gone, that is a loss again stays past an hour; one with its ghost goes as ever', async (t) => {
+  const s = await setup(t, { lasers: COVER });
+  await s.tracker.job();
+  await s.board.laserLooks('mira', [{ ...COVER[0]!, tick: 1100, power: false }]);
+  await s.tracker.fresh();
+  assert.equal((await s.loss()).done, false);
+  const w = await setup(t);
+  for (const v of [s, w]) { v.clock.t += KEEP_MS + 60_000; v.seen.lost = []; await v.tracker.fresh(); }
+  assert.deepEqual([(await s.loss())?.done, await w.loss()], [false, undefined]);
+});
+
+test('14: the look for lasers lists more chests than the model is shown', async (t) => {
+  const s = await setup(t, { chests: far() });
+  await laserStock(s.board, 'mira', s.h as never);
+  const looks = s.asked.filter((c) => c.includes('max_chests'));
+  assert.ok(LASER_CHESTS >= 300 && looks.length === 2 && looks.every((c) => c.includes(`"max_chests":${LASER_CHESTS}`)));
+});
+
+test('15: wherever no laser goes up, one job ends as it does without the research: a loaded gun turret', async (t) => {
+  const inserter = { name: 'inserter', x: 11.5, y: 10.5 }, away = [{ name: 'small-electric-pole', x: 18.5, y: 10.5 }];
+  const worlds: Record<string, World> = {
+    'no laser': { poles: POLE }, 'no pole': { bag: { [LASER]: 1 } }, 'no small pole': { bag: { [LASER]: 1 }, poles: away }, 'an inserter feeds it': { bag: { [LASER]: 1 }, poles: POLE, inserters: [inserter] },
+    'no sign of power': { bag: { [LASER]: 1 }, poles: POLE, lasers: [] }, 'dark lasers near': { bag: { [LASER]: 1 }, poles: POLE, lasers: COVER.map((l) => ({ ...l, power: false })) },
+    'an outage': { bag: { [LASER]: 1 }, poles: POLE, lasers: COVER, outage: 950 }, 'one laser near': { poles: POLE, lasers: [COVER[0]!] }, 'lasers out of sight': { poles: POLE, hidden: 9 },
+  };
+  for (const [name, o] of Object.entries(worlds)) {
+    const s = await setup(t, { ...o, bag: { ...o.bag } }), before = await setup(t, { ...o, bag: { ...o.bag }, memory: new Memory() });
+    await oneJob(s); await oneJob(before);
+    assert.deepEqual([loaded(s), s.supplied, s.unghosted], [loaded(before), before.supplied, before.unghosted], name);
+    assert.deepEqual(loaded(s), GUN_STANDS, name);
   }
 });

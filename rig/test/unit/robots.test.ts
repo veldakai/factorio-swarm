@@ -26,6 +26,13 @@ test('each item of the stock is given out once, and a rail is built from rail', 
   assert.deepEqual(buildable(v, [spot(1, 1), spot(2, 1), spot(3, 1), spot(4, 1, 'straight-rail')]), [spot(1, 1), spot(2, 1), spot(4, 1, 'straight-rail')]);
 });
 
+test('a read lists 60 chests at most unless the caller asks for more', async () => {
+  const asked: string[] = [], b = { raw: async ({ code }: { code: string }) => { asked.push(code); return { ok: true, result: '{}' }; } } as unknown as Bridge;
+  await readRobots(b, 'a');
+  await readRobots(b, 'a', 300);
+  assert.deepEqual(asked.map((c) => /"max_ports":(\d+),"max_chests":(\d+)/.exec(c)!.slice(1)), [['60', '60'], ['60', '300']]);
+});
+
 test('empty Lua tables come back as lists; the read writes nothing to the game', async () => {
   const b = { raw: async () => ({ ok: true, result: JSON.stringify({ ports: {}, chests: [{ name: 'storage-chest', position: { x: 1, y: 1 }, mode: 'storage', items: {} }], networks: [{ id: 1, items: {} }], omitted: { ports: 0, chests: 0 } }) }) } as unknown as Bridge;
   const r = await readRobots(b, 'a');
