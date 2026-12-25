@@ -2451,16 +2451,24 @@
         {
           "id": "tech-use-1",
           "title": "Agents review every new unlock and upgrade what stands: general rule, one kind at a time",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "batch reports: shortage wording, 0 of one place, constructor item",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "02d84433cd46ef8cd45a8e015697473c249d6598"
         },
         {
           "id": "pack-brake-1",
           "title": "Research stands for a pack nobody makes: name the missing pack and give the build job, not more of the packs in stock",
           "state": "todo",
           "changed": "2026-12-25"
+        },
+        {
+          "id": "drive-pipes-1",
+          "title": "A car plans its way round the ends of underground pipes and everything else that stops a car",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "a driven car plans round pipe ends and all else that stops a car"
         }
       ]
     },
@@ -2679,7 +2687,7 @@
           "title": "The plastic goal counts any planet and the ship, not only coal on Nauvis",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "goals about making an item hold on any planet; blocked goals rest"
+          "note": "review 2c4773fe"
         }
       ]
     },
