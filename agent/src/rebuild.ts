@@ -8,12 +8,12 @@ import { planHands } from './hands-guard.ts';
 import { goClear, noClearing, sortGhosts, sortOut, TeamNests, type Marked } from './losses-nests.ts';
 import { noteRefused } from './walk-nests.ts';
 import { ghostsLeft, robotsLine } from './robots-wait.ts';
-import { hold, isHeldBack, isListed, mustFace, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
+import { hold, isHeldBack, isListed, lostOfPlants, mustFace, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
 import { viewRect } from '../../rig/src/looks.ts';
 import type { Player } from '../../rig/src/player.ts';
 import { notAsBefore, readStood, ROW_TILES, rowFacing, type StoodPlace } from '../../rig/src/as-it-stood.ts';
 import { dirOf } from '../../rig/src/build.ts';
-import { boilersOf, enginesOf, faultOf, readPlant, type Plant } from '../../rig/src/plant.ts';
+import { boilersOf, enginesOf, faultOf, readPlant, type Lost, type Plant } from '../../rig/src/plant.ts';
 import type { Box } from '../../rig/src/senses.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
 import { fireNow, underAttack, type Fire } from './under-fire.ts';
@@ -70,7 +70,7 @@ async function sight(h: Hands, places: Loss[]): Promise<Box> {
 }
 
 /** What keeps the rebuilt boilers and engines from running, with the next step. Waits until steam comes, at most PLANT_WAIT_MS. */
-async function plantRuns(h: Hands, built: Loss[], signal?: AbortSignal, ms = PLANT_WAIT_MS): Promise<{ not_running?: string[]; not_checked?: string }> {
+async function plantRuns(h: Hands, built: Loss[], lost: () => Promise<Lost[]>, signal?: AbortSignal, ms = PLANT_WAIT_MS): Promise<{ not_running?: string[]; not_checked?: string }> {
   const parts = built.filter((l) => PLANT.has(l.kind));
   if (!parts.length) return {};
   try {
@@ -85,10 +85,11 @@ async function plantRuns(h: Hands, built: Loss[], signal?: AbortSignal, ms = PLA
       const cold = [...new Set([...engines, ...boilers.filter((b) => !faultOf(b, q)).flatMap((b) => enginesOf(b, q))])].filter((e) => !(e.steam > 0));
       return [...faults, ...cold.filter((e) => !boilersOf(e, q).some((b) => faultOf(b, q))).map((e) => (boilersOf(e, q).length ? `the ${spotOf(e)} has no steam yet, its boiler heats up` : `the ${spotOf(e)} has no boiler at either end`))];
     };
-    let left = lacks(await readPlant(p.bridge, p.name, m.value.rect));
+    const gone = await lost(), read = async (): Promise<Plant> => ({ ...await readPlant(p.bridge, p.name, m.value.rect), lost: gone });
+    let left = lacks(await read());
     for (const end = Date.now() + ms; left.length && Date.now() < end && !signal?.aborted;) {
       await sleep(1000);
-      left = lacks(await readPlant(p.bridge, p.name, m.value.rect));
+      left = lacks(await read());
     }
     return left.length ? { not_running: left.slice(0, 8) } : {};
   } catch (e) { return { not_checked: `whether the boilers and engines run: ${short(e)}` }; }
@@ -257,7 +258,7 @@ export async function buildBack(board: Board, agent: string, asked: Loss[], h: H
       });
       h.looks.changed('inventory'); h.looks.changed('around'); h.looks.changed('at');
       // what the ghost knew and what stands there now; whether the plant runs again
-      const checked: { not_as_before?: string[]; not_checked?: string; not_running?: string[] } = done.length ? await plantRuns(h, done, signal) : {};
+      const checked: { not_as_before?: string[]; not_checked?: string; not_running?: string[] } = done.length ? await plantRuns(h, done, () => board.losses(agent, (b) => lostOfPlants(b.list)), signal) : {};
       if (unread) checked.not_checked = `which ghosts lie there (built as the team noted it): ${unread}`;
       else if (done.length) {
         try {

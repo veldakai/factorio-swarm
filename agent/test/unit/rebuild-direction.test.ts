@@ -8,6 +8,9 @@ import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { planOf, type Loss } from '../../src/losses.ts';
 import { asGhosts, rebuildTool } from '../../src/rebuild.ts';
+import { defaultTools } from '../../src/tools.ts';
+import { useNests } from '../../src/losses-nests.ts';
+import { fakeHands } from './helpers.ts';
 import type { StoodPlace } from '../../../rig/src/as-it-stood.ts';
 
 const loss = (name: string, kind: string, x: number, more: Partial<Loss> = {}): Loss => ({ name, kind, x, y: 125, tick: 1, at: 0, ...more });
@@ -60,5 +63,26 @@ test('rebuild_losses builds from the ghost, and its answer names a boiler that g
   assert.match(r.not_running?.[0] ?? '', /^the boiler at 0, 125 has no water: there is no offshore pump/);
   assert.deepEqual(r.not_as_before, ['fast-inserter at 6, 125: filter iron-plate']);
   assert.match(r.next, /call fix_power with name boiler, x 0, y 125/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('fix_power as an agent calls it turns a boiler only when the board notes no lost part near it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fix-power-lost-')), board = new Board(dir, { now: () => 1_000_000 });
+  const around = (x: number, y: number, hx: number, hy: number) => ({ left_top: { x: x - hx, y: y - hy }, right_bottom: { x: x + hx, y: y + hy } });
+  let turnedTo: string | undefined;
+  const boiler = () => ({ name: 'boiler', x: 0, y: 0, direction: turnedTo ? 8 : 0, box: around(0, 0, 1.29, 0.79), status: 'no_input_fluid', fuel: 5, water: turnedTo ? 200 : 0, steam: 0, ports: [{ x: -2, y: turnedTo ? -0.5 : 0.5, dx: -1, dy: 0, ...(turnedTo ? { to: 'pipe' } : {}) }, { x: 2, y: turnedTo ? -0.5 : 0.5, dx: 1, dy: 0 }], out: [{ x: 0, y: turnedTo ? 1.5 : -1.5, dx: 0, dy: turnedTo ? 1 : -1, ...(turnedTo ? { to: 'steam-engine' } : {}) }], run: 1 });
+  const plant = () => ({ boilers: [boiler()], engines: [{ name: 'steam-engine', x: 0, y: 3.5, box: around(0, 3.5, 1.25, 2.35), steam: turnedTo ? 9 : 0, ports: [{ x: 0, y: 0.5, dx: 0, dy: -1, ...(turnedTo ? { to: 'boiler' } : {}) }] }], pumps: {},
+    runs: [{ id: 1, pieces: 1, pumps: 0, water: false, ends: {} }, { id: 2, pieces: 3, pumps: 1, water: true, ends: [{ x: -1, y: -0.5, dx: 1, dy: 0, name: 'pipe', of: { x: -2, y: -0.5 }, dead: true }] }] });
+  const { hands, memory } = fakeHands({ nearby: async () => [{ name: 'boiler', type: 'boiler', position: { x: 0, y: 0 }, box: around(0, 0, 1.29, 0.79), direction: 0, minable: true, dist: 1 }],
+    select: async () => ({ ok: true }), rotateEntity: async (_e: unknown, to: string) => { turnedTo = to; return { ok: true }; } } as never, { map: async (a: unknown) => ({ ok: true, value: { rect: a } }) } as never);
+  Object.assign(hands, { bridge: { raw: async (r: { code: string }) => ({ ok: true, result: JSON.stringify(r.code.includes('P.selected') ? { name: 'boiler', type: 'boiler', position: { x: 0, y: 0 }, status: 'no_input_fluid' } : plant()) }) } });
+  useNests(memory, board, 'kit');
+  const fix = () => defaultTools({ interrupted: async () => false }).get('fix_power')!.run(hands as never, { name: 'boiler', x: 0, y: 0 }, {} as never) as Promise<Record<string, any>>;
+  await board.losses('mira', (b) => { b.list.push(loss('steam-engine', 'generator', 0, { y: -3.5 })); });
+  const no = await fix();
+  assert.ok(!no.ok && turnedTo === undefined && /the steam-engine lost at 0, -3\.5 is not built again/.test(no.cause), JSON.stringify(no));
+  await board.losses('mira', (b) => { b.list[0]!.done = true; });
+  const yes = await fix();
+  assert.ok(yes.ok && turnedTo === 'south', JSON.stringify(yes));
   fs.rmSync(dir, { recursive: true, force: true });
 });

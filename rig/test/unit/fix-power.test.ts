@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aroundMe, bridgeGap, fixPower, hasPower, nearestPair, type FixHands } from '../../src/routines/fix-power.ts';
 import { Cancelled } from '../../src/cancel.ts';
+import type { Boiler, Plant } from '../../src/plant.ts';
 
 type XY = { x: number; y: number };
 const P = (x: number, y: number): XY => ({ x, y });
@@ -71,8 +72,10 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
   };
   const map = async (a: any) => { st.maps.push(a); return { ok: true as const, value: { rect: { left_top: P(a.left_top.x - 1, a.left_top.y - 1), right_bottom: P(a.right_bottom.x + 1, a.right_bottom.y + 1) } } }; };
   let t = 0;
-  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], now: () => (t += 20), ...more });
-  return { st, go };
+  /** The boiler as plant.ts reads it, without a fault but its fuel. */
+  const sound = (more: Partial<Boiler> = {}): Plant => ({ boilers: [{ name: 'boiler', ...boiler.position, direction: 0, box: box(boiler.position, 1.29, 0.79), water: 200, steam: 0, ports: [], out: [{ x: -16.5, y: -59.5, dx: 0, dy: -1, to: 'steam-engine' }], run: 1, ...more }], engines: [], pumps: [], runs: [] });
+  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], now: () => (t += 20), plant: async () => sound(), ...more });
+  return { st, go, sound };
 }
 
 test('the live case: a gap of 7.62 tiles is named and one pole at about 8, -44 mends it', async () => {
@@ -121,6 +124,23 @@ test('two causes in one call: the gap, then the empty boiler', async () => {
   assert.ok(r.ok, JSON.stringify(r));
   assert.match(r.cause, /pole line is broken.*; then the boiler at -16\.5, -58 has no fuel/);
   assert.ok(r.did.includes('put 20 coal in the boiler at -16.5, -58'), r.did.join());
+});
+
+test('an empty boiler of a plant that cannot be read, or that is not seen on the map, is not fed, and that is said', async () => {
+  for (const [plant, why] of [[async () => { throw new Error('bridge timeout'); }, /the boilers and pipes could not be read: bridge timeout/], [async () => ({ boilers: [], engines: [], pumps: [], runs: [] }), /it was not seen on the map/]] as const) {
+    const w = world({ poles: [...WEST, [8.5, -43.5], ...EAST], coal: 0, bag: { coal: 30 } }), r = await w.go({ plant });
+    assert.ok(!r.ok && /^nothing was put in the boiler at -16\.5, -58/.test(r.reason) && why.test(r.reason), JSON.stringify(r));
+    assert.equal(w.st.bag.coal, 30);
+  }
+});
+
+test('an empty boiler beside a belt: left to an inserter with power, fed by hand when the inserter has none', async () => {
+  for (const [status, moved] of [['waiting_for_source_items', 0], ['no_power', 20], ['not_plugged_in_electric_network', 20]] as const) {
+    const w = world({ poles: [...WEST, [8.5, -43.5], ...EAST], coal: 0, bag: { coal: 30 } });
+    const r = await w.go({ plant: async () => w.sound({ fuel: w.st.coal, belt: { x: -16.5, y: -55.5, status } }) });
+    assert.equal(30 - w.st.bag.coal!, moved, JSON.stringify(r));
+    assert.equal(r.ok, moved > 0, JSON.stringify(r));
+  }
 });
 
 test('an empty boiler and no coal in the bag: says what to bring', async () => {

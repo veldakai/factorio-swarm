@@ -558,6 +558,9 @@ const summary = (group: Loss[]): { what: string; centre: string } => {
 export type Entry = { name: string; x: number; y: number; direction?: 'north' | 'east' | 'south' | 'west' /* of a ghost also those between, as build_ghosts */; recipe?: string; underground?: 'input' | 'output' };
 /** Which way these face decides whether they work: without it they are not built. */
 const FACED = new Set(['underground-belt', 'pipe-to-ground', 'splitter', 'inserter', 'mining-drill', 'fluid-turret', 'boiler', 'generator', 'pump', 'storage-tank', 'gate']);
+const PLANT_KINDS = new Set(['boiler', 'generator', 'pipe', 'pipe-to-ground', 'pump', 'offshore-pump', 'storage-tank']);
+/** What is noted as gone of steam plants and their pipes and was not built again: near it no boiler is turned (rig/src/plant.ts). */
+export const lostOfPlants = (list: Loss[]): { name: string; x: number; y: number }[] => list.filter((l) => PLANT_KINDS.has(l.kind) && (!l.done || l.closed?.startsWith('not possible'))).map(({ name, x, y }) => ({ name, x, y }));
 /** Machines that always have fluid sides, whatever their recipe. */
 const FLUID_SIDES = new Set(['chemical-plant', 'oil-refinery', 'foundry', 'cryogenic-plant', 'electromagnetic-plant', 'biochamber']);
 export const mustFace = (l: Loss): boolean => BELT.test(l.name) || FACED.has(l.kind) || FLUID_SIDES.has(l.name) || !!l.front;

@@ -13,7 +13,7 @@ import { canPlace, protos, snap } from '../build.ts';
 import { boxGap, covers, reservedTiles } from '../pole-geometry.ts';
 import { polePath } from './power.ts';
 import { fixPlant, fuelInBag, PLANT_TILES, turnWrong, type PlantCall } from './fix-plant.ts';
-import { faultOf, noFuel, readPlant, type Plant } from '../plant.ts';
+import { beltFeeds, faultOf, noFuel, readPlant, type Lost, type Plant } from '../plant.ts';
 
 export const FIX_POWER = { name: 'fix_power', version: 3 } as const;
 export const FIX_POWER_SECONDS = 150;
@@ -27,6 +27,8 @@ export type FixOptions = {
   remembered?: { name: string; position: Pos }[];
   /** Default: the boilers, engines and pipes on the map shown (plant.ts); tests pass their own. */
   plant?: (rect: Box) => Promise<Plant>;
+  /** Parts of a plant the team noted as destroyed and not built again: no boiler near one is turned. A throw: none is turned at all. */
+  lost?: () => Promise<Lost[]>;
   maxSeconds?: number;
   signal?: AbortSignal;
   now?: () => number;
@@ -56,6 +58,8 @@ const COAL = 20;
 /** What the steam plant is made of: asked about, it is looked at itself. */
 const PLANT_TYPES = new Set(['boiler', 'generator', 'offshore-pump']);
 const CRAFT_MS = 30_000;
+/** How long the list of destroyed parts is trusted within a call. */
+const NOTED_MS = 5000;
 /** Steam needs a moment after the coal, a machine after the pole. */
 const WARM_MS = 20_000, SETTLE_MS = 5000;
 /** Engine statuses that mean it makes no power for want of steam. */
@@ -226,8 +230,15 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
     let seen = await look(machine);
     if ('why' in seen) return fail(seen.why);
     status = seen.v.status ?? null;
+    let noted: { at: number; list: Lost[] | 'unknown' } | undefined;
+    const plantOf = async (rect: Box): Promise<Plant> => {
+      const p = await (o.plant ?? ((r: Box) => readPlant(h.bridge, h.name, r)))(rect);
+      if (!o.lost) return p;
+      if (!noted || now() - noted.at > NOTED_MS) noted = { at: now(), list: await o.lost().catch(() => 'unknown' as const) };
+      return { ...p, lost: noted.list };
+    };
     const plantCall = (): PlantCall => ({
-      h, left, because, did, look, now, ...(signal ? { signal } : {}), ...(o.plant ? { read: o.plant } : {}),
+      h, left, because, did, look, now, ...(signal ? { signal } : {}), read: plantOf,
       pumps: (o.remembered ?? []).filter((p) => p.name === 'offshore-pump' && dist(p.position, m.position) <= PLANT_FAR).map((p) => p.position),
       map: async (area) => { const g = await o.map(aroundMe(area, (await h.self()).position)); return g.ok ? g.value : { why: g.reason }; },
     });
@@ -302,11 +313,12 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
 
     /** The boilers of the plant on the map shown: those the wrong way round are turned, what keeps the others from steaming is told. */
     const passed = new Map<string, string>();
-    const boilersNear = async (e: Pos): Promise<{ turned: number; boilers: Plant['boilers']; faults: NonNullable<ReturnType<typeof faultOf>>[] }> => {
+    const boilersNear = async (e: Pos): Promise<{ turned: number; boilers: Plant['boilers']; /** Why the boilers could not be read. */ unread?: string; faults: NonNullable<ReturnType<typeof faultOf>>[] }> => {
       let p: Plant;
-      try { p = await (o.plant ?? ((r: Box) => readPlant(h.bridge, h.name, r)))(rect!); }
-      catch (err) { if (err instanceof Cancelled) throw err; also = [`the boilers and pipes could not be read: ${(err as Error).message.slice(0, 120)}`]; return { turned: 0, boilers: [], faults: [] }; }
-      const t = await turnWrong(plantCall(), p, e, passed);
+      try { p = await plantOf(rect!); }
+      catch (err) { if (err instanceof Cancelled) throw err; const unread = `the boilers and pipes could not be read: ${(err as Error).message.slice(0, 120)}`; also = [unread]; return { turned: 0, boilers: [], unread, faults: [] }; }
+      const t = await turnWrong(plantCall(), p, e, passed, () => plantOf(rect!));
+      p = t.plant;
       if (passed.size) also = [...passed.values()].slice(0, 6);
       return { turned: t.turned.length, boilers: p.boilers, faults: p.boilers.filter((b) => dist(b, e) <= PLANT_TILES).flatMap((b) => faultOf(b, p) ?? []) };
     };
@@ -371,9 +383,14 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
           const coal = (s.v.fuel ?? []).reduce((a, i) => a + i.count, 0);
           if (s.v.status === 'no_input_fluid') dry ??= `the boiler at ${at(b.position)} has no water`;
           if (coal > 0 || (s.v.status === 'no_input_fluid')) continue;
-          const belt = plant.boilers.find((x) => x.belt && dist(x, b.position) < 0.5);
-          if (belt) { because(noFuel(belt).why); no ||= noFuel(belt).next; continue; } // an inserter brings it
-          because(`the boiler at ${at(b.position)} has no fuel`);
+          const seen = plant.boilers.find((x) => dist(x, b.position) < 0.5);
+          if (!seen) { // perhaps an inserter feeds it from a belt
+            because(`the boiler at ${at(b.position)} has no fuel`);
+            no ||= `nothing was put in the boiler at ${at(b.position)}: ${plant.unread ?? 'it was not seen on the map'}, so whether a belt feeds it is not known. Call fix_power again`;
+            continue;
+          }
+          because(noFuel(seen).why);
+          if (beltFeeds(seen)) { no ||= noFuel(seen).next; continue; } // an inserter brings it
           const fuel = await fuelInBag(h);
           if (!fuel) { missing = { coal: COAL }; no = `you carry no coal or other fuel (solid-fuel, wood): get some, then call fix_power again or put it in the boiler at ${at(b.position)}`; continue; }
           left();

@@ -16,6 +16,8 @@ import { refuelRound, burnOf, BURNERS as FUEL_BURNERS, REFUEL, DEFAULT_TARGET, D
 import type { ResearchView } from '../../rig/src/research.ts';
 import type { Memory, Clock, Recalled } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
+import { lostOfPlants } from './losses.ts';
+import { nestTeam } from './losses-nests.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
@@ -1606,7 +1608,7 @@ export const fixPowerTool = (interrupted?: () => Promise<boolean>): Tool => chan
   description:
     'Find out why a machine has no power (no_power, not connected) and mend it, all in one call: use it instead of looking at poles one by one. It looks at the machine, opens the map, follows the pole line back to the steam engine and names the break. ' +
     'It mends a gap in the pole line and a machine no pole reaches (places small poles, made by hand first when your bag holds wood and copper) and an empty boiler (coal, solid-fuel or wood from your bag); then it looks at the machine again. ' +
-    'Called on a boiler, steam-engine or offshore-pump it looks why no steam comes: it turns every boiler of the plant that surely stands the wrong way round (one a teammate claims is passed over and named), puts fuel from your bag in the empty one you ask about, but not where an inserter feeds it from a belt, and names the tile where a pipe is missing or that no pump is joined; also lists the other boilers that do not run. ' +
+    'Called on a boiler, steam-engine or offshore-pump it looks why no steam comes: it turns every boiler of the plant that surely stands the wrong way round (one a teammate claims, or near a ghost or a lost part of the plant, is only named), puts fuel from your bag in the empty one you ask about, but not where an inserter with power feeds it from a belt, and names the tile where a pipe is missing or that no pump is joined; also lists the other boilers that do not run. ' +
     'Returns cause, did (what it placed or put in) and the status now. Fails with what is missing (poles, coal), or says when it is not a repair: no engine (call setup_power), no water and why, or more machines than the engine feeds. Stopped or out of time: call it again, it goes on.',
   input_schema: schema({ name: { type: 'string', description: 'The machine without power, for example "electric-mining-drill", or a boiler, steam-engine or offshore-pump that does not run.' }, x, y }),
   routine: { name: FIX_POWER.name, version: FIX_POWER.version },
@@ -1615,7 +1617,9 @@ export const fixPowerTool = (interrupted?: () => Promise<boolean>): Tool => chan
   deadlineSeconds: () => FIX_POWER_SECONDS + DEADLINE_MARGIN_SECONDS,
   watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
+    const team = nestTeam(h.looks.memory);
     const r = await fixPower(powerHands(h) as unknown as FixHands, {
+      ...(team ? { lost: () => team.board.losses(team.agent, (b) => lostOfPlants(b.list)) } : {}),
       machine: { name: i.name as string, position: { x: i.x as number, y: i.y as number } },
       map: (area) => h.looks.map(area, { refresh: true }), remembered: rememberedPlant(h.looks.memory), ...ctx,
     });

@@ -166,8 +166,15 @@ test('fix_power on a boiler, an engine and a pump: wrongly turned boilers are tu
     for _, x in ipairs{${BOILERS.join(', ')}} do s.find_entity('steam-engine', {${o.x} + x, ${o.y + EY}}).clear_fluid_inside() end return true`);
   await settle(3000);
   assert.deepEqual((await state()).engines.slice(0, 4), [0, 0, 0, 0]);
+  // a ghost of a pipe near the one that water waits at: named, not turned
+  await truth(`P.surface.create_entity{name = 'entity-ghost', inner_name = 'pipe', position = {${X(GONE[3]!)}, ${Y(BY - 5.5)}}, force = P.force} return true`);
+  await settle();
+  const unsure = await fix(t, 'boiler', GONE[3]!, BY);
+  assert.ok(!unsure.ok && unsure.did.length === 0 && /may stand the wrong way round, but a ghost of a pipe lies at/.test(unsure.cause), JSON.stringify(unsure));
+  await truth(`for _, g in ipairs(P.surface.find_entities_filtered{area = ${area}, type = 'entity-ghost'}) do g.destroy() end return true`);
+  await settle();
   const r = await fix(t, 'boiler', GONE[1]!, BY);
-  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(r.ok && r.did.length === 4, JSON.stringify(r));
   assert.match(r.cause, /faces north, its steam-engine stands to the south of it/);
   await settle(4000);
   runs(await state());
@@ -193,6 +200,12 @@ test('fix_power on a boiler, an engine and a pump: wrongly turned boilers are tu
   await settle(1500);
   const belt = await fix(t, 'boiler', BOILERS[5]!, BY);
   assert.ok(!belt.ok && /has no fuel; an inserter \(.*\) feeds it from the belt at/.test(belt.cause) && belt.did.length === 0, JSON.stringify(belt));
+  // the same with an electric inserter that has no power: by hand
+  await truth(`local s = P.surface for _, e in ipairs(s.find_entities_filtered{area = ${area}, name = 'burner-inserter'}) do if math.abs(e.position.x - ${X(BOILERS[5]!)}) < 0.5 then
+      local p, d = e.position, e.direction e.destroy() s.create_entity{name = 'inserter', position = p, direction = d, force = P.force} end end return true`);
+  await settle(1500);
+  const dark = await fix(t, 'boiler', BOILERS[5]!, BY);
+  assert.ok(dark.ok && /the inserter that feeds it from the belt at .* has no power/.test(dark.cause) && dark.did.length === 1 && /solid-fuel in the boiler/.test(dark.did[0]), JSON.stringify(dark));
   // no belt: any fuel of the bag
   await scene(false);
   await truth(`local s = P.surface for _, e in ipairs(s.find_entities_filtered{area = ${area}, name = {'transport-belt', 'burner-inserter'}}) do e.destroy() end

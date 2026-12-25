@@ -215,7 +215,7 @@ Working: a gap in the pole line, an empty boiler and the plant called by itself,
 | No pole reaches the machine | poles from the nearest line to it |
 | The line is broken: its poles hold no engine | names the two nearest poles across the gap and the distance, puts as few poles as fit evenly into it |
 | The engine hangs on no pole | poles from the engine to the line |
-| The boiler has no fuel | up to 20 coal, else solid fuel or wood from the bag; not where an inserter feeds it from a belt |
+| The boiler has no fuel | up to 20 coal, else solid fuel or wood from the bag; not where an inserter with power feeds it from a belt, nor when the plant could not be read |
 | A boiler stands the wrong way round | turns it (see the plant below) |
 | No water | says why, with the tile (see the plant below) |
 | No boiler, no engine, or the engine is not joined | says so and names `setup_power` |
@@ -228,12 +228,12 @@ opens the map 40 tiles round it (110 when the water comes from farther off) and 
 
 | Cause | How it is seen | What it does |
 |---|---|---|
-| Boiler surely the wrong way round | dry, its steam side joins nothing, and turned by half a circle it would meet an engine that waits with an open end and has no other feed (without an engine: the water line) | turns every such boiler within 32 tiles with R, waits up to 10 s for water; one it may not turn (a teammate's claim) is passed over and named |
-| Perhaps the wrong way round | an engine stands behind it, but it has water, its own engine is a ghost, a running boiler of its row faces alike, or that engine may be fed from elsewhere | names it, turns nothing |
+| Boiler surely the wrong way round | dry, its steam side joins nothing, turned by half a circle it would join a line that holds water and a standing engine that nothing else feeds, and within 6 tiles of the two there is no ghost and no noted loss of a boiler, engine, pipe, pump or tank | turns every such boiler within 32 tiles with R, one after the other from the water on, waits up to 10 s for water; one it may not turn (a teammate's claim) is passed over and named |
+| Perhaps the wrong way round | an engine with an open end stands behind it, but any of this does not hold or cannot be told, a pipe is joined to its water side, or its row faces alike and has engines | names it and the ghost or loss in the way, turns nothing |
 | Gap in the pipe | the run of the boiler and the one with the pump end at one tile, or point at each other over at most 12 tiles | names the missing tiles; places nothing |
 | Not joined, or no pump | no pump on its run | names the nearest pump, or that none is on the map |
-| No fuel, fed by hand | empty and nothing burning | up to 20 coal, 20 solid fuel, 40 wood or 5 rocket fuel from the bag (the first of these it holds), for the boiler asked about and those just turned |
-| No fuel, fed from a belt | an inserter takes from a belt for it | waits up to 15 s, then names the belt; never by hand |
+| No fuel, fed by hand | empty and nothing burning; also when the inserter at its belt has no power, so that a blackout can end | up to 20 coal, 20 solid fuel, 40 wood or 5 rocket fuel from the bag (the first of these it holds), for the boiler asked about and those just turned |
+| No fuel, fed from a belt | an inserter with power takes from a belt for it | waits up to 15 s, then names the belt; never by hand |
 | No engine at its steam side | the steam side joins nothing | says so |
 
 It ends ok once the engine has steam. `also` lists the other boilers within 32 tiles that do not run, and why. Live
