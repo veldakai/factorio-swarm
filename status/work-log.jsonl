@@ -1631,3 +1631,7 @@
 {"at":"2026-12-25T03:28:54.632Z","item":"held-by-turrets","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing: does a held place still get help when it is being lost"}
 {"at":"2026-12-25T03:40:45.853Z","item":"belt-jam-long","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"judge dead ends by the takers at the end, whatever the line length; read all ends"}
 {"at":"2026-12-25T03:47:05.381Z","item":"held-by-turrets","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"a held place that is really being lost gets one agent; unarmoured agents defend places without turrets"}
+{"at":"2026-12-25T03:56:06.449Z","item":"plastic-block","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"a plastic block of its own for Vulcanus: 180 a minute in cells"}
+{"at":"2026-12-25T03:58:53.476Z","item":"held-by-turrets","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"checking the fix round 758e84f6..99a5d6ad"}
+{"at":"2026-12-25T04:03:03.048Z","item":"belt-lane-waste","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"judge packed foreign lanes at dead ends, lasting drain advice"}
+{"at":"2026-12-25T04:03:12.389Z","item":"laser-strike","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"laser_strike tool: rows, checks, blow, watch, take back"}

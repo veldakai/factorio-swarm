@@ -2267,7 +2267,9 @@
           "title": "Silo answers name the finished rocket, launch_rocket waits, ship makes magazines from sent plates",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "launch after a wait: re-read platforms and cargo, name missing parts, optional wait"
+          "note": "launch after a wait: re-read platforms and cargo, name missing parts, optional wait",
+          "loadable": true,
+          "loadableAt": "267934721acaad25505d6001016d944ab438e0c9"
         },
         {
           "id": "robot-build",
@@ -2301,14 +2303,17 @@
           "title": "A place held by turrets calls nobody to fight",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "a held place that is really being lost gets one agent; unarmoured agents defend places without turrets"
+          "note": "checking the fix round 758e84f6..99a5d6ad",
+          "loadable": false
         },
         {
           "id": "safe-flight-plan",
           "title": "platform_go sets a plan that never turns round with too few magazines or cargo",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "platform_go: safe plan also with go_anyway, magazines and long wait at a measured planet"
+          "note": "platform_go: safe plan also with go_anyway, magazines and long wait at a measured planet",
+          "loadable": true,
+          "loadableAt": "267934721acaad25505d6001016d944ab438e0c9"
         },
         {
           "id": "belt-jam-long",
@@ -2316,6 +2321,27 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "judge dead ends by the takers at the end, whatever the line length; read all ends"
+        },
+        {
+          "id": "plastic-block",
+          "title": "Plastic block for Vulcanus: 180 a minute in cells",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "a plastic block of its own for Vulcanus: 180 a minute in cells"
+        },
+        {
+          "id": "belt-lane-waste",
+          "title": "A belt lane packed with items nobody takes is reported, with a drain that lasts",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "judge packed foreign lanes at dead ends, lasting drain advice"
+        },
+        {
+          "id": "laser-strike",
+          "title": "laser_strike: robots place lasers beside a nest in one blow",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "laser_strike tool: rows, checks, blow, watch, take back"
         }
       ]
     },
