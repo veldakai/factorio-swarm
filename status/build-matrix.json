@@ -2574,8 +2574,8 @@
         {
           "id": "power-trip-far-1",
           "title": "Nobody refuels an empty power plant: every agent refuses the trip as too far (60 or 150 tiles)",
-          "state": "doing",
-          "changed": "2026-12-25",
+          "state": "done",
+          "changed": "2026-12-26",
           "note": "three fixes: no empty walks, skip busy agents, one board write",
           "loadable": true,
           "loadableAt": "86d0559b1ed47c31a667c86ec9186fa2105edf73"
@@ -2583,8 +2583,8 @@
         {
           "id": "look-from-map-1",
           "title": "look_at opens the map instead of walking out of cover",
-          "state": "doing",
-          "changed": "2026-12-25",
+          "state": "done",
+          "changed": "2026-12-26",
           "note": "re-review 7ab8d7e3",
           "loadable": true,
           "loadableAt": "86d0559b1ed47c31a667c86ec9186fa2105edf73"
@@ -2592,9 +2592,16 @@
         {
           "id": "stream-code-flake-1",
           "title": "stream-code test fails now and then after its end",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "finding the uncaught JSON error in stream-code test"
+        },
+        {
+          "id": "nests-gone-1",
+          "title": "A nest that no longer stands blocks no belt, walk or trip",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "review fixes: fogged nest revival, stale seeded tick, lagging client wipes list"
         }
       ]
     },

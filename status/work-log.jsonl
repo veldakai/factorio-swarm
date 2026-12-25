@@ -1783,3 +1783,8 @@
 {"at":"2026-12-25T22:43:09.768Z","item":"look-from-map-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: look walk refusal, forget removed, lab contents, map advice, cancel closes map"}
 {"at":"2026-12-25T22:46:09.993Z","item":"look-from-map-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 7ab8d7e3"}
 {"at":"2026-12-25T23:01:29.881Z","item":"stream-code-flake-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"finding the uncaught JSON error in stream-code test"}
+{"at":"2026-12-25T23:13:59.322Z","item":"nests-gone-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"forget remembered nests the map no longer shows (recorded late, at commit)"}
+{"at":"2026-12-25T23:14:20.277Z","item":"nests-gone-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 97d3ef9e"}
+{"at":"2026-12-25T23:23:36.716Z","item":"nests-gone-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings on 97d3ef9e: revive on newer sighting, no map in watch, once per nest, 5 min cooldown, cut off reads"}
+{"at":"2026-12-25T23:23:55.584Z","item":"nests-gone-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 5d11bf05"}
+{"at":"2026-12-25T23:26:46.649Z","item":"nests-gone-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: fogged nest revival, stale seeded tick, lagging client wipes list"}
