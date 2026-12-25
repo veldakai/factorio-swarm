@@ -128,6 +128,11 @@ test('a field that delivered at the last look and does not now has fallen, once;
   see(row(0, 0, 4)); assert.equal(see(dark).fell.length, 1, 'in sight without power');
 });
 
+test('drills whose ore nobody knows are not looked at while a known field waits with a full output: there is enough', async () => {
+  const { h } = hands([drill(0, undefined, 'good'), drill(3, undefined, 'good'), drill(200), drill(203)], (d) => ({ ...d, status: d.ore ? 'waiting_for_space_in_destination' : 'no_minable_resources' }));
+  assert.deepEqual((await lookAtFields(h, 'stone')).map((l) => l.state), ['full']);
+});
+
 test('the fields that feed a machine are asked for first; with none on its belts all of them', async () => {
   const all = [drill(0, undefined, 'good'), drill(3, undefined, 'good'), drill(200, undefined, 'good'), drill(203, undefined, 'good'), drill(206, undefined, 'good')];
   const { h } = hands(all, (d) => ({ ...d, status: 'working' })), raw = (h as any).bridge.raw;

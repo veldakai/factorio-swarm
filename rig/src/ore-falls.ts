@@ -236,7 +236,7 @@ export async function lookAtFields(h: FieldHands, good: string, memory?: Pick<Me
   if (!fields.length) return out;
   try {
     for (const f of fields) {
-      if (out.some((l) => CAUSE.has(l.state) || (f.guess && l.state === 'unseen'))) break; // found, or to be found there
+      if (out.some((l) => CAUSE.has(l.state) || (f.guess && ['unseen', 'full'].includes(l.state)))) break; // found, or to be found there; or there is enough of it
       const xs = f.diggers.map((d) => d.x), ys = f.diggers.map((d) => d.y), mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
       const edge = GOODS.fluids.includes(good) ? 30 : 8; // the pump of a pipe stands some way off
       const box = { left_top: { x: Math.max(Math.min(...xs) - edge, mid.x - HALF), y: Math.max(Math.min(...ys) - edge, mid.y - HALF) }, right_bottom: { x: Math.min(Math.max(...xs) + edge, mid.x + HALF), y: Math.min(Math.max(...ys) + edge, mid.y + HALF) } };
