@@ -2,16 +2,16 @@
 // details.ts), with no list typed by the model. It crafts what the bag lacks, marks what stands as done and names what stays open.
 import { buildPlan, planSeconds, MAX_ENTRIES } from '../../rig/src/routines/build-plan.ts';
 import type { Combat } from '../../rig/src/combat.ts';
-import type { Board, LaserNote, LossBook } from './board.ts';
-import { CHEST_TICKS, chestsWith, teamChests } from './chests.ts';
+import type { Board, LossBook } from './board.ts';
+import { chestsWith, teamChests } from './chests.ts';
 import { planHands } from './hands-guard.ts';
-import { goClear, noClearing, sortGhosts, sortOut, TeamNests, type Marked } from './losses-nests.ts';
+import { goClear, noClearing, sortGhosts, sortOut, TeamNests, type Marked, type Nest } from './losses-nests.ts';
 import { noteRefused } from './walk-nests.ts';
 import { ghostsLeft, robotsLine } from './robots-wait.ts';
 import { hold, isHeldBack, isListed, lostOfPlants, mustFace, noteRefusals, planOf, release, revive, unknownLine, type Entry, type Loss } from './losses.ts';
 import { viewRect } from '../../rig/src/looks.ts';
-import { readRobots } from '../../rig/src/robots.ts';
-import { covered, dropGunGhosts, forLaser, lasersKnown, swapEntries, writeOffCovered } from './losses-lasers.ts';
+import { REMOVE_SECONDS } from '../../rig/src/routines/remove-ghosts.ts';
+import { dropGunGhosts, forLaser, inBag, lasersKnown, placeKey, planLasers, swapEntries, writeOffCovered, type LaserChest, type LaserPlan, type Swap } from './losses-lasers.ts';
 import { LASER } from './carry.ts';
 import type { Player } from '../../rig/src/player.ts';
 import { notAsBefore, readStood, ROW_TILES, rowFacing, type StoodPlace } from '../../rig/src/as-it-stood.ts';
@@ -112,32 +112,100 @@ async function freeDrills(h: Hands, losses: Loss[]): Promise<Set<Loss>> {
 
 const NONE = 'no open loss there';
 
-/** Laser turrets to be had: the bag, the team's chests, the robot networks (the map's network window). */
-async function lasersToBeHad(board: Board, agent: string, h: Hands): Promise<number> {
-  const count = async (f: () => Promise<number>) => f().catch(() => 0);
-  const bag = await count(async () => { const b = await h.looks.inventory({ refresh: true }); return b.ok ? b.value.filter((x) => x.name === LASER).reduce((s, x) => s + x.count, 0) : 0; });
-  const chests = await count(async () => { const { tick } = await h.self(); return (await teamChests(board, agent, h.looks.memory, tick)).reduce((s, c) => s + (c.feeds || tick - c.tick > CHEST_TICKS ? 0 : c.items[LASER] ?? 0), 0); });
-  const network = await count(async () => { const p = planHands(h); return (await readRobots(p.bridge, p.name)).networks.reduce((s, n) => s + n.items.filter((i) => i.name === LASER).reduce((a, i) => a + i.count, 0), 0); });
-  return bag + chests + network;
+/** A laser that was just put up is given this long to show power. */
+export const POWER_WAIT_MS = 10_000;
+/** The walk to a chest with lasers and back to the place is allowed this long in the call's own limit. */
+const FETCH_SECONDS = 120;
+/** Near enough to a place that the screen shows who is there. */
+const SEE_TILES = 12;
+type Pos = { x: number; y: number };
+
+/** Walks round the nests the team knows; the reason when it did not get there. */
+async function walk(h: Hands, to: Pos, tiles: number, nests: Nest[], signal?: AbortSignal): Promise<string | undefined> {
+  const from = (await h.self()).position, why = await goClear(h, from, to, nests, signal);
+  if (why) return why;
+  const w = await h.walkTo({ x: to.x, y: to.y }, tiles, dist(from, to) * 250 + 10_000);
+  return w.ok ? undefined : `could not walk there: ${w.reason}`;
 }
 
-/** The gun turrets of these losses that go up as lasers: their ghosts go first, and the plan is changed to match. */
-async function lasersInPlace(board: Board, agent: string, h: Hands, guns: Loss[], lasers: LaserNote[], drop: typeof dropGunGhosts) {
-  if (!guns.length) return undefined;
-  const keys = new Set(guns.map((l) => `${l.x},${l.y}`));
-  const have = await lasersToBeHad(board, agent, h);
-  const poles = (await Promise.all(guns.slice(0, 12).map((l) => h.nearby(12, { center: { x: l.x, y: l.y }, types: ['electric-pole'], resources: false, limit: 20 }).catch(() => []))))
-    .flat().map((e) => ({ name: e.name, x: e.position.x, y: e.position.y }));
-  // dark: lasers are noted near and none of them has power
-  const dark = (p: { x: number; y: number }) => { const near = lasers.filter((n) => !n.dead && dist(n, p) <= 20); return !!near.length && near.every((n) => !n.power); };
-  let missing: string | undefined;
+/** Fetches what the bag lacks of n lasers from these chests; the reason when it got none. */
+async function fetchLasers(h: Hands, from: LaserChest[], n: number, nests: Nest[], signal?: AbortSignal): Promise<string | undefined> {
+  let short = n - (await inBag(h)).lasers, why: string | undefined;
+  for (const c of from) {
+    if (short <= 0 || signal?.aborted) break;
+    const chest = { name: c.name, position: { x: c.x, y: c.y } };
+    why = await walk(h, c, 4, nests, signal);
+    if (!why) {
+      const r = await h.takeFrom(chest, LASER, { count: Math.min(short, c.n) });
+      if (!r.ok) why = r.reason;
+      h.looks.changed('inventory');
+      await h.looks.at(chest, { refresh: true }).catch(() => {}); // what is left in it, for the team
+    }
+    if (why) why = `no laser turrets from the ${c.name} at ${c.x}, ${c.y}: ${why}`;
+    short = n - (await inBag(h)).lasers;
+  }
+  return short > 0 ? why : undefined;
+}
+
+/** Those of these lasers that show no power within ms. What was seen goes on the board. The tick: of the last look. */
+async function unlit(board: Board, agent: string, h: Hands, spots: Pos[], ms: number, signal?: AbortSignal): Promise<{ left: Pos[]; tick: number }> {
+  let left = spots, tick = 0, shown: Pos[] = [];
+  const step = Math.min(1000, ms / 5);
+  for (const end = Date.now() + ms; left.length;) {
+    await sleep(step); // in its first moments one shows nothing
+    const c = await h.looks.combat().catch(() => undefined), seen = (c?.turrets ?? []).filter((t) => t.laser);
+    if (c) { tick = c.tick; shown = seen; }
+    left = left.filter((p) => !seen.some((t) => t.loaded && dist(t, p) < 0.5));
+    if (Date.now() >= end || signal?.aborted) break;
+  }
+  // a look lists only so many turrets: one it did not list is hovered
+  const lit = new Set<Pos>();
+  for (const p of left) {
+    if (shown.some((t) => dist(t, p) < 0.5)) continue;
+    const s = await h.looks.at({ name: LASER, position: p }, { refresh: true }).catch(() => undefined);
+    if (s?.ok && s.value.name === LASER && s.value.electric?.connected && s.value.status !== undefined && s.value.status !== 'no_power') lit.add(p);
+  }
+  left = left.filter((p) => !lit.has(p));
+  if (spots.length && tick) await board.laserLooks(agent, spots.map((p) => ({ x: p.x, y: p.y, tick, power: !left.includes(p) }))).catch(() => {});
+  return { left, tick };
+}
+
+/** What a call does about the gun turrets that go up as lasers or have one without power. */
+function laserSwap(board: Board, agent: string, h: Hands, guns: Loss[], plan: LaserPlan, o: { nests: Nest[]; drop: typeof dropGunGhosts; powerMs: number; signal?: AbortSignal }) {
+  const keys = new Set(guns.map(placeKey)), needs = { ...plan.needs, guns: keys }, by = (e: Pos) => keys.has(placeKey(e));
+  let wanted: Entry[] = [], last: Swap | undefined, fetched: string | undefined, dark: Pos[] = [];
   return {
-    missing: () => missing,
-    swap: async (entries: Entry[]) => {
-      const s = swapEntries(entries, keys, have, poles, dark);
-      missing = s.missing;
-      await drop(h, s.swapped);
-      return s.entries;
+    /** Whether there is any; else all is built as without lasers. */
+    any: guns.some((l) => l.dark !== undefined || plan.take.has(placeKey(l))),
+    /** Fetches the lasers first, so that none is crafted by hand, and says what is built. */
+    async plan(entries: Entry[]): Promise<Entry[]> {
+      wanted = entries;
+      const n = plan.take.size && entries.filter((e) => plan.take.has(placeKey(e)) && by(e)).length;
+      if (n) fetched = await fetchLasers(h, plan.from, n, o.nests, o.signal);
+      last = swapEntries(wanted, { ...needs, lasers: (await inBag(h)).lasers });
+      return last.entries;
+    },
+    /** Before anything is changed there: close enough to see the place. Its reason ends the call. */
+    async near(): Promise<string | undefined> {
+      const to = last?.swapped[0];
+      return !to || dist((await h.self()).position, to) <= SEE_TILES ? undefined : walk(h, to, SEE_TILES, o.nests, o.signal);
+    },
+    /** The build comes next: what the bag holds now decides, and only the ghosts of places that get a laser go. */
+    async last(): Promise<Entry[]> {
+      last = swapEntries(wanted, { ...needs, ...await inBag(h) });
+      if (last.swapped.length) await o.drop(h, last.swapped);
+      return last.entries;
+    },
+    /** The lasers of these entries that stand without power: not done. */
+    async check(stand: Entry[]): Promise<{ left: Pos[]; tick: number }> {
+      const r = await unlit(board, agent, h, stand.filter((e) => e.name === LASER && by(e)), o.powerMs, o.signal);
+      dark = r.left;
+      return r;
+    },
+    missing(): string | undefined {
+      const lacks = [fetched, last ? last.lacks : plan.lacks].filter(Boolean).join('; ');
+      return [lacks ? `Gun turrets stand in for lasers, load 10 magazines into each. The job that ends it: ${lacks}.` : '',
+        dark.length ? `NOT done: the laser turret at ${dark.slice(0, 4).map((p) => `${p.x}, ${p.y}`).join(' and at ')} has no power. Bring power there (a pole line from one that has it), set a gun turret with 10 magazines beside it until then, and call again.` : ''].filter(Boolean).join(' ') || undefined;
     },
   };
 }
@@ -146,8 +214,8 @@ async function lasersInPlace(board: Board, agent: string, h: Hands, guns: Loss[]
 async function noneButGhosts(board: Board, agent: string, h: Hands, fire: Fire, at: { x: number; y: number }, radius: number, drop: typeof dropGunGhosts): Promise<string> {
   let seen = await h.nearby(radius, { center: at, types: ['entity-ghost'], resources: false, limit: 3000 }).catch(() => undefined);
   if (!seen) return `${NONE} on the list, but the ghosts there could not be looked at: NOT done, call again`;
-  // a gun turret ghost that powered lasers cover is taken away, not built
-  const spare = await board.losses(agent, (book) => seen!.filter((e) => e.ghost === 'gun-turret' && forLaser(book, { name: 'gun-turret', ...e.position } as Loss, h.looks.memory) && covered(book, e.position)));
+  // the ghost of a turret we wrote off is taken away, not built; any other, such as one a human drew, is left
+  const spare = await board.losses(agent, (book) => seen!.filter((e) => e.ghost === 'gun-turret' && book.list.some((l) => l.ghostOff && l.name === e.ghost && dist(l, e.position) < 0.5)));
   if (spare.length) { await drop(h, spare.map((e) => e.position)); seen = seen.filter((e) => !spare.includes(e)); }
   const all = seen.filter((e) => e.ghost), nests = new TeamNests(board.dir, board.surface).list();
   if (!all.length) return NONE;
@@ -161,13 +229,12 @@ async function noneButGhosts(board: Board, agent: string, h: Hands, fire: Fire, 
   const open = ghosts.filter((_, k) => !hot.includes(things[k]!)), counts = new Map<string, number>();
   for (const g of open) counts.set(g.ghost!, (counts.get(g.ghost!) ?? 0) + 1);
   const near = open.reduce((a, b) => (dist(b.position, at) < dist(a.position, at) ? b : a)).position;
-  const gunsToo = counts.has('gun-turret') && lasersKnown(h.looks.memory) ? ' Set no gun turret from a ghost unless an inserter feeds it: take those ghosts off (remove_ghosts, names "gun-turret") and put laser turrets with power there.' : '';
   return `NOT done: the loss list has nothing there, but ${open.length} ghosts still stand (${[...counts].map(([n, c]) => `${c} ${n}`).join(', ')}), so these things are still missing. ` +
-    `Call build_ghosts with x ${near.x}, y ${near.y}, dry_run false, area "" until ghosts_left is 0. Do not report this job or order as done before that.${gunsToo}${hot.length ? ` For the others there: ${fire.said(hot)}.` : ''}`;
+    `Call build_ghosts with x ${near.x}, y ${near.y}, dry_run false, area "" until ghosts_left is 0. Do not report this job or order as done before that.${hot.length ? ` For the others there: ${fire.said(hot)}.` : ''}`;
 }
 
 /** build: build_plan; tests pass their own. */
-export function rebuildTool(board: Board, agent: string, build: typeof buildPlan = buildPlan, beatMs = 10_000, drop: typeof dropGunGhosts = dropGunGhosts): Tool {
+export function rebuildTool(board: Board, agent: string, build: typeof buildPlan = buildPlan, beatMs = 10_000, drop: typeof dropGunGhosts = dropGunGhosts, powerMs = POWER_WAIT_MS): Tool {
   return {
     name: 'rebuild_losses',
     description:
@@ -181,7 +248,7 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       },
     },
     effect: { cells: (i) => { const x = Number(i.x), y = Number(i.y), r = Math.min(Number(i.radius), 32); return [{ x1: x - r, y1: y - r, x2: x + r, y2: y + r }]; } },
-    deadlineSeconds: () => planSeconds(Array.from({ length: MAX_ENTRIES }, () => ({}))) + (CRAFT_WAIT_MS + PLANT_WAIT_MS) / 1000 + 45,
+    deadlineSeconds: () => planSeconds(Array.from({ length: MAX_ENTRIES }, () => ({}))) + (CRAFT_WAIT_MS + PLANT_WAIT_MS + POWER_WAIT_MS) / 1000 + FETCH_SECONDS + REMOVE_SECONDS + 45,
     async run(h, i, ctx): Promise<ToolResult> {
       const at = { x: Number(i.x), y: Number(i.y) }, radius = Number(i.radius);
       const combat = await h.looks.combat().catch(() => undefined);
@@ -193,11 +260,12 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       const robots = await ghostsLeft(h, at, radius);
       /** How many of the losses asked for are left to the robots. */
       let byRobots = 0;
-      /** Gun turrets that become lasers, and written-off places whose ghosts go. */
-      let guns: Loss[] = [], off: Loss[] = [], lasers: LaserNote[] = [];
+      /** Gun turrets that become lasers or have one without power, and written-off places whose ghosts go. */
+      let guns: Loss[] = [], off: Loss[] = [];
+      const lost = await board.losses(agent, (book) => book.list.filter((l) => isListed(l) && dist(l, at) <= radius && forLaser(book, l, h.looks.memory)).map((l) => ({ ...l })));
+      const plan = lost.length ? await planLasers(board, agent, h, lost) : undefined;
       const picked = await board.losses(agent, (book): Loss[] | string => {
-        off = writeOffCovered(book, h.looks.memory).filter((l) => dist(l, at) <= radius);
-        lasers = [...(book.lasers ?? [])];
+        off = writeOffCovered(book, agent, h.looks.memory, plan?.fed).filter((l) => dist(l, at) <= radius);
         // asked for here: what was given up counts again
         const here = book.list.filter((l: Marked) => isListed(l) && (l.left || l.leave || !isHeldBack(l, book.now)) && dist(l, at) <= radius);
         // a teammate's reservation stands, unless a human's order sends this agent there and not the holder
@@ -207,8 +275,8 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         // what lies at a nest and the like is not built, said with the reason and the next step (losses-nests.ts)
         const { go, left } = sortOut(book, agent, asked, nests, combat.position, noClearing(h.looks.memory, combat.tick), lasersKnown(h.looks.memory));
         // the robots build these: not reserved, not walked to, listed until they stand
-        // (not a gun turret that becomes a laser: the robots would set it up empty)
-        const open = go.filter((l) => forLaser(book, l, h.looks.memory) || !robots.spots.some((s) => s.name === l.name && dist(s, l) < 0.5));
+        // (not a gun turret that a laser replaces: the robots would set it up empty)
+        const open = go.filter((l) => plan?.take.has(placeKey(l)) || !robots.spots.some((s) => s.name === l.name && dist(s, l) < 0.5));
         byRobots = go.length - open.length;
         if (!open.length) return byRobots ? robotsLine(byRobots, robots.seconds) : left!;
         left_alone = left;
@@ -219,25 +287,29 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         const hot = underAttack(combat, mine, book.now);
         if (hot) return hot;
         for (const l of mine) { revive(l); hold(l, agent, book.now); l.running = true; }
-        guns = mine.filter((l) => forLaser(book, l, h.looks.memory));
+        guns = mine.filter((l) => plan?.needs.guns.has(placeKey(l)) && forLaser(book, l, h.looks.memory));
         return mine;
       });
-      if (off.length && await drop(h, off)) await board.losses(agent, (book) => { for (const l of book.list) if (l.ghostOff && off.some((o) => dist(o, l) < 0.5)) delete l.ghostOff; });
+      if (off.length && await drop(h, off)) await board.losses(agent, (book) => { for (const l of book.list) if (l.ghostOff && off.some((o) => dist(o, l) < 0.5)) { delete l.ghostOff; delete l.ghostRest; } });
       const written = off.length ? { written_off: `${off.length} gun turrets: powered laser turrets cover the place, nothing is built there` } : {};
       if (typeof picked === 'string') {
         if (off.length && picked === NONE) return { ok: true, rebuilt: 0, ...written };
         return { ok: false, reason: picked === NONE ? await noneButGhosts(board, agent, h, fire, at, radius, drop) : picked };
       }
-      // a gun turret an inserter feeds stands as one (the inserter may be standing, not only remembered)
-      const fed = await Promise.all(guns.map((l) => h.nearby(2.6, { center: { x: l.x, y: l.y }, types: ['inserter'], resources: false, limit: 1 }).then((r) => r.length > 0, () => false)));
-      const laser = await lasersInPlace(board, agent, h, guns.filter((_, k) => !fed[k]), lasers, drop);
+      const all = guns.length && plan ? laserSwap(board, agent, h, guns, plan, { nests, drop, powerMs, ...(ctx ? { signal: ctx.signal } : {}) }) : undefined, laser = all?.any ? all : undefined;
       // a second call that builds although no way keeps clear walks as it can
       const go = async () => (!nests.length || (picked as Marked[]).some((l) => l.leave?.why === 'way') ? undefined
-        : goClear(h, combat.position, picked.reduce((a, b) => (dist(b, combat.position) < dist(a, combat.position) ? b : a)), nests, ctx?.signal));
+        : (async () => { const me = laser ? (await h.self()).position : combat.position; return goClear(h, me, picked.reduce((a, b) => (dist(b, me) < dist(a, me) ? b : a)), nests, ctx?.signal); })());
       for (const l of picked as Marked[]) if (l.leave) noteRefused(h.looks.memory, l); // the walk there is allowed too (walk-nests.ts)
-      const ready = async () => { const c = nests.length ? await h.looks.combat().catch(() => undefined) : undefined; return c && underAttack(c, picked, Infinity); };
-      const built = await buildBack(board, agent, picked, h, { ...(ctx ? { signal: ctx.signal } : {}), build, beatMs, go, ready, ...(laser ? { swap: laser.swap } : {}) });
-      return { ...built, ...written, ...(laser?.missing() ? { lasers_missing: laser.missing() } : {}), ...(left_alone ? { left_alone } : {}), ...(not_now ? { not_now } : {}),
+      const ready = async () => {
+        const why = await laser?.near();
+        if (why) return why;
+        const c = nests.length || laser ? await h.looks.combat().catch(() => undefined) : undefined;
+        return c ? underAttack(c, picked, Infinity) : laser && 'could not look for enemies: call again'; // unseen, no ghost is taken away
+      };
+      const built = await buildBack(board, agent, picked, h, { ...(ctx ? { signal: ctx.signal } : {}), build, beatMs, go, ready, ...(laser ? { swap: laser } : {}) });
+      const lasers_missing = all?.missing();
+      return { ...built, ...written, ...(lasers_missing ? { lasers_missing } : {}), ...(left_alone ? { left_alone } : {}), ...(not_now ? { not_now } : {}),
         ...(byRobots ? { left_to_robots: robotsLine(byRobots, robots.seconds) } : {}), ...(robots.note ? { robots: robots.note } : {}) };
     },
   };
@@ -248,8 +320,8 @@ export type BuildBack = { signal?: AbortSignal; build?: typeof buildPlan; beatMs
   go?: (lacking: Record<string, number>, entries: number) => Promise<string | undefined>;
   /** Asked right before building: a reason ends the call. */
   ready?: () => Promise<string | undefined>;
-  /** Changes what is built in place of what was lost; entries added at the end stand for no loss. */
-  swap?: (entries: Entry[]) => Promise<Entry[]> };
+  /** Changes what is built in place of what was lost (laserSwap); entries added at the end stand for no loss. plan: before the parts are got; last: right before building; check: what stands but does not work. */
+  swap?: { plan(entries: Entry[]): Promise<Entry[]>; last(): Promise<Entry[]>; check(stand: Entry[]): Promise<{ left: { x: number; y: number }[]; tick: number }> } };
 
 /** Builds these losses back and marks them. They are reserved by this agent, with `running` set. */
 export async function buildBack(board: Board, agent: string, asked: Loss[], h: Hands, o: BuildBack = {}): Promise<ToolResult> {
@@ -275,13 +347,15 @@ export async function buildBack(board: Board, agent: string, asked: Loss[], h: H
       try { ghosts = await stood(); } catch (e) { unread = short(e); }
       const facts = asGhosts(picked, ghosts), guessed = facts.guessed;
       picked = facts.picked;
-      const plan = planOf(picked), entries = (o.swap ? await o.swap(plan.entries) : plan.entries).slice(0, MAX_ENTRIES);
+      const plan = planOf(picked);
+      let entries = (o.swap ? await o.swap.plan(plan.entries) : plan.entries).slice(0, MAX_ENTRIES);
       const unknown = plan.unknown.map(unknownLine);
       if (!entries.length) return { ok: false, reason: 'which way these faced is not known', unknown };
 
       // the usual way to get parts: craft what the bag lacks, then wait for it
       const need = new Map<string, number>();
-      for (const e of entries) need.set(e.name, (need.get(e.name) ?? 0) + 1);
+      // lasers are in the bag by now or stand: none is made by hand
+      for (const e of entries) if (!o.swap || e.name !== LASER) need.set(e.name, (need.get(e.name) ?? 0) + 1);
       const bag = await h.looks.inventory({ refresh: true });
       const whyNot: Record<string, string> = {}, lacking: Record<string, number> = {};
       let crafting = false;
@@ -298,16 +372,21 @@ export async function buildBack(board: Board, agent: string, asked: Loss[], h: H
       for (const end = Date.now() + CRAFT_WAIT_MS; crafting && Date.now() < end && !signal?.aborted && (await h.self()).crafting.length;) await sleep(1000);
       const wait = await o.ready?.();
       if (wait) return { ok: false, reason: wait, still_open: picked.length };
+      if (o.swap) {
+        if (signal?.aborted) return { ok: false, reason: 'stopped', still_open: picked.length };
+        entries = (await o.swap.last()).slice(0, MAX_ENTRIES);
+      }
 
       // somebody may step off the spot while the others are built: looked at before and after
       const before = await freeDrills(h, plan.of);
       const r = await build(planHands(h), { entities: entries, partial: true, noTurn: true, ...(signal ? { signal } : {}) });
       const stands = new Set([...r.placed, ...r.already, ...r.rotated].map((s) => s.index));
-      const done = plan.of.filter((_, k) => stands.has(k));
+      const dark = o.swap ? await o.swap.check(entries.filter((_, k) => k < plan.of.length && stands.has(k))) : { left: [], tick: 0 };
+      const unpowered = (l: Loss) => dark.left.some((p) => dist(p, l) < 0.5), done = plan.of.filter((l, k) => stands.has(k) && !unpowered(l));
       const refused = r.failed.flatMap((f) => (plan.of[f.index] ? [{ loss: plan.of[f.index]!, reason: f.reason }] : []));
       const after = await freeDrills(h, refused.filter((f) => f.reason.startsWith('no ore under it')).map((f) => f.loss));
       const closed = await board.losses(agent, (book) => {
-        for (const l of book.list) if (done.some((d) => d.name === l.name && dist(d, l) < 0.5)) { l.done = true; release(l); }
+        for (const l of book.list) if (done.some((d) => d.name === l.name && dist(d, l) < 0.5)) { l.done = true; release(l); } else if (l.name === 'gun-turret' && !l.done && unpowered(l)) l.dark = dark.tick;
         return noteRefusals(book, agent, refused.map((f) => ({ ...f, free: before.has(f.loss) && after.has(f.loss) })));
       });
       h.looks.changed('inventory'); h.looks.changed('around'); h.looks.changed('at');
@@ -334,7 +413,7 @@ export async function buildBack(board: Board, agent: string, asked: Loss[], h: H
         ...(sick ? { next: `call fix_power with name ${sick.name}, x ${sick.x}, y ${sick.y}` } : {}),
         ...(unknown.length ? { unknown: unknown.slice(0, 8) } : {}), ...(no_recipe.length ? { recipe_not_known: no_recipe } : {}), ...(failed.length ? { failed } : {}),
       };
-      return done.length || (closed.length && !left) ? { ok: true, ...out } : { ok: false, reason: r.ok ? 'nothing was built' : r.reason, ...out };
+      return done.length || (closed.length && !left) ? { ok: true, ...out } : { ok: false, reason: dark.left.length ? 'a laser turret stands there without power' : r.ok ? 'nothing was built' : r.reason, ...out };
   }
 }
 

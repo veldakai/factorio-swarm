@@ -443,8 +443,8 @@ export function newlyLeft(book: LossBook, nests: Nest[] = [], noClear = false, l
 
 const asks = (l: Pos) => `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l.y)}, dry_run true says what the nest takes; or `;
 /** `noClear`: clear_nest refuses every nest now, so it is not named. */
-/** What goes up to hold a place: a laser turret once researched. */
-const turret = (laser?: boolean) => (laser ? 'a laser turret with power' : 'a loaded gun turret');
+/** What goes up to hold a place: a laser turret once researched and to be had. */
+const turret = (laser?: boolean) => (laser ? 'a laser turret with power (a loaded gun turret while none is to be had)' : 'a loaded gun turret');
 const NEXT: Record<PlaceLeave['why'], (l: PlaceLeave, noClear?: boolean, laser?: boolean) => string> = {
   nest: (l, noClear, laser) => l.needed ? `something of ours works there, so put ${turret(laser)} beside the last ones that stand, then rebuild from there` : `${noClear ? '' : asks(l)}move ${laser ? 'laser turrets with power' : 'gun turrets'} forward from the last ${laser ? 'ones' : 'loaded ones'}, a few tiles at a time`,
   way: (l, noClear) => noClear ? 'leave it and go on with other work' : `${asks(l)}leave it to an agent on the other side`,

@@ -9,7 +9,7 @@ import type { Board, LossBook } from './board.ts';
 import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
 import { armedFor, armedMate, ArmsRest, ARMS_REST_MS, hasGun, leadsOutside, loadedTurrets, OWN_ROUNDS, type Arms } from './arms-first.ts';
 import { cutLine } from './cut-line.ts';
-import { forLaser, lasersKnown, writeOffCovered } from './losses-lasers.ts';
+import { bringText, forLaser, ghostGroups, GHOST_TRIES, lasersKnown, placeKey, stillDark, turretText, writeOffCovered, type LaserJob, type LaserPlan } from './losses-lasers.ts';
 import { barred, feeding, fellAgain, judgePlaces, leftLines, newlyLeft, noClearing, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
@@ -47,7 +47,7 @@ export const GIVE_UPS = 2;
 
 /** What a lost piece of a line cut off (line-cuts.ts): the same line stands on both sides of it. x, y: the middle of what is gone. */
 export type Cut = Pos & { id: string; line: 'pipe' | 'belt' | 'pole'; gone: Record<string, number>; /** What the line carried. */ what?: string; /** The machines that stand still for it, counted, and some of their places ("name@x,y"). */ behind: Record<string, number>; spots: string[]; /** They stand before the cut and cannot get rid of what they make. */ full?: boolean; /** What they would make. */ makes?: string[]; /** Boilers, engines or refineries hang on it, or it split the power net. */ first?: boolean; since: number; /** The team was told. */ said?: boolean };
-export type Loss = Lost & { cut?: Cut; /** When somebody last looked whether it cut a line. */ cutAt?: number; at: number; done?: boolean; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number; /** A broken line this agent (`by`) was called to mend at once (losses-line.ts), how often that was tried, until when nobody is called, who failed, and that the chat was told it still stands. */ call?: boolean; calls?: number; callRest?: number; callFailed?: string[]; said?: boolean; /** How often a call was given back because the place was under attack. */ callHot?: number; /** The construction robots have the item and reach it: nobody is called or given it as a job until then. fell: the fall this was judged for. */ robots?: { fell: number; until: number }; /** Its facts are those of the ghost that lies there: taken exactly. */ ghost?: boolean; /** Its recipe has a fluid: the machine has a front (as-it-stood.ts). */ front?: boolean; /** Written off for lasers, its ghost still to be taken away: tries left (losses-lasers.ts). */ ghostOff?: number };
+export type Loss = Lost & { cut?: Cut; /** When somebody last looked whether it cut a line. */ cutAt?: number; at: number; done?: boolean; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number; /** A broken line this agent (`by`) was called to mend at once (losses-line.ts), how often that was tried, until when nobody is called, who failed, and that the chat was told it still stands. */ call?: boolean; calls?: number; callRest?: number; callFailed?: string[]; said?: boolean; /** How often a call was given back because the place was under attack. */ callHot?: number; /** The construction robots have the item and reach it: nobody is called or given it as a job until then. fell: the fall this was judged for. */ robots?: { fell: number; until: number }; /** Its facts are those of the ghost that lies there: taken exactly. */ ghost?: boolean; /** Its recipe has a fluid: the machine has a front (as-it-stood.ts). */ front?: boolean; /** Written off for lasers, its ghost still to be taken away: which try is next, and not before when (losses-lasers.ts). */ ghostOff?: number; ghostRest?: number; /** A laser put up in its place had no power: the game tick of that look. */ dark?: number };
 /** Whether it is the robots' work now. */
 export const byRobots = (l: Loss, now: number): boolean => (l.robots?.fell === l.at && l.robots.until > now);
 
@@ -378,7 +378,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     l.recipe ??= known.recipe;
     if (BELT.test(l.name) && !l.ends?.length) l.ends = lookedBeside(memory, l);
   };
-  book.list = book.list.filter((l: Marked) => (l.left || l.leave?.why === 'nest' || (l.cut && !l.done) || now - l.at < KEEP_MS) && l.tick <= read.tick); // a later tick is another game's
+  book.list = book.list.filter((l: Marked) => (l.left || l.ghostOff || l.leave?.why === 'nest' || (l.cut && !l.done) || now - l.at < KEEP_MS) && l.tick <= read.tick); // a later tick is another game's
   const base: (Pos & { name?: string })[] = basePlaces(memory);
   const solid = base.filter((p) => p.name && !CHEAP.has(p.name.replace(/^.*(transport-belt|wall|electric-pole)$/, '$1')));
   if (!base.length) base.push(read.position);
@@ -393,9 +393,10 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     const known = { ...(lost.direction !== undefined ? { direction: lost.direction } : {}), ...(lost.recipe ? { recipe: lost.recipe } : {}), ...(lost.underground ? { underground: lost.underground } : {}) };
     Object.assign(l, known);
   }
+  const dark = new Set(book.list.filter((l) => stillDark(book, l))); // the laser that stands there closes nothing
   for (const l of book.list) {
     const seen = read.places.find((p) => p.name === l.name && same(p, l));
-    if (seen?.stands || seen?.taken) l.done = true; // built again, or something else stands there now
+    if (seen?.stands || (seen?.taken && !dark.has(l))) l.done = true; // built again, or something else stands there now
     else if (seen) l.ends = seen.ends;
     if (book.removals.some((r) => r.name === l.name && same(r, l) && r.at >= l.at)) l.done = true;
     if (!l.done && solid.some((p) => dist(p, l) <= NEAR_TILES && !same(p, l))) l.near = true;
@@ -404,7 +405,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     if (d) { l.direction ??= d.direction; l.recipe ??= d.recipe; l.underground ??= d.underground; }
     recall(l);
   }
-  closeSeen(book.list.filter((l) => !l.done), memory);
+  closeSeen(book.list.filter((l) => !l.done && !dark.has(l)), memory);
   judgeDefence(book, memory, read, asked);
   book.list = trimLosses(book.list);
   book.hot = [...book.hot.filter((h) => now - h.at < QUIET_MS && !read.hot.some((p) => dist(p, h) < 4)), ...read.hot.map((p) => ({ x: p.x, y: p.y, at: now }))].slice(-100);
@@ -600,17 +601,17 @@ export function standsStill(group: Loss[], memory: Memory): string | undefined {
 const STILL_TILES = 32;
 
 /** The job as the model reads it: short, the parts themselves are rebuild_losses' business. */
-export function rebuildText(group: Loss[], still?: string, laser = false): string {
+export function rebuildText(group: Loss[], still?: string, lasers?: LaserJob): string {
   const { unknown } = planOf(group);
   const { what, centre } = summary(group);
   const [x, y] = centre.split(', ').map(Number) as [number, number];
   const radius = Math.ceil(Math.max(...group.map((l) => Math.hypot(l.x - x, l.y - y)))) + 1;
   return [
-    `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). ${laser ? 'Take laser turrets (and a few small electric poles) from a team stock or the robot network first' : 'Take gun turrets and magazines from a team stock first'}; craft only what no stock holds. Get the parts all at once.`,
+    `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). ${lasers?.n ? bringText(lasers) : 'Take gun turrets and magazines from a team stock first'}; craft only what no stock holds. Get the parts all at once.`,
     still ?? '',
     `Then call rebuild_losses with x ${x}, y ${y}, radius ${radius}, reason "": it builds them back as they stood (direction, recipe), crafts what your bag lacks and marks them done.`,
     unknown.length ? `Which way these faced is not known: ${unknown.slice(0, 8).map(unknownLine).join('; ')}${unknown.length > 8 ? ` and ${unknown.length - 8} more` : ''}. Look at what stands beside them (look_around) and build them as the line runs.` : '',
-    !group.some((l) => l.kind === 'ammo-turret') ? '' : laser ? 'rebuild_losses puts laser turrets where the gun turrets stood; they need no magazines. Only a gun turret it builds (an inserter feeds it, or it says lasers or power are missing) gets 10.' : 'Load 10 magazines into each turret you build.',
+    !group.some((l) => l.kind === 'ammo-turret') ? '' : lasers ? turretText(lasers) : 'Load 10 magazines into each turret you build.',
     'Then call finish_task with status done.',
   ].filter(Boolean).join('\n');
 }
@@ -620,12 +621,14 @@ export type Worker = Pos & { name: string; fighting: boolean; urgent: boolean; /
 export type Crew = { who?: Worker[] };
 
 export type LossFailure = 'read' | 'board' | 'job';
-export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number; /** Told once for each kind of failure. */ failed?: (kind: LossFailure, error: string) => void; /** Fetches a job's turrets and magazines from the team's stocks before the model sees it (stocks.ts). */ supply?: (need: { turrets: number; magazines: number }) => Promise<string | undefined>; /** This agent's gun and magazines: a job outside the loaded turrets needs them (arms-first.ts). */ arms?: () => Promise<Arms | undefined>; /** Told when a job rests for want of them. */ waits?: (why: string) => void; /** Judges the list under the board's lock after every read: who mends a broken line now (losses-line.ts). */ judge?: (book: LossBook & Crew) => void; beatMs?: number; /** Takes the gun-turret ghosts of written-off places off the map (losses-lasers.ts); called between turns only. */ unghost?: (spots: Pos[]) => Promise<boolean | undefined> };
+export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number; /** Told once for each kind of failure. */ failed?: (kind: LossFailure, error: string) => void; /** Fetches a job's turrets and magazines from the team's stocks before the model sees it (stocks.ts). */ supply?: (need: { turrets: number; magazines: number }) => Promise<string | undefined>; /** This agent's gun and magazines: a job outside the loaded turrets needs them (arms-first.ts). */ arms?: () => Promise<Arms | undefined>; /** Told when a job rests for want of them. */ waits?: (why: string) => void; /** Judges the list under the board's lock after every read: who mends a broken line now (losses-line.ts). */ judge?: (book: LossBook & Crew) => void; beatMs?: number; /** Takes the gun-turret ghosts of written-off places off the map (losses-lasers.ts); called between turns only. */ unghost?: (spots: Pos[]) => Promise<boolean | undefined>; /** Which of a job's lost gun turrets go up as lasers and where those lie; without it, or when it fails, all stay gun turrets. */ lasers?: (guns: Loss[]) => Promise<LaserPlan | undefined> };
 
 /** What the agent is short of for a job outside the turrets; fetch: the stocks may have it, else the job rests for it. */
 type Short = { fetch: boolean; turrets: number; magazines: number };
 /** Groups looked at for one job when the first ones are not for this agent. */
 const MAX_LOOKS = 5;
+/** No new group of ghosts is begun after this, between two turns. */
+const UNGHOST_MS = 60_000;
 
 /** One agent's end of the list: scan() notes what its alerts and screen say; job() is the rebuild job when it is this agent's turn. */
 export function lossTracker(o: LossTrackerOptions) {
@@ -666,7 +669,7 @@ export function lossTracker(o: LossTrackerOptions) {
         if (nests.news(o.memory)) nests.add(o.memory, r.tick, { agent: o.agent, book });
         const near = nests.list();
         noteFeeds(book, near, o.memory, fed);
-        writeOffCovered(book, o.memory);
+        writeOffCovered(book, o.agent, o.memory);
         judgePlaces(book, near);
         left = newlyLeft(book, near, noClearing(o.memory, r.tick), lasersKnown(o.memory));
         for (const l of book.list) if (l.lone && !l.done && !l.told) { l.told = true; unnamed.push(l); }
@@ -693,12 +696,20 @@ export function lossTracker(o: LossTrackerOptions) {
   };
   const unghost = async (): Promise<void> => {
     if (!o.unghost) return;
-    const due = (await o.board.losses(o.agent, (book) => book.list.filter((l) => l.ghostOff).map((l) => ({ name: l.name, x: l.x, y: l.y })))).slice(0, 12);
-    if (!due.length) return;
-    const gone = await o.unghost(due.map(({ x, y }) => ({ x, y }))).catch(() => false);
-    await o.board.losses(o.agent, (book) => {
-      for (const l of book.list) if (l.ghostOff && due.some((d) => d.name === l.name && same(d, l))) { if (gone || l.ghostOff <= 1) delete l.ghostOff; else l.ghostOff--; }
-    });
+    const due = await o.board.losses(o.agent, (book) => book.list.filter((l) => l.ghostOff && (l.ghostRest ?? 0) <= book.now).map(({ name, x, y }) => ({ name, x, y })));
+    const until = now() + UNGHOST_MS;
+    for (const g of ghostGroups(due)) {
+      if (now() > until) return; // the others at the next turn
+      const gone = await o.unghost(g.map(({ x, y }) => ({ x, y }))).catch(() => false);
+      await o.board.losses(o.agent, (book) => {
+        for (const l of book.list) {
+          if (!l.ghostOff || !g.some((d) => d.name === l.name && same(d, l))) continue;
+          if (gone || l.ghostOff >= GHOST_TRIES) { delete l.ghostOff; delete l.ghostRest; continue; }
+          l.ghostRest = book.now + PAUSES_MS[Math.min(l.ghostOff, PAUSES_MS.length) - 1]!;
+          l.ghostOff++;
+        }
+      });
+    }
   };
   const next = async (): Promise<string | undefined> => {
       if (!scanning) scannedAt = -Infinity; // a job is given on what is there now
@@ -706,13 +717,17 @@ export function lossTracker(o: LossTrackerOptions) {
       await unghost();
       let left: string | undefined; // a group given up after its one try
       let turrets = 0, own = 0, arms = await o.arms?.().catch(() => undefined), fetched = false, short: Short | undefined;
+      let plan: LaserPlan | undefined, ask: Loss[] | undefined, asks = 0; // which lost gun turrets become lasers is looked up once for each group, outside the board's lock
+      const planned = new Set<string>();
       const claim = () => o.board.losses(o.agent, (book) => {
-        short = undefined; turrets = own = 0;
+        short = ask = undefined; turrets = own = 0;
         const g = claimGroup(book, o.agent, position, nests.list(), (l) => byRobots(l, book.now) || armless.on(spotOf(l), book.now));
         if (!g) return undefined;
-        // a turret that becomes a laser needs no turret or magazines fetched for it
-        const guns = g.slice(0, MAX_JOB).filter((l) => l.kind === 'ammo-turret' && !forLaser(book, l, o.memory)).length;
-        const laser = lasersKnown(o.memory) && g.some((l) => forLaser(book, l, o.memory));
+        const lost = g.slice(0, MAX_JOB).filter((l) => l.kind === 'ammo-turret'), want = o.lasers && asks <= MAX_LOOKS ? lost.filter((l) => forLaser(book, l, o.memory)) : [];
+        if (want.some((l) => !planned.has(placeKey(l)))) { ask = want.map((l) => ({ ...l })); return undefined; }
+        // a turret that becomes a laser needs no turret or magazines fetched for it; every other one does
+        const n = want.filter((l) => plan?.take.has(placeKey(l))).length, guns = lost.length - n;
+        const lasers: LaserJob | undefined = plan && want.length ? { n, guns, bag: plan.bag, from: plan.from, smallPoles: plan.smallPoles, dark: want.filter((l) => l.dark !== undefined).map(({ x, y }) => ({ x, y })), ...(plan.lacks ? { lacks: plan.lacks } : {}) } : undefined;
         if (arms && leadsOutside(position, g[0]!, loadedTurrets(book)) && !g.some((l) => book.ordered?.(o.agent, l))) {
           own = OWN_ROUNDS;
           const load = 10 * guns, mate = armedMate(book, o.agent, load), gun = hasGun(arms);
@@ -750,14 +765,25 @@ export function lossTracker(o: LossTrackerOptions) {
         held.turns++;
         turrets = guns;
         const cut = g.find((l) => l.cut)?.cut;
-        return rebuildText(g, cut ? cutLine(cut, book.now) : standsStill(g, o.memory), laser);
+        return rebuildText(g, cut ? cutLine(cut, book.now) : standsStill(g, o.memory), lasers);
       });
-      let text = await claim(), got: string | undefined;
+      const look = async (): Promise<string | undefined> => {
+        let out = await claim();
+        while (ask) {
+          const guns: Loss[] = ask;
+          asks++;
+          for (const l of guns) planned.add(placeKey(l));
+          plan = await o.lasers!(guns).catch(() => undefined);
+          out = await claim();
+        }
+        return out;
+      };
+      let text = await look(), got: string | undefined;
       // each round either fetches, once, or lets a group rest: the next one is looked at, a few at most
       for (let i = 0; short && i < MAX_LOOKS; i++) {
         const s: Short = short;
         if (s.fetch) { fetched = true; got = await fetchParts(s); arms = await o.arms!().catch(() => undefined) ?? arms; }
-        text = await claim();
+        text = await look();
       }
       if (left) await o.board.message(o.agent, 'lead', left);
       if (text && turrets && o.supply) got = [got, await fetchParts({ turrets, magazines: 10 * turrets + own })].filter(Boolean).join('\n');
