@@ -52,7 +52,7 @@ test('where it is, in words: standing, on the way there and back, paused between
 
 type Cond = { type: string; mode: string; ticks?: number; item?: string; sign?: string; count?: number };
 type FakeStop = { planet: string; conditions: Cond[] };
-type Options = { stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; slowLists?: boolean; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean; /** what the hub holds beside magazines; one of each critical spare unless given */ spares?: string[]; /** where the thruster stands, from the hub's middle */ thruster?: { x: number; y: number }; places?: string[]; /** the stop it waits at or heads for */ current?: number; /** where it is between two planets */ way?: { from: string; to: string; km: number; length: number; speed: number }; /** free slots of the hub, and what else it holds: item, count, slots */ free?: number; cargo?: [string, number, number][]; /** the platform's things with their health */ things?: unknown[]; interrupts?: number };
+type Options = { /** What the open hub requests and its planet has. */ asks?: unknown; stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; slowLists?: boolean; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean; /** what the hub holds beside magazines; one of each critical spare unless given */ spares?: string[]; /** where the thruster stands, from the hub's middle */ thruster?: { x: number; y: number }; places?: string[]; /** the stop it waits at or heads for */ current?: number; /** where it is between two planets */ way?: { from: string; to: string; km: number; length: number; speed: number }; /** free slots of the hub, and what else it holds: item, count, slots */ free?: number; cargo?: [string, number, number][]; /** the platform's things with their health */ things?: unknown[]; interrupts?: number };
 /** A platform and its hub window: the list of stops scrolls, a click reaches what is drawn there and in sight. */
 function fake(o: Options = {}) {
   const s = { mode: 1, open: false, automatic: o.automatic ?? false, stops: structuredClone(o.stops ?? []) as FakeStop[], scroll: 0, zoomed: 0, cursor: { x: 0, y: 0 }, clicks: 0, tip: o.tip ?? false, now: 0, history: [] as string[], current: o.current ?? 1,
@@ -140,6 +140,7 @@ function fake(o: Options = {}) {
     if (code.includes('hub_trash')) return s.open ? { size: 59, free: o.free ?? 50, stacks: [...(o.cargo ?? []).flatMap(([name, count, slots], k) => Array.from({ length: slots }, (_, i) => ({ slot: 100 * (k + 1) + i, name, count: count / slots }))), { slot: 1, name: MAG, count: o.hub ?? HUB_MAGAZINES }, ...(o.spares ?? CRITICAL_SPARES).map((name, i) => ({ slot: i + 2, name, count: 1 }))], dropSize: 10, drop: [] } : {};
     if (code.includes('q.surface.name')) return { name: 'platform-1' };
     if (code.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, things: o.things ?? [] };
+    if (o.asks && code.includes('transitional_request_target')) return o.asks;
     if (code.includes('p.stack_size')) return { stack: 100 };
     return { list: items.map((n, i) => ({ n, g: 'c', go: 'c', so: 'a', o: String(i), shown: true })), groups: { c: 'c' }, unknown: code.includes('A.names') ? undefined : [] };
   };
@@ -284,6 +285,15 @@ test('a part or a tile that is only a ghost keeps it paused over Nauvis; elsewhe
     assert.match(left.note!, why);
     assert.match(left.not_ready!.join('; '), why);
   }
+});
+
+test('a stop that waits for cargo that does not come: the look says why, with the finished rocket that stands idle', async () => {
+  const waits = (least?: number, at = 'vulcanus') => fake({ at, automatic: true, cargo: [['plastic-bar', 1333, 14]], stops: [{ planet: 'vulcanus', conditions: [{ type: 'item_count', mode: 'and', item: 'plastic-bar', sign: '≥', count: 2000 }] }, SAFE[0]],
+    asks: { platform: 'Pelican', over: at, size: 59, free: 29, items: [{ name: 'plastic-bar', count: 1333 }], loads: { 'plastic-bar': { load: 2000, stack: 100 } }, sections: [{ on: true, manual: true, slots: [{ slot: 1, name: 'plastic-bar', min: 2000, plain: true, from: 'vulcanus', least }] }],
+      silos: { vulcanus: [{ x: 1, y: 2, box: true, covered: true, robots: 10, has: { 'plastic-bar': 835 }, stage: 'rocket_ready', parts: 0, needed: 50 }] } } });
+  const said = /the plastic-bar does not come: a finished rocket stands on vulcanus and fills no request; plastic-bar 1333 of 2000: the missing 667 are under a full ton and its smallest load is not set; .*smallest_load 0 then sets 667/;
+  assert.match((await platformGo(waits().h, { dryRun: true })).note!, said);
+  for (const f of [waits(667), waits(undefined, 'nauvis')]) assert.doesNotMatch((await platformGo(f.h, { dryRun: true })).note ?? '', /does not come/);
 });
 
 test('away from Nauvis less fuel than the way back used is said by the start and by the look, and holds nothing; exactly that much is enough', async () => {

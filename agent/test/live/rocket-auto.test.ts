@@ -81,7 +81,8 @@ test('a request names what is missing for deliveries, one after the other', { ti
   const r = await request('coal', 1000);
   assert.equal(r.ok, true, r.reason);
   assert.match(r.next, /box for automatic requests of the silo at 0\.5, 0\.5 is off: call silo_auto/);
-  assert.deepEqual((await server()).req, [['coal', 1000, 'vulcanus', 0]]);
+  assert.match(r.note, /smallest load 167 chosen/);
+  assert.deepEqual((await server()).req, [['coal', 1000, 'vulcanus', 167]]);
   await plain();
   // Said of what stands in the way: the look changes nothing.
   await truth(IN + `silo.use_transitional_requests = true port.get_inventory(defines.inventory.roboport_robot).clear() return 1`);
@@ -90,9 +91,9 @@ test('a request names what is missing for deliveries, one after the other', { ti
   assert.match((await request('', 0)).next, /^no roboport covers the silo at 0\.5, 0\.5/);
   await truth(IN + `port = v.create_entity{name = 'roboport', position = {-10, 0}, force = f} port.insert{name = 'logistic-robot', count = 10} chests[1].get_inventory(1).clear() chests[2].get_inventory(1).clear() return 1`);
   assert.match((await request('', 0)).next, /^no chest in the area of its roboport holds coal/);
-  await truth(IN + `chests[1].insert{name = 'coal', count = 300} return 1`);
-  assert.match((await request('', 0)).next, /hold only 300 coal and a rocket starts with 500 or more/);
-  await truth(IN + `chests[1].insert{name = 'coal', count = 2100} chests[2].insert{name = 'iron-plate', count = 4800} while hub.count_empty_stacks() > 9 do hub.insert{name = 'electronic-circuit', count = 200} end return 1`);
+  await truth(IN + `chests[1].insert{name = 'coal', count = 100} return 1`);
+  assert.match((await request('', 0)).next, /hold only 100 coal and a rocket starts with 167 or more/);
+  await truth(IN + `chests[1].insert{name = 'coal', count = 2300} chests[2].insert{name = 'iron-plate', count = 4800} while hub.count_empty_stacks() > 9 do hub.insert{name = 'electronic-circuit', count = 200} end return 1`);
   assert.match((await request('', 0)).next, /^the hub has 9 free slots and a rocket of coal needs 10/);
   await truth(IN + `hub.clear() silo.use_transitional_requests = false return 1`);
   await plain();
@@ -180,6 +181,47 @@ test('a change, another planet, one item among several, a smaller load, taking a
   assert.deepEqual([cut.ok, cut.left_open], [false, undefined]);
   await plain();
   assert.deepEqual((await has())[0], ['coal', 1500, 'vulcanus', 200]);
+});
+
+test('a tail under a full ton: nothing comes and every look says why; asked for by the tool it comes, and so do four requests from chests that hold just that', { timeout: 560_000 }, async () => {
+  const GOODS: [string, number][] = [['processing-unit', 100], ['low-density-structure', 200], ['coal', 500], ['plastic-bar', 2000]];
+  const stock = `for _, c in ipairs(chests) do c.get_inventory(1).clear() end local function add(n, k) for _, c in ipairs(chests) do k = k - (k > 0 and c.insert{name = n, count = k} or 0) end end `;
+  const hold = () => truth(IN + `local r = {} for _, n in ipairs{'processing-unit', 'low-density-structure', 'coal', 'plastic-bar'} do r[n] = hub.get_item_count(n) end return {hub = r, launched = f.rockets_launched, ready = silo.rocket_silo_status == defines.rocket_silo_status.rocket_ready, target = silo.transitional_request_target ~= nil}`);
+  // As an older call left it: no smallest load, and three rockets have come already.
+  await truth(IN + stock + `for _, s in ipairs(q.hub.get_logistic_sections().sections) do if s.is_manual then for i = 1, s.filters_count do s.clear_slot(i) end
+      s.set_slot(1, {value = {type = 'item', name = 'plastic-bar', quality = 'normal', comparator = '='}, min = 2000, import_from = 'vulcanus'}) end end
+    hub.clear() hub.insert{name = 'plastic-bar', count = 1333} add('plastic-bar', 835) q.space_location = 'vulcanus' silo.use_transitional_requests = true
+    port.insert{name = 'logistic-robot', count = 50} f.worker_robots_storage_bonus = 3 P.teleport({0, 14}, v) return 1`);
+  assert.ok((await p.until(() => p.nearby(30, { names: ['rocket-silo'] }), (l) => l.length === 1, 20_000)).held, 'back at the silo');
+  await speed(8);
+  const ready = await p.until(hold, (x) => x.ready && !x.target, 60_000, 500);
+  await new Promise((d) => setTimeout(d, 20_000)); // 160 game seconds more
+  const stands = await hold();
+  await speed(1);
+  assert.deepEqual([ready.held, stands.ready, stands.target, stands.hub['plastic-bar'], stands.launched], [true, true, false, 1333, ready.value.launched]);
+  const look = await request('', 0);
+  assert.match(look.next, /^plastic-bar 1333 of 2000: the missing 667 are under a full ton and its smallest load is not set; its chests hold only 835/);
+  assert.match(look.silos.find((s: any) => s.planet === 'vulcanus').rocket, /fills no request now/);
+  assert.match((await box('look')).line, /though a finished rocket stands in it/);
+  const set = await request('plastic-bar', 2000);
+  assert.match(set.note, /smallest load 667 chosen/);
+  assert.equal(set.next, undefined);
+  await speed(8);
+  const came = await p.until(hold, (x) => x.hub['plastic-bar'] > 1333, 90_000, 500);
+  await speed(1);
+  assert.deepEqual([came.value.hub['plastic-bar'], came.value.launched - stands.launched], [2168, 1]);
+  // From nothing: chests with exactly what is asked.
+  await truth(IN + 'silo.use_transitional_requests = false hub.clear() ' + stock + GOODS.map(([n, k]) => `add('${n}', ${k}) `).join('') + 'return 1');
+  for (const [n, k] of GOODS) assert.equal((await request(n, k)).ok, true);
+  assert.deepEqual((await server()).req.map((r: any) => [r[0], r[3]]).sort(), [['coal', 167], ['low-density-structure', 67], ['plastic-bar', 667], ['processing-unit', 100]]);
+  const before = await hold();
+  assert.equal((await box('true')).automatic, true);
+  await speed(8);
+  const all = await p.until(hold, (x) => GOODS.every(([n, k]) => x.hub[n] >= k), 240_000, 1000);
+  await speed(1);
+  console.log('all aboard', JSON.stringify([before, all.value]));
+  assert.deepEqual([all.held, all.value.hub, all.value.launched - before.launched], [true, Object.fromEntries(GOODS), 4]);
+  await plain();
 });
 
 test('the client is still in step with the server', { timeout: 30_000 }, async () => {

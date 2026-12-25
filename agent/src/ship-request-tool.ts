@@ -13,7 +13,7 @@ export const shipRequestTool = (run: typeof shipRequest = shipRequest): Tool => 
   description:
     'Set a standing request of a space platform\'s hub, from the ground: whenever the platform stands over the planet "from" and its hub holds less than count, robots load a rocket in the silo there and it starts by itself. No cargo is carried by hand and no launch_rocket is needed. ' +
     'Set it once. It needs a silo with silo_auto on, a roboport with logistic robots beside it and the item in provider chests there; the answer names what is missing. ' +
-    'A rocket always starts with a full ton (500 coal, 1000 iron-plate, or several requests from that planet together), also when less is missing, and the hub needs free slots for it. Empty item: only look at all requests.',
+    'A rocket takes a full ton (500 coal, 1000 iron-plate, or several requests from that planet together), also when less is missing, and the hub needs free slots for it; when the chests hold less it starts from smallest_load on. Empty item: only look at all requests.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'item', 'count', 'from', 'smallest_load'],
     properties: {
@@ -21,7 +21,7 @@ export const shipRequestTool = (run: typeof shipRequest = shipRequest): Tool => 
       item: { type: 'string', description: 'e.g. coal; empty: only look.' },
       count: loose({ type: 'integer', description: 'How many the hub shall hold; 0 removes the request.' }),
       from: { type: 'string', description: 'The planet it comes from, e.g. vulcanus. Over any other planet the request rests.' },
-      smallest_load: loose({ type: 'integer', description: 'Let a rocket start with this many when the chests have no full load; 0: only full loads.' }),
+      smallest_load: loose({ type: 'integer', description: 'A rocket starts with this many when the chests hold no full load. 0: the tool sets a third of a load, so that the last ones come too, and says so. A full load (500 coal): only full rockets, for a thin supply.' }),
     },
   },
   routine: { name: SHIP_REQUEST.name, version: SHIP_REQUEST.version },
@@ -30,7 +30,7 @@ export const shipRequestTool = (run: typeof shipRequest = shipRequest): Tool => 
   async run(h, i) {
     const item = String(i.item ?? '').trim(), count = item ? requestCount(i.count) : 0, least = item ? requestCount(i.smallest_load ?? 0) : 0;
     if (count === null) return { ok: false, reason: '"count" must be a whole number, 0 to remove the request; nothing was changed' };
-    if (least === null) return { ok: false, reason: '"smallest_load" must be a whole number, 0 for full loads only; nothing was changed' };
+    if (least === null) return { ok: false, reason: '"smallest_load" must be a whole number, 0 lets the tool choose; nothing was changed' };
     try {
       return await run(powerHands(h) as unknown as ShipHands, { platform: String(i.platform ?? '').trim() || undefined, item, count, from: String(i.from ?? ''), least }) as unknown as ToolResult;
     } finally { changed(h); }

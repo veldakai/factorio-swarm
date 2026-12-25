@@ -1772,16 +1772,22 @@ remote view. A silo with its box on ([silo_auto](#silo_auto)) then sends it up b
 | `item` | empty: only look |
 | `count` | how many the hub shall hold; 0 takes the request away |
 | `from` | the planet it comes from; needed for a new request |
-| `smallest_load` | 0: only full rockets; else the least a rocket starts with when the chests hold no full load |
+| `smallest_load` | the least a rocket starts with when the chests hold no full load. 0: the tool chooses a third of a load, or the count when it is smaller, but nothing under a tenth, and says so. A full load: only full rockets |
 
 The answer has every request with what is in the hub and on the way, the free slots, and in `next` the first thing that keeps
 rockets away: no silo, box off, no roboport over the silo, no robots, no chest with the item, too few for a load, no room in the hub.
+A tail that waits is named with its numbers ("1333 of 2000: the missing 667 are under a full ton and its smallest load is not set"), also by
+a `platform_go` look while the stop waits for it.
 
 | Measured (2.1.28, silo without modules) | Fact |
 |---|---|
-| Load | a rocket always brings a full ton (500 coal, 1000 iron-plate) as soon as one piece is missing: 400 plates in the hub, 1000 asked, 1400 after it |
+| Load | with a full ton in the chests (500 coal, 1000 iron-plate) a rocket brings all of it as soon as one piece is missing: 400 plates in the hub, 1000 asked, 1400 after it |
+| Less than a ton in the chests | nothing comes, however long the rocket stands, unless the requests fill one together. 100 processing-unit, 200 low-density-structure, 500 coal, 2000 plastic-bar: three rockets, then 1333 plastic-bar in the hub and 835 below for ever |
+| With a smallest load | the rocket takes all that the chests hold from that number on: 835 plastic-bar with 667 set. The same four requests with a third of a load each: all aboard with the fourth rocket |
+| A few pieces without one | ride along in any rocket for that planet: 5 processing-unit beside 700 plastic-bar |
+| Price of a third | where the chests fill slowly (5 a second) 4000 plastic-bar took six rockets instead of two, in the same 15 minutes |
 | Several requests from one planet | share the rocket: 600 coal and 100 iron-plate missing, 450 coal and 100 iron-plate came in one |
-| Room | the hub needs free slots for a full load, also with a smaller `smallest_load`: with 9 free no coal came, with 10 it did. It has 59 without cargo bays. The answer warns when the requests can leave fewer than 5 free: a full hub makes no magazines |
+| Room | the hub needs free slots for what the rocket takes, a full load when the chests hold it, whatever `smallest_load` says: with 9 free no coal came, with 10 it did; 835 plastic-bar came with 9 free. It has 59 without cargo bays. The answer warns when the requests can leave fewer than 5 free: a full hub makes no magazines |
 | Time | 1000 coal by ten robots without research, one roboport: 27 minutes. Each carries one piece; a rocket takes 150 s to build |
 | Planet named | nothing comes over any other planet, also from a silo with its box on and the goods beside it |
 | No planet | every planet fills the hub up, and the pad there gets nothing. So the tool asks for one |
@@ -1827,7 +1833,7 @@ With the box on nobody can put cargo in by hand. `launch_rocket` says so (`autom
 robots brought it still launches. Untick, launch, tick again.
 
 Ticking it moves cargo put in by hand from the rocket into the silo's trash (300 plastic-bar, seen on a copy of a real game). The
-answer names it (`to_trash`), and a later look says what still lies there. Send the half-loaded rocket first, or take the cargo out.
+answer names it (`to_trash`), and a later look says what still lies there. A look also says when a finished rocket fills no request. Send the half-loaded rocket first, or take the cargo out.
 
 ## platform_go
 
