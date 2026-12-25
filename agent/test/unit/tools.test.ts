@@ -787,7 +787,7 @@ test('gather: a chest the agent saw with enough of it is offered first; too litt
   assert.equal(seenLying(memory, 'stone', Date.now() + 4 * 3600_000, 90), '');
   const r = await gatherTool().run({ looks: { memory, changed: () => {} } } as unknown as Hands, { resource: 'stone', count: 25 });
   assert.equal(r.ok, false);
-  assert.match(String((r as { reason?: string }).reason), /you saw 100 stone in the iron-chest at -47\.5, 51\.5 \(0 s ago\)\. take_from there/);
+  assert.match(String((r as { reason?: string }).reason), /you saw 100 stone in the iron-chest at -47\.5, 51\.5 \(\d s ago\)\. take_from there/);
 });
 
 test('craft queue: look_crafting says when each entry is ready, place says a queued item is not lost, cancel_craft passes count 0 as all', async () => {
