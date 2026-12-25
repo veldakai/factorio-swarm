@@ -383,7 +383,7 @@ function treeClean(rest: string[]): void {
   const unknown = Object.keys(a.flags).filter((f) => !['yes', 'unlanded', 'ignored', 'idle-hours'].includes(f));
   if (a.pos.length || unknown.length) throw new Error('usage: swarm work tree clean [--yes] [--unlanded] [--ignored] [--idle-hours N]');
   const hours = a.flags['idle-hours'];
-  const rows = cleanTrees({ cwd: process.cwd(), yes: a.flags.yes === true, unlanded: a.flags.unlanded === true, ignored: a.flags.ignored === true, idleHours: hours === undefined ? undefined : Number(hours === true ? NaN : hours) });
+  const rows = cleanTrees({ cwd: process.cwd(), yes: a.flags.yes === true, unlanded: a.flags.unlanded === true, ignored: a.flags.ignored === true, idleHours: hours === undefined ? undefined : typeof hours === 'string' && /^\s*(\d+(\.\d*)?|\.\d+)\s*$/.test(hours) ? Number(hours) : NaN });
   const label = { keep: 'keep', remove: 'would remove', removed: 'removed', failed: 'FAILED' };
   for (const r of rows) console.log(`${label[r.action]}  ${path.basename(r.path)}: ${r.reason}`);
   const count = (x: string): number => rows.filter((r) => r.action === x).length;
