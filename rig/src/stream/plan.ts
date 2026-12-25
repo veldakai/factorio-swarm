@@ -4,7 +4,7 @@
 // in one batch (commit), so a viewer never sees a half-built layout.
 import type { ObsWs, BatchRequest } from './obsws.ts';
 import { CODE } from './code.ts';
-import { hasOverlay, SCENE_OVERLAYS, tilesFor, type Canvas, type Feed, type Layout, type Rect } from './layout.ts';
+import { frameOf, framesOf, hasOverlay, SCENE_OVERLAYS, tilesFor, type Canvas, type Feed, type Layout, type Rect } from './layout.ts';
 
 /** The overlay page of one scene. It always draws that scene, so the picture and its overlay change in the same cut. It is seen in its own scene only; in our other
  *  scenes it is an item too, parked just outside the canvas: OBS stops painting a page that is in no scene on air and shows its last painting, or nothing, in the first frames after the cut. */
@@ -27,11 +27,11 @@ export const WINDOWS = 'swarm-windows';
 export const isOwned = (name: string): boolean => name.startsWith('feed:') || name.startsWith('swarm-');
 const OUR_SCENES = [...Object.keys(SCENE_OVERLAYS), 'Starting soon', 'Be right back'];
 
-export type DesiredItem = { source: string; rect: Rect | null; /** an audio-only source: only kept enabled, never placed */ audio?: boolean; /** share of the source's height to cut from the top (the macOS title bar) */ crop?: number; /** the input is muted before the item is ever enabled */ mute?: boolean };
+export type DesiredItem = { source: string; rect: Rect | null; /** an audio-only source: only kept enabled, never placed */ audio?: boolean; /** share of the source's height to cut from the top (the macOS title bar) */ crop?: number; /** pixels of the source to cut at the top and at the bottom */ cut?: { top: number; bottom: number }; /** the input is muted before the item is ever enabled */ mute?: boolean };
 export type DesiredInput = { name: string; kind: string; settings: Record<string, unknown> };
 export type Desired = { scenes: { name: string; items: DesiredItem[] }[]; inputs: DesiredInput[]; /** sources of ours that are not wanted any more but stay as they are for now */ hold?: string[] };
 
-export type ObsItem = { id: number; source: string; enabled: boolean; index: number; x: number; y: number; w: number; h: number; boundsType: string; alignment: number; cropTop: number; srcH: number };
+export type ObsItem = { id: number; source: string; enabled: boolean; index: number; x: number; y: number; w: number; h: number; boundsType: string; alignment: number; cropTop: number; cropBottom: number; srcH: number };
 export type Observed = { scenes: Record<string, ObsItem[]>; inputs: Record<string, { kind: string; settings: Record<string, unknown> }> };
 export type Plan = { prepare: BatchRequest[]; commit: BatchRequest[]; needsRefresh: boolean };
 
@@ -51,7 +51,7 @@ export function desiredState(e: Env): Desired {
   const inputs: DesiredInput[] = [
     ...feeds.filter(bound).map((f) => (f.kind === 'browser' ? page(src(f), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: src(f), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name], show_cursor: false, show_hidden_windows: true } })),
     { name: WINDOWS, kind: 'screen_capture', settings: { type: 1, window: 0, show_cursor: false, show_hidden_windows: true } }, // hidden windows shown: a window on another Space is not an on-screen window and is lost without it
-    ...layout.scenes.filter(hasOverlay).map((n) => page(overlayInput(n), `${e.control}/overlay?scene=${encodeURIComponent(n)}${e.rev ? '&v=' + e.rev : ''}`)), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'), page(CARD_CODE, e.control + '/card/code'),
+    ...layout.scenes.filter(hasOverlay).map((n) => page(overlayInput(n), `${e.control}/overlay?scene=${encodeURIComponent(n)}${e.rev ? '&v=' + e.rev : ''}`, c.w, c.h * framesOf(n))), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'), page(CARD_CODE, e.control + '/card/code'),
   ];
   const has = (n: string) => layout.scenes.includes(n);
   const codeSrc = has(CODE) && e.windows[CODE] ? feedInput(CODE, e.windows[CODE], e.gens?.[CODE] ?? 0) : '';
@@ -62,7 +62,11 @@ export function desiredState(e: Env): Desired {
   // The cards leave it out: silent there.
   const parked: Rect = { x: c.w, y: 0, w: 16, h: 9 };
   const paged = layout.scenes.filter(hasOverlay);
-  const overlays = (scene: string): DesiredItem[] => [...paged.filter((n) => n !== scene).map((n) => ({ source: overlayInput(n), rect: parked })), ...(paged.includes(scene) ? [{ source: overlayInput(scene), rect: full }] : [])];
+  const frame = (scene: string): { cut?: DesiredItem['cut'] } => { // the part of the page that belongs to the game in focus
+    const n = framesOf(scene), i = frameOf(feeds, layout.focus);
+    return n > 1 ? { cut: { top: i * c.h, bottom: (n - 1 - i) * c.h } } : {};
+  };
+  const overlays = (scene: string): DesiredItem[] => [...paged.filter((n) => n !== scene).map((n) => ({ source: overlayInput(n), rect: parked })), ...(paged.includes(scene) ? [{ source: overlayInput(scene), rect: full, ...frame(scene) }] : [])];
   const heard = (rect: Rect | null, kind: string | undefined) => (rect === null && kind === 'owner' ? parked : rect);
   const scenes = layout.scenes.map((name) => {
     if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }, ...overlays(name), ...audio] };
@@ -80,7 +84,7 @@ export function desiredState(e: Env): Desired {
   return { scenes, inputs: [...kept, ...inputs.filter((i) => (i.name !== BOARD || has('Board')) && (i.name !== CARD_START || has('Starting soon')) && (i.name !== CARD_BRB || has('Be right back')) && (i.name !== CARD_CODE || has(CODE)))], ...(e.holdOld ? { hold: [OLD_OVERLAY] } : {}) };
 }
 
-const transformFor = (r: Rect, cropTop: number) => ({ positionX: r.x, positionY: r.y, rotation: 0, scaleX: 1, scaleY: 1, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: r.w, boundsHeight: r.h, cropTop, cropBottom: 0, cropLeft: 0, cropRight: 0 });
+const transformFor = (r: Rect, cropTop: number, cropBottom = 0) => ({ positionX: r.x, positionY: r.y, rotation: 0, scaleX: 1, scaleY: 1, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: r.w, boundsHeight: r.h, cropTop, cropBottom, cropLeft: 0, cropRight: 0 });
 const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -126,9 +130,9 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
       if (!h) continue;
       const on = it.rect !== null;
       if (it.rect && !it.audio) { // placed before it is shown: enabled first, it could be drawn for a frame where it was made
-        const crop = it.crop && h.srcH > 0 ? Math.round(h.srcH * it.crop) : 0;
-        if (!(near(h.x, it.rect.x) && near(h.y, it.rect.y) && near(h.w, it.rect.w) && near(h.h, it.rect.h) && h.boundsType === 'OBS_BOUNDS_SCALE_INNER' && h.alignment === 5 && h.cropTop === crop))
-          commit.push(req('SetSceneItemTransform', { sceneName: s.name, sceneItemId: h.id, sceneItemTransform: transformFor(it.rect, crop) }));
+        const crop = it.cut?.top ?? (it.crop && h.srcH > 0 ? Math.round(h.srcH * it.crop) : 0), cropBottom = it.cut?.bottom ?? 0;
+        if (!(near(h.x, it.rect.x) && near(h.y, it.rect.y) && near(h.w, it.rect.w) && near(h.h, it.rect.h) && h.boundsType === 'OBS_BOUNDS_SCALE_INNER' && h.alignment === 5 && h.cropTop === crop && h.cropBottom === cropBottom))
+          commit.push(req('SetSceneItemTransform', { sceneName: s.name, sceneItemId: h.id, sceneItemTransform: transformFor(it.rect, crop, cropBottom) }));
       }
       if (on && !h.enabled && it.mute) commit.push(req('SetInputMute', { inputName: it.source, inputMuted: true })); // again at every showing: a window capture carries its application's sound
       if (h.enabled !== on) commit.push(req('SetSceneItemEnabled', { sceneName: s.name, sceneItemId: h.id, sceneItemEnabled: on }));
@@ -157,7 +161,7 @@ export async function observe(c: ObsWs): Promise<Observed> {
   sceneNames.forEach((n, i) => {
     scenes[n] = ((results[i].data?.sceneItems ?? []) as any[]).map((x) => {
       const t = x.sceneItemTransform ?? {};
-      return { id: x.sceneItemId, source: x.sourceName, enabled: !!x.sceneItemEnabled, index: x.sceneItemIndex, x: t.positionX ?? 0, y: t.positionY ?? 0, w: t.boundsWidth ?? 0, h: t.boundsHeight ?? 0, boundsType: t.boundsType ?? '', alignment: t.alignment ?? 0, cropTop: t.cropTop ?? 0, srcH: t.sourceHeight ?? 0 };
+      return { id: x.sceneItemId, source: x.sourceName, enabled: !!x.sceneItemEnabled, index: x.sceneItemIndex, x: t.positionX ?? 0, y: t.positionY ?? 0, w: t.boundsWidth ?? 0, h: t.boundsHeight ?? 0, boundsType: t.boundsType ?? '', alignment: t.alignment ?? 0, cropTop: t.cropTop ?? 0, cropBottom: t.cropBottom ?? 0, srcH: t.sourceHeight ?? 0 };
     });
   });
   const inputs: Observed['inputs'] = {};

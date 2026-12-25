@@ -22,6 +22,8 @@ export function overlayPage(scene = ''): string {
 .info{position:absolute;left:0;bottom:0;max-width:62%;box-sizing:border-box;background:#171c24;color:#e8ecf1;padding:.35em .6em .4em;border-top-right-radius:8px;line-height:1.2}
 .info .h{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#8d99a8;font-size:.8em}.info .h b{color:#ffb454;font-weight:700;font-size:1.25em;margin-right:.4em}
 .info .d{font-weight:600;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.info.big{top:0;bottom:auto;max-width:40%;border-radius:0 0 8px 0}
+.info .w{color:#b9c3cf;font-size:.8em;margin-top:.25em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 </style><div id="r"></div><script>
 const LABEL_MIN_PX=${LABEL_MIN_PX};
 const r=document.getElementById('r');
@@ -34,7 +36,7 @@ const cover=()=>put('<div class="t card" style="left:0;top:0;width:'+(canvas?can
 if(GUARDED)cover();
 function show(s){const o=s.overlay;if(!o){if(GUARDED)cover();else put('');return}
 canvas=o.canvas;code=GUARDED||o.tiles.some(t=>t.kind==='code');
-document.body.style.width=o.canvas.w+'px';document.body.style.height=o.canvas.h+'px';
+document.body.style.width=o.canvas.w+'px';document.body.style.height=(o.height||o.canvas.h)+'px';
 if(o.cover){cover();return}
 put(o.tiles.map(t=>{const R=t.rect,fs=Math.max(11,Math.round(R.h*0.075)),lfs=Math.max(LABEL_MIN_PX,Math.round(R.h*0.075*(o.labelScale||0.75)));
 const st='left:'+R.x+'px;top:'+R.y+'px;width:'+R.w+'px;height:'+R.h+'px;font-size:'+fs+'px';
@@ -42,6 +44,7 @@ const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 let h='';
 if(t.kind!=='code'&&(t.state==='down'||t.state==='black'))h='<div class="t card" style="'+st+'"><b style="font-size:1.6em">'+esc(t.label)+'</b><i>'+(t.state==='down'?'waiting for the game window':'no picture yet')+'</i></div>';
 if(o.labels&&t.info==='card')h+='<div class="t" style="'+st+';font-size:'+Math.max(LABEL_MIN_PX,Math.round(lfs*0.75))+'px;pointer-events:none"><div class="info" style="opacity:'+(o.labelOpacity||0.8)+'"><div class="h"><b>'+esc(t.feed)+'</b>'+esc(t.where||'')+'</div><div class="d">'+esc(t.line)+'</div></div></div>';
+else if(o.labels&&t.info==='large')h+='<div class="t" style="'+st+';font-size:'+Math.max(LABEL_MIN_PX,Math.round(lfs*0.45))+'px;pointer-events:none"><div class="info big" style="opacity:'+(o.labelOpacity||0.8)+'"><div class="h"><b>'+esc(t.feed)+'</b>'+esc(t.where||'')+'</div>'+(t.line?'<div class="d">'+esc(t.line)+'</div>':'')+(t.why?'<div class="w">'+esc(t.why)+'</div>':'')+'</div></div>';
 else if(o.labels&&t.info!=='none'&&t.kind!=='browser')h+='<div class="t" style="'+st+';font-size:'+lfs+'px;pointer-events:none"><div class="lab" style="opacity:'+(o.labelOpacity||0.8)+'"><b>'+esc(t.label)+'</b>'+(t.line?'<span>'+esc(t.line)+'</span>':'')+'</div></div>';
 return h}).join(''))}
 // The state is pushed (/events). While no stream delivers, it is asked for instead. n counts what arrived: an answer older than the last push is dropped.

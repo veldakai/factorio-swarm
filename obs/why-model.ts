@@ -102,7 +102,7 @@ export class Narrator {
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ at: st.at, agents: Object.fromEntries(st.cards.filter((c) => c.by !== 'none').map((c) => [c.agent, { place: c.place, role: c.role, doing: c.doing, at: c.at }])) }));
+      fs.writeFileSync(tmp, JSON.stringify({ at: st.at, agents: Object.fromEntries(st.cards.filter((c) => c.by !== 'none').map((c) => [c.agent, { place: c.place, role: c.role, doing: c.doing, ...(c.why ? { why: c.why } : {}), at: c.at }])) }));
       fs.renameSync(tmp, file);
     } catch (e) { this.o.log?.(`now.json not written: ${(e as Error).message}`); }
   }

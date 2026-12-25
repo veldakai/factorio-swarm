@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { doingNow, whereNow } from '../../src/stream/feeds.ts';
+import { doingNow, whereNow, whyNow } from '../../src/stream/feeds.ts';
 import { Narrator } from '../../../obs/why-model.ts';
 import { WHY_PAGE } from '../../../obs/why-page.ts';
 import { fromBoard, fromTrace, gather, session } from '../../../obs/why-sources.ts';
@@ -106,6 +106,7 @@ test('narrator: asks, writes now.json, falls back when the model fails', async (
     await later.tick();
     assert.equal(doingNow('juno', now, nowFile), 'Making batteries');
     assert.equal(doingNow('juno', now + STALE_MS, nowFile), undefined);
+    assert.deepEqual([whyNow('juno', now, nowFile), whyNow('juno', now + STALE_MS, nowFile)], ['Robots need them', '']);
     assert.match(whereNow('juno', now, nowFile), /^Nauvis · \w/);
     assert.equal(whereNow('juno', now + STALE_MS, nowFile), '');
     assert.equal(clean('-Fetching chests', 55), 'Fetching chests');

@@ -233,7 +233,7 @@ test('engine: overlay labels read human-OWNER and computer-NAME (prefixes from t
   } finally { await r.stop(); }
 });
 
-test('engine: agents have a card with place, role and job in Grid, nothing in the other scenes; the owner keeps the label', async () => {
+test('engine: agents have a card with place, role and job in Grid, nothing in Overview; the owner keeps the label', async () => {
   const r = await rig({ engine: { where: (a: string) => (a === 'kit' ? 'Nauvis · fighter' : '') } });
   try {
     await until('built', () => r.m.inputs.has('feed:kit@13'));
@@ -339,10 +339,38 @@ test('engine: labels, cards and placeholders of each scene', async () => {
     const owner = ['owner', 'human-wellczech', 'down', 'label', ''];
     const mira = ['mira', 'computer-mira', 'live', 'none', 'playing: Mine iron'], kit = ['kit', 'computer-kit', 'down', 'none', 'playing: Mine iron']; // down: the placeholder card
     assert.deepEqual(seen, {
-      Overview: [owner, mira, kit], Focus: [owner, mira, kit],
+      Overview: [owner, mira, kit],
+      // Focus holds one frame per game, one below the other: the owner bare, then each agent with a card; the strip is bare
+      Focus: [['owner', 'human-wellczech', 'down', 'none', ''], mira, kit,
+        ['owner', 'human-wellczech', 'down', 'none', ''], ['mira', 'computer-mira', 'live', 'large', 'Mine iron', ''], kit,
+        ['owner', 'human-wellczech', 'down', 'none', ''], mira, ['kit', 'computer-kit', 'down', 'large', 'Mine iron', 'Nauvis · fighter']],
       Grid: [['mira', 'computer-mira', 'live', 'card', 'Mine iron', ''], ['kit', 'computer-kit', 'down', 'card', 'Mine iron', 'Nauvis · fighter']],
       Board: [owner], Code: [['Code', 'VS Code', 'down', 'label', ''], mira, kit],
     });
+  } finally { await r.stop(); }
+});
+
+test('engine: the page of Focus is the same whatever the focus, so a new focus is only OBS moving picture and card in one batch', async () => {
+  const r = await rig({ windows: () => ({ mira: 12, kit: 13 }), engine: { where: () => 'Nauvis · fighter', why: (a: string) => (a === 'kit' ? 'The nest is in the smoke' : '') } });
+  try {
+    await until('built', () => r.m.scenes.get('Focus')?.length === 8);
+    await until('texts', () => r.engine.state().overlays.Focus.tiles.some((t) => t.why));
+    assert.ok((await r.engine.run({ cmd: 'focus', arg: 'mira' })).ok);
+    await new Promise((x) => setTimeout(x, 300));
+    const focus = r.engine.state().overlays.Focus, page = JSON.stringify(focus);
+    assert.equal(focus.height, 5400);
+    const cards = focus.tiles.filter((t) => t.info === 'large');
+    assert.deepEqual(cards.map((t) => [t.feed, t.rect, t.why]), [['mira', { x: 0, y: 1080, w: 1920, h: 1080 }, undefined], ['kit', { x: 0, y: 2160, w: 1920, h: 1080 }, 'The nest is in the smoke']]);
+    const from = r.obs.requests.length;
+    assert.ok((await r.engine.run({ cmd: 'focus', arg: 'kit' })).ok);
+    assert.equal(JSON.stringify(r.engine.state().overlays.Focus), page, 'nothing to draw');
+    const sent = r.obs.requests.slice(from).filter((x) => !/^Get/.test(x.type)), id = r.m.scenes.get('Focus')!.find((x) => x.source === 'swarm-overlay-Focus')!.id;
+    assert.equal(sent.at(-1)!.type, 'SetCurrentProgramScene');
+    assert.equal(sent.find((x) => x.data.sceneName === 'Focus' && x.data.sceneItemId === id)!.data.sceneItemTransform.cropTop, 2160);
+    assert.ok(!sent.some((x) => x.type === 'SetInputSettings'));
+    assert.deepEqual([r.engine.state().overlay.height, r.engine.state().overlay.tiles.find((t) => t.info === 'large')!.rect.y], [undefined, 0], 'the shared page of earlier versions has one frame');
+    assert.ok((await r.engine.run({ cmd: 'labels', arg: 'off' })).ok);
+    assert.equal(r.engine.state().overlays.Focus.labels, false);
   } finally { await r.stop(); }
 });
 

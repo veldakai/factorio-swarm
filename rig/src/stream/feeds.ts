@@ -74,9 +74,15 @@ export function whereNow(agent: string, now = Date.now(), file = path.join(strea
   return [a?.place, a?.role].filter(Boolean).join(' · ');
 }
 
-function nowOf(agent: string, now: number, file: string): { place?: string; role?: string; doing: string; at: number } | undefined {
+/** Why the agent does that, from the same file; '' when that is not known. */
+export function whyNow(agent: string, now = Date.now(), file = path.join(streamDir(), 'now.json')): string {
+  return nowOf(agent, now, file)?.why ?? '';
+}
+
+type NowLine = { place?: string; role?: string; doing: string; why?: string; at: number };
+function nowOf(agent: string, now: number, file: string): NowLine | undefined {
   try {
-    const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { at: number; agents: Record<string, { place?: string; role?: string; doing: string; at: number }> };
+    const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { at: number; agents: Record<string, NowLine> };
     const a = j.agents[agent];
     return a && now - j.at < 4 * 60_000 && now - a.at < 4 * 60_000 ? a : undefined;
   } catch { return undefined; }

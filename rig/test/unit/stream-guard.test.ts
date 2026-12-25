@@ -67,7 +67,7 @@ test('the owner game sound rides on his window capture: heard in every scene but
 
 test('an earlier swarm-desktop (output audio) is removed by the plan', () => {
   const d = desiredState(env());
-  const scenes = Object.fromEntries(d.scenes.map((s) => [s.name, s.items.map((it, index) => ({ id: index + 1, source: it.source, enabled: true, index, x: 0, y: 0, w: 0, h: 0, boundsType: '', alignment: 0, cropTop: 0, srcH: 0 }))]));
+  const scenes = Object.fromEntries(d.scenes.map((s) => [s.name, s.items.map((it, index) => ({ id: index + 1, source: it.source, enabled: true, index, x: 0, y: 0, w: 0, h: 0, boundsType: '', alignment: 0, cropTop: 0, cropBottom: 0, srcH: 0 }))]));
   const inputs = { ...Object.fromEntries(d.inputs.filter((i) => i.kind).map((i) => [i.name, { kind: i.kind, settings: i.settings }])), 'swarm-desktop': { kind: 'coreaudio_output_capture', settings: {} } };
   assert.ok(planFor({ scenes, inputs }, d).commit.some((r) => r.requestType === 'RemoveInput' && r.requestData!.inputName === 'swarm-desktop'));
 });

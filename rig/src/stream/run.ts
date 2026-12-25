@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { flag, parseArgs } from '../proc.ts';
-import { allClientWindows, controlFile, ensureDir, goalOf, whereNow, layoutFile, playAgents, psList, streamDir } from './feeds.ts';
+import { allClientWindows, controlFile, ensureDir, goalOf, whereNow, whyNow, layoutFile, playAgents, psList, streamDir } from './feeds.ts';
 import { DEFAULT_PORT, parseCommand, startControl, type CommandResult } from './control.ts';
 import { StreamEngine } from './engine.ts';
 import { DEFAULT_LAYOUT, layoutText, parseLayout } from './layout.ts';
@@ -63,7 +63,7 @@ export async function startStream(o: { port?: number; follow?: string | null } =
   if (await serving(p)) return { port: p, reused: true, stop: async () => {} };
   ensureDir(streamDir());
   const engine = new StreamEngine({
-    layoutPath: layoutFile(), connect: () => ObsWs.connect(obsConnection(), 3000), clients: allClientWindows, ps: psList, play: playAgents, goal: goalOf, where: (a) => whereNow(a), audioCheck: () => audioCheck(obsConnection(), 2000), profileComplete: () => profileComplete(),
+    layoutPath: layoutFile(), connect: () => ObsWs.connect(obsConnection(), 3000), clients: allClientWindows, ps: psList, play: playAgents, goal: goalOf, where: (a) => whereNow(a), why: (a) => whyNow(a), audioCheck: () => audioCheck(obsConnection(), 2000), profileComplete: () => profileComplete(),
     control: `http://127.0.0.1:${p}`,
   });
   const ctl = await startControl(engine, p);

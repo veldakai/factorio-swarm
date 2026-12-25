@@ -3,7 +3,7 @@
 // and a state that the control server pushes to the overlay page and the Stream Deck. Every OBS write is a reconcile (plan.ts).
 import fs from 'node:fs';
 import { ObsWs } from './obsws.ts';
-import { DEFAULT_LAYOUT, displayLabel, feedsOf, focusFeed, hasOverlay, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, SCENE_OVERLAYS, type Canvas, type Feed, type Layout } from './layout.ts';
+import { DEFAULT_LAYOUT, displayLabel, feedsOf, focusFeed, frameFeeds, framesOf, hasOverlay, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, SCENE_OVERLAYS, type Canvas, type Feed, type Layout } from './layout.ts';
 import { desiredState, feedInput, reconcile, WINDOWS, type Desired } from './plan.ts';
 import { CODE, judgeCode, type CodeVerdict } from './code.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
@@ -16,7 +16,7 @@ import type { Command, CommandResult, Engine } from './control.ts';
 export type FeedState = 'live' | 'down' | 'black';
 export type FeedInfo = { name: string; kind: string; label: string; line: string; window: number; state: FeedState; slot: number | null };
 /** What the overlay page of one scene draws. */
-export type SceneOverlay = { canvas: Canvas; labels: boolean; labelScale: number; labelOpacity: number; /** OBS may still show the VS Code window although it may not be seen, or nobody knows yet what it shows: the page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number }; /** an agent's tile: a card with name, place, role and job, or nothing */ info?: 'card' | 'none'; where?: string }[] };
+export type SceneOverlay = { canvas: Canvas; /** height of the page when it holds one frame per game that can be in focus (framesOf); the tiles are placed on the page */ height?: number; labels: boolean; labelScale: number; labelOpacity: number; /** OBS may still show the VS Code window although it may not be seen, or nobody knows yet what it shows: the page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number }; /** an agent's tile: a card with name, place, role and job; large: the same on the tile that fills the canvas, with the reason; or nothing */ info?: 'card' | 'large' | 'none'; where?: string; why?: string }[] };
 export type State = {
   serving: true;
   obs: { connected: boolean; version?: string; profile?: string; collection?: string; canvas?: Canvas; onAir?: string; live?: string; warn?: string };
@@ -35,6 +35,8 @@ export type EngineDeps = {
   play: (name: string | null) => PlaySession; goal: (agent: string, sinceMs: number) => string | undefined;
   /** Where an agent is and its role, for its card ("Nauvis · fighter"). */
   where?: (agent: string) => string;
+  /** Why it does what it does, for the large card; '' when that is not known. */
+  why?: (agent: string) => string;
   control: string; now?: () => number; tickMs?: number;
   /** Reads the microphone's level from a second OBS connection (check only). */
   audioCheck?: () => Promise<AudioReport[]>;
@@ -79,6 +81,7 @@ export class StreamEngine implements Engine {
   private session: PlaySession = { agents: [], alive: false };
   private goals: Record<string, string | undefined> = {};
   private wheres: Record<string, string> = {};
+  private whys: Record<string, string> = {};
   private black = new Map<string, number>();
   private blackNow = new Set<string>();
   private blackSince = new Map<string, number>();
@@ -154,7 +157,7 @@ export class StreamEngine implements Engine {
       if (this.due('ps', 3000)) this.ownerRunning = ownerGameRunning(await this.deps.ps());
       if (this.due('goal', 3000)) {
         const since = this.session.session ? Date.parse(this.session.session.startedAt) : 0;
-        for (const a of this.session.agents) { this.goals[a] = this.deps.goal(a, since); this.wheres[a] = this.deps.where?.(a) ?? ''; }
+        for (const a of this.session.agents) { this.goals[a] = this.deps.goal(a, since); this.wheres[a] = this.deps.where?.(a) ?? ''; this.whys[a] = this.deps.why?.(a) ?? ''; }
       }
       if (!this.obs && !this.connecting && this.due('connect', 3000)) await this.connect();
       if (this.obs) await this.sync();
@@ -442,25 +445,29 @@ export class StreamEngine implements Engine {
     const code = this.codeInfo();
     const codeFeed: FeedInfo = { name: CODE, kind: 'code', label: 'VS Code', line: '', window: this.code.window, state: code.state === 'black' ? 'black' : code.state === 'live' ? 'live' : 'down', slot: null };
     const base = { canvas: this.canvas, labels: this.layout.labels, labelScale: this.layout.labelScale, labelOpacity: this.layout.labelOpacity };
+    const tiles = (scene: string, focus: string, top = 0): SceneOverlay['tiles'] => tilesFor(scene, this.feeds(), this.canvas, { focus, strip: this.layout.strip })
+      .filter((t) => t.rect).map((t) => { const f = t.feed === CODE ? codeFeed : feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: displayLabel(this.layout, f, this.session.session?.owners?.[0]), line: f.line, state: f.state, kind: f.kind, rect: { ...t.rect!, y: t.rect!.y + top }, ...this.cardOf(scene, f, focus) }; });
     const overlays = Object.fromEntries(this.layout.scenes.filter(hasOverlay).map((scene): [string, SceneOverlay] => [scene, {
       ...base, cover: !!SCENE_OVERLAYS[scene].guarded && (!this.obs || this.reconciled !== this.obs || (this.codeUp && (this.codeHiding || !this.titleFine()))),
-      tiles: tilesFor(scene, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip })
-        .filter((t) => t.rect).map((t) => { const f = t.feed === CODE ? codeFeed : feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: displayLabel(this.layout, f, this.session.session?.owners?.[0]), line: f.line, state: f.state, kind: f.kind, rect: t.rect!, ...this.cardOf(scene, f) }; }),
+      ...(framesOf(scene) > 1
+        ? { height: this.canvas.h * framesOf(scene), tiles: frameFeeds(this.feeds()).flatMap((g, i) => tiles(scene, g.name, i * this.canvas.h)) }
+        : { tiles: tiles(scene, this.layout.focus) }),
     }]));
     return {
       serving: true,
       obs: { connected: !!this.obs && !this.obs.closed, ...(this.version ? { version: this.version } : {}), ...(this.profile ? { profile: this.profile } : {}), ...(this.collection ? { collection: this.collection } : {}), canvas: this.canvas, ...(this.onAir ? { onAir: this.onAir } : {}), ...(this.live ? { live: this.live } : {}), ...(this.warn || this.layoutError || this.lastError ? { warn: this.warn || this.layoutError || this.lastError } : {}) },
       layout: { focus: focusFeed(this.feeds(), this.layout.focus)?.name ?? this.layout.focus, strip: this.layout.strip, labels: this.layout.labels, owner: this.layout.owner.enabled, follow: this.layout.agents.follow },
       code, scenes: this.layout.scenes, feeds, slots: [0, 1, 2, 3].map((i) => agents[i] ?? null),
-      overlays, overlay: overlays[this.onAir] ?? { ...base, cover: false, tiles: [] },
+      overlays, overlay: framesOf(this.onAir) > 1 && overlays[this.onAir] ? { ...base, cover: false, tiles: tiles(this.onAir, this.layout.focus) } : overlays[this.onAir] ?? { ...base, cover: false, tiles: [] },
     };
   }
 
-  /** What an agent's tile carries in this scene (SCENE_OVERLAYS). */
-  private cardOf(scene: string, f: FeedInfo): Partial<SceneOverlay['tiles'][number]> {
-    if (f.kind !== 'agent') return {};
-    if (SCENE_OVERLAYS[scene].agents === 'none') return { info: 'none' };
-    return { info: 'card', line: f.line.replace(/^playing: /, ''), where: this.wheres[f.name] ?? '' };
+  /** What a tile carries in this scene (SCENE_OVERLAYS). */
+  private cardOf(scene: string, f: FeedInfo, focus: string): Partial<SceneOverlay['tiles'][number]> {
+    const agents = SCENE_OVERLAYS[scene].agents, large = agents === 'large';
+    if (f.kind !== 'agent') return large ? { info: 'none' } : {};
+    if (agents === 'none' || (large && f.name !== focusFeed(this.feeds(), focus)?.name)) return { info: 'none' };
+    return { info: large ? 'large' : 'card', line: f.line.replace(/^playing: /, ''), where: this.wheres[f.name] ?? '', ...(large && this.whys[f.name] ? { why: this.whys[f.name] } : {}) };
   }
 
   private push(): void {

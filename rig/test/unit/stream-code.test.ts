@@ -380,6 +380,11 @@ test('overlay page: covers the canvas when told to, and by itself after two fail
   assert.match(card, /<b>kit<\/b>Nauvis · fighter.*Attacking a &lt;nest&gt;/);
   assert.doesNotMatch(card, /LABEL/);
   assert.equal((await play('agent', false, { info: 'none' })).first, '');
+  const large = (o: object) => play('agent', false, { feed: 'kit', info: 'large', where: 'Nauvis · fighter', line: 'Attacking a nest', why: 'It is <in> the smoke', ...o }).then((r) => r.first);
+  assert.match(await large({}), /class="info big".*<b>kit<\/b>Nauvis · fighter<\/div><div class="d">Attacking a nest<\/div><div class="w">It is &lt;in&gt; the smoke<\/div>/);
+  assert.doesNotMatch(await large({ why: undefined }), /class="w"/, 'no empty line for a reason nobody knows');
+  assert.doesNotMatch(await large({ line: '' }), /class="d"/);
+  assert.match(await large({ where: '' }), /<b>kit<\/b><\/div>/);
 });
 
 /** Runs the page of a scene as a browser would, with a clock, an event stream and a server the test drives. */

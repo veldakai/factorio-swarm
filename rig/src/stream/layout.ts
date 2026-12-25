@@ -211,16 +211,23 @@ function focusTiles(feeds: Feed[], c: Canvas, focus: string, strip: boolean): Ti
 }
 
 /** What the overlay draws in each scene that shows games; a scene with a row here has an overlay page of its own (a page holds one of the six connections
- *  a browser allows to one address). agents: an agent's tile has a card (name, place, role, job) or nothing. guarded: the scene shows a real desktop window,
+ *  a browser allows to one address). agents: an agent's tile has a card (name, place, role, job) or nothing; large: only the agent that fills the canvas has
+ *  one, with the reason too, and nothing else has a label. guarded: the scene shows a real desktop window,
  *  so its page covers everything when it is told to or hears nothing. */
-export const SCENE_OVERLAYS: Readonly<Record<string, { agents: 'card' | 'none'; guarded?: true }>> = {
+export const SCENE_OVERLAYS: Readonly<Record<string, { agents: 'card' | 'large' | 'none'; guarded?: true }>> = {
   Overview: { agents: 'none' }, // the page below the owner's game says more
-  Focus: { agents: 'none' },
+  Focus: { agents: 'large' },
   Grid: { agents: 'card' },
   Board: { agents: 'none' },
   Code: { agents: 'none', guarded: true },
 };
 export const hasOverlay = (scene: string): boolean => Object.hasOwn(SCENE_OVERLAYS, scene);
+
+/** A page whose card depends on the focus draws every choice of focus at once, in canvas-high frames one below the other: the frame of a game is its place among
+ *  the games. OBS shows one frame (a crop), so a new focus moves the card and the picture in the same batch and the page has nothing to draw. */
+export const framesOf = (scene: string): number => (SCENE_OVERLAYS[scene]?.agents === 'large' ? MAX_AGENTS + 1 : 1);
+export const frameFeeds = (feeds: Feed[]): Feed[] => feeds.filter((f) => f.kind !== 'browser');
+export const frameOf = (feeds: Feed[], focus: string): number => Math.max(0, frameFeeds(feeds).findIndex((f) => f.name === focusFeed(feeds, focus)?.name));
 
 /** Tiles of one of the scenes that show games. Feeds with no rectangle are not drawn. */
 export function tilesFor(scene: string, feeds: Feed[], c: Canvas, o: { focus: string; strip: boolean }): Tile[] {

@@ -15,7 +15,7 @@ const env = (over: Partial<Layout> = {}, agents = ['mira', 'kit'], windows: Reco
 function observedFrom(d: Desired, srcH = 1496): Observed {
   const scenes: Observed['scenes'] = {};
   let id = 1;
-  for (const s of d.scenes) scenes[s.name] = s.items.map((it, index): ObsItem => ({ id: id++, source: it.source, enabled: it.rect !== null, index, x: it.rect?.x ?? 0, y: it.rect?.y ?? 0, w: it.rect?.w ?? 0, h: it.rect?.h ?? 0, boundsType: 'OBS_BOUNDS_SCALE_INNER', alignment: 5, cropTop: it.crop ? Math.round(srcH * it.crop) : 0, srcH }));
+  for (const s of d.scenes) scenes[s.name] = s.items.map((it, index): ObsItem => ({ id: id++, source: it.source, enabled: it.rect !== null, index, x: it.rect?.x ?? 0, y: it.rect?.y ?? 0, w: it.rect?.w ?? 0, h: it.rect?.h ?? 0, boundsType: 'OBS_BOUNDS_SCALE_INNER', alignment: 5, cropTop: it.cut?.top ?? (it.crop ? Math.round(srcH * it.crop) : 0), cropBottom: it.cut?.bottom ?? 0, srcH }));
   return { scenes, inputs: Object.fromEntries(d.inputs.map((i) => [i.name, { kind: i.kind, settings: structuredClone(i.settings) }])) };
 }
 const types = (r: { requestType: string }[]) => r.map((x) => x.requestType);
@@ -106,7 +106,7 @@ test('strip off hides the strip tiles by disabling them; a hidden agent is remov
 test('only our own sources are removed: the owner\'s own items in the collection stay', () => {
   const d = desiredState(env());
   const have = observedFrom(d);
-  have.scenes.Overview.push({ id: 900, source: 'My Mic', enabled: true, index: 9, x: 0, y: 0, w: 0, h: 0, boundsType: '', alignment: 0, cropTop: 0, srcH: 0 });
+  have.scenes.Overview.push({ id: 900, source: 'My Mic', enabled: true, index: 9, x: 0, y: 0, w: 0, h: 0, boundsType: '', alignment: 0, cropTop: 0, cropBottom: 0, srcH: 0 });
   have.inputs['My Mic'] = { kind: 'coreaudio_input_capture', settings: {} };
   assert.deepEqual(planFor(have, d).commit, []);
 });
@@ -273,6 +273,26 @@ test('overlay pages: each scene shows its own on top; the others are kept runnin
   }
   assert.deepEqual(desiredState(env({ scenes: ['Grid', 'Be right back'] })).inputs.filter((i) => i.name.startsWith('swarm-overlay')).map((i) => i.name), ['swarm-overlay-Grid']);
   assert.ok(!desiredState(env({ scenes: ['Be right back'] })).inputs.some((i) => i.name.startsWith('swarm-overlay')));
+});
+
+test('Focus: its page is as high as one canvas per game that can be in focus; OBS shows the frame of the game in focus, moved in the batch that moves the pictures', () => {
+  const agents = ['mira', 'kit', 'ada', 'bo'], windows = { owner: 11, mira: 12, kit: 13, ada: 14, bo: 15 };
+  for (const canvas of [{ w: 1920, h: 1080 }, { w: 2560, h: 1440 }]) {
+    const at = (over: Partial<Layout>) => desiredState(env(over, agents, windows, canvas));
+    const cut = (d: Desired) => d.scenes.find((s) => s.name === 'Focus')!.items.find((i) => i.source === 'swarm-overlay-Focus')!.cut!;
+    for (const i of at({}).inputs.filter((x) => x.name.startsWith('swarm-overlay-'))) assert.equal(i.settings.height, i.name.endsWith('Focus') ? canvas.h * 5 : canvas.h, i.name);
+    ['owner', ...agents].forEach((focus, k) => { const c = cut(at({ focus })); assert.deepEqual(c, { top: k * canvas.h, bottom: (4 - k) * canvas.h }, focus); });
+    assert.equal(cut(at({ focus: 'bo', owner: { enabled: false, label: 'You' } })).top, 3 * canvas.h, 'no owner: the first agent has the first frame');
+    assert.equal(cut(at({ focus: 'gone' })).top, 0, 'an unknown focus is the first feed, as in the picture');
+    const have = observedFrom(at({ focus: 'mira' })), p = planFor(have, at({ focus: 'kit' }));
+    assert.deepEqual([p.prepare, p.needsRefresh], [[], false]);
+    const id = have.scenes.Focus.find((x) => x.source === 'swarm-overlay-Focus')!.id;
+    const moves = p.commit.filter((r) => r.requestType === 'SetSceneItemTransform' && r.requestData!.sceneName === 'Focus');
+    assert.equal(moves.length, 3, 'the two pictures and the card');
+    const t = moves.find((r) => r.requestData!.sceneItemId === id)!.requestData!.sceneItemTransform as any;
+    assert.deepEqual([t.cropTop, t.cropBottom, t.boundsHeight], [2 * canvas.h, 2 * canvas.h, canvas.h]);
+    assert.ok(!types(p.commit).includes('SetInputSettings'), 'the page is not loaded again');
+  }
 });
 
 /** What earlier versions made: one overlay input, an item on top of every scene that shows games. */
