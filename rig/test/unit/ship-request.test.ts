@@ -54,8 +54,8 @@ test('the slots the requests can take: one load less one on top of each, beside 
 type Req = { name: string; min: number; from?: string; least?: number };
 const PLANETS = ['nauvis', 'vulcanus', 'gleba'];
 /** A hub window with its fixed and its own section, the selection window and the list of planets. */
-function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean } = {}) {
-  const s = { mode: 1, hub: false, reqs: [...(o.reqs ?? [])] as (Req | null)[], pick: null as null | { slot: number; name: string; low: string; least: string; box: boolean; from: string; focus: string; text: string; field: boolean; planets: boolean }, seen: [] as string[] };
+function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Reads until a window is gone after Escape. */ slow?: number } = {}) {
+  const s = { mode: 1, hub: false, closing: 0, menu: false, reqs: [...(o.reqs ?? [])] as (Req | null)[], pick: null as null | { slot: number; name: string; low: string; least: string; box: boolean; from: string; focus: string; text: string; field: boolean; planets: boolean }, seen: [] as string[] };
   const gui = () => {
     const w: unknown[][] = [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1]];
     const add = (cls: string, x: number, y: number, ww: number, h: number, depth: number, parent: number) => w.push([cls, x, y, ww, h, depth, 0, parent]) - 1;
@@ -78,6 +78,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean } = {})
   };
   const lua = (code: string): unknown => {
     if (code.includes('physical_position')) return { health: 300, now: 0, alerts: [] };
+    if (code.includes('cursor_ghost') && s.closing && !--s.closing) s.hub = false;
     if (code.includes('cursor_ghost')) return { surface: s.mode === 3 ? 'platform-1' : 'vulcanus', mode: s.mode, zoom: 0.5, opened: s.hub ? 1 : 0, tick: 1 };
     if (code.includes('space_platform_state')) return { here: 'vulcanus', list: [{ index: 1, name: 'Ramon', location: 'vulcanus', state: 'paused', hub: true }] };
     if (code.includes('q.surface.name')) return { name: 'platform-1' };
@@ -115,7 +116,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean } = {})
     openMap: async () => { s.mode = 3; return { ok: true }; },
     closeMap: async () => { s.mode = 1; s.hub = false; s.pick = null; return { ok: true }; },
     releaseAll: async () => {}, moveMouse: async () => {}, seq: async () => {},
-    tap: async () => { if (s.pick?.planets) s.pick.planets = false; else if (s.pick) s.pick = null; else s.hub = false; },
+    tap: async () => { if (s.pick?.planets) s.pick.planets = false; else if (s.pick) s.pick = null; else if (!s.hub || s.closing) s.menu = true; else if (o.slow) s.closing = o.slow; else s.hub = false; },
     view: async () => ({ position: { x: 0, y: 0 }, zoom: 0.5, render_mode: 'chart_zoomed_in', density: 2 }),
     toScreen: () => ({ x: 640, y: 360 }),
     click: async (at: { x: number; y: number }, button = 1) => press(at.x, at.y, button === 3),
@@ -157,6 +158,13 @@ test('an empty item only looks; no planet, a wrong one, too large a smallest loa
   assert.match((await shipRequest(f.h, { item: 'coal', count: 5, from: 'mars' })).reason!, /^mars is no planet/);
   assert.match((await shipRequest(f.h, { item: 'coal', count: 5, from: 'vulcanus', least: 501 })).reason!, /more than the 500 coal/);
   assert.deepEqual(f.s.seen, []);
+  closed(f);
+});
+
+test('a window that is slow to close gets one Escape: a second would open the game menu', async () => {
+  const f = fake({ slow: 5 });
+  assert.equal((await shipRequest(f.h, {})).ok, true);
+  assert.equal(f.s.menu, false);
   closed(f);
 });
 

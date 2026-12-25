@@ -1778,7 +1778,7 @@ in at the start): 138 minutes, five rockets, one full round and the first coal o
 
 | Part of the round | Minutes | |
 |---|---|---|
-| Over Vulcanus | 66 | coal there after 25; the rest is the wait for 400 magazines, 309 were left when the plates began to come |
+| Over Vulcanus | 66 | coal there after 25; the rest is the wait for 400 magazines, 288 were left when the plates began to come |
 | Over Nauvis | 55 | the coal was down after 5 to 17; magazines from 191 to 856, 900 plates helped |
 | Two flights | 3 | |
 
