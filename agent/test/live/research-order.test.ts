@@ -20,7 +20,9 @@ const { p, truth } = ctx, realNow = Date.now;
 let skew = 0;
 Date.now = () => realNow() + skew;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'research-live-'));
-after(async () => { if (process.env.KEEP) fs.cpSync(path.join(dir, 'traces'), process.env.KEEP, { recursive: true }); await p.releaseAll().catch(() => {}); await p.closeGui().catch(() => {}); p.close(); ctx.rcon.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+after(async () => {
+  await truth("local f = P.force f.research_queue = {} for _, x in pairs(f.technologies) do x.researched = false end f.reset_technology_effects() return true").catch(() => {}); // the labs' speed as before
+  if (process.env.KEEP) fs.cpSync(path.join(dir, 'traces'), process.env.KEEP, { recursive: true }); await p.releaseAll().catch(() => {}); await p.closeGui().catch(() => {}); p.close(); ctx.rcon.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const LASER = 'laser-weapons-damage-3', ROBOTS = 'worker-robots-speed-4', INSERTER = 'inserter-capacity-bonus-4', LABS = 4;
 
@@ -44,7 +46,7 @@ test('labs without military packs: robots speed runs meanwhile, the ordered lase
     put('substation', ${o.x + 5.5 + 5}, ${o.y - 5.5}) local e = put('electric-energy-interface', ${o.x + 11}, ${o.y - 9}) e.electric_buffer_size = 1e9 e.power_production = 1e6 e.power_usage = 0 e.energy = 1e9
     put('iron-chest', ${chest.x}, ${chest.y}).insert{name = 'utility-science-pack', count = 100}
     put('assembling-machine-2', ${maker.x}, ${maker.y}).set_recipe('logistic-science-pack')
-    local st = f.get_item_production_statistics(s) for _, k in ipairs({'automation', 'logistic', 'chemical', 'utility', 'production', 'military'}) do st.on_flow(k .. '-science-pack', 1) end
+    local st = f.get_item_production_statistics(s) st.clear() for _, k in ipairs({'automation', 'logistic', 'chemical', 'utility', 'production', 'military'}) do st.on_flow(k .. '-science-pack', 1) end
     f.add_research('${LASER}') return true`);
   await wait(1500);
   const board = new Board(path.join(dir, 'run'));
@@ -94,6 +96,6 @@ test('labs without military packs: robots speed runs meanwhile, the ordered lase
   const lines = await said();
   t.diagnostic(lines[0] ?? 'no line');
   assert.equal(lines.length, 1);
-  assert.match(lines[0]!, /^research waits: .*\bgreen\b.* science packs .*; assembling-machine-2 at -?\d+, -?\d+ makes it/); // none made, or a trickle left from an earlier run
+  assert.match(lines[0]!, /^research waits: .* too few green science packs are made, make more; assembling-machine-2 at -?\d+, -?\d+ makes it/);
   assert.equal(seen.none?.queue[0], LASER, 'nothing was changed for nothing');
 });

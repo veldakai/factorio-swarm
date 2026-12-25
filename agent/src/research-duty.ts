@@ -7,7 +7,7 @@ import type { ResearchView, Tech } from '../../rig/src/research.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import type { ToolRegistry } from './tools.ts';
 import { HUMAN_PREFIX } from './board.ts';
-import { CHANGE_MS, comesBack, scarcest, standIn, standsOn, type Stood, type Supply, type Wish } from './research-order.ts';
+import { CHANGE_MS, comesBack, scarcest, shortOf, standIn, standsOn, type Stood, type Supply, type Wish } from './research-order.ts';
 
 const NOT_QUEUED = 'technology was not queued';
 /** The glance is taken at most this often. */
@@ -301,7 +301,9 @@ export function researchDuty(o: DutyOptions) {
       await record((r) => { r.rest = now() + LOOK_MS; });
       if (!inside) return undefined; // nobody saw inside a lab: which pack is missing is not known
       const waiting = topics.filter((t) => queue.includes(t.name)); // what is asked for in the first place, not what any endless topic needs
-      const wait = waitsFor(waiting, supplyOf(made, stock)) ?? (() => { const pack = scarcest(cur, supply); return { pack, line: `research waits: ${cur.name} and all others lack packs; too few ${colour(pack)} science packs are made, make more` }; })();
+      const wait = waitsFor(waiting, supplyOf(made, stock)) ?? (() => { // a trickle of each: the pack most of them are short of
+        const lack = waiting.flatMap((t) => shortOf(Object.keys(t.packs), supply, labs)), times = (p: string) => lack.filter((x) => x === p).length;
+        const pack = [...new Set(lack)].sort((a, b) => times(b) - times(a))[0] ?? scarcest(cur, supply); return { pack, line: `research waits: ${cur.name} and all others lack packs; too few ${colour(pack)} science packs are made, make more` }; })();
       const say = await record((r) => { if (now() - (r.said ?? -Infinity) < SAY_AGAIN_MS) return false; r.said = now(); return true; });
       if (!say) return undefined;
       const by = await o.maker?.(wait.pack).catch(() => undefined);

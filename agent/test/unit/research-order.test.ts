@@ -110,6 +110,13 @@ test('nothing can run: one line in 20 minutes that names the pack and the machin
   assert.match(g.lines[0]!, /no military science packs made lately or in stock, make them; assembling-machine-3 at 12, 40 makes it \(item ingredient shortage\)/);
 });
 
+test('nothing can run although every pack trickles in: the line names the pack most of them are short of', async () => {
+  const g = await play({ topics: [laser, robots], queue: ['laser-weapons-damage-3', 'worker-robots-speed-4'], rates: () => ({ [RED]: 58, [GREEN]: 58, [BLUE]: 0.3, [YELLOW]: 0.3, [MIL]: 0.1 }), minutes: 10 });
+  assert.equal(g.puts.length, 0);
+  assert.equal(g.lines.length, 1);
+  assert.match(g.lines[0]!, /too few chemical science packs are made, make more; no machine that makes chemical packs is known/);
+});
+
 test('a busy agent leaves it to another; without power nobody acts; a failing hand is tried every 3 minutes and the model gets the job', async () => {
   const base = { topics: [inserter, plain, laser], queue: ['inserter-capacity-bonus-4', 'laser-weapons-damage-3'], rates: made({ [PURPLE]: 0 }), minutes: 12 };
   const g = await play({ ...base, busy: AGENTS.slice(0, 3) });
