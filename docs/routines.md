@@ -1681,7 +1681,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | No thruster built, but a ghost of one | refused, nothing is changed; `next`: `platform_build`, or wait for the hub | the same | the same |
 | A thruster without fuel or oxidizer, no `gun-turret` | plan set, stays paused | plan set, stays paused | flies on, `note` |
 | Parts or foundation that are only ghosts (named) | plan set, stays paused | departs, `note`: the hub may lack the part there | flies on, `note` |
-| A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | departs, `note`: none can be brought there | flies on, `note` |
+| A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 400 in the hub or 10 in a turret: plan set, stays paused; `next`: `launch_rocket` from a silo there. Else departs, `note` | flies on, `note` |
 | Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (22000), 12000 for any other ship: plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 5000: plan set, stays paused. Else under 9000: departs, `note` | under 9000: flies on, `note` |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
 | No spare `thruster`, `space-platform-foundation`, `pipe` or `storage-tank` in the hub | departs, `note`; a look says it in `next` too | the same | not said |

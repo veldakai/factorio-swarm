@@ -323,12 +323,30 @@ almost nothing burns what it makes and does not get away.
 |---|---|---|
 | 22,000 of both over Nauvis, three runs each | 39 to 49 min | 45 to 62 min |
 | Rate used for waits and answers (`per_minute` in the layout file) | 400 a minute | 350 a minute |
+| Later runs with 300 magazines sent up, cargo-ship | 57 to 64 min, six runs | |
 | Magazines meanwhile, the same | 7 a minute | 10 a minute |
-| Over Vulcanus, one run each | 4,300 after 4 min, 4,800 after 12 | 4,600 after 5 min, 6,600 after 12 |
+
+Over Vulcanus filling from empty is slow and uncertain, and the ship shoots more magazines than it makes:
+
+| Over Vulcanus from empty tanks, ship complete | cargo-ship, 18 runs | vulcanus-ship, 3 runs |
+|---|---|---|
+| 5,000 of both | 22 to 94 min, half of the runs over 45, one not at all in 150; oxidizer after 5 to 30 min, fuel last | 16, 16 and 22 min |
+| 12,000 of both | not within 45 to 90 min in most runs | 41 to 55 min |
+| Rate used for answers (`per_minute`) | 110 a minute | 300 a minute |
+| Magazines, net | about 8 a minute used; 300 are gone after 30 to 45 min | about 5 a minute used |
+| Without magazines | turrets, panels and machines break after about 50 to 70 min | not tried |
+
+| Question | Answer |
+|---|---|
+| What limits it | water: 0.45 to 1 oxide chunk a minute, each about 700 of fluid in all, and the oxidizer plant takes most of the water |
+| Does carbon from the hub help | hardly. With carbon supplied without end by script, both reached 5,000 after 14 and 38 min; with iron-ore too after 29 and 85. A real feed from the hub was not built |
+| To bring per trip | carbon 0, iron-ore 0; magazines 400 for the way home and 8 for each minute of waiting there, so 700 to 1,100 |
+| Better | leave Nauvis with 22,000 of each: about 17,000 are left over Vulcanus, and it need not wait there |
 
 | Leaves with, of each | Way | Result |
 |---|---|---|
 | 5,000 to 9,000 | Vulcanus to Nauvis, 12 flights, both ships | all arrived, 132 to 246 s, nothing lost, 256 to 396 magazines |
+| 5,000 fuel, 18,500 to 24,400 oxidizer, after 48, 94 and 94 min over Vulcanus with 700 magazines at the start | the same, cargo-ship, 3 flights | left with 335, 83 and 76 magazines: the first arrived whole with none left, the other two broken (7 and 8 turrets lost) and out of power |
 | 2,000 to 4,000 | the same, cargo-ship, 6 flights | 2 arrived; 4 hung over Vulcanus for 16 to 36 min, until the run ended |
 | 674 | Nauvis to Vulcanus, cargo-ship, once | arrived after 631 s instead of 95 |
 | 0 | the same | still over Nauvis after 22 min |
@@ -337,7 +355,7 @@ almost nothing burns what it makes and does not get away.
 |---|---|---|
 | Nauvis, a ready layout | `depart_fluid` of its file: 22,000 | the way out and back |
 | Nauvis, any other ship | 12,000 | the most one way out took |
-| Vulcanus, a ready layout | 5,000 | it makes its own there, and below that it may hang there. Not the 9,000 of a fast way back: over Vulcanus the tanks fill ever slower, and the turrets shoot up to 23 magazines a minute |
+| Vulcanus, a ready layout | 5,000, and 400 magazines in the hub, 10 in each turret | it makes its own there, and below that it may hang there. Not the 9,000 of a fast way back: over Vulcanus the tanks fill ever slower, and the turrets shoot up to 23 magazines a minute |
 | Any other planet, or a ship that is no ready layout | anything, with a warning | nobody has seen it make fuel there: held, it could be locked in |
 
 ## Checks
