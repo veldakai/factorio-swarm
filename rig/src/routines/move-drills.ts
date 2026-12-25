@@ -9,9 +9,10 @@
 //   D D | D D |
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { DIRS, tileOf, turn, vec, opposite, type Dir } from '../build.ts';
-import { clusters, DRILLS, EMPTY, FIELD_GAP } from '../dry-drills.ts';
+import { clusters, DRILLS, dugAt, EMPTY, FIELD_GAP, LINE_ORES, LINES, noteDug, oneOre } from '../dry-drills.ts';
 import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
+import type { Memory } from '../memory.ts';
 import { readPlace } from '../place.ts';
 import { inAreas } from '../demolishers.ts';
 import { CHARTED, query, resources, type Pos } from '../senses.ts';
@@ -46,7 +47,7 @@ const TIERS = ['transport-belt', 'fast-transport-belt', 'express-transport-belt'
 const underOf = (belt: string) => belt.replace('transport-belt', 'underground-belt');
 
 export type SeenBelt = { name: string; type: string; x: number; y: number; direction: Dir; end?: 'input' | 'output' };
-export type SeenDrill = { name: string; x: number; y: number; drop: Pos; status: string; /** Under the fog of the map: its status is not known. */ hidden?: boolean; /** Ores on the belt it drops on. */ carries: string[]; digs: boolean };
+export type SeenDrill = { name: string; x: number; y: number; drop: Pos; status: string; /** Under the fog of the map: its status is not known. */ hidden?: boolean; /** An empty one: the ores of the whole line of belt it drops on. */ carries: string[]; /** What it digs. */ ore?: string; /** An empty one: what this player last saw it dig. */ dug?: string; digs: boolean };
 export type MoveLook = {
   ground: Ground;
   /** Ore of the wanted kind, a number a tile of the ground: what the game writes at the hand that holds a drill over it. */ ore: Float64Array;
@@ -103,16 +104,31 @@ export function targetsOf(belts: SeenBelt[], drops: Pos[], ground: Ground): Targ
   return [...out.values()];
 }
 
-/** The empty drills round a point that one call moves: of one kind, on one line of belt, joined by FIELD_GAP. */
-export function emptyGroup(look: Pick<MoveLook, 'drills' | 'belts'>, ore: string, near: Pos): { drills: SeenDrill[]; /** Empty drills there that another call moves. */ rest: number; beltless: number } {
-  const all = look.drills.filter((d) => d.status === EMPTY && !d.hidden && d.digs && DRILLS[d.name] && (!d.carries.length || d.carries.includes(ore)));
+export type EmptyGroup = { drills: SeenDrill[]; /** Empty drills there that another call moves. */ rest: number; beltless: number; /** The nearest empty drill whose line is not known to be of this ore alone, and the ores known of that line. */ strange?: { at: Pos; ores: string[] } };
+/** The empty drills round a point that one call moves: of one kind, on one line of belt known to be of this ore alone, joined by FIELD_GAP. */
+export function emptyGroup(look: Pick<MoveLook, 'drills' | 'belts'>, ore: string, near: Pos): EmptyGroup {
+  const all = look.drills.filter((d) => d.status === EMPTY && !d.hidden && DRILLS[d.name]);
   const { on, ins, outs } = network(look.belts), line = new Map<number, number>();
   look.belts.forEach((_, i) => { if (line.has(i)) return; const todo = [i]; line.set(i, i); while (todo.length) { const j = todo.pop()!; for (const k of [...ins[j]!, ...outs[j]!]) if (!line.has(k)) { line.set(k, i); todo.push(k); } } });
   const lineOf = (d: SeenDrill) => { const b = on.get(key(d.drop.x, d.drop.y)); return b === undefined ? undefined : line.get(b); };
-  const fed = all.filter((d) => lineOf(d) !== undefined);
+  const known = new Map<number, Set<string>>();
+  for (const d of all) { const l = lineOf(d); if (l !== undefined) known.set(l, new Set([...known.get(l) ?? [], ...d.carries, ...(d.dug ? [d.dug] : [])])); }
+  const onBelt = all.filter((d) => lineOf(d) !== undefined), oresOf = (d: SeenDrill) => [...known.get(lineOf(d)!)!].sort();
+  const fed = onBelt.filter((d) => d.digs && oneOre(oresOf(d)) === ore);
+  const odd = onBelt.filter((d) => oneOre(oresOf(d)) !== ore && far(d, near) <= AT_NEAR).sort((a, b) => far(a, near) - far(b, near))[0];
   const groups = clusters(fed, (a, b) => a.name === b.name && lineOf(a) === lineOf(b) && far(a, b) <= FIELD_GAP).map((l) => ({ l, d: Math.min(...l.map((x) => far(x, near))) })).filter((g) => g.d <= AT_NEAR).sort((a, b) => a.d - b.d);
   const drills = groups[0]?.l ?? [];
-  return { drills, rest: fed.length - drills.length, beltless: all.length - fed.length };
+  return { drills, rest: fed.length - drills.length, beltless: all.length - onBelt.length, ...(odd ? { strange: { at: { x: odd.x, y: odd.y }, ores: oresOf(odd) } } : {}) };
+}
+
+/** Why no drill for this ore goes on a line, and what to do. */
+export function strangeLine(ore: string, line: { at: Pos; ores: string[] }): { reason: string; next: string } {
+  const { ores } = line, others = ores.filter((x) => x !== ore);
+  return others.length
+    ? { reason: `the line of belt at ${at(line.at)} is not of ${ore} alone: ${ores.join(' and ')} ${ores.length > 1 ? 'are' : 'is'} on it or was dug for it. No ${ore} drill goes there`,
+      next: ores.length > 1 ? 'check what the belt feeds and where the wrong ore comes from; when it is off the belt, the same call again' : `check what the belt feeds; if that is ${ores[0]}, the same call with ore ${ores[0]}` }
+    : { reason: `the ore of the line of belt at ${at(line.at)} is not known: no ore is on it, and you never saw its drills dig`,
+      next: `check what the belt feeds; if that is ${ore}, pick these drills up, build_mine a new mine and route_belt its output to that belt` };
 }
 
 // ---------- the plan ----------
@@ -151,6 +167,8 @@ function planWith(look: MoveLook, o: MoveWish, poleName: string): { ok: true; pl
   }
   if (!plan.drills.length) return { ok: false, ...why! };
   for (const x of plan.drills) x.minutes = Math.floor(minutesAt(look, share, x, d.reach) / rate);
+  const poor = plan.drills.filter((x) => x.minutes < MIN_MINUTES);
+  if (poor.length) plan.notes.push(`${poor.length} of the new places have less than ${MIN_MINUTES} minutes of ore, as the drills share it: ${poor.map((x) => `${at(x)} (${x.minutes})`).join('; ')}`);
   if (plan.drills.length < o.count) plan.notes.push(`${o.count - plan.drills.length} drills find no place on this field and stay in your bag`);
 
   // ----- power: the new poles among each other, then to the network the empty drills hung on -----
@@ -333,13 +351,14 @@ function nextRow(look: MoveLook, g: Ground, share: Uint8Array, targets: Target[]
 
 // ---------- the look ----------
 
-/** What the map and the screen show in a box that was just shown: the own drills with their status icon, belts, poles, and the ore a tile. */
+/** What the map and the screen show in a box that was just shown: the own drills with their status icon, belts, poles, and the ore a tile. The
+ *  line of belt an empty drill drops on is followed past the box, as one pans along it. */
 export const MOVE_LOOK = `local P = game.get_player(A.player)
 ${CHARTED}local s = P.surface
-local ways = {[0] = 'north', [4] = 'east', [8] = 'south', [12] = 'west'}
-local ore, other, drills, belts, poles, names = {}, {}, {}, {}, {}, {}
+${LINES}local ways = {[0] = 'north', [4] = 'east', [8] = 'south', [12] = 'west'}
+local ore, other, drills, belts, poles, status = {}, {}, {}, {}, {}, {}
 local area = {{A.x, A.y}, {A.x + A.w, A.y + A.h}}
-for k, v in pairs(defines.entity_status) do names[v] = k end
+for k, v in pairs(defines.entity_status) do status[v] = k end
 local proto = prototypes.entity[A.ore]
 if not proto or proto.type ~= 'resource' then return helpers.table_to_json{strange = true} end
 for _, e in ipairs(s.find_entities_filtered{area = area, type = 'resource'}) do
@@ -356,17 +375,15 @@ for _, e in ipairs(s.find_entities_filtered{area = area, force = P.force, type =
       local d = e.drop_position
       local o = {name = e.name, x = p.x, y = p.y, drop = {x = math.floor(d.x), y = math.floor(d.y)}, carries = {}, digs = e.prototype.resource_categories[proto.resource_category] == true}
       if P.force.is_chunk_visible(s, chunk(p.x, p.y)) then
-        o.status = e.status and names[e.status] or 'unknown'
-        local b = o.status == 'no_minable_resources' and s.find_entities_filtered{type = {'transport-belt', 'underground-belt', 'splitter'}, position = {o.drop.x + 0.5, o.drop.y + 0.5}}[1]
-        if b then for i = 1, b.get_max_transport_line_index() do for _, c in ipairs(b.get_transport_line(i).get_contents()) do
-          local q = prototypes.entity[c.name]
-          if q and q.type == 'resource' then o.carries[#o.carries + 1] = c.name end
-        end end end
+        o.status = e.status and status[e.status] or 'unknown'
+        if o.status == 'no_minable_resources' then o.line = lineAt(o.drop.x, o.drop.y) else o.ore = e.mining_target and e.mining_target.name or nil end
       else o.status = 'unknown' o.hidden = true end
       drills[#drills + 1] = o
     else belts[#belts + 1] = {name = e.name, type = t, x = p.x, y = p.y, direction = ways[e.direction], ['end'] = t == 'underground-belt' and e.belt_to_ground_type or nil} end
   end
 end
+for _, o in ipairs(drills) do if o.ore then digs(o.drop.x, o.drop.y, o.ore) end end
+for _, o in ipairs(drills) do if o.line then o.carries = names(lines[o.line]) o.line = nil end end
 return helpers.table_to_json{ore = ore, other = other, drills = drills, belts = belts, poles = poles, time = proto.mineable_properties.mining_time, fluid = proto.mineable_properties.required_fluid}`;
 
 /** What some drills on the screen show, and whether the belts at some places run on into another belt. */
@@ -397,8 +414,10 @@ export type MoveResult = {
   notes: string[]; built: PlanEntry[]; seconds: number;
 };
 /** Kept until all of it stands. failed: the plan cannot be built as it is, the next call makes a new one for the drills left. */
-type Saved = { at: Pos; wish: MoveWish; plan: MovePlan; belt: string; from: string; failed?: boolean; done?: boolean };
+export type Saved = { at: Pos; wish: MoveWish; plan: MovePlan; belt: string; from: string; failed?: boolean; done?: boolean };
 const KIND = 'move-drills';
+/** The moves on this surface that were begun and not ended (kept over a restart): the same call goes on with each. */
+export const unfinishedMoves = (m: Pick<Memory, 'keys' | 'recall'>): { ore: string; at: Pos; kind: string; from: string }[] => m.keys(KIND).flatMap((ore) => { const s = m.recall<Saved>(KIND, ore, { tick: 0, wall: 0 })!.value; return s.done ? [] : [{ ore, at: s.at, kind: s.wish.kind, from: s.from }]; });
 const FINE = /^(working|waiting_for_space_in_destination)$/;
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table arrives as {}
 const entries = (p: MovePlan, belt: string): PlanEntry[] => [...p.belts.map((b) => ({ ...b, name: b.name === UNDER ? underOf(belt) : belt })), ...p.poles, ...p.drills.map(({ minutes: _, ...d }) => d)];
@@ -420,7 +439,9 @@ export async function moveDrills(h: MoveHands, o: MoveOptions): Promise<MoveResu
     const ore = new Float64Array(g.w * g.h), other = new Uint8Array(g.w * g.h), i = (x: number, y: number) => (x < g.x || y < g.y || x >= g.x + g.w || y >= g.y + g.h ? -1 : (y - g.y) * g.w + x - g.x);
     for (const [x, y, n] of list<[number, number, number]>(r.ore)) if (i(x, y) >= 0) ore[i(x, y)] = n;
     for (const [x, y] of list<[number, number]>(r.other)) if (i(x, y) >= 0) other[i(x, y)] = 1;
-    return { ground: g, ore, other, drills: list<SeenDrill>(r.drills).map((d) => ({ ...d, carries: list<string>(d.carries) })), belts: list<SeenBelt>(r.belts).filter((x) => x.direction), poles: list(r.poles), time: r.time, ...(r.fluid ? { fluid: String(r.fluid) } : {}) };
+    const drills = list<SeenDrill>(r.drills), { memory } = h.looks;
+    noteDug(memory, drills, { tick: (await h.self()).tick, wall: now() });
+    return { ground: g, ore, other, drills: drills.map((d) => { const dug = d.status === EMPTY ? dugAt(memory, d) : undefined; return { ...d, carries: list<string>(d.carries), ...(dug ? { dug } : {}) }; }), belts: list<SeenBelt>(r.belts).filter((x) => x.direction), poles: list(r.poles), time: r.time, ...(r.fluid ? { fluid: String(r.fluid) } : {}) };
   };
 
   const nextField = async (): Promise<MoveResult['next_field']> => {
@@ -456,6 +477,7 @@ export async function moveDrills(h: MoveHands, o: MoveOptions): Promise<MoveResu
         if (typeof seen === 'string') return done({ reason: seen });
       }
       const g = emptyGroup(seen, o.ore, o.at), bag = await bagOf();
+      if (!g.drills.length && !kept && g.strange) return done(strangeLine(o.ore, g.strange));
       if (!g.drills.length && !kept) return done({ reason: g.beltless ? `${g.beltless} empty drills there drop on no belt: pick them up and build_mine a new mine` : `no empty ${Object.keys(DRILLS).join(' or ')} within ${AT_NEAR} tiles of ${at(o.at)} that dug ${o.ore}` });
       const wish: MoveWish = kept ? { ...kept.wish, bag } : { kind: g.drills[0]!.name, count: g.drills.length, drops: g.drills.map((d) => d.drop), leave: g.drills.map((d) => ({ x: d.x, y: d.y })), bag };
       res.from = kept?.from ?? `${wish.count} ${wish.kind} round ${at(g.drills[0]!)} without ore`;
@@ -473,6 +495,9 @@ export async function moveDrills(h: MoveHands, o: MoveOptions): Promise<MoveResu
       const need = billOf(p.plan.belts), fits = (t: string) => (bag[t] ?? 0) >= (need[BELT] ?? 0) && (bag[underOf(t)] ?? 0) >= (need[UNDER] ?? 0);
       s = { at: o.at, wish, plan: p.plan, belt: [had, ...TIERS].find(fits) ?? had, from: res.from };
     } else { res.from = s.from; res.notes.push('goes on with the plan of the earlier call'); }
+    // Once more for the tiles themselves: a plan of an earlier call was made for the line as it was then.
+    const ores = list<string>((await query(h.bridge, LINE_ORES, { player: h.name, at: s.wish.drops })).ores);
+    if (ores.some((x) => x !== o.ore)) return done(strangeLine(o.ore, { at: s.wish.drops[0]!, ores }));
     const { plan, wish } = s, all = entries(plan, s.belt), kind = wish.kind;
     res.notes.push(...plan.notes);
     res.drills = plan.drills.map((d) => ({ at: at(d), faces: d.direction, minutes_of_ore: d.minutes }));

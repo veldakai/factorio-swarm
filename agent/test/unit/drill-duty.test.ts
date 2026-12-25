@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGAIN_MS, drillDuty, LOOK_MS, SAY_MS } from '../../src/drill-duty.ts';
+import { AGAIN_MS, drillDuty, JOB_MS, LOOK_MS, SAY_MS, type Unfinished } from '../../src/drill-duty.ts';
 import { MS_PER_TILE, OFFER_MS } from '../../src/belt-duty.ts';
 import { Board } from '../../src/board.ts';
 import type { DrillSeen } from '../../../rig/src/dry-drills.ts';
@@ -11,6 +11,7 @@ import { Budget } from '../../src/budget.ts';
 import { runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
+import { TASK_TIMEOUT_MS } from '../../src/run.ts';
 import { ScriptedModel, calls, say } from '../../src/model.ts';
 import { buildMineTool, defaultTools } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -24,9 +25,9 @@ function rig() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-duty-'));
   let at = 100_000_000;
   const board = new Board(dir, { now: () => at });
-  const world = { drills: row(10), trouble: false };
+  const world = { drills: row(10), trouble: false, /** The drills there are under the fog: an agent has what it knew. */ gone: false, open: [] as Unfinished[], /** Happens while the look is made. */ during: undefined as (() => void) | undefined };
   const agent = (name: string, x = 30) => drillDuty({ agent: name, board, now: () => at, trouble: () => world.trouble, tick: async () => 1,
-    hands: { drills: async () => world.drills, self: async () => ({ position: { x, y: 56.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never } });
+    hands: { drills: async (known) => (world.during?.(), world.gone ? known : world.drills), unfinished: async () => world.open, self: async () => ({ position: { x, y: 56.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never } });
   return { board, world, agent, texts: () => board.events('message').map((m) => String(m.text)), pass: (ms: number) => { at += ms; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -116,4 +117,60 @@ test('build_mine with move_empty runs move_drills: with no character it says so 
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'no character');
   assert.equal(r.picked_up, 0);
+});
+
+test('the job is held for longer than a task lasts: a second agent gets nothing at minute 29, nor at the end of the hold but one', async () => {
+  const r = rig();
+  assert.ok(JOB_MS > TASK_TIMEOUT_MS);
+  assert.ok(await r.agent('a1').job());
+  r.pass(29 * 60_000);
+  assert.equal(await r.agent('a2').job(), undefined);
+  r.pass(JOB_MS - 29 * 60_000 - 1);
+  assert.equal(await r.agent('a2').job(), undefined);
+  r.pass(1);
+  assert.ok(await r.agent('a2').job(), 'an agent that is gone does not keep it');
+  r.end();
+});
+
+test('empty drills seen on Nauvis are no work on Vulcanus: no line, no job; and a look under way at the change counts for nothing', async () => {
+  const r = rig(), a = r.agent('a1');
+  r.world.trouble = false;
+  await r.board.addPlan('human:pat', 'NOW: build a wall in the north');
+  assert.equal(await a.offer(), undefined);
+  const said = r.texts().length;
+  assert.equal(said, 1);
+  r.world.gone = true; r.pass(SAY_MS + OFFER_MS);
+  a.moved();
+  assert.equal(await a.offer(), undefined);
+  assert.equal(await r.agent('a1').job(), undefined);
+  assert.equal(r.texts().length, said);
+  r.world.gone = false; r.pass(LOOK_MS);
+  r.world.during = a.moved;
+  await assert.rejects(a.offer(), /left for another surface/);
+  r.world.during = undefined;
+  r.world.gone = true; r.pass(LOOK_MS);
+  assert.equal(await a.offer(), undefined);
+  assert.equal(r.texts().length, said);
+  r.end();
+});
+
+test('a job that ends on another planet says nothing of the drills there', async () => {
+  const r = rig(), a = r.agent('a1'), job = await a.job(), said = r.texts().length;
+  r.world.drills = [];
+  a.moved();
+  await job!.done();
+  assert.equal(r.texts().length, said);
+  r.end();
+});
+
+test('after a restart the agent is told once of the drills in its bag, with the call that goes on', async () => {
+  const r = rig(), move = { ore: 'coal', at: { x: 30, y: 56.5 }, kind: 'big-mining-drill', from: '10 big-mining-drill round 30, 56.5 without ore' };
+  r.world.drills = [];
+  r.world.open = [{ ...move, inBag: 0 }];
+  assert.equal(await r.agent('a1').offer(), undefined, 'none in the bag');
+  r.world.open = [{ ...move, inBag: 7 }];
+  const a = r.agent('a1');
+  assert.equal(await a.offer(), 'Your bag holds 7 big-mining-drill of a move you began before you were started again (10 big-mining-drill round 30, 56.5 without ore). Nobody else can finish it: build_mine with move_empty true, ore coal, x 30, y 56.5 (output_side and drills do not matter) with dry_run false goes on where it stopped.');
+  assert.equal(await a.offer(), undefined);
+  r.end();
 });

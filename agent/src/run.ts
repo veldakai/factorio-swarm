@@ -104,7 +104,7 @@ import { readResume, resumeLine, stageFrom, teamStage, writeStage, ResumeKeeper,
 const NOTE_POSITION_MS = 3000;
 /** The longest a running tool's alarm waits for the attack notice. */
 const ALARM_WAIT_MS = 200;
-const TASK_TIMEOUT_MS = 30 * 60_000;
+export const TASK_TIMEOUT_MS = 30 * 60_000;
 /** After SIGTERM or SIGINT the client is put back to the neutral state for at most this long (the supervisor waits 30 s, the process exits after 20 s). */
 const NEUTRAL_BOUND_MS = 6000;
 
@@ -619,8 +619,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // a reported jam is a job for the model (belt-duty.ts); the hands only look
       const jamLook = team_ ? { agent: a.agent, board: team_, tick: conn.tick, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]) } : undefined;
       const jam = jamLook ? beltJob(jamLook) : undefined;
-      const dry = team_ ? drillDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: drillHandsOf(powerHands(hands) as unknown as Parameters<typeof drillHandsOf>[0]) }) : undefined;
-      drillLine = dry?.offer;
+      const dry = team_ ? drillDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: drillHandsOf(powerHands(hands) as unknown as Parameters<typeof drillHandsOf>[0], conn.memory) }) : undefined;
+      drillLine = dry?.offer; if (dry) moves.push(dry.moved);
       // under an order it is no job: one line before a step
       const sweep = team_ ? ghostSweep({ agent: a.agent, board: team_, memory: conn.memory, hands: sweepHandsOf(powerHands(hands) as unknown as SweepPlayer), arms: jobArms, waits: jobWaits }) : undefined;
       // a gap close by comes first, then the jam
