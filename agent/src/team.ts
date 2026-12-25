@@ -999,7 +999,7 @@ export class FreePlay {
   record(messages: Message[]): void { if (madeAChange(messages)) this.streak = 0; else this.streak++; }
 }
 /** Tools whose ok result moved an item or placed something, for free play. What counts as work on an order: tool-work.ts. */
-const CHANGES_WORLD = new Set(['build_mine', 'insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab', 'fix_power', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'gear_up', 'repair_area', 'rebuild_losses', 'upgrade', 'launch_rocket', 'platform_build', 'orbital_drop', 'platform_go', 'pad_request', 'chest_request', 'mall_cell', 'robot_build', 'base_layout', 'board_platform', 'drop_to_planet', 'drive_to', 'tank_nest', 'kill_demolisher']);
+const CHANGES_WORLD = new Set(['build_mine', 'insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab', 'fix_power', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'gear_up', 'repair_area', 'rebuild_losses', 'upgrade', 'launch_rocket', 'platform_build', 'orbital_drop', 'platform_go', 'pad_request', 'ship_request', 'silo_auto', 'chest_request', 'mall_cell', 'robot_build', 'base_layout', 'board_platform', 'drop_to_planet', 'drive_to', 'tank_nest', 'kill_demolisher']);
 /** Whether a model turn's tool results show an item moved or something placed (an ok result of one of the tools that do). */
 export const madeAChange = (messages: Message[]): boolean => okCalls(messages).some((c) => CHANGES_WORLD.has(c.name) && !onlyLooked(c));
 /** These move nothing unless dry_run is false; the others look only when it is true. */
@@ -1008,6 +1008,8 @@ const DRY_UNLESS_FALSE = new Set(['base_layout', 'board_platform', 'drop_to_plan
 export function onlyLooked(c: { name: string; input: Record<string, unknown> }): boolean {
   const dry = String(c.input.dry_run);
   if (DRY_UNLESS_FALSE.has(c.name) ? dry !== 'false' : dry === 'true') return true;
+  if (c.name === 'ship_request') return !String(c.input.item ?? '').trim();
+  if (c.name === 'silo_auto') return /^(look)?$/i.test(String(c.input.on ?? '').trim());
   return (c.name === 'base_layout' && c.input.find === true) || (c.name === 'platform_go' && !(typeof c.input.stops === 'string' ? c.input.stops.replace(/[\s[\]]/g, '') : c.input.stops as unknown[] | undefined)?.length);
 }
 /** A tool call with its result (out; empty for a plain text). */

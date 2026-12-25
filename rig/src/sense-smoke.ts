@@ -52,6 +52,8 @@ import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
 import { readPad } from './routines/pad-request.ts';
+import { readOrigins, readShip } from './routines/ship-request.ts';
+import { readAuto } from './routines/silo-auto.ts';
 import { readChest } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
 import { readCell, readMallSite } from './routines/mall-cell.ts';
@@ -260,6 +262,13 @@ export const READS: SenseRead[] = [
   read('routines/orbital-drop.ts', 'readHub', (s) => readHub(hands(s))),
   read('routines/orbital-drop.ts', 'readLanding', (s) => readLanding(hands(s), 'nauvis')),
   read('routines/pad-request.ts', 'readPad', (s) => readPad(hands(s))),
+  read('routines/ship-request.ts', 'readShip', (s) => readShip(hands(s)), () => 'only with the hub window open'),
+  read('routines/ship-request.ts', 'readOrigins', async (s) => {
+    const r = await readOrigins(hands(s));
+    if (!r.some((x) => x.n === 'nauvis' && x.planet)) throw new Error('nauvis is not among the planets');
+    return r;
+  }),
+  read('routines/silo-auto.ts', 'readAuto', (s) => readAuto(hands(s)), () => 'only with the window of a rocket silo open'),
   read('routines/platform-go.ts', 'readFlight', (s) => go.readFlight(hands(s)), () => 'only with the remote view on an own platform'),
   read('routines/platform-go.ts', 'readStops', (s) => go.readStops(hands(s)), () => 'only with the hub window open'),
   read('routines/platform-go.ts', 'readPlaces', async (s) => {

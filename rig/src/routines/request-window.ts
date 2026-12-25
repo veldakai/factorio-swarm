@@ -1,6 +1,6 @@
 // The logistic requests in an entity window (a cargo landing pad, a requester or buffer chest), set, changed and cleared by
-// hand, and the item pick of a selection window. pad-request.ts and chest-request.ts share it. Measured on 2.1.28 in the pad's
-// window; a chest's window is built of the same parts and still has to be confirmed in a client.
+// hand, and the item pick of a selection window. pad-request.ts, chest-request.ts and ship-request.ts (a platform's hub) share it.
+// Measured on 2.1.28 in the windows of a pad and a hub; a chest's is built of the same parts and still has to be confirmed in a client.
 import { query, type Pos } from '../senses.ts';
 import { centre, lastTreeError, padWindow, readTree, requestPicker, type Rect, type RequestPicker, type Tree } from '../layout.ts';
 import { guessCell, inOrder, readItems } from '../item-filter.ts';
@@ -18,7 +18,7 @@ const CLOSE_MS = 6000;
 
 export type RequestHands = Pick<Player, 'openEntity' | 'closeGui' | 'click' | 'moveMouse' | 'tap' | 'type' | 'until' | 'bridge' | 'window' | 'name'>;
 /** One request slot of a section, as the window draws it. */
-export type Slot = { slot: number; name: string; min: number; plain: boolean };
+export type Slot = { slot: number; name: string; min: number; plain: boolean; /** A hub's: the planet to import from (none: any), and the smallest load of a rocket when it is not the full one. */ from?: string; least?: number };
 export type Section = { on: boolean; manual: boolean; slots: Slot[] };
 export type Requests = { sections: Section[] };
 
@@ -31,17 +31,18 @@ export const SLOTS_LUA = `local function slots(s)
     if v then
       local n = type(v) == 'string' and v or v.name
       local item = type(v) == 'string' or not v.type or v.type == 'item'
-      l[#l+1] = {slot = i, name = n, min = f.min or 0, plain = item and (type(v) == 'string' or ((v.quality or 'normal') == 'normal' and (v.comparator or '=') == '='))}
+      local at = f.import_from
+      l[#l+1] = {slot = i, name = n, min = f.min or 0, from = at and (type(at) == 'string' and at or at.name) or nil, least = f.minimum_delivery_count, plain = item and (type(v) == 'string' or ((v.quality or 'normal') == 'normal' and (v.comparator or '=') == '='))}
     end
   end
   return l
 end
 `;
 
-/** The request of an item, if there is one: its section and slot. Requests of another quality are left alone. */
-export function findRequest(p: Requests, item: string): { section: number; slot: Slot } | null {
+/** The request of an item, if there is one: its section and slot. Requests of another quality are left alone. mine: which of several is meant. */
+export function findRequest(p: Requests, item: string, mine: (s: Slot) => boolean = () => true): { section: number; slot: Slot } | null {
   for (const [section, s] of p.sections.entries()) {
-    const slot = s.slots.find((x) => x.name === item && x.plain);
+    const slot = s.slots.find((x) => x.name === item && x.plain && mine(x));
     if (slot) return { section, slot };
   }
   return null;
@@ -105,6 +106,15 @@ export type Edit<P> = {
   /** After a request stands and was hovered: waits for what follows from it (a pod being ordered). */
   settled?: (p: P) => boolean;
   finish?: (res: Answer, p: P) => void;
+  /** A platform's hub, seen in remote view: the caller has it open and closes it, and a request has more to it than item and count. */
+  hub?: {
+    /** Which request of the item is meant: there may be one for each planet. */
+    mine: (s: Slot) => boolean;
+    /** Whether a request has the rest asked for, too. */
+    right: (s: Slot) => boolean;
+    /** Sets the rest in the open selection window, before the check mark. was: the request that is changed. */
+    fill: (p: RequestPicker, was?: Slot) => Promise<void>;
+  };
 };
 export type Answer = { ok: boolean; reason?: string; line?: string; next?: string };
 
@@ -118,7 +128,10 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
   const picker = (ms: number, ok?: (p: RequestPicker) => boolean) => waitFor(h, requestPicker, ms, ok);
   /** Clicks, then waits until the open pad shows it. */
   const until = (ok: (p: P) => boolean, ms = 1500) => h.until(read, ok, ms, 60);
-  const minOf = (p: P): number | undefined => findRequest(p, item)?.slot.min;
+  const find = (p: P) => findRequest(p, item, o.hub?.mine);
+  const minOf = (p: P): number | undefined => find(p)?.slot.min;
+  /** The request stands as asked for. */
+  const stands = (p: P): boolean => { const r = find(p); return (r?.slot.min ?? 0) === count && (!r || !o.hub || o.hub.right(r.slot)); };
 
   /** The button of a request slot, checked against what the window should show. */
   const button = async (p: P, section: number, slot?: number): Promise<{ at: Rect; slot: number }> => {
@@ -131,7 +144,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
     return { at: b.rect, slot: n };
   };
   /** Types the number into the open selection window and confirms; whether the window closed. */
-  const confirm = async (n: number): Promise<boolean> => {
+  const confirm = async (n: number, was?: Slot): Promise<boolean> => {
     const p = (await picker(500)) ?? refuse('the selection window closed. Next: call again');
     await h.click(centre(p.low), MOUSE.right); // empties the field
     await pause(100);
@@ -139,6 +152,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
     await pause(100);
     await h.type(String(n));
     await pause(100);
+    if (o.hub) await o.hub.fill(p, was);
     await h.click(centre(p.ok));
     return (await h.until(async () => { const t = await tree(); return !!t && !requestPicker(t); }, (gone) => gone, 1500, 60)).held;
   };
@@ -148,11 +162,11 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
     return (await picker(1500)) ?? refuse('the selection window of the request slot did not open. Next: call again');
   };
   const change = async (p: P): Promise<P> => {
-    for (let k = 0; k < 2 && minOf(p) !== count; k++) {
-      const r = findRequest(p, item)!;
+    for (let k = 0; k < 2 && !stands(p); k++) {
+      const r = find(p)!;
       await open((await button(p, r.section, r.slot.slot)).at);
-      if (!await confirm(count)) refuse('the selection window did not take the number. Next: call again');
-      p = (await until((x) => minOf(x) === count)).value;
+      if (!await confirm(count, r.slot)) refuse('the selection window did not take the number. Next: call again');
+      p = (await until(stands)).value;
     }
     return p;
   };
@@ -173,18 +187,20 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
       const b = await button(p, section);
       const first = await open(b.at);
       // Among several items the place is a guess: ask for one first, so that a wrong guess brings down no load of something else.
+      // To a hub even one piece brings a whole rocket (measured): none is asked for there.
       const before = new Set(p.sections[section].slots.map((x) => x.slot));
       const cells = await searchAndClick(h, picker as (ms: number, ok?: (c: Cells) => boolean) => Promise<Cells | null>, first, item, found, cell);
       wrong = b.at;
-      if (!await confirm(cells === 1 ? count : 1)) refuse(`the selection window did not take ${item}. Next: call again`);
+      if (!await confirm(cells === 1 ? count : o.hub ? 0 : 1)) refuse(`the selection window did not take ${item}. Next: call again`);
       p = (await until((x) => x.sections[section].slots.some((y) => !before.has(y.slot)))).value;
-      if (findRequest(p, item)) { wrong = null; return minOf(p) === count ? p : change(p); }
+      if (find(p)) { wrong = null; return stands(p) ? p : change(p); }
       const got = p.sections[section].slots.find((y) => !before.has(y.slot));
       if (!got) { wrong = null; continue; }
       await h.click(centre(b.at), MOUSE.right);
       p = (await until((x) => !x.sections[section].slots.some((y) => y.slot === got.slot))).value;
       if (p.sections[section].slots.some((y) => y.slot === got.slot)) refuse(`${got.name} was requested by mistake and could not be cleared`);
       wrong = null;
+      if (got.name === item) refuse(`${item} was requested, but not from the planet asked for: taken away again. Next: call again; when it stays so, tell a person`);
       stepToward(cell, found, got.name, item);
     }
     return refuse(`${item} was not found in the selection window: probably not unlocked yet`);
@@ -193,23 +209,26 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
   try {
     if (!Number.isInteger(count) || count < 0 || count > MAX_REQUEST) refuse(`count is a whole number from 0 to ${MAX_REQUEST}`);
     if (item && (await readItems(h, '-', [item])).unknown.length) refuse(`no such item: ${item}; clicked nothing`);
-    const none = await h.closeGui();
-    if (!none.ok) refuse(none.reason);
-    const e = await h.openEntity({ name: o.name, position: o.at });
-    if (!e.ok) refuse(e.reason === 'not found' ? `no ${o.name} at ${o.at.x}, ${o.at.y}. Next: look_around for it and give its place` : e.reason);
+    if (!o.hub) {
+      const none = await h.closeGui();
+      if (!none.ok) refuse(none.reason);
+      const e = await h.openEntity({ name: o.name, position: o.at });
+      if (!e.ok) refuse(e.reason === 'not found' ? `no ${o.name} at ${o.at.x}, ${o.at.y}. Next: look_around for it and give its place` : e.reason);
+    }
     let p = await read();
     o.tell(res, p);
     if (item) {
-      const had = findRequest(p, item);
+      const had = find(p), same = stands(p);
       if (had && !p.sections[had.section].manual) refuse('this request is set by the circuit network and cannot be changed in the window');
       if (had && !count) {
         await h.click(centre((await button(p, had.section, had.slot.slot)).at), MOUSE.right);
-        p = (await until((x) => !findRequest(x, item))).value;
+        p = (await until((x) => !find(x))).value;
       } else if (had) p = await change(p);
       else if (count) p = await add(p);
       o.tell(res, p);
       if ((minOf(p) ?? 0) !== count) refuse(`the request reads ${minOf(p) ?? 0} ${item} instead of ${count}. Next: call again`);
-      const r = findRequest(p, item);
+      if (!stands(p)) refuse(`the request of ${count} ${item} stands, but its smallest load was not taken. Next: call again`);
+      const r = find(p);
       if (r && o.settled) { // hover it, as a player does to see what is on the way
         await h.moveMouse(centre((await button(p, r.section, r.slot.slot)).at));
         // The pod is ordered a moment after the request is set.
@@ -217,7 +236,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
         o.tell(res, p, item);
         o.finish?.(res, p);
       } else if (!r) delete res.next;
-      res.line = `${had && had.slot.min === count ? 'already set' : count ? 'request set' : had ? 'request taken away' : 'there was no such request'}: ${res.line}`;
+      res.line = `${had && same ? 'already set' : count ? 'request set' : had ? 'request taken away' : 'there was no such request'}: ${res.line}`;
     }
     res.ok = true;
   } catch (e) {
@@ -237,7 +256,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
         else res.reason = `${res.reason}; a wrong item may still be requested there. Next: call with an empty item to see the requests`;
       }
       if (!res.ok) { const p = await o.read().catch(() => null); if (p) o.tell(res, p); } // what stands now, also after a stop
-      if (!(await h.closeGui()).ok) res.next = `the ${noun} window did not close: call close_gui`;
+      if (!o.hub && !(await h.closeGui()).ok) res.next = `the ${noun} window did not close: call close_gui`;
     }, stopped ? SETTLE_MS - 300 : CLOSE_MS).catch(() => {});
   }
 }

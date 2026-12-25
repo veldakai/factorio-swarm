@@ -9,10 +9,11 @@ import { Cancelled, type StopReason } from '../cancel.ts';
 import { platformBuild, type BuildHands } from './platform-build.ts';
 import { hubFull } from './platform-look.ts';
 import { MAGAZINE, PLATES_BETTER } from './platform-layout.ts';
+import { autoText, readAuto } from './silo-auto.ts';
 import type { Player } from '../player.ts';
 import type { Entity, Pos } from '../senses.ts';
 
-export const LAUNCH = { name: 'launch_rocket', version: 3 } as const;
+export const LAUNCH = { name: 'launch_rocket', version: 4 } as const;
 export const SILO = 'rocket-silo';
 export const STARTER_PACK = 'space-platform-starter-pack';
 /** The target that makes a new platform; any other target is a platform's name. */
@@ -84,6 +85,8 @@ export type LaunchResult = {
   waited_seconds?: number;
   /** A better cargo for this ship. */
   advice?: string;
+  /** The silo's box for automatic requests is ticked: what it does by itself (silo-auto.ts). */
+  automatic?: string;
   put_in?: Counts; platform?: Platform; platforms?: Omit<Platform, 'index'>[]; next?: string; note?: string;
 };
 
@@ -334,6 +337,8 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     shown = r.opened;
     const s = siloState(r.opened, recipe);
     last = s;
+    const auto = await readAuto(h), own = auto ? autoText(auto) : '';
+    if (own) res.automatic = `${own}. A launch by hand goes on all the same; silo_auto unticks the box`; else delete res.automatic;
     res.silo = { ...shownSilo(s), x: silo!.position.x, y: silo!.position.y };
     res.line = describe(s);
     return s;

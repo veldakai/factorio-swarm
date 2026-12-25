@@ -33,7 +33,7 @@ const SAID_PLACES = 3;
 export const MEND_MS = 75_000;
 const NEAR_TILES = 6;
 /** Tools a call never cuts, and during which nobody is called: a half-done launch or platform costs more than a belt that waits. */
-export const UNCUT = new Set(['launch_rocket', 'platform_build', 'orbital_drop', 'pad_request', 'chest_request', 'mall_cell', 'platform_go', 'drive_to', 'kill_demolisher']);
+export const UNCUT = new Set(['launch_rocket', 'platform_build', 'orbital_drop', 'pad_request', 'ship_request', 'silo_auto', 'chest_request', 'mall_cell', 'platform_go', 'drive_to', 'kill_demolisher']);
 /** After a dry run of launch_rocket that went well the real call is awaited this long. */
 export const LAUNCH_NEXT_MS = 3 * 60_000;
 /** Parts that cannot be crafted are fetched from a chest this near, or one that makes the way there at most ON_WAY_TILES longer. */

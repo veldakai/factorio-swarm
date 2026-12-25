@@ -237,6 +237,11 @@ export function siloButtons(t: Tree): { deliver: Rect; build: Rect; travel: Rect
   const b = win ? descendants(t, win.i).filter((w) => w.cls === 'agui::TextButton' && shown(w)).sort((a, c) => a.rect.y - c.rect.y) : [];
   return b.length === 3 ? { deliver: b[0].rect, build: b[1].rect, travel: b[2].rect } : null;
 }
+/** The box 'Automatic requests from space platforms' in the window of a rocket silo, or null when it is not in sight. */
+export function siloBox(t: Tree): Rect | null {
+  const win = dialog(t, (c) => c === 'RocketSiloGui');
+  return win ? descendants(t, win.i).find((w) => w.cls === 'agui::CheckBox' && ancestry(t, w.i).includes('LogisticGuiSection') && shown(w))?.rect ?? null : null;
+}
 /** The Create button of the 'New space platform' dialog (its name box holds the keyboard), or null when the dialog is not open. */
 export function newPlatformButton(t: Tree): Rect | null {
   const win = dialog(t, (c) => c === 'NewSpacePlatformGui');
@@ -387,30 +392,40 @@ export function storageFilter(t: Tree): Rect | null {
 /** The logistic part of a cargo landing pad's or a logistic chest's open window: per section its request slots in order (free: a click reaches it, nothing hides it), and the button that adds a section. */
 export type PadWindow = { sections: { rect: Rect; free: boolean }[][]; add: Rect | null };
 export function padWindow(t: Tree): PadWindow | null {
-  // by the logistic part, not the window's class: the pad's and a requester chest's are built of it (the character screen has one too)
+  // by the logistic part, not the window's class: the pad's, a requester chest's and a platform hub's are built of it (the character screen has one too)
   const win = windows(t).find((w) => !HUD.has(w.cls) && w.cls !== 'CharacterGui' && descendants(t, w.i).some((d) => d.cls === 'ItemLogisticGui'));
   const part = win && descendants(t, win.i).find((w) => w.cls === 'ItemLogisticGui');
   if (!part) return null;
   const under = underTip(t), all = descendants(t, part.i);
   return {
-    sections: all.filter((w) => w.cls === 'LogisticGuiSection').map((s) => descendants(t, s.i).filter((w) => w.cls === 'ChooseLogisticRequestAndTrashButton').map((w) => ({ rect: w.rect, free: shown(w) && !under(w.rect) }))),
+    sections: all.filter((w) => w.cls === 'LogisticGuiSection').map((s) => descendants(t, s.i).filter((w) => w.cls === 'ChooseLogisticRequestAndTrashButton' || w.cls === 'ChooseOrbitalRequestButton').map((w) => ({ rect: w.rect, free: shown(w) && !under(w.rect) }))),
     add: all.filter((w) => w.cls === 'agui::TextButton' && !ancestry(t, w.i).includes('LogisticGuiSection') && shown(w)).pop()?.rect ?? null,
   };
 }
 
-export type RequestPicker = { search: Rect; field: Rect | null; tabs: Rect[]; cells: Rect[]; /** The number asked for (left of the slider) and the green check. */ low: Rect; ok: Rect };
+export type RequestPicker = { search: Rect; field: Rect | null; tabs: Rect[]; cells: Rect[]; /** The number asked for (left of the slider) and the green check. */ low: Rect; ok: Rect;
+  /** A platform hub's only: the box 'Custom minimum payload' with its number, and the button of the planet to import from. */ orbital?: { box: Rect; least: Rect; planet: Rect } };
 /** The selection window of a request slot, when open: like the filter one, with the least and the most to keep and a check mark. */
 export function requestPicker(t: Tree): RequestPicker | null {
-  const win = dialog(t, (c) => c === 'ItemAndDoubleCountSelectGui');
+  const win = dialog(t, (c) => c === 'ItemAndDoubleCountSelectGui' || c === 'OrbitalRequestSelectGui');
   if (!win) return null;
   const all = descendants(t, win.i), of = (cls: string) => all.filter((w) => w.cls === cls);
   const search = of('SearchBar')[0], slider = of('agui::DoubleSlider')[0];
   if (!search || !slider) return null;
-  const row = (w: Widget) => Math.abs(centre(w.rect).y - centre(slider.rect).y) < slider.rect.h;
-  const low = of('agui::TextField').find((w) => row(w) && w.rect.x < slider.rect.x), ok = of('IconButton').filter(row).pop();
-  if (!low || !ok) return null;
+  const beside = (s: Widget) => (w: Widget) => Math.abs(centre(w.rect).y - centre(s.rect).y) < s.rect.h, hub = win.cls === 'OrbitalRequestSelectGui';
+  // The hub's window has its check mark below the slider, in the row of the planet.
+  const low = of('agui::TextField').find((w) => beside(slider)(w) && w.rect.x < slider.rect.x), ok = of('IconButton').filter(hub ? (w) => w.rect.y > slider.rect.y : beside(slider)).pop();
+  const box = of('agui::CheckBox')[0], second = of('agui::Slider')[0], least = second && of('agui::TextField').find(beside(second)), planet = of('ChooseButton')[0];
+  if (!low || !ok || (hub && !(box && least && planet))) return null;
   const rects = (cls: string) => of(cls).filter(shown).map((w) => w.rect);
-  return { search: search.rect, field: of('agui::TextField').find((w) => ancestry(t, w.i).includes('SearchPopup'))?.rect ?? null, tabs: rects('ItemGroupTab'), cells: rects('SimpleSlot'), low: low.rect, ok: ok.rect };
+  return { search: search.rect, field: of('agui::TextField').find((w) => ancestry(t, w.i).includes('SearchPopup'))?.rect ?? null, tabs: rects('ItemGroupTab'), cells: rects('SimpleSlot'), low: low.rect, ok: ok.rect,
+    ...(hub ? { orbital: { box: box.rect, least: least!.rect, planet: planet.rect } } : {}) };
+}
+
+/** The cells of the small list of planets that the planet button of a hub's request opens, or null when it is not open. */
+export function originCells(t: Tree): Rect[] | null {
+  const win = dialog(t, (c) => c === 'SelectListGui');
+  return win ? descendants(t, win.i).filter((w) => w.cls === 'SimpleSlot' && shown(w)).map((w) => w.rect) : null;
 }
 
 // ---------- shortcut bar and the import dialog ----------
