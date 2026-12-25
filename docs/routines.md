@@ -29,7 +29,8 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `ship_request` | 1 | working: a standing request in a platform's hub with its planet, count and smallest load, filled by robots and rockets with nobody acting (live tested, 2.1.28); see [ship_request](#ship_request) |
 | `silo_auto` | 1 | working: the silo's box for automatic requests (live tested, 2.1.28); see [silo_auto](#silo_auto) |
-| `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
+| `chest_request` | 1 | requests of a requester chest set, changed and ended in a client (2.1.28); buffer chest and storage filter unit tested only; see [Robots](#robots) |
+| `bag_request` | 1 | working: personal logistic requests of the own character, a coded set for every agent, tools that let robots bring what they lack (live tested, 2.1.28); see [bag_request](#bag_request) |
 | `mall_cell` | 2 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 1 | working: a nest beside a roboport falls block by block to lasers that robots place in one blow; checks, gives up cleanly, takes back (live tested, 2.1.28); see [laser_strike](#laser_strike) |
@@ -2875,7 +2876,7 @@ playbook for the agents is `playbooks/robots.md`.
 | `look_robots` | Opens the map and reads each roboport (squares, robots free, contents of the network) and each logistic chest (contents, requests, filter). Robots inside, charging and repair packs only where the place is in sight. | the answer against the roboport and network windows |
 | `insert_into`, `take_from` on a roboport | A whole stack by Ctrl+click, an exact count by the drop-item key. `take_from` needs an item. | that both work on a roboport; that its window shows the 7 robot slots before the 7 repair pack slots |
 | `insert_into`, `take_from` on logistic chests | As on any chest. | a requester chest window with its request section |
-| `chest_request` | `rig/src/routines/chest-request.ts`. Request editing is shared with `pad_request` (`request-window.ts`). count 0 takes the request or filter away. | the requester window's request slots, the storage chest's filter button and its selection window |
+| `chest_request` | `rig/src/routines/chest-request.ts`. Request editing is shared with `pad_request` (`request-window.ts`). count 0 takes the request or filter away. | the storage chest's filter button and its selection window |
 | Leaving work to robots | `rebuild_losses`, `build_ghosts` and the gap sweep leave a ghost or loss to the robots for 2 minutes (`agent/src/robots-wait.ts`), then build it by hand; ghosts drawn by `robot_build` for 30 minutes, also while the item is missing, but only while the network has construction robots, and only until the loss list notes a loss there after the drawing: from then on the place counts as any other. Where only the item is missing, the answer names the chest to fill. A broken line calls nobody for 2 minutes when the robots have the item (`losses-line.ts`); this one read opens no map, because the game itself alerts the player on the screen when robots lack material or are missing. | the call that waits: unit tested only |
 
 A place is left to the robots when it lies in the construction square of a powered roboport, its network
@@ -2885,6 +2886,30 @@ board) and forgotten an hour after the last time anyone asked about the place.
 
 Never ask a network `get_supply_counts` in a read: it changes the network, and the client drops out at the next
 full checksum (`game.force_crc()`, measured 2.1.28). `get_contents` is safe.
+
+## bag_request
+
+Status: live tested on 2.1.28 (`agent/test/live/bag-request.test.ts`). Robots of the network an agent stands in fill its bag
+and take the surplus. The routine `rig/src/routines/bag-request.ts` sets requests by mouse in the character window with the
+editing of `pad_request` (`request-window.ts`); what agents do with it is in `agent/src/bag-duty.ts`.
+
+| Piece | What it does |
+| --- | --- |
+| Tool `bag_request` | Least and most of one item; both 0 end the request; an empty item only looks. Puts the switch "Personal logistics" on. Says what bag and network hold of each, and why nothing comes: no network, no robots, none in it |
+| The set (`BAG_SET`) | A duty of [the coded duties](#the-coded-duties) sets 16 building parts by itself in any network with robots, 4 per turn, and leaves 20 slots free. It puts the switch on again after a death. What the agent set or ended itself stays so |
+| No limit for a while | An item an open order names, or one `take_from` or `craft` brings more of than its most, loses its limit; the duty gives it back 20 game minutes later, not while the order names it |
+| A tool lacks something | The network has all of it, at most 3 kinds and 200 pieces: robots bring it within the call (up to 40 s), then the same call is made again. More, or a dry run: the answer names the `bag_request` |
+| The network never has it | Lacking at every look for 10 game minutes and made by an assembling machine without fluid: one board task for the team, "The mall lacks: ...", given out like a job of `carry.ts` (home planet only) |
+
+| Measured (10 robots, chest 9 tiles away) | Result |
+| --- | --- |
+| One request | 1.5 to 3 s; the whole set 48 s of open windows, once per game |
+| 100 iron plates | in the bag after 6 s |
+| A death | the requests stand, the switch is off |
+| Another planet (character moved there by command, no rocket flown) | requests and switch stand |
+| Over the most | into the trash slots at once, also outside every network, and there until robots come; not with the switch off |
+| An emptied field for the most | counts as 0: all of the item would go. No limit is therefore set by a new request |
+| Walking inside the network | robots follow and deliver |
 
 ## robot_build
 

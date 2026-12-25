@@ -1,6 +1,6 @@
 // The logistic requests in an entity window (a cargo landing pad, a requester or buffer chest) or the own character's, set, changed and
 // cleared by hand, and the item pick of a selection window. pad-request.ts, chest-request.ts, ship-request.ts (a hub) and bag-request.ts share it.
-// Measured on 2.1.28 in the windows of a pad and a hub; a chest's is built of the same parts and still has to be confirmed in a client.
+// Measured on 2.1.28 in the windows of a pad and a hub; a requester chest's and the character's are built of the same parts (the character's counts the most to keep, too).
 import { query, type Pos } from '../senses.ts';
 import { centre, lastTreeError, originList, padWindow, readTree, requestPicker, type Rect, type RequestPicker, type Tree } from '../layout.ts';
 import { guessCell, inOrder, readItems } from '../item-filter.ts';

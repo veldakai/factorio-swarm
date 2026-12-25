@@ -533,7 +533,7 @@ test('a run in which the team calls to a far attack during a flight: it waits fo
 test('a run in which the body sits in a car: power is looked after, no other duty begins', async () => {
   const car = { tick: 1, name: 'car', position: { x: 0, y: 0 }, orientation: 0, speed: 0, health: 450, max: 450, fuel: 1, gas: 0, wheel: 0 };
   const { line, errors } = await teamRun({ steps: 24, hands: { bridge: { raw: async (r: { code?: string }) => { if (/P\.riding_state/.test(r.code ?? '')) return { ok: true, result: JSON.stringify(car) }; throw new Error('the fake bridge answers nothing'); } } } });
-  assert.match(line, /^power \d+ of [1-9]\d*, \d+ s; no turn: armour, fuel, arms, gear, repair, belts, turret ammunition, unclaimed items$/);
+  assert.match(line, /^power \d+ of [1-9]\d*, \d+ s; no turn: armour, fuel, arms, gear, repair, belts, turret ammunition, unclaimed items, bag requests$/);
   assert.deepEqual(errors.filter((e) => !e.startsWith('power look: ')), []); // the hands have no screen to look at
 });
 

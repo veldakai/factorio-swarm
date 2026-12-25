@@ -62,7 +62,7 @@ Why it is so:
 - Raw supplies come in by belt: inserter into a passive provider chest at the edge of the area, limited to 4 slots.
 - Storage chest: chest_request sets its filter; one without a filter takes what has no cell yet.
 - Requester and buffer chests need the research logistic-system (space science; our team has it). Until a game has it, inserters and belts do that work.
-- Your own needs: take_from the buffer chest; personal requests are not set by any tool yet.
+- Your own needs: robots keep building parts in your bag by themselves; `bag_request` asks for more or others. No walk to chests.
 - Logistic robots cost power and are slow over distance: bulk goes by belt. Never feed smelting, ore, coal or plates for science by robots.
 
 ## Check

@@ -40,6 +40,11 @@ test('mira, 06:32: rocket-silo fails with have 0 while three chests of hers hold
   assert.doesNotMatch(r.reason, /copper-ore|steel-plate|iron-plate/, 'only what is missing');
 });
 
+test('a repair without packs lacks packs', () => {
+  assert.deepEqual(lackingIn({}, { ok: false, reason: 'no repair pack and none can be crafted', missing: 'no copper plate' }), { 'repair-pack': 5 });
+  assert.deepEqual(lackingIn({}, { ok: false, reason: 'no repair pack, and the bag has no free slot' }), {});
+});
+
 test('at most three chests, none beyond what is needed, the nearer of two alike, no supply of a machine', () => {
   const c = (x: number, items: Record<string, number>, feeds = false): Chest => ({ name: 'iron-chest', x, y: 0, items, tick: NOW, ...(feeds ? { feeds: true as const } : {}) });
   const at = (list: Chest[], lacking: Record<string, number>) => [...chestsHolding(list, lacking, { x: 0, y: 0 }, NOW).matchAll(/at (\d+), 0/g)].map((m) => Number(m[1]));

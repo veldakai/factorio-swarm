@@ -3,6 +3,7 @@
 // on the board for the mall (Board.mallLacks). Requests stand in the game and outlive a restart and a death; what was changed for a while,
 // ended by the agent or missed in the network is in its memory (kinds 'bag' and 'baglack'), which is saved too.
 import { bagRequest, readBag, requestsOf, type Bag, type BagHands, type Want } from '../../rig/src/routines/bag-request.ts';
+import { loadGameData, type GameData } from '../../rig/src/gamedata.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Player } from '../../rig/src/player.ts';
 import { lackingIn } from './chest-hint.ts';
@@ -65,6 +66,12 @@ export function noteLacks(m: Memory, b: Bag, wanted: string[], tick: number): vo
 /** The items missing for LACK_TICKS. */
 export const neverHad = (m: Memory, tick: number): string[] => m.keys('baglack').filter((i) => tick - get<number>(m, 'baglack', i)! >= LACK_TICKS).sort();
 
+/** What one cell of the mall can make: an assembling machine's recipe without a fluid. Plates and wood are nobody's mall job. */
+export function mallMakes(item: string, data: Pick<GameData, 'recipes' | 'machines'> = loadGameData()): boolean {
+  const r = data.recipes[item], can = data.machines['assembling-machine-2']?.categories ?? [];
+  return !!r && r.categories.some((c) => can.includes(c)) && !r.ingredients.some((i) => i.fluid);
+}
+
 const over = (b: Bag, item: string, n = 0): boolean => { const r = requestsOf(b)[item]; return b.on && r?.max != null && (b.bag[item] ?? 0) + n > r.max; };
 const slots = (b: Bag, item: string, min: number): number => Math.ceil(Math.max(0, min - (b.bag[item] ?? 0)) / (b.stack[item] ?? 50));
 
@@ -107,11 +114,12 @@ export function bagDuty(o: BagDutyOptions): (signal?: AbortSignal) => Promise<Up
     try {
       const me = await o.hands.self();
       if (me.opened !== 'none' || me.cursor) return undefined; // the model is using a window or its hand
-      const b = await read(o.hands, names);
+      const lacked = o.memory.keys('baglack'); // looked for again at each turn: the network may have it by now
+      const b = await read(o.hands, [...names, ...lacked]);
       if (!b?.unlocked || !b.net?.all) return undefined;
       const tick = await o.tick(), now = requestsOf(b);
-      noteLacks(o.memory, b, Object.keys(now).filter((i) => now[i]!.min > (b.bag[i] ?? 0)), tick);
-      const never = neverHad(o.memory, tick);
+      noteLacks(o.memory, b, [...lacked, ...Object.keys(now).filter((i) => now[i]!.min > (b.bag[i] ?? 0))], tick);
+      const never = neverHad(o.memory, tick).filter((i) => mallMakes(i));
       if (never.length && never.join() !== told) { await o.lacks?.(never); told = never.join(); }
       const named = new Set(namedItems((await o.orders?.() ?? []).join(' | '), names).keys());
       const all = dueRequests(b, o.memory, named, tick, (i) => tick < (rests.get(i) ?? 0)), due = all.slice(0, PER_TURN);

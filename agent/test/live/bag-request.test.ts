@@ -5,14 +5,21 @@ import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { connect, env } from '../../../rig/test/live/fixture.ts';
 import { Looks } from '../../../rig/src/looks.ts';
 import { BAG_SET, bagDuty, robotsBring } from '../../src/bag-duty.ts';
-import { defaultTools, type Hands, type ToolResult } from '../../src/tools.ts';
+import { Board } from '../../src/board.ts';
+import { guardHands, powerHands } from '../../src/hands-guard.ts';
+import { callTool } from '../../src/loop.ts';
+import { Ownership } from '../../src/ownership.ts';
+import { defaultTools, type ToolResult } from '../../src/tools.ts';
 
 const { p, rcon, truth } = await connect();
-const looks = new Looks(p), hands = Object.assign(p, { looks }) as unknown as Hands, tools = robotsBring(defaultTools());
+// guarded hands and callTool, as in a run (agent/src/run.ts)
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bag-')), looks = new Looks(p), tools = robotsBring(defaultTools());
+const hands = guardHands(Object.assign(p, { looks }), { board: new Board(dir), agent: p.name, own: new Ownership(dir, p.name), mode: 'norm' });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const logs = [path.join(path.dirname(env.sock), 'factorio-current.log'), env.serverLog], from = logs.map((f) => fs.statSync(f).size);
 const desyncs = () => logs.flatMap((f, i) => fs.readFileSync(f).subarray(from[i]).toString('utf8').split('\n').filter((l) => /desync/i.test(l)));
@@ -22,7 +29,7 @@ after(async () => {
   await p.releaseAll().catch(() => {}); await p.closeGui().catch(() => {});
   await truth(`local s = P.character and P.character.get_logistic_sections().sections[1] for i = 1, s and s.filters_count or 0 do s.clear_slot(i) end
     P.teleport({${home.x}, ${home.y}}, '${home.surface}') if game.surfaces['${name}'] then game.delete_surface('${name}') end return true`).catch(() => {});
-  p.close(); rcon.close();
+  p.close(); rcon.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
 /** What the network has; the rest of the set it never had. */
 const STOCK: Record<string, number> = { 'medium-electric-pole': 200, inserter: 200, 'transport-belt': 800, pipe: 200, 'iron-plate': 800, 'repair-pack': 100, 'stone-brick': 100, concrete: 200 };
@@ -55,9 +62,9 @@ const state = async (): Promise<State> => {
   return { ...r, reqs: Object.fromEntries((Array.isArray(r.reqs) ? r.reqs : []).map(([n, a, b]: [string, number, number]) => [n, [a, b < 0 ? null : b]])) };
 };
 const until = (ok: (s: State) => boolean, ms: number) => p.until(state, ok, ms, 500);
-const run = (tool: string, input: Record<string, unknown>): Promise<ToolResult> => tools.get(tool)!.run(hands, input);
+const run = async (tool: string, input: Record<string, unknown>): Promise<ToolResult> => (await callTool(tools.get(tool)!, hands, input, { limitMs: 90_000 })).result as ToolResult;
 const lacks: string[][] = [];
-const step = bagDuty({ hands: p, memory: looks.memory, tick: async () => (await p.self()).tick, lacks: async (l) => { lacks.push(l); }, trouble: () => false, failed: (e) => { throw e; } });
+const step = bagDuty({ hands: powerHands(hands) as never, memory: looks.memory, tick: async () => (await p.self()).tick, lacks: async (l) => { lacks.push(l); }, trouble: () => false, failed: (e) => { throw e; } });
 
 test('the set comes by itself, the bag fills with what the network has, and then the duty rests', async () => {
   const t0 = Date.now(), said: string[] = [];

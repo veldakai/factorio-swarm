@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Bag, Want } from '../../../rig/src/routines/bag-request.ts';
-import { BAG_SET, bagDuty, dueRequests, KEEP_FREE, LACK_TICKS, LOAN_TICKS, neverHad, noteAsked, noteLacks, PER_TURN, robotsBring } from '../../src/bag-duty.ts';
+import { BAG_SET, bagDuty, dueRequests, KEEP_FREE, LACK_TICKS, LOAN_TICKS, mallMakes, neverHad, noteAsked, noteLacks, PER_TURN, robotsBring } from '../../src/bag-duty.ts';
 import { bagTool } from '../../src/bag-tool.ts';
 import { Board } from '../../src/board.ts';
 import { CARRY_REST_MS, mallItems, mallKey } from '../../src/carry.ts';
@@ -112,6 +112,14 @@ test('what the network never has goes to the board after LACK_TICKS, once; what 
   assert.deepEqual(d.s.lacks, [['pipe']]);
   noteLacks(d.memory, bagOf(), ['pipe'], d.s.tick);
   assert.deepEqual(neverHad(d.memory, d.s.tick), []);
+});
+
+test('what a tool lacked once is looked for again: the board hears of it only while the network still has none; plates are no mall job', async () => {
+  const has: Record<string, number> = Object.fromEntries(NAMES.map((n) => [n, 9])), d = duty({ reqs: [...BAG_SET], bag: { net: { free: 1, all: 1, has } } });
+  noteLacks(d.memory, bagOf([], { net: { free: 1, all: 1, has: {} } }), ['pipe', 'laser-turret', 'iron-plate'], d.s.tick);
+  d.s.tick += LACK_TICKS; await d.step();
+  assert.deepEqual(d.s.lacks, [['laser-turret']], 'pipes and plates are there by now');
+  assert.deepEqual(['medium-electric-pole', 'electronic-circuit', 'iron-plate', 'wood', 'processing-unit'].map((i) => mallMakes(i)), [true, true, false, false, false]);
 });
 
 /** A tool that fails, in front of a network that holds what is lacking. */

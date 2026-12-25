@@ -14,6 +14,8 @@ import { ToolRegistry, type ToolResult } from './tools.ts';
 const SHOWN = 3;
 /** The hint takes at most this long: a stopped tool has 2 s to end, and the board's lock can take 10 s. */
 export const HINT_MS = 300;
+/** Repair packs looked for when a repair had none. */
+const PACKS = 5;
 /** It names the chests itself. */
 const NAMES_THEM = new Set(['rebuild_losses']);
 
@@ -35,6 +37,7 @@ export function lackingIn(input: Record<string, unknown>, r: ToolResult): Record
   }
   if (Array.isArray(r.lacking)) return /^do not/.test(String(r.advice)) ? {} : lackingWords(r.lacking.join('; '));
   if (r.ok) return {};
+  if (/^no repair pack and no/.test(String(r.reason))) return { 'repair-pack': PACKS };
   const lack = /\b(?:lacking|you lack): (.*)/s.exec(String(r.reason));
   if (lack) return lackingWords(lack[1]!);
   const said = /^missing ([a-z0-9-]+): have (\d+), need (?:at least )?(\d+)/.exec(String(r.reason));
