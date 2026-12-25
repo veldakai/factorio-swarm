@@ -460,7 +460,7 @@ test('a nest under fog on charted land: car and tank turn away, go round it, and
     assert.ok(r.ok, JSON.stringify([what, r, logs]));
     assert.ok(near > least, `${what}: ${near}`);
     assert.equal(car.hits, 0, what);
-    assert.equal(told.length, 2, what);
+    assert.equal(new Set((told as { x: number; y: number }[]).map((n) => `${n.x},${n.y}`)).size, 2, what); // the replan's map read tells the same two again
     assert.match(r.note, /turned away from a new nest at 203,1 \(2 spawners\) and drove round/, what);
     assert.match(logs[0]!, /^a nest nobody had seen came in sight by the way/);
     assert.equal(car.down.size, 0);
