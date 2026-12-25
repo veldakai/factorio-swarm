@@ -1701,3 +1701,6 @@
 {"at":"2026-12-25T14:49:53.723Z","item":"ship-cycle-1","phase":"build","agent":"builder","model":"claude-opus-5-6","note":"lab proof of ship control on a copy of the save, one test tightened"}
 {"at":"2026-12-25T14:57:49.671Z","item":"big-drills-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"findings fixed on big-drills-2 (c83ccf52), ready for review; the line before named the wrong agent type"}
 {"at":"2026-12-25T14:58:22.504Z","item":"big-drills-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of c83ccf52"}
+{"at":"2026-12-25T15:08:10.410Z","item":"tech-use-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"one review per new technology, restart safe; playbook table of tiers"}
+{"at":"2026-12-25T15:18:47.104Z","item":"tech-use-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of 9b77e830: board safety, upgrade harm, table numbers, merge with big drills"}
+{"at":"2026-12-25T15:23:43.950Z","item":"tech-use-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"fixing reading of results, pace and order of technology reviews after two reviews"}

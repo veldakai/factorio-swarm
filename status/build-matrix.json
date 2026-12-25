@@ -2430,7 +2430,7 @@
           "changed": "2026-12-25",
           "note": "reviewing 3778dca7 and 47f3f610: board read order",
           "loadable": true,
-          "loadableAt": "39c2d1eec76c56c287b3aef78e718103b0ca451c"
+          "loadableAt": "4c39ae3b19270dbbeafe07fae80c781f4c4d4e7a"
         },
         {
           "id": "byproduct-blocks-1",
@@ -2444,7 +2444,15 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "re-review of c83ccf52",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "4c39ae3b19270dbbeafe07fae80c781f4c4d4e7a"
+        },
+        {
+          "id": "tech-use-1",
+          "title": "Agents review every new unlock and upgrade what stands: general rule, one kind at a time",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "fixing reading of results, pace and order of technology reviews after two reviews"
         }
       ]
     },
@@ -2760,7 +2768,9 @@
           "title": "Focus scene: the big agent has a card with place, role, what it does and why",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "reviewing eedac6ff 9eff1957"
+          "note": "reviewing eedac6ff 9eff1957",
+          "loadable": true,
+          "loadableAt": "4c39ae3b19270dbbeafe07fae80c781f4c4d4e7a"
         }
       ]
     },
