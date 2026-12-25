@@ -831,6 +831,12 @@ export class Board {
 
   // ----- attacks: who goes (positions are what each agent's own senses said of itself) -----
 
+  /** Where the other living agents stood lately. */
+  async mates(agent: string): Promise<Pos[]> {
+    const now = this.now();
+    return Object.entries(this.peeking().where ?? {}).filter(([n, w]) => n !== agent && w.alive && now - w.at <= POSITION_FRESH_MS).map(([, w]) => ({ x: w.x, y: w.y }));
+  }
+
   /** Where this agent is and whether it lives. Does not count as board activity. */
   async standing(agent: string, me: Standing): Promise<void> {
     await this.withLock((s, emit) => { this.stand(s, agent, me); this.zoning(s, emit); });

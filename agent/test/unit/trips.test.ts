@@ -29,7 +29,7 @@ function world(o: Partial<TripOptions> & { walkMs?: number } = {}) {
       st.c.position = { x: to.x, y: to.y };
       return { ok: true, position: to };
     } }) as Player;
-  const trips = new Trips({ agent: 'a1', tracer: createTracer({ sink: (s) => spans.push(s) }), hands: {}, now: () => st.ms, read: async () => structuredClone(st.c), turrets: async () => LINE, nests: () => [{ x: 200, y: 48 }], orders: async () => st.orders, ...o });
+  const trips = new Trips({ agent: 'a1', tracer: createTracer({ sink: (s) => spans.push(s) }), hands: {}, now: () => st.ms, read: async () => structuredClone(st.c), turrets: async () => LINE, nests: () => [{ x: 200, y: 160 }], leash: Infinity, orders: async () => st.orders, ...o });
   trips.guard(p);
   const go = (to: P, kind = 'fuel') => trips.run(kind, async () => { const r = await p.walkTo(to); return r.ok ? 'there' : r.reason; });
   const records = (name = 'coded_trip') => spans.filter((s) => s.name === name).map((s) => s.attributes);
@@ -263,7 +263,7 @@ test('a trip of 400 tiles with an attack of 20 s at tile 300 every 2 minutes: at
     const t0 = Date.now(), ms = () => Date.now() - t0, spans: SpanRecord[] = [], me = { x: 0, y: 0 };
     const read = async () => { const wave = Math.floor(ms() / 120_000) * 120_000, tick = 60_000 + Math.round(ms() * 0.06);
       return { tick, position: { ...me }, health: 250, maxHealth: 250, gun: 'submachine-gun', magazines: 10, spare: 100, armour: 'heavy-armor', enemies: [], turrets: [], alerts: ms() - wave < 20_000 ? [{ type: 'turret_fire', name: 'gun-turret', x: 300, y: 0, tick }] : [] } as unknown as Combat; };
-    const trips = new Trips({ agent: 'a1', tracer: createTracer({ sink: (s) => spans.push(s) }), hands: {}, read, turrets: async () => [], nests: () => [] });
+    const trips = new Trips({ agent: 'a1', tracer: createTracer({ sink: (s) => spans.push(s) }), hands: {}, read, turrets: async () => [], nests: () => [], leash: Infinity });
     const p = Object.assign(Object.create(Player.prototype), { name: 'a1', travel: async (to: P) => {
       while (me.x < to.x) { if (inputStop()) return { ok: false, reason: 'stopped' }; me.x += 3; await pause(500); } // 6 tiles a second
       return { ok: true, position: to };

@@ -443,7 +443,7 @@ export type UpkeepOptions = {
   /** An error of the look at the power, which stops nothing. */
   failed?: (e: unknown) => void;
   /** Whether a walk to a boiler has to wait for an attack there, and how to go all the same (trips.ts): with no power at all nothing waits, else HELD_MS at most. */
-  trips?: { waits(to: Pos): Promise<boolean>; anyway<T>(work: () => Promise<T>, why?: string): Promise<T> };
+  trips?: { waits(to: Pos): Promise<boolean>; /** too far, or at a nest: never, also with no power */ beyond?(to: Pos): Promise<boolean>; anyway<T>(work: () => Promise<T>, why?: string): Promise<T> };
   now?: () => number;
 };
 /** What a watch round should look at: the machines a sustained working goal names, from Memory. */
@@ -815,6 +815,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   /** How to do work that walks to a boiler: undefined when an attack makes it wait, HELD_MS at most. Asked before the job is taken, so that waiting uses up no try and no gap. due: the other boilers that wait for a trip, their time runs too. */
   const wayTo = async (p: Pos, tick: number, sign = false, due: Pos[] = []): Promise<(<T>(work: () => Promise<T>) => Promise<T>) | undefined> => {
     if (!o.trips || dist(await o.hands.position(), p) <= AT_BOILER) return (work) => work();
+    if (await o.trips.beyond?.(p)) return undefined; // another, nearer agent goes
     if (await allOut(tick, sign)) return (work) => o.trips!.anyway(work);
     if (!(await o.trips.waits(p))) { heldBack.delete(at(p)); return (work) => work(); }
     const now = now_();

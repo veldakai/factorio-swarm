@@ -271,6 +271,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const duty = new DutyBook({ agent: a.agent, tracer }); // whose turn it is among the coded duties, their time and errors (duties.ts)
   // Every coded walk is recorded, keeps away from attacks and ends for a new order (trips.ts). The hands and orders are made below.
   const trips = new Trips({ agent: a.agent, tracer, held: () => duty.held(), orders: async () => (await orders?.()) ?? [], nests: () => nestsFor(powerHands(hands) as unknown as Parameters<typeof nestsFor>[0]), ...(read ? { read } : {}),
+    ...(d.board ? { onRole: () => d.board!.combat()?.by === a.agent, mates: () => d.board!.mates(a.agent) } : {}),
     hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
     ...(d.board ? { attacks: () => d.board!.stocks(a.agent, (b) => b.hot.map((h) => ({ ...h }))) } : {}), ...(conn.memory ? { turrets: () => outlineTurrets(conn.memory!), fresh: () => freshTurrets(conn.memory!) } : {}),
     ...(d.board ? { past: async () => [...(await d.board!.turretWork(a.agent, PAST_MS)).hot.flatMap((p) => p.times.map((at) => ({ x: p.x, y: p.y, at, what: 'an attack' }))), ...new TeamNests(d.board!.dir, d.board!.surface).deaths().map((p) => ({ x: p.x, y: p.y, at: p.at, what: 'a death' }))] } : {}) });

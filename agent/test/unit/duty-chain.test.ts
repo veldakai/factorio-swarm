@@ -465,9 +465,9 @@ test('a run: an empty boiler beside an attack is walked to at once when no other
   const walks = async (other: number, steps = 3) => {
     let walked = 0;
     const memory = new Memory(), boiler = (x: number, coal: number) => memory.remember('at', `boiler@${x},0`, { name: 'boiler', type: 'boiler', position: { x, y: 0 }, status: coal ? 'working' : 'no_fuel', fuel: coal ? [{ name: 'coal', count: coal }] : [] }, { tick: 100, wall: 0 });
-    boiler(200, 0); boiler(240, other);
-    await teamRun({ steps, conn: { memory, combat: async () => ({ tick: 5000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: PLAIN, magazines: 80, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts: [{ type: 'turret_fire', name: 'gun-turret', x: 210, y: 0, tick: 4990 }] }) },
-      hands: { looks: fakeHands({}, { inventory: async () => ({ ok: true, value: [{ name: 'coal', count: 200 }] }) } as never).hands.looks, walkTo: async (p: Pos) => { if (p.x === 200) walked++; return { ok: false, reason: 'no way' }; } } });
+    boiler(100, 0); boiler(140, other);
+    await teamRun({ steps, conn: { memory, combat: async () => ({ tick: 5000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: PLAIN, magazines: 80, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts: [{ type: 'turret_fire', name: 'gun-turret', x: 110, y: 0, tick: 4990 }] }) },
+      hands: { looks: fakeHands({}, { inventory: async () => ({ ok: true, value: [{ name: 'coal', count: 200 }] }) } as never).hands.looks, walkTo: async (p: Pos) => { if (p.x === 100) walked++; return { ok: false, reason: 'no way' }; } } });
     return walked;
   };
   assert.ok((await walks(0)) >= 1);
@@ -479,15 +479,15 @@ test('a run: a walk of a duty leaves its two records, and none goes to an attack
   const at = async (alerts: object[]) => {
     let walked = 0;
     const { spans } = await teamRun({ steps: 24, conn: { combat: async () => ({ tick: 5000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: PLAIN, magazines: 80, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts }) },
-      hands: { walkTo: async (p: Pos) => { if (p.x === 200) walked++; return { ok: true, position: p }; }, view: async function (this: { walkTo(p: Pos): Promise<unknown> }) { await this.walkTo({ x: 200, y: 0 }); throw new Error('no screen'); } } });
+      hands: { walkTo: async (p: Pos) => { if (p.x === 100) walked++; return { ok: true, position: p }; }, view: async function (this: { walkTo(p: Pos): Promise<unknown> }) { await this.walkTo({ x: 100, y: 0 }); throw new Error('no screen'); } } });
     return { walked, of: (name: string) => spans.filter((s) => s.name === name && s.attributes['swarm.trip'] === 'repair').map((s) => `${s.attributes['swarm.trip_target']}: ${s.attributes['swarm.trip_ended'] ?? 'begun'}`) };
   };
   const calm = await at([]);
   assert.ok(calm.walked >= 1);
-  assert.equal(calm.of('coded_trip_start')[0], '200, 0: begun');
-  assert.match(calm.of('coded_trip')[0]!, /^200, 0: /);
+  assert.equal(calm.of('coded_trip_start')[0], '100, 0: begun');
+  assert.match(calm.of('coded_trip')[0]!, /^100, 0: /);
   assert.equal(calm.of('coded_trip').length, calm.walked);
-  const hot = await at([{ type: 'turret_fire', name: 'gun-turret', x: 210, y: 0, tick: 4990 }]);
+  const hot = await at([{ type: 'turret_fire', name: 'gun-turret', x: 110, y: 0, tick: 4990 }]);
   assert.deepEqual([hot.walked, hot.of('coded_trip_start')], [0, []]);
 });
 

@@ -579,7 +579,7 @@ test('an outpost 150 tiles beyond the line gets its rounds over open land, by an
     await w.note();
     await w.board.turretLooks('b', LINE.flatMap((x) => [0, 20].map((y) => ({ x, y, ammo: 10, kind: P, tick: 1 }))));
     const loaded = async () => (await w.board.turretWork('a', HOT_MS)).turrets.filter((t) => t.ammo > 0).map(({ x, y }) => ({ x, y }));
-    const trips = new Trips({ agent: 'a', tracer: createTracer({ sink: () => {} }), hands: {}, now: () => w.st.ms, read: w.opts.hands.combat, turrets: loaded, nests: () => [{ x: 100, y: 120 }] });
+    const trips = new Trips({ agent: 'a', tracer: createTracer({ sink: () => {} }), hands: {}, now: () => w.st.ms, read: w.opts.hands.combat, turrets: loaded, leash: Infinity, nests: () => [{ x: 100, y: 120 }] });
     if (o.enemy) { trips.note({ tick: 1, alerts: [], enemies: [{ name: 'small-biter', kind: 'unit', count: 1, nearest: { x: 110, y: 20 } }] } as never); w.st.ms += 9 * 60_000; }
     trips.guard(w.opts.hands);
     await trips.run('turret ammunition', turretAmmoDuty({ ...w.opts, crossing: () => trips.crossing(), delivers: (n) => trips.delivers(n), waits: (why) => waits.push(why) }));

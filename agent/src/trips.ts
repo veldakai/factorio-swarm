@@ -1,7 +1,8 @@
 // The coded trips: walks that agent code makes with no model call (fuel, arms, armour, repair, turret ammunition and the like). Each one leaves
 // two records, coded_trip_start when its first walk begins and coded_trip when it is over: kind, reason, start, target, seconds, how it ended.
 // One place decides where such a walk may go: neither to nor past an attack that runs or ran in the last minute, and over open land beyond the
-// team's loaded turrets only armed, armoured and where all was quiet. It goes by what the agent saw (screen, alerts) and what its team noted on
+// team's loaded turrets only armed, armoured and where all was quiet. A trip is leashed too: not far from the body (LEASH_TILES) and
+// never into or past the reach of a known nest or worm. It goes by what the agent saw (screen, alerts) and what its team noted on
 // the board. Magazines fetched for a fight are recorded only: nothing keeps an agent from arming. A new order ends a trip where the ground is
 // safe. Walks the model asked for, fights and flights are not touched. What was seen lives in the process: a restart begins with nothing seen,
 // and the board and the alerts fill it at the first walk (enemies this agent saw before it are forgotten).
@@ -10,6 +11,7 @@ import { Cancelled, stoppable, STOP_WORDS, type StopHands } from '../../rig/src/
 import type { Combat } from '../../rig/src/combat.ts';
 import { offWay } from '../../rig/src/refuge.ts';
 import { ARMOUR } from '../../rig/src/routines/clear-nest.ts';
+import { nestInWay, nestNear, label, type Nest } from './losses-nests.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { STANDS_MS } from './board.ts';
 import { GROUP } from './safe-side.ts';
@@ -38,6 +40,11 @@ const BOARD_MS = 2000;
 /** A trip over open land ends at most this far from a gun turret that was seen loaded lately (board.ts STANDS_MS), whatever is carried; farther places are the model's, told once in FAR_SAY_MS. */
 export const BEYOND_TILES = 60, FAR_SAY_MS = 3600_000;
 const FAR_OFF = /: no coded trip goes there, /;
+/** A coded trip ends at most LEASH_TILES from where the body stood when it began, and this far while an open order names a nearer place. */
+export const LEASH_TILES = 150, LEASH_ORDER_TILES = 60;
+/** A trip to within this of a place an open order names is the owner's call: no distance limit. */
+export const CALLED_TILES = 30;
+const ORDER_PLACE = /(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g;
 /** A trip that may not go is told once per kind and place in this time. */
 const TOLD_MS = 60_000;
 const LIMIT_MS = 60 * 60_000;
@@ -61,7 +68,7 @@ type Seen = Pos & { at: number };
 /** What makes open land unsafe. what: in words. */
 export type Past = Seen & { what: string };
 /** anyway: work under way that no attack holds back; pressed: why there was such work; delivers: magazines in the bag that are for others. */
-type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; /** a place no coded trip goes to, and why */ far?: Pos & { why: string }; over: boolean };
+type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; /** where the body stood when the trip was first judged */ origin?: Pos; /** a place no coded trip goes to, and why */ far?: Pos & { why: string }; over: boolean };
 export type TripOptions = {
   agent: string; tracer: Tracer; hands: StopHands; now?: () => number;
   /** The own combat read. */
@@ -72,7 +79,13 @@ export type TripOptions = {
   turrets?: () => Promise<Pos[]>;
   /** Those of them seen loaded in the last STANDS_MS. Without it no trip is held back by BEYOND_TILES. */
   fresh?: () => Promise<Pos[]>;
-  nests?: () => Pos[];
+  nests?: () => (Pos & Partial<Pick<Nest, 'worm' | 'name'>>)[];
+  /** Default LEASH_TILES; tests of other rules lift it. */
+  leash?: number;
+  /** This agent holds the combat role: it may go to a target in reach of a nest. */
+  onRole?: () => boolean;
+  /** Where the living teammates stand: with one near a far place, nothing is said of it. */
+  mates?: () => Promise<Pos[]>;
   /** Attacks and deaths of the last PAST_MS the team noted. */
   past?: () => Promise<Past[]>;
   /** The orders that stand for this agent. */
@@ -191,6 +204,30 @@ export class Trips {
     return left > 0 && !this.o.held?.() ? `not walked to ${at(to)}: an attack turned the last such trip back, the next one goes in ${Math.ceil(left / 1000)} s` : this.barred(to);
   }
 
+  /** Why this trip never goes there: too far, or into or past a nest. Unlike an attack nothing overrides it. */
+  private async leash(t: Trip, to: Pos): Promise<string | undefined> {
+    if (this.o.held?.() || ARMING.has(t.kind)) return undefined; // arming goes where the magazines are
+    const me = (await this.o.read?.().catch(() => undefined))?.position;
+    if (!me) return undefined;
+    t.origin ??= me;
+    const nests = (this.o.nests?.() ?? []).map((n) => ({ ...n, worm: !!n.worm })), near = nestNear(to, nests);
+    if (near && !this.o.onRole?.()) return `not walked to ${at(to)}: a ${label(near)} at ${at(near)} is ${Math.round(dist(near, to))} tiles from it`;
+    const passed = nestInWay(me, to, nests);
+    if (passed) return `not walked to ${at(to)}: no way there keeps clear of the nest at ${at(passed)}`;
+    const places = ((await this.o.orders?.().catch(() => undefined)) ?? []).flatMap((o) => [...o.slice(o.indexOf(':') + 1).matchAll(ORDER_PLACE)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) })));
+    if (places.some((p) => dist(p, to) <= CALLED_TILES)) return undefined;
+    const most = this.o.leash ?? LEASH_TILES, far = dist(t.origin, to), limit = places.some((p) => dist(t.origin!, p) < far) ? Math.min(most, LEASH_ORDER_TILES) : most;
+    if (far <= limit) return undefined;
+    const mate = (await this.o.mates?.().catch(() => undefined))?.some((p) => dist(p, to) <= LEASH_TILES);
+    return `not walked to ${at(to)}: ${mate ? 'left to a nearer teammate, ' : 'no coded trip goes there, '}it lies ${Math.round(far)} tiles off (${limit} at most)`;
+  }
+  /** Asked before a job is taken that nothing may force (see leash). */
+  async beyond(to: Pos): Promise<boolean> {
+    const t = this.here.getStore(), no = t ? await this.leash(t, to) : undefined;
+    if (no) this.refused(t!, to, no);
+    return !!no;
+  }
+
   private refused(t: Trip, to: Pos, why: string): void {
     t.barred = why;
     if (FAR_OFF.test(why)) t.far ??= { x: to.x, y: to.y, why };
@@ -208,7 +245,7 @@ export class Trips {
   async waits(to: Pos): Promise<boolean> {
     const t = this.here.getStore(), no = t && !t.anyway ? await this.heldBack(t, to) : undefined;
     if (no) this.refused(t!, to, no);
-    return !!no;
+    return !!no || this.beyond(to);
   }
   /** Runs work of a trip that no attack holds back or ends. why: for the record. */
   async anyway<T>(work: () => Promise<T>, why = 'all power is out'): Promise<T> {
@@ -239,7 +276,7 @@ export class Trips {
       if (!t || t.over || t.walking) return plain.call(h, to, ...rest); // a walk within a walk is part of it
       t.walking = to;
       try {
-        const no = t.anyway ? undefined : await this.heldBack(t, to);
+        const no = (t.anyway ? undefined : await this.heldBack(t, to)) ?? (await this.leash(t, to));
         if (no) { this.refused(t, to, no); return { ok: false, reason: no }; }
         await this.start(t, to);
         const r = await plain.call(h, to, ...rest);
