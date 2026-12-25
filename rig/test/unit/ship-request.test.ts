@@ -1,10 +1,14 @@
 // ship_request and silo_auto: the request with its planet and smallest load is set, changed and cleared in the hub's window, what keeps
 // rockets away is said in the order to put it right, the silo's box is ticked, and no window or view stays open however a call ends.
 import './skip-waits.ts';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { originCells, padWindow, parseTree, requestPicker, siloBox } from '../../src/layout.ts';
 import { leastFor, mostSlots, obstacles, requestsOf, shipRequest, whyWaits, type OriginSilo, type Ship, type ShipHands } from '../../src/routines/ship-request.ts';
+import { leftOff, readGroups, recordOff } from '../../src/routines/ship-groups.ts';
 import { autoText, siloAuto, type SiloHands } from '../../src/routines/silo-auto.ts';
 
 const SILO: OriginSilo = { x: 1, y: 2, box: true, covered: true, robots: 10, has: { coal: 500 }, stage: 'rocket_ready', parts: 3, needed: 50 };
@@ -88,10 +92,14 @@ test('the slots the requests can take: one load less one on top of each, beside 
   assert.equal(mostSlots(ship({ free: 39, items: [{ name: 'coal', count: 250 }] })), 45); // 15 slots of other goods
 });
 
+const SHIPS = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ships-')), 'ships.json');
+process.env.FSWARM_SHIPS_FILE = SHIPS;
+after(() => fs.rmSync(path.dirname(SHIPS), { recursive: true, force: true }));
 type Req = { name: string; min: number; from?: string; least?: number };
 const PLANETS = ['nauvis', 'vulcanus', 'gleba'];
 /** A hub window with its fixed and its own section, the selection window and the list of planets. */
-function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Reads until a window is gone after Escape. */ slow?: number; /** The hub that opens belongs to this platform. */ opens?: string; /** A late click on another row: the view shows its surface from this look on. */ lateAfter?: number; /** The check mark takes no click. */ deafCheck?: boolean } = {}) {
+function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Reads until a window is gone after Escape. */ slow?: number; /** The hub that opens belongs to this platform. */ opens?: string; /** A late click on another row: the view shows its surface from this look on. */ lateAfter?: number; /** The check mark takes no click. */ deafCheck?: boolean; /** Whether the own group is ticked. */ group?: boolean } = {}) {
+  const box = { on: o.group ?? true, clicks: 0 };
   const s = { looks: 0, hubClicks: 0, mode: 1, hub: false, closing: 0, menu: false, reqs: [...(o.reqs ?? [])] as (Req | null)[], pick: null as null | { slot: number; name: string; low: string; least: string; box: boolean; from: string; focus: string; text: string; field: boolean; planets: boolean }, seen: [] as string[] };
   const gui = () => {
     const w: unknown[][] = [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1]];
@@ -99,7 +107,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
     if (s.mode === 3 && !s.hub) add('N11SurfaceList13SurfaceButtonE', 10, 100, 150, 18, 1, 0);
     if (s.hub) {
       const part = add('15ItemLogisticGui', 515, 195, 250, 238, 2, add('19SpacePlatformHubGui', 228, 165, 825, 330, 1, 0));
-      for (const y of [238, 288]) { const sec = add('18LogisticGuiSection', 515, y - 25, 250, 50, 3, part); for (let i = 0; i < 10; i++) add('26ChooseOrbitalRequestButton', 515 + 25 * i, y, 25, 25, 4, sec); }
+      for (const y of [238, 288]) { const sec = add('18LogisticGuiSection', 515, y - 25, 250, 50, 3, part); for (let i = 0; i < 10; i++) add('26ChooseOrbitalRequestButton', 515 + 25 * i, y, 25, 25, 4, sec); if (y === 288 && o.group !== undefined) add('N4agui8CheckBoxE', 520, 268, 88, 13, 4, sec); }
       add('N4agui10TextButtonE', 518, 317, 245, 18, 3, part);
     }
     if (s.pick) {
@@ -122,11 +130,12 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
     if (code.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [], tileGhosts: [], things: [] };
     if (code.includes('unknown = p == nil')) return { stack: 50, weight: 2000, lift: 1_000_000 };
     if (code.includes('space_location) do')) return PLANETS.map((n) => ({ n, planet: true }));
+    if (code.includes('#groups')) return s.hub ? { on: [box.on], ship: 1, tick: 1, map: '7' } : {};
     if (code.includes('get_logistic_sections')) {
       if (o.loseAt && s.seen.includes(o.loseAt)) throw new Error('lost');
       if (!s.hub) return {};
       const slots = s.reqs.flatMap((r, i) => (r ? [{ slot: i + 1, plain: true, ...r }] : []));
-      return { platform: o.opens ?? 'Ramon', over: 'vulcanus', size: 59, free: 40, items: [], way: {}, construction: { 'repair-pack': 50 }, loads: slots.length ? { coal: { load: 500, stack: 50 } } : {}, sections: [{ on: true, manual: false, slots: {} }, { on: true, manual: true, slots }], silos: { vulcanus: [SILO] } };
+      return { platform: o.opens ?? 'Ramon', over: 'vulcanus', size: 59, free: 40, items: [], way: {}, construction: { 'repair-pack': 50 }, loads: slots.length ? { coal: { load: 500, stack: 50 } } : {}, sections: [{ on: true, manual: false, slots: {} }, { on: box.on, manual: true, slots }], silos: { vulcanus: [SILO] } };
     }
     return { list: [{ n: 'coal', g: 'items', go: 'c', so: 'a', o: '1', shown: true }], groups: { items: 'c' }, unknown: [] };
   };
@@ -145,6 +154,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
       return;
     }
     if (!s.hub) { if (s.mode === 3 && x > 600) { s.hub = true; s.hubClicks++; } return; }
+    if (o.group !== undefined && y >= 268 && y < 281 && x < 608) { box.on = !box.on; box.clicks++; return; }
     const i = Math.floor((x - 515) / 25), r = s.reqs[i];
     if (y < 288 || y > 313) return;
     if (right) { s.reqs[i] = null; s.seen.push('cleared'); } else s.pick = { slot: i, name: r?.name ?? '', low: String(r?.min ?? ''), least: String(r?.least ?? 500), box: !!r?.least, from: r ? r.from ?? '' : 'nauvis', focus: '', text: '', field: false, planets: false };
@@ -162,7 +172,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
     type: async (t: string) => { const p = s.pick; if (p?.focus) (p as any)[p.focus] += t; },
     until: async (read: () => Promise<unknown>, ok: (v: any) => boolean) => { for (let i = 0; ; i++) { const value = await read(); if (ok(value) || i > 3) return { held: ok(value), value }; } },
   };
-  return { h: h as unknown as ShipHands, s, reqs: () => s.reqs.filter(Boolean) };
+  return { h: h as unknown as ShipHands, box, s, reqs: () => s.reqs.filter(Boolean) };
 }
 const closed = (f: ReturnType<typeof fake>) => assert.deepEqual([f.s.mode, f.s.hub, f.s.pick], [1, false, null]);
 
@@ -368,4 +378,22 @@ test('what a silo with its box on does, in words', () => {
   assert.equal(autoText(a), 'the silo fills a request of Ramon by itself: 120 coal in the rocket of 500 coal, it starts when that is in');
   assert.match(autoText({ ...a, for: null }), /none is being filled now/);
   assert.equal(autoText({ ...a, on: false }), '');
+});
+
+test('a request group that a stopped platform_go left off is on again after a look or a request, and it is said; one switched off by a person stays off', async () => {
+  const reqs = [{ name: 'coal', min: 300, from: 'vulcanus' }], key = async (f: ReturnType<typeof fake>) => { f.s.hub = true; const g = await readGroups(f.h); f.s.hub = false; return g!.key; };
+  for (const ask of [{}, { item: 'coal', count: 1000, from: 'vulcanus' }]) {
+    const f = fake({ group: false, reqs }), k = await key(f);
+    recordOff(k, [0]);
+    const r = await shipRequest(f.h, ask);
+    assert.deepEqual([r.ok, f.box.on, f.box.clicks, leftOff(k)], [true, true, 1, []], r.reason);
+    assert.match(r.note!, /^request group 1 of the hub was still off from a call of platform_go that was stopped: it is on again/);
+    assert.ok(!r.requests![0].off);
+  }
+  const person = fake({ group: false, reqs }), r = await shipRequest(person.h, {});
+  assert.deepEqual([r.requests![0].off, person.box.clicks], [true, 0]);
+  const on = fake({ group: true, reqs }), k = await key(on);
+  recordOff(k, [0]);
+  await shipRequest(on.h, {});
+  assert.deepEqual([on.box.clicks, leftOff(k)], [0, []]); // a person ticked it meanwhile
 });

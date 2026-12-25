@@ -58,6 +58,7 @@ import { readHub, readLanding } from './routines/orbital-drop.ts';
 import { readPad } from './routines/pad-request.ts';
 import { readBag, readTrash } from './routines/bag-request.ts';
 import { readOrigins, readShip } from './routines/ship-request.ts';
+import { readGroups } from './routines/ship-groups.ts';
 import { readAuto } from './routines/silo-auto.ts';
 import { readChest, readOff } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
@@ -315,6 +316,8 @@ export const READS: SenseRead[] = [
   read('routines/platform-go.ts', 'readWires', (s) => go.readWires(hands(s)), () => 'only with the remote view on an own platform'),
   read('routines/platform-go.ts', 'readHand', (s) => go.readHand(hands(s))),
   read('routines/platform-go.ts', 'readAsked', (s) => go.readAsked(hands(s)), () => 'only with the hub window open'),
+  read('routines/platform-go.ts', 'readBelow', (s) => go.readBelow(hands(s)), () => 'only with the hub window open'),
+  read('routines/ship-groups.ts', 'readGroups', (s) => readGroups(hands(s)), () => 'only with the hub window open'),
   read('routines/platform-go.ts', 'readHover', (s) => go.readHover(hands(s)), () => 'only with the cursor on a thruster, tank or turret'),
   read('routines/passenger.ts', 'readTrip', (s) => readTrip(hands(s))),
   read('routines/passenger.ts', 'readWorn', (s) => readWorn(hands(s))),

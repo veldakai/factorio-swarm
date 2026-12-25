@@ -7,6 +7,7 @@ import { centre, originCells, originList, readTree, type RequestPicker } from '.
 import { MOUSE } from '../keys.ts';
 import { hubSlots, readKind, SILO } from './launch-rocket.ts';
 import { totals } from './orbital-drop.ts';
+import { mendGroups } from './ship-groups.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import { editRequest, findRequest, refuse, SLOTS_LUA, type RequestHands, type Section, type Slot } from './request-window.ts';
 
@@ -196,7 +197,7 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
   let least = o.least || undefined;
   const remote = platformView(h, res);
   /** The platform asked for. A late click on another row can turn the view: another one's hub is neither read out nor changed. */
-  let mine = '';
+  let mine = '', mended = '';
   const read = async (): Promise<Ship | null> => {
     const p = await readShip(h);
     if (p && p.platform !== mine) remote.refuse(`the hub window that opened is of ${p.platform}, not of ${mine}: changed nothing there. Next: call again`);
@@ -243,6 +244,7 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
     await h.click(point);
     const open = await remote.until(read, (x) => x !== null, 2000);
     if (!open.held) remote.refuse('the hub window did not open. Next: call again');
+    mended = await mendGroups(h, remote.tree);
     const before = findRequest(open.value!, item)?.slot;
     const kind = item && count ? await readKind(h, item) : {}, load = open.value!.loads[item]?.load ?? (kind.weight ? Math.floor((kind.lift! + 0.5) / kind.weight) : 0);
     if (least && load && least > load) remote.refuse(`smallest_load ${least} is more than the ${load} ${item} a rocket lifts; nothing was changed`);
@@ -264,6 +266,7 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
     if (res.ok && count && before && before.from !== from) res.note = [`it came from ${before.from ?? ANY} before: a hub has one request of an item`, res.note].filter(Boolean).join('. ');
   };
   await remote.run(run, SHIP_REQUEST_SECONDS);
+  if (mended) res.note = [mended, res.note].filter(Boolean).join('. ');
   const key = [h.name, res.platform, item].join('|'), again = /Next: call again$/;
   if (res.ok) failures.delete(key);
   else if (count && !res.interrupted && again.test(res.reason ?? '')) {
