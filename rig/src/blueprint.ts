@@ -61,6 +61,25 @@ export const partNames = (machine: string): Record<PartKey, string> => ({ machin
  */
 export const requestFor = (amount: number): number => Math.max(Math.ceil(amount) + 1, Math.round((amount * 11) / 10));
 
+/** Seconds of work the requester chest holds, so that the machine never waits for a robot; at least this many crafts, about this many pieces at most. */
+const WORK_SECONDS = 60, WORK_CRAFTS = 5, WORK_PIECES = 500;
+/** Pieces in one craft from which a thing that is built or worn, and is made rarely, gets two crafts, or one; from which anything gets one. */
+const RARE_TWO = 10, RARE_ONE = 50, ANY_ONE = 100;
+/**
+ * What the requester chest asks for. Goods that flow (circuits, cable, packs): what the machine uses in a minute. Things that are placed,
+ * worn or put into slots (built) are made up to their target and then seldom: five crafts of cheap ones, one or two of dear ones, so that
+ * nothing is hoarded. seconds: of one craft on this machine. load: what one robot carries; full loads only.
+ */
+export function requestsFor(ingredients: { name: string; amount: number }[], o: { seconds: number; built: boolean; load: number }): { name: string; count: number }[] {
+  const pieces = ingredients.reduce((n, i) => n + i.amount, 0);
+  const crafts = pieces > (o.built ? RARE_ONE : ANY_ONE) ? 1 : !o.built ? Math.max(WORK_CRAFTS, Math.min(Math.ceil(WORK_SECONDS / o.seconds), Math.floor(WORK_PIECES / pieces))) : pieces > RARE_TWO ? 2 : WORK_CRAFTS;
+  return ingredients.map((i) => ({ name: i.name, count: crafts === 1 ? requestFor(i.amount) : Math.ceil((i.amount * crafts) / o.load) * o.load }));
+}
+type Asked = { name: string; count: number }[];
+/** What a chest asks for less than half as much of as it should: the machine waits for robots. More is no fault, and a little less neither. */
+export const tooLittle = (asks: Asked, want: Asked): { name: string; count: number; want: number }[] =>
+  want.flatMap((w) => { const count = asks.filter((a) => a.name === w.name).reduce((n, a) => n + a.count, 0); return count * 2 < w.count ? [{ name: w.name, count, want: w.count }] : []; });
+
 const filter = (name: string, count: number, k: number): Filter => ({ index: k + 1, name, quality: 'normal', comparator: '=', count });
 
 export function cellBlueprint(c: CellSpec, version: string): Blueprint {
@@ -93,7 +112,7 @@ export type PartState = {
 export type CellState = Partial<Record<PartKey, PartState>>;
 
 const list = (r: { name: string; count: number }[] | undefined) => (r ?? []).map((x) => `${x.count} ${x.name}`).sort().join(', ') || 'nothing';
-/** Every way in which the parts that are there differ from the cell wanted. A better machine is no fault. */
+/** Every way in which the parts that are there differ from the cell wanted. better: a cell that stands. A better machine is no fault there, nor are requests of another size that are not too small. */
 export function cellFaults(s: CellState, c: CellSpec, better: string[] = []): string[] {
   const names = partNames(c.machine), out: string[] = [];
   const say = (k: PartKey, what: string) => out.push(`${names[k]} at ${CELL[k].x}, ${CELL[k].y} from the machine: ${what}`);
@@ -104,7 +123,8 @@ export function cellFaults(s: CellState, c: CellSpec, better: string[] = []): st
     if ((k === 'feeder' || k === 'taker') && p.direction !== CELL[k].direction) say(k, `direction ${p.direction} instead of ${CELL[k].direction}`);
     if (k === 'machine' && p.recipe !== c.recipe) say(k, `recipe ${p.recipe ?? 'none'} instead of ${c.recipe}`);
     const want = k === 'requester' ? c.requests : k === 'buffer' ? [{ name: c.item, count: c.full }] : null;
-    if (want && list(p.requests) !== list(want)) say(k, `requests ${list(p.requests)} instead of ${list(want)}`);
+    const sized = k === 'requester' && better.length > 0 && !tooLittle(p.requests ?? [], c.requests).length && (p.requests ?? []).every((r) => c.requests.some((w) => w.name === r.name));
+    if (want && !sized && list(p.requests) !== list(want)) say(k, `requests ${list(p.requests)} instead of ${list(want)}`);
     if (k === 'requester' && !p.from_buffers) say(k, '"request from buffer chests" is off');
     if (k === 'buffer' && p.reads === false) say(k, 'its contents are not read onto the wire');
     if (k === 'feeder') {

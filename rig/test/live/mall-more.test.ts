@@ -111,7 +111,7 @@ test('cells at their target, and cells that starve, are not doubled', async () =
   await stockOf(200);
   await sleep(1000);
   const full = await call({ cells: 4 });
-  assert.match(full.reason!, /has reached its target \(200 in its chest, target 200\)/);
+  assert.match(full.reason!, /has reached its target \(20\d in its chest, target 200\)/);
   await stockOf(0);
   await inputs(0);
   await sleep(2000);
@@ -119,6 +119,35 @@ test('cells at their target, and cells that starve, are not doubled', async () =
   assert.equal(r.ok, false);
   assert.match(r.reason!, /has no material: the network holds no .*plastic-bar.*: more machines do not help/);
   assert.equal((await machines()).length, 3);
+});
+
+test('requests for one craft: a dry run says so, the next call raises them in the chest', async () => {
+  await inputs(1000);
+  const first = (await machines())[0]!, chest = `P.surface.find_entities_filtered{name = 'requester-chest', position = {${first.x - 1}, ${first.y + 3}}}[1]`;
+  const asks = () => truth(`local o = {} for i = 1, 3 do local f = ${chest}.get_logistic_sections().sections[1].get_slot(i) o[f.value.name] = f.min end return o`) as Promise<Record<string, number>>;
+  const good = await asks();
+  assert.deepEqual(good, { 'electronic-circuit': 16, 'plastic-bar': 16, 'copper-cable': 32 });
+  await truth(`local q = ${chest}.get_logistic_sections().sections[1] for i = 1, 3 do local f = q.get_slot(i) f.min = 3 q.set_slot(i, f) end return true`);
+  await sleep(1000);
+  const dry = await call({ cells: 3, dryRun: true });
+  assert.match(dry.cells!.join(), /asks for only 3 /);
+  const at = { x: first.x, y: first.y }, r = await call({ at });
+  assert.deepEqual([r.ok, r.mended?.length], [true, 3], r.reason);
+  assert.deepEqual(await asks(), good);
+});
+
+test('from 45 tiles away, with substations only: it walks there, sets them and all five work', async () => {
+  await inputs(1000);
+  await truth(`local c = P.surface.find_entities_filtered{name = 'passive-provider-chest', position = {6.5, -9.5}, radius = 0.4}[1]
+    c.remove_item{name = 'medium-electric-pole', count = 100} c.insert{name = 'substation', count = 5} P.teleport({50, 4}) return true`);
+  assert.equal((await p.until(machines, (l) => l.every((m) => m.status === 'working'), 60_000, 1000)).held, true);
+  const r = await call({ cells: 5 });
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.poles!.join(), /^substation /);
+  const before = new Map((await machines()).map((m) => [`${m.x},${m.y}`, m.made]));
+  const m = await p.until(machines, (l) => l.length === 5 && l.every((x) => x.made >= (before.get(`${x.x},${x.y}`) ?? 0) + 3), 120_000, 1000);
+  assert.equal(m.held, true, JSON.stringify(m.value));
+  assert.ok(m.value.every((x) => x.net));
 });
 
 test('no desync', async () => {

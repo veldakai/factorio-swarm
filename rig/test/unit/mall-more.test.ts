@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allSpots, choose, gridSpots, isLit, perMinute, planPoles, SEARCH, type Pole, type PoleKind } from '../../src/routines/mall-more.ts';
 
-const KINDS: Record<string, PoleKind> = { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1 }, substation: { half: 9, wire: 18, width: 2 }, 'small-electric-pole': { half: 2.5, wire: 7.5, width: 1 } };
+const KINDS: Record<string, PoleKind> = { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1, known: true }, substation: { half: 9, wire: 18, width: 2, known: true }, 'small-electric-pole': { half: 2.5, wire: 7.5, width: 1, known: true } };
 const all = async (b: unknown[]) => b.map(() => true);
 const none = async () => undefined;
 
@@ -41,6 +41,9 @@ test('poles: none where one reaches; else a way of one kind that joins and light
     assert.ok(isLit(at, line) && isLit({ x: 105.5, y: 94.5 }, line));
     for (const q of p.poles) for (const x of [100.5, 105.5]) assert.ok(Math.abs(q.x - x) >= 1.5 + KINDS[name]!.width / 2 || q.y <= 93 - KINDS[name]!.width / 2 || q.y >= 99 + KINDS[name]!.width / 2);
   }
+  const locked = { ...KINDS, substation: { ...KINDS.substation!, known: false } };
+  assert.match((await planPoles([at], [far], locked, { supply: {}, bag: {} }, all)).why!, /medium-electric-pole/, 'a kind nobody can make is not asked for');
+  assert.equal((await planPoles([at], [far], locked, { supply: { substation: 3 }, bag: {} }, all)).poles[0]!.name, 'substation', 'one that is there is used');
   const short = await planPoles([at], [far], KINDS, { supply: { 'medium-electric-pole': 1 }, bag: { 'medium-electric-pole': 1 } }, all);
   assert.match(short.why!, /1 of 2 substation|\d of \d medium-electric-pole/);
   assert.match((await planPoles([at], [far], KINDS, { supply: {}, bag: {} }, async (b) => b.map(() => false))).why!, /no way for poles/);

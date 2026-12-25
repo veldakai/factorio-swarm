@@ -1,7 +1,7 @@
 // The further cells of mall_cell: what the cells of an item make a minute and why one stands still, a free place beside them on the same
 // grid, and the poles that lead the network's power there. Pure, but for one read of the ground the map shows.
 import type { Box, Pos } from '../senses.ts';
-import { CELL, GROUND } from '../blueprint.ts';
+import { CELL, GROUND, requestsFor, tooLittle } from '../blueprint.ts';
 import { covers, polePath } from './power.ts';
 import { boxGap } from '../pole-geometry.ts';
 
@@ -20,6 +20,7 @@ export type Standing = {
   status?: string; speed?: number; bonus?: number; slots?: number; empty?: number;
   /** In its buffer chest, and what its inserter's condition stops at. */ have?: number; target?: number;
   /** Ingredients of which chest and machine together hold less than one craft. */ lacks?: string[];
+  /** What its requester chest asks for. */ asks?: { name: string; count: number }[];
 };
 export type Rate = { energy: number; amount: number; bonus: number };
 export type Stock = { supply: Record<string, number>; bag: Record<string, number> };
@@ -34,7 +35,11 @@ export const makes = (c: Standing, r: Rate, k: Kinds): number => perMinute(c.spe
 
 const DARK = ['no_power', 'low_power', 'not_plugged_in_electric_network'];
 /** The site of a cell, as far as its work goes. */
-export type Work = Stock & { recipe?: { ingredients: { name: string; amount: number }[] } };
+export type Work = Stock & { recipe?: { ingredients: { name: string; amount: number }[]; rate: Rate; built: boolean }; /** What a robot carries. */ load: number };
+export const wanted = (r: NonNullable<Work['recipe']>, speed: number, load: number) => requestsFor(r.ingredients, { seconds: r.rate.energy / speed, built: r.built, load });
+/** The requests of a cell that are so small that its machine waits for robots. */
+export const small = (c: Standing, s: Work) => (c.ghost || !c.speed || !c.asks || !s.recipe ? [] : tooLittle(c.asks, wanted(s.recipe, c.speed, s.load)));
+export const smallText = (c: Standing, s: Work): string => `its requester chest asks for only ${small(c, s).map((x) => `${x.count} ${x.name} (${x.want} keep it at work)`).join(', ')}`;
 /** Why more cells would not help: this one stands still for want of power, material or buyers, and the next one would too. */
 export function standsStill(c: Standing, s: Work): { why: string; next: string } | undefined {
   if (c.ghost) return undefined;
@@ -45,11 +50,13 @@ export function standsStill(c: Standing, s: Work): { why: string; next: string }
 }
 /** How a cell is, in words. With the material in the network it only waits for robots: a second chest and machine help there. */
 export const stateOf = (c: Standing, s: Work): string =>
-  (c.ghost ? 'drawn and not built yet' : standsStill(c, s)?.why ?? (c.lacks?.length && c.status !== 'working' ? `waits for robots to bring ${c.lacks.join(', ')}` : 'at work'));
+  (c.ghost ? 'drawn and not built yet' : standsStill(c, s)?.why ?? (c.lacks?.length && c.status !== 'working' ? `waits for robots to bring ${c.lacks.join(', ')}` : 'at work')) + (small(c, s).length ? `; ${smallText(c, s)}` : '');
 
 /** More of the item from the cells that stand, where the material is there, and by one more cell; each with the rate afterwards. */
-export function waysToMore(cells: Standing[], r: Rate, k: Kinds, speeds: Record<string, number>, s: Stock): string {
+export function waysToMore(cells: Standing[], r: Rate, k: Kinds, speeds: Record<string, number>, s: Work): string {
   const c = cells[0]!, now = cells.reduce((n, x) => n + makes(x, r, k), 0), out: string[] = [], own = k[c.name]?.speed ?? 0, speed = c.speed ?? own;
+  const mend = cells.find((x) => small(x, s).length);
+  if (mend) out.push(`first call again with x ${mend.x}, y ${mend.y}, dry_run false: ${smallText(mend, s)}, that call raises it`);
   const better = Object.keys(k).filter((m) => k[m]!.speed > own && held(s, m) > 0).sort((a, b) => k[b]!.speed - k[a]!.speed)[0];
   if (better && own) out.push(`upgrade it to ${better}: ${r1(now + makes({ ...c, speed: (speed * k[better]!.speed) / own }, r, k) - makes(c, r, k))}`);
   const module = SPEEDS.find((m) => speeds[m] && held(s, m) > 0), n = module ? Math.min(c.empty ?? 0, held(s, module)) : 0;
@@ -102,7 +109,7 @@ export async function choose(free: Pos[], n: number, round: Pos[], at: Pos, lit:
 // ---------- power ----------
 
 export type Pole = { name: string; x: number; y: number; half: number; wire: number };
-export type PoleKind = { half: number; wire: number; width: number };
+export type PoleKind = { half: number; wire: number; width: number; /** Its recipe is unlocked. */ known: boolean };
 const HALF = { machine: 1.5, feeder: 0.4, taker: 0.4 } as const;
 const partBoxes = (at: Pos): Box[] => (['feeder', 'taker', 'machine'] as const).map((k) => {
   const x = at.x + CELL[k].x, y = at.y + CELL[k].y, h = HALF[k];
@@ -125,7 +132,7 @@ export async function planPoles(places: Pos[], poles: Pole[], kinds: Record<stri
   const cells = places.map(groundOf), plans: { name: string; spots: Pos[]; lack: number }[] = [];
   for (const name of POLES) {
     const k = kinds[name];
-    if (!k) continue;
+    if (!k || (!k.known && !held(stock, name))) continue;
     const even = k.width % 2 === 0, on = (p: Pos) => (even ? { x: p.x - 0.5, y: p.y - 0.5 } : p), all = [...poles], spots: Pos[] = [];
     let whole = true;
     for (const at of places) {

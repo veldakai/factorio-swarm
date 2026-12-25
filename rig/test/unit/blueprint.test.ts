@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { cellBlueprint, cellFaults, cellOf, decodeBlueprint, encodeBlueprint, requestFor, RED, versionNumber, type Blueprint, type CellSpec } from '../../src/blueprint.ts';
+import { cellBlueprint, cellFaults, cellOf, decodeBlueprint, encodeBlueprint, requestFor, requestsFor, RED, tooLittle, versionNumber, type Blueprint, type CellSpec } from '../../src/blueprint.ts';
 import { APP } from '../../src/paths.ts';
 
 /** The owner's own cell: laser turrets, one craft is 20 steel, 12 batteries and 20 circuits. */
@@ -37,6 +37,30 @@ test('the string decodes to the owner\'s cell, every field', () => {
 
 test('requests: a craft and a tenth, at least one more', () => {
   assert.deepEqual([1, 5, 9, 10, 12, 20, 100].map(requestFor), [2, 6, 10, 11, 13, 22, 110]);
+});
+
+test('goods that flow: a minute of work, at least five crafts, full robot loads', () => {
+  const list = (o: Record<string, number>) => Object.entries(o).map(([name, amount]) => ({ name, amount })), counts = (l: { count: number }[]) => l.map((x) => x.count);
+  const flow = { built: false, load: 4 };
+  assert.deepEqual(counts(requestsFor(list({ 'electronic-circuit': 2, 'plastic-bar': 2, 'copper-cable': 4 }), { ...flow, seconds: 8 })), [16, 16, 32]); // advanced-circuit on assembling-machine-2: 7.5 crafts a minute
+  assert.deepEqual(counts(requestsFor(list({ 'copper-plate': 1 }), { ...flow, seconds: 0.5 / 0.75 })), [92]); // copper-cable: 90 crafts
+  assert.deepEqual(counts(requestsFor(list({ 'advanced-circuit': 5, 'electronic-circuit': 5 }), { ...flow, seconds: 60 })), [28, 28], 'five crafts, however slow');
+  assert.deepEqual(counts(requestsFor(list({ stone: 50 }), { ...flow, seconds: 0.5 })), [500], 'no more than about 500 pieces');
+});
+
+test('dear parts of things made rarely: one or two crafts, nothing is hoarded', () => {
+  const list = (...n: number[]) => n.map((amount, i) => ({ name: `part-${i}`, amount })), counts = (n: number[], built = true, seconds = 1) => requestsFor(list(...n), { built, load: 4, seconds }).map((x) => x.count);
+  assert.deepEqual(counts([45, 45, 45]), [50, 50, 50]); // roboport
+  assert.deepEqual(counts([20, 12, 20]), [22, 13, 22]); // laser turret, the owner's own cell
+  assert.deepEqual(counts([1000, 1000, 200, 1000, 1000]), [1100, 1100, 220, 1100, 1100]); // rocket silo
+  assert.deepEqual(counts([10, 5, 6]), [20, 12, 12]); // substation: two
+  assert.deepEqual(counts([1, 1, 1]), [8, 8, 8]); // inserter: five, they cost nothing
+  assert.deepEqual([counts([25, 25]), counts([25, 26]), counts([5, 5]), counts([5, 6])], [[52, 52], [28, 29], [28, 28], [12, 12]], 'the limits: 50 and 10 pieces');
+  assert.deepEqual([counts([100], false, 60), counts([101], false, 60)], [[500], [111]], 'over 100 pieces anything gets one craft');
+});
+
+test('too little is under half', () => {
+  assert.deepEqual([tooLittle([{ name: 'a', count: 8 }], [{ name: 'a', count: 16 }]), tooLittle([{ name: 'a', count: 7 }], [{ name: 'a', count: 16 }]), tooLittle([], [{ name: 'a', count: 1 }])], [[], [{ name: 'a', count: 7, want: 16 }], [{ name: 'a', count: 0, want: 1 }]]);
 });
 
 test('the version is 16 bits each', () => {

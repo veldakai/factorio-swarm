@@ -5,13 +5,14 @@
 // that stand; it finds the free place itself and draws the poles first (mall-more.ts). Only mouse and keyboard; the reads are done with
 // the map open or the place on screen.
 import { query, type Box, type Pos } from '../senses.ts';
-import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, requestFor, REQUESTER, BUFFER, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
+import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, REQUESTER, BUFFER, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
 import { cleanup, endWanted, runningSignal } from '../cancel.ts';
 import { importString, readHand, type ImportHands } from './import-string.ts';
-import { allSpots, choose, gridSpots, groundOf, isLit, makes, planPoles, poleBox, POLES, SEARCH, SPEEDS, spotOf, standsStill, stateOf, waysToMore, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
+import { allSpots, choose, gridSpots, groundOf, isLit, makes, planPoles, poleBox, POLES, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
+import { chestRequest } from './chest-request.ts';
 import { robotBuild, type RobotBuildHands } from './robot-build.ts';
 import { guardedPlaces } from '../build.ts';
-import { pause, refuse, SLOTS_LUA } from './request-window.ts';
+import { pause, refuse, SLOTS_LUA, type RequestHands } from './request-window.ts';
 import { MOUSE, KEYS } from '../keys.ts';
 import type { Looks } from '../looks.ts';
 import type { Player } from '../player.ts';
@@ -37,18 +38,18 @@ const CLOSE_MS = 4000;
 const STOPPED_MS = 500;
 const closing = () => (runningSignal()?.aborted ? STOPPED_MS : CLOSE_MS);
 
-export type MallHands = ImportHands & RobotBuildHands & { looks: Pick<Looks, 'map'> } & Pick<Player, 'self' | 'view' | 'toScreen' | 'moveMouse' | 'seq' | 'closeMap' | 'standForClick' | 'walkTo' | 'releaseAll'>;
+export type MallHands = ImportHands & RobotBuildHands & RequestHands & { looks: Pick<Looks, 'map'> } & Pick<Player, 'self' | 'view' | 'toScreen' | 'moveMouse' | 'seq' | 'closeMap' | 'standForClick' | 'walkTo' | 'releaseAll'>;
 export type MallOptions = {
   item: string; /** Left out: beside the cells of the item that stand, else near the player. */ at?: Pos; /** 0: one stack, at most TARGET. */ target?: number; dryRun?: boolean;
   /** How many cells of the item shall stand. Left out: one, and a second is refused with the ways to more. */ cells?: number;
   /** Why this ground is not to be built on: a teammate's claim. */ claimed?: (b: Box) => Promise<string | undefined>;
-  drawing?: Parameters<typeof robotBuild>[1]['drawing']; /** For tests. */ draw?: typeof robotBuild;
+  drawing?: Parameters<typeof robotBuild>[1]['drawing']; /** For tests. */ draw?: typeof robotBuild; request?: typeof chestRequest;
 };
 
 type Thing = { name: string; x: number; y: number };
 export type Site = {
   version: string; visible: boolean; item: boolean; stack: number; full: number;
-  recipe?: { name: string; enabled: boolean; machines: string[]; fluid: boolean; products: number; surface?: string; /** Seconds for one craft, pieces of the item from it, and the force's bonus. */ rate: Rate; ingredients: { name: string; amount: number }[] };
+  recipe?: { name: string; enabled: boolean; machines: string[]; fluid: boolean; products: number; surface?: string; /** Seconds for one craft, pieces of the item from it, and the force's bonus. */ rate: Rate; /** The item is placed, worn or put into a slot. */ built: boolean; ingredients: { name: string; amount: number }[] };
   /** The item has recipes, but none for an assembling machine. */
   otherwise?: string[];
   blocks: Thing[]; ores: Thing[]; ghosts: Thing[]; near: Thing[]; water: number;
@@ -64,14 +65,14 @@ export type Site = {
   /** Machines with this recipe that already have both chests of a cell. */
   cells: Standing[];
   /** Speed and module slots of the machines a cell may have, and what each speed module adds. */
-  kinds: Kinds; speeds: Record<string, number>;
+  kinds: Kinds; speeds: Record<string, number>; /** What a logistic robot carries. */ load: number;
   /** What could not be read. */
   unread: string[];
 };
 export type MallResult = {
   ok: boolean; reason?: string; line?: string; next?: string; placed?: string[]; stands?: string[]; waits?: string[];
   problems?: string[]; notes?: string[]; missing_parts?: Record<string, number>; not_in_network?: string[]; cell?: Record<string, unknown>;
-  /** The cells of the item, each with what it makes a minute, and all of them together. */ cells?: string[]; per_minute?: number; poles?: string[];
+  /** The cells of the item, each with what it makes a minute, and all of them together. */ cells?: string[]; per_minute?: number; poles?: string[]; /** Requests that were too small and are not any more. */ mended?: string[];
 };
 
 const CELL_LUA = SLOTS_LUA + `local P = game.get_player(A.player)
@@ -158,6 +159,7 @@ o.visible = true
 for _, c in ipairs{{G.x1, G.y1}, {G.x2, G.y1}, {G.x1, G.y2}, {G.x2, G.y2}} do if not force.is_chunk_visible(surf, chunk(A.x + c[1], A.y + c[2])) then o.visible = false end end
 if not item then return helpers.table_to_json(o) end
 o.stack = item.stack_size
+o.load = 1 + force.worker_robots_storage_bonus
 o.full = (prototypes.entity[A.buffer].get_inventory_size(defines.inventory.chest) or 0) * item.stack_size
 
 -- the recipe: the one named like the item, else the first by name; only what an assembling machine can make
@@ -179,7 +181,7 @@ local function look(r)
 end
 for _, r in pairs(force.recipes) do look(r) end
 if pick then
-  local q = {name = pick.name, enabled = pick.enabled, machines = machines(pick), fluid = false, products = #pick.products, ingredients = {}, rate = {energy = pick.energy, amount = 1, bonus = pick.productivity_bonus or 0}}
+  local q = {name = pick.name, enabled = pick.enabled, machines = machines(pick), fluid = false, products = #pick.products, ingredients = {}, built = (item.place_result or item.place_as_equipment_result or item.type == 'module' or item.type == 'armor' or item.type == 'gun') and true or false, rate = {energy = pick.energy, amount = 1, bonus = pick.productivity_bonus or 0}}
   for _, i in ipairs(pick.ingredients) do if i.type == 'fluid' then q.fluid = true else q.ingredients[#q.ingredients+1] = {name = i.name, amount = i.amount} end end
   for _, p in ipairs(pick.products) do if p.type == 'fluid' then q.fluid = true elseif p.name == A.item then q.rate.amount = (p.amount or (p.amount_min + p.amount_max) / 2) * (p.probability or 1) end end
   for _, m in ipairs(q.machines) do local e = prototypes.entity[m] o.kinds[m] = {speed = e.get_crafting_speed(), slots = e.module_inventory_size or 0} end
@@ -260,7 +262,8 @@ if pick then
       local w = c and c.circuit_enable_disable and c.circuit_condition
       if w and w.first_signal and nameof(w.first_signal) == A.item and w.comparator == '<' then q.target = w.constant end
       local put, box = e.get_inventory(defines.inventory.crafter_input), a.get_inventory(defines.inventory.chest)
-      q.lacks = {}
+      q.lacks, q.asks = {}, {}
+      for _, l in ipairs(a.get_logistic_sections().sections) do if l.active then for _, i in ipairs(slots(l)) do q.asks[#q.asks+1] = {name = i.name, count = i.min} end end end
       for _, i in ipairs(r.ingredients) do
         if i.type ~= 'fluid' and box.get_item_count(i.name) + (put and put.get_item_count(i.name) or 0) < i.amount then q.lacks[#q.lacks+1] = i.name end
       end
@@ -302,7 +305,7 @@ end
 for _, e in ipairs(surf.find_entities_filtered{ghost_type = 'electric-pole', force = force, area = area}) do pole(e.ghost_name, e.position, e.quality) end
 for _, n in ipairs(A.kinds) do
   local k, r = prototypes.entity[n], force.recipes[n]
-  if k and r and r.enabled then o.kinds[n] = {half = k.get_supply_area_distance(), wire = k.get_max_wire_distance(), width = k.tile_width} end
+  if k then o.kinds[n] = {known = r ~= nil and r.enabled, half = k.get_supply_area_distance(), wire = k.get_max_wire_distance(), width = k.tile_width} end
 end
 return helpers.table_to_json(o)`;
 /** Which of these rectangles nothing stands on. */
@@ -329,7 +332,7 @@ export async function readMallSite(h: Eyes, item: string, at: Pos): Promise<Site
   const r = await query(h.bridge, SITE, { ...args(h, at), item, ground: GROUND, machines: MACHINES, requester: REQUESTER, buffer: BUFFER, stock: [...MACHINES, REQUESTER, BUFFER, INSERTER, ...POLES, ...SPEEDS], speeds: SPEEDS });
   return {
     ...r, blocks: arr(r.blocks), ores: arr(r.ores), ghosts: arr(r.ghosts), near: arr(r.near), unreached: arr(r.unreached), unpowered: arr(r.unpowered), unread: arr(r.unread),
-    cells: arr<Standing>(r.cells).map((c) => ({ ...c, ...(c.lacks ? { lacks: arr<string>(c.lacks) } : {}) })), kinds: table(r.kinds), speeds: table(r.speeds),
+    cells: arr<Standing>(r.cells).map((c) => ({ ...c, ...(c.lacks ? { lacks: arr<string>(c.lacks), asks: arr<{ name: string; count: number }>(c.asks) } : {}) })), kinds: table(r.kinds), speeds: table(r.speeds),
     supply: table(r.supply), bag: table(r.bag), cell: cellIn(r.cell), ...(r.recipe ? { recipe: { ...r.recipe, machines: arr(r.recipe.machines), ingredients: arr(r.recipe.ingredients) } } : {}),
   };
 }
@@ -366,7 +369,7 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
   const machine = r.machines.find((m) => (s.supply[m] ?? 0) + (s.bag[m] ?? 0) > 0) ?? r.machines[0];
   const target = asked || Math.min(s.stack, TARGET);
   if (!Number.isInteger(target) || target < 1 || target > s.full) stop.push(`target is a whole number from 1 to ${s.full}, or 0 for ${Math.min(s.stack, TARGET)}`);
-  const spec: CellSpec = { item, recipe: r.name, machine, target, requests: r.ingredients.map((i) => ({ name: i.name, count: requestFor(i.amount) })), full: s.full };
+  const spec: CellSpec = { item, recipe: r.name, machine, target, requests: wanted(r, s.cells.find((c) => far(c, at) < 0.1)?.speed ?? s.kinds[machine]?.speed ?? 1, s.load), full: s.full };
   const here = s.cells.some((c) => Math.abs(c.x - at.x) < 0.1 && Math.abs(c.y - at.y) < 0.1);
   let next: string | undefined;
   if (s.cells.length && (cells === undefined ? !here : cells > s.cells.length)) { // more machines do not help one that starves
@@ -428,19 +431,37 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
   };
   const bad = async (b: Box, what: { name: string; position: Pos }[]) => (await o.claimed?.(b)) ?? (await guardedPlaces(h.bridge, h.name, what)).find(Boolean);
 
+  /** Raises the requests of cells that ask for too little, at their chests. */
+  const mend = async (s: Site, cells: Standing[]): Promise<void> => {
+    for (const c of cells.filter((x) => small(x, s).length)) {
+      const chest = { x: c.x + CELL.requester.x, y: c.y + CELL.requester.y }, held = await o.claimed?.(groundOf(c));
+      if (held) { (res.notes ??= []).push(`the requests of the cell at ${spotOf(c)} stay too small: ${held}`); continue; }
+      const me = (await h.self()).position;
+      if (far(me, chest) > REACH) { const w = await h.walkTo({ x: chest.x, y: chest.y + 2 }, 3, WALK_MS); if (!w.ok) { (res.notes ??= []).push(`the requests of the cell at ${spotOf(c)} stay too small: ${w.reason}`); continue; } }
+      for (const q of small(c, s)) {
+        if (endWanted()) refuse('stopped while the requests were raised: something else came first. Next: call again');
+        const r = await (o.request ?? chestRequest)(h, { name: REQUESTER, at: chest, item: q.name, count: q.want });
+        if (r.ok) { (res.mended ??= []).push(`${q.name} ${q.count} to ${q.want} at ${spotOf(chest)}`); c.asks = [...c.asks!.filter((a) => a.name !== q.name), { name: q.name, count: q.want }]; }
+        else (res.notes ??= []).push(`the request for ${q.name} at ${spotOf(chest)} stays ${q.count}: ${r.reason}`);
+      }
+    }
+  };
+
   type Plan = { s: Site; p: MallPlan; places: Pos[]; poles: { name: string; x: number; y: number }[]; dark?: string; instead?: string };
   /** What stands, where the cells go and how they get power: everything that is read before something is touched. */
   const plan = async (): Promise<Plan> => {
     try {
       const me = snapped((await h.self()).position), start = given ?? me;
       await show(start);
-      let s = await readMallSite(h, item, start), p = mallPlan(s, item, start, o.target ?? 0, o.cells);
+      let s = await readMallSite(h, item, start);
+      const by = [...s.cells].sort((a, b) => far(a, start) - far(b, start))[0], away = by?.net !== undefined && by.net !== s.network?.id;
+      if (away) { await show(by); s = { ...s, supply: (await readMallSite(h, item, by)).supply }; } // the cells live on the stock of their own network
+      let p = mallPlan(s, item, start, o.target ?? 0, o.cells);
       const need = (o.cells ?? 1) - s.cells.length, none = { s, p, places: [], poles: [] };
       if (!p.spec || p.stop.length || (p.here ? need <= 0 || o.cells === undefined : need <= 0)) return none;
 
       // ----- where -----
       const places = given && !p.here && !p.place.length ? [given] : [], port = s.port, square = (v: number, m: number, half: number) => Math.min(m + half - 6, Math.max(m - half + 6, v));
-      const by = [...s.cells].sort((a, b) => far(a, start) - far(b, start))[0];
       const from = snapped(places[0] ?? by ?? (port && !s.network ? { x: square(start.x, port.x, port.half), y: square(start.y, port.y, port.half) } : start));
       await show(from);
       const net = s.cells.find((c) => c.net !== undefined)?.net ?? s.network?.id, machine = p.spec.machine;
@@ -463,7 +484,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       const power = await planPoles(places, room.poles, room.kinds, s, async (boxes) => readBare(h, boxes));
       for (const q of power.poles) { const why = await bad(poleBox(q, room.kinds[q.name]!.width), [{ name: q.name, position: q }]); if (why) power.why ??= `the way of the poles is closed at ${spotOf(q)}: ${why}`; }
       const first = places[0]!, instead = given && !p.here && p.place.length ? `${spotOf(given)} was not taken: ${p.place.join('; ')}` : undefined;
-      if (first !== given) { // the plan is for the place chosen
+      if (first !== given || away) { // the plan is for the place chosen
         s = { ...await readMallSite(h, item, first), cells: s.cells }; // judged above
         p = mallPlan(s, item, first, o.target ?? 0, o.cells);
       }
@@ -482,15 +503,20 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     if (p.absent.length) res.not_in_network = p.absent;
     if (spec && s.cells.length) count(s);
     if (spec && at) res.cell = { machine: spec.machine, recipe: spec.recipe, at: spotOf(at), target: spec.target, requests: Object.fromEntries(spec.requests.map((r) => [r.name, r.count])), full_chest: spec.full };
-    if (p.here && spec && given && !places.length && !(p.stop.length && (o.cells ?? 1) > s.cells.length)) { // nothing is placed over it: only said how it is
+    const said = p.here && !!spec && !!given && !places.length && !(p.stop.length && (o.cells ?? 1) > s.cells.length);
+    if (!o.dryRun && spec && (said || !p.stop.length)) {
+      await mend(s, said ? s.cells.filter((c) => far(c, given!) < 0.1) : s.cells);
+      if (res.mended) { count(s); if (said) s.cell = (await readCell(h, given!)).cell; }
+    }
+    if (said && spec && given) { // nothing is placed over it: only said how it is, and its requests raised
       const has = s.cell.feeder?.condition, target = !o.target && has?.on && has.constant ? has.constant : spec.target; // no target named: the one it has
       const faults = cellFaults(s.cell, { ...spec, target }, MACHINES);
       report(res, s.cell, given, s, p);
       if (s.unread.length) (res.notes ??= []).push(`not read: ${s.unread.join('; ')}`);
       res.problems = [...faults, ...p.stop, ...p.place];
       res.ok = !res.problems.length;
-      res.line = `the cell of ${item} is here already${faults.length ? ', but not as it should be' : ''}; nothing was changed`;
-      if (!res.ok) { res.reason = `${res.line}: ${res.problems.join('; ')}`; res.next = 'set the recipe with set_recipe and the requests with chest_request; for a wrong wire or condition take the five parts up and call again'; }
+      res.line = `the cell of ${item} is here already${faults.length ? ', but not as it should be' : ''}; ${res.mended ? 'its requests were raised, nothing else changed' : 'nothing was changed'}`;
+      if (!res.ok) { res.reason = `${res.line}: ${res.problems.join('; ')}`; res.next = o.dryRun && s.cells.some((c) => far(c, given) < 0.1 && small(c, s).length) ? 'call again with dry_run false: it raises the requests' : 'set the recipe with set_recipe and the requests with chest_request; for a wrong wire or condition take the five parts up and call again'; }
       if (!res.problems.length) delete res.problems;
       return res;
     }
@@ -498,7 +524,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     if (!places.length || !at) { // as many stand as were asked for
       const still = s.cells.flatMap((c) => standsStill(c, s) ?? [])[0];
       res.ok = true;
-      res.line = `${s.cells.length} cells of ${item} stand already, ${o.cells} were asked for; nothing was changed`;
+      res.line = `${s.cells.length} cells of ${item} stand already, ${o.cells} were asked for; ${res.mended ? 'requests were raised, nothing else changed' : 'nothing was changed'}`;
       res.next = still?.next ?? 'nothing: they work by themselves';
       return res;
     }

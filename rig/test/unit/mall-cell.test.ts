@@ -51,15 +51,15 @@ function game(o: Set = {}) {
   const cellAt = (p: { x: number; y: number }) => s.cells[`${p.x},${p.y}`] ?? {};
   const site = (at: { x: number; y: number }): Site => ({
     version: '2.1.28', visible: true, item: true, stack: 50, full: 2400,
-    recipe: { name: ITEM, enabled: true, machines: ['assembling-machine-2', 'assembling-machine-3'], fluid: false, products: 1, rate: { energy: 20, amount: 1, bonus: 0 }, ingredients: [{ name: 'steel-plate', amount: 20 }, { name: 'battery', amount: 12 }, { name: 'electronic-circuit', amount: 20 }] },
+    recipe: { name: ITEM, enabled: true, machines: ['assembling-machine-2', 'assembling-machine-3'], fluid: false, products: 1, built: true, rate: { energy: 20, amount: 1, bonus: 0 }, ingredients: [{ name: 'steel-plate', amount: 20 }, { name: 'battery', amount: 12 }, { name: 'electronic-circuit', amount: 20 }] },
     blocks: [], ores: [], ghosts: s.ghosts.filter((g) => Math.abs(g.x - at.x) < 1.5 && g.y > at.y - 1.5 && g.y < at.y + 4.5), near: s.ghosts, water: 0, network: { id: 1, free: 5, all: 5 }, unreached: [], port: { x: 0, y: 0, half: 25 }, unpowered: [],
     supply: { 'steel-plate': 100, battery: 100, 'electronic-circuit': 100, 'assembling-machine-2': 1, 'requester-chest': 1, 'buffer-chest': 1, inserter: 2 }, bag: {}, cell: cellAt(at),
     cells: [...(o.stand ?? []), ...Object.entries(s.cells).filter(([, c]) => c.requester && c.buffer).map(([k]) => ({ name: 'assembling-machine-2', x: Number(k.split(',')[0]), y: Number(k.split(',')[1]), ghost: true }))],
-    kinds: { 'assembling-machine-2': { speed: 0.75, slots: 2 }, 'assembling-machine-3': { speed: 1.25, slots: 4 } }, speeds: { 'speed-module': 0.2 }, unread: [], ...o.site,
+    kinds: { 'assembling-machine-2': { speed: 0.75, slots: 2 }, 'assembling-machine-3': { speed: 1.25, slots: 4 } }, speeds: { 'speed-module': 0.2 }, load: 4, unread: [], ...o.site,
   });
   const lua = (code: string): unknown => {
     const A = JSON.parse(/\[==\[(.*?)\]==\]/s.exec(code)?.[1] ?? '{}');
-    if (code.endsWith(ROOM)) return { free: A.spots.map(o.free ?? (() => false)), poles: o.poles ?? [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }], kinds: { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1 }, substation: { half: 9, wire: 18, width: 2 } } };
+    if (code.endsWith(ROOM)) return { free: A.spots.map(o.free ?? (() => false)), poles: o.poles ?? [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }], kinds: { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1, known: true }, substation: { half: 9, wire: 18, width: 2, known: true } } };
     if (code.endsWith(BARE)) return A.boxes.map(() => true);
     if (code.endsWith(HAND)) return s.hand ? { name: 'blueprint', temporary: true, entities: s.hand.entities.map((e) => ({ ...e, wires: s.hand!.wires.filter((w) => w[0] === e.entity_number) })) } : {};
     if (code.endsWith(SITE)) return site(A);
@@ -304,9 +304,9 @@ test('the parts lie where the owner drew them', () => {
 // ---------- further cells ----------
 
 /** The case of 2026-12-25 on Vulcanus: one cell of advanced circuits at 96.5, 118.5, a cliff west of it, three wanted. */
-const CASE: Standing = { name: 'assembling-machine-2', x: 96.5, y: 118.5, net: 1, ghost: false, status: 'working', speed: 0.75, bonus: 0, slots: 2, empty: 2, have: 12, target: 200, lacks: [] };
+const CASE: Standing = { name: 'assembling-machine-2', x: 96.5, y: 118.5, net: 1, ghost: false, status: 'working', speed: 0.75, bonus: 0, slots: 2, empty: 2, have: 12, target: 200, lacks: [], asks: [{ name: 'electronic-circuit', count: 16 }, { name: 'plastic-bar', count: 16 }, { name: 'copper-cable', count: 32 }] };
 const CASE_ITEM = 'advanced-circuit';
-const recipe = { name: CASE_ITEM, enabled: true, machines: ['assembling-machine-2', 'assembling-machine-3'], fluid: false, products: 1, rate: { energy: 6, amount: 1, bonus: 0 }, ingredients: [{ name: 'electronic-circuit', amount: 2 }, { name: 'plastic-bar', amount: 2 }, { name: 'copper-cable', amount: 4 }] };
+const recipe = { name: CASE_ITEM, enabled: true, machines: ['assembling-machine-2', 'assembling-machine-3'], fluid: false, products: 1, built: false, rate: { energy: 6, amount: 1, bonus: 0 }, ingredients: [{ name: 'electronic-circuit', amount: 2 }, { name: 'plastic-bar', amount: 2 }, { name: 'copper-cable', amount: 4 }] };
 const stock = { 'electronic-circuit': 90, 'plastic-bar': 90, 'copper-cable': 90, 'assembling-machine-2': 3, 'requester-chest': 3, 'buffer-chest': 3, inserter: 6 };
 const POLE: Pole = { name: 'medium-electric-pole', x: 94, y: 116.5, half: 3.5, wire: 9 };
 /** East of the cliff only. */
@@ -373,6 +373,19 @@ test('the given place is not free, or none is given: the next free one is taken 
   assert.deepEqual([n.ok, Object.keys(none.s.cells)], [true, ['24.5,10.5']]);
 });
 
+test('called from outside the network: the cells are judged by the stock of their own', async () => {
+  const g = vulcanus({ me: { x: 130.5, y: 126.5 } }), raw = g.h.bridge.raw.bind(g.h.bridge);
+  g.h.bridge.raw = (async (q: { op: string; code?: string }) => {
+    const a = await raw(q as never) as unknown as { result: string };
+    if (!q.code?.endsWith(SITE) || !q.code.includes('"x":130.5')) return a;
+    const { network, ...rest } = JSON.parse(a.result) as Site;
+    return { ok: true, result: JSON.stringify({ ...rest, supply: {}, cells: [{ ...CASE, lacks: ['plastic-bar'] }] }) };
+  }) as never;
+  const r = await three(g);
+  assert.deepEqual([r.ok, r.reason, g.s.placed, r.missing_parts], [true, undefined, 2, undefined]);
+  assert.ok(g.me.x < 110, 'it walked there');
+});
+
 test('ground a teammate claims is passed over', async () => {
   const g = vulcanus(), r = await three(g, { cells: 2, claimed: async (b) => (b.left_top.y === 117 ? 'claimed by kit' : undefined) });
   assert.equal(r.ok, true, r.reason);
@@ -413,4 +426,39 @@ test('cells: 1 to 10', async () => {
     const g = vulcanus({ free: () => true, site: { supply: { ...stock, 'medium-electric-pole': 99 } } });
     assert.equal((await three(g, { cells, dryRun: true })).ok, ok, String(cells));
   }
+});
+
+// ---------- requests too small ----------
+
+/** As mall_cell had set them on 2026-12-25: one craft, and the machine waited for a robot after each. */
+const FEW: Standing = { ...CASE, status: 'item_ingredient_shortage', lacks: ['plastic-bar'], asks: [{ name: 'electronic-circuit', count: 3 }, { name: 'plastic-bar', count: 3 }, { name: 'copper-cable', count: 5 }] };
+const asker = () => { const asked: string[] = []; return { asked, request: (async (_h: unknown, q: { name: string; at: { x: number; y: number }; item: string; count: number }) => { asked.push(`${q.name} ${q.at.x},${q.at.y} ${q.count} ${q.item}`); return { ok: true }; }) as unknown as MallOptions['request'] }; };
+const RAISED = ['requester-chest 95.5,121.5 16 electronic-circuit', 'requester-chest 95.5,121.5 16 plastic-bar', 'requester-chest 95.5,121.5 32 copper-cable'];
+
+test('a cell that asks for too little: the refusal says it first, a dry run changes nothing, cells raises it and goes on', async () => {
+  const a = asker(), no = await three(vulcanus({ stand: [FEW] }), { cells: undefined, at: { x: 96.5, y: 110.5 }, request: a.request });
+  assert.match(no.reason!, /a minute then: first call again with x 96\.5, y 118\.5, dry_run false: its requester chest asks for only 3 electronic-circuit \(16 keep it at work\), 3 plastic-bar \(16 .*, 5 copper-cable \(32 .*, that call raises it; /);
+  const dry = await three(vulcanus({ stand: [FEW] }), { dryRun: true, request: a.request });
+  assert.match(dry.cells![0]!, /waits for robots to bring plastic-bar; its requester chest asks for only/);
+  assert.deepEqual(a.asked, []);
+  const g = vulcanus({ stand: [FEW] }), r = await three(g, { request: a.request });
+  assert.deepEqual([r.ok, a.asked, g.s.placed, r.mended!.length], [true, RAISED, 2, 3]);
+  const kept = asker(), k = await three(vulcanus({ stand: [FEW] }), { cells: 1, request: kept.request, claimed: async () => 'claimed by kit' });
+  assert.deepEqual([k.ok, kept.asked], [true, []]);
+  assert.match(k.notes!.join(), /stay too small: claimed by kit/);
+});
+
+test('called at the cell itself: a dry run says what is too small, the next call raises it', async () => {
+  const cell = cellOf(cellBlueprint({ item: CASE_ITEM, recipe: CASE_ITEM, machine: 'assembling-machine-2', target: 200, full: 2400, requests: FEW.asks! }, '2.1.28').entities, [[3, 1, 4, 1]]).cell;
+  const a = asker(), at = { x: 96.5, y: 118.5 };
+  const dry = await three(vulcanus({ stand: [FEW], site: { cell } }), { cells: undefined, at, dryRun: true, request: a.request });
+  assert.equal(dry.ok, false);
+  assert.match(dry.reason!, /requests 3 electronic-circuit, 3 plastic-bar, 5 copper-cable instead of/);
+  assert.match(dry.next!, /dry_run false: it raises the requests/);
+  const g = vulcanus({ stand: [FEW], site: { cell } });
+  g.s.cells['96.5,118.5'] = cell;
+  const r = await three(g, { cells: undefined, at, request: a.request });
+  assert.deepEqual([a.asked, g.s.placed, r.mended!.length], [RAISED, 0, 3]);
+  const big = asker(), more = await three(vulcanus({ stand: [{ ...CASE, asks: CASE.asks!.map((x) => ({ ...x, count: x.count * 9 })) }] }), { cells: 1, request: big.request });
+  assert.deepEqual([more.ok, big.asked, more.mended], [true, [], undefined], 'more than needed is left alone');
 });
