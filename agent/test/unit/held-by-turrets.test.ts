@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { lookAtAttack } from '../../../rig/src/attack-look.ts';
-import { Board, GUARD_FALL, GUARD_FALL_MS, GUARD_LOOK_MS, GUARD_TURRETS, type AlertKind, type PlaceSeen, type Standing } from '../../src/board.ts';
+import { Board, GUARD_FALL, GUARD_FALL_MS, GUARD_LOOK_MS, GUARD_LOST_MS, GUARD_TURRETS, type AlertKind, type PlaceSeen, type Standing } from '../../src/board.ts';
 import { attackText, attackWatch, fightTool, notWhole, noteTurrets, standingOf } from '../../src/fight-tool.ts';
 import { DEATH_KIND } from '../../src/death.ts';
 import { TeamNests, useNests } from '../../src/losses-nests.ts';
@@ -88,6 +88,16 @@ test('the same with those put up again and seen: they are no losses', () => with
     assert.equal(called(await calls(b, 'laser-turret', FELL, tick, rows(29)[i]!)), 0, String(i));
     if (i % 2) await b.laserLooks('otto', [{ ...rows(29)[i]!, tick: tick + 60, power: true }]); // at most 7 are down at once
   }
+}));
+
+test('lasers gone without a note of who took them (robots) count for GUARD_LOST_MS, then no more', () => withBoard(async (b, clock) => {
+  const moved = rows(29).slice(0, 18), now = [...rows(29).slice(18), ...moved.map((p) => ({ x: p.x + 1.5, y: p.y - 14 }))];
+  await b.laserLooks('otto', lasers(29));
+  await b.laserLooks('otto', [...moved.map((p) => ({ ...p, tick: 60, power: false, dead: true })), ...now.map((p) => ({ ...p, tick: 60, power: true }))]);
+  assert.equal(called(await calls(b, 'laser-turret', HIT, 100)), 1);
+  clock.t += GUARD_LOST_MS + 60_000;
+  await b.laserLooks('otto', now.map((p) => ({ ...p, tick: 76_000, power: true })));
+  assert.equal(called(await calls(b, 'laser-turret', HIT, 76_100)), 0);
 }));
 
 test('turrets a teammate picked up are no losses, whether missed on a screen before or after that; the same ones only missing are', async () => {

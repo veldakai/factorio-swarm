@@ -144,6 +144,8 @@ export const RAID_AMMO = 10;
 export const GUARD_TURRETS = 8;
 export const GUARD_FALL = 2;
 export const GUARD_FALL_MS = 2 * 60_000;
+/** A laser lost longer ago than this counts no more against a held place: it may have been moved, or given up. */
+export const GUARD_LOST_MS = 20 * 60_000;
 /** Whether they still have power and magazines is looked at on the map when nobody has seen them for this long. */
 export const GUARD_LOOK_MS = 3 * 60_000;
 /** A laser turret's range (data/base). */
@@ -1589,7 +1591,7 @@ export class Board {
 
   /**
    * How many working turrets hold the place, 0 when they do not or may not: under GUARD_TURRETS reach it, they fall faster than they are put up
-   * again (GUARD_FALL), too many of its lasers fell or are missing and nobody has seen them stand again, however slowly that went, a machine fell, or one or a character is hit where none reaches, more enemies than they can beat were seen, or somebody there asked for help.
+   * again (GUARD_FALL), too many of its lasers fell or were found missing within GUARD_LOST_MS and nobody has seen them stand again, a machine fell, or one or a character is hit where none reaches, more enemies than they can beat were seen, or somebody there asked for help.
    */
   private guarded(s: State, a: Attack): number {
     if (a.help) return 0;
@@ -1597,7 +1599,7 @@ export class Board {
     const machine = (b: string) => { const name = b.split('@')[0]!; return isMachine(name) && !/-robot$/.test(name); };
     if (n < GUARD_TURRETS || (a.lost ?? []).some((l) => machine(l.b)) || (a.hurt ?? []).some((h) => machine(h) && !reach(spotOf(h))) || (a.prey && !reach(a.prey))) return 0;
     if ((s.felled ?? []).filter((f) => now - f.at <= GUARD_FALL_MS && near(f, a) <= ATTACK_TILES).length > Math.max(GUARD_FALL, n / 4)) return 0;
-    const dead = (s.lasers ?? []).filter((l) => l.dead && near(l, a) <= LASER_TILES).length;
+    const dead = (s.lasers ?? []).filter((l) => l.dead && now - l.at <= GUARD_LOST_MS && near(l, a) <= LASER_TILES).length;
     if (dead > Math.max(GUARD_FALL, (n + dead) / 4)) return 0;
     return Math.max(a.worth ?? 0, a.foes ?? 0) > n * TURRET_WORTH ? 0 : n;
   }
