@@ -121,7 +121,7 @@ test('an outpost 60 tiles beyond the line, seen loaded five minutes ago, gets it
 });
 
 test('the western outpost and the oil outpost, last seen hours ago: the map shows them loaded, so they are served', async () => {
-  for (const [at, x, y] of [[{ x: -100, y: 60 }, -249, 85], [{ x: -120, y: 160 }, -326, 294]] as const) {
+  for (const [at, x, y] of [[{ x: -130, y: 60 }, -249, 85], [{ x: -230, y: 220 }, -326, 294]] as const) {
     const out = row(5, x, y), w = world({ guns: [...LINE.map((t) => ({ ...t })), ...out], at });
     await w.note(LINE, 5, { kind: P });
     await w.note(out, 80);
