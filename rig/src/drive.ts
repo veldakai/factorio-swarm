@@ -4,7 +4,7 @@
 import type { Player } from './player.ts';
 import type { Bridge, Step } from './bridge.ts';
 import { Cancelled, cleanup, inputStop, type StopReason } from './cancel.ts';
-import { CAR, speedFor, speeds, TANK, wrap, type Body, type Way } from './drive-path.ts';
+import { CAR, speedFor, speeds, STOPS_CAR, TANK, wrap, type Body, type Way } from './drive-path.ts';
 import { KEYS } from './keys.ts';
 import { CHARTED, query, type Pos } from './senses.ts';
 import { BLOCK, type ReadBlock } from './wayfind.ts';
@@ -68,6 +68,28 @@ table.sort(out, function(a, b) return a.count > b.count end)
 return #out > 0 and helpers.table_to_json(out) or '[]'`;
 /** What the trunk of the vehicle the player sits in holds: its inventory shows it beside the bag. Empty on foot. */
 export const readTrunk = (b: Bridge, player: string): Promise<{ name: string; count: number }[]> => query(b, TRUNK, { player });
+
+const TOUCHED = `local P = game.get_player(A.player)
+local v = P.vehicle
+if not v then return '{}' end
+` + STOPS_CAR + `
+local o, a, box = v.position, v.orientation * 2 * math.pi, v.prototype.collision_box.right_bottom
+local fx, fy = math.sin(a), -math.cos(a)
+local name, least = nil, A.gap
+for _, e in ipairs(P.surface.find_entities_filtered{area = {{o.x - 3, o.y - 3}, {o.x + 3, o.y + 3}}, collision_mask = STOPS}) do
+  if e ~= v and e.type ~= 'character' and not over(e) then
+    -- From the vehicle to the nearest point of its box, along the vehicle and sideways.
+    local b = e.bounding_box
+    local dx = math.max(b.left_top.x, math.min(b.right_bottom.x, o.x)) - o.x
+    local dy = math.max(b.left_top.y, math.min(b.right_bottom.y, o.y)) - o.y
+    local along, side = dx * fx + dy * fy, math.abs(dy * fx - dx * fy)
+    local gap = math.max(along - box.y, side - box.x)
+    if along > 0 and gap < least then name, least = e.name, gap end
+  end
+end
+return helpers.table_to_json{name = name}`;
+/** What the front of the own vehicle stands against, by name: the screen shows it right there. Undefined: nothing that near. */
+export const touched = async (b: Bridge, player: string): Promise<string | undefined> => (await query(b, TOUCHED, { player, gap: 0.6 })).name;
 
 export const parkedNear = (b: Bridge, player: string, radius: number): Promise<Parked[]> => query(b, PARKED, { player, radius });
 
@@ -230,6 +252,8 @@ export type DriveHands = Pick<Player, 'bridge' | 'name' | 'seq' | 'key' | 'tap' 
 export type Drove = {
   ok: boolean; reason?: string; interrupted?: StopReason;
   position: Pos; seconds: number; tiles: number; crashes: number; health: number; maxHealth: number;
+  /** What it ran into or stands against, by name ("a pipe-to-ground"). */
+  hit?: string;
   /** The vehicle is gone: destroyed under way. */
   lost?: boolean;
   /** Enemies hold it up: back a little and on along the same way at once. */
@@ -366,6 +390,13 @@ export async function driveWay(h: DriveHands, first: Way[], o: { maxMs: number; 
   let still = 0, looked = 0, blocked = '', asked = -Infinity, asking = false, looking = false, watched = v.tick, watching = false, wished = -Infinity, wishing = false, gasAt = -Infinity, measured = o.lag !== undefined;
   const shown = (ticks: number) => { const t = Math.max(2, Math.min(MOST_LAG, ticks)); lag = measured ? lag + (t - lag) * 0.4 : t; measured = true; };
   const mob = async () => !!o.enemy && await o.enemy().catch(() => false);
+  /** A crash with the name of what it hit. A failed look is told, the crash counts all the same. */
+  const crash = async (verb: string, unknown: string, more: Partial<Drove> = {}): Promise<Drove> => {
+    let name: string | undefined, failure = '';
+    try { name = await touched(h.bridge, h.name); } catch (e) { if (e instanceof Cancelled) throw e; failure = ` (what it was could not be read: ${(e as Error).message})`; }
+    const hit = name && `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
+    return done(false, hit ? `${verb} ${hit}` : unknown + failure, { again: true, crashes: 1, ...(hit ? { hit } : {}), ...more });
+  };
   const done = (ok: boolean, reason?: string, more: Partial<Drove> = {}): Drove => ({ ok, ...(reason ? { reason } : {}), position: v!.position, seconds: (Date.now() - t0) / 1000, tiles, crashes: 0, health: v!.health, maxHealth: v!.maxHealth, lag, ...more });
   // Braking latches: with the other pedal pressed in the same frame, or held until it stands, the vehicle goes on braking for as long
   // as a pedal is down (measured on 2.1.28). So between two pedals, and once it stands, both are up for PEDAL_TICKS.
@@ -430,10 +461,13 @@ export async function driveWay(h: DriveHands, first: Way[], o: { maxMs: number; 
     if (!stopping && Math.abs(v.speed) < 0.5 && (index >= way.length - 2 || (index >= way.length - LAST && Math.hypot(v.position.x - last.x, v.position.y - last.y) < 2))) return done(true);
     if (!stopping && round.on) { stand = { reason: 'somebody stands on the way', again: true, person: round.on }; return undefined; }
     // A brake let go goes on for the lag: what the game shows counts, not the key.
-    if (!stopping && gas !== -1 && was.gas !== BRAKING && v.gas !== BRAKING && was.speed - v.speed > CRASH_DROP && !(await mob())) return done(false, 'ran into something', { again: true, crashes: 1 });
+    if (!stopping && gas !== -1 && was.gas !== BRAKING && v.gas !== BRAKING && was.speed - v.speed > CRASH_DROP && !(await mob())) return crash('ran into', 'ran into something');
     still = p.gas === 1 && Math.abs(v.speed) < 0.5 ? still + v.tick - was.tick : 0;
     if (!stopping && still > STUCK_TICKS / 2 && v.fuel && await mob()) return done(false, 'held up by enemies', { again: true, mob: true });
-    if (!stopping && still > STUCK_TICKS) return done(false, v.fuel ? 'did not move' : 'the fuel ran out', { again: v.fuel > 0, crashes: v.fuel ? 1 : 0, keys: `gas key ${gas} for ${v.tick - gasAt} ticks, the game shows ${v.gas}, lag ${Math.round(lag)}` });
+    if (!stopping && still > STUCK_TICKS) {
+      const keys = `gas key ${gas} for ${v.tick - gasAt} ticks, the game shows ${v.gas}, lag ${Math.round(lag)}`;
+      return v.fuel ? crash('did not move against', 'did not move', { keys }) : done(false, 'the fuel ran out', { again: false, keys });
+    }
     if (!stopping && p.off > OFF_TILES && (p.off > OFF_IN_MOB || !(await mob()))) return done(false, 'came off the way', { again: true });
     if (!stopping && blocked) return done(false, blocked, { again: true });
     if (o.people && !watching && v.tick - watched >= PEOPLE_TICKS) {

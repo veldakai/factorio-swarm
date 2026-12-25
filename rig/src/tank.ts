@@ -5,7 +5,7 @@ import type { Step } from './bridge.ts';
 import { Cancelled, cleanup, inputStop, rest, STOP_WORDS, stoppable, type StopReason } from './cancel.ts';
 import type { Combat } from './combat.ts';
 import { besides, driveWay, enter, leave, parkedNear, peopleNear, readVehicle, restingPlace, standStill, type Drove, type Vehicle } from './drive.ts';
-import { planDrive, readGround, speedFor, speeds, TANK, wrap, type Body, type Drive, type Way } from './drive-path.ts';
+import { planDrive, readGround, speedFor, speeds, STOPS_CAR, TANK, wrap, type Body, type Drive, type Way } from './drive-path.ts';
 import { centre, characterSlot, coveringWindows, descendants, entitySlot, readTree, type Tree } from './layout.ts';
 import { KEYS } from './keys.ts';
 import { ENEMY_CLOSE, inGuiBand, MAIN_SIZE, OUT_TILES, SLOTS, type Player, type Result } from './player.ts';
@@ -700,14 +700,14 @@ export async function unstick(h: TankHands, v: Vehicle, was?: Tried): Promise<Tr
 }
 
 const AHEAD_BOX = `local P = game.get_player(A.player)
-local v, out = P.vehicle, {}
+` + STOPS_CAR + `local v, out = P.vehicle, {}
 if not v or P.render_mode ~= defines.render_mode.game then return '[]' end
 local o, a = v.position, v.orientation * 2 * math.pi
 local fx, fy = math.sin(a), -math.cos(a)
-for _, e in ipairs(P.surface.find_entities_filtered{position = o, radius = A.tiles, collision_mask = 'player'}) do
+for _, e in ipairs(P.surface.find_entities_filtered{position = o, radius = A.tiles, collision_mask = STOPS}) do
   local dx, dy = e.position.x - o.x, e.position.y - o.y
   local along, side = dx * fx + dy * fy, math.abs(dy * fx - dx * fy)
-  if e ~= v and along > 0 and side < 3 then out[#out + 1] = {x = e.position.x, y = e.position.y, name = e.name, along = along, side = side, own = e.force == P.force} end
+  if e ~= v and not over(e) and along > 0 and side < 3 then out[#out + 1] = {x = e.position.x, y = e.position.y, name = e.name, along = along, side = side, own = e.force == P.force} end
 end
 table.sort(out, function(p, q) return p.along < q.along end)
 return #out > 0 and helpers.table_to_json(out) or '[]'`;

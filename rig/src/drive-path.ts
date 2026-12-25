@@ -1,7 +1,8 @@
 // A way for a car over the known map: A* in 1 tile cells for the least driving time (narrow places are slow, open
 // ground is fast), then a smooth line with a speed for every tile of it. Read-only. The ground is what the map shows:
 // water, cliffs, trees, rocks and buildings stand in the way, belts and floor do not. Uncharted land counts as
-// probably open. Keeps away from the nests and worms the player knows of. The driving itself is drive.ts.
+// probably open. What is solid for a car is asked by the car's own collision mask: more than for a walker, first of all
+// the ends of underground pipes. Keeps away from the nests and worms the player knows of. The driving itself is drive.ts.
 import type { Bridge } from './bridge.ts';
 import { CHARTED, query, type Pos } from './senses.ts';
 import { BLOCK, type ReadBlock } from './wayfind.ts';
@@ -41,6 +42,9 @@ const UNKNOWN_SPEED = 12, START_SPEED = 2, START_TILES = 5;
 /** Tiles round a person that count as solid: with the room a car needs beside it the way keeps some 4 tiles off. */
 const PERSON = 2;
 const BESIDE_START = 1.6; // tiles from the start that stay free when somebody stands right beside the car
+/** Nearer than this to something solid the car scrapes along it, and a gap is one tile wide. Only a start may be that near. */
+const TIGHT = 1.4;
+const SQUEEZE = 10; // seconds a step nearer to something solid than TIGHT counts, or one across its corner: away from it first, then round
 const EAGER = 1.15; // A* weight: a little off the best way for far less searching
 const SLICE_MS = 40;
 const SLOW = 1;
@@ -54,11 +58,18 @@ export function speedFor(clear: number, top: number): number {
   return Math.min(v, top);
 }
 
+/** Lua: the layers that stop a car (the tank has the same). A thing with any of them is solid: buildings and trees, and unlike for a walker pipe-to-ground.
+ *  Not belts, rails, rail signals and heat pipes. over(e): a train on an elevated rail, under which a car passes. */
+export const STOPS_CAR = `local STOPS = prototypes.entity.car.collision_mask.layers
+local TRAIN = {locomotive = true, ['cargo-wagon'] = true, ['fluid-wagon'] = true, ['artillery-wagon'] = true, ['infinity-cargo-wagon'] = true}
+local function over(e) return TRAIN[e.type] and e.draw_data.height > 1 end
+`;
+
 // '0' open, 'b' open with a belt on it (a car left there would be carried off), '1' blocked, 'w' water or cliff, '?' not charted. Other than for a walker, inserters and small poles count.
-// Gates count as open, units as gone by the time the car comes, people are looked at apart (drive.ts peopleNear); A.mine is the own car's place.
+// Gates count as open, units and rolling trains as gone by the time the car comes, people are looked at apart (drive.ts peopleNear); A.mine is the own car's place.
 const GROUND = `local P = game.get_player(A.player)
 local S = P.surface
-` + CHARTED + `
+` + CHARTED + STOPS_CAR + `
 local x0, y0, n = A.x, A.y, A.size
 local cell = {}
 for cy = 0, n / 32 - 1 do for cx = 0, n / 32 - 1 do
@@ -66,17 +77,17 @@ for cy = 0, n / 32 - 1 do for cx = 0, n / 32 - 1 do
   if not charted(lx, ly) then
     for j = 0, 31 do for i = 0, 31 do cell[(cy * 32 + j) * n + cx * 32 + i + 1] = '?' end end
   else
-    for _, t in ipairs(S.find_tiles_filtered{area = {{lx, ly}, {lx + 32, ly + 32}}, collision_mask = 'player'}) do
+    for _, t in ipairs(S.find_tiles_filtered{area = {{lx, ly}, {lx + 32, ly + 32}}, collision_mask = STOPS}) do
       local i, j = t.position.x - x0, t.position.y - y0
       if i >= 0 and j >= 0 and i < n and j < n then cell[j * n + i + 1] = 'w' end
     end
   end
 end end
 local skip = {character = true, unit = true, gate = true, ['spider-vehicle'] = true, ['spider-leg'] = true, ['spider-unit'] = true, ['combat-robot'] = true, ['entity-ghost'] = true, fish = true}
-for _, e in ipairs(S.find_entities_filtered{area = {{x0, y0}, {x0 + n, y0 + n}}, collision_mask = 'player'}) do
+for _, e in ipairs(S.find_entities_filtered{area = {{x0, y0}, {x0 + n, y0 + n}}, collision_mask = STOPS}) do
   local p = e.position
   local own = e.type == 'car' and A.mine and math.abs(p.x - A.mine.x) < 1 and math.abs(p.y - A.mine.y) < 1
-  if not skip[e.type] and not own and shown(e) then
+  if not skip[e.type] and not own and shown(e) and not (TRAIN[e.type] and (e.speed ~= 0 or over(e))) then
     local c = e.type == 'cliff' and 'w' or '1'
     for _, b in ipairs({e.bounding_box, e.secondary_bounding_box}) do
       -- A slanted thing (most cliffs) has its box given upright with its turn, as in wayfind.ts. A tile counts when the box touches it by 0.1 or more.
@@ -264,7 +275,8 @@ async function search(read: ReadBlock, from: Pos, target: Pos, body: Body, least
       const near = dist(at(n), from) <= START_TILES;
       if (clear[n]! < least && !(near && clear[n]! >= 1)) continue;
       const v = clear[n]! < least ? START_SPEED : cells[n] === UNKNOWN ? Math.min(UNKNOWN_SPEED, speedFor(clear[n]!, body.top)) : speedFor(clear[n]!, body.top);
-      const c = g[k]! + ((di && dj ? Math.SQRT2 : 1) / v) * (zone[n] ? DANGER : 1) * (cells[n] === UNKNOWN ? DARK : 1);
+      const squeeze = clear[n]! < TIGHT && (clear[n]! < clear[k]! || (di && dj && (solid(j * w + a) || solid(b * w + i)))) ? SQUEEZE : 0;
+      const c = g[k]! + squeeze + ((di && dj ? Math.SQRT2 : 1) / v) * (zone[n] ? DANGER : 1) * (cells[n] === UNKNOWN ? DARK : 1);
       if (c < g[n]!) { g[n] = c; prev[n] = k; push(c + h0(n), n); }
     }
   }
@@ -289,6 +301,7 @@ function pull(path: Pos[], room: (p: Pos) => number, dark: (p: Pos) => boolean):
   for (let n = 0; n < path.length - 1;) {
     let next = n + 1, need = 5, blind = false;
     for (let m = n + 1; m <= Math.min(path.length - 1, n + 90); m++) {
+      if (need < TIGHT && room(path[m - 1]!) >= TIGHT) break; // out of the tight start: a cut on from here would lead through any gap as tight
       need = Math.min(need, room(path[m]!));
       blind ||= dark(path[m]!);
       const a = path[n]!, b = path[m]!, steps = Math.ceil(dist(a, b) * 2);

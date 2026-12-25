@@ -69,7 +69,7 @@ import { readGhostsIn, readHeld } from './routines/remove-ghosts.ts';
 import * as go from './routines/platform-go.ts';
 import { readPlanets, readSilos, readTrip, readWorn } from './routines/passenger.ts';
 import * as platformLook from './routines/platform-look.ts';
-import { parkedNear, peopleNear, readTrunk, readVehicle } from './drive.ts';
+import { parkedNear, peopleNear, readTrunk, readVehicle, touched } from './drive.ts';
 import { readGround } from './drive-path.ts';
 import { carUsers, readFuel } from './routines/drive-to.ts';
 import { readSpeeds } from './routines/drive-away.ts';
@@ -205,6 +205,7 @@ export const READS: SenseRead[] = [
   read('drive.ts', 'readVehicle', async (s) => (await readVehicle(s.b, s.player)) ?? 'on foot', () => 'sitting in a vehicle only'),
   read('drive.ts', 'parkedNear', (s) => parkedNear(s.b, s.player, 50), () => 'a parked car, if any'),
   read('drive.ts', 'peopleNear', (s) => peopleNear(s.b, s.player, 200), () => 'other people in sight, if any'),
+  read('drive.ts', 'touched', async (s) => (await touched(s.b, s.player)) ?? 'nothing', () => 'sitting in a vehicle against something only'),
   read('drive.ts', 'readTrunk', (s) => readTrunk(s.b, s.player), () => 'sitting in a vehicle only'),
   read('routines/drive-to.ts', 'carUsers', async (s) => carUsers(s.b, s.player, [s.pos, ...(await parkedNear(s.b, s.player, 50)).map((c) => c.position)]), () => 'a parked car, if any'),
   read('routines/drive-to.ts', 'readFuel', async (s) => { const c = (await parkedNear(s.b, s.player, 50))[0]; return (await readFuel(s.b, s.player, c?.position)) ?? 'on foot, no own car near'; }, () => 'sitting in a vehicle or a parked one near only'),
