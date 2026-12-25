@@ -6,7 +6,7 @@ import { memDir } from './mem-disk.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { coalSupply, fuelBesidesCoal, isFuel } from '../../../rig/src/fed.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
-import { boilerRate, burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
+import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
 import { makeUpkeep, boardBoilerTeam, FILL_TICKS, QUICK_GAP_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
@@ -118,8 +118,7 @@ test('the belt is torn: one line for the team with the place, and the fuel that 
   const dry = (await posts(board)).filter((t) => t.startsWith('boiler-dry -168.5,125:'));
   assert.equal(dry.length, 1);
   assert.match(dry[0]!, /seen dry; the transport-belt at -160\.5, 122\.5 .* is gone/);
-  // the plant draws 1.8 MW: 5 solid fuel last half a minute, and the belt is still torn: the line stays
-  for (let i = 0; i < 40; i++) see(otto!.memory, { name: 'lab', position: { x: 300 + 3 * i, y: 0 }, status: 'working' }, T);
+  // 5 solid fuel last half a minute at full load, and the belt is still torn: the line stays
   world.tick += 600; world.fuel = 5;
   const look = async () => { see(otto!.memory, boiler(-168.5, 'working', 5), world.tick); await otto!.up.step(); };
   const told = async () => (await posts(board)).filter((t) => /^boiler-(dry|fed) -168/.test(t));
@@ -235,19 +234,17 @@ test('a boiler that is not there any more is no dry boiler', async () => {
   assert.deepEqual(await posts(board), []);
 });
 
-test('a dry line is taken back by fuel for 3 minutes, not by less', async () => {
-  for (const [seconds, stays] of [[179, true], [180, false]] as const) {
-    const board = new Board(memDir('alarm-')), team = boardBoilerTeam(board, 'kit', async () => T + 600);
-    const b = { name: 'boiler', position: { x: -10.5, y: 125 } };
-    await team.report(b, { short: { runsDryInSeconds: 0, wanted: 'bring coal' } });
-    const a = agent('otto', board, { tick: T + 1200, fuel: 0 });
-    see(a.memory, boiler(-10.5, 'working', 0), T + 1200);
-    const rate = boilerRate(a.memory, { tick: T + 1200, wall: 0 }, burn);
-    see(a.memory, boiler(-10.5, 'working', seconds * rate, 'coal'), T + 1200);
+test('a dry line is taken back by fuel for 3 minutes at full load, or at a measured rate; a rate only reckoned does not count', async () => {
+  // 81 coal last 180 s at 1.8 MW; 50 coal last 111 s, or 5 min at the measured 10 coal a minute
+  for (const [n, item, before, words] of [[26, 'solid-fuel', undefined, undefined], [27, 'solid-fuel', undefined, 'fuel for about 3 min'], [50, 'coal', undefined, undefined], [40, 'coal', 50, 'fuel for about 4 min'], [29, 'coal', 39, undefined], [30, 'coal', 40, 'fuel for about 3 min']] as const) {
+    const board = new Board(memDir('alarm-')), b = { name: 'boiler', position: { x: -10.5, y: 125 } };
+    await boardBoilerTeam(board, 'kit', async () => T - 7200).report(b, { short: { runsDryInSeconds: 0, wanted: 'bring coal' } });
+    const world = { tick: T - 3600, fuel: 0 }, a = agent('otto', board, world), all = async () => (await posts(board)).filter((t) => /^boiler-(dry|fed)/.test(t));
+    if (before) { see(a.memory, boiler(-10.5, 'working', before, item), T - 3600); await a.up.step(); assert.match((await all())[0]!, /^boiler-dry/, 'not measured yet'); }
+    world.tick = T;
+    see(a.memory, boiler(-10.5, 'working', n, item), T);
     await a.up.step();
-    const all = (await posts(board)).filter((t) => /^boiler-(dry|fed)/.test(t));
-    assert.equal(all.some((t) => t.startsWith('boiler-dry')), stays, `${seconds} s`);
-    if (!stays) { assert.match(all[0]!, /^boiler-fed -10\.5,125: a look shows fuel for about 3 min/); assert.doesNotMatch(all[0]!, /bring nothing/); }
+    if (words) assert.deepEqual(await all(), [`boiler-fed -10.5,125: a look shows ${words}`]); else assert.match((await all())[0]!, /^boiler-dry/, `${n} ${item}`);
   }
 });
 
