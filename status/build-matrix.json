@@ -2420,7 +2420,30 @@
           "title": "The cargo ship flies round trips without U-turns or hanging",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "review fixes: paused ship keeps its stop, no second unload of the silo"
+          "note": "platform_go: hold after another stopped order, go_anyway with another plan, pause under fluid, pair sweep",
+          "loadable": false
+        },
+        {
+          "id": "laser-for-gun-1",
+          "title": "Lost gun turrets are replaced by laser turrets",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "three tests red at landing: find cause and fix",
+          "loadable": true,
+          "loadableAt": "bf72ec362bbed8e57d4aeaed7935285d4fa761e4"
+        },
+        {
+          "id": "byproduct-blocks-1",
+          "title": "Say when a full by-product (petroleum gas) blocks the refineries and what stands still behind it",
+          "state": "todo",
+          "changed": "2026-12-25"
+        },
+        {
+          "id": "big-drills-1",
+          "title": "build_mine lays big mining drills (5x5) when they are in stock; drop point and swap of old drills",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "build_mine lays big mining drills when in stock"
         }
       ]
     },
@@ -2633,6 +2656,12 @@
           "note": "review of evening-37 merge and follow-ups",
           "loadable": true,
           "loadableAt": "150c9783331ea646e3d5d172ba0a978583802a87"
+        },
+        {
+          "id": "plastic-goal-any-planet",
+          "title": "The plastic goal counts any planet and the ship, not only coal on Nauvis",
+          "state": "todo",
+          "changed": "2026-12-25"
         }
       ]
     },
@@ -2724,6 +2753,13 @@
           "changed": "2026-12-24",
           "loadable": true,
           "loadableAt": "150c9783331ea646e3d5d172ba0a978583802a87"
+        },
+        {
+          "id": "focus-card-1",
+          "title": "Focus scene: the big agent has a card with place, role, what it does and why",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "reviewing eedac6ff 9eff1957"
         }
       ]
     },
@@ -2866,11 +2902,24 @@
         {
           "id": "branch-clean-1",
           "title": "swarm work branch clean: remove stale branches, bundle backup first",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "second review of the three fixes",
           "loadable": true,
           "loadableAt": "2968cb0ba97e48747e619492dcc4d312ee7c9946"
+        },
+        {
+          "id": "board-fast-fixes",
+          "title": "Shared board: old-lock and release checks, reads not behind late notes",
+          "state": "todo",
+          "changed": "2026-12-25",
+          "note": "three tests red at landing: find cause and fix"
+        },
+        {
+          "id": "order-surface-1",
+          "title": "An order that only mentions another planet is not taken as an order for that planet",
+          "state": "todo",
+          "changed": "2026-12-25"
         }
       ]
     },

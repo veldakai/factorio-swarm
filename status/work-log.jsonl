@@ -1677,3 +1677,21 @@
 {"at":"2026-12-25T13:38:14.886Z","item":"ship-cycle-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"fourth review of ship-cycle-2 at 3d7231db"}
 {"at":"2026-12-25T13:38:15.247Z","item":"board-fast-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing board lock, late notes, chest-kind reads"}
 {"at":"2026-12-25T13:41:51.746Z","item":"ship-cycle-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"review fixes: paused ship keeps its stop, no second unload of the silo"}
+{"at":"2026-12-25T13:48:37.904Z","item":"laser-for-gun-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"gun turret losses rebuilt as lasers"}
+{"at":"2026-12-25T13:52:53.669Z","item":"laser-for-gun-1","phase":"review","agent":"rig-builder","model":"claude-sonnet-5-6","note":"built at 608a67da, waiting for work-reviewer"}
+{"at":"2026-12-25T13:53:26.119Z","item":"board-fast-fixes","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"four review findings on the faster shared board"}
+{"at":"2026-12-25T13:53:27.013Z","item":"ship-cycle-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"third review: 3d7231db..3306b3a1, stop/repeat of ship orders"}
+{"at":"2026-12-25T13:53:46.390Z","item":"laser-for-gun-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 608a67da"}
+{"at":"2026-12-25T13:55:31.626Z","item":"board-fast-fixes","phase":"review","note":"review of ad7e0b43: reads overtaking the own write, lock release and takeover"}
+{"at":"2026-12-25T13:56:01.506Z","item":"laser-for-gun-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"round two: nine review findings on gun turret to laser"}
+{"at":"2026-12-25T13:57:21.897Z","item":"ship-cycle-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"platform_go: hold after another stopped order, go_anyway with another plan, pause under fluid, pair sweep"}
+{"at":"2026-12-25T14:06:15.082Z","item":"laser-for-gun-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 264481c7: nine fixes of the laser-for-gun change"}
+{"at":"2026-12-25T14:09:15.711Z","item":"laser-for-gun-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"third round: unreachable laser chest, power outage, dead pole, stopped call, chest limit"}
+{"at":"2026-12-25T14:15:26.230Z","item":"laser-for-gun-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"third review: 264481c7..f0cdcc0e"}
+{"at":"2026-12-25T14:20:32.216Z","item":"laser-for-gun-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"laser-for-gun-4 review fixes and evening-57 batch"}
+{"at":"2026-12-25T14:22:26.276Z","item":"laser-for-gun-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 9ebb4d82 and merge a1038fd7"}
+{"at":"2026-12-25T14:30:02.284Z","item":"focus-card-1","phase":"build","agent":"stream-engineer","model":"claude-opus-5-6","note":"Focus card: layout, engine, overlay"}
+{"at":"2026-12-25T14:36:57.096Z","item":"focus-card-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing eedac6ff 9eff1957"}
+{"at":"2026-12-25T14:36:59.137Z","item":"laser-for-gun-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"three tests red at landing: find cause and fix"}
+{"at":"2026-12-25T14:36:59.268Z","item":"board-fast-fixes","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"three tests red at landing: find cause and fix"}
+{"at":"2026-12-25T14:38:20.828Z","item":"big-drills-1","phase":"build","agent":"ts-builder","model":"claude-opus-5-6","note":"build_mine lays big mining drills when in stock"}
