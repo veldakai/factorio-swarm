@@ -9,6 +9,8 @@ export const CHANGE_MS = 3 * 60_000;
 export const WORK_MIN = 5;
 /** A pack made at this share of what the labs would use is enough without any lying about. */
 export const FAIR = 0.75;
+/** A technology at least this far done goes before the others that can run. */
+export const ADVANCED = 0.5;
 /** A technology that stood still is not tried again as a stand-in for this long, unless its packs suffice. */
 export const STOOD_MS = 20 * 60_000;
 
@@ -44,9 +46,11 @@ export function enough(t: Tech, s: Supply, now: number, o: { labs?: number; need
   const need = Math.min(fullPace(t, o.labs), o.need ?? Infinity);
   return packsOf(t).every(([p, n]) => (s.made[p] ?? 0) / n >= FAIR * need || feeds({ ...t, packs: { [p]: n } }, s, now, o.stood) >= need);
 }
-/** The pack that feeds a technology least. */
-export const scarcest = (t: Tech, s: Supply): string =>
-  packsOf(t).map(([p, n]) => ({ p, per: ((s.made[p] ?? 0) + (s.stock[p] ?? 0) / WORK_MIN) / n })).sort((a, b) => a.per - b.per)[0]?.p ?? '';
+/** The pack that feeds a technology least. held: the share of the labs seen inside that hold each pack; it says more than what lies about. */
+export const scarcest = (t: Tech, s: Supply, held?: Packs): string =>
+  packsOf(t).map(([p, n]) => ({ p, in: held?.[p] ?? 0, per: ((s.made[p] ?? 0) + (s.stock[p] ?? 0) / WORK_MIN) / n })).sort((a, b) => a.in - b.in || a.per - b.per)[0]?.p ?? '';
+/** There is a sign of the pack: some lie in a lab, on a belt or in a chest seen, or it is made at more than a trickle. */
+export const there = (p: string, s: Supply, pace = 1): boolean => (s.stock[p] ?? 0) > 0 || (s.made[p] ?? 0) >= Math.min(1, pace / 2);
 
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /** What is denied up to the end of the clause, and what only for the names right behind it. */
@@ -109,7 +113,7 @@ export type Choice = {
   view: Pick<ResearchView, 'available' | 'queue'>; current: string; supply: Supply; now: number;
   /** Units a minute the labs did of the current technology lately. */ pace?: number;
   labs?: number; wishes?: string[]; stood?: Record<string, Stood>;
-  /** Packs that can be had, when nobody has seen inside a lab: tried when nothing better is known. */ known?: string[];
+  /** Packs that can be had, when nobody has seen inside a lab: tried when nothing better is known; one the current technology does not need has to be there at all. */ known?: string[];
   queueMax: number;
   /** Never taken out of a full queue: what humans ordered, and the one that waits. */ keep?: string[];
   /** Queued by the duty only to fill in: it counts as not queued. */ fill?: string[];
@@ -126,17 +130,18 @@ export function standIn(o: Choice): Tech | undefined {
   // a trickle is no work; few packs in sight may be: not every lab is looked into
   let list = open.filter((t) => feeds(t, o.supply, o.now, stoodOf(t)) >= Math.min(1, fullPace(t, o.labs) / 2) && share(t) >= 2 * now);
   if (!list.length && o.known && cur) {
-    list = open.filter((t) => Object.keys(cur.packs).some((p) => !t.packs[p]) && Object.keys(t.packs).every((p) => o.known!.includes(p)));
+    list = open.filter((t) => Object.keys(cur.packs).some((p) => !t.packs[p]) && Object.keys(t.packs).every((p) => o.known!.includes(p) && (!!cur.packs[p] || there(p, o.supply, fullPace(t, o.labs)))));
   }
   // a full queue loses an entry only when none of it can run, and never one that is kept
   if (o.view.queue.length >= o.queueMax && (list.some(queued) || o.view.queue.every((n) => n === o.current || o.keep?.includes(n)))) list = list.filter(queued);
   const best = Math.max(0, ...list.map(share));
   const wish = (t: Tech) => { const i = o.wishes?.indexOf(t.name) ?? -1; return i >= 0 && share(t) >= FAIR * best ? i : Infinity; };
   const place = (t: Tech) => (queued(t) ? o.view.queue.indexOf(t.name) : Infinity);
-  // What feeds under a quarter of the labs the best one feeds cannot run. Of the others queued ones first, and endless ones after the rest of their kind.
+  const advanced = (t: Tech) => (share(t) >= best / 4 && t.progress >= ADVANCED ? t.progress : 0);
+  // What feeds under a quarter of the labs the best one feeds cannot run. Of the others one far done first, then queued ones, and endless ones after the rest of their kind.
   const rank = (t: Tech) => (share(t) < best / 4 ? 4 : (queued(t) && !o.fill?.includes(t.name) ? 0 : 2) + (o.endless?.(t.name) ? 1 : 0));
   const by = (a: number, b: number) => (a === b ? 0 : a - b); // Infinity - Infinity is no number
-  return list.sort((a, b) => by(wish(a), wish(b)) || rank(a) - rank(b) || share(b) - share(a) || by(place(a), place(b)) || a.units - b.units)[0];
+  return list.sort((a, b) => by(wish(a), wish(b)) || advanced(b) - advanced(a) || rank(a) - rank(b) || share(b) - share(a) || by(place(a), place(b)) || a.units - b.units)[0];
 }
 
 /** Of the technologies wanted before the current one, the first whose packs suffice now. need: the share of the labs the current one keeps at work. */

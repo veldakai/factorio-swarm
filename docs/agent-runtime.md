@@ -116,14 +116,16 @@ the clicks and drags of `start_research`; never in a fight, with a window open o
 
 | Case | What happens |
 | --- | --- |
-| The labs do less than half of their work for 30 s (progress on the screen; without a lab looked at: none) | Goes first: an available technology whose packs lie in labs, on belts and in chests seen, or are made. An ordered one before the others, then queued ones, then ones nobody queued; an endless one after the rest of its kind; of equals the one that keeps most labs at work. The one that waits stands second and keeps its progress |
+| The labs do less than half of their work for 30 s (progress on the screen; without a lab looked at: none) | Goes first: an available technology whose packs lie in labs, on belts and in chests seen, or are made. An ordered one before the others, then one at least half done, then queued ones, then ones nobody queued; an endless one after the rest of its kind; of equals the one that keeps most labs at work. The one that waits stands second and keeps its progress |
 | The queue is full | One in it that can run goes first. When none can, the last entry goes out for another, but never one that is ordered or waits, nor what these need; with only such ones nothing is changed |
 | The packs of the one that waits, or of an ordered one, suffice | It goes first again: each pack is made at three quarters of the labs' use, or lasts 5 minutes with what lies about. Looked at every 3 minutes |
 | Put first with the mouse or for an order | It stays while the labs work; only a later order goes ahead of it. When the labs stand still another runs, and it comes back |
 | One the duty put in only to fill in (endless, or not queued before) | A queued one goes ahead of it as soon as its packs suffice, whatever way the filler came to be first. The queue is read again every 6 minutes. Put first by a human or with `first`, it stays |
 | Between two changes | At least 3 minutes, for the team, also after a restart (`research.json` beside the board) |
 | Ordered | What the newest open order or plan of a human that names technologies wants ("pause X", "instead of X", "X can wait" do not count), or what an agent put first with `first` for an order that asks for research in words. It ends when the order is closed, a later one names another, or it is researched. `first` of any other agent goes behind it |
-| Nothing can run | One line on the board, at most every 20 minutes: the pack that is missing and the machine known to make it |
+| Nobody has opened a lab | A technology without one of the current one's packs is tried. A pack the current one does not need must lie somewhere seen or be made |
+| Which pack is short | The one the fewest labs seen inside hold; without that, the one with the least lying about and made |
+| Nothing can run | No change. One line on the board, at most every 20 minutes: the technology that stands, the pack it is missing and the machine known to make it. With no lab seen inside, only when exactly one of its packs is nowhere |
 | The labs seen last had no power, or the hands failed | Nothing is changed; after a failure the model gets the job |
 
 `start_research` says in `note` which packs the technology lacks and what runs meanwhile. Trace: a

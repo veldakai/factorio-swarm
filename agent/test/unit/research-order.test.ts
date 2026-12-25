@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { LOOK_MS, researchDuty, SAY_AGAIN_MS, SLOW_MS } from '../../src/research-duty.ts';
-import { CHANGE_MS, enough, lackLine, asksResearch, meant, namedIn, standIn, standsOn, wished, withResearchWish, WORK_MIN, type First, type Order, type Wish } from '../../src/research-order.ts';
+import { CHANGE_MS, enough, scarcest, lackLine, asksResearch, meant, namedIn, standIn, standsOn, wished, withResearchWish, WORK_MIN, type First, type Order, type Wish } from '../../src/research-order.ts';
 import { ToolRegistry } from '../../src/tools.ts';
 import type { ResearchView, Tech } from '../../../rig/src/research.ts';
 
@@ -114,14 +114,14 @@ test('nothing can run: one line in 20 minutes that names the pack and the machin
   assert.equal(g.puts.length, 0);
   assert.equal(g.jobs.length, 0);
   assert.ok(g.lines.length >= 2 && g.lines.length <= 3, String(g.lines.length));
-  assert.match(g.lines[0]!, /no military science packs made lately or in stock, make them; assembling-machine-3 at 12, 40 makes it \(item ingredient shortage\)/);
+  assert.match(g.lines[0]!, /laser-weapons-damage-3 stands and nothing queued can run: no military science packs made lately or in stock, make them; assembling-machine-3 at 12, 40 makes it \(item ingredient shortage\)/);
 });
 
-test('nothing can run although every pack trickles in: the line names the pack most of them are short of', async () => {
+test('nothing can run although every pack trickles in: the line names the pack the standing one is shortest of', async () => {
   const g = await play({ topics: [laser, robots], queue: ['laser-weapons-damage-3', 'worker-robots-speed-4'], rates: () => ({ [RED]: 58, [GREEN]: 58, [BLUE]: 0.3, [YELLOW]: 0.3, [MIL]: 0.1 }), minutes: 10 });
   assert.equal(g.puts.length, 0);
   assert.equal(g.lines.length, 1);
-  assert.match(g.lines[0]!, /too few chemical science packs are made, make more; no machine that makes chemical packs is known/);
+  assert.match(g.lines[0]!, /too few military science packs are made, make more; assembling-machine-3 at 12, 40 makes it/);
 });
 
 test('a busy agent leaves it to another; without power nobody acts; a failing hand is tried every 3 minutes and the model gets the job', async () => {
@@ -143,6 +143,33 @@ test('what waits and the 3 minutes survive a restart', async () => {
 test('nobody has looked inside a lab: a technology without the scarce pack is tried', async () => {
   const g = await play({ topics: [inserter, plain], queue: ['inserter-capacity-bonus-4'], rates: () => ({ [RED]: 0, [GREEN]: 0, [BLUE]: 0, [PURPLE]: 0 }), stock: { [RED]: 300, [GREEN]: 300, [BLUE]: 300 }, unseen: true, minutes: 5 });
   assert.equal(g.puts[0]?.name, 'braking-force-3');
+});
+
+// 2026-12-25: 29 labs, red and green made at 0 (chests full), nobody had opened a lab, no production pack made.
+const explosives = tech('stronger-explosives-3', 1000, [RED, GREEN, MIL, BLUE]), braking = tech('braking-force-3', 250, [RED, GREEN, BLUE, PURPLE]);
+const speed: Tech = { ...tech('laser-shooting-speed-3', 200, [RED, GREEN, MIL, BLUE]), progress: 0.68 }, research5 = tech('research-speed-5', 500, [RED, GREEN, BLUE, PURPLE]);
+
+test('the incident: nothing with production packs is put first when none lie anywhere and none are made', async () => {
+  for (const first of [explosives, speed]) {
+    const g = await play({ topics: [explosives, braking, speed, research5], queue: [first.name, ...[braking, explosives, speed, research5].map((t) => t.name).filter((n) => n !== first.name)],
+      rates: () => ({ [RED]: 0, [GREEN]: 0, [BLUE]: 12, [MIL]: 0, [PURPLE]: 0 }), stock: { [RED]: 34000, [GREEN]: 26000, [BLUE]: 5100 }, unseen: true, minutes: 10 });
+    assert.deepEqual(g.puts, []);
+  }
+});
+
+test('the pack named short is one the labs lack, not one whose chests were not seen', () => {
+  const s = { made: { [RED]: 0, [GREEN]: 0, [BLUE]: 12, [MIL]: 0 }, stock: { [MIL]: 160 } };
+  assert.equal(scarcest(explosives, s, { [RED]: 1, [GREEN]: 1, [BLUE]: 1, [MIL]: 0 }), MIL);
+  // and with the chests seen, the full ones are not short
+  assert.equal(scarcest(explosives, { made: s.made, stock: { [RED]: 34000, [GREEN]: 26000, [BLUE]: 5100, [MIL]: 160 } }), MIL);
+});
+
+test('among those that can run the one far done goes first, also behind another in the queue; one that cannot run does not', () => {
+  const other = tech('braking-force-2', 250, [RED, GREEN]);
+  const view = { available: [explosives, other, speed], queue: [explosives.name, other.name, speed.name] };
+  const pick = (mil: number) => standIn({ view, current: explosives.name, supply: { made: {}, stock: { [RED]: 34000, [GREEN]: 26000, [BLUE]: 5100, [MIL]: mil } }, now: 0, labs: LABS, queueMax: 7 })?.name;
+  assert.equal(pick(160), speed.name);
+  assert.equal(pick(0), other.name);
 });
 
 test('enough: at the boundary of 5 minutes of work, and at three quarters made', () => {

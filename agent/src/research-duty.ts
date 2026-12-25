@@ -8,7 +8,7 @@ import type { Combat } from '../../rig/src/combat.ts';
 import type { ToolRegistry } from './tools.ts';
 import { HUMAN_PREFIX } from './board.ts';
 import { afterAct } from './after-act.ts';
-import { CHANGE_MS, comesBack, scarcest, shortOf, standIn, standsOn, type First, type Stood, type Supply, type Wish, type Wished } from './research-order.ts';
+import { CHANGE_MS, comesBack, scarcest, shortOf, standIn, standsOn, there, type First, type Stood, type Supply, type Wish, type Wished } from './research-order.ts';
 
 const NOT_QUEUED = 'technology was not queued';
 /** The glance is taken at most this often. */
@@ -328,22 +328,24 @@ export function researchDuty(o: DutyOptions) {
       return { ...r.stood };
     });
     const { waits, was, fill } = await record((r) => { const f = firstOf(r, cur); return { fill: r.fill, ...(r.waits && f.by === 'duty' && queue.includes(r.waits) ? { waits: r.waits, was: r.waitsNow } : { waits: cur.name, was: f }) }; });
+    const seenLabs = Object.values((await record((r) => r.labs)) ?? {});
+    const held = seenLabs.length ? Object.fromEntries(Object.keys(cur.packs).map((p) => [p, seenLabs.filter((l) => (l.items[p] ?? 0) > 0).length / seenLabs.length])) : undefined;
     const known = inside ? undefined : await packsNow(), keep = [...new Set([...want.ordered, ...wishes, waits])];
     const best = standIn({ view, current: cur.name, supply, now: now(), ...(pace ? { pace } : {}), ...(labs ? { labs } : {}), wishes, stood, ...(known ? { known } : {}), queueMax: QUEUE_SIZE, keep, ...(fill ? { fill } : {}), ...(o.endless ? { endless: o.endless } : {}) });
     if (!best) {
       await record((r) => { r.rest = now() + LOOK_MS; });
-      if (!inside) return undefined; // nobody saw inside a lab: which pack is missing is not known
-      const waiting = topics.filter((t) => queue.includes(t.name)); // what is asked for in the first place, not what any endless topic needs
-      const wait = waitsFor(waiting, supplyOf(made, stock)) ?? (() => { // a trickle of each: the pack most of them are short of
-        const lack = waiting.flatMap((t) => shortOf(Object.keys(t.packs), supply, labs)), times = (p: string) => lack.filter((x) => x === p).length;
-        const pack = [...new Set(lack)].sort((a, b) => times(b) - times(a))[0] ?? scarcest(cur, supply); return { pack, line: `research waits: ${cur.name} and all others lack packs; too few ${colour(pack)} science packs are made, make more` }; })();
+      const none = Object.keys(cur.packs).filter((p) => !there(p, supply));
+      if (!inside && none.length !== 1) return undefined; // nobody saw inside a lab: which pack is missing is not known
+      const pack = scarcest(none.length ? { ...cur, packs: Object.fromEntries(none.map((p) => [p, cur.packs[p]!])) } : cur, supply, held);
+      const short = (made[pack] ?? 0) > 0 || (stock[pack] ?? 0) > 0 ? `too few ${colour(pack)} science packs are made, make more` : `no ${colour(pack)} science packs made lately or in stock, make them`;
+      const wait = { pack, line: `research waits: ${cur.name} stands and nothing queued can run: ${short}` };
       const say = await record((r) => { if (now() - (r.said ?? -Infinity) < SAY_AGAIN_MS) return false; r.said = now(); return true; });
       if (!say) return undefined;
       const by = await o.maker?.(wait.pack).catch(() => undefined);
       await o.stuck?.({ pack: wait.pack, line: `${wait.line}; ${by ?? `no machine that makes ${colour(wait.pack)} packs is known: build one`}`, packs: Object.keys(supply.made).filter((p) => supply.made[p]! > 0) });
       return undefined;
     }
-    const lack = colour(scarcest(cur, supply));
+    const lack = colour(scarcest(cur, supply, held));
     const ok = await putFirst(best, cur.name, waits === best.name ? undefined : waits, keep, `the labs stood still, short of ${lack} science packs`, (r) => {
       if (waits === best.name) { delete r.waits; delete r.waitsNow; if (was) r.first = { ...was, name: best.name }; } else { r.waits = waits; if (was) r.waitsNow = was; else delete r.waitsNow; }
       if (!queue.includes(best.name) || o.endless?.(best.name)) r.fill = [...new Set([...(r.fill ?? []), best.name])];
