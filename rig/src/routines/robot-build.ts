@@ -80,7 +80,7 @@ for i, c in ipairs(A.list) do
   o.spots[i] = s
 end
 for id, n in pairs(nets) do
-  -- never get_supply_counts: it changes the network and the client drops out at the next full checksum (measured, 2.1.28)
+  -- the network's own supply counts would change it, and the client drops out at the next full checksum (docs/bridge.md)
   local supply = {}
   for _, item in ipairs(A.items) do supply[item] = 0 end
   for _, c in ipairs(n.get_contents()) do if supply[c.name] then supply[c.name] = supply[c.name] + c.count end end
