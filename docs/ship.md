@@ -210,7 +210,7 @@ Not yet built by an agent, and not yet placed by `platform_build` through a real
 | Tiles | 429 | 272 |
 | Rockets after the starter pack | 13 | 5, and a sixth with the last pipes and the spares |
 | Magazines in the hub before departure | 900 | 800 |
-| Wait over Nauvis between trips | 46 to 62 min | 72 to 79 min |
+| Wait over Nauvis between trips | 46 to 62 min | 72 to 79 min from chunks alone; 4 to 23 min with iron-plate from Vulcanus and wired tanks |
 | First departure after the build | 66 min, 300 magazines sent up | 113 min, none sent up |
 | Take it when | rockets are cheap, trips shall follow each other | the first ship, rockets are dear |
 
@@ -306,6 +306,41 @@ and leave Vulcanus within ten minutes (up to 228 magazines are shot there in tha
 | 5 turrets, 3 panels | one panel lost in 20 flights |
 | 6 turrets, 2 panels (5 rockets with a spare thruster) | nothing in 20 flights in a row, but three turrets lost on the way out of trip 3 from empty tanks; it came home |
 | Chunks through the hub, an inserter that throws out the rest | that inserter takes every chunk, the crushers get none |
+
+### How soon it leaves again
+
+Five round trips on a lab server from a copy of a real game (94 t; 30 logistic robots added to the silo's roboport), game speed 8: 2000 plastic-bar and
+1000 iron-plate up from Vulcanus by `ship_request` and `silo_auto`, the plastic down by the pad's standing request (set as by `pad_request`), tanks wired, 13,000 of each fluid and 800
+magazines to leave Nauvis. Nobody acted on the ship after the start.
+
+| Trip | Out, s | Over Vulcanus, s | Back, s | Over Nauvis, s | Round, min | Fuel used out, back | Fuel left at Nauvis | Magazines used out, over Vulcanus, back | Least in the hub | Damage |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 104 | 1003 | 107 | 222 | 24 | 7612, 7117 | 9827 | 297, 302, 259 | 738 | 200 |
+| 2 | 116 | 2200 | 100 | 209 | 44 | 6276, 8439 | 11686 | 321, 562, 333 | 740 | 0 |
+| 3 | 110 | 473 | 125 | 1377 | 35 | 6792, 5688 | 6630 | 269, 126, 322 | 1269 | 0 |
+| 4 | 111 | 473 | 118 | 566 | 21 | 6682, 6132 | 7465 | 221, 147, 342 | 1285 | 0 |
+| 5 | 113 | 473 | 114 | 417 | 19 | 6512, 6446 | 8456 | 253, 123, 344 | 1208 | 100 |
+
+Nothing was lost. Mean 28 minutes. By the clock, with 3300 s over Nauvis, trips 3 to 5 would have taken about 67 (reckoned; 65 to 70 in the real game).
+
+| What it shows | |
+|---|---|
+| Trips 1 and 2 waited for plastic | the base on Vulcanus made 76 a minute, 2000 in 26 minutes; in trip 2 its chest was empty. From trip 3 on a script kept that chest and the one with iron-plate full, in all trips the parts for the rockets |
+| The brake over Nauvis | fuel: 300 to 1,000 a minute, it depends on the asteroids. Oxidizer never fell under 19,000 |
+| Magazines | not the brake once iron-plate comes with every trip: 16 to 29 a minute over Nauvis, 36 to 45 over Vulcanus. Without it 7.6 a minute |
+| Never set | "all requests satisfied" over Nauvis: with a request for iron-plate from any planet it held the ship 37 minutes |
+
+A leg uses less the less is on board, because a thruster with half full tanks burns less; it takes a few seconds longer:
+
+| Fuel at the start of a leg | Used | Seconds |
+|---|---|---|
+| 25,300 | 10,700 | 95 |
+| 21,300 to 22,500 | 9,200 to 9,900 | 96 to 98 |
+| 17,100 | 7,600 | 105 |
+| 12,500 to 13,600 | 6,000 to 6,800 | 110 to 120 |
+| 10,000 to 10,400 | 5,100 to 5,400 | 131 to 140 |
+
+So a round uses 12,500 to 14,700 and makes 5,500 to 8,000 of it on the way and over Vulcanus.
 
 ## Built over Vulcanus
 
