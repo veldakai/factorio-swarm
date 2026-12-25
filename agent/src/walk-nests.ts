@@ -2,11 +2,14 @@
 // one of the team was killed (losses-nests.ts holds both, safe-route.ts the distances, player.ts walks). A walk past a nest is made only
 // when an order names the place or the agent calls again. What was refused is kept in this process: after a restart it is said once more.
 import type { Combat } from '../../rig/src/combat.ts';
-import { noteWorms, spot } from '../../rig/src/refuge.ts';
+import { noteWorms, offWay, spot } from '../../rig/src/refuge.ts';
+import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { HOME } from '../../rig/src/place.ts';
 import { tick, type Pos } from '../../rig/src/senses.ts';
-import { useKnown } from '../../rig/src/threats.ts';
+import { readThreats, useKnown } from '../../rig/src/threats.ts';
+import { dropNests } from './threats-tool.ts';
+import { NEST_TILES } from './trips.ts';
 import { lastSeen, STANDS_MS, standsLoaded, type LaserFact, type LossBook, type TurretFact } from './board.ts';
 import { COVER_TILES, knownNests, label, nestNear, nestTeam, noClearing, TeamNests, type Nest } from './losses-nests.ts';
 
@@ -99,6 +102,11 @@ export async function turretsShown(memory: Memory, c: Pick<Combat, 'tick' | 'sur
 /** From here on the walks of this client know what the agent and its team know. */
 export function useWalkNests(bridge: object, memory: Memory): void {
   useKnown(bridge, {
+    gone: async (nests) => {
+      dropNests({ p: { bridge }, memory }, (n) => nests.some((m) => dist(m, n) < 1.5));
+      const team = nestTeam(memory);
+      if (team) await team.board.losses(team.agent, () => new TeamNests(team.board.dir, team.board.surface).drop(nests));
+    },
     dangers: async () => { const team = nestTeam(memory); return [...knownNests(memory), ...(team ? new TeamNests(team.board.dir, team.board.surface).deaths() : [])]; },
     turrets: () => turrets(memory),
     turretsSeen: (c) => turretsSeen(memory, c),
@@ -113,15 +121,42 @@ const parts = (h: Asking) => { const l = h.looks as { p?: { bridge?: object }; m
 /** The nests this agent, its team and its client know. */
 export function nestsFor(h: Asking): Nest[] { const { memory, bridge } = parts(h); return knownNests(memory, bridge ? noteWorms(bridge, []) : []); }
 
+/** Tiles of map round the nests asked about, and round the first of them when the map cannot show them all. */
+const SHOWN = 8, CLOSE = 64, CHECKED = 200;
+/**
+ * Before a refusal because of remembered nests: the map is opened once on those by the ways to these places, and what it no longer
+ * shows of them is forgotten (readThreats). Under fog they stay.
+ */
+export async function checkNests(looks: unknown, from: Pos, targets: Pos[], nests: Nest[]): Promise<void> {
+  const l = looks as Partial<Looks> | undefined;
+  const off = (n: Pos) => Math.min(...targets.map((to) => offWay(from, to, n)));
+  const by = nests.filter((n) => off(n) <= NEST_TILES).sort((a, b) => off(a) - off(b)).slice(0, CHECKED);
+  if (!by.length || !l?.map || !l.p) return;
+  const around = (list: Pos[]) => ({ left_top: { x: Math.min(...list.map((n) => n.x)) - SHOWN, y: Math.min(...list.map((n) => n.y)) - SHOWN }, right_bottom: { x: Math.max(...list.map((n) => n.x)) + SHOWN, y: Math.max(...list.map((n) => n.y)) + SHOWN } });
+  try {
+    let shown = await l.map(around(by), { refresh: true, keepOpen: true });
+    if (!shown.ok && /does not fit/.test(shown.reason)) shown = await l.map(around(by.filter((n) => dist(n, by[0]!) <= CLOSE)), { refresh: true, keepOpen: true });
+    if (!shown.ok) throw new Error(shown.reason);
+    await readThreats(l.p.bridge, l.p.name, shown.value.rect, by);
+  } catch (e) { // what was remembered stays, and refuses
+    process.stderr.write(`${l.p.name}: the remembered nests could not be looked at: ${(e as Error).message}\n`);
+  } finally {
+    await l.p.closeMap?.().catch(() => {});
+  }
+}
+
 /** For a walk that ends in reach of a nest: the reason not to go, the first time; then, or on an order, the warning. Not on the way out, nor under loaded turrets of ours. */
 export async function atNest(h: Asking, to: Pos): Promise<{ refuse: string } | { warning: string } | undefined> {
   const { memory } = parts(h);
   if (!memory) return undefined;
-  const nest = nestNear(to, nestsFor(h));
+  let nest = nestNear(to, nestsFor(h));
   if (!nest) return undefined;
   const me = await h.self();
   if (dist(me.position, nest) <= dist(to, nest)) return undefined;
   if ((await turrets(memory)).some((t) => dist(t, to) <= COVER_TILES)) return undefined;
+  await checkNests(h.looks, me.position, [to], nestsFor(h));
+  nest = nestNear(to, nestsFor(h));
+  if (!nest) return undefined;
   const what = `a ${label(nest)} at ${at(nest)} is ${Math.round(dist(nest, to))} tiles from ${at(to)}`, why = await allowed(memory, to);
   if (why) return { warning: `in reach of a nest: ${what}. Walked there because ${why}: go no farther in, and leave when biters come` };
   noteRefused(memory, to);

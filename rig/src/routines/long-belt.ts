@@ -10,7 +10,7 @@ import type { View } from '../player.ts';
 import { readCombat } from '../combat.ts';
 import { DIR_NUM, dirOf, opposite, protos, tileOf, vec, type Dir } from '../build.ts';
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
-import { enemiesInSight, knownTo, readThreats, seenSoFar, type InSight } from '../threats.ts';
+import { enemiesInSight, knownTo, readThreats, seenSoFar, standing, type InSight } from '../threats.ts';
 import { readNames } from '../wayfind.ts';
 import { nestReach, type Danger } from '../safe-route.ts';
 import { atOnce, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, groundOf, guideSteps, JOINED, lacking, leftOut, mark, readTiles, routeSteps, said, TAKEN, UNDER, UNDER_EW, UNDER_NS, UNKNOWN,
@@ -465,7 +465,7 @@ async function lookLand(h: LongHands, area: Box, B: Pos, start: Pos): Promise<{ 
   const note = (n: Danger) => nests.set(key(n), { ...nests.get(key(n)), x: n.x, y: n.y, ...(n.worm === undefined ? {} : { worm: n.worm }), ...(n.name ? { name: n.name } : {}) });
   const w = area.right_bottom.x - area.left_top.x, ground = groundOf(area.left_top.x, area.left_top.y, w, area.right_bottom.y - area.left_top.y);
   ground.cells.fill(UNKNOWN);
-  for (const n of [...seenSoFar(h.bridge), ...told.filter((n) => !n.died)]) note(n);
+  const onMap: Danger[] = [];
   const shown: Box[] = [];
   /** Shows a box on the map, in halves when it does not fit, and does the reads while it is open. */
   const show = async (box: Box, reads: () => Promise<string | undefined>, depth = 0): Promise<string | undefined> => {
@@ -493,7 +493,7 @@ async function lookLand(h: LongHands, area: Box, B: Pos, start: Pos): Promise<{ 
       const box = shown.at(-1)!, r = await readRun(h, box);
       for (const [k, p] of r.at) belts.at.set(k, p);
       for (const d of r.drops) belts.drops.add(d);
-      for (const n of (await readThreats(h.bridge, h.name, box, told.filter((n) => !n.died))).nests) note(n);
+      onMap.push(...(await readThreats(h.bridge, h.name, box, told.filter((n) => !n.died))).nests);
       return undefined;
     });
     if (no) return { ok: false, reason: no };
@@ -513,6 +513,8 @@ async function lookLand(h: LongHands, area: Box, B: Pos, start: Pos): Promise<{ 
   } finally {
     await h.closeMap().catch(() => {});
   }
+  // What is remembered counts only now: the map just shown may have shown some of it to be gone.
+  for (const n of [...standing(h.bridge, [...seenSoFar(h.bridge), ...told.filter((n) => !n.died)]), ...onMap]) note(n);
   // A worm whose kind nobody has seen may be a big one.
   return { ok: true, land: { ground, belts, nests: [...nests.values()].map((n) => (n.worm && !n.name ? { ...n, name: 'big-worm-turret' } : n)) } };
 }

@@ -565,3 +565,20 @@ test('a long way is read in pieces of 128 tiles a side at most, and the pieces m
   assert.equal(areas.reduce((n, a) => n + (a.right_bottom.x - a.left_top.x) * (a.right_bottom.y - a.left_top.y), 0), 1000 * 300);
   assert.deepEqual([[...got.at.keys()], [...got.drops]], [['128,0'], ['1,2']]);
 });
+
+test('a remembered nest the map no longer shows blocks no belt; one that is listed (standing, or under fog) still does', async () => {
+  const nest = { x: B.x + 19, y: B.y, worm: false };
+  const run = async (listed: boolean) => {
+    const w = world(), gone: P[] = [];
+    w.l.nests.length = 0;
+    if (listed) w.l.nests.push(nest);
+    useKnown(w.h.bridge, { dangers: async () => [nest], turrets: async () => [], allows: async () => undefined, noClearing: async () => false, gone: async (n) => { gone.push(...n); } } as Known);
+    return { r: await w.lay({ dryRun: true }), gone, maps: w.st.maps };
+  };
+  const off = await run(false), on = await run(true);
+  assert.ok(off.r.ok, JSON.stringify(off.r));
+  assert.deepEqual(off.gone.map(({ x, y }) => ({ x, y })), [{ x: nest.x, y: nest.y }]);
+  assert.ok(!on.r.ok && /18 tiles from/.test(on.r.reason), JSON.stringify(on.r));
+  assert.deepEqual(on.gone, []);
+  assert.equal(off.maps, on.maps, 'no gesture of its own: the map shown for the belt is the one read');
+});

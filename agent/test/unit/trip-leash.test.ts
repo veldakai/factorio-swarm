@@ -156,3 +156,14 @@ test('the board counts the wait for all, drops an asker without a fresh position
   assert.equal((await ask('a1')).waited, 0);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a trip looks at the nests once before they bar it: gone, it goes; standing, it does not', async () => {
+  const run = async (gone: boolean) => {
+    let nests = [{ x: 100, y: 0 }], looks = 0;
+    const a = agent({ x: 0, y: 0 }, { nests: () => nests, recheck: async () => { looks++; if (gone) nests = []; } });
+    await a.go({ x: 60, y: 0 });
+    return [a.walked.length, looks];
+  };
+  assert.deepEqual(await run(true), [1, 1]);
+  assert.deepEqual(await run(false), [0, 1]);
+});

@@ -302,3 +302,40 @@ test('the note on the board is not corrected (it fails): the agent itself still 
   assert.deepEqual(await w.known.turrets(), [], 'a note of the same tick');
   w.end();
 });
+
+/** The map over a remembered spawner at the place asked for; listed: the sense still has it (it stands, or its chunk is fogged). */
+function looked(listed: boolean) {
+  const nest = { x: 25, y: 0, worm: false }, w = world({ nests: [nest], own: [nest], from: { x: -200, y: 0 } });
+  let maps = 0;
+  w.p.looks.map = async (rect: unknown) => { maps++; return { ok: true, value: { rect } }; };
+  w.p.looks.combat = async () => ({ tick: 1000, position: { x: -200, y: 0 }, health: 250, maxHealth: 250, gun: null, enemies: [], turrets: [], alerts: [] });
+  w.p.closeMap = async () => ({ ok: true });
+  return { ...w, nest, maps: () => maps, stands: async () => { if (listed) await w.sees(); } };
+}
+
+test('a look to a nest the map no longer shows goes; it leaves the memory and the team list for good', async () => {
+  const w = looked(false);
+  const tool = walkingFirst({ name: 'look_at', description: '', input_schema: {} as never, run: async (h: any, i: any) => (dist((await h.self()).position, i) < 5 ? { ok: true } : { ok: false, reason: 'out of reach' }) } as unknown as Tool, 'out of reach', 500, true);
+  const r = await tool.run(w.p as Hands, { x: 25, y: 0 }) as any;
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(w.maps(), 1);
+  const team = new TeamNests(w.dir);
+  assert.deepEqual(team.list(), []);
+  assert.deepEqual((await w.known.dangers()), []);
+  const mate = new Memory();
+  mate.remember('threats', 'me', { lines: [], radius: 320, nests: [w.nest] }, { tick: 50, wall: 0 });
+  team.add(mate, 2000);
+  assert.deepEqual(team.list(), [], 'a teammate does not bring it back');
+  w.end();
+});
+
+test('a look to a nest that stands, or lies under fog, is still refused and nothing is forgotten', async () => {
+  const w = looked(true);
+  await w.stands();
+  const tool = walkingFirst({ name: 'look_at', description: '', input_schema: {} as never, run: async () => ({ ok: false, reason: 'out of reach' }) } as unknown as Tool, 'out of reach', 500, true);
+  const r = await tool.run(w.p as Hands, { x: 25, y: 0 }) as any;
+  assert.ok(!r.ok && /not walked there: a spawner/.test(r.reason), r.reason);
+  assert.equal(w.maps(), 1);
+  assert.equal(new TeamNests(w.dir).list().length, 1);
+  w.end();
+});

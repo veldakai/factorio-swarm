@@ -46,6 +46,8 @@ What a query may tell about a place:
 
 `look_threats` reports enemy nests in chunks visible now and, under fog, only those the agent
 saw earlier. Seen on 2.1.25: the map shows a nest charted before the fog, not one made under it.
+A remembered nest that a map read no longer shows, in a chunk in sight, is forgotten and leaves
+the team's list; under fog it stays remembered.
 
 The map seed is kept only as a hash, to tell one game from another on resume. No prompt or
 trace carries it.

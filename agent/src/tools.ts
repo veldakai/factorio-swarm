@@ -21,7 +21,7 @@ import { nestTeam, whyOff } from './losses-nests.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
-import { allowed, atNest, nestsFor, noteRefused, outlineTurrets } from './walk-nests.ts';
+import { allowed, atNest, checkNests, nestsFor, noteRefused, outlineTurrets } from './walk-nests.ts';
 import { NEST_TILES, Trips } from './trips.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
@@ -511,6 +511,8 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       if (far <= WALK_FIRST_TOLERANCE) return first;
       let refuse: string | undefined;
       const places = (h as PlacedHands).places;
+      // A refusal for a nest is only made after a look at the map where it was.
+      if (far > maxTiles ? far <= OWN_WALK_MAX_TILES && passesNest(h, from, to) : shy && far >= NEAR_LOOK_TILES && whyOff(to, from, nestsFor(h))) await checkNests(h.looks, from, [to], nestsFor(h));
       if (far > maxTiles) {
         const ours = far <= OWN_WALK_MAX_TILES && !!(await places?.own(i.name as string | undefined, to).catch(() => false));
         if (!ours) refuse = `(at most ${maxTiles}${places ? `, or ${OWN_WALK_MAX_TILES} to a thing of ours: ${far > OWN_WALK_MAX_TILES ? 'this is farther' : 'none is known there'}` : ''})`;
@@ -567,7 +569,7 @@ async function whyNoTrip(h: Hands, from: { x: number; y: number }, to: { x: numb
     agent: team?.agent ?? '', tracer: undefined as never, hands: undefined as never,
     read: async () => ({ ...(await h.looks.combat().catch(() => ({ tick: 0 }) as Combat)), position: from, gun: null }),
     ...(team ? { attacks: () => team.board.losses(team.agent, (b) => b.hot.map((a) => ({ ...a })), { read: true }) } : {}),
-    turrets: () => outlineTurrets(memory), nests: () => nestsFor(h),
+    turrets: () => outlineTurrets(memory), nests: () => nestsFor(h), recheck: (me, targets) => checkNests(h.looks, me, targets, nestsFor(h)),
   });
   const why = await trips.barred(to);
   return why?.replace(/^not walked to [^:]*: /, '').replace(/; missing for that: .*/, `, and a nest is known within ${NEST_TILES} tiles of that way`);

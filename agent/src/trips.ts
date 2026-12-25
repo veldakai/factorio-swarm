@@ -76,7 +76,7 @@ type Seen = Pos & { at: number };
 /** What makes open land unsafe. what: in words. */
 export type Past = Seen & { what: string };
 /** anyway: work under way that no attack holds back; pressed: why there was such work; delivers: magazines in the bag that are for others. */
-type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; /** where the body stood when the trip was first judged */ origin?: Pos; /** a place no coded trip goes to, and why */ far?: Pos & { why: string }; over: boolean; /** A starved plant (Trips.long): true: it falls to this agent, however far; false: to a teammate. */ long?: boolean };
+type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; /** where the body stood when the trip was first judged */ origin?: Pos; /** a place no coded trip goes to, and why */ far?: Pos & { why: string }; over: boolean; /** A starved plant (Trips.long): true: it falls to this agent, however far; false: to a teammate. */ long?: boolean; /** The map was looked at for the nests that bar it. */ looked?: boolean };
 export type TripOptions = {
   agent: string; tracer: Tracer; hands: StopHands; now?: () => number;
   /** The own combat read. */
@@ -88,6 +88,8 @@ export type TripOptions = {
   /** Those of them seen loaded in the last STANDS_MS. Without it no trip is held back by BEYOND_TILES. */
   fresh?: () => Promise<Pos[]>;
   nests?: () => (Pos & Partial<Pick<Nest, 'worm' | 'name'>>)[];
+  /** Looks on the map at the nests by these ways before they refuse one: what is gone is then no longer among nests() (walk-nests.ts). */
+  recheck?: (from: Pos, targets: Pos[]) => Promise<unknown>;
   /** Default LEASH_TILES; tests of other rules lift it. */
   leash?: number;
   /** This agent holds the combat role: it may go to a target in reach of a nest. */
@@ -210,6 +212,7 @@ export class Trips {
     if (off > BEYOND_TILES) return `not walked to ${at(to)}: no coded trip goes there, ${Number.isFinite(off) ? `it lies ${Math.round(off)} tiles from the nearest gun turret seen loaded in the last ${STANDS_MS / 60_000} minutes (${BEYOND_TILES} at most)` : `no gun turret was seen loaded in the last ${STANDS_MS / 60_000} minutes`}`;
     if (!(this.o.nests?.() ?? []).some((n) => offWay(me, to, n) <= NEST_TILES)) return undefined;
     const lacks = this.lacks(c, me, to, this.here.getStore()?.delivers ?? 0, await this.allPast());
+    if (lacks && await this.recheck(me, [to]) && !(this.o.nests?.() ?? []).some((n) => offWay(me, to, n) <= NEST_TILES)) return undefined;
     return lacks ? `not walked to ${at(to)}: ${end > BESIDE ? `it lies ${Math.round(end)} tiles beyond the outermost loaded turrets` : `the way there leads ${Math.round(out)} tiles beyond the loaded turrets`}; missing for that: ${lacks}` : undefined;
   }
 
@@ -234,6 +237,19 @@ export class Trips {
     t.origin ??= me;
     const nests = (this.o.nests?.() ?? []).map((n) => ({ ...n, worm: !!n.worm }));
     return { me, nests, orders: (await this.o.orders?.().catch(() => undefined)) ?? [], waits: [] };
+  }
+  /** One look at the map for each trip, before the nests refuse it something. True when it was made now. */
+  private async recheck(from: Pos, targets: Pos[]): Promise<boolean> {
+    const t = this.here.getStore();
+    if (!this.o.recheck || !targets.length || t?.looked) return false;
+    if (t) t.looked = true;
+    await this.o.recheck(from, targets);
+    return true;
+  }
+  /** Looks, once, at the nests that bar any of these places, and reads the list anew. */
+  private async sift(f: Facts, list: Pos[]): Promise<void> {
+    const barred = list.filter((to) => nestNear(to, f.nests) || nestInWay(f.me, to, f.nests));
+    if (await this.recheck(f.me, barred)) f.nests = (this.o.nests?.() ?? []).map((n) => ({ ...n, worm: !!n.worm }));
   }
   /** Why this trip never goes there: into or past a nest, or too far. Unlike an attack nothing overrides it. */
   private async leash(t: Trip, f: Facts, to: Pos): Promise<string | undefined> {
@@ -277,6 +293,7 @@ export class Trips {
   async may<P extends Pos>(list: P[]): Promise<P[]> {
     const t = this.here.getStore(), f = t && list.length ? await this.facts(t) : undefined;
     if (!f) return list;
+    await this.sift(f, list);
     const yes: P[] = [];
     let refused: { to: Pos; why: string } | undefined;
     for (const to of list) {
@@ -291,7 +308,9 @@ export class Trips {
   long(mine?: boolean): void { const t = this.here.getStore(); if (t?.kind === 'power') t.long = mine; }
   /** Asked before a job is taken that nothing may force (see leash). */
   async beyond(to: Pos): Promise<boolean> {
-    const t = this.here.getStore(), f = t ? await this.facts(t) : undefined, no = f ? await this.leash(t!, f, to) : undefined;
+    const t = this.here.getStore(), f = t ? await this.facts(t) : undefined;
+    if (f) await this.sift(f, [to]);
+    const no = f ? await this.leash(t!, f, to) : undefined;
     if (no) this.refused(t!, to, no);
     return !!no;
   }
@@ -347,7 +366,7 @@ export class Trips {
       if (!t || t.over || t.walking) return plain.call(h, to, ...rest); // a walk within a walk is part of it
       t.walking = to;
       try {
-        const no = (t.anyway ? undefined : await this.heldBack(t, to)) ?? (await this.facts(t).then((f) => f && this.leash(t, f, to)));
+        const no = (t.anyway ? undefined : await this.heldBack(t, to)) ?? (await this.facts(t).then(async (f) => { if (!f) return undefined; await this.sift(f, [to]); return this.leash(t, f, to); }));
         if (no) { this.refused(t, to, no); return { ok: false, reason: no }; }
         await this.start(t, to);
         const r = await plain.call(h, to, ...rest);

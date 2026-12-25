@@ -119,6 +119,16 @@ export class TeamNests {
     if (JSON.stringify([next.nests, next.gone]) !== JSON.stringify([s.nests, s.gone])) this.write(next);
   }
 
+  /** Those seen to be gone. */
+  goneKeys(): Set<string> { return new Set(this.read().gone); }
+  /** Nests a map in sight no longer shows: off the list, and no older look of a teammate brings them back. */
+  drop(nests: Pos[]): void {
+    const s = this.read(), hit = (n: Pos) => nests.some((m) => dist(m, n) < 1.5);
+    const gone = [...new Set([...s.gone, ...s.nests.filter(hit).map(key), ...nests.map(key)])].slice(-MAX_GONE);
+    const next: Stored = { ...s, nests: s.nests.filter((n) => !hit(n)), gone };
+    if (JSON.stringify([next.nests, next.gone]) !== JSON.stringify([s.nests, s.gone])) this.write(next);
+  }
+
   /** Puts in what this agent's looks show. What its earlier look had and its newest has not is gone. tick: now; a store from later is another game's.
    *  team: whose looks they are, and the board's book: a death counts only outside what is ours, an attack on the base is no reason to go round. */
   add(memory: Memory, tick: number, team?: { agent: string; book: LossBook }): void {
@@ -172,7 +182,9 @@ export function noClearing(memory: Memory, tick: number): boolean {
 /** Every nest and worm this agent or its team knows of: the team's list, the agent's own looks and the worms it has had on screen. */
 export function knownNests(memory: Memory | undefined, worms: (Pos & { name?: string })[] = []): Nest[] {
   const team = memory && nestTeam(memory);
-  return [...(team ? new TeamNests(team.board.dir, team.board.surface).list() : []), ...(memory ? [...onMap(memory), ...onScreen(memory).nests] : []), ...worms.map((w) => ({ ...w, worm: true }))];
+  const shared = team && new TeamNests(team.board.dir, team.board.surface), gone = shared?.goneKeys();
+  const own = [...(memory ? [...onMap(memory), ...onScreen(memory).nests] : []), ...worms.map((w) => ({ ...w, worm: true }))];
+  return [...(shared?.list() ?? []), ...own.filter((n) => !gone?.has(key(n)))];
 }
 
 /** Why a place is not gone to, from where the body stands: in reach of a nest, or reached only past one. */

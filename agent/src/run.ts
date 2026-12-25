@@ -82,7 +82,7 @@ import { drillDuty, drillHandsOf } from './drill-duty.ts';
 import { fallDuty, fallHandsOf, fallWorker } from './fall-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { TeamNests, useNests } from './losses-nests.ts';
-import { freshTurrets, nestsFor, outlineTurrets, turrets as teamTurrets, turretsSeen, turretsShown, useWalkNests } from './walk-nests.ts';
+import { checkNests, freshTurrets, nestsFor, outlineTurrets, turrets as teamTurrets, turretsSeen, turretsShown, useWalkNests } from './walk-nests.ts';
 import { PAST_MS, Trips } from './trips.ts';
 import { unclaimedDuty, unclaimedHandsOf } from './unclaimed-duty.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
@@ -270,7 +270,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const trip = async <T>(what: string, work: () => Promise<T>, signal?: AbortSignal): Promise<T | undefined> => (await trips.run(what, () => coded(work), signal, true)).value;
   const duty = new DutyBook({ agent: a.agent, tracer }); // whose turn it is among the coded duties, their time and errors (duties.ts)
   // Every coded walk is recorded, keeps away from attacks and ends for a new order (trips.ts). The hands and orders are made below.
-  const trips = new Trips({ agent: a.agent, tracer, held: () => duty.held(), orders: async () => (await orders?.()) ?? [], nests: () => nestsFor(powerHands(hands) as unknown as Parameters<typeof nestsFor>[0]), ...(read ? { read } : {}),
+  const trips = new Trips({ agent: a.agent, tracer, held: () => duty.held(), orders: async () => (await orders?.()) ?? [], nests: () => nestsFor(powerHands(hands) as unknown as Parameters<typeof nestsFor>[0]),
+    recheck: (me, targets) => { const h = powerHands(hands) as unknown as Parameters<typeof nestsFor>[0]; return checkNests(h.looks, me, targets, nestsFor(h)); }, ...(read ? { read } : {}),
     ...(d.board ? { onRole: () => d.board!.combat()?.by === a.agent, mates: () => d.board!.mates(a.agent), waiting: (to: { x: number; y: number }, me: { x: number; y: number }) => d.board!.tripWait(a.agent, to, me), served: (to: { x: number; y: number }) => d.board!.tripServed(to) } : {}),
     hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
     ...(d.board ? { attacks: () => d.board!.stocks(a.agent, (b) => b.hot.map((h) => ({ ...h }))) } : {}), ...(conn.memory ? { turrets: () => outlineTurrets(conn.memory!), fresh: () => freshTurrets(conn.memory!) } : {}),

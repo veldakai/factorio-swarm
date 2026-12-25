@@ -81,7 +81,9 @@ export type Known = { dangers(): Promise<Danger[]>; turrets(): Promise<Pos[]>; a
   /** Told of a look at the screen: a turret noted as loaded that shows empty there, or does not stand there any more, is not among turrets() until somebody loads it after that look. */
   turretsSeen?(c: Pick<Combat, 'tick' | 'position' | 'half' | 'turrets'>): Promise<void>;
   /** Told at once of nests and worms that just came in sight, for the whole team. tick: of the look. */
-  saw?(nests: Nested[], tick: number): Promise<void> };
+  saw?(nests: Nested[], tick: number): Promise<void>;
+  /** Told of remembered nests and worms that a map in sight no longer shows: they leave the memory and the team's list. */
+  gone?(nests: Nested[]): Promise<void> };
 const sources = new WeakMap<object, Known>();
 export const useKnown = (b: object, k: Known): void => { sources.set(b, k); };
 export const knownTo = (b: object): Known | undefined => sources.get(b);
@@ -91,8 +93,15 @@ export const seenSoFar = (b: object): Danger[] => [...(seenNests.get(placeKey(b)
 /** Told by the team and seen by this client to be gone: not taken over again. */
 const goneNests = new WeakMap<object, Set<string>>();
 
-/** Nests known to be destroyed: not told to the sense again, worms among them neither. */
+/** Those of these that this client has not seen to be gone. */
+export const standing = <T extends Pos>(b: object, list: T[]): T[] => list.filter((n) => !goneNests.get(placeKey(b))?.has(`${n.x},${n.y}`));
+
+/** Nests known to be destroyed: not told to the sense again, worms among them neither, nor taken from the team's list. */
 export function forgetNests(b: Bridge, gone: (n: Pos) => boolean): void {
+  const on = placeKey(b);
+  let dead = goneNests.get(on);
+  if (!dead) goneNests.set(on, (dead = new Set()));
+  for (const [key, n] of seenNests.get(on) ?? []) if (gone(n)) dead.add(key);
   const memo = seenNests.get(placeKey(b));
   for (const [key, n] of memo ?? []) if (gone(n)) memo!.delete(key);
   for (const w of noteWorms(b, [])) if (gone(w)) noteWorms(b, [], { x1: w.x - 3, y1: w.y - 3, x2: w.x + 3, y2: w.y + 3 });
@@ -149,6 +158,10 @@ export async function readThreats(b: Bridge, player: string, box: Box, told: Dan
   if (shown) for (const [key, n] of memo) if (inBox(n)) memo.delete(key); // what is not listed is gone
   if (shown) for (const n of team) if (inBox(n)) gone.add(spot(n));
   for (const n of nests) { memo.set(spot(n), n); gone.delete(spot(n)); }
+  // Remembered, in sight (a fogged one is listed all the same) and not on the map: gone, for whoever keeps a note of it too.
+  const lost = shown ? known.filter((n) => !nests.some((m) => dist(m, n) < 1.5)) : [];
+  for (const n of lost) gone.add(spot(n));
+  if (lost.length) await knownTo(b)?.gone?.(lost).catch(() => {}); // a busy board: this client has forgotten them all the same
   return { nests, own: list(r.own), polluted: list(r.polluted), turrets: list(r.turrets) };
 }
 
