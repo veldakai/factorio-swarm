@@ -29,6 +29,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
 | `mall_cell` | 1 | unit tested, not tried in a client: one cell of the robot-fed mall by an imported blueprint string; see [mall_cell](#mall_cell) |
+| `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `platform_build` | 5 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 2 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
@@ -2695,7 +2696,7 @@ your body at -323.4, 298.2 on nauvis: 50 cannon-shell (338 tiles from you, died 
 
 ## Robots
 
-Status: the Lua reads were run on a 2.1.28 server; nothing below has been played through a client. The
+Status: the Lua reads were run on a 2.1.28 server; of the table only the last row was played through a client. The
 playbook for the agents is `playbooks/robots.md`.
 
 | Piece | What it does | Not yet confirmed in a client |
@@ -2704,12 +2705,39 @@ playbook for the agents is `playbooks/robots.md`.
 | `insert_into`, `take_from` on a roboport | A whole stack by Ctrl+click, an exact count by the drop-item key. `take_from` needs an item. | that both work on a roboport; that its window shows the 7 robot slots before the 7 repair pack slots |
 | `insert_into`, `take_from` on logistic chests | As on any chest. | a requester chest window with its request section |
 | `chest_request` | `rig/src/routines/chest-request.ts`. Request editing is shared with `pad_request` (`request-window.ts`). count 0 takes the request or filter away. | the requester window's request slots, the storage chest's filter button and its selection window |
-| Leaving work to robots | `rebuild_losses`, `build_ghosts` and the gap sweep leave a ghost or loss to the robots for 2 minutes (`agent/src/robots-wait.ts`), then build it by hand. | that robots do build what is left to them |
+| Leaving work to robots | `rebuild_losses`, `build_ghosts` and the gap sweep leave a ghost or loss to the robots for 2 minutes (`agent/src/robots-wait.ts`), then build it by hand; ghosts drawn by `robot_build` for 30 minutes, also while the item is missing. Where only the item is missing, the answer names the chest to fill. A broken line calls nobody for 2 minutes when the robots have the item (`losses-line.ts`). | the call that waits: unit tested only |
 
 A place is left to the robots when it lies in the construction square of a powered roboport, its network
 has a free construction robot and its chests hold the item (each item is counted once). A roboport out of
 sight counts as not working. The first-seen times are shared by the team (`robot-waits.json` beside the
 board) and forgotten an hour after the last time anyone asked about the place.
+
+Never ask a network `get_supply_counts` in a read: it changes the network, and the client drops out at the next
+full checksum (`game.force_crc()`, measured 2.1.28). `get_contents` is safe.
+
+## robot_build
+
+Status: live tested on 2.1.28. New ghosts are drawn from the map in the construction square of an own roboport and
+robots build them; the character stays where it is, anywhere on the planet. Code: `rig/src/routines/robot-build.ts`,
+`agent/src/robot-build-tool.ts`; the ghost in the hand (`ghost-hand.ts`) is the one `platform_build` uses.
+
+| Step | What happens |
+| --- | --- |
+| Look | One read: the roboport for each place, power, free robots, stock of the network, poles, nests, what stands there |
+| Draw | Map over the place, ghost from the item window, a click each (Shift over trees), turned and its recipe set at once |
+| Watch | Up to 60 s, then what stands, what waits and why. The same call again draws nothing twice |
+
+| Refused | Only said |
+| --- | --- |
+| outside every square: the nearest roboport and by how many tiles | a nest or worm that reaches the place |
+| roboport without power, network without robots | items missing, and the chest to put them into |
+| another building or ghost in the way | no pole reaches a machine; gun turrets stay empty: robots do not load them |
+
+| Measured | Result |
+| --- | --- |
+| 10 laser turrets, 8 poles, 47 tiles from the roboport, 31 from a big worm | drawn in 8 s, all stand after 23 s |
+| 11 belts, 2 inserters, a machine with recipe over trees, character 160 tiles from the roboport | all stand after 37 s |
+| The look with 31 roboports, 200 poles, 60 places | 4 ms, at most 8 ms |
 
 ## mall_cell
 

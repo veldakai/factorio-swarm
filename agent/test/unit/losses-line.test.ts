@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board, type LossBook } from '../../src/board.ts';
 import { claimGroup, QUIET_MS, type Crew, type Loss } from '../../src/losses.ts';
+import { ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
 import { calls, say, ScriptedModel } from '../../src/model.ts';
 import { executeRun } from '../../src/run.ts';
 import { fakeHands } from './helpers.ts';
@@ -413,4 +414,29 @@ test('a run in the middle of launch_rocket: the call does not end it', async () 
   const { heard } = await cutRun('launch_rocket', { x: 200, y: 0, target: 'new platform', cargo: [], count: 0, dry_run: false }, 7500); // the losses are read every 5 s
   assert.match(heard, /could not walk to the silo: a cliff/);
   assert.doesNotMatch(heard, /something needs you at once/);
+});
+
+test('nobody is called for what the robots have in their chests until ROBOT_WAIT_MS after the loss; for the rest at once; a second fall waits anew', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  const s = setup();
+  const view = { ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1, on: true, robots: { construction: 4, logistic: 0 } }], chests: [], networks: [{ id: 1, construction: { free: 4, all: 4 }, logistic: { free: 0, all: 0 }, items: [{ name: 'transport-belt', count: 1 }] }], omitted: { ports: 0, chests: 0 } };
+  const h = hands({ x: 0, y: 0 }, {});
+  Object.assign(h.looks, { p: { name: 'a1', bridge: { raw: async () => ({ ok: true, result: JSON.stringify(view) }) } } });
+  const a = mender(s, 'a1', h);
+  await s.stand('a1', { x: 0, y: 0 });
+  await s.lose(lost('transport-belt', 5, 5, s.clock.t), lost('pipe', 60, 0, s.clock.t));
+  const called = async (ms: number) => {
+    t.mock.timers.setTime(s.clock.t = 10_000_000 + ms);
+    await s.stand('a1', { x: 0, y: 0 });
+    for (let i = 0; i < 2; i++) { await s.board.losses('a1', (b) => a.m.judge(b)); await new Promise((r) => setImmediate(r)); } // the first begins the read
+    return s.board.losses('lead', (b) => { const o = b.list.filter((l) => l.by).map((l) => l.name); for (const l of b.list) { delete l.by; delete l.call; if (l.name === 'pipe' && o.includes('pipe')) l.done = true; } return o; });
+  };
+  assert.deepEqual(await called(1000), []);
+  assert.deepEqual(await called(CALL_QUIET_MS), ['pipe']);
+  assert.deepEqual(await called(ROBOT_WAIT_MS - 1), []);
+  assert.deepEqual(await called(ROBOT_WAIT_MS), ['transport-belt']);
+  await s.board.losses('lead', (b) => { b.list[0]!.at = s.clock.t; });
+  await called(ROBOT_WAIT_MS + 5000); // the losses are read every 5 s: the networks are read again long before the call
+  assert.deepEqual(await called(ROBOT_WAIT_MS + CALL_QUIET_MS), []);
+  s.end();
 });

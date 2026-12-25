@@ -80,12 +80,10 @@ for i, c in ipairs(A.list) do
   o.spots[i] = s
 end
 for id, n in pairs(nets) do
+  -- never get_supply_counts: it changes the network and the client drops out at the next full checksum (measured, 2.1.28)
   local supply = {}
-  for _, item in ipairs(A.items) do
-    local c = 0
-    for _, v in pairs(n.get_supply_counts(item)) do if type(v) == 'number' then c = c + v end end
-    supply[item] = c
-  end
+  for _, item in ipairs(A.items) do supply[item] = 0 end
+  for _, c in ipairs(n.get_contents()) do if supply[c.name] then supply[c.name] = supply[c.name] + c.count end end
   o.nets[#o.nets+1] = {id = id, free = n.available_construction_robots, all = n.all_construction_robots, supply = supply}
 end
 local b = A.area

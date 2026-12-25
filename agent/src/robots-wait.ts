@@ -27,7 +27,7 @@ export type RobotHands = {
 };
 type Seen = Record<string, { since: number; last: number; /** Drawn for the robots by robot_build. */ drawn?: boolean }>;
 /** Per agent run (keyed by its Looks): the last read, and the waits of an agent without a team. */
-type State = { seen: Seen; view?: { at: number; view: RobotView }; reading?: Promise<void> };
+type State = { seen: Seen; view?: { at: number; view: RobotView }; /** Read without the map open: roboports out of sight are unknown in it. */ quiet?: { at: number; view: RobotView }; reading?: Promise<void> };
 const states = new WeakMap<object, State>();
 
 /** Runs f on the waits: the team's file under its lock, or the agent's own without a team. */
@@ -55,8 +55,8 @@ export function robotsHave(looks: object, spots: Spot[], now: number = Date.now(
   let state = states.get(looks);
   if (!state) states.set(looks, state = { seen: {} });
   const s = state;
-  if (s.view && now - s.view.at <= READ_MS) return new Set(buildable(s.view.view, spots));
-  s.reading ??= read(eyes.bridge, eyes.name).then((view) => { s.view = { at: Date.now(), view }; }, () => {}).finally(() => { s.reading = undefined; });
+  for (const v of [s.view, s.quiet]) if (v && now - v.at <= READ_MS) return new Set(buildable(v.view, spots));
+  s.reading ??= read(eyes.bridge, eyes.name).then((view) => { s.quiet = { at: Date.now(), view }; }, () => {}).finally(() => { s.reading = undefined; });
   return undefined;
 }
 
@@ -146,5 +146,4 @@ export async function ghostsLeft(h: Sees, center: { x: number; y: number }, radi
 
 export const robotsLine = (n: number, seconds: number): string => seconds * 1000 > ROBOT_WAIT_MS
   ? `${n} of them were drawn for your construction robots: leave them to the robots and do other work. robot_build with the same list says what they wait for`
-  :
-  `${n} of them are left to your construction robots (in range, item in the network): do other work and call again in ${seconds} s; what still stands then is built by hand`;
+  : `${n} of them are left to your construction robots (in range, item in the network): do other work and call again in ${seconds} s; what still stands then is built by hand`;

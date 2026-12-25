@@ -55,6 +55,7 @@ import { readPad } from './routines/pad-request.ts';
 import { readChest } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
 import { readCell, readMallSite } from './routines/mall-cell.ts';
+import { readNow, readReach } from './routines/robot-build.ts';
 import * as go from './routines/platform-go.ts';
 import { readPlanets, readSilos, readTrip, readWorn } from './routines/passenger.ts';
 import * as platformLook from './routines/platform-look.ts';
@@ -151,6 +152,8 @@ export const READS: SenseRead[] = [
     if (r.unread.length) throw new Error(r.unread.join('; '));
     return r;
   }, () => 'chests, wires and conditions only where a mall cell stands'),
+  read('routines/robot-build.ts', 'readReach', (s) => readReach(hands(s), [{ name: 'laser-turret', item: 'laser-turret', x: Math.round(s.pos.x), y: Math.round(s.pos.y), box: { left_top: { x: s.pos.x - 1, y: s.pos.y - 1 }, right_bottom: { x: s.pos.x + 1, y: s.pos.y + 1 } } }]), () => 'roboports, poles and worms that exist'),
+  read('routines/robot-build.ts', 'readNow', (s) => readNow(hands(s), [{ name: s.machine?.name ?? 'laser-turret', x: s.machine?.position.x ?? s.pos.x, y: s.machine?.position.y ?? s.pos.y }]), () => 'the thing or ghost there, if any'),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
   read('research.ts', 'readView', (s) => readView(hands(s), 'rocket-silo')),

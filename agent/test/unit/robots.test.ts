@@ -11,10 +11,10 @@ import { buildGhostsTool } from '../../src/ghosts-tool.ts';
 import { sweepHandsOf, type SweepPlayer } from '../../src/ghost-sweep.ts';
 import { useNests } from '../../src/losses-nests.ts';
 import { robotsOut, robotsTool } from '../../src/robots-tool.ts';
-import { leftToRobots, FORGET_MS, ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
+import { DRAWN_WAIT_MS, drawnForRobots, lacksLine, leftToRobots, FORGET_MS, robotsHave, robotsLine, ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
 import type { Tool } from '../../src/tools.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { spotKey, type RobotView } from '../../../rig/src/robots.ts';
+import { chestToFill, spotKey, type Chest, type RobotView } from '../../../rig/src/robots.ts';
 
 const VIEW: RobotView = {
   ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1, on: true, robots: { construction: 4, logistic: 0 }, charging: 1, waiting: 0, repair_packs: 3 }],
@@ -120,4 +120,42 @@ test('the robots playbook does not drop the saved goals of a running game: the c
   const c = JSON.parse(fs.readFileSync(new URL('../../../charters/starter-base-60.json', import.meta.url), 'utf8'));
   assert.ok(latchMatches({ charter: c.name, version: 16, sig: charterSig(c), goals: {} }, c));
   assert.ok(c.playbooks.includes('robots'));
+});
+
+test('ghosts drawn for the robots are left to them by the whole team for DRAWN_WAIT_MS, also without the item; not once no roboport reaches them', async (t) => {
+  const agent = team(t, []), pipe = SPOTS[1]!;
+  let view = VIEW;
+  const left = async (name: string, at: number) => leftToRobots(agent(name), [pipe], at, async () => view);
+  assert.equal((await left('ada', 0)).left.size, 0);
+  await drawnForRobots(agent('ada').looks, [pipe], 0);
+  const l = await left('bo', DRAWN_WAIT_MS - 1);
+  assert.deepEqual([l.left.size, l.seconds], [1, 1]);
+  assert.match(robotsLine(1, ROBOT_WAIT_MS / 1000 + 1), /drawn for your construction robots/);
+  assert.match(robotsLine(1, ROBOT_WAIT_MS / 1000), /built by hand/);
+  assert.equal((await left('cy', DRAWN_WAIT_MS)).left.size, 0);
+  await drawnForRobots(agent('ada').looks, [pipe], 0);
+  view = { ...VIEW, ports: [{ ...VIEW.ports[0]!, on: false }] };
+  assert.equal((await left('dan', ROBOT_WAIT_MS)).left.size, 0);
+});
+
+test('what the network lacks is said with the chest to put it into: never one that requests, is filtered for something else, or is of another network', () => {
+  assert.equal(lacksLine(VIEW, [SPOTS[0]!]), undefined);
+  assert.match(lacksLine(VIEW, SPOTS)!, /you can put 1 pipe$/); // only a requester chest in sight
+  const chest = (x: number, more: Partial<Chest>): Chest => ({ name: 'storage-chest', mode: 'storage', position: { x, y: 0 }, network: 1, items: [], ...more });
+  const chests = [...VIEW.chests, chest(5, { filter: 'coal' }), chest(6, { network: 2 }), chest(9, {})];
+  assert.match(lacksLine({ ...VIEW, chests }, SPOTS)!, /1 pipe into the storage-chest at 9, 0/);
+  assert.equal(chestToFill(chests, [2], 'pipe', { x: 0, y: 0 })!.position.x, 6);
+  assert.equal(lacksLine({ ...VIEW, networks: [{ ...VIEW.networks[0]!, construction: { free: 0, all: 4 } }] }, SPOTS), undefined); // no robot free: nothing to bring
+});
+
+test('robotsHave answers from the last read and begins one when there is none; a failing read is asked again', async () => {
+  const looks = { ...EYES }, now = Date.now();
+  let reads = 0;
+  const ask = (read: () => Promise<RobotView>) => robotsHave(looks, SPOTS, now, async () => { reads++; return read(); });
+  assert.equal(ask(async () => { throw new Error('lost'); }), undefined);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(ask(async () => VIEW), undefined);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([[...ask(async () => VIEW)!], reads], [[SPOTS[0]], 2]);
+  assert.equal(robotsHave({}, SPOTS), undefined);
 });

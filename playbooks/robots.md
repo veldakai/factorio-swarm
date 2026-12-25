@@ -1,6 +1,6 @@
 ---
 name: robots
-version: 3
+version: 4
 description: Load once construction or logistic robotics is researched, and before building anything with roboports or robots. Parts, where roboports go, construction and repair first, then the mall by logistic chests.
 applies: starter-base-60, builder
 ---
@@ -36,7 +36,8 @@ First set: 1 roboport, 10 construction robots, 2 passive provider chests, 1 stor
 2. A storage chest and passive provider chests inside its logistic square, holding what losses need: transport belts, inserters, poles, pipes, turrets, walls. The mall's machines put into provider chests by inserter, with the chest limited (limit_chest).
 3. Robots rebuild what was destroyed (a ghost stands there) and build drawn ghosts from the stock. rebuild_losses and build_ghosts leave such places to them for 2 minutes: do other work and call again.
 4. Turrets still need magazines by belt: robots do not load them.
-5. Deconstruction and ghost planning are a human's tools; you still build what has no ghost.
+5. New things in danger or far away, inside a roboport's square: `robot_build` draws them on the map and robots build them; you never walk there. It says which item to bring into which chest. Near your feet and safe: `build_plan`.
+6. Deconstruction is still a human's tool.
 
 ## Then the mall by logistic chests: the owner's cell
 

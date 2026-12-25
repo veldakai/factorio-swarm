@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 19
+version: 20
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -23,6 +23,7 @@ An `ATTACK at x, y` line, or a player saying so, comes before your goal.
 - `laser-turret`: new turrets for base defence are laser-turrets where power reaches (20 steel-plate, 20 electronic-circuit,
   12 battery; 2x2, range 24, no ammunition; 24 kW idle, 1.2 MW firing). At night: playbook automation. `clear_nest` and
   `tank_nest` still take gun-turret: never lasers there.
+- Under fire or near a nest, inside a roboport's square: a row of laser-turret with poles by `robot_build`, from a safe place.
 - Remove only your own team's gun turrets, and only after the lasers at that place have power. Ask in chat before touching
   a human's turret or removing more than about 10. Keep some fed gun turrets for a power loss.
 - `flamethrower`, oil near: flamethrower-turret (30 steel-plate, 15 iron-gear-wheel, 10 pipe, 5 engine-unit; 2x3, range 30,
