@@ -337,7 +337,7 @@ export function schedulePane(t: Tree): SchedulePane | null {
     const conditions = new Map<number, ConditionRow>();
     for (const c of descendants(t, s.i).filter((w) => w.cls === 'ScheduleConditionGui')) {
       const part = (cls: string, within: string) => { const w = descendants(t, c.i).find((x) => x.cls === cls && ancestry(t, x.i).includes(within)); return w && spot(w); };
-      const word = kids(c).length > 1 ? descendants(t, kids(c)[0].i).find((x) => x.cls === 'agui::TextButton') : undefined;
+      const between = kids(c).find((w) => w.cls === 'agui::Frame' && w.index === 0), word = between && descendants(t, between.i).find((x) => x.cls === 'agui::TextButton');
       conditions.set(c.index, {
         // It is drawn half over the row before, outside its own row: the lower part of it is what the tree calls visible.
         ...(word ? { mode: { rect: word.clip ?? word.rect, free: !!word.clip && word.clip.h >= word.rect.h / 3 && !under(word.clip) } } : {}),

@@ -312,6 +312,9 @@ export const READS: SenseRead[] = [
     return r;
   }),
   read('routines/platform-go.ts', 'readParts', (s) => go.readParts(hands(s)), () => 'only with the remote view on an own platform'),
+  read('routines/platform-go.ts', 'readWires', (s) => go.readWires(hands(s)), () => 'only with the remote view on an own platform'),
+  read('routines/platform-go.ts', 'readHand', (s) => go.readHand(hands(s))),
+  read('routines/platform-go.ts', 'readAsked', (s) => go.readAsked(hands(s)), () => 'only with the hub window open'),
   read('routines/platform-go.ts', 'readHover', (s) => go.readHover(hands(s)), () => 'only with the cursor on a thruster, tank or turret'),
   read('routines/passenger.ts', 'readTrip', (s) => readTrip(hands(s))),
   read('routines/passenger.ts', 'readWorn', (s) => readWorn(hands(s))),

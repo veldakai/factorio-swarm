@@ -6,7 +6,7 @@
   "parts": {"assembling-machine-2":{"count":1,"kg":20,"rockets":1},"asteroid-collector":{"count":1,"kg":100,"rockets":1},"chemical-plant":{"count":3,"kg":300,"rockets":1},"crusher":{"count":3,"kg":300,"rockets":1},"electric-furnace":{"count":1,"kg":20,"rockets":1},"fast-inserter":{"count":6,"kg":120,"rockets":1},"gun-turret":{"count":6,"kg":120,"rockets":1},"inserter":{"count":14,"kg":280,"rockets":1},"long-handed-inserter":{"count":1,"kg":20,"rockets":1},"pipe":{"count":5,"kg":25,"rockets":1},"solar-panel":{"count":3,"kg":60,"rockets":1},"space-platform-foundation":{"count":162,"kg":3240,"rockets":4},"storage-tank":{"count":2,"kg":40,"rockets":1},"thruster":{"count":1,"kg":200,"rockets":1},"transport-belt":{"count":8,"kg":80,"rockets":1}},
   "hub": {},
   "depart": 800,
-  "depart_fluid": 22000,
+  "depart_fluid": 13000,
   "per_minute": {"nauvis": {"fluid": 400, "magazines": 7}, "vulcanus": {"fluid": 110, "magazines": -8}},
   "proven": ["nauvis", "vulcanus"],
   "spares": {"thruster":1,"storage-tank":1,"pipe":2,"space-platform-foundation":5,"gun-turret":6,"fast-inserter":3,"inserter":2,"solar-panel":1,"repair-pack":10},

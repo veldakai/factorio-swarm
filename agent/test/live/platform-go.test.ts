@@ -252,8 +252,8 @@ test('a ready ship: go_anyway leaves at once with the safe plan, both conditions
   const r = await call({ stops: [{ planet: 'nauvis', wait_seconds: 60 }, { planet: 'vulcanus', wait_seconds: 10, item: 'plastic-bar', count: 20 }], start: true, min_magazines: 400, go_anyway: true });
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.layout, 'cargo-ship');
-  assert.deepEqual((await server()).plan, [`vulcanus: time 600, item_count plastic-bar≥20, item_count ${MAG}≥400`, `nauvis: time 198000, item_count ${MAG}≥400`]);
-  assert.match(r.note, /^it flies although: .* 22000 of each are needed/);
+  assert.deepEqual((await server()).plan, [`vulcanus: time 600, item_count plastic-bar≥20, item_count ${MAG}≥400`, `nauvis: time 118800, item_count ${MAG}≥400`]);
+  assert.match(r.note, /^it flies although: .* 13000 of each are needed/);
   await flown((s) => s.at === 'space', 30_000);
   await truth(Q + `local h = q.hub.get_inventory(1) h.insert{name = 'plastic-bar', count = 20} h.remove{name = '${MAG}', count = 542} return 1`);
   await flown((s) => s.at === 'vulcanus', 200_000);
