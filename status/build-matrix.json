@@ -2420,7 +2420,7 @@
           "title": "The cargo ship flies round trips without U-turns or hanging",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "platform_go: hold after another stopped order, go_anyway with another plan, pause under fluid, pair sweep",
+          "note": "lab proof of ship control on a copy of the save, one test tightened",
           "loadable": false
         },
         {
@@ -2428,9 +2428,9 @@
           "title": "Lost gun turrets are replaced by laser turrets",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "three tests red at landing: find cause and fix",
+          "note": "reviewing 3778dca7 and 47f3f610: board read order",
           "loadable": true,
-          "loadableAt": "bf72ec362bbed8e57d4aeaed7935285d4fa761e4"
+          "loadableAt": "39c2d1eec76c56c287b3aef78e718103b0ca451c"
         },
         {
           "id": "byproduct-blocks-1",
@@ -2443,7 +2443,8 @@
           "title": "build_mine lays big mining drills (5x5) when they are in stock; drop point and swap of old drills",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "build_mine lays big mining drills when in stock"
+          "note": "re-review of c83ccf52",
+          "loadable": false
         }
       ]
     },

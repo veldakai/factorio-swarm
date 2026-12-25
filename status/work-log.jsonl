@@ -1695,3 +1695,9 @@
 {"at":"2026-12-25T14:36:59.137Z","item":"laser-for-gun-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"three tests red at landing: find cause and fix"}
 {"at":"2026-12-25T14:36:59.268Z","item":"board-fast-fixes","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"three tests red at landing: find cause and fix"}
 {"at":"2026-12-25T14:38:20.828Z","item":"big-drills-1","phase":"build","agent":"ts-builder","model":"claude-opus-5-6","note":"build_mine lays big mining drills when in stock"}
+{"at":"2026-12-25T14:45:47.105Z","item":"big-drills-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing commit 1b3d6506"}
+{"at":"2026-12-25T14:48:47.581Z","item":"big-drills-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"completing a big mine whose last drill is missing; claim size of the big drill"}
+{"at":"2026-12-25T14:49:52.630Z","item":"laser-for-gun-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 3778dca7 and 47f3f610: board read order"}
+{"at":"2026-12-25T14:49:53.723Z","item":"ship-cycle-1","phase":"build","agent":"builder","model":"claude-opus-5-6","note":"lab proof of ship control on a copy of the save, one test tightened"}
+{"at":"2026-12-25T14:57:49.671Z","item":"big-drills-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"findings fixed on big-drills-2 (c83ccf52), ready for review; the line before named the wrong agent type"}
+{"at":"2026-12-25T14:58:22.504Z","item":"big-drills-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of c83ccf52"}
