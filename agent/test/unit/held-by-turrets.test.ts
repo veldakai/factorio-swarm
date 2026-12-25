@@ -92,6 +92,24 @@ test('guns: enough magazines hold, empty ones do not', async () => {
   });
 });
 
+test('a character hit inside the reach of the turrets calls nobody, one hit where none reaches calls one', () => withBoard(async (b, clock) => {
+  await b.laserLooks('otto', lasers(24));
+  assert.equal(called(await calls(b, 'character', HIT, 100)), 0);
+  clock.t += 1000;
+  assert.equal(called(await calls(b, 'character', HIT, 160, { x: 15, y: 237 })), 1); // the same attack, over 24 tiles before the rows
+}));
+
+test('turrets seen empty or under half health by one who stands there are none that work', () => withBoard(async (b, clock) => {
+  await b.laserLooks('otto', lasers(9));
+  for (const [weak, held] of [[1, true], [2, false]] as const) {
+    await calls(b, 'laser-turret', HIT, 100 + 60 * weak);
+    clock.t += 1000;
+    await b.standing('otto', stand(2, { x: 15, y: 205, weak: rows(9).slice(0, weak) }));
+    const v = (await b.attackLook('kit', [{ type: HIT, name: 'laser-turret', tick: 130 + 60 * weak, ...PLACE }], stand(0))).verdicts[0]!;
+    assert.equal(v.nobody === 'held', held, String(weak));
+  }
+}));
+
 test('power gone: seen on a screen or on the map, one is called', async () => {
   await withBoard(async (b, clock) => {
     await b.laserLooks('otto', lasers(24));

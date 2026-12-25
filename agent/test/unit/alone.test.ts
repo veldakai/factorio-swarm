@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ALONE_AMMO, ALONE_HALF_MAX, ALONE_HIT, Board, CALL_TILES, FAR_TILES, FIT_BACK_MS, FIT_HEALTH, FIT_MAGAZINES, GROUP_FOES, WAY_TILES, HELD_ENDS_MS, HELD_FRESH_MS, HELD_PAUSE_MS, MAX_TURRET_NOTES, OVER_MS, RAID_AMMO, STILL_HIT_MS, ZONE_CHECK_MS, ZONE_SETTLE_MS, type AlertKind, type Standing } from '../../src/board.ts';
+import { ALONE_AMMO, ALONE_HIT, Board, CALL_TILES, FAR_TILES, FIT_BACK_MS, FIT_HEALTH, FIT_MAGAZINES, GROUP_FOES, GUARD_TURRETS, WAY_TILES, HELD_ENDS_MS, HELD_FRESH_MS, HELD_PAUSE_MS, MAX_TURRET_NOTES, OVER_MS, RAID_AMMO, STILL_HIT_MS, ZONE_CHECK_MS, ZONE_SETTLE_MS, type AlertKind, type Standing } from '../../src/board.ts';
 import { attackText, attackWatch } from '../../src/fight-tool.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
@@ -12,6 +12,8 @@ import { TURRET_WORTH } from '../../../rig/src/refuge.ts';
 import { TURRET_TILES } from '../../../rig/src/safe-route.ts';
 
 const HIT = 'entity_under_attack', FALLEN = 'entity_destroyed';
+/** These are the rules for places with fewer turrets than hold one while things fall (held-by-turrets.test.ts). */
+const FEW = GUARD_TURRETS - 1;
 const juno = (x: number, o: Partial<Standing> = {}): Standing => ({ x, y: 0, alive: true, armed: true, foes: false, ...o });
 
 /** n turrets of ammo magazines round 0, 0 and juno 100 tiles off, who sees the alarms. */
@@ -53,14 +55,14 @@ test('a turret seen under half health or empty by one who stands there calls', (
 
 test('the nearest is asked once for a look at a held place on the map; what it shows decides', async () => {
   const seen = { enemies: 3, worth: 3, loaded: [{ x: 0, y: 0 }], weak: [] };
-  await place(8, async ({ b, hit }) => {
+  await place(FEW, async ({ b, hit }) => {
     assert.equal((await hit()).look, true);
     assert.deepEqual([await b.lookingAt('juno', { x: 0, y: 0 }), await b.lookingAt('kit', { x: 0, y: 0 })], [true, false]);
     assert.equal((await hit()).look, undefined);
     assert.equal(await b.placeSeen('juno', { x: 0, y: 0 }, seen), 'held');
     assert.deepEqual(calls(await hit()), NO);
   });
-  for (const o of [{ weak: [{ x: 2, y: 0 }] }, { worth: 8 * TURRET_WORTH + 1 }]) await place(8, async ({ b, hit }) => {
+  for (const o of [{ weak: [{ x: 2, y: 0 }] }, { worth: FEW * TURRET_WORTH + 1 }]) await place(FEW, async ({ b, hit }) => {
     await hit();
     assert.equal(await b.placeSeen('juno', { x: 0, y: 0 }, { ...seen, ...o }), undefined);
     assert.deepEqual(calls(await hit()), YES);
@@ -91,7 +93,7 @@ test('called for want of a known turret: loaded ones on the map let the agent go
   });
 });
 
-for (const kind of ['turret', 'other building'] as const) test(`a fallen ${kind} calls at once`, () => place(8, async ({ b, clock, hit, pass }) => {
+for (const kind of ['turret', 'other building'] as const) test(`a fallen ${kind} calls at once`, () => place(FEW, async ({ b, clock, hit, pass }) => {
   assert.deepEqual(calls(await hit()), NO);
   pass(1000);
   const v = kind === 'turret' ? await hit(1, FALLEN) : await b.answerAttack('juno', { x: 5, y: 5, name: 'transport-belt', tick: Math.round(clock.t * 0.06) }, FALLEN, juno(100));
@@ -105,7 +107,7 @@ test('the call stands on the board: an agent that sees no new alert hears it too
   assert.deepEqual((await b.attackCalls('juno', juno(100))).map((c) => c.verdict.call), [true]);
 }));
 
-test('damage for HELD_ENDS_MS calls, not before; after a pause under HELD_PAUSE_MS it is the same attack and does not call again', () => place(8, async ({ hit, pass }) => {
+test('damage for HELD_ENDS_MS calls, not before; after a pause under HELD_PAUSE_MS it is the same attack and does not call again', () => place(FEW, async ({ hit, pass }) => {
   for (let t = 0; t < HELD_ENDS_MS; t += 5000) { assert.deepEqual(calls(await hit()), NO, `${t} ms`); pass(5000); }
   assert.deepEqual(calls(await hit()), YES);
   pass(HELD_PAUSE_MS - 1000);
@@ -132,28 +134,27 @@ test('more than the turrets can beat calls: TURRET_WORTH small biters for each; 
     await place(n, async ({ hit }) => assert.equal((await hit(0, HIT, juno(30, { foes: true, enemies: foes, worth }))).by, by, `${n} turrets, ${foes} enemies worth ${worth}`));
   }
   // live: 8 medium biters hit 2 to 4 of 6 turrets with piercing rounds, which kill them with no loss
-  for (const n of [2, 3, 6, 8]) await place(n, async ({ hit }) => {
+  for (const n of [2, 3, 6, FEW]) await place(n, async ({ hit }) => {
     const most = Math.max(ALONE_HIT, Math.floor(n / 2));
     for (let i = 0; i < most; i++) { await hit(i); assert.equal((await hit(i)).by, '', `${i + 1} of ${n} hit`); }
     assert.equal((await hit(most)).by, 'juno', `${most + 1} of ${n} hit`);
   });
 });
 
-test('a wide block: the half counts at most ALONE_HALF_MAX turrets', async () => {
+test('a wide block: hits alone call nobody, however many turrets are hit', async () => {
   for (const n of [9, 15, 33]) await place(n, async ({ hit }) => {
-    for (let i = 0; i < ALONE_HALF_MAX; i++) { await hit(i); assert.equal((await hit(i)).by, '', `${i + 1} of ${n} hit`); }
-    assert.equal((await hit(ALONE_HALF_MAX)).by, 'juno', `${ALONE_HALF_MAX + 1} of ${n} hit`);
+    for (let i = 0; i < 9; i++) { await hit(i); assert.equal((await hit(i)).by, '', `${i + 1} of ${n} hit`); }
   });
 });
 
-test('an agent there sees worms and nothing that moves: they shoot from out of reach, and somebody is called', () => place(8, async ({ b, hit, pass }) => {
+test('an agent there sees worms and nothing that moves: they shoot from out of reach, and somebody is called', () => place(FEW, async ({ b, hit, pass }) => {
   assert.deepEqual(calls(await hit()), NO);
   pass(1000);
   await b.standing('juno', juno(30, { foes: true, enemies: 0 }));
   assert.deepEqual(calls(await hit(0, HIT, juno(30, { foes: true, enemies: 0 }))), YES);
 }));
 
-test('a machine or a player hit there is no hit on a turret: the rules for those', () => place(8, async ({ b }) => {
+test('a machine or a player hit there is no hit on a turret: the rules for those', () => place(FEW, async ({ b }) => {
   assert.equal((await b.answerAttack('juno', { x: 0, y: 0, name: 'character', tick: 60_000 }, HIT, juno(30))).by, 'juno');
 }));
 
@@ -325,7 +326,7 @@ test('a far way past enemies seen lately is not walked, unless loaded turrets co
 });
 
 test('a lost belt, pole, wall or pipe calls only from within CALL_TILES; a turret or a machine from anywhere', async () => {
-  for (const [name, far, call] of [['transport-belt', 0, true], ['transport-belt', 1, false], ['stone-wall', 1, false], ['pipe', 1, false], ['medium-electric-pole', 1, false], ['gun-turret', 1, true], ['assembling-machine-1', 1, true]] as const) await place(8, async ({ b, clock }) => {
+  for (const [name, far, call] of [['transport-belt', 0, true], ['transport-belt', 1, false], ['stone-wall', 1, false], ['pipe', 1, false], ['medium-electric-pole', 1, false], ['gun-turret', 1, true], ['assembling-machine-1', 1, true]] as const) await place(FEW, async ({ b, clock }) => {
     assert.equal((await b.answerAttack('juno', { x: 5, y: 5, name, tick: Math.round(clock.t * 0.06), stands: [{ name: 'electric-mining-drill', x: 10, y: 10 }] }, FALLEN, juno(5 + Math.sqrt(CALL_TILES ** 2 - 25) + far - 0.001))).call, call, `${name} ${far}`);
   });
 });
