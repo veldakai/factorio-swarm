@@ -3,7 +3,7 @@ import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fitZoom, floorBuilt, misfits, moduleSteps, overStanding, riskyTurns, toRemove, needs, normalize, platformBuild, runs, shipping, loads, snap, filtersShown, spills, throwers, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
+import { fitZoom, floorBuilt, misfits, moduleSteps, overStanding, riskyTurns, toRemove, needs, normalize, platformBuild, runs, shipping, loads, snap, filtersShown, spills, throwers, unfed, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
 import { ATTACK_GAP } from '../../src/routines/platform-view.ts';
 import { stoppable } from '../../src/cancel.ts';
 import type { Layout } from '../../src/routines/platform-layout.ts';
@@ -86,7 +86,7 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
 const WALL = { key: 'entity_under_attack 5 0', d: 5, fresh: true };
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { over?: string; camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; builds?: boolean; hand?: string; tileGhosts?: [number, number][]; things?: Surface['things']; locked?: string[]; noSelect?: boolean; full?: boolean; blind?: boolean };
+type FakeOptions = { over?: string; camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; builds?: boolean; hand?: string; tileGhosts?: [number, number][]; things?: Surface['things']; locked?: string[]; noSelect?: boolean; belts?: Record<string, number>; full?: boolean; blind?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false, window: null as Surface['things'][number] | null };
   const things = o.things ?? [];
@@ -107,6 +107,7 @@ function fake(o: FakeOptions = {}) {
   const reply = (lua: string): unknown => {
     if (o.throwAt && lua.includes(o.throwAt)) throw new Error('lost');
     if (lua.includes('physical_position')) return { health: o.health === undefined ? 300 : o.health, shield: o.shield, now: o.now ?? 0, alerts: o.alerts ?? [] };
+    if (lua.includes('get_transport_line')) { const item = Object.keys(o.belts ?? {}).find((n) => lua.includes(n)); sent.push('belts'); return { n: item ? o.belts![item] : 0 }; }
     if (lua.includes('not r.enabled')) return o.locked ?? [];
     if (lua.includes('A.label')) { sent.push('cells'); return { names: o.cells ?? [], tab: 0, first: true }; }
     if (lua.includes('cursor_ghost')) { const t = o.blind ? undefined : things.find(hit); return { ...state, selected: t && (t.ghost ? 'entity-ghost' : t.name), at: t && { x: t.x, y: t.y }, zoom: 0.5, tick: 1 }; }
@@ -763,4 +764,26 @@ test('the same for a plan of single rows: what to send first, then the ordinary 
   assert.match(r.next!, /Send first: launch_rocket, target one, cargo \[\{"item":"firearm-magazine","count":10\}\], and a solar-panel, with a row for it here\. After that: nothing is open$/);
   const fine = await platformBuild(fake({ over: 'vulcanus', things: [HUB_ROW] }).h, { dryRun: true, entities: [] });
   assert.equal(fine.next, 'nothing is open');
+});
+
+test('magazines on the belts feed the guns when the hub has none: read only then, any kind counts; empty belts are said', async () => {
+  const sun = { name: 'solar-panel', ghost: false, x: 5.5, y: 1.5, dir: 0, w: 3, h: 3 }, things = () => [HUB_ROW, { ...TURRET_ROW }, { ...FEEDER }, sun];
+  const next = async (o: FakeOptions) => { const f = fake({ over: 'vulcanus', things: things(), ...o }), r = await platformBuild(f.h, { dryRun: true, entities: [] }); assert.equal(r.ok, true, r.reason); return [r.next, f.sent.filter((x) => x === 'belts').length] as const; };
+  assert.deepEqual(await next({ belts: { 'firearm-magazine': 80 } }), ['nothing is open', 3]);
+  assert.deepEqual(await next({ belts: { 'uranium-rounds-magazine': 1 } }), ['nothing is open', 3]);
+  const [bare, reads] = await next({});
+  assert.equal(reads, 3);
+  assert.match(bare!, /^the guns fall silent and asteroids come over vulcanus: no magazine in the hub\. Send first: launch_rocket, target one, cargo \[\{"item":"firearm-magazine","count":10\}\]\. After that: nothing is open$/);
+  for (const o of [{ over: 'nauvis' }, { stock: { 'firearm-magazine': 1 } }, { things: [HUB_ROW] }]) assert.deepEqual(await next(o), ['nothing is open', 0]);
+});
+
+test('loaded belts or a full hub do not help guns whose inserters are all gone', async () => {
+  const sun = { name: 'solar-panel', ghost: false, x: 5.5, y: 1.5, dir: 0, w: 3, h: 3 }, other = { ...FEEDER, y: 3.5, dir: 4 }; // an inserter that loads no gun
+  for (const o of [{ belts: { 'firearm-magazine': 80 } }, { stock: { 'firearm-magazine': 80 } }]) {
+    const r = await platformBuild(fake({ over: 'vulcanus', things: [HUB_ROW, { ...TURRET_ROW }, sun, other], ...o }).h, { dryRun: true, entities: [] });
+    assert.equal(r.next, 'the guns fall silent and asteroids come over vulcanus: no inserter loads them. Send first: an inserter for each gun-turret, with a row for it here. After that: nothing is open');
+  }
+  const s = (t: Partial<Surface['things'][number]>) => surface({ things: [HUB_ROW, { ...TURRET_ROW }, { ...FEEDER, ...t }] });
+  assert.deepEqual([unfed(s({}), PROTOS, {}), unfed(s({ dir: 4 }), PROTOS, {}), unfed(s({ ghost: true }), PROTOS, {}), unfed(s({ ghost: true }), PROTOS, { inserter: 1 })], [false, true, true, false]);
+  assert.equal(unfed(surface({ things: [HUB_ROW, { ...TURRET_ROW, ghost: true }] }), PROTOS, {}), false);
 });

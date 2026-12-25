@@ -12,7 +12,7 @@ import { filterText, readItems, setItemFilter, type FilterHands } from '../item-
 import { FILTER_ICONS } from '../senses.ts';
 import type { Player } from '../player.ts';
 import { howMany, LIFT, readKind } from './launch-rocket.ts';
-import { asteroidsOver, counts, due, faces, gaps, holes, inTheWay, MAGAZINE, PACK_TILES, missing, progress, rockets, silent, silentText, takesFromHub, type Layout, type Rocket } from './platform-layout.ts';
+import { AMMO, asteroidsOver, counts, due, faces, gaps, holes, inTheWay, MAGAZINE, PACK_TILES, missing, progress, rockets, silent, silentText, takesFromHub, type Layout, type Rocket } from './platform-layout.ts';
 import type { Orders, Proto, Surface, Thing } from './platform-look.ts';
 import type { Pos } from '../senses.ts';
 
@@ -127,14 +127,21 @@ export const overhang = (p: Placed) => (x: number, y: number): boolean => {
   return p.dir === 0 ? dy < -0.5 : p.dir === 8 ? dy > 0.5 : p.dir === 4 ? dx > 0.5 : dx < -0.5;
 };
 
+/** The tile an inserter's hand reaches, given where that is when it faces north. */
+const reached = (p: { x: number; y: number; dir: number }, [x, y]: [number, number]): string => {
+  const [dx, dy] = p.dir === 4 ? [-y, x] : p.dir === 8 ? [-x, -y] : p.dir === 12 ? [y, -x] : [x, y];
+  return key(Math.floor(p.x + dx), Math.floor(p.y + dy));
+};
+const on = (b: Box, k: string): boolean => covered(b).some(([x, y]) => key(x, y) === k);
+/** Whether gun turrets stand and no inserter drops into any of them; one the hub builds at once from its stock counts. On a platform nothing else loads them. */
+export function unfed(s: Surface, protos: Map<string, Proto>, stock: Record<string, number>): boolean {
+  const guns = s.things.filter((t) => !t.ghost && t.name === 'gun-turret');
+  return guns.length > 0 && !s.things.some((t) => { const p = protos.get(t.name); return !!p?.reach && (!t.ghost || (stock[p.item] ?? 0) > 0) && guns.some((g) => on(g, reached(t, p.reach!.drop))); });
+}
 /** Whether it takes from the hub and drops where there is neither floor nor a thing (nor will be): the game deletes what falls there. */
 export function spills(p: Placed, plan: Plan, s: Surface): boolean {
   if (!p.reach) return false;
-  const tile = ([x, y]: [number, number]) => {
-    const [dx, dy] = p.dir === 4 ? [-y, x] : p.dir === 8 ? [-x, -y] : p.dir === 12 ? [y, -x] : [x, y];
-    return key(Math.floor(p.x + dx), Math.floor(p.y + dy));
-  };
-  const on = (b: Box, k: string) => covered(b).some(([x, y]) => key(x, y) === k), from = tile(p.reach.pick), to = tile(p.reach.drop);
+  const from = reached(p, p.reach.pick), to = reached(p, p.reach.drop);
   return s.things.some((t) => t.name === HUB && on(t, from))
     && ![...s.tiles, ...s.tileGhosts, ...plan.tiles].some(([x, y]) => key(x, y) === to) && ![...s.things, ...plan.things].some((b) => on(b, to));
 }
@@ -610,7 +617,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     }
     return out;
   });
-  const report = (s: Surface, plan: Plan, protos: Map<string, Proto>, grams: Record<string, number>, stock: Record<string, number>, looked: boolean): void => {
+  const report = (s: Surface, plan: Plan, protos: Map<string, Proto>, grams: Record<string, number>, stock: Record<string, number>, onBelts: Record<string, number>, looked: boolean): void => {
     const changes = [...(res.changes ?? []), ...orders(s, plan, looked)];
     if (changes.length) res.changes = changes.slice(0, 40);
     const built = s.things.filter((t) => !t.ghost), ghosts = s.things.filter((t) => t.ghost);
@@ -652,15 +659,22 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     // An inserter in the hub before the ghost has its filters would be built without them.
     const edge = plan.things.filter((p) => { const t = s.things.find((x) => sameSpot(x, p)); return (!t || (t.ghost && !filtersShown(t, p.filters ?? []))) && spills(p, plan, s); }).map((p) => `${p.name} ${p.x},${p.y}`);
     if (edge.length) res.next = `launch no inserter yet: first ${res.problems ? 'solve what problems says, then ' : ''}${again}, which gives the ghost of ${edge.join(', ')} its filters. Launch inserters after that`;
-    res.next = armFirst(s, stock) + res.next;
+    res.next = armFirst(s, protos, stock, onBelts) + res.next;
+  };
+
+  /** The magazines on the belts, read only where the hub has none and guns that stand need them. */
+  const ammoOnBelts = async (s: Surface, stock: Record<string, number>): Promise<Record<string, number>> => {
+    const out: Record<string, number> = {};
+    if (asteroidsOver(over) && silent(s, stock).magazines) for (const item of AMMO) out[item] = await look.readOnBelts(h, item);
+    return out;
   };
 
   /** What to send before all else when guns stand that cannot shoot. */
-  const armFirst = (s: Surface, stock: Record<string, number>): string => {
-    const why = silent(s, stock), text = silentText(why, over);
+  const armFirst = (s: Surface, protos: Map<string, Proto>, stock: Record<string, number>, onBelts: Record<string, number>): string => {
+    const why = { ...silent(s, stock, onBelts), unfed: unfed(s, protos, stock) }, text = silentText(why, over);
     if (!text) return '';
     const n = Math.min(100, 10 * s.things.filter((t) => !t.ghost && t.name === 'gun-turret').length);
-    return `${text}. Send first: ${[why.magazines ? `launch_rocket, target ${res.platform}, cargo [{"item":"firearm-magazine","count":${n}}]` : '', why.power ? 'a solar-panel, with a row for it here' : ''].filter(Boolean).join(', and ')}. After that: `;
+    return `${text}. Send first: ${[why.magazines ? `launch_rocket, target ${res.platform}, cargo [{"item":"firearm-magazine","count":${n}}]` : '', why.unfed ? 'an inserter for each gun-turret, with a row for it here' : '', why.power ? 'a solar-panel, with a row for it here' : ''].filter(Boolean).join(', and ')}. After that: `;
   };
 
   /** Zooms so that all these places are on the screen. */
@@ -823,7 +837,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     if (o.dryRun || !entries.length || problems.length) {
       if (goes.things.length) (res.changes ??= []).push(...goes.things.map((t) => `${t.name} ${t.x},${t.y}: would be removed${t.ghost ? ' (a ghost)' : ''}`));
       // Counted as it will be, shown as it is.
-      report(s, plan, protos, grams, stock, true);
+      report(s, plan, protos, grams, stock, await ammoOnBelts(s, stock), true);
       res.stands = now.things.filter((t) => !t.ghost).slice(0, 80).map(row);
       res.ghosts = now.things.filter((t) => t.ghost).slice(0, 80).map(row);
     }
@@ -869,7 +883,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     s = await platform();
     seen.get(h.bridge)?.delete(surfaceName); // the hub has been taking from its stock
     stock = await stockOf(surfaceName, s.hub!);
-    report(s, plan, protos, grams, stock, false);
+    report(s, plan, protos, grams, stock, await ammoOnBelts(s, stock), false);
     const floor = new Set([...s.tiles, ...s.tileGhosts].map(([x, y]) => key(x, y)));
     const bare = plan.tiles.filter(([x, y]) => !floor.has(key(x, y))).length;
     if (bare) failed.push(`${bare} foundation tiles were not taken (they must touch the floor there is)`);

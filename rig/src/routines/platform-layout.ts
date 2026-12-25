@@ -217,7 +217,7 @@ export function due(tiles: [number, number][], things: Placed[], s: Surface): { 
 const CALM = ['nauvis'];
 /** Whether a platform over this planet is shot at by asteroids; on its way (null) no rocket reaches it. */
 export const asteroidsOver = (location: string | null): boolean => location !== null && !CALM.includes(location);
-const AMMO = [MAGAZINE, 'piercing-rounds-magazine', 'uranium-rounds-magazine'], POWER = [PANEL, 'accumulator', 'steam-turbine', 'steam-engine', 'fusion-generator'];
+export const AMMO = [MAGAZINE, 'piercing-rounds-magazine', 'uranium-rounds-magazine'], POWER = [PANEL, 'accumulator', 'steam-turbine', 'steam-engine', 'fusion-generator'];
 /** What keeps the guns that stand from shooting: no magazine in the hub (what is in the turrets is soon gone), inserters without any power. */
 export function silent(s: Surface, stock: Record<string, number>, onBelts: Record<string, number> = {}): { magazines: boolean; power: boolean } {
   const stands = s.things.filter((t) => !t.ghost), guns = stands.some((t) => t.name === TURRET);
@@ -227,8 +227,8 @@ export function silent(s: Surface, stock: Record<string, number>, onBelts: Recor
   };
 }
 /** The same in words, or '' where nothing comes. */
-export const silentText = (why: { magazines: boolean; power: boolean }, location: string | null): string => (asteroidsOver(location) && (why.magazines || why.power)
-  ? `the guns fall silent and asteroids come over ${location}: ${[why.magazines ? 'no magazine in the hub' : '', why.power ? 'no power for the inserters' : ''].filter(Boolean).join(', ')}` : '');
+export const silentText = (why: { magazines: boolean; power: boolean; unfed?: boolean }, location: string | null): string => (asteroidsOver(location) && (why.magazines || why.power || why.unfed)
+  ? `the guns fall silent and asteroids come over ${location}: ${[why.magazines ? 'no magazine in the hub' : '', why.power ? 'no power for the inserters' : '', why.unfed ? 'no inserter loads them' : ''].filter(Boolean).join(', ')}` : '');
 
 /** An inserter fills a gun turret up to this many magazines; so many of a kind at least are worth sending while inserters carry it about. */
 const TURRET_HOLDS = 10, IN_HANDS = 20;

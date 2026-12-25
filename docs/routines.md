@@ -1461,7 +1461,7 @@ Nothing is remembered between calls, so a stop loses nothing.
 | `loads` (`dry_run`) | the rockets still to send, in order: `rockets` (how many alike), `kg`, `cargo` for `launch_rocket`. Counted from what is missing now, stage by stage: the first brings the guns with all they need and as many magazines as fit (10 a turret at most). In the last stage foundation comes first and inserters after the machines; then spares, then other magazines; later small items fill gaps. Over a planet other than Nauvis a hub with fewer than 20 magazines gets them with the next rocket. What is still on its way up is not known |
 | `make` (`dry_run`) | the same as counts per item |
 | `next` | one step: call again, the next rocket's cargo, wait for the hub, or `platform_go` |
-| `next` begins with `the guns fall silent and asteroids come over vulcanus: ...` | a turret stands, the platform is over a planet other than Nauvis, and the hub and belts hold no magazine, or inserters stand without any source of power. The cargo to send first follows. What is left in the turrets themselves is not read. Said for plans of single rows too |
+| `next` begins with `the guns fall silent and asteroids come over vulcanus: ...` | a turret stands, the platform is over a planet other than Nauvis, and the hub and belts hold no magazine, or inserters stand without any source of power. The cargo to send first follows. What is left in the turrets themselves is not read. Said for plans of single rows too, there also when no inserter loads a turret (`no inserter loads them`) |
 
 Magazines on the belts count as delivered, and 10 in each turret, once the inserter at the hub works.
 
@@ -1473,7 +1473,7 @@ Magazines on the belts count as delivered, and 10 in each turret, once the inser
 | A wrong recipe, a missing one and a wrong filter on the standing ship | named, set right in one call of 5 s |
 | One flight to Vulcanus and back, fuel and magazines by script | 112 s and 128 s, no damage, nothing lost, 687 magazines used beside 27 over Vulcanus |
 
-The table is from version 4, which laid everything at once. The stages of version 5 were built over Vulcanus on a lab server ([ship.md](ship.md#built-over-vulcanus)), not yet by a real client.
+The table is from version 4, which laid everything at once. The stages of version 5 were built over Vulcanus on a lab server ([ship.md](ship.md#built-over-vulcanus)), and since by a real client.
 Not tested: the loads carried by real rockets, and a small model making the calls.
 
 The remote view hides the character, so it is watched, only through what that view shows: a new attack alert within 60 tiles
