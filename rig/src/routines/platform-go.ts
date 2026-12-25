@@ -43,10 +43,8 @@ export const DEFAULT_WAIT = 30;
 /** The same where cargo comes up by rocket (a planet the ship was measured at): shorter, and it flies home empty. */
 export const LOAD_WAIT = 600;
 export const MAX_STOPS = 8;
-/** A stop over Nauvis that waits by facts (wired tanks) ends after so long all the same, once the magazines are there: a request or a full landing pad may hold it for ever. */
-export const BOUND_SECONDS = 3300;
-/** Loads from Nauvis one stop waits for by item and count. */
-const LOADS = 3;
+/** Loads from Nauvis one stop waits for by item and count: the time of a call sets no more. */
+const LOADS = 8;
 const MAX_WAIT = 86_400, MAX_COUNT = 1_000_000;
 const MAGAZINES = ['firearm-magazine', 'piercing-rounds-magazine', 'uranium-rounds-magazine'];
 const FUEL = 'thruster-fuel', OXIDIZER = 'thruster-oxidizer', THRUSTER = 'thruster', TURRET = 'gun-turret';
@@ -244,8 +242,10 @@ for _, s in ipairs(h.get_logistic_sections().sections) do if s.is_manual and s.a
 return #o > 0 and helpers.table_to_json(o) or '[]'`;
 export const readAsked = async (h: Eyes): Promise<Slot[]> => list(await query(h.bridge, ASKED, { player: h.name }));
 /** The loads a stop over Nauvis can wait for: what the hub requests from there. Not iron-plate, which the magazine machine eats as it comes, nor magazines, for which the stop waits anyway. */
-export const loadsOf = (asked: Slot[]): { item: string; count: number }[] =>
-  asked.filter((x) => x.plain && x.min > 0 && (!x.from || x.from === HOME) && x.name !== PLATE && !MAGAZINES.includes(x.name)).slice(0, LOADS).map((x) => ({ item: x.name, count: x.min }));
+const fromHome = (asked: Slot[]): Slot[] => asked.filter((x) => x.min > 0 && (!x.from || x.from === HOME) && x.name !== PLATE && !MAGAZINES.includes(x.name));
+export const loadsOf = (asked: Slot[]): { item: string; count: number }[] => fromHome(asked).filter((x) => x.plain).slice(0, LOADS).map((x) => ({ item: x.name, count: x.min }));
+/** The others: more than one stop can name, or of a quality. */
+export const unawaited = (asked: Slot[]): string[] => { const some = fromHome(asked).filter((x) => x.plain).slice(0, LOADS); return fromHome(asked).filter((x) => !some.includes(x)).map((x) => x.name); };
 
 const sum = (c: Record<string, number>, names: string[]): number => names.reduce((n, k) => n + (c[k] ?? 0), 0);
 const at = (p: Pos): string => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
@@ -305,6 +305,8 @@ function meanwhile(r: Ready, at: string, need: Need, minutes: number): string {
 }
 /** How long a stop over Nauvis fills empty tanks for the next trip, at the measured rate. */
 export const refillSeconds = (need: Need): number => Math.ceil(need.fluid / need.per_minute[HOME].fluid) * 60;
+/** A stop that waits by facts ends after so long all the same, once the magazines are there, for a request or a full landing pad may hold it for ever: a full refill of this ship and a fifth. */
+export const boundSeconds = (need: Need): number => refillSeconds(need) + Math.ceil(refillSeconds(need) / 5);
 /** All that is missing or broken. Damaged foundation is named, it holds nothing back. */
 export const notReady = (r: Ready, at: string | null = HOME, need = needOf(null)): string[] =>
   [...faults(r), ...unbuilt(r), ...shortage(r, at, need), ...lowTanks(r, at, need), ...(r.tiles ? [`${r.tiles} foundation tiles are damaged`] : [])];
@@ -361,7 +363,7 @@ function byFacts(s: Stop, asked: Stop[], need: Need): Stop {
   const own = s.item && s.item !== mag ? [{ item: s.item, count: s.count! }] : [], load = [...own, ...(need.load ?? []).filter((x) => x.item !== s.item && !cargo.includes(x.item))];
   const counts: Count[] = [...cargo.filter((item) => item !== s.item).map((item): Count => ({ item, sign: '=', count: 0 })), ...load.slice(1).map((x): Count => ({ ...x, sign: '≥' }))];
   return { planet: s.planet, ...(load.length ? { ...load[0], magazines } : { item: mag, count: magazines }), ...(s.requests ? { requests: true } : {}), fluid: need.fluid,
-    ...(counts.length ? { counts } : {}), bound: Math.max(BOUND_SECONDS, s.wait_seconds ?? 0) };
+    ...(counts.length ? { counts } : {}), bound: Math.max(boundSeconds(need), s.wait_seconds ?? 0) };
 }
 /** The same round with Nauvis first: over it a ship with wired tanks starts with that stop, whose facts let it go at once when all is there. */
 const homeFirst = (stops: Stop[]): Stop[] => { const i = stops.findIndex((s) => s.planet === HOME); return i > 0 ? [...stops.slice(i), ...stops.slice(0, i)] : stops; };
@@ -377,6 +379,40 @@ export function safeStops(asked: Stop[], need: Need, here: boolean): Stop[] {
     return { ...s, ...(s.planet === HOME ? { wait_seconds: Math.max(s.wait_seconds ?? 0, refillSeconds(need)) } : {}),
       ...(!least ? {} : !s.item || s.item === mag ? { item: mag, count: Math.max(s.count ?? 0, least) } : { magazines: least }) };
   });
+}
+/** Adds "the hub holds at least count of item" to a stop, or raises the number it has. Not beside a wait until none of it is left. */
+function atLeast(out: Shown, item: string, count: number): void {
+  const mag = MAGAZINES[0], more = out.counts?.findIndex((c) => c.item === item) ?? -1;
+  if (item === mag && out.magazines !== undefined) out.magazines = Math.max(out.magazines, count);
+  else if (out.item === item) out.count = Math.max(out.count!, count);
+  else if (more >= 0) { if (out.counts![more].sign === '≥') out.counts = out.counts!.with(more, { item, sign: '≥', count: Math.max(out.counts![more].count, count) }); }
+  else if (!out.item) Object.assign(out, { item, count });
+  else if (item === mag) out.magazines = count;
+  else if (out.item === mag && out.magazines === undefined) Object.assign(out, { magazines: out.count, item, count });
+  else out.counts = [...(out.counts ?? []), { item, sign: '≥', count }];
+}
+/** The stop p of the plan in force with what a call wants (a, as safeStops sets it) added: nothing it waits for is dropped or lowered. */
+export function stricter(p: Shown, a: Stop): Shown {
+  const out: Shown = { ...p }, facts = p.bound !== undefined;
+  // The clock of a ship whose tanks are not wired is only the latest for one that waits by facts.
+  if (facts) out.bound = Math.max(p.bound!, a.bound ?? a.wait_seconds ?? 0);
+  else if (a.wait_seconds !== undefined) out.wait_seconds = Math.max(p.wait_seconds ?? 0, a.wait_seconds);
+  if (facts && a.fluid !== undefined) out.fluid = Math.max(p.fluid ?? 0, a.fluid);
+  if (a.requests) out.requests = true;
+  if (a.magazines) atLeast(out, MAGAZINES[0], a.magazines);
+  if (a.item) atLeast(out, a.item, a.count!);
+  for (const c of a.counts ?? []) {
+    if (c.sign === '≥') atLeast(out, c.item, c.count);
+    else if (out.item !== c.item && !out.counts?.some((x) => x.item === c.item)) out.counts = [...(out.counts ?? []), c];
+  }
+  return out;
+}
+/** The stops of a call turned to begin with the one the ship stands at (i, from 0), when it asks for the same planets in the same round; else null. */
+export function sameWay(asked: Stop[], shown: Shown[], i: number): Stop[] | null {
+  if (asked.length < 2 || asked.length !== shown.length) return null;
+  const turn = <T>(l: T[], k: number): T[] => [...l.slice(k), ...l.slice(0, k)], plan = turn(shown, i);
+  const k = asked.findIndex((_, n) => turn(asked, n).every((s, j) => s.planet === plan[j].planet));
+  return k < 0 ? null : turn(asked, k);
 }
 const bare = (s: Stop): boolean => s.wait_seconds === undefined && !s.item && !s.requests;
 /** The checked stops of a round trip: one that named nothing (asked) waits LOAD_WAIT where the ship was measured. */
@@ -429,12 +465,15 @@ export function gunsUse(hub: number, at: string, need: Need, here: boolean): str
 /** Said of a round trip that waits over Nauvis by the clock although its tanks are, or can be, wired to the hub. */
 export function byClock(s: Schedule, need: Need, at: string | null): string {
   const p = s.stops.length > 1 && need.wired ? s.stops.find((x) => x.planet === HOME && x.fluid === undefined && x.wait_seconds) : undefined;
-  return p ? `over ${HOME} its plan waits ${p.wait_seconds} s by the clock: ${at === HOME ? 'the same stops' : `over ${HOME} the same stops`} with start true let it leave as soon as fluids, magazines and cargo are there` : '';
+  return p ? `over ${HOME} its plan waits ${p.wait_seconds} s by the clock: ${at ? 'the same stops' : 'over the next planet the same stops'} with start true let it leave as soon as fluids, magazines and cargo are there` : '';
 }
+/** Whether a stop in force waits by facts for all that the call itself names: what the hub requests and whether the wires stand may have changed since. */
+const factsKept = (p: Shown, a: Stop, need: Need): boolean => p.fluid !== undefined && p.bound !== undefined && safeStop(p, need) && sameStop(stricter(p, a), p);
 /** Whether a plan in force is these stops, each condition as asked or as safeStops sets it: an older plan of the tool. */
 const olderPlan = (plan: Shown[], asked: Stop[], safe: Stop[], need: Need): boolean => plan.length === asked.length && plan.every((p, i) =>
-  !p.other && p.planet === asked[i].planet && ((need.wired && p.planet === HOME && !p.magazines && p.item === MAGAZINES[0] && safeStop(p, need)) || !!p.requests === !!asked[i].requests && (['wait_seconds', 'item', 'count', 'magazines'] as const).every((k) => p[k] === asked[i][k] || p[k] === safe[i][k])));
-const sameStop = (a: Shown, b: Shown): boolean => a.planet === b.planet && a.magazines === b.magazines && a.wait_seconds === b.wait_seconds && a.item === b.item && a.count === b.count && !!a.requests === !!b.requests && a.fluid === b.fluid && a.bound === b.bound && JSON.stringify(a.counts ?? []) === JSON.stringify(b.counts ?? []) && !a.other && !b.other;
+  !p.other && p.planet === asked[i].planet && ((need.wired && p.planet === HOME && !p.magazines && p.item === MAGAZINES[0] && safeStop(p, need)) || factsKept(p, asked[i], need) || !!p.requests === !!asked[i].requests && (['wait_seconds', 'item', 'count', 'magazines'] as const).every((k) => p[k] === asked[i][k] || p[k] === safe[i][k])));
+const tally = (s: Stop): string => (s.counts ?? []).map((c) => `${c.item}${c.sign}${c.count}`).sort().join();
+const sameStop = (a: Shown, b: Shown): boolean => a.planet === b.planet && a.magazines === b.magazines && a.wait_seconds === b.wait_seconds && a.item === b.item && a.count === b.count && !!a.requests === !!b.requests && a.fluid === b.fluid && a.bound === b.bound && tally(a) === tally(b) && !a.other && !b.other;
 export const samePlan = (a: Shown[], b: Shown[]): boolean => a.length === b.length && a.every((s, i) => sameStop(s, b[i]));
 /** The same stops in the same round, whichever comes first. */
 export const sameRound = (a: Shown[], b: Shown[]): boolean => a.some((_, i) => samePlan([...a.slice(i), ...a.slice(0, i)], b));
@@ -456,15 +495,17 @@ export function turning(f: Flight, s: Schedule, first: string, hub: number, need
   const why = anyway && back === undefined ? `the way to ${first} from here is not known, so go_anyway does not turn it either` : anyway ? `the ${back} km to ${first} take about ${use} magazines, so go_anyway does not turn it either` : `turning round to ${first} costs as many shots as flying on`;
   return `it is not turned round: it flies to ${target}, ${left === undefined ? '' : `${left} km to go, `}has ${hub} magazines${lands}; ${why}. Set the new plan when it is there, or now with ${target} as the first stop`;
 }
-/** The stop where it stands with the new wait added: nothing it waits for already is dropped or lowered. Null: two items are all a stop can name. */
+/** The stop where it stands with the new wait added: nothing it waits for already is dropped or lowered. One that waits by facts is let go by the second group of
+ *  its conditions at the latest: a hold lifts that time, for a cargo to the longest there is. Null: two items are all a stop by the clock can name, or it waits until none is left. */
 export function holdStop(p: Shown, a: Stop): Stop | null {
-  const out: Stop = { ...p }, mag = MAGAZINES[0];
+  const out: Stop = { ...p }, mag = MAGAZINES[0], cargo = !!a.item && a.item !== mag;
   if (a.wait_seconds !== undefined) out.wait_seconds = Math.max(a.wait_seconds, p.wait_seconds ?? 0);
+  if (p.bound !== undefined) out.bound = Math.max(p.bound, out.wait_seconds ?? 0, a.requests || cargo ? MAX_WAIT : 0);
   if (a.requests) out.requests = true;
   if (!a.item) return out;
-  if (!p.item || p.item === a.item) return { ...out, item: a.item, count: Math.max(a.count!, p.count ?? 0) };
-  if (a.item === mag) return { ...out, magazines: Math.max(a.count!, p.magazines ?? 0) };
-  return p.item === mag && p.magazines === undefined ? { ...out, magazines: p.count, item: a.item, count: a.count } : null;
+  if (cargo && (p.counts?.some((c) => c.item === a.item && c.sign === '=') || (p.bound === undefined && p.item && p.item !== a.item && (p.item !== mag || p.magazines !== undefined)))) return null;
+  atLeast(out, a.item, a.count!);
+  return out;
 }
 
 /** The plan in plain words. */
@@ -496,6 +537,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   const again = 'Next: call again; when it stays so, tell a person';
   /** Whether the platform was paused for a new plan that is not complete. */
   let half = false;
+  /** The tanks this call has wired to the hub. */
+  let standing: string[] = [];
 
   const flight = async (): Promise<Flight> => (await readFlight(h)) ?? refuse(`the remote view does not show the platform. ${again}`);
   const plan = async (): Promise<Schedule> => (await readPlan(h)) ?? refuse(`the hub window closed during the call. ${again}`);
@@ -585,33 +628,43 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   };
   const cond = (stop: number, condition: number, part: keyof ConditionRow) => press({ stop, condition, part });
   const conditions = async (i: number): Promise<Condition[]> => (await readStops(h))?.stops[i]?.conditions ?? [];
-  /** Draws the red wire from each tank that has none to the hub, as a player does in remote view; true when the hub then sees them all. */
+  /** Draws the red wire from each tank that has none to the hub, as a player does in remote view; true when the hub then sees them all. When it does not,
+   *  this call's wires are taken away again; standing names the tanks whose wire of this call is there. */
   const wireTanks = async (hub: Pos, w: Wires): Promise<boolean> => {
-    const open = w.tanks.filter((t) => !t.wired), hand = () => readHand(h);
-    if (!open.length) return true;
-    const { alt } = await hand();
+    const open = w.tanks.filter((t) => !t.wired), hand = () => readHand(h), { alt } = await hand();
+    /** One wire, or the same once more, which takes it away. */
+    const draw = async (t: Pos): Promise<boolean> => {
+      let done = true, pressed = false;
+      for (const p of [t, hub]) {
+        await guard();
+        const to = await pointOf(p);
+        await h.moveMouse(to);
+        done = (await until(hand, (x) => Math.hypot(x.x - p.x, x.y - p.y) < 0.1 && x.name === (p === hub ? 'space-platform-hub' : 'storage-tank'), 1000)).held;
+        if (!done) break;
+        await h.click(to);
+        pressed = true;
+        await wait(200);
+      }
+      if (pressed) await h.tap('clear-cursor'); // ends this wire, the tool stays in the hand
+      await wait(150);
+      return done;
+    };
+    const mine = async (): Promise<Pos[]> => { const now = await readWires(h); return open.filter((t) => now?.tanks.some((x) => x.wired && x.x === t.x && x.y === t.y)); };
     try {
       await h.seq([{ op: 'key', key: KEYS['show-info'], down: true }, { op: 'wait', ms: 40 }, { op: 'key', key: KEYS.rotate, down: true }, { op: 'wait', ms: 40 }, { op: 'key', key: KEYS.rotate, down: false }, { op: 'key', key: KEYS['show-info'], down: false }]);
       if (!(await until(hand, (x) => x.hand === WIRE, 1000)).held) return false;
-      for (const t of open) {
-        for (const p of [t, hub]) {
-          await guard();
-          const to = await pointOf(p);
-          await h.moveMouse(to);
-          if (!(await until(hand, (x) => Math.hypot(x.x - p.x, x.y - p.y) < 0.1 && x.name === (p === hub ? 'space-platform-hub' : 'storage-tank'), 1000)).held) return false;
-          await h.click(to);
-          await wait(200);
-        }
-        await h.tap('clear-cursor'); // ends this wire, the tool stays in the hand
-        await wait(150);
-      }
+      let ok = true;
+      for (const t of open) if (!(ok = await draw(t))) break;
+      ok &&= (await until(() => readWires(h), (x) => !!x?.tanks.every((t) => t.wired), 1500)).held;
+      if (!ok) for (const t of await mine()) await draw(t);
+      return ok;
     } finally {
       await cleanup(async () => {
         for (let n = 0; n < 3 && (await hand()).hand === WIRE; n++) { await h.tap('clear-cursor'); await new Promise((r) => setTimeout(r, 150)); }
         if ((await hand()).alt !== alt) await h.tap('show-info');
+        standing = (await mine()).map(at);
       }, 2000);
     }
-    return (await until(() => readWires(h), (x) => !!x?.tanks.every((t) => t.wired), 1500)).held;
   };
   const addCondition = async (i: number, k: number, index: number): Promise<void> => {
     await press({ stop: i, part: 'add' });
@@ -712,6 +765,12 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (s.fluid) for (const f of [FUEL, OXIDIZER]) await count(find((c) => c.type === 'circuit' && c.item === f), f, '≥', s.fluid, true);
     for (const c of s.counts ?? []) await count(ofItem(c.item, c.sign), c.item, c.sign, c.count);
   };
+  const addStop = async (i: number, s: Stop, places: string[]): Promise<void> => {
+    await press({ part: 'station', stops: i });
+    await row('stations', places.indexOf(s.planet), places.length);
+    await shows((x) => x.stops[i]?.planet === s.planet, `${s.planet} was not added as a stop`);
+    await setWaits(i, s);
+  };
   /** Replaces the plan. The platform is paused meanwhile, so that it follows no half plan. */
   const setPlan = async (stops: Stop[], places: string[]): Promise<void> => {
     half = true;
@@ -722,13 +781,35 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       now = await shows((s) => s.stops.length < n, 'a stop could not be removed');
       await wait(DRAWN_MS);
     }
-    for (const [i, s] of stops.entries()) {
-      await press({ part: 'station', stops: i });
-      await row('stations', places.indexOf(s.planet), places.length);
-      await shows((x) => x.stops[i]?.planet === s.planet, `${s.planet} was not added as a stop`);
-      await setWaits(i, s);
-    }
+    for (const [i, s] of stops.entries()) await addStop(i, s, places);
     half = false;
+  };
+
+  /** Changes the plan in force where it differs, the stop where the ship stands (i, from 0) first in target. That one is only added to, never taken out: without it the
+   *  game would send the ship to the next. The platform is paused meanwhile. */
+  const changeHere = async (i: number, target: Shown[], places: string[]): Promise<Schedule> => {
+    half = true;
+    let now = await setSwitch(false), at = i;
+    if (now.stops[i]?.other?.some((x) => x.startsWith('or '))) {
+      await setPlan(target, places);
+      half = true; at = 0;
+      now = await plan();
+    }
+    const differs = target.some((x, k) => k && !sameStop(x, now.stops[(i + k) % target.length]));
+    while (differs && now.stops.length > 1) {
+      const n = now.stops.length;
+      await press({ stop: at ? 0 : 1, part: 'remove' });
+      now = await shows((s) => s.stops.length < n, 'a stop could not be removed');
+      if (at) at--;
+      await wait(DRAWN_MS);
+    }
+    await setWaits(at, target[0]);
+    if (differs) for (const [k, s] of target.entries()) if (k) await addStop(k, s, places);
+    now = await plan();
+    const there = (x: Shown): Shown => ({ ...x, other: undefined });
+    if (now.current !== at + 1 || now.stops.length !== target.length || !target.every((x, k) => sameStop(k ? x : there(x), k ? now.stops[(at + k) % target.length] : there(now.stops[at])))) refuse(`the plan reads: ${planText(now.stops)}, stop ${now.current} is next; the platform stays paused. ${again}`);
+    half = false;
+    return now;
   };
 
   const run = async (): Promise<void> => {
@@ -745,22 +826,32 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     }
     const { hub } = await remote.enter(o.platform);
     const ready = await lookAround(hub), ship = shipOf(ready.thrusters, hub), wires = ship ? await readWires(h) : null;
-    let wired = stops.length !== 1 && wirable(wires);
-    if (wired && stops.length && !o.dryRun && !o.hold) wired = await wireTanks(hub, wires!);
-    const unwired = stops.length < 2 || !ship || wired || !stops.some((x) => x.planet === HOME) ? '' : `over ${HOME} it waits for its tanks by the clock: ${wires && !wires.known ? 'circuit-network is not researched' : 'its tanks could not be wired to the hub'}`;
-    await h.click(await pointOf(hub));
-    if (!(await until(() => readHub(h), (x) => x !== null, 2000)).held) refuse(`the hub window did not open. ${again}`);
+    const now = await flight(), open = wires?.tanks.filter((t) => !t.wired) ?? [];
+    // Wires are drawn only over a planet, and only after all that may refuse this call: until then it is judged as if they hung.
+    let wired = stops.length !== 1 && wirable(wires) && (!open.length || now.at !== null);
+    const openHub = async (): Promise<void> => {
+      await h.click(await pointOf(hub));
+      if (!(await until(() => readHub(h), (x) => x !== null, 2000)).held) refuse(`the hub window did not open. ${again}`);
+    };
+    await openHub();
     const inHub = await readHub(h), stock = totals(inHub?.stacks ?? []);
     const full = inHub && !inHub.free ? jammed(inHub, stock, totals(inHub.stacks.map((x) => ({ name: x.name, count: 1 }))), (await readKind(h, MAGAZINES[0])).stack) : '';
     ready.jammed = !!full;
     if (full || hurt.length) res.warning = [full, hurtText(hurt, stock['repair-pack'] ?? 0)].filter(Boolean).join('. ');
     ready.hub_magazines = res.hub_magazines = sum(stock, MAGAZINES);
     if (ship) res.layout = ship.name;
-    need = { ...needOf(ship, o.minMagazines, o.goAnyway === true), wired, load: wired ? loadsOf(await readAsked(h)) : [] };
-    const given = stops; // as asked and checked
-    stops = loadWaits(asked, stops, need);
+    const requests = wired ? await readAsked(h) : [];
+    need = { ...needOf(ship, o.minMagazines, o.goAnyway === true), wired, load: loadsOf(requests) };
+    /** What is said of a round trip whose tanks the plan does not see. */
+    const unwired = (x: Schedule, old: boolean): string => {
+      const stop = stops.length > 1 && ship && !need.wired ? x.stops.find((p) => p.planet === HOME) : undefined;
+      if (!stop || (old && stop.fluid === undefined)) return '';
+      const why = !wires?.tanks.length ? 'it has no storage-tank' : !wires.known ? 'circuit-network is not researched' : now.at === null && wirable(wires) ? 'wires are drawn only over a planet: give the same stops again there' : `its tanks could not be wired to the hub${standing.length ? `, only the one at ${standing.join(' and the one at ')} is` : ''}`;
+      return stop.fluid === undefined ? `over ${HOME} it waits for its tanks by the clock: ${why}` : `the plan does not see its tanks: ${why}. Over ${HOME} it leaves after ${stop.bound} s`;
+    };
+    const given = stops, plain = loadWaits(asked, stops, need); // as asked and checked
+    stops = plain;
     const flies = ready.thrusters.length > 0, planned = !flies && !!ready.ghosts?.[THRUSTER];
-    const now = await flight();
     if (flies && !o.hold) res.min_magazines = leaveNeed(now.at, need); // hold names what its stop waits for
     const lacks = flies ? notReady(ready, now.at, need) : planned ? ['the thruster is still a ghost: it cannot fly yet', ...unbuilt(ready)] : ['no thruster: it cannot fly'];
     const finish = 'finish the platform with platform_build, or wait until the hub has built the thruster';
@@ -774,36 +865,52 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const unknown = !first.length ? '' : ship ? `${ship.name} was flown only between ${ship.proven!.join(' and ')}, never to ${first.join(', ')}: the asteroids there may break it` : `no ship was measured on a flight to ${first.join(', ')}: the asteroids there may break it`;
     const anyway = 'go_anyway true lets it fly all the same';
     // go_anyway lifts what holds this departure, never what the plan waits for later: so the stop where it stands goes last over Vulcanus too.
-    const home = now.at === HOME, leave = o.goAnyway === true && o.start === true && (home || measured(now.at, need)), wanted = leave ? inTurn(stops, now.at) : stops;
+    const home = now.at === HOME, leave = o.goAnyway === true && o.start === true && (home || measured(now.at, need)), wanted = leave ? inTurn(plain, now.at) : plain;
     // The plan is known in either order (over Nauvis it waits then at its first stop) and, under way, also an older one: set anew it could turn the ship round.
     const set = (here: boolean): Stop[] => { const r = safeStops(wanted, need, here); return need.wired && here && !leave ? homeFirst(r) : r; };
     const older = (here: boolean): boolean => olderPlan(s.stops, inTurn(given, here ? HOME : null), safeStops(wanted, { ...need, wired: false }, here), need);
-    stops = set(home);
-    const stop = s.stops[s.current - 1], here = now.at !== null && stop?.planet === now.at;
-    // Waiting at its stop over Nauvis a ready ship would sit out the hour, a paused one from the start again: set anew it leaves. So does one that shall leave anyway.
-    const anew = o.start === true && (leave || (home && (!s.automatic || !holds(ready, HOME, need).length))) && stops[0]?.planet !== now.at && here;
-    // While it waits safely over Nauvis for what it lacks, setting the same round anew would only pause it.
-    const waiting = home && !o.goAnyway && waitsSafely(s, need) && holds(ready, HOME, need).length > 0;
-    const same = (x: Stop): Stop => (x.planet === HOME && !x.fluid ? { ...x, wait_seconds: Math.max(x.wait_seconds ?? 0, s.stops.find((p) => p.planet === HOME)?.wait_seconds ?? 0) } : x); // an older plan with a longer wait
-    const known = !anew && ((waiting && sameRound(stops.map(same), s.stops)) || samePlan(stops, s.stops) || samePlan(set(!home), s.stops) || ((now.at === null || (need.wired && !home)) && (older(false) || older(true))));
-    /** Why this call would not start it, or not turn it: a look with the same stops says it beforehand. */
-    const least = hubNeed(now.at, needOf(ship)), refusals: string[] = [];
-    let turned = '';
-    if (flies && !o.goAnyway && o.minMagazines !== undefined && o.minMagazines < least) refusals.push(`min_magazines ${o.minMagazines} is under the ${least} this ship needs${now.at ? ` over ${now.at}` : ''}: go_anyway true sets it lower, 0 takes the safe number`);
-    if (flies && stops.length && !o.hold) {
-      turned = known ? '' : turning(now, s, stops[0].planet, ready.hub_magazines, need, o.goAnyway === true);
-      if (turned) refusals.push(turned);
-      const n = leaveNeed(now.at, need), off = !known && stops[0].planet !== now.at, soon = known && s.stops.length > 1 && magazinesOf(stop) < n;
-      // Waiting by a plan that holds it, it is safer than paused with a new one. Over Nauvis the new plan is the safer one, there it is set.
-      if (here && !home && s.automatic && !o.goAnyway && (off || soon) && planHolds(s, ready.hub_magazines, need) && holds(ready, now.at, need).some((x) => hubShort(ready, now.at, need).includes(x)))
-        refusals.push(`${off ? `this sends it off now with ${ready.hub_magazines} of ${n} magazines` : `the hub has ${ready.hub_magazines} of ${n} magazines, and its plan lets it leave with ${magazinesOf(stop)}`}. It waits on by its plan. To keep it here longer: hold true with ${now.at} as the only stop and its new wait; to let it go: go_anyway true`);
-    }
+    const stop = s.stops[s.current - 1], here = now.at !== null && stop?.planet === now.at, i = s.current - 1;
+    let known = false, turned = '', refusals: string[] = [];
+    /** The plan in force changed where it differs: from the stop where the ship stands, whose wait is only added to, on. Null: the stops are set as they are. */
+    let place: Shown[] | null = null, wants: Stop | null = null, odd = '';
+    const own = ({ other, ...x }: Shown): Shown => x;
+    const decide = (): void => {
+      stops = set(home);
+      refusals = []; turned = '';
+      // Set anew the plan would begin with its first stop and send the ship off from a stop it still waits at. By the clock over Nauvis it is set anew all the same: by facts it leaves sooner, and a ready ship at once.
+      const inRound = here && !o.goAnyway && !o.hold && flies && (!home || stop.bound !== undefined) ? sameWay(stops, s.stops, i) : null, shown = [...s.stops.slice(i), ...s.stops.slice(0, i)];
+      place = inRound && inRound.map((x, k) => (!k || (shown[k].fluid !== undefined && x.fluid === undefined && x.planet === HOME) ? stricter(k ? own(shown[k]) : shown[k], x) : x));
+      // Waiting at its stop over Nauvis a ready ship would sit out the hour, a paused one from the start again: set anew it leaves. So does one that shall leave anyway.
+      const anew = o.start === true && (leave || (home && (!s.automatic || !holds(ready, HOME, need).length))) && stops[0]?.planet !== now.at && here;
+      // While it waits safely over Nauvis for what it lacks, setting the same round anew would only pause it.
+      const waiting = home && !o.goAnyway && waitsSafely(s, need) && holds(ready, HOME, need).length > 0;
+      const same = (x: Stop): Stop => (x.planet === HOME && !x.fluid ? { ...x, wait_seconds: Math.max(x.wait_seconds ?? 0, s.stops.find((p) => p.planet === HOME)?.wait_seconds ?? 0) } : x); // an older plan with a longer wait
+      // "Or" may let it go: such a stop is set anew with all its conditions as and.
+      const either = !!shown[0]?.other?.some((x) => x.startsWith('or '));
+      if (place && either) place = place.map(own);
+      known = place ? !either && place.every((x, k) => sameStop(k ? x : own(x), k ? shown[k] : own(shown[k]))) : !anew && ((waiting && sameRound(stops.map(same), s.stops)) || samePlan(stops, s.stops) || samePlan(set(!home), s.stops) || (now.at === null && (older(false) || older(true))));
+      wants = inRound?.[0] ?? null;
+      /** Why this call would not start it, or not turn it: a look with the same stops says it beforehand. */
+      const least = hubNeed(now.at, needOf(ship));
+      if (flies && !o.goAnyway && o.minMagazines !== undefined && o.minMagazines < least) refusals.push(`min_magazines ${o.minMagazines} is under the ${least} this ship needs${now.at ? ` over ${now.at}` : ''}: go_anyway true sets it lower, 0 takes the safe number`);
+      if (flies && stops.length && !o.hold) {
+        turned = known || place ? '' : turning(now, s, stops[0].planet, ready.hub_magazines, need, o.goAnyway === true);
+        if (turned) refusals.push(turned);
+        const n = leaveNeed(now.at, need), off = !known && !place && stops[0].planet !== now.at, waitsFor = here ? magazinesOf(place?.[0] ?? stop) : 0, soon = (known || !!place) && s.stops.length > 1 && waitsFor < n;
+        // Waiting by a plan that holds it, it is safer than paused with a new one. Over Nauvis the new plan is the safer one, there it is set.
+        if (here && !home && s.automatic && !o.goAnyway && (off || soon) && planHolds(s, ready.hub_magazines, need) && holds(ready, now.at, need).some((x) => hubShort(ready, now.at, need).includes(x)))
+          refusals.push(`${off ? `this sends it off now with ${ready.hub_magazines} of ${n} magazines` : `the hub has ${ready.hub_magazines} of ${n} magazines, and its plan lets it leave with ${waitsFor}`}. It waits on by its plan. To keep it here longer: hold true with ${now.at} as the only stop and its new wait; to let it go: go_anyway true`);
+        odd = place && either && shown[0].other!.some((x) => !x.startsWith('or ')) ? `the stop over ${now.at} has conditions this tool does not know (${shown[0].other!.join(', ')}) and cannot be added to` : '';
+        if (odd) refusals.push(odd);
+      }
+    };
+    decide();
     if (o.dryRun || (!stops.length && !o.hold)) {
       const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(now.at, leaves ? 'here' : s.automatic && now.at === null ? 'next' : '');
       const loose = flies && !asked.length ? say(unsafePlan(s, need, now.at), byClock(s, need, now.at)) : '';
-      const stuck = holds(ready, now.at, need), guns = flies && waitsThere(s, now.at, need) ? gunsUse(ready.hub_magazines, now.at!, need, true) : '', no = refusals.length ? `with start true refused: ${refusals.join('; ')}` : stops.length && here && !home && s.automatic && !known && !o.hold && stops[0].planet !== now.at
+      const stuck = holds(ready, now.at, need), guns = flies && waitsThere(s, now.at, need) ? gunsUse(ready.hub_magazines, now.at!, need, true) : '', no = refusals.length ? `with start true refused: ${refusals.join('; ')}` : stops.length && here && !home && s.automatic && !known && !o.hold && (place ? stuck.length && !(waitsThere(s, now.at, need) && planHolds(s, ready.hub_magazines, need) && onlyHub(ready, now.at, stuck)) : stops[0].planet !== now.at)
         ? (stuck.length && !o.goAnyway ? `with start true this plan is set and the ship is paused here: ${stuck.join('; ')}` : 'with start true this sends it off now')
-        : !known && stops.length && !o.hold && flies && s.automatic && now.at === null ? 'with start true this plan is set anew, which pauses the ship under way for about 8 s' : '';
+        : place && !known && (!stuck.length || o.goAnyway || (waitsThere(s, now.at, need) && planHolds(s, ready.hub_magazines, need) && onlyHub(ready, now.at, stuck))) ? `with start true the plan is changed where it differs, over ${now.at} it goes on waiting` : !known && stops.length && !o.hold && flies && s.automatic && now.at === null ? 'with start true this plan is set anew, which pauses the ship under way for about 8 s' : '';
       if (no || little || spares || unknown || loose || guns) res.note = say(no, unknown, spares, guns, little, loose);
       res.next = planned ? finish : !flies ? 'this platform cannot fly: name another platform' : say(unknown && ship ? `${unknown}; ${anyway}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
       const short = here && s.automatic && stop.item && (stock[stop.item] ?? 0) < stop.count! ? stop.item : '', asks = short && await readShip(h), why = asks ? whyWaits(asks, short) : '';
@@ -816,16 +923,29 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (o.hold) return holdHere(now, s, given[0], given.length, stock, ready.hub_magazines, o.minMagazines || undefined);
     if (unknown && ship && !o.goAnyway) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}, or the same call again: ${anyway}`);
     if (turned) refuse(`${turned}. Nothing was changed`);
-    if (o.start && refusals.length) refuse(`not started: ${refusals.join('; ')}. Nothing was changed`);
-    const t0 = Date.now(), flew = !known && s.automatic && now.at === null;
-    if (!known) {
+    const refused = (): void => {
+      if (o.start && refusals.length) refuse(`not started: ${refusals.join('; ')}. Nothing was changed`);
+      if (odd) refuse(`${odd}. Nothing was changed`);
+    };
+    refused();
+    if (wired && open.length && plain.some((x) => x.planet === HOME)) {
+      await h.tap('toggle-menu');
+      if (!(await until(() => readHub(h), (x) => x === null, 1500)).held) refuse(`the hub window did not close. Nothing was changed. ${again}`);
+      wired = await wireTanks(hub, wires!);
+      await openHub();
+      if (!wired) { need = { ...need, wired, load: [] }; decide(); refused(); }
+      s = await plan();
+    }
+    const t0 = Date.now(), flew = !known && s.automatic && now.at === null, was = waitsThere(s, now.at, need) && planHolds(s, ready.hub_magazines, need);
+    if (!known && place) s = await changeHere(i, place, places);
+    else if (!known) {
       await setPlan(stops, places);
       s = await plan();
       if (!samePlan(stops, s.stops)) refuse(`the plan reads: ${planText(s.stops)}; the platform stays paused. ${again}`);
     }
     const over = (await flight()).at, held = holds(ready, over, need), more = others(ready, over, held);
     // A stop that waits by facts holds it from the switch to automatic on; one by the clock only while it runs already.
-    const waits = held.length > 0 && (over === HOME ? !more.length && waitsSafely(need.wired ? { ...s, automatic: true } : s, need) : onlyHub(ready, over, held) && waitsThere(s, over, need) && magazinesOf(s.stops[s.current - 1]) >= leaveNeed(over, need)), go = o.start === true && (!held.length || waits || o.goAnyway === true);
+    const waits = held.length > 0 && (over === HOME ? !more.length && waitsSafely(need.wired || place ? { ...s, automatic: true } : s, need) : onlyHub(ready, over, held) && waitsThere(place && was ? { ...s, automatic: true } : s, over, need) && magazinesOf(s.stops[s.current - 1]) >= leaveNeed(over, need)), go = o.start === true && (!held.length || waits || o.goAnyway === true);
     s = await setSwitch(go);
     const slowed = flew && go ? `to set the plan the ship was paused under way for about ${Math.max(1, Math.round((Date.now() - t0) / 1000))} s and lost speed` : '';
     if (go) await until(flight, (f) => !f.paused && f.state !== 'paused', 1000);
@@ -835,7 +955,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const little = low(over, !go ? '' : f.at === null ? 'next' : 'here'); // it may have left within this call
     const there = waitsThere(s, over, need), stays = go && (over === HOME ? held.length > 0 && waitsSafely(s, need) : waits), made = madeIn(ready, over, need);
     const guns = there ? gunsUse(ready.hub_magazines, over!, need, true) : s.stops.length < 2 ? '' : say(...new Set(s.stops.filter((x) => safeStop(x, need)).map((x) => gunsUse(0, x.planet, need, false))));
-    const note = say(stays ? `over ${over} it waits by its plan${over === HOME && made ? `: ${made}` : ''}` : go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', slowed, unknown, spares, guns, loadWords(asked, given, s.stops, need), little, known ? '' : unwired, unsafePlan(s, need, f.at), byClock(s, need, f.at));
+    const atNow = place && s.stops[s.current - 1], keeps = atNow && !home && here && !sameStop(own(atNow), wants!) ? `over ${over} it goes on waiting for all its plan named there before (${planText([atNow]).slice(3)}); go_anyway true sends it off` : '';
+    const left = s.stops.length > 1 && s.stops.some((x) => x.planet === HOME && x.fluid !== undefined) ? unawaited(requests) : [], leaves = left.length ? `over ${HOME} its plan does not wait for these requests: ${left.join(', ')}` : '';
+    const note = say(stays ? `over ${over} it waits by its plan${over === HOME && made ? `: ${made}` : ''}` : go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', slowed, unknown, spares, guns, loadWords(asked, given, s.stops, need), little, keeps, leaves, unwired(s, known), unsafePlan(s, need, f.at), byClock(s, need, f.at));
     if (note) res.note = note;
     if (o.start && !go) {
       const fewer = held.some((x) => hubShort(ready, over, need).includes(x)) ? '; min_magazines under that needs go_anyway' : '';
@@ -857,9 +979,10 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const items = [...(want!.item ? [[want!.item, want!.count!] as const] : []), ...(min ? [[MAGAZINES[0], min] as const] : [])];
     if (want!.wait_seconds === undefined && !want!.requests && items.every(([n, k]) => (stock[n] ?? 0) >= k)) return refuse(`the hub holds ${items.map(([n]) => `${stock[n]} ${n}`).join(' and ')} already, that keeps it no longer. ${none}`);
     const first = holdStop(p, want!), longer = first && min ? holdStop(first, { planet: place, item: MAGAZINES[0], count: min }) : first;
+    if (!longer && p.counts?.some((c) => c.sign === '=' && c.item === want!.item)) return refuse(`the stop over ${place} waits until no ${want!.item} is left. ${none}`);
     if (!longer) return refuse(`the stop over ${place} waits for two items already: ${planText([p, p])}. ${none}`);
     // A higher number is one click. Anything else is unfinished for a moment and starts the clock of the stop anew: it is paused meanwhile.
-    const pause = s.automatic && (want!.wait_seconds !== undefined || !!longer.requests !== !!p.requests || longer.item !== p.item || (longer.magazines === undefined) !== (p.magazines === undefined));
+    const pause = s.automatic && (want!.wait_seconds !== undefined || !!longer.requests !== !!p.requests || longer.item !== p.item || (longer.magazines === undefined) !== (p.magazines === undefined) || tally(longer) !== tally(p));
     if (pause) { half = true; await setSwitch(false); }
     await setWaits(i, longer);
     const wants = s.stops.map((x, k) => (k === i ? longer : x)), got = await plan();
@@ -910,6 +1033,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   };
 
   await remote.run(run, GO_SECONDS);
+  if (!res.ok && standing.length) res.reason = `${res.reason} (this call wired the tank at ${standing.join(' and the one at ')} to the hub; the wire stays)`;
   if (half) {
     for (const k of ['line', 'plan', 'stops', 'started'] as const) delete res[k]; // as they were before
     res.reason = `${res.reason} (the platform is paused with an unfinished plan: call again with all stops)`;
