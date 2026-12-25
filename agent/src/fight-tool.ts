@@ -104,6 +104,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
   if (v?.sentBack) return `Attack at ${at}: you were sent back from there. Keep on with your work; you are called again if more loaded turrets or help make a difference. No chat line is wanted.`;
   if (v?.nobody === 'lone') return `Attack at ${at}: a lone turret, written off; nobody goes. Keep on with your work.`;
   if (v?.nobody === 'bare') return `Attack at ${at}: nothing of ours works there, written off; nobody goes. Keep on with your work.`;
+  if (v?.nobody === 'front') return `Attack at ${at}: at the front, lasers or poles under a nest's worms. They are meant to be shot at: nobody goes. Keep on with your work.`;
   if (v?.nobody === 'over') return `The attack at ${at} is over; keep on with your work. No chat line is wanted.`;
   if (v?.nobody === 'area') return `Attack at ${at}: outside the area your order gives you for alarms, and nothing has fallen there. Keep on with your work; you are called if it needs you.`;
   if (v?.nobody === 'far') return `Attack at ${at}: nobody goes: who could is too far off, has no safe way there, or is not fit (half of its health, a gun with ${FIT_MAGAZINES} magazines, a minute after a death). Keep on with your work; you are called if it needs you.`;
@@ -118,6 +119,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
     : v.all && (v.all === 'second' || v.by !== me) ? `${WHY[v.all]?.(v.by) ?? 'You are called to it'}: go and fight (fight tool).` // a board file may hold a call of older code
     : 'You are the nearest and answer it for the team: go and fight (fight tool). If you need the others, send board_message with the word help.';
   const out = v?.outside ? ` The place is outside the area your order gives you for alarms. You are called because something has fallen there and ${v.outside === 'nobody' ? 'it is in nobody\'s area' : 'nobody whose area it is can come now'}.` : '';
+  if (v?.stand) return `ATTACK at the front, ${at}: ${todo.replace(/: go and fight \(fight tool\)\./, ':').replace(/go and fight \(fight tool\)\. ?/, '')} Do not go there: a nest's worms reach it. Stand at the roboport at ${Math.round(v.stand.x)}, ${Math.round(v.stand.y)}, never past it.`;
   return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}${out}${v?.large ? sizeText(v.large) : ''} When it is over, ${ROUND}.`;
 }
 

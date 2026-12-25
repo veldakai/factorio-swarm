@@ -11,6 +11,7 @@ import { attackWatch, attackText } from '../../src/fight-tool.ts';
 import { callTool } from '../../src/loop.ts';
 import type { Tool } from '../../src/tools.ts';
 import { towardAttack, stockOf, Stocks } from '../../src/stocks.ts';
+import { TeamNests } from '../../src/losses-nests.ts';
 
 const HIT = 'entity_under_attack' as const, DEAD = 'entity_destroyed' as const;
 const AGENTS = { juno: { x: -40, y: 135 }, mira: { x: 10, y: 135 }, pax: { x: 320, y: 135 } };
@@ -123,3 +124,43 @@ test('on the way to a fight a chest nearer than it, or adding at most 60 tiles, 
   assert.deepEqual([pick(120), pick(-30), pick(100, 60)], [true, true, true]);
   assert.deepEqual([pick(190), pick(-250), pick(260), pick(0, 120)], [false, false, false, false]);
 });
+
+// The front (seen live 2026-12-25): a creep's bait block under a nest, the store's roboport behind it.
+const NEST = { x: -697, y: -303 }, BAIT = { x: -677, y: -264 }, STORE = { name: 'roboport', x: -658, y: -200 };
+const hitAt = async (b: Board, at: { x: number; y: number }, name: string, stands: { name: string; x: number; y: number }[], type: typeof HIT | typeof DEAD = HIT): Promise<AttackVerdict[]> => {
+  new TeamNests(b.dir).saw([{ ...NEST, worm: true }], 100);
+  const out: AttackVerdict[] = [];
+  for (const n of ['kit', 'juno']) out.push(await b.answerAttack(n, { ...at, name, tick: 200, stands }, type, { x: -660, y: -195, alive: true, armed: true }));
+  return out;
+};
+
+test('front: lasers, poles and walls under a nest with the roboport behind call nobody', async () => {
+  for (const [name, stands, type] of [['laser-turret', [STORE, { name: 'substation', x: -676, y: -260 }], HIT], ['medium-electric-pole', [STORE], DEAD], ['stone-wall', [STORE], HIT]] as const) await withBoard(async (b) => {
+    const v = await hitAt(b, BAIT, name, [...stands], type);
+    assert.deepEqual(v.map((x) => [x.call, x.by, x.nobody]), [[false, '', 'front'], [false, '', 'front']], name);
+    assert.match(attackText({ type, name, ...BAIT, tick: 200 }, { tick: 200, enemies: [] }, 'kit', v[0]), /at the front/);
+  });
+});
+
+test('front: a base wall 60 tiles from the nest is answered, at 50 it is the front, at 51 it is not', async () => {
+  for (const [tiles, called] of [[60, true], [51, true], [50, false]] as const) await withBoard(async (b, clock) => {
+    // the roboport comes to the board's knowledge by another look
+    await hitAt(b, { x: -640, y: -170 }, 'assembling-machine-1', [STORE]);
+    clock.t += ATTACK_TTL_MS;
+    const v = await hitAt(b, { x: NEST.x - tiles, y: NEST.y }, 'stone-wall', []);
+    assert.equal(v.some((x) => x.call), called, `${tiles} ${JSON.stringify(v)}`);
+  });
+});
+
+test('front: an outpost with drills under the nest is answered, and so is a place with no roboport known behind it', async () => {
+  for (const stands of [[STORE, { name: 'electric-mining-drill', x: -674, y: -262 }], []]) await withBoard(async (b) => {
+    assert.ok((await hitAt(b, BAIT, 'laser-turret', stands, DEAD)).some((x) => x.call), JSON.stringify(stands));
+  });
+});
+
+test('front: a place a human names is answered, and the one called is told to stand at the roboport behind', () => withBoard(async (b) => {
+  await b.postHuman(HUMAN_PREFIX + 'alex', 'kit', [`hold the place at ${BAIT.x}, ${BAIT.y}`]);
+  const v = (await hitAt(b, BAIT, 'laser-turret', [STORE])).find((x) => x.call)!;
+  assert.deepEqual(v.stand, { x: STORE.x, y: STORE.y });
+  assert.match(attackText({ type: HIT, name: 'laser-turret', ...BAIT, tick: 200 }, { tick: 200, enemies: [] }, v.by, v), /Stand at the roboport at -658, -200, never past it/);
+}));

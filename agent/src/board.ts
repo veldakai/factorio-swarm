@@ -11,7 +11,7 @@ import { QUICK_RETRY_MS, takeLock } from '../../rig/src/lock.ts';
 import { writeLate } from './after-act.ts';
 import { BoardBusy, BoardFile, changedTexts, EventLog, own, stateOf, type Fields } from './board-file.ts';
 import { lapse, trimLosses, type Crew, type Loss, type Worker } from './losses.ts';
-import type { Marked } from './losses-nests.ts';
+import { TeamNests, type Marked } from './losses-nests.ts';
 import { REFUGE_TILES, TURRET_WORTH } from '../../rig/src/refuge.ts';
 import { SIGHT_TILES } from '../../rig/src/combat.ts';
 import { covered, TURRET_TILES } from '../../rig/src/safe-route.ts';
@@ -167,6 +167,15 @@ export const FURNACE_WORKED_TICKS = 30 * 60 * 60;
 const MAX_WRITTEN_OFF = 50;
 /** A place said to be written off is not said again within this. */
 export const SAID_MS = 10 * 60_000;
+/**
+ * The front: only lasers, poles, walls and the robots that build them are hit, a known worm or nest stands this near, and every known own
+ * roboport and chest is farther from it than the place. A creep's block is bait there: nobody is called (see front). Within this a big worm
+ * (38 tiles) reaches what a body at the place would stand in; a base wall from 50 tiles on is answered as any other.
+ */
+export const FRONT_TILES = 50;
+const AT_THE_FRONT = /^(laser-turret|([a-z]+-electric-pole)|substation|([a-z-]*wall)|gate|construction-robot|logistic-robot)$/;
+/** What may stand beside it without making the place part of the base: the creep's own power and roboports. */
+const OF_THE_FRONT = /electric-pole|^substation$|^roboport$/;
 /** What makes a place worth going to: it makes, powers, researches or looks. Turrets, walls, belts, small poles and empty chests do not. */
 const PRODUCTIVE = /mining-drill|pumpjack|assembling-machine|furnace|chemical-plant|oil-refinery|centrifuge|foundry|electromagnetic-plant|biochamber|cryogenic-plant|crusher|recycler|agricultural-tower|boiler|steam-engine|steam-turbine|solar-panel|accumulator|offshore-pump|^pump$|^lab$|radar|rocket-silo|roboport|beacon|reactor|heat-exchanger|big-electric-pole|^substation$/;
 const CORE = /boiler|steam-engine|steam-turbine|solar-panel|reactor|offshore-pump|^lab$|rocket-silo/;
@@ -235,7 +244,7 @@ export type LaserNote = LaserFact & { at: number };
 export type CallAll = 'died' | 'no answer' | 'asked for help' | 'second';
 /** The alert an attack is told by later, when the game's own has grown old. */
 type Hit = { type: AlertKind; name: string; tick: number };
-type Attack = Pos & { by: string; at: number; /** Turrets seen there under half health or empty: they do not count among those that hold it. */ frail?: Pos[]; /** Where a character was hit last. */ prey?: Pos; /** the second agent called */ helper?: string; two?: boolean; lost?: { b: string; at: number; bare?: boolean }[]; hitLast?: number; /** Last damage known to be new: hitLast is also set by an alert that is only still listed. */ freshAt?: number; /** An agent there saw no enemy while damage was still arriving: quiet if no more comes. */ clearAt?: number; walk?: number; hit?: Hit; hitAt?: number; answeredAt?: number; quiet?: boolean; hurt?: string[]; foes?: number; large?: boolean; all?: CallAll; help?: boolean; /** Called one by one because nobody had answered in time. */ late?: string[]; /** Who has been within ATTACK_TILES since this call began: no word that it is over. */ there?: string[]; /** With zones: last time somebody fought there, or came there to defend it (see comes). */ thereAt?: number; /** Who has come and had its time to begin fighting. */ came?: string[]; /** Called there from another zone and not free for it since: it is told again. */ left?: string[]; /** With zones: nobody got there in time, so agents of other zones are called too. Stands until the next wave. */ overdue?: boolean; /** Last time an enemy was on a screen there, or damage was still listed. */ seenAt?: number; /** After a re-pick: the game tick of the hit before it; alerts up to then are of the earlier wave. */ since?: number; /** by was '' (nobody called) and was picked afterwards. */ later?: boolean; unpicked?: boolean; /** First damage of this wave, and the last time it was still listed. */ hurtAt?: number; /** First damage at this place with no pause of HELD_PAUSE_MS since; a block held there in that time. */ heldFrom?: number; heldBefore?: boolean; /** Somebody was called to it, also in a wave before (see alone). */ called?: boolean; stillAt?: number; /** "name@x,y" of what agents remember standing within LONE_TILES. */ stands?: string[]; /** Nobody goes: a lone turret, or nothing there works. */ off?: 'lone' | 'bare'; /** Not the core: the nearest and at most one helper. */ outpost?: boolean; /** A core place that somebody has to defend (see defend). */ core?: boolean; /** A turret block holds it now; it did at some point of this wave. */ holding?: boolean; wasHeld?: boolean; /** Its turrets need nobody now (see alone); they did until something fell or they were strained. */ alone?: boolean; strained?: boolean; /** The most there, in small biters. */ worth?: number; /** A turret there was seen under half health or empty. */ weak?: boolean; /** Loaded turrets the map showed there, and when. */ shown?: Pos[]; shownAt?: number; /** So many working turrets hold it (see guarded): nobody goes. */ guards?: number; /** Somebody looks at it on the map, or has. */ looked?: boolean; /** When the first of those called got there. */ arrivedAt?: number; /** An agent there saw worms or nests and nothing that moves: they shoot from farther than a turret. */ outranged?: boolean; /** Defenders that died or asked for help: picked again only when nobody else is left. */ gone?: string[]; /** How often a sent-back agent was let in again, or one sent there had left: a new call. */ again?: number; /** A character was hit there. */ danger?: boolean; /** When something last fell there, also in an earlier wave. */ fellAt?: number; /** Called although their orders keep them from alarms there: nobody else was free (see barred). */ spare?: string[]; /** Something that works is there: not written off again in this wave. */ kept?: boolean; /** Called ones who died and are not fit again: sent there only as anybody else (see ready). */ died?: string[]; /** Who does the round there now that it is over (see roundOf); '': those called were told to. */ round?: string; /** When one of those called last died: what killed it may stand there unseen. Kept through a new wave. */ diedAt?: number };
+type Attack = Pos & { by: string; at: number; /** Turrets seen there under half health or empty: they do not count among those that hold it. */ frail?: Pos[]; /** Where a character was hit last. */ prey?: Pos; /** the second agent called */ helper?: string; two?: boolean; lost?: { b: string; at: number; bare?: boolean }[]; hitLast?: number; /** Last damage known to be new: hitLast is also set by an alert that is only still listed. */ freshAt?: number; /** An agent there saw no enemy while damage was still arriving: quiet if no more comes. */ clearAt?: number; walk?: number; hit?: Hit; hitAt?: number; answeredAt?: number; quiet?: boolean; hurt?: string[]; foes?: number; large?: boolean; all?: CallAll; help?: boolean; /** Called one by one because nobody had answered in time. */ late?: string[]; /** Who has been within ATTACK_TILES since this call began: no word that it is over. */ there?: string[]; /** With zones: last time somebody fought there, or came there to defend it (see comes). */ thereAt?: number; /** Who has come and had its time to begin fighting. */ came?: string[]; /** Called there from another zone and not free for it since: it is told again. */ left?: string[]; /** With zones: nobody got there in time, so agents of other zones are called too. Stands until the next wave. */ overdue?: boolean; /** Last time an enemy was on a screen there, or damage was still listed. */ seenAt?: number; /** After a re-pick: the game tick of the hit before it; alerts up to then are of the earlier wave. */ since?: number; /** by was '' (nobody called) and was picked afterwards. */ later?: boolean; unpicked?: boolean; /** First damage of this wave, and the last time it was still listed. */ hurtAt?: number; /** First damage at this place with no pause of HELD_PAUSE_MS since; a block held there in that time. */ heldFrom?: number; heldBefore?: boolean; /** Somebody was called to it, also in a wave before (see alone). */ called?: boolean; stillAt?: number; /** "name@x,y" of what agents remember standing within LONE_TILES. */ stands?: string[]; /** Nobody goes: a lone turret, or nothing there works. */ off?: 'lone' | 'bare' | 'front'; /** Not the core: the nearest and at most one helper. */ outpost?: boolean; /** A core place that somebody has to defend (see defend). */ core?: boolean; /** A turret block holds it now; it did at some point of this wave. */ holding?: boolean; wasHeld?: boolean; /** Its turrets need nobody now (see alone); they did until something fell or they were strained. */ alone?: boolean; strained?: boolean; /** The most there, in small biters. */ worth?: number; /** A turret there was seen under half health or empty. */ weak?: boolean; /** Loaded turrets the map showed there, and when. */ shown?: Pos[]; shownAt?: number; /** So many working turrets hold it (see guarded): nobody goes. */ guards?: number; /** Somebody looks at it on the map, or has. */ looked?: boolean; /** When the first of those called got there. */ arrivedAt?: number; /** An agent there saw worms or nests and nothing that moves: they shoot from farther than a turret. */ outranged?: boolean; /** Defenders that died or asked for help: picked again only when nobody else is left. */ gone?: string[]; /** How often a sent-back agent was let in again, or one sent there had left: a new call. */ again?: number; /** A character was hit there. */ danger?: boolean; /** When something last fell there, also in an earlier wave. */ fellAt?: number; /** Called although their orders keep them from alarms there: nobody else was free (see barred). */ spare?: string[]; /** Something that works is there: not written off again in this wave. */ kept?: boolean; /** Called ones who died and are not fit again: sent there only as anybody else (see ready). */ died?: string[]; /** Who does the round there now that it is over (see roundOf); '': those called were told to. */ round?: string; /** When one of those called last died: what killed it may stand there unseen. Kept through a new wave. */ diedAt?: number };
 /** What is known of a large attack, from what agents' screens and alerts showed. */
 export type Size = { enemies: number; buildings: number };
 /** by answers; call: this agent is to go; others: there is more than one agent to choose from; id: which attack. */
@@ -249,7 +258,7 @@ type SentBack = Pos & { agent: string; off: boolean; turrets: string[]; with: st
  * nobody: none goes; 'area': this agent's order keeps it from alarms there
  * (by is '' for all these); 'far': nobody who could go is near enough (inReach), fit and with a safe way (ready); 'over': the attack has ended, whoever answered it.
  */
-export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; /** The attack this agent was to walk to has ended. */ over?: boolean; /** over: something was destroyed there. */ lost?: boolean; /** over: nobody called is left to do the round there, this agent does it. */ round?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'zone' | 'area' | 'over' | 'far'; /** nobody 'held': by so many working turrets, when that is why. */ guns?: number; /** nobody 'zone': whose zone it is. */ zone?: string; /** It was sent back from there: not called again yet. */ sentBack?: boolean; /** Its turrets hold it, or may, and this agent, the nearest or the one called, has a look at it on the map first (lookingAt). */ look?: boolean; /** Called although the place is outside the areas its order names: nobody whose place it is can come ('theirs'), or it is nobody's. */ outside?: 'theirs' | 'nobody' };
+export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; /** The attack this agent was to walk to has ended. */ over?: boolean; /** over: something was destroyed there. */ lost?: boolean; /** over: nobody called is left to do the round there, this agent does it. */ round?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'front' | 'zone' | 'area' | 'over' | 'far'; /** nobody 'held': by so many working turrets, when that is why. */ guns?: number; /** nobody 'zone': whose zone it is. */ zone?: string; /** It was sent back from there: not called again yet. */ sentBack?: boolean; /** Its turrets hold it, or may, and this agent, the nearest or the one called, has a look at it on the map first (lookingAt). */ look?: boolean; /** The place is at the front: stand here, never past it. */ stand?: Pos; /** Called although the place is outside the areas its order names: nobody whose place it is can come ('theirs'), or it is nobody's. */ outside?: 'theirs' | 'nobody' };
 /** A call that stands on the board: for agents whose alert is old or who were only told who answers. */
 /** An alert's place, with what this agent remembers standing round it (worked: game tick it was last seen working). */
 export type AttackPlace = Pos & { name?: string; tick?: number; /** How long ago the last hit was: the game lists an alert for 10 s after it. */ ageMs?: number; stands?: (Pos & { name?: string; worked?: number })[] };
@@ -1599,7 +1608,8 @@ export class Board {
     if (!a.by && !all) return { by: '', call: false, others, id: attackId(a), nobody: a.off ?? (this.holds(s, a) ? 'held' : 'far'), ...(a.alone && !a.looked && this.alive(s, a)[0]?.[0] === agent ? { look: true } : {}) };
     const call = !spared && (a.by === agent || !!all), out = call && !!a.spare?.includes(agent) && this.outside(s, a, agent);
     const look = call && !a.looked && near(s.where?.[agent] ?? a, a) > QUIET_TILES && this.lasersThere(s, a);
-    return { by: a.by, call, others, id: attackId(a), ...(look ? { look } : {}), ...(all ? { all } : {}), ...(out ? { outside: this.present(s).some((n) => !this.outside(s, a, n)) ? 'theirs' : 'nobody' } : {}), ...size(a) };
+    const stand = call ? this.front(s, a) : undefined;
+    return { by: a.by, call, others, id: attackId(a), ...(stand ? { stand } : {}), ...(look && !stand ? { look } : {}), ...(all ? { all } : {}), ...(out ? { outside: this.present(s).some((n) => !this.outside(s, a, n)) ? 'theirs' : 'nobody' } : {}), ...size(a) };
   }
 
   /** Can be sent there: fit, and with a safe way (FIT_HEALTH, WAY_TILES). Who is called already stays called. */
@@ -1794,6 +1804,23 @@ export class Board {
     return [...(s.fuelFacts ?? []), ...(s.stocks ?? []), ...(s.chests ?? []), ...this.builtHere(s).filter((b) => !/turret/.test(b.name))];
   }
 
+  /** The roboport (else chest) behind a place at the front (see FRONT_TILES), where a body may stand; undefined: the place is not at the front. */
+  private front(s: State, a: Attack): Pos | undefined {
+    const hit = [...(a.hurt ?? []), ...(a.lost ?? []).map((l) => l.b)].map((h) => h.split('@')[0]!);
+    if (!hit.length || !hit.every((n) => AT_THE_FRONT.test(n))) return undefined;
+    const nest = new TeamNests(this.dir, this.surface).list().sort((p, q) => near(p, a) - near(q, a))[0];
+    if (!nest || near(nest, a) > FRONT_TILES) return undefined;
+    const spots = this.spots(a), close = (p: Pos) => spots.some((q) => near(p, q) <= LONE_TILES);
+    const seen = [...(a.stands ?? []), ...(a.hurt ?? [])].map((t) => ({ name: t.split('@')[0]!, ...spotOf(t) }));
+    const based = [...seen, ...this.working(s, a.hit?.tick ?? 0), ...(s.losses ?? []).filter((l) => !l.done)];
+    if (based.some((t) => productive(t.name) && !OF_THE_FRONT.test(t.name) && close(t))) return undefined;
+    const ports = [...seen, ...Object.keys(s.works ?? {}).map((t) => ({ name: t.split('@')[0]!, ...spotOf(t) }))].filter((t) => t.name === 'roboport');
+    const behind: Pos[] = [...ports, ...(s.chests ?? []), ...(s.stocks ?? [])];
+    if (!behind.length || behind.some((b) => near(b, nest) <= near(a, nest))) return undefined;
+    const { x, y } = (ports.length ? ports : behind).sort((p, q) => near(p, a) - near(q, a))[0]!;
+    return { x, y };
+  }
+
   /** A turret the team knows, alone: nothing else was hit and nothing else of the team (building, claim, agent, loss) is within LONE_TILES. */
   private lone(s: State, a: Attack): boolean {
     const spot = `${Math.round(a.x)},${Math.round(a.y)}`;
@@ -1912,7 +1939,8 @@ export class Board {
     const at = (p: Pos) => this.spots(a).some((q) => near(p, q) <= LONE_TILES);
     const written = (s.writtenOff ?? []).some((p) => p.bare && at(p)), before = a.off;
     if (place.things) a.kept = true;
-    a.off = wanted || danger || a.kept ? undefined : this.lone(s, a) ? 'lone' : a.stands?.length || written ? 'bare' : undefined;
+    // the front comes before what else the place has: the answerer's death there would only call the next one
+    a.off = !wanted && this.front(s, a) ? 'front' : wanted || danger || a.kept ? undefined : this.lone(s, a) ? 'lone' : a.stands?.length || written ? 'bare' : undefined;
     // written off until now: whoever is picked is told at once
     if (before && !a.off) { a.later = true; a.at = now; a.hitAt ??= now; }
     // the place works after all, or a human asks for it: what was left there counts again
@@ -1945,7 +1973,7 @@ export class Board {
     const breach = !lone && !block && !alone && this.breach(s, a);
     if (alone) delete a.hitAt; // nobody is expected to hurry
     a.core = !lone && !block && !alone && place.core && !(strong && !lostTurrets && !a.two && !breach);
-    if (lone) { this.writeOff(s, a, emit); a.by = ''; delete a.hitAt; delete a.helper; delete a.late; }
+    if (lone) { if (a.off !== 'front') this.writeOff(s, a, emit); a.by = ''; delete a.hitAt; delete a.helper; delete a.late; }
     else if (a.by && !a.all && this.spared(s, a, a.by)) { a.by = ''; a.unpicked = true; } // its order came after it was picked
     const zone = this.zoneOf(s, a);
     if (a.by && zone !== undefined && a.by !== zone && this.atHome(s, a, a.by)) { a.by = ''; a.unpicked = true; } // its own zone needs it now
