@@ -459,3 +459,50 @@ test('big drills are the choice only when the bag has all six', async () => {
     assert.equal(says ? says.test(r.notes!.join()) : !r.notes?.some((x) => /better choice/.test(x)), true, said(r));
   }
 });
+
+test('next of a cell: a part missing, a step failed with the bag holding the rest, and everything there', async () => {
+  // A part missing, dry run: what to get, and that the bag's parts are built at once.
+  const poor = world({ bag: { ...STOCK, 'long-handed-inserter': 0 } });
+  const dry = await poor.call('plastic-cell-1', cell.one, { ...G, dryRun: true });
+  assert.match(dry.next!, /^get \d+ long-handed-inserter, then the same call again with dry_run false \(it builds at once what the bag has\)$/);
+  // A step fails while the bag holds the rest: the same call goes on first, then what is missing.
+  const w = world({ bag: { ...STOCK, 'long-handed-inserter': 0 } }), placed = w.h.place;
+  w.h.place = async (item: string, p: T, opts?: { direction?: Dir }) => (item === 'substation' ? { ok: false, reason: 'not reached' } : placed(item, p, opts));
+  const stopped = await w.call('plastic-cell-1', cell.one, G);
+  assert.match(stopped.next!, /^the same call again: it goes on with the building; then for the rest get \d+ long-handed-inserter$/, said(stopped));
+  const again = await w.call('plastic-cell-1', cell.one, { ...G, dryRun: true });
+  assert.match(again.next!, /^the same call again with dry_run false: it goes on with the building; then for the rest get /, said(again));
+  // The step works now; only the missing part is left.
+  w.h.place = placed;
+  const rest = await w.call('plastic-cell-1', cell.one, G);
+  assert.match(rest.next!, /^get \d+ long-handed-inserter, then the same call again$/, said(rest));
+  // A step fails and nothing is missing.
+  const f = world({ bag: STOCK }), fPlace = f.h.place;
+  f.h.place = async (item: string, p: T, opts?: { direction?: Dir }) => (item === 'substation' ? { ok: false, reason: 'not reached' } : fPlace(item, p, opts));
+  assert.equal((await f.call('plastic-cell-1', cell.one, G)).next, 'the same call again');
+  // Everything there.
+  f.h.place = fPlace;
+  const done = await f.call('plastic-cell-1', cell.one, G);
+  assert.deepEqual([done.finished, /^nothing by hand, .*; then the lines$/.test(done.next!)], [true, true], said(done));
+});
+
+test('a geyser holds one pumpjack: a second acid group there is refused and a free geyser is named', async () => {
+  const w = world({ bag: { pumpjack: 3 } });
+  remember(w, { 'cell-acid-1': at.geyser2, geyser: at.geyser });
+  assert.equal((await w.call('cell-acid-1', at.geyser2, G)).finished, true);
+  for (const dryRun of [true, false]) {
+    const r = await w.call('cell-acid-2', at.geyser2, { ...G, dryRun });
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'the geyser at 106.5, 51.5 is taken by cell 1: the pumpjack of its cell-acid-1 stands on it', said(r));
+    assert.match(r.next!, /^no free geyser near it on the map/, said(r));
+  }
+  const f = await w.call('cell-acid-2', at.geyser2, { ...G, find: true });
+  assert.ok(!f.places?.some((p) => Math.abs(p.x - at.geyser2.x) < 2 && Math.abs(p.y - at.geyser2.y) < 2), said(f));
+  // With a free geyser in sight it is named with its place and yield.
+  const v = world({ bag: { pumpjack: 3 }, ents: [] });
+  remember(v, { 'cell-acid-1': at.geyser2 });
+  v.st.ents = v.st.ents.filter((e) => e.name !== 'pumpjack');
+  await v.call('cell-acid-1', at.geyser2, G);
+  const r = await v.call('cell-acid-2', at.geyser2, { ...G, dryRun: true });
+  assert.equal(r.next, 'the same call with x 97.5, y 34.5: a free geyser of 300 % yield', said(r));
+});

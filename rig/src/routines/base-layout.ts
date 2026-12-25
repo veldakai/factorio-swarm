@@ -213,6 +213,10 @@ async function chooseOf(h: BaseHands, base: Base, group: Group, bag: Map<string,
   if (!can(b)) return { take: first, leave: second, why: `${b.join(', ')} is not researched`, only: true };
   return has(a) ? { take: first, leave: second, why: `the bag has ${a.join(', ')} and no ${b.join(', ')}`, only: false } : { take: second, leave: first, why: `${b.join(', ')} is researched`, only: !can(a) };
 }
+const onWell = (a: Pos, b: Pos): boolean => Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2;
+/** The other anchor whose pumpjack stands on the geyser at a point. */
+const wellTaken = (base: Base, anchor: string, at: Pos, places: Record<string, Pos>, own: Thing[] = []): string | undefined =>
+  own.some((t) => t.name === 'pumpjack' && onWell(t, at)) ? Object.keys(places).find((a) => a !== anchor && !!base.anchors[a]?.find?.on && onWell(places[a]!, at)) : undefined;
 const builtKey = (base: Base, g: Group): string => `${keyOf(base, g.anchor)}|${g.name}`;
 
 /** Waits until the game answers input at once again, judged as a player does: the map key and how long the map takes to show. */
@@ -423,6 +427,8 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
     if (!shown.ok) return done({ reason: shown.reason });
     if (shown.box.left_top.x > site.left_top.x || shown.box.left_top.y > site.left_top.y || shown.box.right_bottom.x < Math.floor(site.right_bottom.x) || shown.box.right_bottom.y < Math.floor(site.right_bottom.y)) return done({ reason: 'the map did not show the whole site: walk nearer' });
     const land = await readLand(h, shown.box, 'all');
+    const well = base.anchors[group.anchor]?.find?.on, user = well && wellTaken(base, group.anchor, at, places, land.own);
+    if (well && user) return refuseWell(well, user, group.anchor, at, places);
     let c = await check(h, base, group, at, known, land);
     const rival = rivalOf(base, group);
     if (rival) {
@@ -460,7 +466,11 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
       const after = [hand, lines.length ? 'then the lines' : ''].filter(Boolean).join('; ');
       const claim = failed.map((f) => CLAIM.exec(f)).find(Boolean);
       const first = [...(claim ? [askOwner(claim[1])] : []), ...(walk ? [`walk to ${place(walk)} from another side`] : []), ...(Object.keys(missing).length ? [`get ${said(missing)}`] : [])];
+      // The bag holds parts that do not stand yet (a walk that failed, time): the building goes on before anything is fetched.
+      const held = c.fix.length > 0 || c.open.length > Object.values(missing).reduce((n, k) => n + k, 0);
+      const goesOn = held && Object.keys(missing).length > 0 && (!o.dryRun || c.stands.length > 0);
       res.next = res.finished ? after || GROUP_DONE
+        : goesOn ? [...first.slice(0, -1), `${again}: it goes on with the building`, `for the rest ${first.at(-1)}`].join('; then ')
         : first.length ? `${first.join('; ')}, then ${again}${c.stands.length || claim || walk ? '' : ' (it builds at once what the bag has)'}`
         : c.waits.length && c.stands.length === total ? `${[hand, ...waits].filter(Boolean).join('; then ')}; then ${again}: it sets the recipe`
         : c.blocked.length && !c.open.length && !c.fix.length ? (opening(c.blocked) ? `${opening(c.blocked)}, then ${again}` : 'clear what problems names, or leave it out') : again;
@@ -593,6 +603,17 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
     else if (res.missing) res.line += `, missing ${said(res.missing)}`;
   };
 
+  /** A geyser holds one pumpjack: another place's is refused, and a free one is named. */
+  const refuseWell = async (well: string, user: string, anchor: string, at: Pos, places: Record<string, Pos>): Promise<void> => {
+    const reason = `the geyser at ${place(at)} is taken by ${user === 'cell-acid-1' ? 'cell 1' : user}: the pumpjack of its ${user} stands on it`;
+    const s = await showBox(h, boxAround([at], FIND_RADIUS));
+    if (!s.ok) return done({ reason, next: 'find true with the same group names a free one' });
+    const land = await readLand(h, s.box, ['pumpjack']), from = places['cell-1'] ?? at;
+    const free = land.wells.filter((w) => w.name === well && !(land.own ?? []).some((t) => onWell(t, w)) && !wellTaken(base, anchor, w, places, land.own))
+      .sort((a, b) => dist(a, from) - dist(b, from))[0];
+    done({ reason, next: free ? `the same call with x ${free.x}, y ${free.y}: a free geyser of ${free.yield} % yield` : 'no free geyser near it on the map: find true with x, y farther on, or lead a pipe from a pumpjack with acid to spare' });
+  };
+
   const protosOfAll = () => protos(h.bridge, [...new Set(base.stages.flatMap((s) => s.groups).flatMap((g) => g.rows).map((r) => r.name))]);
   /** Shows the land round a place of an anchor and reads off it where its groups stand: what was typed or remembered may be a tile off. */
   const standsAt = async (anchor: string, given: Pos, had: Pos | undefined, known: Record<string, Proto>): Promise<{ at: Pos; left: Thing[]; land: Land }> => {
@@ -709,7 +730,9 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
       const from = o.at ?? meets ?? me.position;
       const s = await showBox(h, boxAround([from], FIND_RADIUS));
       if (!s.ok) return done({ reason: s.reason });
-      const land = withoutOthers(h, base, group.anchor, await readLand(h, s.box, [...new Set(beside.flatMap((g) => g.rows).map((r) => r.name))]), known), leave: string[] = [];
+      const seen = await readLand(h, s.box, [...new Set(beside.flatMap((g) => g.rows).map((r) => r.name))]), leave: string[] = [];
+      const land = withoutOthers(h, base, group.anchor, seen, known);
+      land.wells = land.wells.filter((w) => !wellTaken(base, group.anchor, w, places, seen.own));
       markClaims(land, await o.closed?.() ?? []);
       const bag = await bagOf(h);
       for (const g of beside) { const x = g === group || g.name === c?.leave.name || g.name === c?.take.name ? undefined : await chooseOf(h, base, g, bag); if (x) leave.push(x.leave.name); }

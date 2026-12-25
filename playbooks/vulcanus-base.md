@@ -46,8 +46,8 @@ Parts come out of the block's chests; circuits, carbide and refined concrete are
 | 6 | `silo-feed` at the silo of stage E | 3 steel chests, 3 inserters, 1 pole | one kind in each chest; carry structures (chest at the foundry) and rocket fuel (chest east of its assembler) there |
 - Power lost: stop building and mend it first (`fix_power`). Acid or another fluid in a wrong pipe: `mine` that pipe and everything it filled, then build them again; it does not leave by itself.
 ## Stage G: a plastic block, 60 a minute for each of up to three cells
-A place of its own: leave the plastic of stage D as it is. All parts can be made on Vulcanus. Every line comes in or leaves at the north end of the first cell.
-1. First cell: `find` for `plastic-cell-1` on free ground between coal and geysers; take a place where the next two "fit beside it too". Then `cell-coal-1`, `cell-calcite`, `cell-acid-1`, and the `lines`: coal, calcite, acid, plastic. In all 2 refineries, 5 chemical plants, 1 substation, 18 electric drills, 1 pumpjack for each geyser.
+A place of its own: leave the plastic of stage D as it is. All parts can be made on Vulcanus, but the substation's 5 advanced circuits need plastic first (stage D or the ship). Every line comes in or leaves at the north end of the first cell.
+1. First cell: `find` for `plastic-cell-1` on free ground between coal and geysers; take a place where the next two "fit beside it too". Then `cell-coal-1`, `cell-calcite`, `cell-acid-1`, and the `lines`: coal, calcite (`undergrounds` true: it crosses the coal line, refused without), acid, plastic. In all 2 refineries, 5 chemical plants, 1 substation, 18 electric drills, 1 pumpjack for each geyser.
 2. Acid runs short first: 435 % of geysers for each cell. Add `cell-acid-2` to 5, each pipe to beside a pipe of the first line. A pumpjack of the base that stands full has acid to spare: lead a pipe from its line instead.
 3. More: `cell-coal-2` and more acid, then `plastic-cell-2`; `find` with x 0, y 0 names the place that meets the one before, there no line is to lay. The third the same way. 3 MW for each cell: no spare power, build that first.
 ## The land
