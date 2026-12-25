@@ -156,7 +156,7 @@ The first departure came 66 minutes after the build, with 300 magazines sent up 
 | Setting | Value |
 |---|---|
 | Stops | `nauvis`, then `vulcanus`; it goes round by itself |
-| Wait at Nauvis | Until the facts are there: firearm-magazine ≥ 900 in the hub (cargo-ship 800; belt and turrets do not count), 22,000 of each fluid (cargo-ship 13,000), the cargo unloaded. At the latest after 40 min (vulcanus-ship 76) with the magazines. `platform_go` wires the tanks to the hub and sets it, see [Wired tanks](routines.md#wired-tanks). Without circuit-network: magazines, and time passed, 63 min (cargo-ship 33) |
+| Wait at Nauvis | Until the facts are there: firearm-magazine ≥ 900 in the hub (cargo-ship 800; belt and turrets do not count), 22,000 of each fluid (cargo-ship 13,000), the cargo unloaded, 120 s for the landing pad's goods. At the latest after 40 min (vulcanus-ship 76) with the magazines. `platform_go` wires the tanks to the hub and sets it, see [Wired tanks](routines.md#wired-tanks). Without circuit-network: magazines, and time passed, 63 min (cargo-ship 33) |
 | Wait at Vulcanus | Item count: firearm-magazine ≥ 400, set by `platform_go`, and the cargo: item count of it, or time passed, 10 min when the call names nothing. cargo-ship arrives with about 510 to 590 in the hub and uses about 8 a minute there: after about 14 minutes it is under 400 and waits until more come up |
 | Mode | Automatic, not "Paused thrust". A new platform is paused |
 

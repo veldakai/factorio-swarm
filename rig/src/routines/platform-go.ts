@@ -1028,8 +1028,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     let cargo = '';
     if (go && loading(f, s)) {
       const still = await stands(f, s, !known);
-      if (still < LOAD_TICKS) cargo = loadingText(still);
-      else if (await freed()) {
+      cargo = loadingText(still);
+      if (still >= LOAD_TICKS && await freed()) {
         s = await plan();
         f = (await until(flight, (x) => !x.paused && x.state !== 'paused' && !loading(x, s), 2000)).value;
         cargo = loading(f, s) ? LOADING : `the load of the rocket below had not grown for ${Math.floor(still / 60)} s: the ship goes on by its plan, its requests stay`;

@@ -1,6 +1,6 @@
 ---
 name: ship-flight
-version: 14
+version: 15
 description: Load when a space platform with a thruster shall fly to another planet, or one is on its way: what it needs before it departs, how platform_go sets its plan, what to do when something goes wrong, and how you travel yourself with board_platform and drop_to_planet.
 applies: starter-base-60, builder
 ---
@@ -14,7 +14,7 @@ You fly it from the ground with `platform_go`. A platform that makes your space 
 4. A planet must be discovered by research before it can be a stop. vulcanus-ship and cargo-ship are proven for nauvis and vulcanus only: a first flight elsewhere is refused, and one to Fulgora cost us a ship. `go_anyway` true flies all the same, when losing the ship is worth it. It lifts only what holds this departure: the later stops wait as always.
 5. The first flight carries nothing you would miss.
 ## The plan
-Stops are flown to in their order, then again from the first, for ever. Over a planet it waits for everything its stop names. In a round trip the tool makes each stop over Nauvis wait for magazines and tanks, and a ready layout over Vulcanus for 400 magazines for the way home. With circuit-network researched it wires the tanks to the hub: the ship leaves Nauvis by itself as soon as fluids and magazines are there, the cargo named for other stops is down and what its hub requests from nauvis is up; `wait_seconds` there is only the latest (cargo-ship 40 minutes). Without the wire it waits by the clock, cargo-ship 33 minutes, others up to an hour. A `note` says when the plan waits by the clock though a wire can stand: over a planet send the same stops with `start` true; over Vulcanus it goes on waiting there for all its plan named. Over Vulcanus name the cargo with `item` and `count`: a stop by time leaves when the time is over, loaded or not (nothing named: 600 s). Load the cargo before you start: over Nauvis a ready ship then leaves at once.
+Stops are flown to in their order, then again from the first, for ever. Over a planet it waits for everything its stop names. In a round trip the tool makes each stop over Nauvis wait for magazines and tanks, and a ready layout over Vulcanus for 400 magazines for the way home. With circuit-network researched it wires the tanks to the hub: the ship leaves Nauvis by itself as soon as fluids and magazines are there, the cargo named for other stops is down, two minutes for the landing pad are over and what its hub requests from nauvis is up; `wait_seconds` there is only the latest (cargo-ship 40 minutes). Without the wire it waits by the clock, cargo-ship 33 minutes, others up to an hour. A `note` says when the plan waits by the clock though a wire can stand: over a planet send the same stops with `start` true; over Vulcanus it goes on waiting there for all its plan named. Over Vulcanus name the cargo with `item` and `count`: a stop by time leaves when the time is over, loaded or not (nothing named: 600 s). Load the cargo before you start: over Nauvis a ready ship then leaves at once.
 ```
 {"planet": "nauvis", "wait_seconds": 60, "item": "firearm-magazine", "count": 900}
 {"planet": "vulcanus", "item": "plastic-bar", "count": 2000}
