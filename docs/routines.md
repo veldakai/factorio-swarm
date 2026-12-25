@@ -28,7 +28,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
 | `mall_cell` | 1 | unit tested, not tried in a client: one cell of the robot-fed mall by an imported blueprint string; see [mall_cell](#mall_cell) |
-| `platform_build` | 4 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
+| `platform_build` | 5 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
@@ -1444,7 +1444,8 @@ Nothing is remembered between calls, so a stop loses nothing.
 
 | Step | Behaviour |
 |---|---|
-| Order | foundation, filtered inserters, machines, other inserters. All go down as ghosts, also without stock: the hub builds each when its item arrives |
+| Stages, for a layout with gun turrets | 1 the turrets, what reloads them, one solar panel; 2 what makes magazines on board, the other panels; 3 the rest. A stage is laid once the floor of the one before stands: the hub lays open floor in no order. Without turrets all is one stage |
+| Order in a stage | foundation, filtered inserters, machines, other inserters. All go down as ghosts, also without stock: the hub builds each when its item arrives |
 | Collectors | need built floor, so they wait for a later call |
 | An inserter that takes from the hub | laid with its back to the hub, given its filters, then turned. No other inserter is placed until all filtered ones have theirs |
 | Recipe, direction, filters | set, read back, and named in `wrong` when they are not as in the file. A row without direction may face any way (gun turrets turn when they shoot) |
@@ -1457,9 +1458,10 @@ Nothing is remembered between calls, so a stop loses nothing.
 |---|---|
 | `line` | `foundation 310 of 329 (19 ghosts), machines-belts-pipes 0 of 84 (84 ghosts), ...` |
 | `finished` | all of it stands as the file says; spares and magazines may still be missing |
-| `loads` (`dry_run`) | the rockets still to send, in order: `rockets` (how many alike), `kg`, `cargo` for `launch_rocket`. Foundation first, inserters after the machines, then spares, then magazines; later small items fill gaps. What is still on its way up is not known |
+| `loads` (`dry_run`) | the rockets still to send, in order: `rockets` (how many alike), `kg`, `cargo` for `launch_rocket`. Counted from what is missing now, stage by stage: the first brings the guns with all they need and as many magazines as fit (10 a turret at most). In the last stage foundation comes first and inserters after the machines; then spares, then other magazines; later small items fill gaps. Over a planet other than Nauvis a hub with fewer than 20 magazines gets them with the next rocket. What is still on its way up is not known |
 | `make` (`dry_run`) | the same as counts per item |
 | `next` | one step: call again, the next rocket's cargo, wait for the hub, or `platform_go` |
+| `next` begins with `the guns fall silent and asteroids come over vulcanus: ...` | a turret stands, the platform is over a planet other than Nauvis, and the hub and belts hold no magazine, or inserters stand without any source of power. The cargo to send first follows. What is left in the turrets themselves is not read. Said for plans of single rows too |
 
 Magazines on the belts count as delivered, and 10 in each turret, once the inserter at the hub works.
 
@@ -1471,6 +1473,7 @@ Magazines on the belts count as delivered, and 10 in each turret, once the inser
 | A wrong recipe, a missing one and a wrong filter on the standing ship | named, set right in one call of 5 s |
 | One flight to Vulcanus and back, fuel and magazines by script | 112 s and 128 s, no damage, nothing lost, 687 magazines used beside 27 over Vulcanus |
 
+The table is from version 4, which laid everything at once. The stages of version 5 were built over Vulcanus on a lab server ([ship.md](ship.md#built-over-vulcanus)), not yet by a real client.
 Not tested: the loads carried by real rockets, and a small model making the calls.
 
 The remote view hides the character, so it is watched, only through what that view shows: a new attack alert within 60 tiles

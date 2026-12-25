@@ -2,6 +2,7 @@
 // round trips Nauvis to Vulcanus with nobody on board. About 20 minutes, so it runs only when asked for, by layout
 // (1 is vulcanus-ship):
 //   FSWARM_LIVE=1 FSWARM_SHIP=cargo-ship node --test rig/test/live/ship-vulcanus.test.ts
+// With FSWARM_BUILD_OVER=vulcanus it is only built, over that planet, and what the asteroids take is counted.
 import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';

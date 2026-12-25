@@ -57,6 +57,9 @@ plant, t tank, p pipe, V thruster, f furnace, A assembler, s solar panel, = belt
 
 ## Building order
 
+`platform_build` lays the guns with what they need first, then what makes magazines, then the rest ([why](#built-over-vulcanus)).
+Within each of these:
+
 | Group in the file | Why in this order |
 |---|---|
 | `foundation` | each row touches what is there before it, and no row closes a ring around empty tiles |
@@ -101,20 +104,22 @@ Rockets: 26 with one kind each, 14 with mixed cargo.
 
 ## Mixed loads
 
-At most 1,000 kg each, in the order in which the parts are needed. The sums are checked, the loads were not launched.
+At most 1,000 kg each, in the order in which the parts are needed, as `platform_build` counts them for a new platform over Nauvis. The sums are checked, the loads were not launched.
 
 | Rocket | Cargo | kg |
 |---|---|---|
 | 1 | starter pack | 1000 |
-| 2 to 7 | 50 space-platform-foundation each | 1000 each |
-| 8 | 19 space-platform-foundation, 2 fast-inserter, 3 inserter, 47 transport-belt, 2 solar-panel | 990 |
-| 9 | 6 solar-panel, 6 gun-turret, 2 asteroid-collector, 3 crusher, 9 pipe, 1 assembling-machine-2, 2 electric-furnace, 2 storage-tank, 1 chemical-plant | 985 |
-| 10 | 2 chemical-plant, 1 thruster, 6 fast-inserter, 10 inserter, 4 long-handed-inserter, 20 firearm-magazine | 1000 |
-| 11, 12 | 100 firearm-magazine each | 1000 each |
-| 13 | 80 firearm-magazine, 20 repair-pack | 1000 |
-| 14 | spares: 1 thruster, 1 storage-tank, 2 pipe, 13 space-platform-foundation, 10 transport-belt, 2 gun-turret, 2 fast-inserter, 2 inserter, 1 asteroid-collector, 1 solar-panel | 830 |
+| 2 | 50 space-platform-foundation | 1000 |
+| 3, the guns work | 7 space-platform-foundation, 6 gun-turret, 8 fast-inserter, 28 transport-belt, 1 solar-panel, 28 firearm-magazine | 1000 |
+| 4 to 7 | 50 space-platform-foundation each | 1000 each |
+| 8 | 22 space-platform-foundation, 1 assembling-machine-2, 9 inserter, 2 electric-furnace, 1 long-handed-inserter, 1 crusher, 19 transport-belt, 2 pipe | 1000 |
+| 9, magazines are made | 2 asteroid-collector, 7 solar-panel, 33 space-platform-foundation | 1000 |
+| 10 | 7 space-platform-foundation, 1 thruster, 3 chemical-plant, 2 crusher, 2 storage-tank, 8 pipe, 4 inserter | 1000 |
+| 11, with spares | 3 long-handed-inserter, 1 thruster, 1 asteroid-collector, 1 storage-tank, 13 space-platform-foundation, 2 gun-turret, 2 fast-inserter, 2 inserter, 1 solar-panel, 20 repair-pack, 2 transport-belt | 1000 |
+| 12 | 8 transport-belt, 1 pipe, 91 firearm-magazine | 995 |
+| 13, 14 | 100 and 81 firearm-magazine | 1000, 810 |
 
-Rocket 8 carries the inserters that need a filter: their ghosts must have the filters before it arrives.
+Rocket 3 carries the inserters that need a filter: their ghosts must have the filters before it arrives.
 
 ## Technologies
 
@@ -240,10 +245,12 @@ between plant and thruster without a pipe.
 
 | Load | Cargo | kg |
 |---|---|---|
-| 1 to 3 | 50 space-platform-foundation each | 1000 each |
-| 4 | 12 space-platform-foundation, 6 fast-inserter, 1 thruster, 1 asteroid-collector, 3 chemical-plant, 1 assembling-machine-2, 1 electric-furnace | 1000 |
-| 5 | 3 crusher, 6 gun-turret, 3 solar-panel, 3 storage-tank, 8 transport-belt, 6 pipe, 13 inserter, 1 long-handed-inserter, 3 space-platform-foundation, 1 repair-pack | 1000 |
-| 6, spares | 1 thruster, 2 space-platform-foundation, 6 gun-turret, 3 fast-inserter, 2 inserter, 1 solar-panel, 9 repair-pack, 1 pipe | 575 |
+| 1, the guns work | 20 space-platform-foundation, 6 gun-turret, 6 fast-inserter, 1 solar-panel, 34 firearm-magazine | 1000 |
+| 2 | 50 space-platform-foundation | 1000 |
+| 3 | 26 space-platform-foundation, 1 assembling-machine-2, 6 inserter, 1 long-handed-inserter, 1 electric-furnace, 1 crusher, 8 transport-belt, 1 asteroid-collector, 1 solar-panel | 1000 |
+| 4, magazines are made | 1 solar-panel, 49 space-platform-foundation | 1000 |
+| 5 | 17 space-platform-foundation, 1 thruster, 3 chemical-plant, 1 crusher, 2 storage-tank, 4 pipe | 1000 |
+| 6, with spares | 1 crusher, 3 pipe, 9 inserter, 1 thruster, 1 storage-tank, 5 space-platform-foundation, 6 gun-turret, 3 fast-inserter, 1 solar-panel, 10 repair-pack | 915 |
 
 The magazines are made on board, 7.6 a minute; they decide the first departure. 42 fit into load 6 at no cost. Each further
 rocket of 100 saves about 13 minutes: with four of them the ship leaves after about 60 minutes instead of 113. More does not
@@ -279,9 +286,31 @@ and leave Vulcanus within ten minutes (up to 228 magazines are shot there in tha
 | 6 turrets, 2 panels (5 rockets with a spare thruster) | nothing in 20 flights in a row, but three turrets lost on the way out of trip 3 from empty tanks; it came home |
 | Chunks through the hub, an inserter that throws out the rest | that inserter takes every chunk, the crushers get none |
 
+## Built over Vulcanus
+
+Build over Nauvis when there is the choice: nothing is shot at there. Over Vulcanus asteroids come all the time. `platform_build` therefore
+brings the guns first, then what makes magazines, then the rest, and counts the next load anew from what is missing.
+
+cargo-ship, built from ghosts on a lab server without a client, one rocket every 8 minutes of game time, put into the hub by script (bullet
+damage 5, shooting speed 3; one run each):
+
+| | Foundation first, guns in loads 6 to 8 | Guns first |
+|---|---|---|
+| Over Vulcanus: tiles lost | 147 | 9 |
+| Over Vulcanus: machines lost | 2 turrets | 3 turrets, 1 solar panel, 1 assembler |
+| Over Vulcanus: rockets until ship and spares are up | 9 | 8 |
+| Over Nauvis: lost, rockets | not measured | nothing, 6 |
+
+| Measured over Vulcanus | |
+|---|---|
+| Magazines used | 34 in the first 8 minutes, all there were; with up to 100 sent up each time 75 to 132 in 8 minutes |
+| Made on board from the third load on | 34 to 60 in 8 minutes |
+| So the turrets | are empty for part of the time until the ship leaves. 20 magazines go up with each load. More of them lose fewer tiles, but cost rockets: with the guns first and nothing made on board yet, 20, 40 and 60 a load lost 66, 53 and 28 tiles in the first ten loads, and only with 20 did the ship stand by then |
+
 ## Checks
 
 | Check | Command |
 |---|---|
 | Overlaps, foundation, inserters, belts, pipes, parts | `node --test rig/test/unit/ship-layout.test.ts` |
+| Build over a planet, a rocket every 8 minutes, and what is lost: 2 to 5 minutes | `FSWARM_LIVE=1 FSWARM_SHIP=cargo-ship FSWARM_BUILD_OVER=vulcanus node --test rig/test/live/ship-vulcanus.test.ts` |
 | Build from ghosts and round trips on a server of its own, 8 to 20 minutes; `FSWARM_SHIP` is the layout, `vulcanus-ship` (five trips) or `cargo-ship` (three) | `FSWARM_LIVE=1 FSWARM_SHIP=cargo-ship node --test rig/test/live/ship-vulcanus.test.ts` |
