@@ -713,10 +713,14 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       return ok;
     } finally {
       await cleanup(async () => {
-        for (let n = 0; n < 3 && (await hand()).hand === WIRE; n++) { await h.tap('clear-cursor'); await new Promise((r) => setTimeout(r, 150)); }
+        // The hand reads as before for a moment after the key. The same key over the hub with an empty hand picks the hub as a ghost, and the next click opens no window: so no second one before the first had its time.
+        for (let n = 0; n < 2 && (await hand()).hand === WIRE; n++) {
+          await h.tap('clear-cursor');
+          for (const end = Date.now() + 1200; Date.now() < end && (await hand()).hand === WIRE;) await new Promise((r) => setTimeout(r, 50));
+        }
         if ((await hand()).alt !== alt) await h.tap('show-info');
         standing = (await mine()).map(at);
-      }, 2000);
+      }, 3500);
     }
   };
   const addCondition = async (i: number, k: number, index: number): Promise<void> => {
@@ -883,8 +887,11 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     // Wires are drawn only over a planet, and only after all that may refuse this call: until then it is judged as if they hung.
     let wired = stops.length !== 1 && wirable(wires) && (!open.length || now.at !== null);
     const openHub = async (): Promise<void> => {
-      await h.click(await pointOf(hub));
-      if (!(await until(() => readHub(h), (x) => x !== null, 2000)).held) refuse(`the hub window did not open. ${again}`);
+      const opened = async (): Promise<boolean> => { await h.click(await pointOf(hub)); return (await until(() => readHub(h), (x) => x !== null, 2000)).held; };
+      if (await opened()) return;
+      await remote.emptyHand(); // whatever took the click: a ghost in the hand, a window
+      await remote.closeWindows();
+      if (!(await opened())) refuse(`the hub window did not open. ${again}`);
     };
     await openHub();
     const mended = await mendGroups(h, tree);

@@ -1950,7 +1950,7 @@ tank, hub) and reads it back. The stop over Nauvis is then one of two groups, wh
 |---|---|
 | `start` over Nauvis while something is missing | automatic: it leaves by itself when the facts are there |
 | Not researched, out of reach, or the wire does not hold | the plan waits by the clock, `note` says why. A plan by facts that is in force stays |
-| Wires | drawn only over a planet, after every check that may refuse. When one does not hold, those of this call are taken away again, or the answer names the one that stands |
+| Wires | drawn only over a planet, after every check that may refuse. Q empties the hand once and is not pressed again before the client shows it: with an empty hand it would pick what is under the cursor, and the next click would not open the hub. When one does not hold, those of this call are taken away again, or the answer names the one that stands |
 | A plan by the clock is in force | over any planet the same stops with `start` true make it one by facts |
 | The same round again over Vulcanus, or over Nauvis by facts | changed in place: the stop where the ship stands is kept or made stricter, the other stops are set anew, it does not leave. `go_anyway` sends it off |
 | `hold` over Nauvis | goes above both groups: seconds raise the latest time too, an item or the requests lift it to a day |

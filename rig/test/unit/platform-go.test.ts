@@ -58,13 +58,13 @@ test('where it is, in words: standing, on the way there and back, paused between
 
 type Cond = { type: string; mode: string; ticks?: number; item?: string; kind?: string; sign?: string; count?: number };
 type FakeStop = { planet: string; conditions: Cond[] };
-type Options = { /** What the open hub requests and its planet has. */ asks?: unknown; stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; slowLists?: boolean; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean; /** what the hub holds beside magazines; one of each critical spare unless given */ spares?: string[]; /** where the thruster stands, from the hub's middle */ thruster?: { x: number; y: number }; places?: string[]; /** the stop it waits at or heads for */ current?: number; /** where it is between two planets */ way?: { from: string; to: string; km: number; length: number; speed: number }; /** free slots of the hub, and what else it holds: item, count, slots */ free?: number; cargo?: [string, number, number][]; /** the platform's things with their health */ things?: unknown[]; /** the wires of its tanks as the game shows them; none: not read */ wires?: Wires; /** the click on the hub while a wire is drawn is lost */ deafWire?: boolean | number[]; /** A silo below loads a rocket for it: a touched plan stands still while a request group is on. */ loading?: boolean; /** That rocket is on its way up. */ rising?: boolean; groups?: boolean[]; /** The index of the platform: the record of a ship belongs to it. */ ship?: number; later?: number; /** A box that is off stays off. */ deafBox?: boolean; /** What the pad below asks for and the hub holds. */ below?: { goods: { item: string; count: number }[]; way: number; tick: number; waited: number; load?: string }; /** the hub's requests */ asked?: unknown[]; interrupts?: number };
+type Options = { /** So many ms after the key the hand still reads as before (195 and more seen). */ lateHand?: number; /** What the open hub requests and its planet has. */ asks?: unknown; stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; slowLists?: boolean; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean; /** what the hub holds beside magazines; one of each critical spare unless given */ spares?: string[]; /** where the thruster stands, from the hub's middle */ thruster?: { x: number; y: number }; places?: string[]; /** the stop it waits at or heads for */ current?: number; /** where it is between two planets */ way?: { from: string; to: string; km: number; length: number; speed: number }; /** free slots of the hub, and what else it holds: item, count, slots */ free?: number; cargo?: [string, number, number][]; /** the platform's things with their health */ things?: unknown[]; /** the wires of its tanks as the game shows them; none: not read */ wires?: Wires; /** the click on the hub while a wire is drawn is lost */ deafWire?: boolean | number[]; /** A silo below loads a rocket for it: a touched plan stands still while a request group is on. */ loading?: boolean; /** That rocket is on its way up. */ rising?: boolean; groups?: boolean[]; /** The index of the platform: the record of a ship belongs to it. */ ship?: number; later?: number; /** A box that is off stays off. */ deafBox?: boolean; /** What the pad below asks for and the hub holds. */ below?: { goods: { item: string; count: number }[]; way: number; tick: number; waited: number; load?: string }; /** the hub's requests */ asked?: unknown[]; interrupts?: number };
 /** A platform and its hub window: the list of stops scrolls, a click reaches what is drawn there and in sight. */
 function fake(o: Options = {}) {
   const s = { mode: 1, open: false, automatic: o.automatic ?? false, stops: structuredClone(o.stops ?? []) as FakeStop[], scroll: 0, zoomed: 0, cursor: { x: 0, y: 0 }, clicks: 0, tip: o.tip ?? false, now: 0, history: [] as string[], current: o.current ?? 1, blocked: !!o.loading, groups: [...(o.groups ?? [])],
     popup: null as null | { kind: 'stations' | 'conditions' | 'compare' | 'seconds' | 'constant' | 'signal'; i: number; k: number; text: string; focus: boolean; picked?: string; drawn?: boolean } };
   const wires = structuredClone(o.wires), FLUIDS = ['thruster-fuel', 'thruster-oxidizer', 'water'];
-  const hold = { hand: '', drag: '', drawn: [] as string[], hubs: 0 };
+  const hold = { hand: '', drag: '', drawn: [] as string[], hubs: 0, ghost: '', gone: 0, keys: 0 };
   const parts = [{ name: 'thruster', ...(o.thruster ?? { x: 0, y: 8.5 }) }, { name: 'gun-turret', x: 3, y: -6 }, { name: 'storage-tank', x: o.far ? 60 : -3.5, y: 5.5 }].filter((p) => !o.noThruster || p.name !== 'thruster');
   const places = o.places ?? ['nauvis', 'vulcanus'], items = [MAG, 'piercing-firearm-magazine'];
   type Hot = { x: number; y: number; w: number; h: number; act: () => void };
@@ -137,9 +137,9 @@ function fake(o: Options = {}) {
     if (code.includes('#groups')) return s.open ? { on: s.groups, ship: o.ship ?? 1, tick: (o.below?.tick ?? 0) + (o.later ?? 0), map: '7' } : {};
     if (code.includes('cargo-landing-pad')) return o.below ?? {};
     if (code.includes('is_manual and s.active')) return o.asked ?? [];
-    if (code.includes('c.valid_for_read and c.name')) { const e = [...parts, ...(wires?.tanks ?? []).map((t) => ({ name: 'storage-tank', x: t.x, y: t.y })), { name: 'space-platform-hub', x: 0, y: 0 }].find((x) => Math.hypot(640 + x.x * 5 - s.cursor.x, 360 + x.y * 5 - s.cursor.y) < 3); return { hand: hold.hand, alt: true, name: '', x: 0, y: 0, ...e }; }
+    if (code.includes('c.valid_for_read and c.name')) { const e = [...parts, ...(wires?.tanks ?? []).map((t) => ({ name: 'storage-tank', x: t.x, y: t.y })), { name: 'space-platform-hub', x: 0, y: 0 }].find((x) => Math.hypot(640 + x.x * 5 - s.cursor.x, 360 + x.y * 5 - s.cursor.y) < 3); return { hand: hold.hand || (o.lateHand && Date.now() < hold.gone + o.lateHand ? 'red-wire' : ''), alt: true, name: '', x: 0, y: 0, ...e }; }
     if (code.includes('physical_position')) return { health: 300, now: 0, alerts: [] };
-    if (code.includes('cursor_ghost')) return { surface: s.mode === 3 ? 'platform-1' : 'nauvis', mode: s.mode, zoom: 0.5, opened: s.open ? 1 : 0, tick: 1 };
+    if (code.includes('cursor_ghost')) return { ...(hold.ghost ? { ghost: hold.ghost } : {}), surface: s.mode === 3 ? 'platform-1' : 'nauvis', mode: s.mode, zoom: 0.5, opened: s.open ? 1 : 0, tick: 1 };
     if (code.includes('interrupt_count')) {
       if (o.throwAfter !== undefined && s.clicks > o.throwAfter) throw new Error('lost');
       return s.open ? { current: s.current, automatic: s.automatic, stops: s.stops, interrupts: 0 } : {};
@@ -171,7 +171,7 @@ function fake(o: Options = {}) {
     openMap: async () => { s.mode = 3; return { ok: true }; },
     closeMap: async () => { s.mode = 1; s.open = false; s.popup = null; return { ok: true }; },
     releaseAll: async () => {},
-    tap: async (key: string) => { if (key === 'clear-cursor') { if (hold.drag) hold.drag = ''; else hold.hand = ''; } if (key === 'toggle-menu') { if (s.popup) s.popup = null; else s.open = false; } },
+    tap: async (key: string) => { if (key === 'clear-cursor') { hold.keys++; if (hold.drag) hold.drag = ''; else if (hold.hand) { hold.hand = ''; hold.gone = Date.now(); } else hold.ghost = !hold.ghost && !s.open && s.cursor.x === 640 && s.cursor.y === 360 ? 'space-platform-hub' : ''; } if (key === 'toggle-menu') { if (s.popup) s.popup = null; else s.open = false; } },
     view: async () => ({ position: { x: 0, y: 0 }, zoom: 0.5, render_mode: 'chart_zoomed_in', density: 1 }),
     toScreen: (p: { x: number; y: number }) => ({ x: 640 + p.x * 5, y: 360 + p.y * 5 }),
     moveMouse: async (p: { x: number; y: number }) => { s.cursor = p; },
@@ -187,6 +187,7 @@ function fake(o: Options = {}) {
         hold.drag = to;
         return;
       }
+      if (!s.open && hold.ghost) return; // it would build
       if (!s.open) { s.open = true; return; }
       if (button === 3) { if (s.popup) s.popup.text = ''; return; }
       draw().hot.filter((r) => (s.popup || at.y >= 235 || at.x < 790 || r.h === 13) && at.x >= r.x && at.x < r.x + r.w && at.y >= r.y && at.y < r.y + r.h).pop()?.act();
@@ -1256,6 +1257,16 @@ test('wires are drawn only over a planet and only when nothing refuses the call'
   assert.deepEqual(await drawn({}, { minMagazines: 799 }), [false, []]);
   assert.deepEqual(await drawn({ places: ['nauvis', 'vulcanus', 'fulgora'] }, { stops: [NAUVIS, { planet: 'fulgora' }] }), [false, []]);
   assert.deepEqual(await drawn({ stops: [FACTS, BACK], automatic: true }, { stops: [{ planet: 'nauvis', wait_seconds: 9 }], hold: true }), [true, []]);
+});
+
+test('the hand reads as before for a moment after the key that empties it: no second key, which would pick the hub as a ghost, and the hub opens (live, 2026-12-25); a ghost that is there all the same is put away', async () => {
+  for (const [lateHand, keys, clicks] of [[0, 3, 1], [195, 3, 1], [1100, 3, 1], [1300, 5, 2]]) {
+    const f = fake({ thruster: CARGO, fullTank: true, hub: 800, wires: TWO, lateHand }), at = [0], click = f.h.click.bind(f.h);
+    Object.assign(f.h, { click: async (...x: Parameters<typeof click>) => { if (f.hold.drawn.length === 2 && !f.hold.hand && !f.s.open) at[0]++; return click(...x); } });
+    const r = await platformGo(f.h, { stops: [NAUVIS, PLASTIC], start: true });
+    assert.deepEqual([r.ok, f.hold.drawn, f.hold.keys, at[0], f.hold.ghost], [true, wire, keys, clicks, ''], `${lateHand}: ${r.reason}`); // a key ends each wire, one empties the hand
+    ended(f);
+  }
 });
 
 test('the second of two wires does not hold: the first is taken away again; when that fails too the answer names the wire that stands', async () => {
