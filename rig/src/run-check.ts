@@ -25,6 +25,7 @@ export async function endFamily(root: number, graceMs: number): Promise<void> {
   const list = (): Promise<Proc[]> => processes().catch(() => []);
   const mine = family(await list(), root);
   signal(-root, 'SIGTERM');
+  for (const p of mine) signal(p.pid, 'SIGTERM'); // those in groups of their own
   const left = async (): Promise<Proc[]> => {
     const now = await list();
     const alive = mine.filter((m) => now.some((p) => p.pid === m.pid && p.command === m.command)); // same command: not a reused pid

@@ -16,6 +16,8 @@ export const TURN_MS = 15 * MINUTE;
 /** A lab server without a client for this long is named to whoever starts the next one. */
 export const IDLE_MS = 20 * MINUTE;
 const POLL_MS = 3000;
+/** A waiting start shows itself at every look; one that was silent for this long (stopped, hung) is passed over. */
+const SILENT_MS = 30_000;
 
 export type Proc = { pid: number; ppid: number; ageMs: number; command: string };
 
@@ -71,16 +73,31 @@ export function idleMs(s: LabServer, procs: Proc[], log: string, now: number): n
 
 const span = (ms: number): string => { const m = Math.floor(ms / MINUTE); return m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+
+/** The queue: a file TIME-PID-SERVER for each waiting start, touched at every look. The live ones that came before mine, oldest first; the files of dead and silent ones are removed. */
+function ahead(dir: string, mine: string): string[] {
+  fs.mkdirSync(dir, { recursive: true });
+  return fs.readdirSync(dir).sort().filter((f) => {
+    const file = path.join(dir, f);
+    let age = Infinity;
+    try { age = Date.now() - fs.statSync(file).mtimeMs; } catch { return false; } // got its turn just now
+    if (alive(Number(f.split('-')[1])) && age < SILENT_MS) return f < mine;
+    fs.rmSync(file, { force: true });
+    return false;
+  }).map((f) => f.split('-').slice(2).join('-'));
+}
+
 export type TurnIo = {
   procs(): Promise<Proc[]>; plays(procs: Proc[]): Play[]; serverLog(name: string): string;
-  lock(): Promise<() => void>; now(): number; sleep(ms: number): Promise<void>; say(line: string): void;
+  lock(): Promise<() => void>; queue: string; now(): number; sleep(ms: number): Promise<void>; say(line: string): void;
 };
 const realIo: TurnIo = {
   procs: processes,
   plays: (procs) => runningPlays(undefined, (pid, needle) => procs.some((p) => p.pid === pid && p.command.includes(needle))),
   serverLog: (name) => { try { return fs.readFileSync(path.join(serverDir(name), 'server.out'), 'utf8'); } catch { return ''; } },
   lock: () => takeLock(lockDir('lab', 'start'), { what: 'the start of another lab server', timeoutMs: MINUTE }),
-  now: Date.now, sleep, say: (l) => console.error(l),
+  queue: path.join(path.dirname(lockDir('lab', 'start')), 'lab-queue'), now: Date.now, sleep, say: (l) => console.error(l),
 };
 
 /** No turn came within the limit: the machine is full, not a fault of the lab. */
@@ -94,8 +111,9 @@ export async function labTurn<T>(name: string, start: () => T, io: Partial<TurnI
   if (startsPlay(name)) return start();
   const d: TurnIo = { ...realIo, ...io };
   const began = d.now(), end = began + TURN_MS;
+  const ticket = `${String(began).padStart(15, '0')}-${process.pid}-${name}`;
   let said = '';
-  for (;;) {
+  try { for (;;) {
     const look = async (): Promise<{ value: T } | { why: string; key: string; idle: string }> => {
       let release: () => void;
       try { release = await d.lock(); } catch (e) { return { why: (e as Error).message, key: 'lock', idle: '' }; }
@@ -107,17 +125,20 @@ export async function labTurn<T>(name: string, start: () => T, io: Partial<TurnI
         const labs = labServers(procs, plays), heavy = heavyRuns(procs);
         const idle = labs.map((s) => ({ s, ms: idleMs(s, procs, d.serverLog(s.name), d.now()) })).filter((x) => x.ms >= IDLE_MS)
           .map(({ s, ms }) => `; ${s.name} (up ${span(s.ageMs)}) has had no client for ${span(ms)}: if it is yours, ./swarm server stop ${s.name}`).join('');
-        const full = labs.length >= LAB_SERVERS ? labs : [];
-        if (!full.length && !heavy.length) {
+        const before = ahead(d.queue, ticket);
+        const full = labs.length >= LAB_SERVERS ? labs : [], queued = !full.length && labs.length + before.length >= LAB_SERVERS ? before : [];
+        if (!full.length && !queued.length && !heavy.length) {
           if (said) d.say(`lab server ${name}: its turn after ${span(d.now() - began)}`);
           else if (idle) d.say(`lab server ${name} starts${idle}`);
           return { value: start() };
         }
+        fs.writeFileSync(path.join(d.queue, ticket), '');
         const why = [
           ...heavy.map((h) => `the checks of ${h.what} (pid ${h.pid}, ${span(h.ageMs)})`),
           ...(full.length ? [`one of ${full.length} running lab servers to end (at most ${LAB_SERVERS} at once): ${full.map((s) => `${s.name} (${span(s.ageMs)})`).join(', ')}`] : []),
+          ...(queued.length ? [`the starts that came before it: ${queued.join(', ')}`] : []),
         ].join(' and ');
-        return { why, key: [...heavy, ...full].map((x) => x.pid).join(), idle };
+        return { why, key: [...[...heavy, ...full].map((x) => x.pid), ...queued].join(), idle };
       } finally { release(); }
     };
     const turn = starting.then(look); // tasks of one process share the lock, so they queue here
@@ -131,5 +152,5 @@ export async function labTurn<T>(name: string, start: () => T, io: Partial<TurnI
       d.say(`lab server ${name} waits for ${r.why}; waited ${span(waited)} of at most ${span(TURN_MS)}${r.idle}`);
     }
     await d.sleep(Math.min(POLL_MS, end - d.now()));
-  }
+  } } finally { fs.rmSync(path.join(d.queue, ticket), { force: true }); }
 }

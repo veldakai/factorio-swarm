@@ -20,15 +20,17 @@ const land = (pid: number, child: string): Proc[] => [
   { pid, ppid: 1, ageMs: 30 * MIN, command: '/opt/homebrew/bin/node ./rig/src/cli.ts land' }, { pid: pid + 1, ppid: pid, ageMs: 4 * MIN, command: child }];
 const first: Play = { name: 'first', server: { port: 30001 } };
 
+let n = 0;
+const T0 = 1_000_000;
 /** A machine whose process list changes with time: at(ms since start). The clock moves only by sleeping. */
 function machine(at: (ms: number) => Proc[], o: { plays?: Play[]; log?: string } = {}) {
-  let now = 0;
+  let now = T0;
   const lines: string[] = [];
   const io: Partial<TurnIo> = {
-    procs: async () => at(now), plays: () => o.plays ?? [first], serverLog: () => o.log ?? '', lock: async () => () => {},
+    procs: async () => at(now - T0), plays: () => o.plays ?? [first], serverLog: () => o.log ?? '', lock: async () => () => {}, queue: path.join(tmp, `queue-${n++}`),
     now: () => now, sleep: async (ms) => { now += ms; }, say: (l) => { lines.push(l); },
   };
-  return { io, lines, time: () => now };
+  return { io, lines, time: () => now - T0 };
 }
 
 test('ps rows: age from every form of etime', () => {
@@ -121,6 +123,22 @@ test('a lab server without a client for 20 minutes is named with its age, also w
   const full = machine((ms) => (ms ? [] : [server('old', 2, 200 * MIN), server('b', 3)]));
   await labTurn('c', () => 0, full.io);
   assert.match(full.lines[0], /waits for .*; old \(up 3 h 20 min\) has had no client for 3 h 20 min/);
+});
+
+test('first come, first served: a new start does not overtake one that waits, but a dead or silent one', async () => {
+  const m = machine((ms) => (ms < MIN ? [server('a', 2)] : [])); // one place free, then two
+  const dir = m.io.queue!, old = (pid: number, name: string) => { fs.mkdirSync(dir, { recursive: true }); const f = path.join(dir, `000000000000001-${pid}-${name}`); fs.writeFileSync(f, ''); return f; };
+  const waits = old(process.pid, 'was-here');
+  await labTurn('c', () => { assert.deepEqual(fs.readdirSync(dir).length, 2); }, m.io); // both still in the queue at the start
+  assert.equal(m.time(), MIN); assert.match(m.lines[0], /^lab server c waits for the starts that came before it: was-here; waited 0 min/);
+  assert.deepEqual(fs.readdirSync(dir), [path.basename(waits)]); // its own ticket is gone
+  const free = machine(() => [server('a', 2)]);
+  fs.utimesSync(waits, new Date(), new Date(Date.now() - 31_000)); // silent
+  const gone = spawn('true'); await new Promise((r) => gone.on('close', r)); old(gone.pid!, 'was-killed');
+  await labTurn('d', () => 0, { ...free.io, queue: dir });
+  assert.equal(free.time(), 0); assert.deepEqual(fs.readdirSync(dir), []);
+  await assert.rejects(labTurn('e', () => 0, { ...machine(() => [server('a', 2), server('b', 3)]).io, queue: dir }), NoTurnError);
+  assert.deepEqual(fs.readdirSync(dir), []); // nor does a failed one leave a ticket
 });
 
 test('two starts at the same moment, in one process and in two, never both take the last place', { timeout: 60_000 }, async () => {
