@@ -1,5 +1,5 @@
 // The look_robots tool: the robot networks, read with the map open (rig/src/robots.ts).
-import { readRobots, type RobotView } from '../../rig/src/robots.ts';
+import { fewRobotsText, readMakers, readRobots, shortOfRobots, type RobotView } from '../../rig/src/robots.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
@@ -30,7 +30,7 @@ export function robotsOut(v: RobotView): ToolResult {
   };
 }
 
-export const robotsTool = (read: typeof readRobots = readRobots): Tool => ({
+export const robotsTool = (read: typeof readRobots = readRobots, makers: typeof readMakers = readMakers): Tool => ({
   name: 'look_robots',
   description:
     'Open the map and read your robot networks: each roboport with its construction and logistic square, the robots free in each network and what its chests hold, and every logistic chest with its requests or filter. ' +
@@ -41,7 +41,10 @@ export const robotsTool = (read: typeof readRobots = readRobots): Tool => ({
     const o = await h.openMap();
     if (!o.ok) return o;
     try {
-      return robotsOut(await read(eyes.bridge, eyes.name));
+      const v = await read(eyes.bridge, eyes.name), out = robotsOut(v);
+      if (!shortOfRobots(v)) return out;
+      const few = await makers(eyes.bridge, eyes.name).then((r) => fewRobotsText(v, r), (e: Error) => `construction robots are few; what makes them could not be read: ${e.message.slice(0, 100)}`);
+      return few ? { few_robots: few, ...out } as ToolResult : out;
     } finally {
       await h.closeMap();
     }

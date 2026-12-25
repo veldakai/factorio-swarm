@@ -237,3 +237,18 @@ test('robotsHave answers from the last read and begins one when there is none; a
   assert.deepEqual([[...ask(async () => VIEW)!], reads], [[SPOTS[0]], 2]);
   assert.equal(robotsHave({}, SPOTS), undefined);
 });
+
+test('look_robots says when construction robots are few, and what the cell that makes them lacks', async () => {
+  const net = (all: number, free: number, items = [{ name: 'flying-robot-frame', count: 43 }]) => ({ ...VIEW, networks: [{ id: 7, construction: { free, all }, logistic: { free: 9, all: 9 }, items }] });
+  const maker = { name: 'assembling-machine-2', x: -119.5, y: 174.5, status: 'item_ingredient_shortage', lacks: ['flying-robot-frame'], asks: [{ k: 'buffers' as const, item: 'flying-robot-frame', want: 2, have: 0, held: 43 }, { k: 'nowhere' as const, item: 'coal', want: 2, have: 0 }] };
+  let looks = 0;
+  const say = async (v: RobotView, ghosts: number, makers = [maker]) => (await robotsTool(async () => v, async () => { looks++; return { makers, ghosts }; }).run({ looks: EYES, openMap: async () => ({ ok: true }), closeMap: async () => {} } as never, {}) as unknown as { few_robots?: string; no_tick?: string });
+  const r = await say(net(3, 0), 100);
+  assert.equal(r.few_robots, 'network 7 has only 3 construction robots, 0 free; 100 ghosts wait. the cell of construction-robot at -119.5, 174.5 lacks flying-robot-frame: its chest asks for 2 flying-robot-frame (has 0): 43 lie in buffer chests, but this chest does not take from them: chest_request sets the tick');
+  assert.match(r.no_tick!, /^1 requester chests do not take from buffer chests, .*first at 3, 3\): chest_request with radius/);
+  assert.match((await say(net(9, 9), 0)).few_robots!, /only 9/);
+  assert.deepEqual([(await say(net(10, 1), 100)).few_robots, looks], [undefined, 2], 'enough: what makes them is not looked at');
+  assert.equal((await say(net(10, 0), 0)).few_robots, undefined, 'all busy, and no ghost waits');
+  assert.match((await say(net(10, 0), 5, [])).few_robots!, /^network 7 has 10 construction robots, 0 free; 5 ghosts wait\. no machine in sight makes construction-robot: mall_cell$/);
+  assert.match((await say(net(3, 0, [{ name: 'construction-robot', count: 30 }]), 0, [{ ...maker, lacks: [], asks: [], status: 'disabled_by_control_behavior' }])).few_robots!, /30 construction-robot lie in the chests: put them into a roboport\. .* stands \(disabled by control behavior\)/);
+});

@@ -82,6 +82,19 @@ export function waysToMore(cells: Standing[], r: Rate, k: Kinds, speeds: Record<
 
 // ---------- the place ----------
 
+/** Turrets with power or magazines, and machines, on the ground the map shows. */
+export type Ring = { turrets: Pos[]; machines: Pos[] };
+const RING_TILES = 25, NEST_TILES = 150, OUTER_TILES = 8;
+/** The nest on whose side the place lies open: no turret that shoots within RING_TILES on that side, and no machine of ours farther out. */
+export function openTo(p: Pos, nests: Pos[], r: Ring): Pos | undefined {
+  /** q lies on the side of the nest n: within 45 degrees of the way there. */
+  const toward = (q: Pos, n: Pos) => (q.x - p.x) * (n.x - p.x) + (q.y - p.y) * (n.y - p.y) >= 0.7 * far(p, q) * far(p, n);
+  return nests.filter((n) => far(p, n) <= NEST_TILES).sort((a, b) => far(p, a) - far(p, b))
+    .find((n) => !r.turrets.some((t) => far(p, t) <= RING_TILES && toward(t, n)) && !r.machines.some((m) => far(p, m) >= OUTER_TILES && toward(m, n)));
+}
+/** Where a row of lasers would stand before it: 10 tiles toward the nest. */
+export const openText = (p: Pos, n: Pos): string => `${spotOf(p)} is open ground toward the nest at ${Math.round(n.x)}, ${Math.round(n.y)}, with no turret between: first robot_build a row of laser-turret at about ${Math.round(p.x + (10 * (n.x - p.x)) / far(p, n))}, ${Math.round(p.y + (10 * (n.y - p.y)) / far(p, n))}`;
+
 const far = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const nearest = (p: Pos, l: Pos[]) => Math.min(...l.map((q) => far(p, q)));
 /** The two would touch or leave no tile for a pole between them. */
@@ -106,12 +119,14 @@ export function allSpots(at: Pos, tiles: number, round: Pos[]): Pos[] {
 }
 /** A place without power counts as this many tiles farther. */
 const DARK_TILES = 6;
+/** And one that lies open to a nest as so many. */
+const OPEN_TILES = 25;
 /** The nearest of the free places that go beside each other; bad says why one is not to be used (a claim). */
-export async function choose(free: Pos[], n: number, round: Pos[], at: Pos, lit: (p: Pos) => boolean, bad: (p: Pos) => Promise<string | undefined>): Promise<{ places: Pos[]; kept?: string }> {
-  const places: Pos[] = [], out = new Set<Pos>();
+export async function choose(free: Pos[], n: number, round: Pos[], at: Pos, lit: (p: Pos) => boolean, bad: (p: Pos) => Promise<string | undefined>, open: (p: Pos) => boolean = () => false): Promise<{ places: Pos[]; kept?: string }> {
+  const places: Pos[] = [], out = new Set<Pos>(), bare = new Set(free.filter(open));
   let kept: string | undefined;
   for (let tries = 0; places.length < n && tries < n + 20; tries++) {
-    const near = [...round, ...places], cost = (p: Pos) => (near.length ? nearest(p, near) : far(p, at)) + (lit(p) ? 0 : DARK_TILES);
+    const near = [...round, ...places], cost = (p: Pos) => (near.length ? nearest(p, near) : far(p, at)) + (lit(p) ? 0 : DARK_TILES) + (bare.has(p) ? OPEN_TILES : 0);
     const p = free.filter((q) => !out.has(q) && !near.some((c) => tooNear(q, c))).sort((a, b) => cost(a) - cost(b))[0];
     if (!p) break;
     out.add(p);

@@ -20,7 +20,7 @@ import { readLosses } from './losses.ts';
 import { readStood } from './as-it-stood.ts';
 import { readPlant } from './plant.ts';
 import { readCuts } from './line-cuts.ts';
-import { readRobots } from './robots.ts';
+import { readMakers, readRobots } from './robots.ts';
 import { readOpened } from './machines.ts';
 import { readModuleFit, readModuleGroups } from './module-slots.ts';
 import { AIM, AMMO_SLOTS, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SELECTED_GUN, SLOTS } from './player.ts';
@@ -59,9 +59,9 @@ import { readPad } from './routines/pad-request.ts';
 import { readBag, readTrash } from './routines/bag-request.ts';
 import { readOrigins, readShip } from './routines/ship-request.ts';
 import { readAuto } from './routines/silo-auto.ts';
-import { readChest } from './routines/chest-request.ts';
+import { readChest, readOff } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
-import { readBare, readCell, readMallRoom, readMallSite } from './routines/mall-cell.ts';
+import { readBare, readCell, readMallRoom, readMallSite, readRing } from './routines/mall-cell.ts';
 import { readNow, readReach } from './routines/robot-build.ts';
 import { readStrikeDim, readStrikeNear, readStrikeNow, readStrikePower, readStrikeSite } from './routines/laser-strike.ts';
 import { readGhostsIn, readHeld } from './routines/remove-ghosts.ts';
@@ -152,6 +152,7 @@ export const READS: SenseRead[] = [
   read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [{ name: 'gun-turret', ...s.pos }])),
   read('robots.ts', 'readRobots', (s) => readRobots(s.b, s.player), () => 'the roboports and logistic chests that exist'),
   read('routines/chest-request.ts', 'readChest', (s) => readChest(hands(s)), () => 'the open logistic chest, if any'),
+  read('routines/chest-request.ts', 'readOff', (s) => readOff(hands(s), { left_top: { x: s.pos.x - 32, y: s.pos.y - 32 }, right_bottom: { x: s.pos.x + 32, y: s.pos.y + 32 } }), () => 'the requester chests without the tick near, if any'),
   read('routines/import-string.ts', 'readHand', (s) => readHand(hands(s)), () => 'the blueprint in the hand, if any'),
   read('routines/mall-cell.ts', 'readMallSite', async (s) => {
     const at = s.machine?.position ?? s.pos, r = await readMallSite(hands(s), 'inserter', { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 });
@@ -169,6 +170,8 @@ export const READS: SenseRead[] = [
     if (r.free.length !== list.length) throw new Error(`readMallRoom answered ${r.free.length} of ${list.length} places`);
     return r;
   }, () => 'roboports and poles that exist'),
+  read('routines/mall-cell.ts', 'readRing', (s) => readRing(hands(s), s.pos), () => 'turrets and machines that stand near'),
+  read('robots.ts', 'readMakers', (s) => readMakers(s.b, s.player), () => 'what makes construction robots, if anything'),
   read('routines/mall-cell.ts', 'readBare', (s) => readBare(hands(s), [s.box])),
   read('routines/robot-build.ts', 'readReach', (s) => readReach(hands(s), [{ name: 'laser-turret', item: 'laser-turret', x: Math.round(s.pos.x), y: Math.round(s.pos.y), box: { left_top: { x: s.pos.x - 1, y: s.pos.y - 1 }, right_bottom: { x: s.pos.x + 1, y: s.pos.y + 1 } } }]), () => 'roboports, poles and worms that exist'),
   read('routines/robot-build.ts', 'readNow', (s) => readNow(hands(s), [{ name: s.machine?.name ?? 'laser-turret', x: s.machine?.position.x ?? s.pos.x, y: s.machine?.position.y ?? s.pos.y }]), () => 'the thing or ghost there, if any'),

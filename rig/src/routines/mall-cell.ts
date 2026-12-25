@@ -8,10 +8,11 @@ import { query, type Box, type Pos } from '../senses.ts';
 import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, REQUESTER, BUFFER, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
 import { cleanup, endWanted, runningSignal } from '../cancel.ts';
 import { importString, readHand, type ImportHands } from './import-string.ts';
-import { allSpots, choose, darkText, gridSpots, groundOf, isLit, makes, noTick, planPoles, poleBox, POLES, ofOneCraft, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Dark, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
+import { allSpots, choose, darkText, gridSpots, groundOf, isLit, makes, noTick, openText, openTo, planPoles, poleBox, POLES, ofOneCraft, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Dark, type Kinds, type Pole, type PoleKind, type Rate, type Ring, type Standing } from './mall-more.ts';
 import { chestRequest } from './chest-request.ts';
 import { robotBuild, type RobotBuildHands } from './robot-build.ts';
 import { guardedPlaces } from '../build.ts';
+import { knownTo, seenSoFar } from '../threats.ts';
 import { pause, refuse, SLOTS_LUA, type RequestHands } from './request-window.ts';
 import { MOUSE, KEYS } from '../keys.ts';
 import type { Looks } from '../looks.ts';
@@ -325,6 +326,15 @@ for _, n in ipairs(A.kinds) do
   if k then o.kinds[n] = {known = r ~= nil and r.enabled, half = k.get_supply_area_distance(), wire = k.get_max_wire_distance(), width = k.tile_width} end
 end
 return helpers.table_to_json(o)`;
+/** The turrets that can shoot and the machines round a place, as the open map shows them. */
+export const RING = `local P = game.get_player(A.player)
+local S, o = defines.entity_status, {turrets = {}, machines = {}}
+for k, types in pairs{turrets = {'ammo-turret', 'electric-turret', 'fluid-turret'}, machines = {'assembling-machine', 'furnace', 'mining-drill', 'lab'}} do
+  for _, e in ipairs(P.surface.find_entities_filtered{type = types, force = P.force, area = {{A.x - A.shown, A.y - A.shown}, {A.x + A.shown, A.y + A.shown}}}) do
+    if k == 'machines' or not (e.status == S.no_power or e.status == S.not_plugged_in_electric_network or e.status == S.no_ammo) then o[k][#o[k]+1] = {x = e.position.x, y = e.position.y} end
+  end
+end
+return helpers.table_to_json(o)`;
 /** Which of these rectangles nothing stands on. */
 export const BARE = CELL_LUA + `local o = {}
 for i, b in ipairs(A.boxes) do
@@ -360,6 +370,10 @@ export type Room = { free: boolean[]; poles: Pole[]; kinds: Record<string, PoleK
 export async function readMallRoom(h: Eyes, at: Pos, list: Pos[], net?: number): Promise<Room> {
   const r = await query(h.bridge, ROOM, { ...args(h, at), ground: GROUND, spots: list, shown: SHOWN, kinds: POLES, ...(net === undefined ? {} : { net }) });
   return { free: arr(r.free), poles: arr(r.poles), kinds: table(r.kinds) };
+}
+export async function readRing(h: Eyes, at: Pos): Promise<Ring> {
+  const r = await query(h.bridge, RING, { player: h.name, x: at.x, y: at.y, shown: SHOWN });
+  return { turrets: arr(r.turrets), machines: arr(r.machines) };
 }
 export const readBare = async (h: Eyes, boxes: Box[]): Promise<boolean[]> => (boxes.length ? arr<boolean>(await query(h.bridge, BARE, { ...args(h, boxes[0]!.left_top), boxes })) : []);
 
@@ -490,13 +504,14 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       await show(from);
       const net = s.cells.find((c) => c.net !== undefined)?.net ?? s.network?.id, machine = p.spec.machine;
       let room = await readMallRoom(h, from, [], net), kept: string | undefined;
+      const nests = (await knownTo(h.bridge)?.dangers() ?? seenSoFar(h.bridge)).filter((n) => !('died' in n)), ring = nests.length ? await readRing(h, from) : { turrets: [], machines: [] };
       const claimed = (q: Pos) => bad(groundOf(q), [{ name: machine, position: q }]);
       for (const spotsOf of [() => gridSpots([...s.cells, ...places], { at: from, tiles: SEARCH }), () => allSpots(from, SEARCH, [...s.cells, ...places])]) {
         if (places.length >= need) break;
         const list = spotsOf();
         if (!list.length) continue;
         room = await readMallRoom(h, from, list, net);
-        const c = await choose(list.filter((_, i) => room.free[i]), need - places.length, [...s.cells, ...places], from, (q) => isLit(q, room.poles), claimed);
+        const c = await choose(list.filter((_, i) => room.free[i]), need - places.length, [...s.cells, ...places], from, (q) => isLit(q, room.poles), claimed, (q) => !!openTo(q, nests, ring));
         places.push(...c.places);
         kept ??= c.kept;
       }
@@ -512,6 +527,8 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
         s = { ...await readMallSite(h, item, first), cells: s.cells }; // judged above
         p = mallPlan(s, item, first, o.target ?? 0, o.cells);
       }
+      const open = places.flatMap((q) => { const n = openTo(q, nests, ring); return n ? [openText(q, n)] : []; })[0];
+      if (open) p.notes.push(open);
       return { s, p, places, poles: power.poles, ...(power.why ? { dark: power.why } : {}), ...(instead ? { instead } : {}) };
     } finally { await cleanup(() => h.closeMap(), closing()); } // also after a failed look: keepOpen leaves it open
   };

@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cellOf, cellBlueprint, CELL, decodeBlueprint, PARTS, type Blueprint, type CellState } from '../../src/blueprint.ts';
 import { HAND } from '../../src/routines/import-string.ts';
-import { BARE, CELL_READ, mallCell, mallPlan, ROOM, SITE, type MallHands, type MallOptions, type Site } from '../../src/routines/mall-cell.ts';
-import type { Pole, Standing } from '../../src/routines/mall-more.ts';
+import { BARE, CELL_READ, mallCell, mallPlan, RING, ROOM, SITE, type MallHands, type MallOptions, type Site } from '../../src/routines/mall-cell.ts';
+import { openTo, type Pole, type Ring, type Standing } from '../../src/routines/mall-more.ts';
+import { useKnown, type Known } from '../../src/threats.ts';
 import { stoppable } from '../../src/cancel.ts';
 
 const ITEM = 'laser-turret', AT = { x: 20.5, y: 10.5 }, ME = { x: 20.5, y: 18 };
@@ -17,7 +18,7 @@ type Set = {
   /** Changes the blueprint the game understood, or what comes down at the click. */
   held?: (b: Blueprint) => void; down?: (b: Blueprint) => void; shift?: number; noUndo?: boolean;
   /** Cells that stand; places the ground is free at, besides none; the poles of the network. */
-  stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; poles?: Pole[];
+  stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; poles?: Pole[]; /** Turrets and machines round the place. */ ring?: Ring;
   /** Runs before every input op. */
   input?: (what: string) => void;
 };
@@ -60,6 +61,7 @@ function game(o: Set = {}) {
   const lua = (code: string): unknown => {
     const A = JSON.parse(/\[==\[(.*?)\]==\]/s.exec(code)?.[1] ?? '{}');
     if (code.endsWith(ROOM)) return { free: A.spots.map(o.free ?? (() => false)), poles: o.poles ?? [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }], kinds: { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1, known: true }, substation: { half: 9, wire: 18, width: 2, known: true } } };
+    if (code.endsWith(RING)) return o.ring ?? {};
     if (code.endsWith(BARE)) return A.boxes.map(() => true);
     if (code.endsWith(HAND)) return s.hand ? { name: 'blueprint', temporary: true, entities: s.hand.entities.map((e) => ({ ...e, wires: s.hand!.wires.filter((w) => w[0] === e.entity_number) })) } : {};
     if (code.endsWith(SITE)) return site(A);
@@ -512,4 +514,54 @@ test('a claim that comes while it walks, draws the poles or types stops it befor
   const second = vulcanus(), s = await three(second, { claimed: async () => (second.s.placed ? 'claimed by kit' : undefined) });
   assert.deepEqual([s.ok, second.s.placed, second.s.hand], [false, 1, null]);
   assert.match(s.reason!, /^placed so far: 1 /);
+});
+
+test('a cell whose requester chest does not take from buffer chests gets the tick, whoever set its requests; a dry run says it', async () => {
+  const off = { ...CASE, asks: CASE.asks!.map((x) => ({ ...x, count: x.count * 2 })), buffers: false, status: 'item_ingredient_shortage', lacks: ['electronic-circuit'] };
+  const ticks = () => { const asked: string[] = []; return { asked, request: (async (_h: unknown, q: { at: { x: number; y: number }; item: string; count: number }) => { asked.push(`${q.at.x},${q.at.y} ${q.count} ${q.item}`); return { ok: true, ticked: true, line: 'already set' }; }) as unknown as MallOptions['request'] }; };
+  const d = ticks(), dry = await three(vulcanus({ stand: [off] }), { dryRun: true, request: d.request });
+  assert.deepEqual(d.asked, []);
+  assert.match(dry.cells![0]!, /waits for robots to bring electronic-circuit; its requester chest does not take from buffer chests$/);
+  const a = ticks(), r = await three(vulcanus({ stand: [off] }), { request: a.request });
+  assert.deepEqual([r.ok, a.asked, r.mended], [true, ['95.5,121.5 32 electronic-circuit'], ['tick for buffer chests at 95.5, 121.5']], r.reason);
+  assert.doesNotMatch(r.cells![0]!, /does not take/);
+  for (const c of [{ ...off, buffers: true }, { ...off, asks: [] }, { ...off, asks: [{ name: CASE_ITEM, count: 4 }] }, { ...off, ghost: true }]) { const n = ticks(); await three(vulcanus({ stand: [c] }), { request: n.request }); assert.deepEqual(n.asked, []); }
+});
+
+test('a cell with a dark inserter is not finished: the part and the nearest pole are named, and more cells wait', async () => {
+  const dark = { ...CASE, dark: [{ part: 'taker' as const, x: 97.5, y: 120.5, pole: { name: 'medium-electric-pole', x: 92.5, y: 118.5 } }] };
+  const why = /not finished: no power at the inserter to the buffer chest at 97\.5, 120\.5: no pole reaches it, the nearest is the medium-electric-pole at 92\.5, 118\.5/;
+  const all = await three(vulcanus({ stand: [dark] }), { cells: 1 }), more = await three(vulcanus({ stand: [dark] }), { cells: 3 });
+  for (const r of [all, more]) { assert.equal(r.ok, false); assert.match(r.reason!, why); assert.equal(r.next, 'fix_power with inserter at 97.5, 120.5'); }
+  const cell = cellOf(cellBlueprint({ item: CASE_ITEM, recipe: CASE_ITEM, machine: 'assembling-machine-2', target: 200, full: 2400, requests: CASE.asks! }, '2.1.28').entities, [[3, 1, 4, 1]]).cell;
+  const own = await three(vulcanus({ stand: [dark], site: { cell } }), { cells: undefined, at: { x: 96.5, y: 118.5 }, dryRun: true });
+  assert.deepEqual([own.ok, own.problems!.length, own.next], [false, 1, 'fix_power with inserter at 97.5, 120.5']);
+  assert.match(own.reason!, why);
+  const dead = { ...CASE, dark: [{ part: 'machine' as const, x: 96.5, y: 118.5, plugged: true, pole: { name: 'substation', x: 90, y: 118 } }] };
+  assert.match((await three(vulcanus({ stand: [dead] }), { cells: 1 })).reason!, /no power at the machine at 96\.5, 118\.5: its line gives none \(substation at 90, 118\)/);
+});
+
+test('new cells without power yet: each is told as not finished, with the pole it waits for', async () => {
+  const r = await three(vulcanus({ site: { unpowered: ['machine', 'taker'] } }));
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.unfinished!.length, 2);
+  assert.match(r.line!, /\. Not finished yet: .*: no power before the medium-electric-pole at .* stands/);
+  assert.match(r.next!, /call again at .* with cells 3 and dry_run true: it says what has no power$/);
+  assert.equal((await three(vulcanus())).unfinished, undefined);
+});
+
+test('the place found lies behind the turrets when it can; open ground is taken with a line that says what comes first', async () => {
+  const south = { x: 96.5, y: 200 }, known = { dangers: async () => [{ ...south, worm: false }] } as unknown as Known;
+  const one = async (ring: Ring, free = east) => { const g = vulcanus({ ring, free }); useKnown(g.h.bridge, known); const r = await three(g, { cells: 2 }); assert.equal(r.ok, true, r.reason); return { r, at: Object.keys(g.s.cells)[0]!.split(',').map(Number) as [number, number] }; };
+  // The turrets stand north of the row at y 124.5: a cell there would lie outside of them.
+  const row: Ring = { turrets: [90, 96, 102, 108, 114].map((x) => ({ x, y: 123 })), machines: [] };
+  const behind = await one(row);
+  assert.ok(behind.at[1] < 123, String(behind.at));
+  assert.doesNotMatch(behind.r.notes?.join() ?? '', /open ground/);
+  const out = await one(row, (p) => p.x > 95 && p.y > 124);
+  assert.match(out.r.notes!.join(), /\S+, \S+ is open ground toward the nest at 97, 200, with no turret between: first robot_build a row of laser-turret at about \d+, 1[34]\d$/);
+  const p = { x: 0, y: 0 }, nest = { x: 0, y: 100 }, open = (turrets: Pos2[], machines: Pos2[] = [], nests = [nest]) => openTo(p, nests, { turrets, machines });
+  type Pos2 = { x: number; y: number };
+  assert.deepEqual([open([]), open([{ x: 0, y: 25 }]), open([{ x: 0, y: 25.1 }]), open([{ x: 0, y: -10 }])], [nest, undefined, nest, nest]);
+  assert.deepEqual([open([], [{ x: 2, y: 8 }]), open([], [{ x: 2, y: 5 }]), open([], [], [{ x: 0, y: 151 }]), open([], [], [])], [undefined, nest, undefined, undefined]);
 });

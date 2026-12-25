@@ -136,3 +136,11 @@ test('the strings in the game\'s own data have the same shape', { skip: !fs.exis
   assert.deepEqual(Object.keys(mine.entities[2].control_behavior!.circuit_condition as object).sort(), Object.keys(cond).sort());
   assert.ok(Math.max(...all.map((b) => b.version)) <= mine.version, 'no string of the game is newer than the game');
 });
+
+test('a cell that asks for its own item does not take from buffer chests: robots would carry it round', () => {
+  const spec = { ...TURRET, requests: [...TURRET.requests, { name: TURRET.item, count: 2 }] }, b = cellBlueprint(spec, '2.1.28'), chest = b.entities.find((e) => e.name === 'requester-chest')!;
+  assert.ok(!('request_from_buffers' in chest.request_filters!));
+  assert.deepEqual(cellFaults(cellOf(b.entities, b.wires).cell, spec), []);
+  chest.request_filters!.request_from_buffers = true;
+  assert.match(cellFaults(cellOf(b.entities, b.wires).cell, spec).join(), /is on, and it asks for laser-turret itself: robots carry it round$/);
+});

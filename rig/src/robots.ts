@@ -3,6 +3,7 @@
 // shows the place live (radar or sight), what a roboport window or a hover over a chest shows. Pure helpers say what
 // robots can do on their own at a place.
 import type { Bridge } from './bridge.ts';
+import { UNFILLED_LUA, unfilledText, type Unfilled } from './request-why.ts';
 import { query, type Pos } from './senses.ts';
 
 /** The most roboports and chests a read returns; more are counted in omitted. */
@@ -89,6 +90,24 @@ local networks = {}
 for _, n in pairs(nets) do networks[#networks+1] = n end
 return helpers.table_to_json{ports = ports, chests = chests, networks = networks, omitted = omitted}`;
 
+/** A machine that makes construction robots, where the map shows it live. lacks: ingredients it holds less of than one takes. asks: why the requests of the chest that feeds it are not filled. */
+export type RobotMaker = { name: string; x: number; y: number; status?: string; lacks: string[]; asks: Unfilled[] };
+export const MAKERS = UNFILLED_LUA + `local P = game.get_player(A.player)
+local surf, force, rev, l = P.surface, P.force, {}, {}
+for k, v in pairs(defines.entity_status) do rev[v] = k end
+for _, m in ipairs(surf.find_entities_filtered{type = 'assembling-machine', force = force}) do
+  local p, r = m.position, m.get_recipe()
+  if r and r.name == 'construction-robot' and force.is_chunk_visible(surf, {math.floor(p.x / 32), math.floor(p.y / 32)}) then
+    local q, inv = {name = m.name, x = p.x, y = p.y, status = rev[m.status], lacks = {}, asks = {}}, m.get_inventory(defines.inventory.crafter_input)
+    for _, i in ipairs(r.ingredients) do if i.type ~= 'fluid' and inv.get_item_count(i.name) < i.amount then q.lacks[#q.lacks+1] = i.name end end
+    for _, i in ipairs(surf.find_entities_filtered{type = 'inserter', force = force, area = {{p.x - 4, p.y - 4}, {p.x + 4, p.y + 4}}}) do
+      if i.drop_target == m and i.pickup_target then for _, u in ipairs(unfilled(i.pickup_target) or {}) do q.asks[#q.asks+1] = u end end
+    end
+    l[#l+1] = q
+  end
+end
+return helpers.table_to_json{makers = l, ghosts = surf.count_entities_filtered{type = 'entity-ghost', force = force}}`;
+
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 export async function readRobots(b: Bridge, player: string): Promise<RobotView> {
@@ -99,6 +118,29 @@ export async function readRobots(b: Bridge, player: string): Promise<RobotView> 
     networks: arr<Network>(r.networks).map((n) => ({ ...n, items: arr<Count>(n.items) })),
     omitted: r.omitted ?? { ports: 0, chests: 0 },
   };
+}
+
+/** What makes construction robots, and how many ghosts the map shows. */
+export async function readMakers(b: Bridge, player: string): Promise<{ makers: RobotMaker[]; ghosts: number }> {
+  const r = await query(b, MAKERS, { player });
+  return { ghosts: r.ghosts ?? 0, makers: arr<RobotMaker>(r.makers).map((m) => ({ ...m, lacks: arr<string>(m.lacks), asks: arr<Unfilled>(m.asks) })) };
+}
+/** Fewer construction robots than this are few. */
+export const FEW_ROBOTS = 10;
+const few = (n: Network, ghosts: number): boolean => n.construction.all < FEW_ROBOTS || (!n.construction.free && ghosts > 0);
+/** Whether the makers are worth a look: a network may be short of construction robots. */
+export const shortOfRobots = (v: RobotView): boolean => v.networks.some((n) => few(n, 1));
+/** When construction robots are few or all busy while ghosts wait: which network, and what the machine that makes them lacks. */
+export function fewRobotsText(v: RobotView, r: { makers: RobotMaker[]; ghosts: number }): string | undefined {
+  const l = v.networks.filter((n) => few(n, r.ghosts)).sort((a, b) => b.items.length - a.items.length);
+  if (!l.length) return undefined;
+  const nets = l.slice(0, 2).map((n) => `network ${n.id} has ${n.construction.all < FEW_ROBOTS ? 'only ' : ''}${n.construction.all} construction robots, ${n.construction.free} free`).join('; ') + (r.ghosts ? `; ${r.ghosts} ghosts wait` : '');
+  const ready = l.reduce((k, n) => k + (n.items.find((i) => i.name === 'construction-robot')?.count ?? 0), 0);
+  const made = r.makers.slice(0, 2).map((m) => {
+    const asks = m.asks.filter((u) => m.lacks.includes(u.item));
+    return `the cell of construction-robot at ${m.x}, ${m.y} ${m.lacks.length ? `lacks ${m.lacks.join(', ')}${asks.length ? `: its chest ${unfilledText(asks)}` : ''}` : m.status === 'working' ? 'is at work' : `stands (${(m.status ?? 'unknown').replace(/_/g, ' ')})`}`;
+  });
+  return [nets, ready ? `${ready} construction-robot lie in the chests: put them into a roboport` : '', ...(made.length ? made : ['no machine in sight makes construction-robot: mall_cell'])].filter(Boolean).join('. ');
 }
 
 /** Items that are placed under another name. */

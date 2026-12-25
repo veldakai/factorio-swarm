@@ -216,9 +216,11 @@ test('a chest that asks robots counts when their network holds the item; twins: 
   for (const mode of ['requester', 'buffer']) {
     const parts = served({ mode, asks: ['iron-plate'], holds: { 'iron-plate': 50 } }, 'iron-plate');
     for (const at of ['storage', 'passive', 'active']) assert.deepEqual(await lacks(parts, SMALL, { robots: 1, [at]: ['iron-plate'], buffer: ['iron-plate'] }), [], mode + ' ' + at);
-    for (const net of [{ robots: 1 }, { robots: 0, storage: ['iron-plate'] }, { robots: 1, storage: ['copper-plate'] }, { robots: 1, buffer: ['iron-plate'], passive: ['copper-plate'] }, undefined]) {
+    for (const net of [{ robots: 1 }, { robots: 0, storage: ['iron-plate'] }, { robots: 1, storage: ['copper-plate'] }, undefined]) {
       assert.match((await lacks(parts, SMALL, net))[0]!, /^iron-plate: unknown, a chest that asks robots/, mode + ' ' + JSON.stringify(net));
     }
+    const only = (await lacks(parts, SMALL, { robots: 1, buffer: ['iron-plate'], passive: ['copper-plate'] }))[0]!;
+    assert.match(only, mode === 'buffer' ? /^iron-plate: unknown, a chest that asks robots/ : /^iron-plate: unknown, a requester chest that asks for it and does not take from buffer chests, where it lies: chest_request sets the tick/);
   }
   assert.match((await lacks(served({ asks: ['coal'], holds: { 'iron-plate': 50 } }, 'iron-plate'), SMALL, { robots: 1, storage: ['iron-plate'] }))[0]!, HANDS);
 });

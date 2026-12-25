@@ -1,13 +1,13 @@
 // chest_request: a requester chest's request set and taken away, a storage chest's filter set and cleared, always by clicks
-// in the window, and no window stays open. The window trees are made up after the pad's: a client has to confirm them.
+// in the window, and no window stays open. The boxes of the requester window stand as measured on 2.1.28; the storage chest's is made up.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chestRequest } from '../../src/routines/chest-request.ts';
+import { chestRequest, tickChests, TICKING_MS, type Off, type TickHands } from '../../src/routines/chest-request.ts';
 import type { RequestHands } from '../../src/routines/request-window.ts';
 
 const ITEM = 'iron-gear-wheel', AT = { x: 5, y: 5 };
-function fake(mode: 'requester' | 'storage', unlocked = true) {
-  const s = { open: false, picker: false, field: false, text: '', picked: '', low: '', focus: '', req: null as null | number, filter: '' };
+function fake(mode: 'requester' | 'storage', unlocked = true, o: { req?: number; tick?: boolean; circle?: string; boxes?: number } = {}) {
+  const s = { tick: o.tick ?? false, trash: false, clicks: 0, open: false, picker: false, field: false, text: '', picked: '', low: '', focus: '', req: (o.req ?? null) as null | number, filter: '' };
   const cells = () => (unlocked && ITEM.replace(/-/g, ' ').includes(s.text) ? [ITEM] : []);
   const gui = () => {
     const w: unknown[][] = [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1]];
@@ -16,6 +16,8 @@ function fake(mode: 'requester' | 'storage', unlocked = true) {
       const win = add('18LogisticContainerGui', 228, 136, 825, 388, 1, 0);
       if (mode === 'requester') {
         const part = add('15ItemLogisticGui', 788, 166, 250, 270, 2, win), sec = add('18LogisticGuiSection', 788, 184, 250, 50, 3, part);
+        for (let i = 0; i < (o.boxes ?? 2); i++) add('N4agui8CheckBoxE', 788, 171 + 6.5 * i, i ? 112 : 250, 6, 3, part); // trash unrequested, request from buffer chests
+        add('N4agui8CheckBoxE', 795, 186, 88, 12, 4, sec);
         for (let i = 0; i < 10; i++) add('35ChooseLogisticRequestAndTrashButton', 788 + 25 * i, 209, 25, 25, 4, sec);
       } else add('12ChooseButton', 800, 170, 25, 25, 2, win);
     }
@@ -31,11 +33,13 @@ function fake(mode: 'requester' | 'storage', unlocked = true) {
   const lua = (code: string): unknown => {
     if (code.includes('logistic_mode')) {
       if (!s.open) return {};
-      return { position: AT, mode, items: [], ...(mode === 'storage' ? { ...(s.filter ? { filter: s.filter } : {}), sections: {} } : { sections: [{ on: true, manual: true, slots: s.req === null ? [] : [{ slot: 1, name: ITEM, min: s.req, plain: true }] }] }) };
+      return { position: AT, mode, items: [], ...(mode === 'requester' ? { from_buffers: s.tick, ...(o.circle ? { circle: o.circle } : {}) } : {}), ...(mode === 'storage' ? { ...(s.filter ? { filter: s.filter } : {}), sections: {} } : { sections: [{ on: true, manual: true, slots: s.req === null ? [] : [{ slot: 1, name: ITEM, min: s.req, plain: true }] }] }) };
     }
     return { list: [{ n: ITEM, g: 'items', go: 'c', so: 'a', o: 'a', shown: true }], groups: { items: 'c' } };
   };
   const press = (x: number, y: number, button: number) => {
+    s.clicks++;
+    if (mode === 'requester' && s.open && !s.picker && y >= 171 && y < 184) { if (y < 177) s.trash = !s.trash; else s.tick = !s.tick; return; }
     if (s.picker) {
       if (y > 500) { if (x > 1035) { s.req = Number(s.low); s.picker = false; } else if (button === 3) s.low = ''; else s.focus = 'low'; return; }
       if (y < 258 && x > 1024) { s.field = true; s.focus = 'search'; return; }
@@ -86,4 +90,68 @@ test('a locked item fails with every window closed; a provider chest is refused 
   assert.match(r.reason!, /not unlocked yet/);
   closed(f.s);
   assert.match((await chestRequest(f.h, { name: 'passive-provider-chest', at: AT, item: ITEM, count: 5 })).reason!, /provider chest takes no request/);
+});
+
+test('a request brings the tick for buffer chests; on one that stands only the tick is set, and it says so', async () => {
+  const f = fake('requester'), r = await chestRequest(f.h, { name: 'requester-chest', at: AT, item: ITEM, count: 40 });
+  assert.deepEqual([r.ok, r.ticked, r.from_buffers, f.s.tick, f.s.trash], [true, true, true, true, false], r.reason);
+  assert.match(r.line!, /^request set, the tick for buffer chests set now: the requester chest at 5, 5 requests 40 iron-gear-wheel, also from buffer chests$/);
+  const g = fake('requester', true, { req: 40 }), only = await chestRequest(g.h, { name: 'requester-chest', at: AT, item: ITEM, count: 40 });
+  assert.deepEqual([only.ok, only.ticked, g.s.clicks, g.s.tick, g.s.req], [true, true, 1, true, 40]);
+  assert.match(only.line!, /^already set, the tick for buffer chests set now: /);
+  closed(g.s);
+  const had = await chestRequest(g.h, { name: 'requester-chest', at: AT, item: ITEM, count: 40 });
+  assert.deepEqual([had.ok, had.ticked, g.s.clicks, g.s.tick], [true, undefined, 1, true], 'a second call does not take it off');
+});
+
+test('no tick by a look, by taking a request away, or in a circle; a window that looks different is clicked nowhere', async () => {
+  const run = async (o: Parameters<typeof fake>[2], item: string, count: number) => { const f = fake('requester', true, { req: 40, ...o }), r = await chestRequest(f.h, { name: 'requester-chest', at: AT, item, count }); closed(f.s); return { r, s: f.s }; };
+  const look = await run({}, '', 0);
+  assert.deepEqual([look.r.ok, look.s.tick, look.s.clicks], [true, false, 0]);
+  assert.match(look.r.line!, /requests 40 iron-gear-wheel, not from buffer chests$/);
+  assert.equal((await run({}, ITEM, 0)).s.tick, false);
+  const round = await run({ circle: ITEM }, ITEM, 40);
+  assert.deepEqual([round.r.ok, round.r.from_buffers, round.s.clicks], [true, false, 0]);
+  assert.match(round.r.line!, /its iron-gear-wheel goes back into a buffer chest from here, so it is left so$/);
+  for (const boxes of [1, 3]) {
+    const odd = await run({ boxes }, ITEM, 40);
+    assert.deepEqual([odd.r.ok, odd.s.clicks, odd.s.tick], [false, 0, false]);
+    assert.match(odd.r.reason!, /not found on screen .* it is not ticked\. Next: tell a person/);
+  }
+});
+
+/** Chests in a row, each with a window of its own. */
+function row(list: Off[], o: { foes?: (k: number) => number; walk?: (x: number) => boolean; ms?: number } = {}) {
+  const f = fake('requester', true, { req: 5 }), me = { x: 0, y: 0 }, opened: string[] = [], ticks = new Set<string>(), log: string[] = [];
+  let at = '', looks = 0, t = 0;
+  const h = f.h as unknown as TickHands & Record<string, unknown>, raw = (h.bridge as unknown as { raw: (q: { op: string; code?: string }) => Promise<unknown> }).raw;
+  Object.assign(h, {
+    bridge: { raw: async (q: { op: string; code?: string }) => (q.code?.includes('o.dark') ? { ok: true, result: JSON.stringify({ list, dark: 0 }) } : raw(q)) },
+    self: async () => ({ position: { ...me } }), closeMap: async () => { log.push('map closed'); return { ok: true }; }, looks: { map: async () => { log.push('map'); return { ok: true }; } },
+    walkTo: async (p: { x: number; y: number }) => { if (o.walk && !o.walk(p.x)) return { ok: false, reason: 'no way' }; Object.assign(me, p); return { ok: true, position: p }; },
+    openEntity: async (e: { position: { x: number; y: number } }) => { if (at && f.s.tick) ticks.add(at); at = `${e.position.x}`; opened.push(at); f.s.open = true; f.s.tick = false; t += o.ms ?? 0; return { ok: true, opened: {} }; },
+  });
+  const run = (more: object = {}) => tickChests(h, { at: { x: 0, y: 0 }, radius: 30, now: () => t, foes: (async () => ({ tick: 0, nests: [], units: Array.from({ length: o.foes?.(looks++) ?? 0 }, () => ({ x: 0, y: 0 })) })) as never, ...more });
+  return { run, opened, log, s: f.s };
+}
+const OFF = (x: number, circle?: string): Off => ({ x, y: 0.5, name: 'requester-chest', ...(circle ? { circle } : {}) });
+
+test('all chests round a place: nearest first, one window each, a circle and a claimed one left; the map is closed before', async () => {
+  const g = row([OFF(20.5), OFF(3.5), OFF(12.5, ITEM), OFF(8.5)]), r = await g.run({ claimed: async (b: { left_top: { x: number } }) => (b.left_top.x === 8 ? 'claimed by kit' : undefined) });
+  assert.deepEqual([r.ok, g.opened, r.ticked, r.left], [true, ['3.5', '20.5'], ['3.5, 0.5', '20.5, 0.5'], undefined], r.reason);
+  assert.deepEqual(r.kept, ['12.5, 0.5: its iron-gear-wheel goes back into a buffer chest from there', '8.5, 0.5: claimed by kit']);
+  assert.deepEqual([g.log, g.s.open], [['map', 'map closed'], false]);
+  const none = await row([]).run();
+  assert.deepEqual([none.ok, none.line], [true, 'no requester chest in sight there lacks the tick for buffer chests']);
+});
+
+test('it stops between two chests: an enemy in sight, or the time is up; what is left is said', async () => {
+  const foe = row([OFF(3.5), OFF(4.5), OFF(5.5)], { foes: (k) => (k === 1 ? 2 : 0) }), r = await foe.run();
+  assert.deepEqual([r.ok, r.ticked, r.left, foe.s.open], [false, ['3.5, 0.5'], 2, false]);
+  assert.match(r.reason!, /1 of 3 .* 2 are left: enemies are in sight/);
+  const exact = await row([OFF(3.5), OFF(4.5)], { ms: TICKING_MS }).run(), late = await row([OFF(3.5), OFF(4.5)], { ms: TICKING_MS + 1 }).run();
+  assert.deepEqual([exact.ok, late.ok, late.left], [true, false, 1]);
+  const far = await row([OFF(20.5), OFF(3.5)], { walk: () => false }).run();
+  assert.deepEqual([far.ok, far.ticked, far.kept], [true, ['3.5, 0.5'], ['20.5, 0.5: no way']]);
+  assert.match((await row([]).run({ radius: 33 })).reason!, /whole number from 1 to 32/);
 });

@@ -174,7 +174,7 @@ const asks = (o: { mode?: string; has?: number; all?: number; storage?: number; 
 };
 test('a request that is not filled: only in buffer chests, nowhere, no roboport, no robot; quiet while robots bring it', { skip }, () => {
   const lead = `asks for 100 ${PACK} (has 0): `;
-  assert.equal(asks(), `${lead}the network holds 42 ${PACK} only in buffer chests, and its box for requests from buffer chests is off`);
+  assert.equal(asks(), `${lead}42 lie in buffer chests, but this chest does not take from them: chest_request sets the tick`);
   assert.equal(asks({ all: 0 }), `${lead}nothing of it in this network`);
   assert.equal(asks({ net: false }), `${lead}no roboport covers it`);
   assert.equal(asks({ ticked: true, robots: [5, 0] }), `${lead}no robot free`);
@@ -182,4 +182,19 @@ test('a request that is not filled: only in buffer chests, nowhere, no roboport,
   for (const o of [{ ticked: true }, { provider: 1 }, { storage: 1 }, { coming: 3 }, { has: 100 }, { mode: 'storage' }]) assert.equal(asks(o), undefined, JSON.stringify(o));
   assert.equal(asks({ mode: 'buffer', has: 42 }), `asks for 100 ${PACK} (has 42): nothing of it in this network`, 'its own stock is no supply');
   assert.match(asks({ mode: 'buffer', has: 2 })!, /holds 40 utility-science-pack only in other buffer chests/);
+});
+
+test('an inserter that waits at a requester chest without the tick: what lies in buffer chests is named, and it is a fault', { skip }, () => {
+  // The case of 25 Dec: 276 green circuits in the chest, 216 red ones in buffer chests, the processing-unit machine stands.
+  const at = (o: { ticked?: boolean; all?: number; holds?: string } = {}) => why(`local net = {all_logistic_robots = 5, available_logistic_robots = 5, passive_provider_points = {}, active_provider_points = {}, get_item_count = function(_, part) return part == 'storage' and 0 or ${o.all ?? 216} end}
+    local c = strict{name = 'requester-chest', type = 'logistic-container', force = {name = 'player', find_logistic_network_by_position = function() return net end}, prototype = {logistic_mode = 'requester'}, position = {x = 0, y = 0}, surface = {}, request_from_buffers = ${o.ticked ?? false},
+      get_inventory = function() return inv{${o.holds ?? "{'electronic-circuit', 276}"}} end, get_logistic_point = function() return {targeted_items_deliver = {}} end,
+      get_logistic_sections = function() return {sections = {{active = true, filters_count = 1, get_slot = function() return {value = {name = 'advanced-circuit', quality = 'normal'}, min = 40} end}}} end}
+    local m = machine{'electronic-circuit', 'advanced-circuit'} m.force = c.force
+    local i = ins(${FULL}, c, m) i.force = c.force return W.why(i)`);
+  const w = at()!;
+  assert.equal(whyText(w), 'the assembling-machine-1 has enough electronic-circuit; that chest waits for advanced-circuit: 216 lie in buffer chests, but it does not take from them: chest_request sets the tick');
+  assert.deepEqual([isFault(w), keepsOut(w, ['advanced-circuit']), keepsOut(w, ['electronic-circuit'])], [true, true, false]);
+  assert.match(whyText(at({ holds: '' })!), /that chest waits for advanced-circuit: 216 lie/);
+  for (const o of [{ ticked: true }, { all: 0 }]) { const q = at(o)!; assert.deepEqual([q.buffers, isFault(q)], [undefined, false]); }
 });
