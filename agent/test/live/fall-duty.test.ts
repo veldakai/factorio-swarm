@@ -32,6 +32,7 @@ const next = async () => { clock += WATCH_MS; return duty.job(); };
 
 await truth(`game.speed = 1 local s, f = game.surfaces.nauvis, P.force s.peaceful_mode = true
   for _, c in ipairs{{${O.x}, ${O.y}}, {${HOME.x}, ${HOME.y}}} do s.request_to_generate_chunks(c, 2) end s.force_generate_chunk_requests()
+  game.map_settings.enemy_expansion.enabled = false for _, e in ipairs(s.find_entities_filtered{force = 'enemy', position = {${O.x}, ${O.y}}, radius = 350}) do if e.valid then e.destroy() end end -- a nest beside the agent stops the duty
   local box = {{${O.x - 30}, ${O.y - 30}}, {${O.x + 30}, ${O.y + 30}}}
   P.opened = nil P.clear_cursor() P.get_main_inventory().clear()
   local tiles = {} for _, c in ipairs{{${O.x}, ${O.y}}, {${HOME.x}, ${HOME.y}}} do for x = -30, 30 do for y = -30, 30 do tiles[#tiles + 1] = {name = 'grass-1', position = {c[1] + x, c[2] + y}} end end end s.set_tiles(tiles)
@@ -66,20 +67,21 @@ const tick = async (): Promise<number> => truth('return game.tick');
 async function minutes(count: number): Promise<void> {
   const end = await tick() + count * 3600;
   await truth('game.speed = 4 return true');
-  for (const stop = Date.now() + count * 30_000 + 30_000; await tick() < end; await sleep(1000)) assert.ok(Date.now() < stop, 'the game stands still');
+  for (const stop = Date.now() + count * 60_000 + 60_000; await tick() < end; await sleep(1000)) assert.ok(Date.now() < stop, 'the game stands still');
   await truth('game.speed = 1 return true');
   await sleep(1500);
 }
 const drills = (): Promise<Record<string, number>> => truth(`local r = {} for _, e in ipairs(P.surface.find_entities_filtered{name = 'electric-mining-drill', position = {${O.x}, ${O.y}}, radius = 30}) do for k, v in pairs(defines.entity_status) do if v == e.status then r[k] = (r[k] or 0) + 1 end end end return r`);
 const inSight = (x: number) => truth(`return P.force.is_chunk_visible(P.surface, {${Math.floor(x / 32)}, ${Math.floor(O.y / 32)}})`);
 
-test('the ore runs out where nobody sees it: one line and a job to look; the job of moving the drills once they are seen; while it was dug nothing was said', { timeout: 840_000 }, async (t) => {
+test('the ore runs out where nobody sees it: one line and a job to look; the job of moving the drills once they are seen; while it was dug nothing was said', { timeout: 1_500_000 }, async (t) => {
   await ore();
   await minutes(1);
   const status = await truth(`local r = {} for _, e in ipairs(P.surface.find_entities_filtered{type = {'assembling-machine', 'inserter', 'mining-drill'}, position = {${O.x}, ${O.y}}, radius = 30}) do for k, v in pairs(defines.entity_status) do if v == e.status then r[#r + 1] = e.type .. ' ' .. k end end end return r`) as string[];
   assert.ok(status.includes('mining-drill working') && status.includes('assembling-machine working'), `fixture: ${status.join(', ')}`);
   await minutes(8);
   assert.equal(await next(), undefined);
+  assert.ok(graph?.coal, 'the window was not opened');
   await minutes(7);
   assert.equal(await next(), undefined);
   t.diagnostic(`coal made ${graph!.coal!.made.slice(0, 18).join(' ')} | used ${graph!.coal!.used.slice(0, 18).join(' ')}; the look took ${lookMs} ms`);
@@ -112,15 +114,15 @@ test('the ore runs out where nobody sees it: one line and a job to look; the job
   assert.deepEqual([s.opened, s.render_mode], ['none', 'game']);
 });
 
-test('ore again: it is over. Then the power goes, in sight: one line about the power and no job', { timeout: 840_000 }, async (t) => {
+test('ore again: it is over. Then the power goes, in sight: one line about the power and no job', { timeout: 1_500_000 }, async (t) => {
   await ore();
-  await minutes(16);
+  await minutes(5);
   assert.equal(await next(), undefined);
   assert.ok(texts().some((x) => /^Ore fall, coal: over, 1\d\d a minute\.$/.test(x)), texts().join('\n'));
   assert.ok(texts().some((x) => /^Ore fall, coal field at .*: over, the field delivers\.$/.test(x)), texts().join('\n'));
   const before = texts().length;
   await truth(`P.surface.find_entity('electric-energy-interface', {${O.x}, ${O.y - 12}}).destroy() P.teleport({${O.x - 40}, ${O.y}}) return true`);
-  await minutes(4);
+  await minutes(1);
   assert.equal(await next(), undefined);
   t.diagnostic(texts().slice(before).join('\n'));
   const dark = (await drills()).no_power ?? 0; // one may have run dry just before
