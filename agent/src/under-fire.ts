@@ -16,6 +16,8 @@ import { freshTurrets } from './walk-nests.ts';
 /** An enemy this near a lost thing, or a hit there this recent, and the place is still under attack. */
 export const ENEMY_TILES = 30;
 export const HIT_MS = 8_000;
+/** For what waits by fireNow a hit counts only this near: behind a line that holds, the work goes on. */
+const HIT_TILES = 15;
 /** So long after one of the team was killed within ENEMY_TILES of a ghost it is not built. */
 export const DEATH_HOLD_MS = 10 * 60_000;
 /** The line for open ghosts leaves out a place this long after enemies or a hit were last seen there: attacks come in waves. */
@@ -27,12 +29,12 @@ const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 
 /** Why nothing is built there yet: what is seen and where, and the longest to wait. undefined: build. */
-export function underAttack(c: Combat, losses: Loss[], now: number): string | undefined {
-  const there = (p: Pos) => losses.some((l) => dist(l, p) <= ENEMY_TILES);
+export function underAttack(c: Combat, losses: Loss[], now: number, hitTiles = ENEMY_TILES): string | undefined {
+  const there = (p: Pos, tiles = ENEMY_TILES) => losses.some((l) => dist(l, p) <= tiles);
   const foes = c.enemies.filter((e) => there(e.nearest));
   if (foes.length) return `the place is still under attack: ${foes.map((e) => `${e.count} ${e.name} at ${at(e.nearest)}`).join(', ')}. Fight them (fight tool), or call again in at most 30 s`;
   const hits = [
-    ...c.alerts.filter((a) => a.type !== 'turret_fire' && there(a)).map((a) => ({ name: a.name, x: a.x, y: a.y, ago: (c.tick - a.tick) * 1000 / 60 })),
+    ...c.alerts.filter((a) => a.type !== 'turret_fire' && there(a, hitTiles)).map((a) => ({ name: a.name, x: a.x, y: a.y, ago: (c.tick - a.tick) * 1000 / 60 })),
     ...losses.map((l) => ({ name: l.name, x: l.x, y: l.y, ago: now - l.at })),
   ].filter((h) => h.ago < HIT_MS).sort((a, b) => a.ago - b.ago);
   const h = hits[0];
@@ -63,6 +65,8 @@ type Thing = Pos & { name: string };
 export type Fire = {
   /** Those of the things whose place is under fire. */
   hot<G extends Thing>(things: G[]): G[];
+  /** Those of them where one of the team was killed a moment ago. */
+  deadly<G extends Thing>(things: G[]): G[];
   /** What the caller is told of them, short; the line for open ghosts knows it from then on. */
   said(things: Thing[]): string;
 };
@@ -74,10 +78,11 @@ export async function fireNow(h: Sees, o: { team?: Team; combat?: Combat } = {})
   const c = { ...all, enemies: all.enemies.filter(moves) }; // a nest that only stands there is no attack: losses-nests.ts judges it
   const deaths = await teamDeaths(memory, team, c.tick), turrets = memory ? await freshTurrets(memory).catch(() => []) : [];
   const nests = team ? new TeamNests(team.board.dir, team.board.surface).list() : [];
-  const attack = (g: Thing[]) => underAttack(c, g.map((t) => ({ ...t, kind: t.name, tick: 0, at: 0 })), Infinity)?.split('. ')[0];
+  const attack = (g: Thing[]) => underAttack(c, g.map((t) => ({ ...t, kind: t.name, tick: 0, at: 0 })), Infinity, HIT_TILES)?.split('. ')[0];
   const died = (g: Thing[]) => deaths.filter((d) => g.some((t) => dist(d, t) <= ENEMY_TILES)).sort((a, b) => a.ago - b.ago)[0];
   return {
     hot: (things) => things.filter((t) => attack([t]) || died([t])),
+    deadly: (things) => things.filter((t) => died([t])),
     said(things) {
       const near = (p: Pos) => things.some((t) => dist(t, p) <= ENEMY_TILES), now = attack(things), dead = died(things);
       const trouble: Pos[] = [...c.enemies.map((e) => e.nearest), ...c.alerts.filter((a) => a.type !== 'turret_fire' && ticksAgo(c.tick, a.tick) < HIT_MS), ...deaths].filter(near);
