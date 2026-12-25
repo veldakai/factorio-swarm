@@ -4,7 +4,7 @@
 // the branches and of main, one read of main's lines, and at most one diff for each branch still undecided.
 import fs from 'node:fs';
 import path from 'node:path';
-import { call, lines, onDisk, patchIds, read } from './land.ts';
+import { LAND_NOTES, call, lines, onDisk, patchIds, read } from './land.ts';
 
 export type BranchCleanOpts = { cwd: string; yes?: boolean; idleHours?: number; now?: number };
 /** unlanded: work that is nowhere else, to be finished or dropped. */
@@ -35,14 +35,17 @@ function addedLines(diff: string): string[] {
   return out;
 }
 
-/** Branches in use: checked out in a worktree, or being rebased or bisected there (the head is then detached). */
+/**
+ * Branches in use: checked out in a worktree, or being rebased or bisected there (the head is then detached).
+ * Keyed in lower case: on a file system that ignores letter case, checkout LOW puts a tree on the branch low.
+ */
 function inUse(main: string, common: string): { mainBranch?: string; used: Map<string, string> } {
   const used = new Map<string, string>();
   let mainBranch: string | undefined;
   for (const block of read(main, ['worktree', 'list', '--porcelain']).split(/\n\n+/)) {
     const wt = /^worktree (.+)$/m.exec(block)?.[1];
     const br = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
-    if (wt && br) used.set(br, `checked out in ${wt}`);
+    if (wt && br) used.set(br.toLowerCase(), `checked out in ${wt}`);
     if (wt && onDisk(wt) === main) mainBranch = br;
   }
   const admin = path.join(common, 'worktrees');
@@ -50,7 +53,7 @@ function inUse(main: string, common: string): { mainBranch?: string; used: Map<s
   for (const dir of dirs) {
     for (const file of ['rebase-merge/head-name', 'rebase-apply/head-name', 'BISECT_START']) {
       const p = path.join(dir, file);
-      if (fs.existsSync(p)) used.set(fs.readFileSync(p, 'utf8').trim().replace(/^refs\/heads\//, ''), 'being rebased or bisected');
+      if (fs.existsSync(p)) used.set(fs.readFileSync(p, 'utf8').trim().replace(/^refs\/heads\//, '').toLowerCase(), 'being rebased or bisected');
     }
   }
   return { mainBranch, used };
@@ -124,13 +127,17 @@ export function cleanBranches(o: BranchCleanOpts): BranchCleanResult {
     else done.set(b, { branch: b.name, hash: b.hash, action: 'remove', kind: 'stale', reason: why });
   };
 
+  // a later round that is in main counts only when the landing record names it: a branch just cut from main is in main too
+  let landed: Set<string> | undefined;
+  const hasLanded = (name: string): boolean => (landed ??= new Set(lines(read(main, ['log', `--notes=${LAND_NOTES}`, '--format=%N', 'refs/heads/main'])))).has(name);
+
   for (const b of branches) {
-    const where = used.get(b.name);
+    const where = used.get(b.name.toLowerCase());
     if (where) { keep(b, 'checked-out', where); continue; }
     if (!graph.has(b.hash)) { stale(b, 'fully in main'); continue; }
     if ([...ahead(b.hash)].every((h) => onMain.has(mine.get(h) ?? ''))) { stale(b, 'every commit is in main as the same patch'); continue; }
     const mineRound = round(b.name);
-    const later = mineRound && branches.find((x) => { const r = round(x.name); return r && r.item === mineRound.item && r.n > mineRound.n && x.at >= b.at; });
+    const later = mineRound && branches.find((x) => { const r = round(x.name); return r && r.item === mineRound.item && r.n > mineRound.n && x.at >= b.at && (graph.has(x.hash) || hasLanded(x.name)); });
     if (later) stale(b, `older round, ${later.name} is later`);
   }
 
@@ -145,7 +152,8 @@ export function cleanBranches(o: BranchCleanOpts): BranchCleanResult {
       added = addedLines(read(main, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--find-renames', '-U0', `refs/heads/main...${b.hash}`]));
     } catch (e) { keep(b, 'unknown', `cannot be compared with main: ${(e as Error).message.trim()}`); continue; }
     inMain ??= new Set(read(main, ['grep', '-h', '-I', '--no-color', '--no-line-number', '--no-column', '-e', '', 'refs/heads/main']).split('\n').map((l) => l.trim()));
-    const found = added.filter((l) => inMain!.has(l)).length;
+    // U+FFFD stands for any byte that is not UTF-8, so such a line cannot be told from another: never found
+    const found = added.filter((l) => !l.includes('\u{FFFD}') && inMain!.has(l)).length;
     const share = added.length ? Math.floor(100 * found / added.length) : 0;
     const measured = `${share}% of ${added.length} added line(s) in main`;
     if (found >= MIN_LINES && found >= SHARE * added.length) stale(b, `landed in another form: ${measured}`);
@@ -159,7 +167,7 @@ export function cleanBranches(o: BranchCleanOpts): BranchCleanResult {
   const beyond = gone.filter((b) => graph.has(b.hash));
   const bundle = beyond.length ? backup(main, beyond, now) : undefined;
   const taken = inUse(main, common).used;
-  const busy = gone.filter((b) => taken.has(b.name));
+  const busy = gone.filter((b) => taken.has(b.name.toLowerCase()));
   if (busy.length) throw new Error(`${busy.map((b) => b.name).join(', ')} came into use while this ran: nothing deleted`);
   // one transaction: a branch that moved meanwhile fails all of it
   call(main, ['update-ref', '--stdin'], Buffer.from(gone.map((b) => `delete ${b.ref} ${b.hash}\n`).join('')));

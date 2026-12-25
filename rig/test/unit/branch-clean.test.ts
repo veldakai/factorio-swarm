@@ -20,7 +20,7 @@ function repo() {
   fs.mkdirSync(main);
   git(main, ['init', '-q', '-b', 'main']);
   git(main, ['config', 'user.name', 't']); git(main, ['config', 'user.email', 't@t']);
-  const commit = (file: string, body: string, at?: string): string => {
+  const commit = (file: string, body: string | Buffer, at?: string): string => {
     fs.writeFileSync(path.join(main, file), body);
     git(main, ['add', '--', file]);
     git(main, ['commit', '-q', '-m', 'change ' + file], at ? { GIT_COMMITTER_DATE: at } : {});
@@ -28,7 +28,7 @@ function repo() {
   };
   commit('start.txt', 'start\n');
   /** A branch from the given start with one commit, and back to main. */
-  const branch = (name: string, body = text(name, 3), o: { at?: string; from?: string; file?: string } = {}): string => {
+  const branch = (name: string, body: string | Buffer = text(name, 3), o: { at?: string; from?: string; file?: string } = {}): string => {
     git(main, ['checkout', '-q', '-b', name, o.from ?? 'main']);
     const c = commit(o.file ?? name.replaceAll('/', '_') + '.txt', body, o.at);
     git(main, ['checkout', '-q', 'main']);
@@ -95,6 +95,39 @@ test('landed in another form needs 80 percent and 20 lines of over 12 characters
   is(row.enough, 'remove', /another form: 80% of 25/);
   is(row.percent79, 'keep', /79% of 100 added line/);
   is(row.nineteen, 'keep', /100% of 19 added line/);
+});
+
+test('an added line with bytes that are not UTF-8 is never found in main', () => {
+  const r = repo();
+  const bytes = (byte: number): Buffer => Buffer.concat(Array.from({ length: 25 }, (_, i) => Buffer.from([...Buffer.from(`line number ${i} of it `), byte, 10])));
+  r.branch('latin', bytes(0xe9), { file: 'l.txt' });
+  r.commit('l.txt', bytes(0xe8));
+  is(clean(r.main, { yes: true }).row.latin, 'keep', /0% of 25 added line/);
+  assert.ok(r.names().includes('latin'));
+});
+
+test('a worktree on LOW keeps the branch low, where letter case is ignored', () => {
+  const r = repo();
+  git(r.main, ['branch', 'low']);
+  const wt = path.join(tmp, 'wt-low' + n);
+  git(r.main, ['worktree', 'add', '-q', wt, 'low']);
+  git(wt, ['checkout', '-q', 'LOW']);
+  is(clean(r.main, { yes: true }).row.low, 'keep', /checked out in/);
+  assert.ok(r.names().includes('low'));
+});
+
+test('a later round counts only with commits beyond main or a recorded landing', () => {
+  const r = repo();
+  const at = '2026-01-01T10:00:00Z';
+  for (const name of ['empty', 'landed', 'own']) r.branch(name, undefined, { at });
+  r.branch('own-2');
+  const c = r.commit('o.txt', 'o\n');
+  for (const name of ['empty-2', 'landed-2']) git(r.main, ['branch', name]);
+  git(r.main, ['notes', '--ref=swarm-land', 'add', '-m', 'landed-2', c]);
+  const { row } = clean(r.main);
+  is(row.empty, 'keep', /beyond main/);
+  is(row.landed, 'remove', /older round, landed-2/);
+  is(row.own, 'remove', /older round, own-2/);
 });
 
 test('contained in a kept branch is stale, also with the same tip as a checked out one', () => {
