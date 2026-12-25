@@ -50,7 +50,7 @@ export function parsePlaces(text: string, max = MAX_PLACES): Place[] {
 export type Seen = { n: string; ghost?: boolean; x: number; y: number; on: boolean; d?: string; recipe?: string; status?: string; lanes?: string[][]; fluid?: string[]; items?: { name: string; count: number }[] };
 export type PlaceRead = { surface: string; seen: boolean; water?: boolean; things?: Seen[]; worm?: Pos & { n: string; reach: number; dist: number }; spawners?: number; nest?: Pos };
 
-const PLACES = `local P = game.get_player(A.player)
+export const PLACES = `local P = game.get_player(A.player)
 local function rev(t, v) for k, x in pairs(t) do if x == v then return k end end return nil end
 local function dist(p, q) return math.sqrt((p.x - q.x)^2 + (p.y - q.y)^2) end
 local SKIP = {character = true, corpse = true, ['character-corpse'] = true, fish = true, ['item-entity'] = true, ['highlight-box'] = true,
@@ -130,7 +130,8 @@ return helpers.table_to_json({places = out})`;
 export async function readPlaces(b: Bridge, player: string, places: Place[]): Promise<PlaceRead[]> {
   const r = await query(b, PLACES, { player, near: NEAR_REACH, places: places.map(({ x, y, planet }) => ({ x, y, planet })) });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table comes as {}
-  return list<PlaceRead>(r.places).map((p) => ({ ...p, things: list<Seen>(p.things) }));
+  return list<PlaceRead>(r.places).map((p) => ({ ...p, things: list<Seen>(p.things).map((t) => ({
+    ...t, ...(t.lanes ? { lanes: [list<string>(t.lanes[0]), list<string>(t.lanes[1])] } : {}), ...(t.fluid ? { fluid: list<string>(t.fluid) } : {}), ...(t.items ? { items: list<NonNullable<Seen['items']>[number]>(t.items) } : {}) })) }));
 }
 
 export type Touch = Pos & { agent: string; act: string; entity: string; at: number; surface?: string };
@@ -180,7 +181,7 @@ const at = (p: Pos) => `${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10
 function thing(t: Seen, place: Pos): string {
   const lanes = t.lanes ? `[L ${t.lanes[0]?.join('+') || '-'} | R ${t.lanes[1]?.join('+') || '-'}]` : '';
   return [t.ghost ? `ghost ${t.n}` : t.n, t.x === place.x && t.y === place.y ? '' : `at ${at(t)}`, t.d ?? '', t.recipe ? `makes ${t.recipe}` : '', lanes,
-    t.fluid?.length ? `has ${t.fluid.join('+')}` : '', t.items ? (t.items.length ? `holds ${t.items.map((i) => `${i.count} ${i.name}`).join(', ')}` : 'empty') : '', t.status ?? ''].filter(Boolean).join(' ');
+    t.fluid?.length ? `has ${t.fluid.join('+')}` : '', t.items ? (t.items.length ? `holds ${t.items.map((i) => `${i.count} ${i.name}`).join(', ')}` : 'empty') : '', t.status === 'normal' ? '' : t.status ?? ''].filter(Boolean).join(' ');
 }
 
 /** True when a worm's reach covers the place. */
