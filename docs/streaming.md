@@ -64,7 +64,7 @@ Status: unit tests with fakes (`stream-play.test.ts`). Not verified: `--stream` 
 | Scene | Shows |
 | --- | --- |
 | Overview | Your game large, the agents as a column of tiles beside it, a page (see `pages`) in the strip below your game. With no owner feed it is the Grid |
-| Focus | One game full screen; the other games as a small strip along the bottom (`strip off` hides it) |
+| Focus | One game full screen, an agent's with a card (who, where, what, why); the other games as a small strip along the bottom (`strip off` hides it) |
 | Grid | The agents as equal tiles, without your game (its sound stays on) and without pages |
 | Board | The Grafana live dashboard full screen with the focused game as an inset |
 | Code | The VS Code window that has this repository open, full screen (bars at the sides when its shape differs), the agents as a small strip along the bottom (`strip off` hides it). See [VS Code on stream](#vs-code-on-stream-what-is-shown-and-what-is-not) |
@@ -72,7 +72,10 @@ Status: unit tests with fakes (`stream-play.test.ts`). Not verified: `--stream` 
 
 Layer order in every scene, bottom to top: the board page (Code: its card, then the VS Code window), feeds from the largest rectangle to the smallest (so the full-canvas focused feed is under the strip tiles), the overlay, audio. The plan sets the order in the same batch as the transforms, only when it differs.
 
-In Grid every agent has a card at the bottom left of its picture: name, place and role, and what it is doing (the first rows of the strip in Overview). The other scenes show the agents' games bare; without the owner's game or the strip, Overview then has no names. The owner's tile has a name label (`human-OWNER` from the play session's owner, `computer-NAME` for an agent; the words are `labelPrefix.human` and `labelPrefix.computer` in the layout file, empty for none, followed live) and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
+In Grid every agent has a card at the bottom left of its picture: name, place and role, and what it is doing (the first rows of the strip in Overview).
+In Focus the agent that fills the canvas has the same card with a smaller line for why, at the top left: the bottom edge belongs to the strip, the
+game's quick bar, weapons and crafting queue, the top right to its map. Only what is known is shown. The strip is bare, and so is your own game there.
+The other scenes show the agents' games bare; without the owner's game or the strip, Overview then has no names. In Overview and Board the owner's tile has a name label (`human-OWNER` from the play session's owner, `computer-NAME` for an agent; the words are `labelPrefix.human` and `labelPrefix.computer` in the layout file, empty for none, followed live) and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
 (a restarted client, a game not running) shows a card with its name, and rebinds by itself when the window returns. All sizes are computed
 from the canvas of the OBS profile, so they follow the resolution. A browser **page** (for example the narrow stream dashboard) can be a tile
 in Overview: see `pages` below. Labels and cards are browser sources, not OBS text sources, so a label change or a new goal costs no OBS request.
@@ -82,8 +85,9 @@ scene, whatever is on air. A scene switch is one OBS request, and picture and la
 
 | Part | How |
 | --- | --- |
-| What a scene's overlay draws | The table `SCENE_OVERLAYS` in `rig/src/stream/layout.ts`: agents with a card or bare, and whether the page guards a desktop window |
+| What a scene's overlay draws | The table `SCENE_OVERLAYS` in `rig/src/stream/layout.ts`: agents with a card, only the large one, or bare, and whether the page guards a desktop window |
 | Current in the first frame | OBS stops painting a page that is in no scene on air and then shows its last painting first ([obs-browser](https://github.com/obsproject/obs-browser/blob/ea04212e4bbadd077f9e6038758c4e4779c24fa3/obs-browser-source.cpp), `SetShowing`). So every page is an item in all our scenes, the cards too: full size on top in its own, parked just outside the canvas in the others. After a scene of your own was on air, the first frames can still show the last painting |
+| Focus moves to another game | The page of Focus is five canvases high and holds one frame per game, each with its own card. OBS shows one frame (a crop), and moves it in the batch that moves the pictures. The page draws nothing then. Seen with a fake OBS and in headless Chrome only |
 | State | Pushed (`/events?scene=SCENE`): a page hears only changes of its own scene. While the stream is broken it asks `/state?scene=SCENE` every 0.7 s |
 | Coming from the one shared overlay | The old input `swarm-overlay` stays under the new pages until each of them has run for a second, then it is removed |
 | Limit | A browser opens at most six connections to one address, and the five pages hold five. A sixth scene with a page needs another way (one connection for several pages) |
@@ -148,7 +152,7 @@ node obs/tile-server.ts --port 3031     # the page is /why
 | Words | `claude-haiku-5-5` through the installed `claude` program on your subscription, no tools. Asked when the facts changed, at most once a minute per agent, one call at a time, 25 s timeout. Stops at the share of the plan the running session may use (`--max-share`), read from `claude-plan.json` (read only) |
 | No answer | a line made by code from the order and the last reason. A model line is dropped after 4 minutes unless still true; a silent agent shows *No news for a while* |
 | Privacy | email addresses, paths, your login name, ship and person names, places in numbers and order ids are removed from what is sent and from what is shown |
-| Name labels | the lines are written to `runtime/stream/now.json`; the agent cards in Grid use them (place, role, job) while younger than 4 minutes, else the job is the goal as before and place and role are left out |
+| Name labels | the lines are written to `runtime/stream/now.json`; the agent cards in Grid and Focus use them (place, role, job; in Focus why as well) while younger than 4 minutes, else the job is the goal as before and the rest is left out |
 
 The calls start with the first request for `/why` or `/why.json` and go on while the server runs (about 2000 input and 450 output
 tokens each; about 200 calls an hour for four busy agents, 240 at most). `/why.json` also counts calls and tokens.

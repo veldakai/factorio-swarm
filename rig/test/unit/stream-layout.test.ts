@@ -154,6 +154,7 @@ test('overlay page: label font and opacity use the state values, with a floor on
   assert.match(p, /o\.labelScale/); assert.match(p, /o\.labelOpacity/);
   assert.match(p, /Math\.max\(LABEL_MIN_PX,/); assert.match(p, /const LABEL_MIN_PX=10;/);
   assert.match(p, /class="lab" style="opacity:/);
+  assert.match(p, /\.info\.big\{top:0;bottom:auto;max-width:40%/, 'the large card is at the top left: the strip and the quick bar are at the bottom');
 });
 
 // Chromium, which draws OBS's browser sources, opens at most six HTTP/1.1 connections to one address for all its pages together. Every overlay page holds one
