@@ -8,7 +8,7 @@ import type { Player, Result, View } from './player.ts';
 import * as senses from './senses.ts';
 import type { Box, Entity, Hovered, Item, Patch, Pos, SelfState } from './senses.ts';
 import { MOUSE } from './keys.ts';
-import { readStrikeDim } from './routines/laser-strike.ts';
+import { readStrikeDim } from './in-sight.ts';
 import { readModuleGroups, type ModuleGroup } from './module-slots.ts';
 import { readCombat, type Combat } from './combat.ts';
 import * as research from './research.ts';

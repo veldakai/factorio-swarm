@@ -4,7 +4,7 @@
 // nest; a block that worms outrange stays as bait. It also takes a used block back. The character
 // stays where it is. Plain code, no model; only mouse and keyboard, every read is of the open map.
 import { query, CHARTED, type Box, type Pos } from '../senses.ts';
-import { canPlace, protos } from '../build.ts';
+import { readStrikeDim } from '../in-sight.ts';import { canPlace, protos } from '../build.ts';
 import { robotBuild, ROBOT_BUILD_SECONDS, type RobotBuildHands, type RobotBuildResult } from './robot-build.ts';
 import { CLEAR, platformView, wait, type ViewResult } from './platform-view.ts';
 import { chestToFill, readRobots, type Spot } from '../robots.ts';
@@ -228,10 +228,6 @@ local s, peak = P.surface, nil
 if f.solar_output == 0 then peak = s.count_entities_filtered{type = 'solar-panel', force = P.force} * 60000 * s.get_property('solar-power') / 100 end
 return helpers.table_to_json{peak = peak, day = {daytime = s.daytime, dusk = s.dusk, evening = s.evening, morning = s.morning, dawn = s.dawn, ticks_per_day = s.ticks_per_day}, satisfaction = f.consumption_satisfaction, steady = (f.primary_output + f.secondary_output) * 60, solar = f.solar_output * 60, demand = (f.primary_demand + f.secondary_demand) * 60, stored = f.accumulator_energy}`;
 // Which of these chunks the open map shows under fog, or not at all.
-export const STRIKE_DIM = `local P = game.get_player(A.player)
-local o = {}
-for i, c in ipairs(A.chunks) do if not P.force.is_chunk_visible(P.surface, {c.x, c.y}) then o[#o+1] = i end end
-return helpers.table_to_json(o)`;
 // Own lasers round a point on the open map.
 export const STRIKE_NEAR = `local P = game.get_player(A.player)
 ${CHARTED}local o, want = {}, {}
@@ -258,8 +254,6 @@ export async function readStrikeNear(h: Eyes, at: Pos, tiles: number, names: str
 
 /** The open pole window, or null when none is open. */
 export const readStrikePower = async (h: Eyes): Promise<Power | null> => (await query(h.bridge, STRIKE_POWER, { player: h.name })) ?? null;
-/** Those of the chunks that are not in sight now. */
-export const readStrikeDim = async (h: Eyes, chunks: Pos[]): Promise<Pos[]> => arr<number>(await query(h.bridge, STRIKE_DIM, { player: h.name, chunks })).map((i) => chunks[i - 1]!);
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const around = (p: Pos, half: number): Box => ({ left_top: { x: p.x - half, y: p.y - half }, right_bottom: { x: p.x + half, y: p.y + half } });
