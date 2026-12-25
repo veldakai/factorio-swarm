@@ -22,6 +22,7 @@ second lab the same kit cleared medium and large nests, if the tank flees to beh
 | Attack | small nests, at 0.6 and at 0.8 |
 | Medium nest (5 spawners, 8 worms), at 0.7 | the same build; lab only |
 | Large nest (11 spawners, 18 worms), at 0.7 | 40 gun turrets, 800 piercing magazines in them, about 400 for the tank, about 30 shells, 25 repair packs; wait behind the block; lab only |
+| With construction robots and laser-turret | [`laser_strike`](routines.md#laser_strike) instead, any size (creep for large nests); the tank plan is for before that |
 | Do not use | power armour with lasers, poison capsules on foot, laser turret creep |
 | Shields in the tank | not needed beside a block: 93 % health or more without them with gun turrets |
 

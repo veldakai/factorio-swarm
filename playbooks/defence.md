@@ -65,13 +65,14 @@ lines of 7 were overrun.
 - After the wave: turrets and magazines, power, the smelters, then the rest.
 
 ## Killing nests with lasers (`laser_strike`)
-When: a nest that the pollution reaches, or that lies on the way to what the team needs, the nearest first. Not every nest on the map.
-Robots place the lasers, nobody walks there. Stay behind the last charged block and out of every worm's reach (big worm 38, medium 30): walking near the nest kills you.
+Which first: the one the owner or lead names, then the one that blocks what the team needs next, then those the pollution reaches. Not every nest.
+Robots place the lasers, nobody walks there. Stay at the store or farther back, not right behind the last block: an enemy near you ends the call, and walking near the nest kills you.
 Power first: a block gets its substation or poles alone, and only when they have power all its lasers at once. Lasers draw every enemy and
 cannot shoot without power; a substation is mostly left alone.
 1. Roboport 35 to 50 tiles from the nest, out of the worms' reach, on the power network; `dry_run` names a place. In it 40 to 55 idle construction-robot.
 2. The store beside it, before the first ghost: a passive-provider-chest with lasers, substations (or medium-electric-pole) and repair-pack, and a storage-chest.
-   `dry_run` true lists all that the whole job takes: bring it in one trip. A buffer-chest with `chest_request` keeps it filled where the network reaches the mall.
+   Link this roboport to the mall's network by roboports about 50 tiles apart. At the front a buffer-chest with `chest_request` for the `dry_run` amounts: robots fill it.
+   Carry by hand only for the first block. For far over 30 lasers, have a second block in the store first.
 3. Small nest: `action` strike, one block. Too strong for that, or deep: `action` creep, block after block, 8 to 10 tiles forward each, in the cover of those behind.
 4. Worms outrange a laser (24 tiles): a block they hit without being hit stays as bait. It keeps them busy and shoots the biters that run at the line,
    while the next block goes up in front of it, until one reaches the worms. Its losses are the price: spare lasers and packs in the store.
@@ -79,12 +80,15 @@ cannot shoot without power; a substation is mostly left alone.
 6. The square ends: build the roboport it names behind the front block, robots and store too, then go on.
 7. Dead, not before: `action` outpost at the front block (6 lasers stay), `take_back` at the others, then the next nest.
 A block shrinks: it mends itself while lasers, packs and robots are in the network. Bring those, draw nothing by hand.
-Stop when it gave up twice at the same place: look why (robots, power, a wave), and say what is lacking. Laser damage and shooting speed make every block stronger.
+Stop when it gave up twice at the same place: look why (robots, power, a wave), and say what is lacking.
+Lasers too weak for one block: go on with creep, do not wait. Meanwhile queue laser-weapons-damage and laser-shooting-speed; they need
+military-science-pack, and when no machine makes it, build that line.
 
 ## Clearing a small nest (`clear_nest`)
 Only while the biters are small: once a big biter, a medium spitter or a big spitter has been seen it refuses every nest, and at
 the first sight of one it turns back. Do not go in another way then: hold the base with the blocks above, piercing rounds,
-flamethrower turrets and damage research. For the nest itself use `tank_nest` (a tank and 20 gun turrets, up to 8 spawners
+flamethrower turrets and damage research. For the nest itself, once construction robots and laser-turret are there: `laser_strike` (creep for large nests), for any
+size. Only before that use `tank_nest` (a tank and 20 gun turrets, up to 8 spawners
 and worms together): call it with `dry_run` first, bring what `lacking` names, call it again when it ends early. If it names a nest
 that has to go first, take that one first. On foot only some lab runs did it, and large nests are not solved.
 

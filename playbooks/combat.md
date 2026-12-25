@@ -8,6 +8,7 @@ applies: starter-base-60, builder
 
 The holder of the combat role attacks the nests in and beside the pollution cloud. Code picks the nest and starts
 `tank_nest`; you get the kit together and solve what it cannot. Alone on the map you still do your other work.
+Once construction robots and laser-turret are there, use `laser_strike` (creep for large nests) for any size instead: `tank_nest` only before that.
 
 For you this playbook replaces the section "Clearing a small nest" of playbook defence.
 
@@ -51,7 +52,7 @@ base then with loaded turret blocks, piercing rounds, flamethrower turrets and d
 
 ## What not to do
 - Once medium biters or spitters were seen, no trip starts without 400 piercing rounds: plain ones hardly hurt big biters.
-- Bigger nests and any big worm: not at all. Whole means all nests within 40 tiles and linked by gaps up to 40.
+- Bigger nests and any big worm: not at all on foot (`laser_strike` once robots and laser-turret are there). Whole means all nests within 40 tiles and linked by gaps up to 40.
 - Do not go in by hand. Small worms reach 25 tiles, turrets 18: build nothing inside worm range.
 - Never run back over open ground without turrets near: biters are faster than you.
 - More than 45 biters at the nest: 14 turrets and 500 magazines, a turret group stands first.

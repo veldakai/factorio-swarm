@@ -18,7 +18,7 @@ export const sweepWith = (h: Hands, strike: typeof laserStrike = laserStrike) =>
 export const laserStrikeTool = (watch: Tool['watch'], strike: typeof laserStrike = laserStrike): Tool => ({
   name: 'laser_strike',
   description:
-    'Destroy a biter nest with laser turrets that construction robots place; nobody walks there. Stay behind the last charged block and out of every worm\'s reach ("stay" in the answer says where). ' +
+    'Destroy a biter nest with laser turrets that construction robots place; nobody walks there. Stay at the store or farther back and out of every worm\'s reach, not right behind the last block: an enemy near you ends the call ("stay" in the answer says where). ' +
     'You name the nest (x, y from look_threats): it counts worms and spawners on the map and works out the block. First call it with dry_run true: missing names in one list all that the whole job takes (lasers, poles, repair packs, with the chest; power, idle robots, old ghosts, people without armour): bring it in one trip. It needs a working roboport 35 to 50 tiles from the nest, out of the worms\' reach, with a chest that holds the parts; roboport_at names a place when there is none. ' +
     'Each block goes up in two stages: its substation or poles first, and only when they have power all its lasers at once. ' +
     'action strike, for a small nest: one block of 8 to 30 lasers 16 to 20 tiles from the nearest worm; it looks on for a minute and takes the ghosts away again when too few lasers stand with power. ' +

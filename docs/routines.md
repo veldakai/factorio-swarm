@@ -3068,9 +3068,10 @@ Old ghosts in the way go with [remove_ghosts](#remove_ghosts); its hands clear t
 | two rows, three above 16; poles between and behind, two lines back to two standing poles | No single lost pole darkens the block |
 | substations when twice as many as needed lie in the chest, else medium poles | |
 
-It refuses with the whole list in `missing`, each line with number and next step. What has to be carried is one line with the chest
-and the amounts of the whole job, so that one trip brings it: lasers, twice the poles, a repair pack for each laser (packs in the
-network's roboports count). Then: 1.2 idle robots for each part, power to spare while all fire (read in the window of the pole it joins), more than 2
+It refuses with the whole list in `missing`, each line with number and next step. What has to be carried is one line with the chest:
+for lasers, poles (twice as many) and repair packs (one for each laser; packs in the network's roboports count) it names what is needed
+to start, what is there, what is missing and what the whole nest takes. `notes` names the whole nest in every such answer. Lasers that
+construction robots carry count as there. Then: 1.2 idle robots for each part, power to spare while all fire (read in the window of the pole it joins), more than 2
 old ghosts of these parts in the network, somebody without armour within 40 tiles or in a worm's reach, more than a quarter
 of the chunks from which a worm could hit the block out of sight (up to a quarter is a note that names them). Also refused: no
 roboport in reach (`roboport_at` names a place), a pole line that cannot join, no free ground (up to 4 trees are cleared).
@@ -3124,7 +3125,7 @@ Not covered: whether the standing network behind the two joins is itself a singl
 | next blocks | 4 to 12 lasers (a third of what one block would take), 8 to 10 tiles ahead, each within 16 tiles of 4 charged lasers, no nearer than 12 tiles to a worm and 10 to a spawner |
 | when, in quiet | 85 % of the last block stand with power for two looks and nothing in its reach died for 20 s; the network holds the next block and half as many lasers again, twice its poles, a pack for each laser |
 | bait | worms (medium 30, big 38) outrange a laser (24). A block they hit without being hit stays, keeps them busy and shoots the biters that come. Once two thirds of it stand, the next block is drawn at once. The block that reaches the worms has its front 16 to 20 tiles from the nearest, where steps of 8 to 10 allow it |
-| supply for bait | all blocks up to the one that reaches the worms, and a third of each bait block for its losses. It is asked before the first ghost |
+| supply for bait | all blocks up to and including the first that reaches a worm, a third of each block before it for losses, and their poles. It is asked before the first ghost; a later call asks for what remains |
 | a third is lost | bait is mended and never given up while the network has lasers and packs; without them robots take it back. Another block is waited for up to 45 s, then its ghosts go and the call ends; the next call puts it up again before any step |
 | end | no worm or spawner of the nest is left: `outpost` and `take_back` are offered. Or the roboport's square ends: `roboport_at` names the next one, behind the front and out of reach |
 
