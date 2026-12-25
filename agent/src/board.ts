@@ -20,7 +20,7 @@ import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
 import { HOME } from '../../rig/src/place.ts';
 import type { OwnerWord, PostOrder, WordState } from './owner-words.ts';
-import type { StrikeBook, StrikeNote } from './strike-note.ts';
+import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import { addLoads, CARRY_OPEN_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, goalOf, MAX_PENDING, settle, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
 import { divide, placesOfTurrets, widthOf, WIDE_TILES, zoneText, type Zone } from './zones.ts';
@@ -2632,6 +2632,7 @@ export class Board {
       this.leaveBare(s);
       const out = f(Object.assign(book, { who: this.workers(s) }));
       s.losses = book.list; s.hot = book.hot; s.assault = book.assault;
+      if (s.strikes) wakeStrikes(s.strikes, book.list);
       this.leaveBare(s);
       forgetBoilerLooks(s, book.list.filter((l) => !l.done && l.name === 'boiler'));
       return out;
@@ -2661,10 +2662,10 @@ export class Board {
     });
   }
 
-  /** Whether any strike is noted on this surface: asked before every step, without the lock and without a write. */
+  /** Whether any strike that may have ghosts is noted on this surface: asked before every step, without the lock and without a write. */
   strikesNoted(): boolean {
     const s = this.peeking(), page = this.surface === HOME ? s : s.surfaces?.[this.surface] as Partial<State> | undefined;
-    return !!page?.strikes?.length;
+    return !!page?.strikes?.some((n) => n.asleep === undefined);
   }
 
   /** A turret an assault put down (clear_nest, tank_nest): it is no loss when it falls. */

@@ -58,6 +58,7 @@ export type StrikeResult = ViewResult & {
   lasers?: { asked: number; stand: number; with_power: number; have_shot: number }; nest?: { killed: string; left: string[] }; /** The middle of the block, for take_back. */ block?: Pos;
   taken?: number; seconds?: number; built?: Spot[];
   /** No ghost of this strike waits any more, or it came to its end and holds. Not set: a stop came between. */ clean?: boolean;
+  /** Lasers of a strike that did not hold still stand: each that falls leaves a new ghost. */ remains?: boolean;
 };
 
 type PortRead = Pos & { half: number; on: boolean; net?: number; grid?: number };
@@ -430,6 +431,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       const then = { ...res.lasers! };
       const { left: open, stand } = await sweep(placeOf(p));
       res.clean = !open;
+      res.remains = stand > 0;
       res.lasers = { ...res.lasers!, stand };
       res.line = `given up: ${Math.round(judge)} s after the drawing only ${then.with_power} of ${n} lasers stood with power, ${then.have_shot} had shot (at most ${best} at once)`;
       res.next = `${open ? `${open} ghosts are still there: action clear_ghosts at ${round(middle(box))}` : 'all remaining ghosts were taken away'}${stand ? `; ${stand} lasers still stand: action take_back at ${round(middle(box))}, their ghosts would call robots when they fall` : ''}. Look why (robots, power, a wave of biters), then strike again when dry_run finds all ready`;
@@ -497,6 +499,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     await guard();
     const b = o.place!, { left, stand } = await sweep(b), at = round(middle(b.box));
     res.clean = !left;
+    res.remains = stand > 0;
     if (left) refuse(`${left} ghosts of the strike at ${at} are still there`);
     res.line = `The ghosts of the laser_strike at ${at}, which was stopped, are taken away${stand ? `; ${stand} of its lasers still stand: action take_back at ${at}, or their ghosts call robots when they fall` : ''}.`;
     res.ok = true;

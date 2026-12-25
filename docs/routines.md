@@ -2880,12 +2880,30 @@ in one blow; the character stays where it is. Code: `rig/src/routines/laser-stri
 
 It refuses with the whole list in `missing`, each line with number and next step: lasers, twice the poles, a repair pack for
 each laser, 1.2 idle robots for each part, power to spare while all fire (read in the window of the pole it joins), more than 2
-old ghosts of these parts in the network, somebody without armour within 40 tiles or in a worm's reach. Also refused: no
+old ghosts of these parts in the network, somebody without armour within 40 tiles or in a worm's reach, more than a quarter
+of the chunks from which a worm could hit the block out of sight (up to a quarter is a note that names them). Also refused: no
 roboport in reach (`roboport_at` names a place), a pole line that cannot join, no free ground (up to 4 trees are cleared).
+
+Power to spare is what steam, nuclear and the like can give, less what the base asks for. Solar panels count as nothing, because
+they give nothing at night. Accumulators count with the energy stored in them, spread over the longest call (350 s).
 
 It gives up when, 25 s after the drawing (later when slow robots have a long flight), fewer than two thirds of the lasers
 stand with power, or none has shot. Then the deconstruction planner takes all ghosts of the block at once, and a second drag with
 Shift takes the marks off what stands. It repeats that for up to 45 s for lasers that fall later.
+
+A strike that is stopped (alarm, changed order, time limit, the process dies) must not leave its ghosts: robots would bring the
+lasers one by one into the fire. So with a team board the block is noted there before the first ghost (`agent/src/strike-note.ts`):
+
+| When | What happens to the note |
+| --- | --- |
+| the note cannot be written | nothing is drawn |
+| the strike held, or gave up and took all ghosts away | it goes |
+| the call was stopped, its process is gone, or it is silent for more than 30 s | the next agent on that surface clears the ghosts from the map before anything else in its next step, also under an urgent order and after a restart, without a model call; then the note goes |
+| the clearing agent is stopped, or ghosts are left | it stays; after 6 failed sweeps of the team it goes and the model is told the place |
+| no ghost is left, but lasers of a failed strike stand | it sleeps for up to an hour; when one of them falls and shows on the list of losses, its ghost is cleared too |
+
+A run without a team board (`--team`) keeps no note: there a stopped strike leaves its ghosts, and `clear_ghosts` takes them away.
+Lasers and poles of a strike are no losses for an hour after it, so nobody is sent to rebuild them.
 
 | Measured in the lab (robot speed 2) | Result |
 | --- | --- |
@@ -2897,8 +2915,9 @@ Shift takes the marks off what stands. It repeats that for up to 45 s for lasers
 | the same, 2.21 times by research, 23 lasers | overrun |
 | the same, 3.36 times (damage 4, speed 3), 28 lasers | held, the biters dead after 25 s |
 
-Not covered: whether the standing network behind the two joins is itself a single line; a nest out of sight (it is said);
-lasers lost in a strike stand in the team's loss list like any other.
+| stopped at 8 standing lasers with the power cut: by an order, by a hit on the body, by killing the process | all ghosts gone within 3 s of the next agent's step; of 60 lasers none more was lost to the worms |
+
+Not covered: whether the standing network behind the two joins is itself a single line.
 
 ## mall_cell
 

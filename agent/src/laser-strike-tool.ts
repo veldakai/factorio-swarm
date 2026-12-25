@@ -40,13 +40,13 @@ export const laserStrikeTool = (watch: Tool['watch'], strike: typeof laserStrike
     if (!ACTIONS.includes(action)) return { ok: false, reason: `action is one of ${ACTIONS.join(', ')}` };
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: 'x and y are the place on the map: look_threats names the nests' };
     const team = h.looks.memory && nestTeam(h.looks.memory), strikes = team?.board.strikes?.bind(team.board);
-    let noted: Awaited<ReturnType<typeof noteStrike>> | undefined, done = false;
+    let noted: Awaited<ReturnType<typeof noteStrike>> | undefined, how: Pick<StrikeResult, 'clean' | 'remains'> = {};
     try {
-      const { built, clean, ...r } = await strike(strikeHands(h), {
+      const { built, clean, remains, ...r } = await strike(strikeHands(h), {
         action, x, y, dryRun: i.dry_run === true || String(i.dry_run) === 'true', drawing: (ghosts) => drawnForRobots(h.looks, ghosts),
         ...(team && strikes ? { note: async (place: StrikePlace) => { noted = await noteStrike({ board: { strikes }, agent: team.agent }, place, (await h.self()).tick); } } : {}),
       });
-      done = !!clean;
+      how = { clean, remains };
       if (built?.length) try { // like robot_build: the agent knows what was built for it
         const clock = { tick: (await h.self()).tick, wall: Date.now() };
         for (const e of built) rememberPlaced(h.looks.memory, e.name, { x: e.x, y: e.y }, clock);
@@ -54,7 +54,7 @@ export const laserStrikeTool = (watch: Tool['watch'], strike: typeof laserStrike
       return r as unknown as ToolResult;
     } finally {
       // Not taken off (a lock that is busy): the note grows silent, and the next agent looks there.
-      await noted?.end(done).catch(() => undefined);
+      await noted?.end(how).catch(() => undefined);
       for (const k of ['at', 'around', 'map', 'threats']) h.looks.changed(k);
     }
   },

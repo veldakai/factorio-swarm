@@ -9,6 +9,10 @@ export const SOUTH: Nest = { spawners: 5, worms: { 'big-worm-turret': 2, 'medium
 export const NORTH: Nest = { spawners: 13, worms: { 'big-worm-turret': 4, 'medium-worm-turret': 8 }, units: { 'big-biter': 11, 'big-spitter': 15 } };
 export type Base = { robots?: number; lasers?: number; poles?: number; substations?: number; packs?: number; /** Megawatts the network can make. */ power?: number; port?: boolean; /** Laser research: levels of damage and of shooting speed; [4, 3] is 3.36 times. */ research?: [number, number]; /** Water between base and nest, wider than a wire. */ moat?: boolean };
 
+/** Lua that gives the network one source of so many megawatts that runs day and night, as steam does (s: the surface). */
+export const powerIs = (mw: number): string => `for _, e in ipairs(s.find_entities_filtered{name = 'electric-energy-interface'}) do e.destroy() end
+    local gen = s.create_entity{name = 'electric-energy-interface', position = {-72, -10}, force = P.force}
+    gen.electric_interface_mode = defines.electric_interface_mode.primary_output gen.power_usage = 0 gen.electric_buffer_size = ${mw} * 1e6 / 30 gen.power_production = ${mw} * 1e6 / 60`;
 /** The nearest worm of every nest stands at 0, 0: the others lie east of it. */
 export async function strikeGround(truth: Truth, name: string, nest: Nest, base: Base = {}): Promise<void> {
   const b = { robots: 60, lasers: 60, poles: 100, substations: 0, packs: 100, power: 200, port: true, research: [0, 0], moat: false, ...base };
@@ -34,8 +38,7 @@ export async function strikeGround(truth: Truth, name: string, nest: Nest, base:
     return true`);
   await truth(`local s, f = P.surface, P.force
     local function put(n, x, y, force) return assert(s.create_entity{name = n, position = {x, y}, force = force or f, raise_built = true}, n) end
-    s.solar_power_multiplier = ${b.power} / 0.06 -- one panel makes it all
-    put('solar-panel', -72.5, -10.5)
+    ${powerIs(b.power)}
     put('medium-electric-pole', -69.5, -8.5)
     put('medium-electric-pole', -61.5, -6.5) put('medium-electric-pole', -61.5, 0.5) put('medium-electric-pole', -61.5, 6.5) put('medium-electric-pole', -53.5, -3.5) put('medium-electric-pole', -53.5, 3.5) put('medium-electric-pole', -46.5, -5.5) put('medium-electric-pole', -46.5, 5.5)
     if ${b.port} then

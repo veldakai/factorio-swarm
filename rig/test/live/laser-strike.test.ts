@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { connect, env } from './fixture.ts';
-import { NORTH, SOUTH, strikeGround, type Base, type Nest } from './strike-fixture.ts';
+import { NORTH, powerIs, SOUTH, strikeGround, type Base, type Nest } from './strike-fixture.ts';
 import { Looks } from '../../src/looks.ts';
 import { laserStrike, readStrikeSite, type StrikeOptions, type StrikeResult } from '../../src/routines/laser-strike.ts';
 import { forgetNests, readThreats } from '../../src/threats.ts';
@@ -55,9 +55,13 @@ test('every refusal names what is missing, and nothing is drawn', async () => {
   await chest('medium-electric-pole', 100); await chest('repair-pack', 0);
   await refuses(/20 repair-pack \(0 of 20\)/);
   await chest('repair-pack', 100);
-  await truth('P.surface.solar_power_multiplier = 10 / 0.06 return true');
+  await truth(`local s = P.surface ${powerIs(10)} return true`);
   await refuses(/MW power \((9\.9|10) MW to spare, 20 lasers draw 24 MW/);
-  await truth('P.surface.solar_power_multiplier = 200 / 0.06 return true');
+  // Panels that make 200 MW at noon are no power for a strike; full accumulators are, for as long as they last.
+  await truth("local s = P.surface s.find_entities_filtered{name = 'electric-energy-interface'}[1].destroy() s.solar_power_multiplier = 200 / 0.06 s.create_entity{name = 'solar-panel', position = {-72.5, -10.5}, force = P.force} return true");
+  const noon = await refuses(/MW power \(0 MW to spare, 20 lasers draw 24 MW/);
+  assert.match(noon.notes!.join(), /the (199|200)(\.\d)? MW of the solar panels do not count/);
+  await truth(`local s = P.surface s.find_entities_filtered{name = 'solar-panel'}[1].destroy() ${powerIs(200)} return true`);
   await truth("local r = P.surface.find_entities_filtered{name = 'roboport'}[1] r.get_inventory(defines.inventory.roboport_robot).remove{name = 'construction-robot', count = 40} return true");
   await refuses(/idle construction robots \(20 of \d+/);
   await truth("local r = P.surface.find_entities_filtered{name = 'roboport'}[1] r.insert{name = 'construction-robot', count = 40} return true");
@@ -121,7 +125,7 @@ test('the power is cut while the lasers go up: the call gives up after 25 s, no 
   let over = false;
   const cut = (async () => {
     while (!over && await truth("return P.surface.count_entities_filtered{name = 'laser-turret'}") < 5) await sleep(300);
-    await truth("P.surface.find_entities_filtered{name = 'solar-panel'}[1].destroy() return true");
+    await truth("P.surface.find_entities_filtered{name = 'electric-energy-interface'}[1].destroy() return true");
   })();
   const r = await call();
   over = true;
