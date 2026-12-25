@@ -524,3 +524,28 @@ test('supply for the guard or the block but not both: the guard goes up alone an
   assert.match(r.reason!, /the guard of the store at -45, 0 is up; no block is drawn/);
   assert.match(r.missing!.join(), /laser-turret needed 8, there 7, missing 1/);
 });
+
+test('a roboport 14 tiles beside the first block: no footprint of the block on one of the guard round it', async () => {
+  const v = living({ foes: STRONG.map((e) => ({ ...e, y: e.y + 14 })), port: -50, bare: true, half: 100 });
+  const r = await v.call({ y: 14, creepSeconds: 1 });
+  assert.equal(r.ok, true, r.reason);
+  const [gp, gl, bp, bl] = v.w.batches, half = (n: string) => (n === 'medium-electric-pole' ? 0.5 : 1);
+  assert.ok(gl!.every((l) => inGuard(l, -50)), 'the guard goes up first');
+  const hits = [...bp!, ...bl!].filter((a) => [...gp!, ...gl!].some((b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) < half(a.name) + half(b.name)));
+  assert.deepEqual(hits, []);
+});
+
+test('where creep asks for a new roboport it says in the same line that its guard goes up first, and the edge names a store without one', async () => {
+  const r = await living({ half: 45 }).call({ creepSeconds: 3000 });
+  assert.match(r.next!, /robot_build a roboport at .*; its guard of lasers goes up first, before any goods go in: 8 laser-turret and 4 medium-electric-pole; then put construction robots/);
+  const sub = await living({ half: 45, stock: { substation: 20 } }).call({ creepSeconds: 3000 });
+  assert.match(sub.next!, /before any goods go in: 8 laser-turret and 1 substation;/);
+  const v = living({ half: 45 });
+  await v.call({ creepSeconds: 3000 });
+  // The guard falls with the last block: the call ends at the edge without going back for it.
+  const raided = living({ half: 45, look: (w) => { if (w.batches.length === v.w.batches.length) w.things = w.things.filter((t) => t.name !== 'laser-turret' || !inGuard(t, -60)); } });
+  const edge = await raided.call({ creepSeconds: 3000 });
+  assert.match(edge.next!, /square of the roboport ends here: .*\. The guard alone: place it now, robot_build .*laser-turret/);
+  assert.match(edge.notes!.join(), /the store at -60, 0 has no guard \([0-5] of 6 charged lasers within 15 tiles\)/);
+  assert.ok(edge.guard!.spots.length);
+});

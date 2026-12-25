@@ -289,11 +289,11 @@ export function wave(blocks: WayBlock[]): number {
 
 /** The whole way as the map lets it be planned: block after block until nothing of the nest is left or the squares end (left: what stands beyond). What
  *  a block reaches counts as dead for the next. The ground is not asked. */
-export function creepWay(o: { nest: Enemy[]; all: Enemy[]; charged: Pos[]; home: Pos; squares: Square[]; full: number; kind: Kind }): { blocks: WayBlock[]; left: Enemy[] } {
+export function creepWay(o: { nest: Enemy[]; all: Enemy[]; charged: Pos[]; home: Pos; squares: Square[]; full: number; kind: Kind; /** A block it accepts. */ clear?: (b: Block) => boolean }): { blocks: WayBlock[]; left: Enemy[] } {
   const charged = [...o.charged], blocks: WayBlock[] = [], alive = (l: Enemy[]) => l.filter((e) => !shotAt(charged, e));
   let left = alive(o.nest), all = alive(o.all);
   while (left.length && blocks.length < MOST_STEPS) {
-    const b = creepPlaces({ ...o, nest: left, all, front: creepFront(charged, left, all) })[0];
+    const b = creepPlaces({ ...o, nest: left, all, front: creepFront(charged, left, all) }).find(o.clear ?? (() => true));
     if (!b) break;
     const worms = all.filter((e) => e.worm), idle = !(worms.length ? worms : all).some((e) => shotAt(b.lasers, e));
     charged.push(...b.lasers);

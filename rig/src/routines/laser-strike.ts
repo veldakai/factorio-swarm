@@ -291,7 +291,8 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
 
   // ---------- strike: look and judge ----------
   let main: { grid: number; net: number } | undefined, plan: Plan | undefined, nest: Enemy[] = [], onward = false;
-  let unguarded: Guard | undefined;
+  let unguarded: Guard | undefined, posts = `4 ${MEDIUM}`;
+  const newGuard = () => `its guard of lasers goes up first, before any goods go in: ${GUARD.most} ${LASER} and ${posts}`;
   const creeping = o.action === 'creep';
   /** Blocks this creep noted; why it draws no further one; the front block lost too much and is put up again. */
   const steps: StrikePlace[] = [];
@@ -420,12 +421,23 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       const w = await waysBack({ ...g, ends: [poles[0]!, poles.at(-1)!] }, r.poles.filter((p) => p.grid === port.grid), kind, async (list) => { await ask(list); return list.map((t) => ground.get(key(t)) === 0); });
       return 'why' in w ? { ...g, why: w.why } : { ...g, ways: w.poles, joins: w.joins };
     };
+    if (nets.some((n) => (n.net.supply[SUBSTATION] ?? 0) > 0)) posts = `1 ${SUBSTATION}`;
     if (nets[0]) unguarded = await guardAt(homeOf(nets[0].ports) as PortRead, nets[0].net);
     if (full > LASERS.most && !creeping) refuse(`this nest is too strong for one block: ${full} lasers for ${said(comes)}, one call places at most ${LASERS.most}; too few are overrun, and the roboport behind them too. One block would do with laser damage and laser shooting speed making ${Math.ceil(strengthFor(comes) * 10) / 10} times together (now ${Math.round(r.strength * 10) / 10}), but weak lasers are no reason to wait. Next: call laser_strike with action creep at the same place, block after block towards the nest`);
 
+    /** No footprint of a block on the guard round a roboport, standing or planned. */
+    const offGuard = async (port: PortRead, c: NetRead): Promise<(t: Thing) => boolean> => {
+      const g = await guardAt(port, c), half = (name: string) => (name === MEDIUM || name === 'small-electric-pole' ? 0.5 : 1);
+      const by = (p: Pos, tiles: number) => r.ports.some((q) => dist(p, q) <= tiles);
+      const taken: Thing[] = [...guardOf(r.lasers, r.ports).map(({ x, y }) => ({ name: LASER, x, y })), ...r.ghosts.filter((q) => atGuardSpot(q, r.ports) || (q.name !== LASER && by(q, GUARD_SPOTS[0]!.x))),
+        ...r.poles.filter((p) => by(p, GUARD_SPOTS[0]!.x)), ...(g && !g.why ? [...g.lasers, ...g.poles, ...g.ways] : [])];
+      return (t) => taken.every((q) => Math.max(Math.abs(q.x - t.x), Math.abs(q.y - t.y)) >= half(q.name) + half(t.name) - 0.1);
+    };
+    const clearBy = (clear: (t: Thing) => boolean) => (b: { lasers: Thing[]; poles: Thing[] }) => [...b.lasers, ...b.poles].every(clear);
+
     let why = '';
-    const search = async (n: number, kind: Kind, ports: PortRead[]): Promise<Plan | undefined> => {
-      const all = (creeping ? creepPlaces({ nest, all: r.foes, front, home: homeOf(ports), squares: ports, full: one, kind }) : places(nest, r.foes, homeOf(ports), ports, n, kind)).slice(0, MOST_PLACES);
+    const search = async (n: number, kind: Kind, ports: PortRead[], clear: (t: Thing) => boolean): Promise<Plan | undefined> => {
+      const all = (creeping ? creepPlaces({ nest, all: r.foes, front, home: homeOf(ports), squares: ports, full: one, kind }) : places(nest, r.foes, homeOf(ports), ports, n, kind)).filter(clearBy(clear)).slice(0, MOST_PLACES);
       if (!all.length) return undefined;
       const grid = ports.find((p) => dist(p, homeOf(ports)) < 0.1)!.grid!, standing = r.poles.filter((p) => p.grid === grid);
       const fits: (typeof all[number] & { trees: number })[] = [];
@@ -439,7 +451,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       }
       if (!fits.length) { why = `no free ground for ${n} lasers ${creeping ? 'of the next block' : '16 to 20 tiles from the nearest worm'} on your side of the nest: water, cliffs, buildings or more than ${MOST_TREES} trees stand on all ${all.length} places tried. Next: clear trees there (robots take what the deconstruction planner marks), or call for another nest`; return undefined; }
       for (const b of fits.sort((x, y) => x.trees - y.trees)) {
-        const w = await waysBack(b, standing, kind, async (list) => { await ask(list); return list.map((t) => ground.get(key(t)) === 0); });
+        const w = await waysBack(b, standing, kind, async (list) => { await ask(list); return list.map((t) => ground.get(key(t)) === 0 && clear(t)); });
         if ('why' in w) { why = `${w.why}. Next: put poles from there towards the block first (robot_build)`; continue; }
         const line = joined([...b.poles, ...w.poles], standing, kind.wire);
         if (!line.all) { why = 'the pole line does not join the network. Next: put poles nearer to the nest first (robot_build)'; continue; }
@@ -449,13 +461,14 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     };
     // Substations: one of each for the block and its ways, no spares, so that what is there is used.
     const enough = (p: Plan, stock: Record<string, number>) => (stock[p.kind.name] ?? 0) >= p.poles.length + p.ways.length;
-    let net: NetRead | undefined, ports: PortRead[] = [];
+    let net: NetRead | undefined, ports: PortRead[] = [], kept: (t: Thing) => boolean = () => true;
     const best = async (n: number): Promise<Plan | undefined> => {
       for (const c of net ? [{ net, ports }] : nets) {
         let p: Plan | undefined;
-        if ((c.net.supply[SUBSTATION] ?? 0) > 0) { p = await search(n, kindOf(SUBSTATION), c.ports); if (p && !enough(p, c.net.supply)) p = undefined; }
-        p ??= await search(n, kindOf(MEDIUM), c.ports);
-        if (p) { net = c.net; ports = c.ports; return p; }
+        const clear = await offGuard(homeOf(c.ports) as PortRead, c.net);
+        if ((c.net.supply[SUBSTATION] ?? 0) > 0) { p = await search(n, kindOf(SUBSTATION), c.ports, clear); if (p && !enough(p, c.net.supply)) p = undefined; }
+        p ??= await search(n, kindOf(MEDIUM), c.ports, clear);
+        if (p) { net = c.net; ports = c.ports; kept = clear; return p; }
       }
       return undefined;
     };
@@ -478,10 +491,10 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       const ok = await canPlace(h.bridge, h.name, spots.map((p) => ({ name: 'roboport', position: p, direction: 'north' }))), at = spots[ok.findIndex((x) => x.ok)];
       const dark = r.ports.find((p) => !live.includes(p) && dist(p, aim) < 75);
       if (at) res.roboport_at = at;
-      refuse(`${dark ? `the roboport at ${round(dark)} has no power or no construction robots` : `no working roboport reaches a place ${creeping && one > LASERS.most ? "just out of every worm's reach" : '16 to 20 tiles from the nearest worm'}`}. Next: ${dark ? 'mend that, or ' : ''}${at ? `build a roboport at ${round(at)}, outside every worm's reach, on the power network, with construction robots, and a passive-provider-chest and a storage-chest beside it` : 'build a roboport 35 to 50 tiles from the nest (no free place was found)'}; then call again`);
+      refuse(`${dark ? `the roboport at ${round(dark)} has no power or no construction robots` : `no working roboport reaches a place ${creeping && one > LASERS.most ? "just out of every worm's reach" : '16 to 20 tiles from the nearest worm'}`}. Next: ${dark ? 'mend that, or ' : ''}${at ? `build a roboport at ${round(at)}, outside every worm's reach, on the power network, with construction robots, and a passive-provider-chest and a storage-chest beside it` : 'build a roboport 35 to 50 tiles from the nest (no free place was found)'}${creeping ? `; ${newGuard()}` : ''}; then call again`);
     }
     if (!plan) refuse(why);
-    const way = creeping ? creepWay({ nest, all: r.foes, charged: front, home: homeOf(ports), squares: ports, full: one, kind: plan!.kind }) : undefined, blocks = way?.blocks ?? [], waves = blocks.length ? wave(blocks) : 1;
+    const way = creeping ? creepWay({ nest, all: r.foes, charged: front, home: homeOf(ports), squares: ports, full: one, kind: plan!.kind, clear: clearBy(kept) }) : undefined, blocks = way?.blocks ?? [], waves = blocks.length ? wave(blocks) : 1;
     // Bait with none after it in this square that reaches the worms is only damaged: the next roboport comes first.
     if (stepping && !waves) { plan = undefined; return squareEnds(); }
 
@@ -629,14 +642,15 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
 
   const noRoom = (g: Guard) => `the store at ${round(g.at)} has no guard and none fits: ${g.why}`;
   /** A refused call still says that the store stands bare, and where the guard goes. */
-  const bare = () => {
+  const bare = (ok = false) => {
     const g = unguarded;
-    if (res.ok || !g) return;
+    if (res.ok !== ok || !g) return;
     if (g.why) { if (!res.notes?.includes(noRoom(g))) (res.notes ??= []).push(noRoom(g)); return; }
     const spots = [...g.poles, ...g.ways, ...g.lasers];
     res.guard = { at: g.at, spots };
     const text = `the store at ${round(g.at)} has no guard (${GUARD.least - g.least} of ${GUARD.least} charged lasers within ${GUARD.tiles} tiles)`;
-    res.reason = `${res.reason ?? 'not ready'}. Also ${text}`;
+    if (ok) (res.notes ??= []).push(text);
+    else res.reason = `${res.reason ?? 'not ready'}. Also ${text}`;
     const hint = `place it now, robot_build the poles and when they have power the lasers: ${spots.map((t) => `${t.name} ${t.x}, ${t.y}`).join('; ')}`;
     const supply_ = res.next ?? (res.missing ? 'bring all of that, then call again' : undefined);
     res.next = supply_ ? `${supply_}. The guard alone: ${hint}` : hint;
@@ -871,7 +885,8 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       res.line = `the nest is dead: no worm or spawner is left within ${NEST_TILES} tiles of ${round(aim)}`;
       res.next = `action outpost at ${blocks.at(-1)}: ${OUTPOST} lasers stay there as an outpost${blocks.length > 1 ? `; action take_back at ${blocks.slice(0, -1).join(', then at ')}: robots bring those back for the next nest` : ', the rest comes back'}`;
     } else if (over === 'edge') {
-      res.next = `the square of the roboport ends here${res.roboport_at ? `: robot_build a roboport at ${round(res.roboport_at)} with a substation that joins it, put construction robots into it and the store beside it, then action creep again` : ', and no free place for the next roboport was found: build one behind the front block, out of every worm\'s reach, then action creep again'}`;
+      res.next = `the square of the roboport ends here${res.roboport_at ? `: robot_build a roboport at ${round(res.roboport_at)} with a substation that joins it; ${newGuard()}; then put construction robots into it and the store beside it, then action creep again` : `, and no free place for the next roboport was found: build one behind the front block, out of every worm's reach; ${newGuard()}; then action creep again`}`;
+      bare(true);
     } else if (over === 'busy') res.next = 'the front block still shoots at the nearest of the nest, and no block fits nearer: call again in half a minute';
     else res.next = 'the time of this call is over and the front block holds: action creep again at the same place goes on from it';
   };
