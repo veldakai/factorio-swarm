@@ -535,13 +535,15 @@ export function unsafePlan(s: Schedule, need: Need, at: string | null): string {
 }
 /** Where the guns shoot more than the ship makes, waiting for magazines ends only when some come up: how long those in the hub last, and what to send.
  *  here: it waits there now; else said ahead of a plan that stops there. */
-export function gunsUse(hub: number, at: string, need: Need, here: boolean): string {
+/** sinks: the stop it stands at lets it go when only so many are left. */
+export function gunsUse(hub: number, at: string, need: Need, here: boolean, sinks?: number): string {
   const shot = -(need.per_minute[at]?.magazines ?? 0), least = hubNeed(at, need), mag = MAGAZINES[0];
   if (!measured(at, need) || shot <= 0) return '';
   const uses = `its guns use about ${shot} a minute more than it makes`, from = `with launch_rocket from a silo on ${at}`;
   const send = need.plates ? `iron-plate ${from}: 1000 become 250 ${mag} on board once its inserter for iron-plate stands; ready ones only for empty guns` : `${mag} ${from}, 100 a rocket`;
   if (!here) return `over ${at} it leaves only with ${least} ${mag} in the hub, and ${uses}: 100 last about ${Math.floor(100 / shot)} minutes. With fewer it waits there until more come up: send up ${send}`;
   if (hub < least) return `over ${at} it waits until the hub holds ${least} ${mag}, it has ${hub}, and ${uses}: ${hub ? `these last about ${Math.floor(hub / shot)} minutes` : 'none are left'}, without any it breaks up. Send up now ${send}`;
+  if (sinks) return `over ${at} ${uses}: ${hub > sinks ? `in about ${Math.floor((hub - sinks) / shot)} minutes only ${sinks} ${mag} are left, then it leaves` : `only ${hub} ${mag} are left, so it leaves`} with the cargo it has. To keep it there longer send up ${send}`;
   return `over ${at} ${uses}: in about ${Math.floor((hub - least) / shot)} minutes the hub is under the ${least} ${mag} it leaves with, then it waits until more come up. Send up ${send}`;
 }
 /** Over a planet where the guns use more than the ship makes, with fewer in the hub than the way home needs: what to do at once and how long there is, or ''. */
@@ -1039,7 +1041,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (o.dryRun || (!stops.length && !o.hold)) {
       const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(now.at, leaves ? 'here' : s.automatic && now.at === null ? 'next' : '');
       const loose = flies && !asked.length ? say(unsafePlan(s, need, now.at), byClock(s, need, now.at)) : '';
-      const stuck = holds(ready, now.at, need), guns = flies && waitsThere(s, now.at, need) ? gunsUse(ready.hub_magazines, now.at!, need, true) : '', no = refusals.length ? `with start true refused: ${refusals.join('; ')}` : stops.length && here && !home && s.automatic && !known && !o.hold && (place ? stuck.length && !(waitsThere(s, now.at, need) && planHolds(s, ready.hub_magazines, need) && onlyHub(ready, now.at, stuck, stop)) : stops[0].planet !== now.at)
+      const stuck = holds(ready, now.at, need), guns = flies && waitsThere(s, now.at, need) ? gunsUse(ready.hub_magazines, now.at!, need, true, s.stops[s.current - 1]?.sinks) : '', no = refusals.length ? `with start true refused: ${refusals.join('; ')}` : stops.length && here && !home && s.automatic && !known && !o.hold && (place ? stuck.length && !(waitsThere(s, now.at, need) && planHolds(s, ready.hub_magazines, need) && onlyHub(ready, now.at, stuck, stop)) : stops[0].planet !== now.at)
         ? (stuck.length && !o.goAnyway ? `with start true this plan is set and the ship is paused here: ${stuck.join('; ')}` : 'with start true this sends it off now')
         : place && !known && (!stuck.length || o.goAnyway || (waitsThere(s, now.at, need) && planHolds(s, ready.hub_magazines, need) && onlyHub(ready, now.at, stuck, stop))) ? `with start true the plan is changed where it differs, over ${now.at} it goes on waiting` : !known && stops.length && !o.hold && flies && s.automatic && now.at === null ? 'with start true this plan is set anew, which pauses the ship under way for about 8 s' : '';
       const goes = under && later ? `${under}: this round in another order would not turn it` : '';
@@ -1103,13 +1105,13 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       const taken = await begin();
       s = await plan(); f = await flight();
       if (!taken) refuse(`the plan is set and automatic, but the game has not taken it up: a rocket for the ship is on its way up, or is being loaded. Next: the same stops with start true again in half a minute, without that it stays over ${over}`);
-      if (loads) cargo = stop === over ? 'a silo below was loading a rocket for the ship: that cargo went back into the silo for a moment, or the game would not take up the plan; it is loaded again' : 'it left without the rocket a silo below was loading for it: that cargo lies in the silo, the requests stay';
+      if (loads) cargo = stop === over && f.at === null ? `it left ${over} without the rocket a silo below was loading for it: what else its stop there waits for let it go (the latest time, magazines that run low)` : stop === over ? 'a silo below was loading a rocket for the ship: that cargo went back into the silo for a moment, or the game would not take up the plan; it is loaded again' : 'it left without the rocket a silo below was loading for it: that cargo lies in the silo, the requests stay';
     }
     tell(f, s);
     res.line = `${rewired}${under ? `${under}, ${known ? 'nothing was changed' : 'only what its stops wait for was changed'}. ` : ''}${known ? 'the plan was set already' : 'plan set'}${go ? ', automatic' : ', paused'}. ${res.line}`;
     const little = low(over, !go ? '' : f.at === null ? 'next' : 'here'); // it may have left within this call
     const there = waitsThere(s, over, need), stays = go && (over === HOME ? held.length > 0 && waitsSafely(s, need) : waits), made = madeIn(ready, over, need);
-    const guns = there ? gunsUse(ready.hub_magazines, over!, need, true) : s.stops.length < 2 ? '' : say(...new Set(s.stops.filter((x) => safeStop(x, need)).map((x) => gunsUse(0, x.planet, need, false))));
+    const guns = there ? gunsUse(ready.hub_magazines, over!, need, true, s.stops[s.current - 1]?.sinks) : s.stops.length < 2 ? '' : say(...new Set(s.stops.filter((x) => safeStop(x, need)).map((x) => gunsUse(0, x.planet, need, false))));
     const atNow = place && s.stops[s.current - 1], keeps = atNow && !home && here && !sameStop(own(atNow), wants!) ? `over ${over} it goes on waiting for all its plan named there before (${planText([atNow]).slice(3)}); go_anyway true sends it off` : '';
     const left = s.stops.length > 1 && s.stops.some((x) => x.planet === HOME && x.fluid !== undefined) ? unawaited(requests) : [], leaves = left.length ? `over ${HOME} its plan does not wait for these requests: ${left.join(', ')}` : '';
     const note = say(stays ? `over ${over} it waits by its plan${over === HOME && made ? `: ${made}` : ''}` : go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', slowed, unknown, spares, guns, loadWords(asked, given, s.stops, need), little, keeps, leaves, arrived && !known && f.at !== null ? `the plan in force was another (${old}): this one is set, and over ${f.at} the ship leaves when its new wait holds. To send it off now: the same stops with ${s.stops[1].planet} first and go_anyway true` : '', cargo, latestWords(s.stops, need), unwired(s, known), unsafePlan(s, need, f.at), byClock(s, need, f.at));
@@ -1122,23 +1124,32 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     res.next = say(go ? 'call platform_go with dry_run true to see where it is' : 'call again with the same stops and start true to let it fly', little);
     res.ok = true;
   };
-  /** Makes the game take up the plan: the switch off and on, with the requests off meanwhile when a silo loads for them. A rocket on its way up must come first. */
+  /** Makes the game take up the plan: the switch off and on, with the requests off meanwhile when a silo loads for them. A rocket on its way up must come first.
+   *  A stop here that waits for all requests holds with none asked for: there they are on again before the switch, and once a call only, or its rocket never fills. */
   const begin = async (): Promise<boolean> => {
+    const p = await plan(), asks = p.stops[p.current - 1]?.planet === (await flight()).at && (await conditions(p.current - 1)).some((c) => c.type === 'all_requests_satisfied');
+    let once = false;
     for (const end = Date.now() + RISE_MS; ;) {
-      if (!((await readBelow(h)).load && await freed())) {
+      const free: boolean = !(asks && once) && !!(await readBelow(h)).load && await freed(asks);
+      once ||= free;
+      if (!free) {
         half = true;
         await setSwitch(false);
         await setSwitch(true);
         half = false;
       }
-      if ((await until(flight, (x) => !x.paused && x.state !== 'paused' && !hangs(x), 1500)).held) return true;
+      if ((await until(flight, (x) => !x.paused && x.state !== 'paused' && !hangs(x), 1500)).held) {
+        if (asks) await until(flight, (x) => x.at === null, 1500); // whether it stands: the caller reads it again
+        return true;
+      }
       if (Date.now() > end) return false;
       await wait(4000);
     }
   };
   /** A silo loads a rocket for the requests of the ship, and the game starts no touched plan before that has come (measured: "no schedule", for ever when the cargo is
-   *  not to be had). With the requests off for the moment of the switch it goes. A rocket on its way up still holds the ship. */
-  const freed = async (): Promise<boolean> => {
+   *  not to be had). With the requests off for the moment of the switch it goes. A rocket on its way up still holds the ship.
+   *  asks: they are on again before the ship is on automatic (not seen in the game yet, docs/routines.md). */
+  const freed = async (asks: boolean): Promise<boolean> => {
     const g = await readGroups(h), mine = (g?.on ?? []).flatMap((x, k) => (x ? [k] : []));
     if (!g || !mine.length) return false;
     recordOff(g.key, mine); // before the first click: a stopped call or a killed agent leaves the record, and the next call mends it
@@ -1146,6 +1157,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (!(await switchGroups(h, tree, mine, false))) return false;
       half = true;
       await setSwitch(false);
+      if (asks && !(await switchGroups(h, tree, mine, true))) { groupsOff = true; refuse('the requests of its hub could not be switched on again, so the ship stays paused: without them it would leave with no cargo'); }
       await setSwitch(true);
       half = false;
     } finally {
@@ -1181,9 +1193,10 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (magazinesOf(longer)) res.min_magazines = magazinesOf(longer);
     if (f.at !== place) refuse(`it left ${place} before the new wait was set`);
     res.line = `${s.automatic ? `held over ${place}${pause ? `, its time counts from now${longer.wait_seconds === undefined ? '' : `: all ${longer.wait_seconds} s`}` : ''}` : `the wait is set, it stays paused over ${place}`}. ${res.line}`;
-    const guns = gunsUse(hub, place, need, true);
+    const guns = gunsUse(hub, place, need, true, longer.sinks);
     const more = [s.automatic && hangs(f) && !(await begin()) ? 'the game has not taken up the plan yet: a rocket for the ship is on its way up. The same call again in half a minute starts it' : '', guns].filter(Boolean).join('. ');
     if (more) res.note = more;
+    if (s.automatic && hangs(f) && (await flight()).at !== place) refuse(`it left ${place} before the new wait held`);
     res.next = `${s.automatic ? 'it leaves by itself when all of this holds' : 'call with all stops and start true to let it fly'}; the new wait stays in the plan for later trips too`;
     res.ok = true;
   };
