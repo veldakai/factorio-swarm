@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Player, neutralState } from '../../rig/src/player.ts';
 import { onlinePlayers, query, chatTick, tick, type Hovered, type SelfState } from '../../rig/src/senses.ts';
 import { Looks, sawInside } from '../../rig/src/looks.ts';
-import type { Frame } from '../../rig/src/production.ts';
+import type { Flows, Frame, GraphOf } from '../../rig/src/production.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
 import { parseRunArgs, type RunArgs } from './args.ts';
@@ -76,6 +76,7 @@ import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { drillDuty, drillHandsOf } from './drill-duty.ts';
+import { fallDuty, fallHandsOf, fallWorker } from './fall-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { TeamNests, useNests } from './losses-nests.ts';
 import { freshTurrets, nestsFor, outlineTurrets, turrets as teamTurrets, turretsSeen, turretsShown, useWalkNests } from './walk-nests.ts';
@@ -378,7 +379,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     (armed && !where.aboard ? talk(called, news, signal).catch(() => undefined) : undefined);
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
-  const coldLook = productionLook({ self: () => hands.self(), routine: () => routines > 0, trouble: () => recentTrouble(), ...(read ? { combat: read } : {}), look: async (f) => { await hands.looks.production(f, { refresh: true }); } });
+  const quietLook = (look: (f: Frame) => Promise<void>) => productionLook({ self: () => hands.self(), routine: () => routines > 0, trouble: () => recentTrouble(), ...(read ? { combat: read } : {}), look });
+  const coldLook = quietLook(async (f) => { await hands.looks.production(f, { refresh: true }); });
   let science: ScienceDuty | undefined;
   if (a.team && d.board && conn.memory && conn.tick) {
     const recipes = loadGameData().recipes;
@@ -636,8 +638,15 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // a reported jam is a job for the model (belt-duty.ts); the hands only look
       const jamLook = team_ ? { agent: a.agent, board: team_, tick: conn.tick, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]) } : undefined;
       const jam = jamLook ? beltJob(jamLook) : undefined;
-      const dry = team_ ? drillDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: drillHandsOf(powerHands(hands) as unknown as Parameters<typeof drillHandsOf>[0], conn.memory) }) : undefined;
-      drillLine = dry?.offer; if (dry) moves.push(dry.moved);
+      const dry = team_ ? drillDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: drillHandsOf(powerHands(hands) as unknown as Parameters<typeof drillHandsOf>[0], conn.memory), taken: (at) => fallWorker(team_, at, Date.now()) }) : undefined;
+      // a raw good that falls in the production window, for the fields nobody sees; the window is opened as coldLook does
+      const flows = async (graph: GraphOf): Promise<Flows | undefined> => {
+        let got: Flows | undefined;
+        await quietLook(async () => { const v = await hands.looks.production('1h', { graph }); if (v.ok) got = v.value.graph; })(['1h']);
+        return got;
+      };
+      const falls = team_ ? fallDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: fallHandsOf(powerHands(hands) as unknown as Parameters<typeof fallHandsOf>[0], flows, conn.memory) }) : undefined;
+      if (dry && falls) { moves.push(dry.moved, falls.moved); drillLine = async () => (await dry.offer().catch(() => undefined)) ?? falls.offer(); }
       // under an order it is no job: one line before a step
       const sweep = team_ ? ghostSweep({ agent: a.agent, board: team_, memory: conn.memory, hands: sweepHandsOf(powerHands(hands) as unknown as SweepPlayer), arms: jobArms, waits: jobWaits }) : undefined;
       // a gap close by comes first, then the jam
@@ -680,7 +689,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); }, ...(team_ ? { share: async () => teamBodies(team_, a.agent, conn.memory!, await conn.tick!()) } : {}) }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async () => (where.aboard ? undefined : dry.job()) } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async () => (where.aboard ? undefined : (await dry.job().catch(() => undefined)) ?? falls?.job()) } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
         away: () => where.away(),
         ...(fighter ? { combat: fighter } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),

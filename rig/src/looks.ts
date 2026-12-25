@@ -387,23 +387,25 @@ export class Looks {
   /**
    * The production statistics window: opens it (P), picks the time frame, reads items made and used per minute over it, closes it.
    * Remembered per frame with a freshness window that grows with the frame (memory.ts). Time passing is what makes it stale.
+   * graph: the graphs of these too, always looked at anew and not remembered.
    */
-  async production(frame: production.Frame, opts: { refresh?: boolean } = {}): Promise<Seen<ProductionView>> {
+  async production(frame: production.Frame, opts: { refresh?: boolean; graph?: production.GraphOf } = {}): Promise<Seen<ProductionView>> {
     const kind = `production_${frame}`;
-    const { now, hit } = await this.recalled<ProductionView>(kind, 'me', opts.refresh);
+    const { now, hit } = await this.recalled<ProductionView>(kind, 'me', opts.refresh || !!opts.graph);
     if (hit) return hit;
     const g = await this.gameView();
     if (!g.ok) return g;
-    const r = await production.lookProduction(this.p, frame);
+    const r = await production.lookProduction(this.p, frame, opts.graph);
     if (!r.ok) return r;
-    const out = this.fresh(kind, 'me', r.view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
+    const { graph, ...view } = r.view;
+    const out = this.fresh<ProductionView>(kind, 'me', view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
     if (out.ok) this.rememberPacks(research.packsIn(r.view.rows), { tick: out.tick, wall: now.wall });
     if (out.ok) { // every look is also kept in a short history: a rate that must hold is judged from looks a frame apart
       const clock = { tick: out.tick, wall: now.wall };
       const old = this.memory.recall<production.ProductionSample[]>(kind, 'history', clock)?.value ?? [];
       this.memory.remember(kind, 'history', [...old, { tick: out.tick, rows: r.view.rows }].slice(-production.HISTORY_MAX), clock);
     }
-    return out;
+    return out.ok && graph ? { ...out, value: { ...view, graph } } : out;
   }
 
   private packsKnown(now: Clock): string[] {

@@ -46,10 +46,17 @@ export type DrillDutyOptions = {
   agent: string; hands: DrillHands; tick: () => Promise<number>;
   board: Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders'>;
   trouble?: () => boolean; now?: () => number;
+  /** Who is at that place for the fall of its ore (fall-duty.ts): the field is not given to a second one. */
+  taken?: (at: Pos) => string | undefined;
 };
 export type DrillJob = { text: string; done(): Promise<void> };
 
 const LINE = /^Empty drills at (-?[\d.]+), (-?[\d.]+): (.*)$/;
+/** Whether this duty named empty drills within so many tiles of a place lately: it hands them out itself. */
+export const fieldNamed = (board: Pick<Board, 'events'>, at: Pos, tiles: number, now: number): boolean => board.events('message').some((m) => {
+  const x = now - m.at < SAY_MS ? String(m.text).match(LINE) : null;
+  return x !== null && Math.hypot(+x[1]! - at.x, +x[2]! - at.y) <= tiles;
+});
 const place = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
 const count = (f: EmptyField) => `${f.drills.length} of ${f.of} ${f.ore} drills`;
 /** What the board says about this field. mover: who said that it moves the drills and has not said how that ended. It counts beside the claim,
@@ -61,10 +68,10 @@ function history(board: DrillDutyOptions['board'], f: EmptyField, now: number) {
   return { mover: taken?.text.split(' moves them ')[0], tries: said.filter((m) => / moves them /.test(m.text) && now - m.at < AGAIN_MS).length, reported: last(/ no ore left/), first: said.find((m) => / no ore left/.test(m.text) && now - m.at < AGAIN_MS)?.at, offered: last(/^offered /) };
 }
 
-const call = (f: { ore: string; at: Pos }) => `build_mine with move_empty true, ore ${f.ore}, x ${place(f.at).replace(', ', ', y ')} (output_side and drills do not matter)`;
+export const moveCall = (f: { ore: string; at: Pos }) => `build_mine with move_empty true, ore ${f.ore}, x ${place(f.at).replace(', ', ', y ')} (output_side and drills do not matter)`;
 export const jobText = (f: EmptyField): string => [
   `Move empty drills before your goal. You alone have this job: ${count(f)} round ${place(f.at)} stand on ground with no ore left, and what lives on their belt runs dry.`,
-  `Call ${call(f)}: first with dry_run true. It shows where they go, the minutes of ore under each, and what your bag is short of: get that, then the same call with dry_run false, again until it names nothing under next.`,
+  `Call ${moveCall(f)}: first with dry_run true. It shows where they go, the minutes of ore under each, and what your bag is short of: get that, then the same call with dry_run false, again until it names nothing under next.`,
   'When there is no place left on this field, it names the next one: do what its next says when no nest lies on the way, else tell the others with board_message.',
   'Then call finish_task with status done, or failed with the reason.',
 ].join('\n');
@@ -83,7 +90,7 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
     if (asked) return undefined;
     const open = (await o.hands.unfinished?.() ?? []).filter((m) => m.inBag > 0);
     asked = true;
-    return open.map((m) => `Your bag holds ${m.inBag} ${m.kind} of a move you began before you were started again (${m.from}). Nobody else can finish it: ${call(m)} with dry_run false goes on where it stopped.`).join('\n') || undefined;
+    return open.map((m) => `Your bag holds ${m.inBag} ${m.kind} of a move you began before you were started again (${m.from}). Nobody else can finish it: ${moveCall(m)} with dry_run false goes on where it stopped.`).join('\n') || undefined;
   };
   /** The fields this agent may take now, nearest first; what is new goes on the board. */
   const due = async (wait: number): Promise<{ fields: { f: EmptyField; tries: number; offered?: number }[]; tick: number }> => {
@@ -100,6 +107,7 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
         h = history(o.board, f, now());
       }
       if (h.mover !== undefined && h.mover !== o.agent) continue;
+      if ((o.taken?.(f.at) ?? o.agent) !== o.agent) continue;
       if (h.tries < TRIES && now() - (h.first ?? now()) >= wait + far(f) * MS_PER_TILE) out.push({ f, tries: h.tries, ...(h.offered === undefined ? {} : { offered: h.offered }) });
     }
     return { fields: out, tick };
@@ -131,7 +139,7 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], LOOK_MS)).length) return undefined;
       await o.board.message(o.agent, 'all', `Empty drills at ${place(x.f.at)}: offered to ${o.agent}.`, tick, true);
       await o.board.claimFuel(o.agent, [JOB_KEY], 0);
-      return `${count(x.f)} round ${place(x.f.at)} stand on ground with no ore left and nobody is free. Your order stays first; when it allows, call ${call(x.f)}, first with dry_run true.`;
+      return `${count(x.f)} round ${place(x.f.at)} stand on ground with no ore left and nobody is free. Your order stays first; when it allows, call ${moveCall(x.f)}, first with dry_run true.`;
     },
     moved: () => { trips++; known = []; },
   };
