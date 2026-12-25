@@ -11,6 +11,7 @@ import { tagPlaces } from '../../rig/src/chat-text.ts';
 import { TEAMMATE_NORM } from './prompt.ts';
 import type { Ownership, OwnershipMode } from './ownership.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { cutLines } from './cut-line.ts';
 import { isListed, lossLines, prepared } from './losses.ts';
 import { rebuildTool } from './rebuild.ts';
 import { watchPlace } from './hands-guard.ts';
@@ -323,7 +324,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         const bad = badDrop(drop);
         if (bad) return { ok: false, reason: bad };
         for (const d of drop as Drop[]) dropped += await board.dropLosses(agent, d);
-        const to_rebuild = lossLines(await board.losses(agent, (b) => b.list.filter(isListed)));
+        const to_rebuild = await board.losses(agent, (b) => { const open = b.list.filter(isListed); return [...cutLines(open, b.now), ...lossLines(open.filter((l) => !l.cut))]; });
         const v = await board.list(agent);
         const view = listView({ plans: await board.planLines(agent), own: v.tasks.filter((t) => t.agent === agent), open: v.tasks.filter((t) => t.agent !== agent), claims: v.claims.map(claimText), requests: v.requests, rebuild: to_rebuild, messages: v.messages.map(quoted) });
         return { ok: true, ...(dropped ? { dropped } : {}), ...view, other_tasks: v.otherTasks };

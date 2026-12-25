@@ -5,7 +5,7 @@ import type { Bridge } from './bridge.ts';
 import { CHARTED, query, type Box, type Pos } from './senses.ts';
 
 /** Pipes and belts followed in one read, all lines together: what keeps it under 10 ms (docs/agent-runtime.md). */
-export const MAX_STEPS = 500;
+export const MAX_STEPS = 1500;
 /** Lost pieces and standing machines one read starts from. */
 export const MAX_SPOTS = 40, MAX_STARTS = 6;
 
@@ -21,7 +21,7 @@ export type LineCut = {
   /** Boilers, steam engines or refineries hang on it, or it split the power net. */ first?: boolean;
 };
 /** short: the lines are longer than one read follows, there may be more. */
-export type CutRead = { tick: number; surface: string; cuts: LineCut[]; steps: number; short: boolean };
+export type CutRead = { tick: number; surface: string; cuts: LineCut[]; /** The spots asked about where such a thing stands again. */ standing: Pos[]; steps: number; short: boolean };
 
 /** The status words of a machine that waits for something a line brings. */
 export const SHORT_OF = ['fluid_ingredient_shortage', 'no_input_fluid', 'low_input_fluid', 'missing_required_fluid', 'item_ingredient_shortage', 'no_ingredients', 'no_fuel', 'missing_science_packs', 'no_ammo'];
@@ -100,7 +100,16 @@ local function run(e, i)
   while list[k] and left > 0 do
     local n, b = list[k][1], list[k][2]
     left, k = left - 1, k + 1
-    local con, open, to = links(n, b), {}, 0
+    -- a pipe in the middle of a line needs no closer look: asking for its connections takes seven times as long as for its neighbours
+    local tube, open, to = n.type == 'pipe' or n.type == 'pipe-to-ground', {}, 0
+    local by = tube and n.get_fluid_box_neighbours(b) or {}
+    for _, o in ipairs(by) do if not o.entity then by = {} break end end -- the ghost of a neighbour is listed without an entity
+    for _, o in ipairs(#by > 1 and by or {}) do
+      local e = o.entity
+      local t = e.unit_number .. ':' .. o.index
+      if not runOf[t] and seen(e.position.x, e.position.y) then runOf[t] = r list[#list + 1] = {e, o.index} end
+    end
+    local con = #by > 1 and {} or links(n, b)
     for _, c in ipairs(con) do
       if c.target then
         to = to + 1
@@ -108,7 +117,7 @@ local function run(e, i)
         if not runOf[t] and seen(c.target.position.x, c.target.position.y) then runOf[t] = r list[#list + 1] = {c.target, c.target_fluidbox_index} end
       else open[#open + 1] = c end
     end
-    if n.type == 'pipe' or n.type == 'pipe-to-ground' then
+    if tube then
       if not r.fluid then r.fluid = fluidIn(n, b) end
       for _, c in ipairs(open) do
         local d, straight = wayOf(c.position, c.target_position), n.type ~= 'pipe'
@@ -216,7 +225,12 @@ local function before(b)
 end
 
 -- ----- from the machines that stand still, then from the lost pieces -----
-for _, q in ipairs(A.spots) do add{name = q.name, kind = q.kind, x = q.x, y = q.y, direction = q.direction, underground = q.underground} end
+local standing = {}
+for _, q in ipairs(A.spots) do
+  local e = seen(q.x, q.y) and at(q.x, q.y)
+  if e and FAM[e.type] == FAM[q.kind] then standing[#standing + 1] = {x = q.x, y = q.y} end
+  add{name = q.name, kind = q.kind, x = q.x, y = q.y, direction = q.direction, underground = q.underground}
+end
 for _, q in ipairs(A.starts) do
   local m = at(q.x, q.y)
   if m and seen(q.x, q.y) and visible(m.position) then
@@ -407,13 +421,13 @@ for _, q in ipairs(lost) do if not done[q] then
     cuts[#cuts + 1] = o
   end
 end end
-return helpers.table_to_json{tick = game.tick, surface = s.name, cuts = cuts, steps = A.steps - left, short = left <= 0}`;
+return helpers.table_to_json{tick = game.tick, surface = s.name, cuts = cuts, standing = standing, steps = A.steps - left, short = left <= 0}`;
 
 /** box: the rectangle the open map shows. spots: pieces of a line that are lost or shown as ghosts. starts: machines seen standing still. */
 export async function readCuts(b: Bridge, player: string, o: { box: Box; spots: (Pos & { name: string; kind: string; direction?: number; underground?: string })[]; starts: Pos[]; steps?: number }): Promise<CutRead> {
   const r = await query(b, LINE_CUTS, { player, box: o.box, short: SHORT_OF, steps: o.steps ?? MAX_STEPS, starts: o.starts.slice(0, MAX_STARTS).map(({ x, y }) => ({ x, y })),
     spots: o.spots.slice(0, MAX_SPOTS).map(({ name, kind, x, y, direction, underground }) => ({ name, kind, x, y, ...(direction === undefined ? {} : { direction }), ...(underground ? { underground } : {}) })) });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v as T[] : []); // an empty Lua table arrives as {}
-  return { tick: r.tick, surface: r.surface, steps: r.steps, short: r.short === true, cuts: list<LineCut>(r.cuts).map(({ full, makes, still, pieces, ...c }) => ({ ...c, pieces: list<Piece>(pieces), still: list<Still>(still),
+  return { tick: r.tick, surface: r.surface, steps: r.steps, short: r.short === true, standing: list<Pos>(r.standing), cuts: list<LineCut>(r.cuts).map(({ full, makes, still, pieces, ...c }) => ({ ...c, pieces: list<Piece>(pieces), still: list<Still>(still),
     ...(list(full).length ? { full: full! } : {}), ...(list(makes).length ? { makes: makes! } : {}) })) };
 }

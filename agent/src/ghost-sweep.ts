@@ -46,6 +46,7 @@ const POLE_GROUP = 8, OTHER_GROUP = 3;
 /** The longest side of the piece of the map looked at. */
 const BASE_TILES = 384;
 const CHECK_MS = 10_000;
+const FILE = 'ghost-sweep.json';
 /** How far a standing pole's wire reaches to a ghost pole. */
 export const WIRE: Record<string, number> = { 'small-electric-pole': 7.5, 'medium-electric-pole': 9, 'big-electric-pole': 32, substation: 18 };
 /** Poles of one network asked for a dark machine, the nearest to the gap first. */
@@ -219,42 +220,46 @@ export function baseBox(places: Pos[], me: Pos): Box {
   return { left_top: { x: x[0], y: y[0] }, right_bottom: { x: x[1], y: y[1] } };
 }
 
+const read = (dir: string): State => { try { return JSON.parse(fs.readFileSync(path.join(dir, FILE), 'utf8')) as State; } catch { return { lookedAt: -Infinity, tick: 0, gaps: [], taken: [] }; } };
+const change = async <T>(dir: string, f: (s: State) => T): Promise<T> => {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, FILE), release = await takeLock(path.join(dir, 'ghost-sweep.lock'), { timeoutMs: 5000, what: `ghost sweep ${dir}` });
+  try {
+    const s = read(dir), out = f(s);
+    fs.writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify(s));
+    fs.renameSync(`${file}.${process.pid}.tmp`, file);
+    return out;
+  } finally { release(); }
+};
+/** For the look at cut lines (line-cuts.ts): the ghosts ("name@x,y") of each gap nobody has, who has which, and a place this job leaves to others. */
+export const openGaps = (dir: string, now: number): string[][] => { const s = read(dir); return s.gaps.filter((g) => !taken(s, g, now)).map((g) => g.parts); };
+export const gapsTaken = (dir: string): Taken[] => read(dir).taken;
+export const takeGap = (dir: string, parts: string[], by: string, now: number): Promise<void> => change(dir, (s) => { s.taken = [...s.taken.filter((t) => t.by !== by || !same(t.parts, parts)), { parts, by, at: now }]; });
+
 export function ghostSweep(o: SweepOptions) {
   const armless = new ArmsRest(); // the gaps outside the turrets that this agent leaves to an armed teammate
   const now = o.now ?? Date.now, trouble = o.trouble ?? recentTrouble;
   const recipes = o.recipes ?? (() => loadGameData().recipes);
-  const file = path.join(o.board.dir, 'ghost-sweep.json');
   let checked = -Infinity, fought = -Infinity;
-  const read = (): State => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as State; } catch { return { lookedAt: -Infinity, tick: 0, gaps: [], taken: [] }; } };
-  const change = async <T>(f: (s: State) => T): Promise<T> => {
-    fs.mkdirSync(o.board.dir, { recursive: true });
-    const release = await takeLock(path.join(o.board.dir, 'ghost-sweep.lock'), { timeoutMs: 5000, what: `ghost sweep ${o.board.dir}` });
-    try {
-      const s = read(), out = f(s);
-      fs.writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify(s));
-      fs.renameSync(`${file}.${process.pid}.tmp`, file);
-      return out;
-    } finally { release(); }
-  };
 
   /** The team's gaps, looked at anew when due. Only with free hands: the look opens the map. */
   const gaps = async (combat: Combat, me: { position: Pos; opened: string; cursor: unknown }): Promise<State> => {
-    let s = read();
+    let s = read(o.board.dir);
     if (s.tick > combat.tick) s = { lookedAt: -Infinity, tick: 0, gaps: [], taken: [] }; // another game's
     const due = (x: State) => x.tick > combat.tick || now() - x.lookedAt >= SWEEP_MS || x.lookedAt < fought;
     if (!due(s) || me.opened !== 'none' || me.cursor) return s;
-    const mine = await change((x) => {
+    const mine = await change(o.board.dir, (x) => {
       if (!due(x)) return false;
       if (x.tick > combat.tick) { x.gaps = []; x.taken = []; }
       x.lookedAt = now(); x.tick = combat.tick;
       return true;
     });
-    if (!mine) return read();
+    if (!mine) return read(o.board.dir);
     const known: Pos[] = await o.board.losses(o.agent, (book) => [...book.anchors, ...book.list].map((p) => ({ x: p.x, y: p.y })));
     const ghosts = await o.hands.look(baseBox([...known, ...seenAnchors(o.memory)], me.position));
-    if (!ghosts) return read();
+    if (!ghosts) return read(o.board.dir);
     let given: Known[] = [];
-    const next = await change((x) => {
+    const next = await change(o.board.dir, (x) => {
       const before = x.gaps;
       x.taken = x.taken.filter((t) => now() - t.at < TAKEN_MS);
       x.gaps = rankGaps(ghosts).map((g): Known => {
@@ -320,7 +325,7 @@ export function ghostSweep(o: SweepOptions) {
     }
     if (!gap) return undefined;
     const chosen = gap;
-    return change((x) => {
+    return change(o.board.dir, (x) => {
       if (taken(x, chosen, now())) return undefined; // a teammate was quicker
       x.taken.push({ parts: chosen.parts, by: o.agent, at: now() });
       // a line on the way may be passed by: only a job counts as a try

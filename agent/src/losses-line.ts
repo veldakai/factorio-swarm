@@ -9,6 +9,7 @@ import { HOME } from '../../rig/src/place.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { CHEST_TICKS, teamChests, type Chest } from './chests.ts';
+import { cutLine } from './cut-line.ts';
 import { goClear, TeamNests } from './losses-nests.ts';
 import { dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank, lossLines, ofLine, planOf, release, type Crew, type Loss, type Worker } from './losses.ts';
 import { buildBack, underAttack, type BuildBack } from './rebuild.ts';
@@ -265,7 +266,8 @@ export function lineMender(o: LineMenderOptions) {
       if (c.why === 'alarm') await o.defend?.();
       const why = st.hot ? st.hot : c.why === 'alarm' ? 'biters came at you' : c.why === 'takeover' ? 'an urgent order came in' : c.why ? 'it took too long' : r ? (r.ok ? '' : r.reason) : String((c.error as Error | undefined)?.message ?? 'it did not work').slice(0, 200);
       o.done?.({ what, ok: !left.length, seconds: Math.round((Date.now() - from) / 1000), result: left.length ? why || 'part of it' : 'mended' });
-      const head = `Biters had broken ${what}, and what hangs on it stood still.`;
+      const cut = g.find((l) => l.cut)?.cut;
+      const head = cut ? cutLine(cut, now()) : `Biters had broken ${what}, and what hangs on it stood still.`;
       if (!left.length) return `${head} You were called as the nearest and have just mended it, without a call of yours. Your order or goal goes on where you left it.`;
       if (st.hot) return `${head} You were called to mend it, but ${st.hot}. Nothing was built and the call was given back: the nearest free agent is called again when it is quiet there. Your order or goal goes on.`;
       const x = Math.round(left.reduce((s, l) => s + l.x, 0) / left.length), y = Math.round(left.reduce((s, l) => s + l.y, 0) / left.length);

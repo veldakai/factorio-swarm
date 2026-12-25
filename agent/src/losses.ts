@@ -8,6 +8,7 @@ import type { Box, Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
 import { armedFor, armedMate, ArmsRest, ARMS_REST_MS, hasGun, leadsOutside, loadedTurrets, OWN_ROUNDS, type Arms } from './arms-first.ts';
+import { cutLine } from './cut-line.ts';
 import { barred, feeding, fellAgain, judgePlaces, leftLines, newlyLeft, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
@@ -43,7 +44,9 @@ const CHEAP = new Set(['wall', 'gate', 'transport-belt', 'pipe', 'pipe-to-ground
 /** A group given up this often is offered no more: the job's turns are capped. */
 export const GIVE_UPS = 2;
 
-export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number; /** A broken line this agent (`by`) was called to mend at once (losses-line.ts), how often that was tried, until when nobody is called, who failed, and that the chat was told it still stands. */ call?: boolean; calls?: number; callRest?: number; callFailed?: string[]; said?: boolean; /** How often a call was given back because the place was under attack. */ callHot?: number };
+/** What a lost piece of a line cut off (line-cuts.ts): the same line stands on both sides of it. x, y: the middle of what is gone. */
+export type Cut = Pos & { id: string; line: 'pipe' | 'belt' | 'pole'; gone: Record<string, number>; /** What the line carried. */ what?: string; /** The machines that stand still for it, counted, and some of their places ("name@x,y"). */ behind: Record<string, number>; spots: string[]; /** They stand before the cut and cannot get rid of what they make. */ full?: boolean; /** What they would make. */ makes?: string[]; /** Boilers, engines or refineries hang on it, or it split the power net. */ first?: boolean; since: number; /** The team was told. */ said?: boolean };
+export type Loss = Lost & { cut?: Cut; /** When somebody last looked whether it cut a line. */ cutAt?: number; at: number; done?: boolean; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number; /** A broken line this agent (`by`) was called to mend at once (losses-line.ts), how often that was tried, until when nobody is called, who failed, and that the chat was told it still stands. */ call?: boolean; calls?: number; callRest?: number; callFailed?: string[]; said?: boolean; /** How often a call was given back because the place was under attack. */ callHot?: number };
 
 /** A reservation ends when its holder has not worked there for this long, or has been there and is farther than this. */
 export const HOLD_IDLE_MS = 60_000;
@@ -346,8 +349,8 @@ export function trimLosses(list: Loss[], max: number = MAX_KEPT): Loss[] {
   };
   drop((l) => !!l.done);
   drop((l) => !!l.lone);
-  drop((l) => RUN_KINDS.has(l.kind) && open.get(square(l))! > 1);
-  drop((l) => !VITAL.has(l.kind));
+  drop((l) => !l.cut && RUN_KINDS.has(l.kind) && open.get(square(l))! > 1);
+  drop((l) => !l.cut && !VITAL.has(l.kind));
   drop(() => true);
   return list.filter((l) => !gone.has(l));
 }
@@ -369,7 +372,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     l.recipe ??= known.recipe;
     if (BELT.test(l.name) && !l.ends?.length) l.ends = lookedBeside(memory, l);
   };
-  book.list = book.list.filter((l: Marked) => (l.left || l.leave?.why === 'nest' || now - l.at < KEEP_MS) && l.tick <= read.tick); // a later tick is another game's
+  book.list = book.list.filter((l: Marked) => (l.left || l.leave?.why === 'nest' || (l.cut && !l.done) || now - l.at < KEEP_MS) && l.tick <= read.tick); // a later tick is another game's
   const base: (Pos & { name?: string })[] = basePlaces(memory);
   const solid = base.filter((p) => p.name && !CHEAP.has(p.name.replace(/^.*(transport-belt|wall|electric-pole)$/, '$1')));
   if (!base.length) base.push(read.position);
@@ -482,10 +485,10 @@ export function groups(open: Loss[]): Loss[][] {
 }
 
 /** A belt, pole, inserter or the like of a production line: something of the base stands near it, or its belt goes on. */
-export const ofLine = (l: Loss): boolean => LINE_KINDS.has(l.kind) && (!!l.near || !!l.ends?.length);
+export const ofLine = (l: Loss): boolean => !!l.cut || (LINE_KINDS.has(l.kind) && (!!l.near || !!l.ends?.length));
 
-/** What of a line goes first: what everything behind it hangs on (0), then what fills it (1: drills and pumpjacks), then the inserters (2). */
-export const lineRank = (l: Loss): number => (l.kind === 'mining-drill' ? 1 : l.kind === 'inserter' ? 2 : 0);
+/** What of a line goes first: a cut before boilers, refineries or a whole part of the power net (-2), any other cut (-1), what everything behind it hangs on (0), then what fills it (1: drills and pumpjacks), then the inserters (2). */
+export const lineRank = (l: Loss): number => (l.cut ? (l.cut.first ? -2 : -1) : l.kind === 'mining-drill' ? 1 : l.kind === 'inserter' ? 2 : 0);
 
 /** A turret open this long ranks with everything else that is no covered turret. */
 export const AGED_MS = 3 * 60_000;
@@ -499,7 +502,7 @@ function broken(book: LossBook, l: Loss): boolean {
   return down.length + up >= 2 && down.length > up;
 }
 
-/** -4 to -2: part of a line others depend on (lineRank); -1: a turret of a broken defence line; 0: a turret open AGED_MS; 1: a turret with no loaded one near, and everything else; 2: a turret whose neighbours still shoot. */
+/** -6 to -2: part of a line others depend on, cuts first (lineRank); -1: a turret of a broken defence line; 0: a turret open AGED_MS; 1: a turret with no loaded one near, and everything else; 2: a turret whose neighbours still shoot. */
 function rank(book: LossBook, l: Loss): number {
   if (ofLine(l)) return lineRank(l) - 4;
   if (l.kind === 'ammo-turret' && broken(book, l)) return -1;
@@ -717,7 +720,8 @@ export function lossTracker(o: LossTrackerOptions) {
         }
         held.turns++;
         turrets = guns;
-        return rebuildText(g, standsStill(g, o.memory));
+        const cut = g.find((l) => l.cut)?.cut;
+        return rebuildText(g, cut ? cutLine(cut, book.now) : standsStill(g, o.memory));
       });
       let text = await claim(), got: string | undefined;
       // each round either fetches, once, or lets a group rest: the next one is looked at, a few at most

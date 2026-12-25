@@ -24,6 +24,7 @@ import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool
 import { lookAtAttack, type AttackLookHands } from '../../rig/src/attack-look.ts';
 import { lossTracker } from './losses.ts';
 import { lineMender, type LineMender } from './losses-line.ts';
+import { cutHandsOf, cutLook, namesCuts } from './line-cuts.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
 import { bodyPlaces, namesChests } from './chest-hint.ts';
@@ -422,7 +423,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     stop: async () => ((await defence?.alarm()) ? 'alarm' : (await orders?.().catch(() => undefined))?.some((t) => urgentOrder(t) && !!ordersTold && !ordersTold.has(t)) ? 'takeover' : undefined),
     defend: async () => { await defence?.defend(); },
     done: (r) => { tracer.startSpan('line_mended', { attributes: { 'swarm.agent': a.agent, 'swarm.line_what': r.what, 'swarm.line_ok': r.ok, 'swarm.line_seconds': r.seconds, 'swarm.line_result': r.result.slice(0, 600) } }).end(); } });
-  const mendLine = async (signal?: AbortSignal): Promise<string | undefined> => mender && (await trips.run('line mender', (s) => coded(() => mender!.step(s)), signal)).value;
+  // Where a line is cut and what stands still for it (line-cuts.ts): looked at before the call goes out, never by whom it already calls.
+  const cuts = mender && board && conn.memory ? cutLook({ agent: a.agent, board, memory: conn.memory, hands: cutHandsOf(powerHands(hands) as unknown as Parameters<typeof cutHandsOf>[0]),
+    failed: (error) => { tracer.startSpan('line_cuts_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.cuts_error': error } }).end(); } }) : undefined;
+  if (cuts) moves.push(cuts.moved);
+  const mendLine = async (signal?: AbortSignal): Promise<string | undefined> => mender && (await trips.run('line mender', (s) => coded(async () => {
+    if (!where.aboard && !mender!.called() && !mender!.busy()) await cuts?.step();
+    return mender!.step(s);
+  }), signal)).value;
   const halt = () => conn.halt?.();
   d.signal?.addEventListener('abort', halt, { once: true }); // at once on the signal, so the abandoned tool stops as early as possible
   // The alerts last 30 s: read them beside whatever the agent does (tools, waits, walks, fights). Reads only, ends with the run.
@@ -542,7 +550,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let drillLine: (() => Promise<string | undefined>) | undefined; // the same for drills on mined-out ground, on every planet
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), model,
-      tools: askedBeforeFinish(namesChests(((t) => (where.aboard ? t : armoured?.tools(t) ?? t))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
+      tools: askedBeforeFinish(namesCuts(namesChests(((t) => (where.aboard ? t : armoured?.tools(t) ?? t))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
@@ -659,7 +667,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); }, ...(team_ ? { share: async () => teamBodies(team_, a.agent, conn.memory!, await conn.tick!()) } : {}) }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async () => (where.aboard ? undefined : dry.job()) } : {}), ...(sweep ? { gaps: async () => (where.home ? sweep.job() : undefined) } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async () => (where.aboard ? undefined : dry.job()) } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
         away: () => where.away(),
         ...(fighter ? { combat: fighter } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),

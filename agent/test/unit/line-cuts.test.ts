@@ -1,0 +1,232 @@
+// A cut line is the first loss of the team: how it ranks, what is said of it, who goes, what a machine behind it is told, and when anybody
+// looks. The numbers are those of 2026-12-25: two underground pipes at -170.5 and -169.5, 150.5 and one pipe at -310.5, 299.5.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Memory } from '../../../rig/src/memory.ts';
+import type { CutRead, LineCut } from '../../../rig/src/line-cuts.ts';
+import { Board, type LossBook } from '../../src/board.ts';
+import { ghostSweep, openGaps, takeGap } from '../../src/ghost-sweep.ts';
+import { cutLine, cutLines, LINE_CHARS } from '../../src/cut-line.ts';
+import { AGAIN_MS, cutBehind, cutLook, LOOK_MS, namesCuts, noteCuts, stillSeen, type CutHands } from '../../src/line-cuts.ts';
+import { claimGroup, KEEP_MS, MAX_KEPT, noteLosses, planOf, rebuildText, trimLosses, type Crew, type Cut, type Loss } from '../../src/losses.ts';
+import { callFor, CALL_QUIET_MS } from '../../src/losses-line.ts';
+import { judgePlaces, type Nest } from '../../src/losses-nests.ts';
+import { ToolRegistry, type Tool } from '../../src/tools.ts';
+
+const T0 = 100_000_000, MIN = 60_000;
+const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'stone-wall': 'wall', 'iron-chest': 'container', 'big-electric-pole': 'electric-pole' };
+const lost = (name: string, x: number, y: number, more: Partial<Loss> = {}): Loss => ({ name, kind: KIND[name] ?? name, x, y, tick: 1, at: T0 - 70 * MIN, direction: 4, ...more });
+const refineries = [0, 1, 2, 3].map((i) => ({ name: 'oil-refinery', x: -120.5 + 6 * i, y: 90.5 }));
+const crude: LineCut = { line: 'pipe', what: 'crude-oil', first: true, makes: ['petroleum-gas'], still: refineries,
+  pieces: [{ name: 'pipe-to-ground', kind: 'pipe-to-ground', x: -170.5, y: 150.5, direction: 4, ghost: true }, { name: 'pipe-to-ground', kind: 'pipe-to-ground', x: -169.5, y: 150.5, direction: 12, ghost: true }] };
+const wells: LineCut = { line: 'pipe', what: 'crude-oil', still: [], full: [0, 1, 2, 3, 4].map((i) => ({ name: 'pumpjack', x: -340.5 + i, y: 310.5 })), pieces: [{ name: 'pipe', kind: 'pipe', x: -310.5, y: 299.5 }] };
+const gears: LineCut = { line: 'belt', what: 'iron-plate', still: [{ name: 'assembling-machine-2', x: 20.5, y: 20.5 }], pieces: [{ name: 'transport-belt', kind: 'transport-belt', x: 10.5, y: 20.5, direction: 4, ghost: true }] };
+const net: LineCut = { line: 'pole', first: true, still: [{ name: 'lab', x: 90.5, y: 0.5 }, { name: 'lab', x: 94.5, y: 0.5 }], pieces: [{ name: 'big-electric-pole', kind: 'electric-pole', x: 60, y: 0, ghost: true }] };
+const read = (cuts: LineCut[], more: Partial<CutRead> = {}): CutRead => ({ tick: 500, surface: 'nauvis', cuts, standing: [], steps: 10, short: false, ...more });
+
+function setup() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuts-')), clock = { t: T0 };
+  const board = new Board(dir, { now: () => clock.t });
+  return {
+    dir, board, clock,
+    lose: (...l: Loss[]) => board.losses('lead', (b) => { b.list.push(...l); }),
+    note: (r: CutRead, judged: { x: number; y: number }[] = []) => board.losses('lead', (b) => noteCuts(b, r, judged)),
+    stand: (agent: string, x: number, y: number) => board.standing(agent, { x, y, alive: true }),
+    call: (agent: string) => board.losses(agent, (b: LossBook & Crew) => callFor(b, agent)?.map((l) => `${l.name}@${l.x},${l.y}`)),
+    open: () => board.losses('lead', (b) => b.list.filter((l) => !l.done)),
+    end: () => fs.rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+test('order: the cut before the refineries is the first job, before turrets with neighbours, solar panels, chests, walls and a loose belt near by', async () => {
+  const s = setup();
+  await s.board.losses('lead', (b) => { b.turrets.push({ x: 3, y: 3, ammo: 10, tick: 1, at: T0 } as never); });
+  await s.lose(lost('gun-turret', 5, 5), lost('solar-panel', 40, 0), lost('iron-chest', 0.5, 60.5), lost('stone-wall', 80.5, 0.5), lost('transport-belt', -40.5, 0.5, { near: true }), lost('transport-belt', 10.5, 20.5), lost('pipe-to-ground', -170.5, 150.5), lost('pipe-to-ground', -169.5, 150.5));
+  const job = (more: string[] = []) => s.board.losses('kit', (b) => { const g = claimGroup(b, 'kit', { x: 0, y: 0 }, [], (l) => more.includes(l.name)); for (const l of b.list) { delete l.by; delete l.since; } return g?.map((l) => l.name); });
+  assert.deepEqual(await job(), ['transport-belt'], 'without a look the lost pipes count for little: that was the night');
+  await s.note(read([gears, crude]));
+  assert.deepEqual(await job(), ['pipe-to-ground', 'pipe-to-ground']);
+  assert.deepEqual(await s.board.losses('kit', (b) => claimGroup(b, 'kit', { x: 0, y: 0 }, [], (l) => l.name === 'pipe-to-ground')?.map((l) => l.x)), [10.5], 'then the cut belt, before the nearer loose one');
+  s.end();
+});
+
+test('a pole that split the net is first of all too; the call for broken lines goes by the same order and sends one agent', async () => {
+  const s = setup();
+  await s.note(read([gears, net]));
+  s.clock.t += CALL_QUIET_MS;
+  await s.stand('kit', 0, 0); await s.stand('mira', 30, 0);
+  assert.deepEqual(await s.call('mira'), ['big-electric-pole@60,0'], 'the nearest to the first cut');
+  assert.deepEqual(await s.call('kit'), ['transport-belt@10.5,20.5'], 'the other goes to the next one');
+  s.end();
+});
+
+test('the text: what is cut and where, what stands still for it, since when, at most 200 characters', async () => {
+  const s = setup();
+  await s.lose(lost('pipe-to-ground', -170.5, 150.5));
+  const [f] = await s.note(read([crude]));
+  assert.equal(cutLine(f!.cut, T0), 'Pipe line cut at -170, 151 (2 pipe-to-ground gone): 4 oil-refinery at -120, 91 stand still without crude-oil for 70 min.');
+  assert.deepEqual(await s.note(read([crude])), [], 'said once');
+  const [w] = await s.note(read([wells])), [p] = await s.note(read([net]));
+  assert.equal(cutLine(w!.cut, T0 + 3 * MIN), 'Pipe line cut at -310, 300 (1 pipe gone): 5 pumpjack at -340, 311 cannot get rid of crude-oil, for 3 min.');
+  assert.equal(cutLine(p!.cut, T0), 'Power line cut at 60, 0 (1 big-electric-pole gone): 2 lab at 91, 1 without power since just now.');
+  const long: Cut = { ...f!.cut, behind: Object.fromEntries(['a', 'b', 'c'].map((n) => [n.repeat(60), 5])) };
+  const line = cutLine(long, T0, 'nest');
+  assert.equal(line.length, LINE_CHARS);
+  assert.match(line, /Not mended now: a nest is near\.$/);
+  // a cut behind which nothing is seen to stand still is on the list, and nobody is told
+  assert.deepEqual(await s.note(read([{ ...gears, still: [] }])), []);
+  assert.match(cutLines(await s.open(), T0).at(-1)!, /no machine behind it is seen standing still yet/);
+  s.end();
+});
+
+test('built again, the text goes; one that cuts nothing any more loses its mark; a read cut short takes no mark off', async () => {
+  const s = setup();
+  await s.note(read([crude, wells]));
+  assert.equal(cutLines(await s.open(), T0).length, 2);
+  await s.note(read([], { standing: crude.pieces }), crude.pieces);
+  assert.deepEqual(cutLines(await s.open(), T0).map((l) => l.slice(0, 26)), ['Pipe line cut at -310, 300']);
+  await s.note(read([], { short: true }), wells.pieces);
+  assert.equal(cutLines(await s.open(), T0).length, 1);
+  await s.note(read([]), wells.pieces);
+  assert.deepEqual(cutLines(await s.open(), T0), []);
+  assert.equal((await s.open()).length, 1, 'the piece itself is still lost');
+  s.end();
+});
+
+test('a gap without a ghost counts: it is put on the list so that it can be built, unless one of the team took it out just now', async () => {
+  const s = setup();
+  const one: LineCut = { ...crude, pieces: [{ name: 'pipe-to-ground', kind: 'pipe-to-ground', x: -169.5, y: 150.5, direction: 12 }] };
+  await s.note(read([wells, one]));
+  const { entries, unknown } = planOf(await s.open());
+  assert.deepEqual(entries, [{ name: 'pipe', x: -310.5, y: 299.5 }, { name: 'pipe-to-ground', x: -169.5, y: 150.5, direction: 'west' }]);
+  assert.equal(unknown.length, 0);
+  const t = setup(), took = (at: number) => t.board.losses('lead', (b) => { b.removals.splice(0, 9, { by: 'kit', name: 'pipe', x: -310.5, y: 299.5, at }); return noteCuts(b, read([wells]), []).length; });
+  assert.equal(await took(T0 - 9 * MIN), 0);
+  assert.deepEqual(await t.open(), []);
+  assert.equal(await took(T0 - 10 * MIN), 1);
+  s.end(); t.end();
+});
+
+test('a machine that lacks something is answered with the known cut in its line, also one step behind it', async () => {
+  const s = setup();
+  await s.note(read([crude]));
+  const list = await s.open(), need = (r: string) => ({ plastic: ['coal', 'petroleum-gas'], gear: ['iron-plate'] })[r] ?? [];
+  const m = { name: 'oil-refinery', position: { x: -120.5, y: 90.5 }, status: 'fluid_ingredient_shortage' };
+  assert.match(cutBehind(list, m, T0, need)!, /^Pipe line cut at -170, 151/);
+  const plant = { name: 'chemical-plant', position: { x: 0, y: 0 }, status: 'fluid_ingredient_shortage', recipe: 'plastic', contents: [{ name: 'coal', count: 4 }] };
+  assert.match(cutBehind(list, plant, T0, need)!, /^It lacks petroleum-gas, made by what stands behind a cut\. Pipe line cut/);
+  assert.equal(cutBehind(list, { ...plant, contents: [{ name: 'petroleum-gas', count: 9 }] }, T0, need), undefined, 'it lacks coal, which no known cut holds up');
+  assert.equal(cutBehind(list, { ...m, position: { x: 7, y: 7 }, recipe: 'gear', status: 'item_ingredient_shortage' }, T0, need), undefined);
+  assert.equal(cutBehind(list, { ...m, status: 'working' }, T0, need), undefined);
+  const look = (name: string, out: object): Tool => ({ name, description: '', input_schema: {}, run: async () => ({ ok: true, ...out }) }) as never;
+  const reg = namesCuts(new ToolRegistry().add(look('look_at', m), look('open_entity', { opened: m }), look('craft', m)), { board: s.board, agent: 'kit' });
+  const run = (n: string) => reg.get(n)!.run({} as never, {});
+  assert.match(String((await run('look_at')).cut_line), /4 oil-refinery/);
+  assert.match(String((await run('open_entity')).cut_line), /4 oil-refinery/);
+  assert.equal((await run('craft')).cut_line, undefined);
+  s.end();
+});
+
+test('near a nest the cut is named, and nobody is sent there', async () => {
+  const s = setup(), nests: Nest[] = [{ x: -170, y: 170, worm: false }];
+  await s.note(read([crude]));
+  s.clock.t += 5 * MIN;
+  await s.stand('kit', -150, 150);
+  await s.board.losses('lead', (b) => judgePlaces(b, nests));
+  assert.equal(await s.call('kit'), undefined);
+  assert.equal(await s.board.losses('kit', (b) => claimGroup(b, 'kit', { x: -150, y: 150 }, nests)), undefined);
+  assert.match(cutLines(await s.open(), s.clock.t)[0]!, /4 oil-refinery .* for 5 min\. Not mended now: a nest is near\.$/);
+  s.end();
+});
+
+test('a known cut stays on the list after an hour and in a full list; its job says what stands still', async () => {
+  const s = setup();
+  await s.note(read([crude]));
+  s.clock.t += KEEP_MS + MIN;
+  const list = await s.board.losses('kit', (b) => { noteLosses(b, { tick: 900, position: { x: 0, y: 0 }, lost: [], hot: [], places: [] }, new Memory()); return b.list; });
+  assert.equal(list.length, 2);
+  const full = trimLosses([...list, ...Array.from({ length: MAX_KEPT }, (_, i) => lost('stone-wall', i, 0, { at: T0 + i }))]);
+  assert.equal(full.filter((l) => l.cut).length, 2);
+  assert.match(rebuildText(list, cutLine(list[0]!.cut!, s.clock.t)), /4 oil-refinery at -120, 91 stand still without crude-oil for 61 min/);
+  s.end();
+});
+
+// ----- the look -----
+
+function looker(s: ReturnType<typeof setup>, agent: string, cuts: () => LineCut[], more: { opened?: string; enemies?: unknown[]; memory?: Memory } = {}) {
+  const looks: { spots: { name: string }[]; starts: unknown[] }[] = [], memory = more.memory ?? new Memory();
+  const hands: CutHands = {
+    self: async () => ({ position: { x: 0, y: 0 }, tick: 40_000 + (s.clock.t - T0) * 60 / 1000, opened: more.opened ?? 'none', cursor: null }),
+    combat: async () => ({ tick: 0, alerts: [], enemies: more.enemies ?? [], health: 1 }) as never,
+    look: async (_b, spots, starts) => { looks.push({ spots, starts }); return read(cuts()); },
+  };
+  const errors: string[] = [];
+  return { looks, memory, errors, ...cutLook({ agent, hands, memory, board: s.board, now: () => s.clock.t, trouble: () => false, failed: (e) => errors.push(e) }) };
+}
+const said = (s: ReturnType<typeof setup>) => s.board.events('message').map((m) => [m.to, m.text]);
+
+test('nobody looks without a reason; a loss is one, and one agent of the team looks, once a minute while the line is cut', async () => {
+  const s = setup(), kit = looker(s, 'kit', () => [crude]), mira = looker(s, 'mira', () => [crude]);
+  await kit.step();
+  assert.equal(kit.looks.length, 0);
+  await s.lose(lost('gun-turret', 5, 5), lost('stone-wall', 7, 7));
+  s.clock.t += MIN; await kit.step();
+  assert.equal(kit.looks.length, 0, 'a turret or wall is no line');
+  await s.lose(lost('pipe-to-ground', -170.5, 150.5));
+  s.clock.t += MIN; await kit.step(); await mira.step();
+  assert.deepEqual([kit.looks.length, mira.looks.length], [1, 0]);
+  assert.deepEqual(kit.looks[0]!.spots.map((x) => x.name), ['pipe-to-ground']);
+  assert.deepEqual(said(s), [['all', 'Pipe line cut at -170, 151 (2 pipe-to-ground gone): 4 oil-refinery at -120, 91 stand still without crude-oil for 72 min.']]);
+  s.clock.t += LOOK_MS - 1; await kit.step(); await mira.step();
+  assert.deepEqual([kit.looks.length, mira.looks.length], [1, 0]);
+  s.clock.t += 10_000; await mira.step(); await kit.step();
+  assert.deepEqual([kit.looks.length, mira.looks.length], [1, 1]);
+  assert.equal(said(s).length, 1);
+  assert.deepEqual([...kit.errors, ...mira.errors], []);
+  s.end();
+});
+
+test('a machine seen standing still is a reason, for ten minutes once; not with a window open or biters there', async () => {
+  const s = setup(), memory = new Memory();
+  const see = (x: number, status: string, tick = 40_000) => memory.remember('at', `r${x}`, { name: 'oil-refinery', type: 'assembling-machine', position: { x, y: 0.5 }, status }, { tick, wall: T0 });
+  see(0.5, 'fluid_ingredient_shortage'); see(6.5, 'fluid_ingredient_shortage'); see(100.5, 'working'); see(200.5, 'fluid_ingredient_shortage', 1);
+  assert.deepEqual(stillSeen(memory, 40_000).length, 1, 'one of a kind and place, no old look, none that works');
+  for (const more of [{ opened: 'entity' }, { enemies: [{ name: 'small-biter', count: 1, nearest: { x: 1, y: 1 } }] }]) { const k = looker(s, 'kit', () => [], { memory, ...more }); await k.step(); assert.equal(k.looks.length, 0, JSON.stringify(more)); }
+  const kit = looker(s, 'kit', () => [], { memory });
+  await kit.step();
+  assert.equal(kit.looks[0]!.starts.length, 1);
+  s.clock.t += AGAIN_MS - 1000; see(0.5, 'fluid_ingredient_shortage', 75_000); await kit.step();
+  assert.equal(kit.looks.length, 1);
+  s.clock.t += 11_000; await kit.step();
+  assert.equal(kit.looks.length, 2);
+  assert.deepEqual(kit.errors, []);
+  s.end();
+});
+
+test('a place of the gap job: its ghosts are a reason too, a cut is left to the call for broken lines, and who has the job there already goes alone', async () => {
+  const s = setup(), kit = looker(s, 'kit', () => [crude]);
+  const parts = ['pipe-to-ground@-170.5,150.5', 'pipe-to-ground@-169.5,150.5'];
+  const gap = { rank: 2, dark: 0, x: -169.5, y: 150.5, need: { 'pipe-to-ground': 2 }, area: { left_top: { x: -171, y: 150 }, right_bottom: { x: -169, y: 151 } }, parts, sig: 'a', found: 0 };
+  fs.writeFileSync(path.join(s.dir, 'ghost-sweep.json'), JSON.stringify({ lookedAt: T0, tick: 1, gaps: [gap], taken: [] }));
+  assert.deepEqual(openGaps(s.dir, T0), [parts]);
+  await kit.step();
+  assert.deepEqual(kit.looks[0]!.spots.map((x) => x.name), ['pipe-to-ground', 'pipe-to-ground']);
+  assert.deepEqual(openGaps(s.dir, T0), []);
+  const sweep = ghostSweep({ agent: 'mira', board: s.board, memory: new Memory(), now: () => s.clock.t, trouble: () => false, hands: { self: async () => ({ position: { x: 0, y: 0 }, opened: 'none', cursor: null }), combat: async () => ({ tick: 100, alerts: [], enemies: [] }) as never, bag: async () => ({ 'pipe-to-ground': 9 }), look: async () => [] } });
+  assert.equal(await sweep.job(), undefined);
+  s.clock.t += CALL_QUIET_MS; await s.stand('kit', 0, 0);
+  assert.equal((await s.call('kit'))?.length, 2);
+  // the other way round: mira was given the gap before anybody saw that it is a cut
+  const t = setup(), juno = looker(t, 'juno', () => [crude]);
+  await takeGap(t.dir, parts, 'mira', T0);
+  await t.lose(lost('pipe-to-ground', -170.5, 150.5));
+  await juno.step();
+  t.clock.t += 4 * MIN; await t.stand('juno', 0, 0);
+  assert.equal(await t.call('juno'), undefined);
+  t.clock.t += MIN; await t.stand('juno', 0, 0);
+  assert.equal((await t.call('juno'))?.length, 2);
+  s.end(); t.end();
+});

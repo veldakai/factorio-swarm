@@ -16,6 +16,7 @@ import { readCombat } from './combat.ts';
 import { readPlace } from './place.ts';
 import { readUnclaimed } from './unclaimed.ts';
 import { readLosses } from './losses.ts';
+import { readCuts } from './line-cuts.ts';
 import { readRobots } from './robots.ts';
 import { readOpened } from './machines.ts';
 import { readModuleFit, readModuleGroups } from './module-slots.ts';
@@ -133,6 +134,7 @@ export const READS: SenseRead[] = [
   read('combat.ts', 'readCombat', (s) => readCombat(s.b, s.player)),
   read('unclaimed.ts', 'readUnclaimed', (s) => readUnclaimed(s.b, s.player, s.box), () => 'the landed cargo pods, items on the ground and alerts that exist'),
   read('place.ts', 'readPlace', (s) => readPlace(s.b, s.player)),
+  read('line-cuts.ts', 'readCuts', (s) => readCuts(s.b, s.player, { box: s.box, spots: [{ name: 'pipe', kind: 'pipe', ...s.pos }], starts: [s.pos] })),
   read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [{ name: 'gun-turret', ...s.pos }])),
   read('robots.ts', 'readRobots', (s) => readRobots(s.b, s.player), () => 'the roboports and logistic chests that exist'),
   read('routines/chest-request.ts', 'readChest', (s) => readChest(hands(s)), () => 'the open logistic chest, if any'),
