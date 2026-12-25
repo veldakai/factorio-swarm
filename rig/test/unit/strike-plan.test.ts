@@ -2,7 +2,7 @@
 // where a roboport goes, and what is missing, each at its boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ahead, blockAt, blockOf, carried, creepWay, nextPorts, shotAt, stepLasers, dimChunks, groupsClearOf, joined, lacking, lastingWatts, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
+import { ahead, blockAt, blockOf, carried, creepWay, nextPorts, shotAt, stepLasers, dimChunks, groupsClearOf, joined, lacking, lastingWatts, LASER_WATTS, lasersFor, leastOf, nearerPorts, onward, outside, places, portSpots, reachOf, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
 
 const MEDIUM: Kind = { name: 'medium-electric-pole', supply: 3.5, wire: 9 }, SUB: Kind = { name: 'substation', supply: 9, wire: 18 };
 const foe = (name: string, x: number, y: number): Enemy => ({ name, x, y, worm: /worm/.test(name) });
@@ -180,4 +180,14 @@ test('a step: no nearer than 12 tiles to a worm, none without cover, 4 to 12 las
   assert.ok(near.length && near.every((b) => b.lasers.every((l) => dist(l, target[0]!) >= 12)));
   assert.equal(ahead(target, target, [], squares, 4, SUB).length, 0);
   assert.deepEqual([shotAt(row(-22), target[0]!), shotAt(row(-25), target[0]!)], [true, false]);
+});
+
+test('a roboport is worth it from exactly 15 tiles nearer to the nest than the best one that stands; a block on its own steps at least 8 forward', () => {
+  const nest = [foe('small-worm-turret', 0, 0)], ports = [{ x: -60, y: 0 }, { x: -90, y: 0 }];
+  assert.deepEqual(nearerPorts([{ x: -45, y: 0 }, { x: -45.1, y: 0 }, { x: -44, y: 0 }], ports, nest), [{ x: -45, y: 0 }, { x: -44, y: 0 }]);
+  const square = [{ x: -40, y: 0, half: 55 }], first = outside(nest, nest, ports[0]!, square, 9, SUB), near = Math.min(...first[0]!.lasers.map((l) => dist(l, nest[0]!)));
+  const go = (front: number) => onward(nest, nest, [{ x: -front, y: 0 }], ports[0]!, square, 4, SUB);
+  assert.ok(go(near + 8).some((b) => b.alone && b.lasers.length === 6), 'never weaker than a guard');
+  assert.ok(go(near + 8).every((b) => b.lasers.every((l) => dist(l, nest[0]!) >= reachOf(nest[0]!) + 2) && Math.min(...b.lasers.map((l) => dist(l, nest[0]!))) <= near));
+  assert.deepEqual(go(Math.min(...go(100).map((b) => Math.min(...b.lasers.map((l) => dist(l, nest[0]!))))) + 7.9), []);
 });

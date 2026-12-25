@@ -80,7 +80,7 @@ export function groupsClearOf<T extends Pos>(spots: T[], others: Box[], /** Tile
 }
 export const leastOf = (wanted: number): number => Math.ceil(wanted * GO);
 
-export type Block = { lasers: Thing[]; poles: Thing[]; box: Box; /** The two ends of the last pole line, where the ways back begin. */ ends: [Pos, Pos] };
+export type Block = { lasers: Thing[]; poles: Thing[]; box: Box; /** A block on its own, out of every reach: the lasers in front cannot cover a next one. */ alone?: boolean; /** The two ends of the last pole line, where the ways back begin. */ ends: [Pos, Pos] };
 
 /** The block with its front edge at `at`, its rows going back along `back` (a step of one tile on one axis). Middle of the front row at `at`. */
 export function blockAt(at: Pos, back: Pos, n: number, kind: Kind): Block {
@@ -271,9 +271,19 @@ const answers = (b: Block, worms: Enemy[]): number => {
   const d = Math.min(...worms.map((w) => dist(w, nearest(w, b.lasers)!)));
   return d < FRONT.near ? 3 : d <= FRONT.far ? 0 : d > LASER_RANGE ? 1 : 2;
 };
-/** The places for the next block of a creep, the best first: a step ahead of the front, or the first block. */
+/** So many tiles at least a block on its own stands nearer to the nest than the lasers in front, or it is no step forward. */
+const ONWARD = CREEP.ahead.at(-1)!;
+/** Places for a block where the front cannot cover one (a few lasers ahead, the rest far behind): out of every worm's reach like a first block, a step
+ *  nearer to the nest than the front, never weaker than a guard. */
+export function onward(nest: Enemy[], all: Enemy[], front: Pos[], home: Pos, squares: Square[], n: number, kind: Kind): Placed[] {
+  const near = (l: Pos[]) => Math.min(...l.map((p) => Math.min(...nest.map((e) => dist(p, e))))), best = near(front) - ONWARD;
+  return outside(nest, all, home, squares, Math.max(GUARD.least, n), kind).filter((b) => near(b.lasers) <= best).map((b) => ({ ...b, alone: true }));
+}
+
+/** The places for the next block of a creep, the best first: a step ahead of the front (where none stands, a block on its own), or the first block. */
 export const creepPlaces = (o: { nest: Enemy[]; all: Enemy[]; /** creepFront of the charged lasers. */ front: Pos[]; home: Pos; squares: Square[]; /** Lasers of one block for the whole nest. */ full: number; kind: Kind }): Placed[] =>
-  (o.front.length >= CREEP.cover ? ((l, w = outranged(o.front, o.all)) => (w.length ? l.map((b) => ({ b, k: answers(b, w) })).sort((x, y) => x.k - y.k).map(({ b }) => b) : l))(ahead(o.nest, o.all, o.front, o.squares, stepLasers(o.full), o.kind))
+  (o.front.length >= CREEP.cover ? [...((l, w = outranged(o.front, o.all)) => (w.length ? l.map((b) => ({ b, k: answers(b, w) })).sort((x, y) => x.k - y.k).map(({ b }) => b) : l))(ahead(o.nest, o.all, o.front, o.squares, stepLasers(o.full), o.kind)),
+      ...onward(o.nest, o.all, o.front, o.home, o.squares, stepLasers(o.full), o.kind)]
     : (o.full > LASERS.most ? outside : places)(o.nest, o.all, o.home, o.squares, Math.min(LASERS.most, o.full), o.kind));
 
 /** idle: it reaches no worm, or, when none lives, nothing. bait: worms it does not reach shoot at it, after what it kills is dead. */
@@ -302,6 +312,13 @@ export function creepWay(o: { nest: Enemy[]; all: Enemy[]; charged: Pos[]; home:
   }
   return { blocks, left };
 }
+
+/** So much nearer to the nest than the best one that stands a new roboport has to be. */
+export const PORT_GAIN = 15;
+export const nearerPorts = (spots: Pos[], ports: Pos[], nest: Pos[]): Pos[] => {
+  const off = (p: Pos) => Math.min(...nest.map((e) => dist(p, e))), best = Math.min(...ports.map(off));
+  return spots.filter((p) => off(p) <= best - PORT_GAIN);
+};
 
 /** Places for the next roboport where the square ends: behind the front, in the square so that robots build it, out of the reach of what lives. */
 export function nextPorts(front: Pos[], all: Enemy[], home: Pos, squares: Square[]): Pos[] {

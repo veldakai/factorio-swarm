@@ -695,3 +695,45 @@ test('a block alone is drawn from 6 lasers on, never 5, and never one that worms
   assert.ok(need > 13, `${need}`);
   assert.equal(r.ok, false, r.notes?.join());
 });
+
+// 2026-12-25, 21:09 to 21:13: a creep on open ground that asked for one roboport after the other and drew nothing.
+const at = (name: string, range: number | undefined, list: [number, number][]) => list.map(([x, y]) => ({ ...(range === undefined ? {} : { name, range }), x, y, worm: name.endsWith('worm-turret') }));
+const OPEN = [
+  ...at('medium-worm-turret', 30, [[-633, -53], [-629, -52], [-623, -44]]),
+  ...at('small-worm-turret', 25, [[-635, -57], [-621, -53], [-631, -49], [-626, -49], [-616, -49], [-612, -41], [-629, -39], [-614, -30]]),
+  ...at('biter-spawner', 0, [[-630, -61], [-615, -53], [-609, -48], [-623, -30], [-612, -20]]),
+  ...at('spitter-spawner', 0, [[-609, -54], [-621, -49], [-627, -45], [-616, -41], [-624, -39], [-616, -26]]),
+  // The answers named a reach of 38 with no big worm known: a worm the map shows under fog, without its name, counts so. Where it stood is inferred.
+  { x: -700, y: -30, worm: true },
+];
+const OWN: [number, number][] = [[-618, -94], [-618, -100], [-618, -106], [-612, -106], [-609, -106], [-612, -109], [-609, -116], [-627, -121], [-630, -121], [-627, -127], [-630, -126]];
+const PORTS: [number, number][] = [[-602, -110], [-613, -103], [-608, -97]];
+const openCreep = async (ports: number, more: Site = {}) => {
+  const f = fake({
+    foes: OPEN, lasers: OWN.map(([x, y]) => ({ x, y, on: true })),
+    ports: PORTS.slice(0, ports).map(([x, y]) => ({ x, y, half: 55, on: true, net: 1, grid: 1 })),
+    nets: [{ id: 1, free: 35, all: 35, supply: { 'laser-turret': 23, 'medium-electric-pole': 24, substation: 6 } }],
+    poles: [[-616.5, -97.5], [-614.5, -105.5], [-608.5, -111.5]].map(([x, y]) => ({ name: 'medium-electric-pole', x, y, wire: 9, grid: 1 })),
+    ...more,
+  });
+  f.h.toScreen = (p) => ({ x: 640 + (p.x + 616.5) * 4, y: 340 + (p.y + 97.5) * 4 }); // the map is wherever the call last showed it
+  const r = await laserStrike(f.h, { x: -621, y: -58, action: 'creep', dryRun: true });
+  assert.deepEqual(f.state.sent.filter((s) => s === 'seq'), [], 'a dry run draws nothing');
+  return r;
+};
+test('creep on open ground with a front that cannot cover a next block draws one forward out of every reach and asks for no roboport', async () => {
+  for (const ports of [1, 3]) {
+    const r = await openCreep(ports);
+    assert.equal(r.ok, true, r.reason ?? r.next);
+    assert.equal(r.roboport_at, undefined, r.next);
+    assert.match(r.plan!, /^(?:[6-9]|1[0-2]) laser/, r.plan);
+    assert.ok(r.block!.y > -92 && r.block!.y < -75, JSON.stringify(r.block));
+  }
+});
+
+test('a creep that no block and no nearer roboport can help says so and asks for none', async () => {
+  const r = await openCreep(0, { ports: [{ x: -618, y: -88, half: 8, on: true, net: 1, grid: 1 }] });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.roboport_at, undefined, r.next);
+  assert.match(r.next!, /^no block fits ahead of the front at -618, -100, and another roboport would not help: .* 15 tiles nearer to the nest than the one at -618, -88/);
+});
