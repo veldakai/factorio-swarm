@@ -7,23 +7,41 @@ type Pos = { x: number; y: number };
 /** takes: what of the items lying here the machine behind this inserter accepts; 'any' for chests and other belts. */
 /** takes is what it accepts at all, lacks what it is short of now (not told: all of takes); here: what lies on the inserter's pickup tile;
  *  only: every inserter that feeds this machine picks from this line; on: the tile of the tail its inserter picks up from, 0 the end. */
-export type Taker = Pos & { name: string; takes: string[] | 'any'; waiting: boolean; lacks?: string[]; here?: string[]; only?: boolean; on?: number };
-/** A drill or inserter upstream that drops items on this line; to: where an inserter drops. */
-export type Source = Pos & { name: string; from?: string; to?: Pos; items: string[] };
+export type Taker = Pos & { name: string; takes: string[] | 'any'; waiting: boolean; lacks?: string[]; here?: string[]; only?: boolean; on?: number;
+  /** full: what of the items on the line a chest has no room for (told for chests only). brings: what the inserters that feed this machine from elsewhere
+   *  bring, 'unknown' when one of them does not show it; not told: a reading of before. */
+  full?: string[]; brings?: string[] | 'unknown' };
+/** An inserter that puts items into the chest at a source: from what, at which tile, and whether it has a filter. items: what it lets through. */
+export type Feed = Pos & { name: string; from: string; at: Pos; items: string[]; filtered: boolean };
+/** A drill or inserter upstream that drops items on this line; to: where an inserter drops. filtered: whether it has a filter; fed: who fills its chest. */
+export type Source = Pos & { name: string; from?: string; to?: Pos; items: string[]; filtered?: boolean; fed?: Feed[] };
 /** A belt end: tail is the run of tiles with items, the end tile first; lanes (left, right) only while the two lanes stay the same ones.
  *  takers: of the whole line. whole false: the line could not be followed to its start (then: takers of the tail only) or not all its takers
  *  are known; unknown: the tail tiles such a taker picks up from. dead: nothing lies ahead. more: where on the line, the end first, items lie
  *  that nobody at the tail takes. */
 export type End = { tail: (Pos & { items: string[]; lanes?: [string[], string[]] })[]; takers: Taker[]; sources: Source[]; whole?: boolean; dead?: boolean; unknown?: number[]; more?: (Pos & { item: string })[] };
-/** more: stretches further up that hold the same items, in the direction the belt runs, the nearest first. */
-export type Jam = { at: Pos; from: Pos; foreign: string[]; waiting: Taker[]; sources: Source[]; more?: { from: Pos; to: Pos }[] };
+/** more: stretches further up that hold the same items, in the direction the belt runs, the nearest first.
+ *  drain: the foreign items fill more than LONG tiles in a row and nobody uses them: the tile of the stretch nearest to the end, and its length. */
+export type Jam = { at: Pos; from: Pos; foreign: string[]; waiting: Taker[]; sources: Source[]; more?: { from: Pos; to: Pos }[]; drain?: { at: Pos; tiles: number } };
 
 /** A foreign item this many tiles from the end or nearer stands at the end of the lane. */
 export const FRONT = 3;
+/** A lane is called packed from this many tiles in a row on: fewer are a stub. */
+export const PACKED = 4;
+/** A longer stretch fills again as fast as it is lifted: it needs a drain that stays. */
+export const LONG = 12;
 
 /** Short of something, and nothing it is short of lies where its inserter picks up. */
 const starved = (t: Taker) => t.waiting && !(t.here ?? []).some((i) => needs(t).includes(i));
 const needs = (t: Taker) => (t.lacks?.length ? t.lacks : (t.takes as string[]));
+
+const isChest = (t: Taker) => t.takes === 'any' || t.full !== undefined;
+/** It takes this item off the line, as far as is told: a chest without room for it does not. */
+const takesOff = (t: Taker, i: string) => (t.takes === 'any' || t.takes.includes(i)) && !t.full?.includes(i);
+/** A machine that another inserter of this line can serve is not starved. */
+const served = (e: End, t: Taker) => e.takers.some((o) => o.x === t.x && o.y === t.y && !starved(o) && o.here?.some((i) => needs(t).includes(i)));
+/** Whether nobody at this tile of the tail or nearer to the end takes the item off. */
+const isLost = (e: End, k: number, i: string) => !e.unknown?.some((u) => u <= k) && !e.takers.some((t) => t.on !== undefined && t.on <= k && takesOff(t, i));
 
 /** An item some taker wants, standing at the end of a lane where every waiting machine is short of another one that can only come on
  *  that lane: the item, and the last tile of the lane that holds it. Undefined whenever a healthy two-item belt could look the same. */
@@ -69,7 +87,7 @@ type Way = { items: string[]; last: number };
 /** The whole line is known, with every taker: what stands in the way of the machines it feeds. */
 function onLine(e: End): { jams: Way[]; waiting: Taker[] } {
   if (e.whole === false || e.takers.some((t) => t.takes === 'any')) return { jams: [], waiting: [] };
-  const taken = new Set(e.takers.flatMap((t) => t.takes as string[]));
+  const taken = new Set(e.takers.flatMap((t) => (t.takes as string[]).filter((i) => takesOff(t, i))));
   const waiting = e.takers.filter(starved);
   const jams = ([0, 1] as const).flatMap((l) => {
     const way = inTheWay(e, waiting, taken, l), wrong = wrongLane(e, waiting, l);
@@ -84,13 +102,10 @@ function onLine(e: End): { jams: Way[]; waiting: Taker[] } {
 function atDeadEnd(e: End): { jams: Way[]; waiting: Taker[] } {
   const none = { jams: [], waiting: [] };
   if (!e.dead) return none;
-  const lost = (k: number, i: string) => !e.unknown?.some((u) => u <= k)
-    && !e.takers.some((t) => t.on !== undefined && t.on <= k && (t.takes === 'any' || t.takes.includes(i)));
+  const lost = (k: number, i: string) => isLost(e, k, i);
   const lanes = ([0, 1] as const).map((l) => e.tail.map((t) => t.lanes?.[l] ?? []));
   const stuck = lanes.map((mine) => { const k = mine.findIndex((items, n) => !items.length || !items.every((i) => lost(n, i))); return k < 0 ? mine.length : k; });
-  // a machine that another inserter of this line can serve is not starved
-  const served = (t: Taker) => e.takers.some((o) => o.x === t.x && o.y === t.y && !starved(o) && o.here?.some((i) => needs(t).includes(i)));
-  const near = e.takers.filter((t) => t.on !== undefined && t.takes !== 'any' && starved(t) && !served(t));
+  const near = e.takers.filter((t) => t.on !== undefined && !isChest(t) && starved(t) && !served(e, t));
   const waiting = new Set<Taker>();
   const jams = lanes.flatMap((mine, l) => {
     const held = near.filter((t) => {
@@ -108,6 +123,69 @@ function atDeadEnd(e: End): { jams: Way[]; waiting: Taker[] } {
   return { jams, waiting: e.takers.filter((t) => waiting.has(t)) };
 }
 
+/** The lanes of a dead end, tile by tile, as pairs. Past a side-load they are not told there, but the line that joins from the side is an end of
+ *  its own in the same reading: both its lanes go on behind a lane of the last tiles that is full. */
+function lanePairs(e: End, ends: End[]): [string[][], string[][]][] {
+  const mine = ([0, 1] as const).map((l) => e.tail.map((t) => t.lanes?.[l] ?? [])) as [string[][], string[][]];
+  const cut = e.tail.findIndex((t) => !t.lanes);
+  const side = cut > 0 ? ends.find((o) => !o.dead && o.tail[0]?.lanes && tile(o.tail[0]) === tile(e.tail[cut]!)) : undefined;
+  if (!side) return [mine];
+  return mine.filter((l) => l.slice(0, cut).every((i) => i.length)).map((l) => {
+    const on = (n: 0 | 1) => [...l.slice(0, cut), ...side.tail.map((t) => t.lanes?.[n] ?? [])].slice(0, e.tail.length);
+    return [on(0), on(1)];
+  });
+}
+
+/** Whether what the machine lacks can come on this line only. */
+function onlyHere(e: End, t: Taker, item: string): boolean {
+  if (!(t.takes as string[]).includes(item)) return false;
+  if (t.only) return true;
+  if (t.brings) return t.brings !== 'unknown' && !t.brings.includes(item);
+  // not told: its other inserter is known by something the machine has and this line does not hold
+  return (t.takes as string[]).some((i) => !t.lacks!.includes(i) && !e.tail.some((x) => x.items.includes(i)));
+}
+
+/** A dead end with a lane that stands without a gap from the end past the pickup tile of a starving machine, and there holds only items nobody
+ *  on the line uses and no chest has room for: what the machine lacks can never come on it, seen behind or not. */
+function packed(e: End, ends: End[]): { jams: Way[]; waiting: Taker[] } {
+  if (!e.dead) return { jams: [], waiting: [] };
+  // stands: nobody takes it off, or only machines that wait for something else
+  const stands = (k: number, i: string) => !e.unknown?.some((u) => u <= k)
+    && !e.takers.some((t) => t.on !== undefined && t.on <= k && takesOff(t, i) && (isChest(t) || !t.waiting || !t.lacks?.length || t.lacks.includes(i)));
+  const used = (i: string) => e.takers.some((t) => !isChest(t) && (t.takes as string[]).includes(i));
+  const near = e.takers.filter((t) => t.on !== undefined && !isChest(t) && t.lacks?.length && starved(t) && !served(e, t));
+  const waiting = new Set<Taker>(), jams: Way[] = [];
+  for (const pair of lanePairs(e, ends)) for (const l of [0, 1] as const) {
+    const mine = pair[l], other = pair[l ? 0 : 1];
+    const gap = mine.findIndex((items, k) => !items.length || !items.every((i) => stands(k, i)));
+    const run = mine.slice(0, gap < 0 ? mine.length : gap);
+    const foreign = run.map((items, k) => items.every((i) => !used(i) && isLost(e, k, i)));
+    for (const t of near) {
+      if (!foreign[t.on!]) continue;
+      const first = foreign.lastIndexOf(false, t.on!) + 1, end = foreign.indexOf(false, t.on!), last = (end < 0 ? run.length : end) - 1;
+      const elsewhere = (i: string) => other.some((x) => x.includes(i)) || e.tail.some((x, k) => k >= t.on! && x.items.includes(i) && !mine[k]?.includes(i));
+      if (last - first + 1 < PACKED || !t.lacks!.some((i) => onlyHere(e, t, i) && !elsewhere(i))) continue;
+      waiting.add(t);
+      jams.push({ items: run.slice(first, last + 1).flat(), last });
+    }
+  }
+  return { jams, waiting: e.takers.filter((t) => waiting.has(t)) };
+}
+
+/** The first stretch of more than LONG tiles in a row that hold the foreign items, when no machine on the line uses them. */
+function drainOf(e: End, foreign: string[]): Jam['drain'] {
+  if (e.takers.some((t) => !isChest(t) && (t.takes as string[]).some((i) => foreign.includes(i)))) return undefined;
+  const has = e.tail.map((t) => t.items.some((i) => foreign.includes(i)));
+  const first = has.indexOf(true), end = has.indexOf(false, first), tiles = (end < 0 ? has.length : end) - first;
+  return tiles > LONG ? { at: { x: e.tail[first]!.x, y: e.tail[first]!.y }, tiles } : undefined;
+}
+
+/** What puts the foreign items on the line; of a chest also who puts them in, though the chest itself may be empty now. */
+function sourcesOf(e: End, foreign: string[]): Source[] {
+  const has = (s: { items: string[] }) => s.items.some((i) => foreign.includes(i));
+  return e.sources.map((s) => (s.fed ? { ...s, fed: s.fed.filter(has) } : s)).filter((s) => has(s) || s.fed?.length);
+}
+
 /** Where more of the foreign items lies on the line behind the stretch that is lifted. */
 function furtherUp(e: End, foreign: string[], last: number): { from: Pos; to: Pos }[] {
   const lifted = new Set(e.tail.slice(0, last + 1).map(tile)), out: { from: Pos; to: Pos }[] = [];
@@ -120,27 +198,29 @@ function furtherUp(e: End, foreign: string[], last: number): { from: Pos; to: Po
   return out;
 }
 
-/** Blocked: on one lane an item nobody on the whole line takes (or a wanted one on the wrong lane) stands at the end and keeps back
+/** Blocked (or a lane packed for good, see packed): on one lane an item nobody on the whole line takes (or a wanted one on the wrong lane) stands at the end and keeps back
  *  what a machine fed from the line starves for. An end that feeds nothing is a stub. Of a line not known whole only a dead end is judged. */
 export function judge(ends: End[]): Jam[] {
   const out: Jam[] = [];
   for (const e of ends) {
     if (!e.tail.length || !e.takers.length) continue;
-    const line = onLine(e), { jams, waiting } = line.jams.length ? line : atDeadEnd(e);
+    const { jams, waiting } = [onLine, atDeadEnd, (x: End) => packed(x, ends)].map((by) => by(e)).find((r) => r.jams.length) ?? { jams: [], waiting: [] };
     if (!jams.length) continue;
     const foreign = [...new Set(jams.flatMap((j) => j.items))].sort();
     // only the stretch that holds foreign items is lifted
     const last = Math.max(...jams.map((j) => j.last));
     const at = e.tail[0]!, from = e.tail[last]!;
-    const more = furtherUp(e, foreign, last);
-    out.push({ at: { x: at.x, y: at.y }, from: { x: from.x, y: from.y }, foreign, waiting, sources: e.sources.filter((s) => s.items.some((i) => foreign.includes(i))), ...(more.length ? { more } : {}) });
+    const more = furtherUp(e, foreign, last), drain = drainOf(e, foreign);
+    out.push({ at: { x: at.x, y: at.y }, from: { x: from.x, y: from.y }, foreign, waiting, sources: sourcesOf(e, foreign), ...(more.length ? { more } : {}), ...(drain ? { drain } : {}) });
   }
   return out;
 }
 
 const place = (p: Pos) => `${p.x}, ${p.y}`;
+const bare = (filtered?: boolean) => (filtered === false ? ', no filter' : '');
+const feedText = (f: Feed) => `the ${f.name} at ${place(f)} (from the ${f.from} at ${place(f.at)}${bare(f.filtered)})`;
 export const sourceText = (s: Source[]) =>
-  s.length ? s.slice(0, 3).map((x) => `the ${x.name} at ${place(x)}${x.from ? ` (from ${x.from})` : ''}`).join(' and ') : 'somewhere not seen';
+  s.length ? s.slice(0, 3).map((x) => `the ${x.name} at ${place(x)}${x.from ? ` (from ${x.from}${bare(x.filtered)}${x.fed?.length ? `; the chest is filled by ${x.fed.slice(0, 2).map(feedText).join(' and ')}` : ''})` : ''}`).join(' and ') : 'somewhere not seen';
 
 export const JUNK = `local P = game.get_player(A.player)
 ` + CHARTED + `local s = P.surface
@@ -185,6 +265,23 @@ local function isEnd(e)
   if #out > 1 or (e.direction - t.direction) % 8 ~= 4 then return false end
   return t.type ~= 'transport-belt' or t.belt_shape == 'straight' -- into the side of a line, not round a corner
 end
+-- which items the filter of an inserter lets through; nil without a filter
+local function filterOf(i)
+  if not i.use_filters then return nil end
+  local set, only = {}, i.inserter_filter_mode ~= 'blacklist'
+  for k = 1, i.filter_slot_count do local f = i.get_filter(k) local n = f and f.name if n then set[type(n) == 'string' and n or n.name] = true end end
+  return function(n) return (set[n] == true) == only end, only and set or nil
+end
+local function through(i, set) local ok = filterOf(i) if not ok then return set end
+  local out = {} for n in pairs(set) do if ok(n) then out[n] = true end end return out end
+local function isBox(m) return m.type == 'container' or m.type == 'logistic-container' end
+-- of a chest: which of these items it has no room for
+local function full(d, items)
+  local inv, l = isBox(d) and d.get_inventory(defines.inventory.chest), {}
+  if not inv then return nil end
+  for _, n in ipairs(items) do if not inv.can_insert{name = n} then l[#l + 1] = n end end
+  return l
+end
 local function takes(d, items)
   if d.type == 'container' or d.type == 'logistic-container' or d.type:find('belt') or d.type == 'splitter' then return 'any' end
   local set, known = {}, false
@@ -195,7 +292,7 @@ local function takes(d, items)
     if not r and d.type == 'furnace' then local prev = d.previous_recipe r = prev and prototypes.recipe[type(prev.name) == 'string' and prev.name or prev.name.name] end
     if not r then return nil end -- nobody knows what it will take
     known = true
-    for _, i in ipairs(r.ingredients) do set[i.name] = true end
+    for _, i in ipairs(r.ingredients) do if i.type == 'item' then set[i.name] = true end end
   elseif d.type == 'lab' then known = true for _, n in ipairs(items) do if n:find('science%-pack$') then set[n] = true end end
   elseif d.type:find('turret') then known = true for _, n in ipairs(items) do if prototypes.item[n].type == 'ammo' then set[n] = true end end end
   if not known then return 'any' end
@@ -234,6 +331,30 @@ local function products(m, into)
     local out = m.get_output_inventory() if out then for _, c in ipairs(out.get_contents()) do into[c.name] = true end end
   elseif m.type:find('belt') or m.type == 'splitter' then contents(m, into) end
   return into
+end
+-- what an inserter moves: what lies at its source or in its hand, as far as its filter lets it
+local function moves(i, m)
+  local set = products(m, {})
+  local hand = i.held_stack
+  if hand and hand.valid_for_read then set[hand.name] = true end
+  return through(i, set)
+end
+-- what this inserter brings its machine; nil when that does not show now
+local function bringsOf(f)
+  local _, only = filterOf(f)
+  if only and next(only) then return only end
+  local m = f.pickup_target
+  local set = m and seen(m) and moves(f, m)
+  return set and next(set) and set or nil
+end
+-- the inserters that fill a chest
+local function feeds(c)
+  local b, l = c.bounding_box, {}
+  for _, f in ipairs(s.find_entities_filtered{type = 'inserter', area = {{b.left_top.x - 2, b.left_top.y - 2}, {b.right_bottom.x + 2, b.right_bottom.y + 2}}}) do
+    local m = #l < 4 and seen(f) and f.drop_target == c and f.pickup_target
+    if m and seen(m) then l[#l + 1] = {name = f.name, x = f.position.x, y = f.position.y, from = m.name, at = {x = m.position.x, y = m.position.y}, items = names(moves(f, m)), filtered = f.use_filters} end
+  end
+  return l
 end
 -- whether a machine waits that takes from these belts
 local function anyWaits(l)
@@ -290,7 +411,7 @@ local function readEnd(last)
     for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = box(up)}) do
       local m = seen(i) and upon[key(i.drop_position)] and i.pickup_target
       if m and shown(m) then
-        sources[#sources + 1] = {name = i.name, x = i.position.x, y = i.position.y, from = m.name, to = {x = i.drop_position.x, y = i.drop_position.y}, items = names(products(m, {}))}
+        sources[#sources + 1] = {name = i.name, x = i.position.x, y = i.position.y, from = m.name, to = {x = i.drop_position.x, y = i.drop_position.y}, items = names(moves(i, m)), filtered = i.use_filters, fed = isBox(m) and feeds(m) or nil}
         if m.type == 'container' or m.type == 'logistic-container' then products(m, all) end
       end
     end
@@ -304,16 +425,26 @@ local function readEnd(last)
       if i.type ~= 'entity-ghost' and on[key(i.pickup_position)] and (whole or dead and k) then
         local d = seen(i) and i.drop_target
         if not d or not shown(d) then whole = false unknown[#unknown + 1] = k else
-          local only = true
+          local only, brings = true, {}
           local b = d.bounding_box
           for _, f in ipairs(s.find_entities_filtered{type = 'inserter', area = {{b.left_top.x - 3, b.left_top.y - 3}, {b.right_bottom.x + 3, b.right_bottom.y + 3}}}) do
-            if f.drop_target == d and not on[key(f.pickup_position)] then only = false end
+            if f.drop_target == d and not on[key(f.pickup_position)] then
+              only = false
+              local more = k and brings and bringsOf(f)
+              if more then for n in pairs(more) do brings[n] = true end else brings = nil end
+            end
           end
           local here = {}
           for _, belt in ipairs(s.find_entities_filtered{type = kinds, position = i.pickup_position}) do contents(belt, here) end
           local t = takes(d, items)
           if not t then whole = false unknown[#unknown + 1] = k else
-            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, lacks = lacks(d, items), here = names(here), only = only, on = k, waiting = mine[key(i.pickup_position)] == true and waits(i, d)}
+            local ok = filterOf(i)
+            if ok then
+              local l = {}
+              for _, n in ipairs(t == 'any' and items or t) do if ok(n) then l[#l + 1] = n end end
+              t = l
+            end
+            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, full = k and full(d, items) or nil, brings = k and (brings and names(brings) or 'unknown') or nil, lacks = lacks(d, items), here = names(here), only = only, on = k, waiting = mine[key(i.pickup_position)] == true and waits(i, d)}
           end
         end
       end
@@ -380,7 +511,8 @@ export async function beltEnds(b: Bridge, player: string): Promise<End[]> {
   return ends.map((e) => ({
     whole: e.whole === true, dead: e.dead === true, unknown: list<number>(e.unknown), more: list<any>(e.more),
     tail: list<any>(e.tail).map((t) => ({ ...t, items: list<string>(t.items), ...(t.lanes ? { lanes: [list<string>(t.lanes[0]), list<string>(t.lanes[1])] as [string[], string[]] } : {}) })),
-    takers: list<any>(e.takers).map((t) => ({ ...t, takes: t.takes === 'any' ? 'any' : list<string>(t.takes), lacks: list<string>(t.lacks), here: list<string>(t.here) })),
-    sources: list<any>(e.sources).map((s) => ({ ...s, items: list<string>(s.items) })),
+    takers: list<any>(e.takers).map((t) => ({ ...t, takes: t.takes === 'any' ? 'any' : list<string>(t.takes), lacks: list<string>(t.lacks), here: list<string>(t.here),
+      ...(t.full ? { full: list<string>(t.full) } : {}), ...(t.brings ? { brings: t.brings === 'unknown' ? 'unknown' as const : list<string>(t.brings) } : {}) })),
+    sources: list<any>(e.sources).map((s) => ({ ...s, items: list<string>(s.items), ...(s.fed ? { fed: list<any>(s.fed).map((f) => ({ ...f, items: list<string>(f.items) })) } : {}) })),
   }));
 }
