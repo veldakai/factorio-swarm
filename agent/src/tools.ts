@@ -21,7 +21,9 @@ import { nestTeam, whyOff } from './losses-nests.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
-import { allowed, atNest, nestsFor, noteRefused } from './walk-nests.ts';
+import { allowed, atNest, nestsFor, noteRefused, outlineTurrets } from './walk-nests.ts';
+import { NEST_TILES, Trips } from './trips.ts';
+import type { Combat } from '../../rig/src/combat.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { guardBelts, type MendHands } from '../../rig/src/routines/belt-guard.ts';
 import { inserterReport, isInserter, rawDirection, rawEntries } from './inserter-plan.ts';
@@ -56,7 +58,7 @@ import type { RateCheck } from './goals.ts';
 import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, PLATFORM_WAIT_SECONDS, type Waiter } from './filler.ts';
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
-import { powerLine, withPower } from './power-feedback.ts';
+import { electricState, powerLine, withPower } from './power-feedback.ts';
 import { lookThreatsTool, recallNests } from './threats-tool.ts';
 import type { OwnPlaces } from './own-places.ts';
 import { planRoute } from '../../rig/src/safe-route.ts';
@@ -526,8 +528,8 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
         farTold.set(h, { from, to, at: Date.now() });
         return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles ${refuse}; walk_to a nearer place, then try again`, distance: round(far), ...hint };
       }
-      const danger = shy && far >= NEAR_LOOK_TILES ? whyOff(to, from, nestsFor(h)) : undefined;
-      if (danger) return { ok: false, reason: `not walked there: ${danger}. Look from where you are instead: look_map or look_robots; a place the map shows in sight, look_at reads there without a walk`, distance: round(far) };
+      const danger = shy && far >= NEAR_LOOK_TILES ? whyOff(to, from, nestsFor(h)) ?? await whyNoTrip(h, from, to) : undefined;
+      if (danger) return { ok: false, reason: `not walked there: ${danger}. A place the map shows in sight (a roboport or radar near it brings it in sight), look_at reads without a walk`, distance: round(far) };
       recallNests(h.looks);
       const started = Date.now();
       // A short walk keeps the walk's own cap; a long one gets all of it.
@@ -555,6 +557,22 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
   };
 }
 
+/**
+ * The rules of the coded trips (trips.ts barred) for a walk only to look or open: not to nor past an attack or enemy group, and not beyond
+ * the loaded turrets with a nest near the way. A body with arms may make such a trip for work, a look is never worth it: judged as one with no gun.
+ */
+async function whyNoTrip(h: Hands, from: { x: number; y: number }, to: { x: number; y: number }): Promise<string | undefined> {
+  const memory = h.looks.memory as unknown as Memory, team = nestTeam(memory);
+  const trips = new Trips({
+    agent: team?.agent ?? '', tracer: undefined as never, hands: undefined as never,
+    read: async () => ({ ...(await h.looks.combat().catch(() => ({ tick: 0 }) as Combat)), position: from, gun: null }),
+    ...(team ? { attacks: () => team.board.losses(team.agent, (b) => b.hot.map((a) => ({ ...a })), { read: true }) } : {}),
+    turrets: () => outlineTurrets(memory), nests: () => nestsFor(h),
+  });
+  const why = await trips.barred(to);
+  return why?.replace(/^not walked to [^:]*: /, '').replace(/; missing for that: .*/, `, and a nest is known within ${NEST_TILES} tiles of that way`);
+}
+
 /** What a walk says that stopped before a nest (player.ts travel). */
 const NO_WAY_ROUND = /no way round .* was found, and the walk does not pass it|no way there keeps \d+ tiles from the nests/;
 
@@ -578,19 +596,22 @@ export const lookAt: Tool = {
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
     const target = { name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } };
-    const r = await h.looks.at(target, { refresh: i.refresh as boolean | undefined });
-    if (!r.ok && REACH_WHYS.some((w) => r.reason.includes(w))) {
+    let r = await h.looks.at(target, { refresh: i.refresh as boolean | undefined }), onMap: { area?: Box } | undefined;
+    if (!r.ok && REACH_WHYS.some((w) => String((r as { reason: string }).reason).includes(w))) {
       // Far off and in sight: the map shows it, so nobody has to go there. A map that did not show it leaves the walk.
       const m = await h.looks.atOnMap(target);
-      if (m.ok || m.reason === 'nothing there') return { ...seen(m, hoveredOut), seen_on_map: true };
+      if (m.ok || m.reason === 'nothing there') { r = m; onMap = m; }
     }
     if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }); // seen gone: goals stop counting it
     const out: ToolResult = seen(r, hoveredOut);
+    if (onMap) out.seen_on_map = true;
     if (!r.ok || !out.ok) return out;
     const line = await lineAt(h, /^(transport-belt|underground-belt|splitter)$/.test(r.value.type) ? r.value.position : r.value.type === 'mining-drill' && /belt|splitter/.test(r.value.drop_target?.name ?? '') ? r.value.drop_target!.position : undefined).catch(() => undefined);
     if (line) out.belt_line = lineText(line);
-    const jam = r.remembered ? undefined : await heldUp(h, r.value);
+    const jam = r.remembered ? undefined : await heldUp(h, r.value, onMap?.area);
     if (jam) out.held_up = jam;
+    // The advice for a machine outside every supply area names the poles on screen, which are not the ones at a place seen on the map.
+    if (onMap && electricState(r.value) === 'unconnected') return withPower(out, "no power: it is outside every pole's supply area. Call fix_power on this machine.");
     try { return withPower(out, await powerLine(h, r.value, false)); } catch { return out; }
   },
 };

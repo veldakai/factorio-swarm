@@ -203,6 +203,11 @@ export class Looks {
     if ('fail' in r.value) return { ok: false, reason: r.value.fail };
     const v = r.value.h;
     if (!r.held || !v) return { ok: false, reason: 'nothing there' };
+    return this.hoverFact(alias, v, now);
+  }
+
+  /** Keeps what a hover showed as the fact of that entity, found again from where it was hovered. */
+  private hoverFact(alias: string, v: Hovered, now: Clock): Seen<Hovered> {
     const key = `${v.name}@${posKey(v.position)}`;
     this.atAlias.set(alias, key);
     // A hover does not show what a lab holds: what its window showed is kept, with the age it had.
@@ -216,9 +221,9 @@ export class Looks {
   /**
    * The hover panel of something far off, read on the map as a player does instead of walking there: only where the map shows the
    * place in sight now (not under fog). Opens the map, pans and zooms in until it shows the things themselves, hovers, closes.
-   * 'nothing there' is an answer about the place; any other reason says the map did not show it.
+   * 'nothing there' is an answer about the place; any other reason says the map did not show it. area: what the map showed.
    */
-  async atOnMap(target: { name?: string; position: Pos }): Promise<Seen<Hovered>> {
+  async atOnMap(target: { name?: string; position: Pos }): Promise<Seen<Hovered> & { area?: Box }> {
     const o = await this.p.openMap();
     if (!o.ok) return o;
     try {
@@ -242,9 +247,7 @@ export class Looks {
         return senses.hovered(this.p.bridge, this.p.name);
       }, (h) => h !== null && (target.name === undefined || (h.name === target.name && Math.hypot(h.position.x - target.position.x, h.position.y - target.position.y) < 0.5)), 1000);
       if (!r.held || !r.value) return { ok: false, reason: 'nothing there' };
-      const key = `${r.value.name}@${posKey(r.value.position)}`;
-      this.atAlias.set(posKey(target.position), key);
-      return this.fresh('at', key, r.value, await this.clock());
+      return { ...this.hoverFact(posKey(target.position), r.value, await this.clock()), area: viewRect(this.p, await this.p.view()) };
     } finally {
       await this.p.closeMap().catch(() => {});
     }
