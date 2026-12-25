@@ -317,13 +317,13 @@ test('a new call finds the front block short of a third by the map alone and men
   assert.match((await map.call({ dryRun: true })).plan!, /^mending first: /, 'known by its ghosts without a note');
 });
 
-test('what a creep asks for: once for the whole way, half as many lasers again, a pack for each', async () => {
+test('what a creep asks for: once for the whole way, half as many lasers again, no repair pack', async () => {
   const r = await living({ half: 100, stock: { 'laser-turret': 5 } }).call({ dryRun: true }), sum = Number(r.notes!.join().match(/blocks, (\d+) lasers/)![1]);
   assert.equal(r.missing!.length, 1);
-  const [, need, missing] = r.missing![0]!.match(/^bring in one trip into .*: laser-turret needed (\d+), there 5, missing (\d+) \(whole nest \d+\); medium-electric-pole needed \d+, there 400, missing 0 \(whole nest \d+\); repair-pack needed \d+, there 340, missing 0 \(whole nest \d+\)$/)!.map(Number);
+  const [, need, missing] = r.missing![0]!.match(/^bring in one trip into .*: laser-turret needed (\d+), there 5, missing (\d+) \(whole nest \d+\); medium-electric-pole needed \d+, there 400, missing 0 \(whole nest \d+\)$/)!.map(Number);
   assert.equal(missing, need! - 5);
   assert.match(r.missing![0]!, new RegExp(`\\(whole nest ${Math.ceil(sum * 1.5)}\\)`));
-  assert.match(r.notes!.join(), new RegExp(`for the whole nest, as far as the roboport reaches: ${Math.ceil(sum * 1.5)} laser-turret, \\d+ medium-electric-pole, ${sum} repair-pack`));
+  assert.match(r.notes!.join(), new RegExp(`for the whole nest, as far as the roboport reaches: ${Math.ceil(sum * 1.5)} laser-turret, \\d+ medium-electric-pole(,for |$)`));
 });
 
 test('substations in the store feed one block each, the next three with 3 and no medium poles; blocks without one ask for medium poles and name the substation first', async () => {
@@ -419,7 +419,7 @@ test('a creep draws the bait as soon as the store has that one block: 33 lasers 
   assert.match(drawn.notes!.join(), /for the whole nest, as far as the roboport reaches: \d+ laser-turret/);
   assert.equal((await needed({ stock: { 'laser-turret': need } })).r.ok, true);
   for (const stock of [10, need - 1]) assert.match((await needed({ stock: { 'laser-turret': stock } })).r.missing!.join(), new RegExp(`laser-turret needed ${need}, there ${stock}, missing ${need - stock} \\(whole nest \\d+\\)`));
-  assert.match(none.missing!.join(), /repair-pack needed \d+/);
+  assert.doesNotMatch(none.missing!.join(), /repair-pack/);
   const first = living({ half: 100 });
   await first.call({ creepSeconds: 1 });
   const rest = (await needed({ things: first.w.things, stock: { 'laser-turret': 0 } }, { from: first.w.places })).need;
@@ -586,4 +586,39 @@ test('creep waits for what the front block shoots at only while the nest gets sm
   const dies = await liveCreep([LIVE.worm, LIVE.spawner, near]);
   assert.ok(!dies.v.w.foes.some((e) => e.x === near.x), 'it died while waited for');
   assert.match(dies.r.next!, /square of the roboport ends here/, dies.r.reason ?? dies.r.next);
+});
+
+test('repair packs never refuse or stop a creep, nor take its bait back; the answer says to keep them out', async () => {
+  const none = { 'repair-pack': 0 }, keep = /for a creep keep repair packs out of the roboport and the store until the nest is dead; bait is replaced, not mended/;
+  const dry = await living({ half: 100, stock: none }).call({ dryRun: true });
+  assert.equal(dry.ok, true, dry.reason);
+  assert.match(dry.notes!.join(), keep);
+  const stock = { 'laser-turret': 300, 'repair-pack': 300 }, v = bait(0, { stock }, () => { stock['repair-pack'] = 0; }), r = await v.call({ creepSeconds: 3000 });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.taken, undefined);
+  assert.match(r.line!, /the nest is dead/);
+});
+
+test('between two stages a creep waits for idle robots, not for ever and not in a network of fewer than 10', async () => {
+  const run = async (all: number, back: number) => {
+    let reads = 0, free = 200;
+    const v = living({ half: 100, robots: () => all, look: (w) => { if (w.batches.length === 2) free = 8; } });
+    const raw = v.f.h.bridge.raw.bind(v.f.h.bridge);
+    (v.f.h.bridge as { raw: unknown }).raw = async (q: { code?: string }) => {
+      const out = await raw(q as never) as unknown as { result: string };
+      if (!q.code?.includes('A.parts')) return out;
+      const site = JSON.parse(out.result);
+      if (free < 200 && ++reads > back) free = 200;
+      site.nets[0].free = free;
+      return { ...out, result: JSON.stringify(site) };
+    };
+    return { r: await v.call({ creepSeconds: 3000, idleSeconds: 3 }), v };
+  };
+  const waited = await run(200, 2);
+  assert.match(waited.r.line!, /the nest is dead/, waited.r.reason);
+  for (const all of [200, 9]) {
+    const { r, v } = await run(all, 1000);
+    assert.match(r.reason!, /idle construction robots/);
+    assert.equal(v.w.batches.length, 2);
+  }
 });

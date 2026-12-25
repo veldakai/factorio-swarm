@@ -3078,7 +3078,7 @@ Old ghosts in the way go with [remove_ghosts](#remove_ghosts); its hands clear t
 | substations when twice as many as needed lie in the chest, else medium poles | |
 
 It refuses with the whole list in `missing`, each line with number and next step. What has to be carried is one line with the chest:
-for lasers, poles (twice as many) and repair packs (one for each laser; packs in the network's roboports count) it names what is needed
+for lasers, poles (twice as many) and, for `strike` only, repair packs (one for each laser; packs in the network's roboports count) it names what is needed
 to start, what is there, what is missing and what the whole nest takes. `notes` names the whole nest in every such answer. Lasers that
 construction robots carry count as there. Then: idle robots, half as many as the parts of one stage and at least 10 (fewer only take longer), power to spare while all fire (read in the window of the pole it joins), more than 2
 old ghosts of these parts in the network, somebody without armour within 40 tiles or in a worm's reach, more than a quarter
@@ -3132,12 +3132,14 @@ Not covered: whether the standing network behind the two joins is itself a singl
 | --- | --- |
 | first block | nest too strong for one block: up to 30 lasers, 2 tiles or more beyond every worm's reach; its biters come to it and die. Else as `strike` |
 | next blocks | 4 to 12 lasers (a third of what one block would take), 8 to 10 tiles ahead, each within 16 tiles of 4 charged lasers, no nearer than 12 tiles to a worm and 10 to a spawner |
-| when, in quiet | 85 % of the last block stand with power for two looks and nothing in its reach died for 20 s; the network holds the next block and half as many lasers again, twice its poles, a pack for each laser |
+| when, in quiet | 85 % of the last block stand with power for two looks and nothing in its reach died for 20 s; the network holds the next block and half as many lasers again, twice its poles |
 | bait | worms (medium 30, big 38) outrange a laser (24). A block they hit without being hit stays, keeps them busy and shoots the biters that come. Once two thirds of it stand, the next block is drawn at once. The block that reaches the worms has its front 16 to 20 tiles from the nearest, where steps of 8 to 10 allow it |
-| supply for the first block | that block with its poles, 10 idle robots and half the repair packs of the way; the answer names what the next block and the whole nest need |
+| supply for the first block | that block with its poles, 10 idle robots; the answer names what the next block and the whole nest need |
 | supply for later bait | all blocks up to and including the first that reaches a worm, a third of each block before it for losses, and their poles. It is asked before the next ghost |
 | alarms at the front | lasers, poles, walls or robots hit within 50 tiles of a known worm or nest, with every known roboport and chest farther from it: nobody is called; the exceptions are in [team.md](team.md#laser-front). `fight` does not walk into a worm's reach |
-| a third is lost | bait is mended and never given up while the network has lasers and packs; without them robots take it back. Another block is waited for up to 45 s, then its ghosts go and the call ends; the next call puts it up again before any step |
+| repair packs | never a reason to refuse or stop, nor to take a block back. For a creep keep them out of the roboport and the store until the nest is dead: bait is replaced, not mended |
+| idle robots | between two stages the call waits up to 40 s for robots that fly or charge, when the network has at least 10 in all |
+| a third is lost | bait is mended and never given up while the network has lasers; without them robots take it back. Another block is waited for up to 45 s, then its ghosts go and the call ends; the next call puts it up again before any step |
 | robots lost | a call that has lost more than a third of the construction robots it began with redraws no bait: its ghosts are taken away and the answer says so |
 | end | no worm or spawner of the nest is left: `outpost` and `take_back` are offered. Or the roboport's square ends: `roboport_at` names the next one, behind the front and out of reach. The call waits for the front block only while it shoots at some of the nest and the nest gets smaller |
 

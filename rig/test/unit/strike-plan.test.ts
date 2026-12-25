@@ -89,6 +89,7 @@ test('what is missing, at the exact number and one below it', () => {
   assert.match(many(16)[0]!, /\(16 of 17/);
   assert.match(say({ watts: 14e6 })[0]!, /^10 MW power \(14 MW to spare, 20 lasers draw 24 MW/);
   assert.equal(say({ lasers: 0, poles: 0, packs: 0, robots: 0, watts: -5 }).length, 3);
+  assert.deepEqual(lacking(20, 14, 'medium-electric-pole', 0, { ...have, packs: 0 }, { chest: 'the chest' }, { least: { packs: 0 } }), [], 'no pack asked for: none is missing');
   assert.equal(carried(20, 14, 0, have), 20);
   assert.equal(carried(20, 14, 0, { ...have, robots: 8 }), 16);
   assert.equal(carried(20, 14, 0, { ...have, watts: 17.9 * LASER_WATTS }), 17);

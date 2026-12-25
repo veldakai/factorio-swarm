@@ -72,16 +72,17 @@ Power first: a block gets its substation or poles alone, and only when they have
 cannot shoot without power; a substation is mostly left alone.
 1. Roboport 35 to 50 tiles from the nest, out of the worms' reach, on the power network; `dry_run` names a place. In it 25 or more idle construction-robot (fewer only take longer).
    A store goes only inside charged lasers, or 6 to 8 go up round it before any goods go in; never overnight without them; keep all robots on one front.
-2. The store beside it, before the first ghost: a passive-provider-chest with lasers, substations (or medium-electric-pole) and repair-pack, and a storage-chest.
+2. The store beside it, before the first ghost: a passive-provider-chest with lasers, substations (or medium-electric-pole), for a single `strike` also repair-pack, and a storage-chest.
    Link this roboport to the mall's network by roboports about 50 tiles apart. At the front a buffer-chest with `chest_request` for the `dry_run` amounts: robots fill it.
    Carry by hand only for the first block. For far over 30 lasers, have a second block in the store first.
 3. Small nest: `action` strike, one block. Too strong for that, or deep: `action` creep, block after block, 8 to 10 tiles forward each, in the cover of those behind.
 4. Worms outrange a laser (24 tiles): a block they hit without being hit stays as bait. It keeps them busy and shoots the biters that run at the line,
-   while the next block goes up in front of it, until one reaches the worms. Its losses are the price: spare lasers and packs in the store.
+   while the next block goes up in front of it, until one reaches the worms. Its losses are the price: spare lasers in the store.
+   For a creep keep repair packs out of the roboport and the store until the nest is dead: bait is replaced, not mended (robots die mending it).
 5. Call the same again until the nest is dead; it goes on from what stands. A call that was cut leaves a block that holds: do not clear its ghosts, do not start elsewhere.
 6. The square ends: build the roboport it names behind the front block, robots and store too, then go on.
 7. Dead, not before: `action` outpost at the front block (6 lasers stay), `take_back` at the others, then the next nest.
-A block shrinks: it mends itself while lasers, packs and robots are in the network. Bring those, draw nothing by hand.
+A block shrinks: it mends itself while lasers and robots are in the network. Bring those, draw nothing by hand.
 Stop when it gave up twice at the same place: look why (robots, power, a wave), and say what is lacking.
 Lasers too weak for one block: go on with creep, do not wait. Meanwhile queue laser-weapons-damage and laser-shooting-speed; they need
 military-science-pack, and when no machine makes it, build that line.

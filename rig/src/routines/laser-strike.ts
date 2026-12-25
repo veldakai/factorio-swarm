@@ -10,7 +10,7 @@ import { CLEAR, platformView, wait, type ViewResult } from './platform-view.ts';
 import { chestToFill, readRobots, type Spot } from '../robots.ts';
 import { ghostHands, removeText } from './remove-ghosts.ts';
 import { knownTo, seenSoFar } from '../threats.ts';
-import { blockAt, blockOf, carried, CREEP, creepFront, creepPlaces, creepWay, dimChunks, ENOUGH, groupsClearOf, joined, lacking, lastingWatts, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, MOST_DIM, MOST_TREES, NEST_TILES, nestAt, nextPorts, outranged, places, portSpots, reachOf, shotAt, SPARE_LASERS, SPARE_POLES, stepLasers, strengthFor, wave, waysBack,
+import { blockAt, blockOf, carried, CREEP, creepFront, creepPlaces, creepWay, dimChunks, ENOUGH, groupsClearOf, joined, lacking, lastingWatts, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, robotsFor, MOST_DIM, MOST_TREES, NEST_TILES, nestAt, nextPorts, outranged, places, portSpots, reachOf, shotAt, SPARE_LASERS, SPARE_POLES, stepLasers, strengthFor, wave, waysBack,
   atGuardSpot, FORWARD, GUARD, GUARD_SPOTS, guardOf,
   type Block, type Enemy, type Have, type Kind, type Power, type StandPole, type Thing } from './strike-plan.ts';
 
@@ -60,17 +60,22 @@ const FEW_GHOSTS = 2;
 /** Places for the block that are tried against the ground. */
 const MOST_PLACES = 600;
 /** How the store stays full without trips. */
-const KEEP_FILLED = "packs in the roboports count. To keep the store filled without trips: a buffer-chest there with chest_request for these amounts, when the roboport's network also reaches the mall; robots build from it. They never take from a requester-chest: from that an inserter has to fill a passive-provider-chest";
+/** A creep's bait dies with the robots that would mend it under fire. */
+const NO_PACKS = 'for a creep keep repair packs out of the roboport and the store until the nest is dead; bait is replaced, not mended';
+/** So long a creep waits between two stages for robots that fly or charge, when its network has this many at all. */
+export const IDLE_SECONDS = 40;
+const IDLE_FLEET = 10;
+const KEEP_FILLED = "To keep the store filled without trips: a buffer-chest there with chest_request for these amounts, when the roboport's network also reaches the mall; robots build from it. They never take from a requester-chest: from that an inserter has to fill a passive-provider-chest";
 const NATURAL = /^(tree|dead-|dry-|.*-rock|rock-|.*-tree)/;
 
 /** What a strike draws: the block with its box, and the two pole lines outside it. */
 export type StrikePlace = { box: Box; lasers: Pos[]; poles: Thing[]; ways: Thing[];
-  /** Worms it cannot reach shoot at it. It stays on purpose while the nest lives, keeps them busy and is mended as long as the network has lasers and packs. */ bait?: boolean };
+  /** Worms it cannot reach shoot at it. It stays on purpose while the nest lives, keeps them busy and is mended as long as the network has lasers. */ bait?: boolean };
 /** sweep: takes away the ghosts of the strike at `place`, which was stopped; no player asks for it, the runtime does (agent/src/strike-note.ts). */
 export type StrikeOptions = { x: number; y: number; action: 'strike' | 'creep' | 'take_back' | 'outpost' | 'sweep'; dryRun?: boolean; place?: StrikePlace;
   /** Told of the whole block before the first ghost, so that whoever comes later can take it away. A throw: nothing is drawn. */ note?: (place: StrikePlace) => Promise<void>;
   /** Told of every ghost before the first is drawn: the team leaves them to the robots. */ drawing?: (ghosts: Spot[]) => Promise<void>; /** Blocks of earlier calls that held when somebody last looked (strike-note.ts): one of them that still does is gone on with. */ from?: StrikePlace[];
-  /** For tests. */ creepSeconds?: number; watchSeconds?: number; build?: typeof robotBuild; /** For measurements in the lab: so many lasers, whatever the rule says. */ lasers?: number };
+  /** For tests. */ creepSeconds?: number; idleSeconds?: number; watchSeconds?: number; build?: typeof robotBuild; /** For measurements in the lab: so many lasers, whatever the rule says. */ lasers?: number };
 export type StrikeHands = RobotBuildHands;
 export type StrikeResult = ViewResult & {
   line?: string; plan?: string; rule?: string; /** What has to be there first, each with the next step. */ missing?: string[]; notes?: string[];
@@ -301,6 +306,8 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
   let waitedFor: number | undefined, robots: number | undefined;
   /** Bait the network can mend no more: it goes back into the chests. rushing: bait stands, the next block goes up now. */
   let retreat: StrikePlace[] = [], rushing = false;
+  /** The last look lacked idle robots and nothing else. */
+  let idle: { net: number; need: number } | undefined;
   /** Enough of the block's lasers stand with power, by the look at the site. */
   const holding = (p: StrikePlace, r: SiteRead) => p.lasers.filter((l) => r.lasers.some((q) => q.on !== false && dist(l, q) < 0.1)).length >= p.lasers.length * ENOUGH;
   /** The front block of a creep: known by its note, else by what stands and waits round the foremost laser. */
@@ -561,7 +568,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     // The guard comes out of the same store, before the block.
     const same = own_?.kind.name === p.kind.name ? gp : 0, besides = least ? Math.max(waiting, thirds(baits)) : 0;
     whole.lasers += gl; whole.packs += gl; whole.poles += same;
-    const need = { lasers: (least?.lasers ?? p.lasers.length) + gl, packs: (least?.packs ?? p.lasers.length) + gl, poles: poles_.need + same };
+    const need = { lasers: (least?.lasers ?? p.lasers.length) + gl, packs: creeping ? 0 : p.lasers.length + gl, poles: poles_.need + same };
     const where = { chest: chest ? `the ${chest.name} at ${chest.position.x}, ${chest.position.y}` : 'a passive-provider-chest inside the logistic square of the roboport' }, job = { besides, stage: opening ? 1 : Math.max(p.lasers.length + besides, parts(p) + p.trees) }; // 1: the fewest robots there are (10) do for the opening
     supplied.push(...lacking(p.lasers.length + gl, parts(p) + same, poleName, p.trees, { ...have(p), poles: poles_.there }, where, { ...job, whole, least: need }));
     if (own_ && !same && stored(own_.kind.name) < gp) supplied.push(`bring for the guard of the store: ${own_.kind.name} needed ${gp}, there ${stored(own_.kind.name)}`);
@@ -571,7 +578,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       ? `This first block is drawn with ${p.lasers.length} lasers in the store; the next one needs ${next[0]!.lasers.length} more, the blocks up to the one that reaches the worms ${sum(next)} more`
       : `So the store holds ${next.length + 1} blocks and the mending, ${least!.lasers} lasers, before the next ghost`}`);
     if (creeping && outranged(p.lasers, r.foes).length) p.bait = true;
-    if (supplied.some((m) => m.startsWith('bring'))) notes.push(KEEP_FILLED);
+    if (supplied.some((m) => m.startsWith('bring'))) notes.push(creeping ? KEEP_FILLED : `packs in the roboports count. ${KEEP_FILLED}`);
     if (w!.solar > 0 && lastingWatts(w!, FIRE_SECONDS) < p.lasers.length * LASER_WATTS * r.rate) notes.push(`the ${Math.round(w!.solar / 1e5) / 10} MW of the solar panels do not count: they give nothing at night. Accumulators count with what is stored in them, spread over the strike`);
     // A worm nobody sees shoots at the block too.
     await showMap(around(middle(p.box), 45));
@@ -596,17 +603,19 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     if (dist(p.joins[0]!, p.joins[1]!) < 0.1) notes.push('both pole lines end at the same standing pole: a second one there makes it safer');
     if (p.trees) notes.push(`robots first clear trees or rocks at ${p.trees} places`);
     if (r.units) notes.push(`${r.units} biters are in sight near the nest`);
-    notes.push(`for the whole nest${way ? ', as far as the roboport reaches' : ''}: ${whole.lasers} ${LASER}, ${whole.poles} ${p.kind.name}, ${whole.packs} ${PACK}`);
+    notes.push(`for the whole nest${way ? ', as far as the roboport reaches' : ''}: ${whole.lasers} ${LASER}, ${whole.poles} ${p.kind.name}${creeping ? '' : `, ${whole.packs} ${PACK}`}`);
     if (notes.length) res.notes = notes;
     // Bait stays while the network can mend it; only when that runs out it goes back.
-    const stock = have(p), stayed = !baits.length ? '' : stock.lasers < Math.max(1, waiting) || stock.packs < 1 ? goBack() : `the front block round ${round(middle(foremost!.box))} stays as bait for ${said(under)} and is mended: leave it and its ghosts. `;
+    const stock = have(p), stayed = !baits.length ? '' : stock.lasers < Math.max(1, waiting) ? goBack() : `the front block round ${round(middle(foremost!.box))} stays as bait for ${said(under)} and is mended: leave it and its ghosts. `;
     // Supply for the guard or the block but not both: the guard goes up alone.
     const h_ = have(p), each = h_.each;
-    if (own_ && !o.dryRun && supplied.length && missing.length === supplied.length && h_.lasers >= gl && h_.packs >= gl && stored(own_.kind.name) >= gp && h_.robots > 0 && h_.watts >= gl * each) {
+    if (own_ && !o.dryRun && supplied.length && missing.length === supplied.length && h_.lasers >= gl && (creeping || h_.packs >= gl) && stored(own_.kind.name) >= gp && h_.robots > 0 && h_.watts >= gl * each) {
       own_.short = lacking(p.lasers.length, parts(p), poleName, p.trees, { ...h_, lasers: h_.lasers - gl, packs: h_.packs - gl, poles: poles_.there - same, watts: h_.watts - gl * each }, where,
-        { ...job, whole: { lasers: whole.lasers - gl, packs: whole.packs - gl, poles: whole.poles - same }, least: { lasers: need.lasers - gl, packs: need.packs - gl, poles: need.poles - same } });
+        { ...job, whole: { lasers: whole.lasers - gl, packs: whole.packs - gl, poles: whole.poles - same }, least: { lasers: need.lasers - gl, packs: creeping ? 0 : need.packs - gl, poles: need.poles - same } });
       missing.length = 0;
     }
+    // Only robots lack: between two stages of a creep they are waited for.
+    if (creeping && missing.length === 1 && h_.robots < robotsFor(job.stage) && (net!.all >= IDLE_FLEET)) idle = { net: net!.id, need: robotsFor(job.stage) + few.length };
     if (missing.length) { res.missing = missing; refuse(`${stayed}not ready, nothing was drawn: ${missing[0]}${missing.length > 1 ? ` (and ${missing.length - 1} more, see missing)` : ''}. Next: bring all of that, then call again`); }
     res.ok = true;
   };
@@ -866,12 +875,13 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
   };
   const creep = async (): Promise<void> => {
     const until = Date.now() + (o.creepSeconds ?? CREEP_SECONDS) * 1000;
-    let waits = 0;
+    let waits = 0, idleFrom: number | undefined;
     for (;;) {
       for (const k of ['missing', 'reason', 'notes', 'next', 'roboport_at'] as const) delete res[k];
       plan = main = unguarded = undefined;
       mends = false;
       over = undefined;
+      idle = undefined;
       await own.run(look, LOOK_SECONDS);
       const front = plan as Plan | undefined;
       if (res.ok && (over as string | undefined) === 'busy' && front && !o.dryRun && waits++ < MOST_WAITS && Date.now() < until) {
@@ -879,11 +889,28 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
         if (!res.ok) break;
         continue;
       }
+      const lack = idle as { net: number; need: number } | undefined;
+      if (!res.ok && lack && steps.length && !o.dryRun && !res.interrupted) {
+        const end = (idleFrom ??= Date.now()) + (o.idleSeconds ?? IDLE_SECONDS) * 1000;
+        if (Date.now() < end) {
+          let free = false;
+          await own.run(async () => {
+            while (!free && Date.now() < end) {
+              await guard();
+              await wait(1000);
+              free = (await readStrikeSite(h, aim, [])).nets.some((n) => n.id === lack.net && n.free >= lack.need);
+            }
+          }, IDLE_SECONDS + 10);
+          if (res.interrupted) break;
+          if (free) continue;
+        }
+      }
       if (!res.ok) bare();
       if (!res.ok || over || !plan) break;
       const p = plan, at = placeOf(p), again = steps.some((q) => sameBlock(q, at));
       if (o.dryRun) { res.clean = true; res.line = `ready: ${res.plan}`; res.next = 'call again with dry_run false'; return; }
       res.ok = rushing = false;
+      idleFrom = undefined;
       if (unguarded && !await raise(unguarded)) break;
       if (!again) { if (!await noted(at)) break; steps.push(at); }
       if (!await place(p, () => hold(p), STEP_SECONDS + 2 * MEND_SECONDS + SWEEP_SECONDS + 15) || !res.ok) break;
@@ -966,7 +993,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     res.ok = true;
   };
 
-  if (o.action === 'strike') await strike(); else if (creeping) await creep(); else if (o.action === 'sweep') await own.run(sweepUp, STRIKE_SWEEP_SECONDS); else await own.run(back, BACK_SECONDS);
+  if (o.action === 'strike') await strike(); else if (creeping) { await creep(); if ((over as string | undefined) !== 'dead') (res.notes ??= []).push(NO_PACKS); } else if (o.action === 'sweep') await own.run(sweepUp, STRIKE_SWEEP_SECONDS); else await own.run(back, BACK_SECONDS);
   res.seconds = Math.round((Date.now() - t0) / 1000);
   return res;
 }

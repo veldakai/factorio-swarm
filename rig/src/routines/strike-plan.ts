@@ -321,7 +321,8 @@ export type Stock = { lasers: number; poles: number; packs: number };
 export function lacking(n: number, poles: number, kind: string, trees: number, have: Have, where: { chest: string }, job: { /** The least to go. */ least?: Partial<Stock>; whole?: Partial<Stock>; /** Parts robots carry besides. */ besides?: number; /** Parts of the largest stage, when n and poles hold more than one. */ stage?: number } = {}): string[] {
   const out: string[] = [], stage = job.stage ?? Math.max(n + (job.besides ?? 0), poles + trees), need = robotsFor(stage), mw = (w: number) => Math.round(w / 1e5) / 10;
   const least: Stock = { lasers: n, poles: SPARE_POLES * poles, packs: n, ...job.least }, names = { lasers: LASER, poles: kind, packs: 'repair-pack' };
-  const keys = ['lasers', 'poles', 'packs'] as const, there = (k: typeof keys[number]) => Math.max(0, have[k]);
+  // least.packs 0: a creep, its bait is replaced and not mended, so no pack is asked for or listed.
+  const keys = (['lasers', 'poles', 'packs'] as const).filter((k) => k !== 'packs' || least.packs > 0), there = (k: typeof keys[number]) => Math.max(0, have[k]);
   if (keys.some((k) => have[k] < least[k])) out.push(`bring in one trip into ${where.chest}: ${keys.map((k) => `${names[k]} needed ${least[k]}, there ${there(k)}, missing ${Math.max(0, least[k] - there(k))} (whole nest ${Math.max(least[k], job.whole?.[k] ?? 0)})`).join('; ')}`);
   if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}: half of the ${stage} parts of one stage, at least 10; more are not needed, fewer only take longer): insert_into the roboport more, or wait until they have charged`);
   if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): add generators first`);
