@@ -117,6 +117,57 @@ test('look_around names a few faults and where the others are; the place check s
   assert.match(lines[1]!, /splitter .*coal goes to the left output/);
 });
 
+test('chests robots never fill or empty: the reason, what to put there and where it lies; quiet once something fills or empties them', async (t) => {
+  await truth(`local X, Y, s = ${X}, ${Y}, P.surface
+    local function put(name, x, y, dir) return assert(s.create_entity{name = name, position = {X + x, Y + y}, direction = dir, force = P.force}, name) end
+    local function hand(x, y, from) for _, d in ipairs{4, 12} do local i = put('inserter', x, y, d) if (i.pickup_position.x < i.position.x) == (from ~= -1) then return i end i.destroy() end end
+    put('passive-provider-chest', -18.5, -1.5).insert{name = 'processing-unit', count = 59}
+    put('passive-provider-chest', -18.5, 0.5).insert{name = 'iron-stick', count = 7}
+    local rail = put('assembling-machine-1', 0.5, -12.5) P.force.recipes['rail'].enabled = true rail.set_recipe('rail')
+    put('passive-provider-chest', -2.5, -12.5) hand(-1.5, -12.5) put('iron-chest', 3.5, -12.5) hand(2.5, -12.5, -1)
+    local m = put('assembling-machine-1', 6.5, -12.5) m.set_recipe('copper-cable') m.insert{name = 'copper-plate', count = 4}
+    put('requester-chest', 9.5, -12.5) hand(8.5, -12.5) P.teleport({X + 0.5, Y - 9.5}) return true`);
+  await sleep(6000);
+  const say = async (x: number, y: number) => { const r = await look('inserter', x, y); t.diagnostic(`${x},${y}: ${r.status} | ${r.stands ?? '-'} | ${r.wrong_chest ?? '-'}`); return r; };
+  assert.equal((await say(-1.5, -12.5)).stands, 'the chest it takes from is empty, and robots never fill a passive-provider-chest: replace it by a requester-chest that asks for stone, steel-plate, iron-stick (0 stone, 0 steel-plate, 7 iron-stick in this network)');
+  assert.equal((await say(2.5, -12.5)).stands, 'the chest it takes from is empty: a requester-chest here that asks for iron-stick would be filled by robots (7 lie in this network)');
+  const WRONG = 'robots do not take from the requester-chest it puts into, and nothing else does: use a passive-provider-chest there', sink = await say(8.5, -12.5);
+  assert.deepEqual([sink.stands, sink.wrong_chest], [undefined, WRONG]);
+  const silo = await look('rocket-silo', 9.5, -4.5);
+  t.diagnostic(silo.rocket);
+  assert.ok(silo.rocket.includes(`1 processing-unit (59 in the passive-provider-chest at ${X - 18.5}, ${Y - 1.5})`) && silo.rocket.includes('1 rocket-fuel (none in this network)'), silo.rocket);
+  const rail = await look('assembling-machine-1', 0.5, -12.5);
+  t.diagnostic(rail.held_up);
+  assert.match(rail.held_up, /waits for .*iron-stick.* would be filled by robots \(7 lie in this network\)/);
+  const round = await lookAround.run(hands, { limit: 50, refresh: true }) as any;
+  t.diagnostic(JSON.stringify([round.entities.filter((e: any) => e.wrong_chest).length, round.more_inserters_stand]));
+  await truth(`local X, Y, s = ${X}, ${Y}, P.surface
+    for _, q in ipairs{{'inserter', 9.5, -13.5, 9.5, -12.5}, {'inserter', -2.5, -13.5, nil}} do for _, d in ipairs{0, 8} do
+      local i = s.create_entity{name = q[1], position = {X + q[2], Y + q[3]}, direction = d, force = P.force}
+      local south = i.pickup_position.y > i.position.y
+      if south == (q[4] ~= nil) then break end i.destroy()
+    end end return true`);
+  await sleep(1500);
+  assert.equal((await say(8.5, -12.5)).wrong_chest, undefined, 'an inserter takes from it now');
+  assert.equal((await say(-1.5, -12.5)).stands, 'the chest it takes from is empty', 'an inserter fills it now');
+  // a recycler that drops into the iron chest and has put out nothing yet; 'Trash unrequested' on the requester chest nothing else empties
+  await truth(`local X, Y, s = ${X}, ${Y}, P.surface
+    for _, y in ipairs{-13.5} do for _, x in ipairs{9.5, -2.5} do s.find_entity('inserter', {X + x, Y + y}).destroy() end end
+    s.find_entity('requester-chest', {X + 9.5, Y - 12.5}).get_logistic_point(defines.logistic_member_index.logistic_container).trash_not_requested = true
+    local into = {X + 3.5, Y - 12.5}
+    for _, d in ipairs{0, 4, 8, 12} do for dx = -3, 3 do for dy = -4, 4 do
+      local q = {X + 3.5 + dx / 2, Y - 12.5 + dy / 2}
+      if s.can_place_entity{name = 'recycler', position = q, direction = d, force = P.force} then
+        local r = s.create_entity{name = 'recycler', position = q, direction = d, force = P.force}
+        if math.abs(r.drop_position.x - into[1]) <= 0.5 and math.abs(r.drop_position.y - into[2]) <= 0.5 then return true end
+        r.destroy()
+      end
+    end end end error('no place for a recycler')`);
+  await sleep(1500);
+  assert.equal((await say(8.5, -12.5)).wrong_chest, undefined, 'robots take what it does not ask for');
+  assert.equal((await say(2.5, -12.5)).stands, 'the chest it takes from is empty', 'a recycler fills it');
+});
+
 test('none of it desynced the client', async () => {
   const before = (await p.self()).tick;
   await truth('game.force_crc() return true');

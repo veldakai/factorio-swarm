@@ -13,6 +13,7 @@ import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { readUnclaimed, type Pod } from '../../rig/src/unclaimed.ts';
 import type { Board } from './board.ts';
+import { afterAct } from './after-act.ts';
 import type { Chest } from './chests.ts';
 import { recentTrouble } from './self-defence.ts';
 import { itemsText } from './unclaimed.ts';
@@ -232,7 +233,7 @@ export function unclaimedDuty(o: UnclaimedDutyOptions): (signal?: AbortSignal) =
             if (cut) { why = cut; break; } // the walk was ended: that says nothing about the way
             const line = `${noWay(pod)} (${w.reason}): left alone for an hour.`;
             far.push(line);
-            if (o.board) await o.board.message(o.agent, 'all', line, null, true); else unreached.set(noWay(pod), now());
+            if (o.board) await afterAct(o.board, 'pod out of reach', () => o.board!.message(o.agent, 'all', line, null, true)); else unreached.set(noWay(pod), now());
             continue;
           }
           here = pod;
@@ -252,7 +253,7 @@ export function unclaimedDuty(o: UnclaimedDutyOptions): (signal?: AbortSignal) =
         const took = from.length ? `Took ${text(got)} out of the landed pod${from.length > 1 ? 's' : ''} at ${from.join('; ')}.${Object.keys(slots).length ? ` Of these ${text(slots)} went into your gun's ammunition slots (in_ammo_slots).` : ''}` : '';
         const said = from.length ? await settle(signal, until) : '';
         const line = [took, said, why ? `Not all: ${why}.` : ''].filter(Boolean).join(' ');
-        if (from.length) await o.board?.message(o.agent, 'all', `Unclaimed items: ${line}`, null, true);
+        if (from.length && o.board) await afterAct(o.board, 'items taken', () => o.board!.message(o.agent, 'all', `Unclaimed items: ${line}`, null, true));
         const all = [line, ...far].filter(Boolean).join(' '); // the board has the lines of far already
         return all ? report(`Unclaimed items (done for you): ${all}`, from.length > 0, from.length > 0) : undefined;
       } finally {

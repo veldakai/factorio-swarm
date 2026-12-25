@@ -17,8 +17,12 @@ type Shared = { seq: number; tasks?: ({ id: string } & Written)[]; messages: ({ 
 
 const take = (s: Page): Page => {
   const page: Page = {};
-  for (const k of PLACED) if (k in s) { page[k] = s[k]; delete s[k]; }
+  move(s, page, PLACED);
   return page;
+};
+/** Moves fields as they are: one nobody has read stays unread (board-file.ts). */
+const move = (from: Page, to: Page, keys: readonly string[]) => {
+  for (const k of keys) if (k in from) { Object.defineProperty(to, k, Object.getOwnPropertyDescriptor(from, k)!); delete from[k]; }
 };
 
 /** Puts the page of this surface into the state; the function it returns puts it away again and names the surface on what was written. */
@@ -31,7 +35,7 @@ export function openPage(state: object, surface: string): () => void {
     for (const t of s.tasks ?? []) if (Number(t.id.slice(1)) > from) t.surface = surface;
     for (const p of s.plans ?? []) if (Number(p.id.slice(1)) > from && !p.by.startsWith('human:')) p.surface = surface;
     (s.surfaces ??= {})[surface] = take(s);
-    Object.assign(s, home);
+    move(home, s, Object.keys(home));
   };
 }
 

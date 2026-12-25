@@ -68,4 +68,5 @@ Why it is so:
 ## Check
 
 - look_robots: few_robots names what the cell of construction-robot lacks: mend that first. Free robots in the network, chests' contents and requests, roboports without power.
+- Robots fill only requester and buffer chests and empty only provider, storage and buffer chests. A machine fed by robots takes from a requester chest; its product goes into a provider chest.
 - A request not met: no free logistic robot, chest outside the logistic square, or nothing in any provider or storage chest.

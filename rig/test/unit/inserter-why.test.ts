@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { isFault, keepsOut, WHY_LUA, whyText, type Why } from '../../src/inserter-why.ts';
-import { UNFILLED_LUA, unfilledText, type Unfilled } from '../../src/request-why.ts';
+import { LIES_LUA, liesText, UNFILLED_LUA, unfilledText, type Lies, type Unfilled } from '../../src/request-why.ts';
 import { heldUpLines } from '../../src/feed-chest.ts';
 import { placeLine } from '../../src/order-places.ts';
 import { hasLua } from './lua-fake.ts';
@@ -21,7 +21,7 @@ local function enc(v)
   return tostring(v)
 end
 local ST = {} for n, k in ipairs{'full_output', 'item_ingredient_shortage', 'no_ammo', 'working', 'waiting_for_source_items', 'waiting_for_space_in_destination', 'no_power', 'not_plugged_in_electric_network', 'no_fuel', 'no_filter', 'disabled_by_control_behavior'} do ST[k] = n end
-defines = {entity_status = ST, inventory = {chest = 1, crafter_output = 2, cargo_landing_pad_main = 3, roboport_material = 4}, logistic_member_index = {logistic_container = 0}}
+defines = {entity_status = ST, inventory = {chest = 1, crafter_output = 2, cargo_landing_pad_main = 3, roboport_material = 4, crafter_input = 5, lab_input = 6}, logistic_member_index = {logistic_container = 0}}
 prototypes = {recipe = {}, quality = {normal = {level = 0}, uncommon = {level = 1}, rare = {level = 2}}, item = setmetatable({}, {__index = function(_, n) return {type = (n:find('magazine') or n == 'rocket') and 'ammo' or 'item', ammo_category = {name = n == 'rocket' and 'rocket' or 'bullet'}, fuel_categories = n == 'coal' and {'chemical'} or nil} end})}
 local MAYBE = {pickup_target = 1, drop_target = 1, electric_network_id = 1, previous_recipe = 1}
 local function strict(t) return setmetatable(t, {__index = function(_, k) if MAYBE[k] then return nil end error((t.name or '?') .. ' has no member ' .. k) end}) end
@@ -44,7 +44,7 @@ local function ins(st, from, to, o)
     use_filters = f ~= nil, inserter_filter_mode = f and f.mode or 'whitelist', filter_slot_count = 5, get_filter = function(i) return f and f[i] end, get_control_behavior = function() return o.control end}
 end
 `;
-const lua = (body: string): any => JSON.parse(execFileSync('lua', ['-'], { input: `${GAME}${WHY_LUA}${UNFILLED_LUA}\nlocal function read() ${body} end\nio.write(enc(read() or {none = true}))`, encoding: 'utf8', timeout: 10_000 }));
+const lua = (body: string): any => JSON.parse(execFileSync('lua', ['-'], { input: `${GAME}${WHY_LUA}${UNFILLED_LUA}${LIES_LUA}\nlocal function read() ${body} end\nio.write(enc(read() or {none = true}))`, encoding: 'utf8', timeout: 10_000 }));
 const why = (body: string): Why | undefined => { const r = lua(body); return r.none ? undefined : r; };
 const says = (body: string) => { const w = why(body); return w && whyText(w); };
 const SRC = "'waiting_for_source_items'", FULL = "'waiting_for_space_in_destination'";
@@ -212,4 +212,81 @@ test('an inserter that waits at a requester chest without the tick: what lies in
   assert.deepEqual([isFault(w), keepsOut(w, ['advanced-circuit']), keepsOut(w, ['electronic-circuit'])], [true, true, false]);
   assert.match(whyText(at({ holds: '' })!), /that chest waits for advanced-circuit: 216 lie/);
   for (const o of [{ ticked: true }, { all: 0 }]) { const q = at(o)!; assert.deepEqual([q.buffers, isFault(q)], [undefined, false]); }
+});
+
+/** 25 Dec: a silo that waits, its inserter, an empty chest; o.near: Lua of what else stands round the chest (it is c). */
+const EMPTY = (o: { chest?: string; mode?: string; near?: string; robots?: number | 'none'; lies?: Record<string, number>; has?: number; filter?: string; lab?: boolean; /** The filter of the storage chest. */ keeps?: string } = {}) => {
+  const type = o.mode === '' ? 'container' : 'logistic-container', lies = Object.entries(o.lies ?? { 'processing-unit': 59 }).map(([n, k]) => `['${n}'] = ${k}`).join(', ');
+  return why(`local near = {}
+    local f = {name = 'player', current_research = {research_unit_ingredients = {{name = 'processing-unit'}}}, find_logistic_network_by_position = function() return ${o.robots === 'none' ? 'nil' : `{all_logistic_robots = ${o.robots ?? 5}, get_item_count = function(n) return ({${lies}})[n] or 0 end}`} end}
+    local c = strict{name = '${o.chest ?? 'passive-provider-chest'}', type = '${type}', force = f, prototype = {logistic_mode = '${o.mode ?? 'passive-provider'}'}, position = {x = 0, y = 0}, surface = {find_entities_filtered = function() return near end}, get_inventory = function() return inv{} end, storage_filter = ${o.keeps ? `{name = '${o.keeps}', quality = 'normal'}` : 'false'}}
+    local d = strict{name = 'rocket-silo', type = '${o.lab ? 'lab' : 'rocket-silo'}', force = f, status = ST.item_ingredient_shortage, prototype = {lab_inputs = {}}, get_recipe = function() return {ingredients = {{type = 'item', name = 'processing-unit', amount = 10}, {type = 'item', name = 'rocket-fuel', amount = 10}, {type = 'fluid', name = 'water', amount = 10}}}, 'normal' end,
+      get_inventory = function(n) return {get_item_count = function(i) return i == 'rocket-fuel' and 10 or ${o.has ?? 0} end} end}
+    ${o.near ? `near = {${o.near}}` : ''}
+    return W.why(ins(${SRC}, c, d, {${o.filter ? `filter = {mode = 'whitelist', {name = '${o.filter}'}}` : ''}}))`);
+};
+test('an empty chest that robots never fill, before a machine that lacks what lies in the network: what to put there instead', { skip }, () => {
+  const w = EMPTY()!, text = 'the chest it takes from is empty, and robots never fill a passive-provider-chest: replace it by a requester-chest that asks for processing-unit (59 lie in this network)';
+  assert.equal(whyText(w), text);
+  assert.deepEqual([isFault(w), keepsOut(w, ['processing-unit']), keepsOut(w, ['rocket-fuel'])], [true, true, false]);
+  const silo = { name: 'rocket-silo', x: 9, y: 9, lacks: ['processing-unit'], lines: [], hands: [], stands: [{ name: 'inserter', x: 4, y: 9, why: w }] };
+  assert.deepEqual(heldUpLines({ machines: [silo], lines: [] }), [`the rocket-silo at 9,9 waits for processing-unit; the inserter 4,9 that feeds it stands: ${text}`]);
+  assert.match(whyText(EMPTY({ chest: 'active-provider-chest', mode: 'active-provider' })!), /robots never fill an active-provider-chest: replace/);
+  assert.match(whyText(EMPTY({ chest: 'storage-chest', mode: 'storage', lies: {} })!), /robots never fill a storage-chest on demand: .* asks for processing-unit \(none lies in this network\)$/);
+  assert.equal(whyText(EMPTY({ chest: 'iron-chest', mode: '' })!), 'the chest it takes from is empty: a requester-chest here that asks for processing-unit would be filled by robots (59 lie in this network)');
+  assert.match(whyText(EMPTY({ lab: true })!), /asks for processing-unit \(59 lie/);
+  assert.match(whyText(EMPTY({ has: 9 })!), /asks for processing-unit/);
+});
+
+test('it says only that the chest is empty when something fills it, the machine lacks nothing, the good is nowhere, or no robots could bring it', { skip }, () => {
+  const plain = (o: Parameters<typeof EMPTY>[0], note: string) => { const w = EMPTY(o)!; assert.deepEqual([whyText(w), isFault(w)], ['the chest it takes from is empty', false], note); };
+  plain({ near: "{type = 'inserter', drop_target = c}" }, 'an inserter fills it');
+  plain({ near: "{type = 'loader-1x1', loader_container = c, loader_type = 'input'}" }, 'a belt end fills it');
+  plain({ near: "{type = 'mining-drill', drop_target = c}" }, 'a drill fills it');
+  plain({ near: "{type = 'furnace', drop_target = c, drop_position = {x = 0, y = 0}}" }, 'a recycler fills it');
+  plain({ near: "{type = 'furnace', drop_position = {x = 0.3, y = -0.5}}" }, 'a recycler that has put out nothing yet');
+  plain({ chest: 'storage-chest', mode: 'storage', keeps: 'processing-unit' }, 'its filter names the item: robots bring that there');
+  assert.ok(EMPTY({ chest: 'storage-chest', mode: 'storage', keeps: 'rocket-fuel' })!.never, 'filtered for something else');
+  assert.ok(EMPTY({ near: "{type = 'furnace', drop_position = {x = 0.6, y = 0}}, {type = 'furnace'}" })!.never, 'furnaces that put nothing there');
+  plain({ chest: 'iron-chest', mode: '', lies: {} }, 'an iron chest, nothing of it in the network');
+  plain({ has: 10 }, 'the machine has enough for the next one');
+  plain({ robots: 'none' }, 'no network');
+  plain({ robots: 0 }, 'no logistic robots');
+  plain({ filter: 'rocket-fuel' }, 'the filter does not let it through');
+  plain({ chest: 'buffer-chest', mode: 'buffer' }, 'robots do fill a buffer chest');
+  for (const near of ["{type = 'inserter', drop_target = {}, pickup_target = c}", "{type = 'loader', loader_container = c, loader_type = 'output'}", "{type = 'loader', loader_container = {}, loader_type = 'input'}"]) assert.ok(EMPTY({ near })!.never, near);
+});
+
+test('a machine that puts into a requester chest nothing empties: said also while it works, and not in a direct chain', { skip }, () => {
+  const out = (o: { status?: string; near?: string; mode?: string; from?: string; full?: boolean; net?: boolean; trash?: boolean } = {}) => why(`local near = {}
+    local f = {name = 'player', find_logistic_network_by_position = function() return ${o.net === false ? 'nil' : '{all_logistic_robots = 5}'} end}
+    local c = strict{name = 'requester-chest', type = 'logistic-container', force = f, prototype = {logistic_mode = '${o.mode ?? 'requester'}'}, position = {x = 0, y = 0}, surface = {find_entities_filtered = function() return near end}, get_inventory = function() return inv({{'copper-cable', 200}}, ${o.full ? 0 : 5}) end, get_logistic_point = function() return {trash_not_requested = ${o.trash ?? false}} end}
+    near = {${o.near ?? ''}}
+    return W.why(ins('${o.status ?? 'working'}', ${o.from ?? "machine({'copper-plate'}, nil, {{'copper-cable', 2}})"}, c, {hand = 'copper-cable'}))`);
+  const text = 'robots do not take from the requester-chest it puts into, and nothing else does: use a passive-provider-chest there', w = out()!;
+  assert.deepEqual([w.k, whyText(w), isFault(w)], ['sink', text, true]);
+  assert.equal(whyText(out({ status: 'waiting_for_space_in_destination', full: true })!), `the chest it puts into is full: 200 copper-cable; ${text}`);
+  assert.ok(out({ near: "{type = 'inserter', pickup_target = {}, drop_target = c}" }));
+  assert.equal(out({ near: "{type = 'inserter', pickup_target = c}" }), undefined, 'a machine takes from it by inserter');
+  assert.equal(out({ near: "{type = 'loader', loader_container = c, loader_type = 'output'}" }), undefined, 'a belt starts there');
+  assert.equal(out({ mode: 'passive-provider' }), undefined);
+  assert.equal(out({ from: "chest{{'copper-cable', 2}}" }), undefined, 'filled from a chest: no output of a machine');
+  assert.equal(out({ net: false }), undefined, 'outside any network');
+  assert.equal(out({ trash: true }), undefined, 'Trash unrequested is ticked: robots empty it');
+  const line = placeLine({ x: 1, y: 1, before: '' }, { surface: 'nauvis', seen: true, things: [{ n: 'inserter', x: 1, y: 1, on: true, status: 'working', why: w }] }, []);
+  assert.ok(line.endsWith(text) && !/stands/.test(line), line);
+});
+
+test('where an item lies in a network: the chest in sight that holds most, never what a requester chest has', { skip }, () => {
+  const at = (chests: string, count: number) => liesText(lua(`local F = {is_chunk_visible = function(_, p) return p[1] < 3 end}
+    local function c(name, mode, x, n) return {owner = {type = 'logistic-container', name = name, force = F, prototype = {logistic_mode = mode}, position = {x = x, y = 1.5}, get_inventory = function() return {get_item_count = function() return n end} end}} end
+    local l = {${chests}}
+    return lies({get_item_count = function() return ${count} end, passive_provider_points = {l[1]}, active_provider_points = {}, storage_points = {l[2]}, requester_points = {l[3]}}, 'x')`) as Lies);
+  const P = "c('passive-provider-chest', 'passive-provider', 1.5, 59)";
+  assert.equal(at(P, 59), '59 in the passive-provider-chest at 1.5, 1.5');
+  assert.equal(at(`${P}, c('storage-chest', 'storage', 5.5, 70), c('requester-chest', 'requester', 6.5, 900)`, 129), '129 in this network, 70 of them in the storage-chest at 5.5, 1.5');
+  assert.equal(at(`${P}, c('storage-chest', 'storage', 200.5, 70), c('buffer-chest', 'buffer', 6.5, 60)`, 189), '189 in this network, 60 of them in the buffer-chest at 6.5, 1.5');
+  assert.equal(at("c('passive-provider-chest', 'passive-provider', 200.5, 59)", 59), '59 in this network', 'out of sight');
+  assert.equal(at('', 0), 'none in this network');
+  assert.equal(liesText(undefined), 'no roboport covers this place');
 });

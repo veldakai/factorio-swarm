@@ -10,6 +10,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import { unfinishedMoves } from '../../rig/src/routines/move-drills.ts';
 import { FIGHT, MS_PER_TILE, OFFER_MS } from './belt-duty.ts';
 import type { Board } from './board.ts';
+import { afterAct } from './after-act.ts';
 import { recentTrouble } from './self-defence.ts';
 
 /** How often one agent looks. */
@@ -124,8 +125,8 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
         try {
           if (trip !== trips) return; // on another planet now, whose board page this is not: the claim lapses by itself
           const still = (await look()).find((f) => f.ore === x.f.ore && Math.hypot(f.at.x - x.f.at.x, f.at.y - x.f.at.y) <= SAME_TILES);
-          await say(!still ? 'moved.' : `${still.drills.length} still there after try ${x.tries + 1}${x.tries + 1 < TRIES ? '' : '; left for an hour'}.`);
-        } finally { await o.board.claimFuel(o.agent, [JOB_KEY], 0); }
+          await afterAct(o.board, 'drill job over', () => say(!still ? 'moved.' : `${still.drills.length} still there after try ${x.tries + 1}${x.tries + 1 < TRIES ? '' : '; left for an hour'}.`));
+        } finally { await o.board.claimFuel(o.agent, [JOB_KEY], 0).catch(() => []); } // it lapses by itself
       } };
     },
     offer: async () => {

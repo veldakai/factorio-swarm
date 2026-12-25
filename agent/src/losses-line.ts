@@ -198,7 +198,7 @@ export function lineMender(o: LineMenderOptions) {
       const why = await walk();
       if (why) return { ok: false, reason: why };
       await o.fresh?.();
-      picked = await board.losses(agent, (book) => book.list.filter((l) => !l.done && l.by === agent && l.call));
+      picked = await board.losses(agent, (book) => book.list.filter((l) => !l.done && l.by === agent && l.call), { read: true });
       if (!picked.length) return { ok: true, rebuilt: 0, still_open: 0 };
     }
     return buildBack(board, agent, picked, h, { signal, ready: quiet, ...(o.build ? { build: o.build } : {}),

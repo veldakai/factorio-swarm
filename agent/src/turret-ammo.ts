@@ -19,6 +19,7 @@ import { Cancelled, rest, stoppable, type StopHands } from '../../rig/src/cancel
 import { moves } from '../../rig/src/refuge.ts';
 import type { AttackLook } from '../../rig/src/attack-look.ts';
 import { lastSeen, standsLoaded, STANDS_MS, WALK_TILES_PER_S, type TurretFact, type TurretWork } from './board.ts';
+import { afterAct } from './after-act.ts';
 import { BEYOND_TILES } from './trips.ts';
 import { recentTrouble } from './self-defence.ts';
 import { loadsOf, type CarryLoad } from './carry.ts';
@@ -499,6 +500,8 @@ export function turretAmmoDuty(o: TurretAmmoOptions): (signal?: AbortSignal) => 
         if (/nothing to take/.test(got.reason)) note(reason); else if (signal?.aborted || /^stopped/.test(got.reason)) r.reason ??= reason; else fail(reason);
       }
     };
+    /** What the hands met at a turret, for the team. */
+    const loadedNote = (facts: TurretFact[]) => afterAct(o.board, 'turret loaded', () => o.board.turretLooks(o.agent, facts));
     /** Goes from turret to turret, the nearest next. rounds: how many may go in at most. */
     const handed: { name: string; x: number; y: number; item: string; count: number }[] = [];
     const visit = async (todo: Target[], item: string, rounds: () => Promise<number>): Promise<void> => {
@@ -550,17 +553,17 @@ export function turretAmmoDuty(o: TurretAmmoOptions): (signal?: AbortSignal) => 
           handed.push({ name: 'gun-turret', x: t.x, y: t.y, item, count: moved });
           if (item === PIERCING) { r.rounds += moved; r[t.low ? 'refilled' : 'changed']++; } else { r.plain += moved; r.refilled++; }
           const s = put.turrets?.[0];
-          await o.board.turretLooks(o.agent, [{ x: s?.x ?? t.x, y: s?.y ?? t.y, ammo: s?.holds ?? moved, kind: item, tick: await o.tick() }]);
+          await loadedNote([{ x: s?.x ?? t.x, y: s?.y ?? t.y, ammo: s?.holds ?? moved, kind: item, tick: await o.tick() }]);
         } else if (put.ok) { // it held enough of them already
           r.full = (r.full ?? 0) + 1;
-          await o.board.turretLooks(o.agent, [{ x: t.x, y: t.y, ammo: put.turrets?.[0]?.holds ?? EACH, kind: item, tick: await o.tick() }]);
+          await loadedNote([{ x: t.x, y: t.y, ammo: put.turrets?.[0]?.holds ?? EACH, kind: item, tick: await o.tick() }]);
         } else {
           skip.set(key(t), now() + SKIP_MS);
-          if (/full, or it does not take|left alone$/.test(put.reason ?? '')) await o.board.turretLooks(o.agent, [{ x: t.x, y: t.y, ammo: put.turrets?.[0]?.holds ?? 0, tick: await o.tick(), refused: item }]);
+          if (/full, or it does not take|left alone$/.test(put.reason ?? '')) await loadedNote([{ x: t.x, y: t.y, ammo: put.turrets?.[0]?.holds ?? 0, tick: await o.tick(), refused: item }]);
           if (/left alone$/.test(put.reason ?? '')) { r.full = (r.full ?? 0) + 1; continue; } // it holds a better kind
           fail(put.reason);
           // the body stands beside the place: neither the hands nor the screen find a turret there
-          if (put.reason === 'not found' && nearestTo(t, await o.hands.turrets()) >= 0.5) await o.board.turretLooks(o.agent, [{ x: t.x, y: t.y, ammo: 0, tick: await o.tick(), dead: true }]);
+          if (put.reason === 'not found' && nearestTo(t, await o.hands.turrets()) >= 0.5) await loadedNote([{ x: t.x, y: t.y, ammo: 0, tick: await o.tick(), dead: true }]);
         }
       }
     };

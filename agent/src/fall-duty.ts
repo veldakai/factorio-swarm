@@ -16,6 +16,7 @@ import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { FIGHT, MS_PER_TILE, OFFER_MS } from './belt-duty.ts';
 import type { Board } from './board.ts';
+import { afterAct } from './after-act.ts';
 import { fieldNamed, JOB_MS, moveCall, type DrillJob } from './drill-duty.ts';
 import { recentTrouble } from './self-defence.ts';
 
@@ -311,7 +312,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       const trip = trips;
       await say(x.key, `${o.agent} goes there.`);
       return { text: jobText(x.good, x.report, x.line), done: async () => {
-        try { if (trip === trips) await say(x.key, `${o.agent} is done there.`); } finally { await o.board.claimFuel(o.agent, [JOB_KEY], 0); }
+        try { if (trip === trips) await afterAct(o.board, 'fall job over', () => say(x.key, `${o.agent} is done there.`)); } finally { await o.board.claimFuel(o.agent, [JOB_KEY], 0).catch(() => []); } // it lapses by itself
       } };
     },
     offer: async () => {

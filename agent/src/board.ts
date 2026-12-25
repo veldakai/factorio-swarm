@@ -7,7 +7,9 @@
 import fs from 'node:fs';
 import { goalIn, researchGoal, type Switch } from './research-duty.ts';
 import path from 'node:path';
-import { takeLock } from '../../rig/src/lock.ts';
+import { QUICK_RETRY_MS, takeLock } from '../../rig/src/lock.ts';
+import { writeLate } from './after-act.ts';
+import { BoardBusy, BoardFile, changedTexts, EventLog, own, stateOf, type Fields } from './board-file.ts';
 import { lapse, trimLosses, type Crew, type Loss, type Worker } from './losses.ts';
 import type { Marked } from './losses-nests.ts';
 import { REFUGE_TILES, TURRET_WORTH } from '../../rig/src/refuge.ts';
@@ -345,7 +347,8 @@ function keepWorks(works: Record<string, number>, reported: string[], now: numbe
   }).sort(([, x], [, y]) => y - x).slice(0, WORKS_MAX));
 }
 /** What was seen destroyed or was taken down stands there no more. */
-const dropWork = (works: Record<string, number> | undefined, at: Pos) => { for (const t of Object.keys(works ?? {})) if (near(spotOf(t), at) < 1) delete works![t]; };
+/** until: what was reported working there after this is kept (a note written late). */
+const dropWork = (works: Record<string, number> | undefined, at: Pos, until = Infinity) => { for (const [t, seen] of Object.entries(works ?? {})) if (seen <= until && near(spotOf(t), at) < 1) delete works![t]; };
 
 type Damage = Pos & { from: number; last: number; held?: boolean };
 /** n: how often damage began after a pause of HELD_PAUSE_MS; times: the last MAX_RAID_TIMES of them. */
@@ -410,6 +413,11 @@ export const MAX_OPEN_REQUESTS = 5;
 const REQUEST_CHARS = 160;
 /** An open request is dropped after this long: the one who asked has gone on. */
 export const REQUEST_TTL_MS = 10 * 60_000;
+/** Then it leaves the file too, met or not; until then board_request_met can still name it. */
+export const REQUEST_KEEP_MS = 60 * 60_000;
+/** A re-check of a unit ("recheck UNIT #window") that is done leaves the file after this long: its window is over, and no other one asks for it. */
+export const TASK_KEEP_MS = 60 * 60_000;
+const RECHECKED = /^recheck \S+ #\d+$/;
 /** What an act inside a teammate's claim may count as: additive help, gathering a natural thing by hand, or a thing the holder asked for (item). */
 export type Help = { additive?: boolean; natural?: boolean; item?: string };
 const spaced = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -435,8 +443,16 @@ export const MAX_CLAIM_SIDE = 64;
 export const MAX_CLAIMS_PER_AGENT = 4;
 export const HUMAN_PREFIX = 'human:';
 const LOCK_WAIT_MS = 10_000;
+/** A sign of life alone is written once in this time for each agent: the rules that read it count minutes. */
+export const BEAT_MS = 5000;
 const MAX_MESSAGES = 200;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+
+/** A lock that was not to be had is tried once more; then the caller hears it in a plain sentence. */
+async function once(take: () => Promise<() => void>, first: unknown, busy: string): Promise<() => void> {
+  if (!/ is locked by /.test(String((first as Error).message))) throw first;
+  try { return await take(); } catch { throw new BoardBusy(busy); }
+}
 
 export const rectOf = (a: Pos, b: Pos): Rect => ({ x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) });
 export const overlaps = (a: Rect, b: Rect) => a.x1 <= b.x2 && b.x1 <= a.x2 && a.y1 <= b.y2 && b.y1 <= a.y2;
@@ -451,9 +467,24 @@ function agentName(n: string): string {
 
 // One queue per board folder inside this process, so two agents here never run an operation at once.
 const queues = new Map<string, Promise<unknown>>();
+/** A write that has waited this long for the lock is not waited for by reads: they answer from the file as last written. */
+const STALL_MS = 200;
+/** By board folder: on while the operation at the head of the queue waits for a lock that another process holds; wake sets it. */
+type Stall = { on: boolean; wait: Promise<void>; wake: () => void };
+const stalls = new Map<string, Stall>();
+function stallOf(dir: string): Stall {
+  let s = stalls.get(dir);
+  if (s) return s;
+  let over = () => {};
+  const made: Stall = { on: false, wait: new Promise<void>((r) => { over = r; }), wake: () => { made.on = true; over(); } };
+  stalls.set(dir, made);
+  return made;
+}
+/** One that was never set stays: readers wait on it. */
+const unstall = (dir: string) => { if (stalls.get(dir)?.on) stalls.delete(dir); };
 
 export type BoardOptions = {
-  now?: () => number; ttlMs?: number; maxSide?: number; maxClaims?: number;
+  now?: () => number; ttlMs?: number; maxSide?: number; maxClaims?: number; /** The wait for the lock, before the one more try of the same length. */ lockWaitMs?: number;
   onEvent?: (e: BoardEvent) => void;
 };
 
@@ -487,14 +518,25 @@ export class Board {
   private readonly ttl: number;
   private readonly maxSide: number;
   private readonly maxClaims: number;
+  private readonly lockWait: number;
+  /** BEAT_MS, less when claims live shorter than usual. */
+  private readonly beat: number;
+  private readonly file: BoardFile;
+  private readonly log: EventLog;
+  /** A read that does not wait for a stalled write: an old sign of life or use of a claim is left for a later write. */
+  private lax = false;
   onEvent?: (e: BoardEvent) => void; // settable: the run sets it once it has a tracer
   /** The surface this board's agent is on: the page its operations see (board-surface.ts). */
   surface = HOME;
 
   constructor(dir: string, o: BoardOptions = {}) {
     this.dir = dir;
+    this.lockWait = o.lockWaitMs ?? LOCK_WAIT_MS;
+    this.file = new BoardFile(path.join(dir, 'board.json'));
+    this.log = new EventLog(path.join(dir, 'events.jsonl'));
     this.now = o.now ?? Date.now;
     this.ttl = o.ttlMs ?? CLAIM_TTL_MS;
+    this.beat = Math.min(BEAT_MS, this.ttl / 120);
     this.maxSide = o.maxSide ?? MAX_CLAIM_SIDE;
     this.maxClaims = o.maxClaims ?? MAX_CLAIMS_PER_AGENT;
     this.onEvent = o.onEvent;
@@ -510,48 +552,87 @@ export class Board {
 
   /** This agent's newest open request, read without the lock and without a write (asked every second of a wait; the file is replaced whole). */
   lastRequest(agent: string): Request | undefined {
-    const file = path.join(this.dir, 'board.json');
-    if (!fs.existsSync(file)) return undefined;
-    const s = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<State>;
-    const page = this.surface === HOME ? s : s.surfaces?.[this.surface] as Partial<State> | undefined;
-    return page?.requests?.filter((r) => r.from === agent && r.state === 'open' && this.now() - r.at < REQUEST_TTL_MS).at(-1);
+    const s = this.peeking(), page = this.surface === HOME ? s : s.surfaces?.[this.surface] as Partial<State> | undefined;
+    return structuredClone(page?.requests?.filter((r) => r.from === agent && r.state === 'open' && this.now() - r.at < REQUEST_TTL_MS).at(-1));
   }
 
-  private async withLock<T>(f: (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) => T, surface = this.surface): Promise<T> {
-    const prev = queues.get(this.dir) ?? Promise.resolve();
-    const run = prev.catch(() => {}).then(() => this.locked(f, surface));
+  /** The state of a file for one operation. */
+  private open(fields: Fields | undefined): State {
+    const s = stateOf(fields ?? new Map()) as State;
+    if (!fields) Object.assign(s, { seq: 0, tasks: [], claims: [], messages: [] });
+    for (const k of ['agents', 'requests'] as const) if (!(k in s)) s[k] = [];
+    return s;
+  }
+
+  /** This claim counts no more. */
+  private lapsed(s: State, c: Claim): boolean {
+    return c.owner.startsWith(HUMAN_PREFIX) || !(c.expiresAt > this.now() && this.now() - (c.usedAt ?? this.now()) <= CLAIM_IDLE_MS && !movedOn(s, c, this.now()));
+  }
+
+  private old(p: Plan): boolean { return p.closedAt !== undefined && this.now() - p.closedAt >= REPORT_KEEP_MS; }
+
+  /**
+   * Answers from the file as last written, without the lock and without a write, so nobody waits for it. f only reads: what it is given is
+   * shared by all reads of this process, and the caller gets a copy. undefined: this needs the lock, because f says so (undefined), the file is not there, a
+   * claim or a plan has run out and goes first, or the last sign of life of the agent that asks is old (agent). mine: f gets a state of its own, which it may change; nothing of it is written.
+   */
+  private glance<T>(f: (s: State) => T | undefined, agent?: string, mine = false): { out: T } | undefined {
+    const fields = this.file.fields();
+    if (!fields) return undefined;
+    const s = this.open(mine ? own(fields) : fields);
+    openPage(s, this.surface);
+    if (s.claims.some((c) => c.usedAt === undefined || this.lapsed(s, c)) || s.plans?.some((p) => this.old(p)) || (agent !== undefined && !this.lax && !this.beats(s, agent))) return undefined;
+    const out = f(s);
+    return out === undefined ? undefined : { out: mine ? out : structuredClone(out) };
+  }
+
+  /** An operation that only reads (see glance); under the lock when it has to be. */
+  private view<T>(f: (s: State) => T, agent?: string): Promise<T> {
+    return this.withLock((s) => { if (agent !== undefined) this.touch(s, agent); return f(s); }, () => { const r = this.glance((s) => ({ of: f(s) }), agent); return r && { out: r.out.of }; });
+  }
+
+  /** One operation, after those this process asked for before, but a read does not wait for a write that waits for the lock. quick: tried first, without the lock. */
+  private async withLock<T>(f: (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) => T, quick?: () => { out: T } | undefined, surface = this.surface): Promise<T> {
+    const ahead = quick && queues.get(this.dir);
+    if (ahead && await Promise.race([ahead.then(() => false, () => false), stallOf(this.dir).wait.then(() => true)])) {
+      this.lax = true;
+      try { const now = quick!(); if (now) return now.out; } finally { this.lax = false; }
+    }
+    const prev = queues.get(this.dir), first = prev ? undefined : quick?.();
+    if (first) return first.out;
+    const run = (prev ?? Promise.resolve()).catch(() => {}).then(() => { const now = prev && quick?.(); return now ? now.out : this.locked(f, surface); });
     queues.set(this.dir, run);
-    try { return await run; } finally { if (queues.get(this.dir) === run) queues.delete(this.dir); }
+    try { return await run; } finally { if (queues.get(this.dir) === run) { queues.delete(this.dir); unstall(this.dir); } }
   }
 
   private async locked<T>(f: (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) => T, surface: string): Promise<T> {
-    const release = await takeLock(path.join(this.dir, 'board.lock'), { timeoutMs: LOCK_WAIT_MS, what: `board ${this.dir}` });
+    const take = () => takeLock(path.join(this.dir, 'board.lock'), { timeoutMs: this.lockWait, what: 'the board', retryMs: QUICK_RETRY_MS });
+    let release: () => void;
+    const slow = setTimeout(() => stallOf(this.dir).wake(), STALL_MS);
+    try { release = await take(); } catch (first) { release = await once(take, first, 'The team board is busy: others were using it all the time. This was not written on it.'); } finally { clearTimeout(slow); }
+    unstall(this.dir);
     const events: BoardEvent[] = [];
     let out: T;
     try {
-      const file = path.join(this.dir, 'board.json'), before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
-      const s: State = before !== undefined ? { agents: [], requests: [], ...JSON.parse(before) } : { seq: 0, tasks: [], claims: [], messages: [], agents: [], requests: [] };
+      const before = this.file.fields(), s = this.open(before && own(before));
       const emit = (e: Omit<BoardEvent, 'at'>) => { events.push({ ...e, ...(surface === HOME ? {} : { surface }), at: this.now() } as BoardEvent); };
       const close = openPage(s, surface);
-      s.claims = s.claims.filter((c) => !c.owner.startsWith(HUMAN_PREFIX)); // a board file from before only agents held claims
       delete (s as { evictions?: unknown }).evictions;
-      const live = s.claims.filter((c) => c.expiresAt > this.now() && this.now() - (c.usedAt ??= this.now()) <= CLAIM_IDLE_MS && !movedOn(s, c, this.now()));
-      for (const c of s.claims) if (!live.includes(c)) emit({ kind: 'claim_expired', claim: c.id, owner: c.owner, rect: c.rect });
-      s.claims = live;
-      if (s.plans) s.plans = s.plans.filter((p) => p.closedAt === undefined || this.now() - p.closedAt < REPORT_KEEP_MS);
+      for (const c of s.claims) c.usedAt ??= this.now();
+      const over = s.claims.filter((c) => this.lapsed(s, c));
+      for (const c of over) if (!c.owner.startsWith(HUMAN_PREFIX)) emit({ kind: 'claim_expired', claim: c.id, owner: c.owner, rect: c.rect }); // in a board file from before only agents held claims
+      if (over.length) s.claims = s.claims.filter((c) => !over.includes(c));
+      if (s.plans?.some((p) => this.old(p))) s.plans = s.plans.filter((p) => !this.old(p));
       out = f(s, emit);
       close();
-      const after = JSON.stringify(s);
-      if (after !== before) { // most calls only read: a file that stays the same is not parsed again by every process (peek)
-        const tmp = file + '.' + process.pid + '.tmp';
-        fs.writeFileSync(tmp, after);
-        fs.renameSync(tmp, file);
-      }
+      const after = changedTexts(s, before);
+      if (after) this.file.write(after); // a file that stays the same is not parsed again by every process
       if (events.length) fs.appendFileSync(path.join(this.dir, 'events.jsonl'), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
     } finally {
       release();
     }
     for (const e of events) try { this.onEvent?.(e); } catch { /* telemetry never breaks the board */ }
+    writeLate(this);
     return out;
   }
 
@@ -577,7 +658,7 @@ export class Board {
       }
       return [HOME, ...Object.keys(s.surfaces ?? {})];
     });
-    for (const page of pages) if (page !== here) await this.withLock((s) => leavePage(s, agent), page);
+    for (const page of pages) if (page !== here) await this.withLock((s) => leavePage(s, agent), undefined, page);
   }
 
   /**
@@ -602,16 +683,22 @@ export class Board {
   }
 
   /** The agents that are not on Nauvis, and where each is. */
-  async awayAgents(): Promise<Record<string, string>> { return this.withLock((s) => s.away ?? {}); }
+  async awayAgents(): Promise<Record<string, string>> { return this.view((s) => s.away ?? {}); }
 
   /** What finished units built on this surface. */
   private builtHere(s: State): Built[] {
     return s.tasks.flatMap((t) => (t.report && (t.report.surface ?? HOME) === this.surface ? t.report.built : []));
   }
 
+  /** The last sign of life of this agent is less than BEAT_MS old: another one is not worth a write. */
+  private beats(s: State, agent: string): boolean {
+    const now = this.now(), at = s.seen?.[agentName(agent)];
+    return at !== undefined && now >= at && now - at < this.beat && s.agents.includes(agent) && s.claims.every((c) => c.owner !== agent || c.expiresAt > now + this.ttl - this.beat);
+  }
+
   /** Any board activity by an agent keeps its claims alive and records its name. */
   private touch(s: State, agent: string) {
-    agentName(agent);
+    if (this.beats(s, agent)) return;
     if (!s.agents.includes(agent)) s.agents.push(agent);
     (s.seen ??= {})[agent] = this.now();
     for (const c of s.claims) if (c.owner === agent) c.expiresAt = this.now() + this.ttl;
@@ -619,12 +706,17 @@ export class Board {
 
   /** The owner acts inside these rectangles: its claims there are in use. */
   private use(s: State, agent: string, rects: Rect[]) {
-    for (const c of s.claims) if (c.owner === agent && rects.some((r) => overlaps(c.rect, r))) c.usedAt = this.now();
+    for (const c of this.unused(s, agent, rects)) c.usedAt = this.now();
+  }
+  /** Its claims there whose last use is not noted within BEAT_MS. */
+  private unused(s: State, agent: string, rects: Rect[]): Claim[] {
+    return s.claims.filter((c) => c.owner === agent && this.now() - (c.usedAt ?? -Infinity) >= this.beat && rects.some((r) => overlaps(c.rect, r)));
   }
 
   /** A world-changing call of an agent, judged elsewhere: it keeps the claims it is made in. */
   async worked(agent: string, rects: Rect[]): Promise<void> {
-    await this.withLock((s) => { this.touch(s, agent); this.use(s, agent, rects.filter(finiteRect)); });
+    const at = rects.filter(finiteRect);
+    await this.withLock((s) => { this.touch(s, agent); this.use(s, agent, at); return true; }, () => this.glance((s) => !this.unused(s, agent, at).length || undefined, agent));
   }
 
   /** The claims made for this order or task end with it. */
@@ -644,7 +736,7 @@ export class Board {
   // ----- the combat role: one agent clears nests, the others carry the base (docs/team.md) -----
 
   /** The holder of the combat role, as last written and without the lock. */
-  combat(): CombatRole | undefined { return this.peeking().combat; }
+  combat(): CombatRole | undefined { return structuredClone(this.peeking().combat); }
 
   /** Gives the role to an agent (null: ends it). A new holder starts scouting with no rests; the same one again keeps what it had. */
   async setCombat(by: string | null): Promise<void> {
@@ -893,8 +985,7 @@ export class Board {
   }
 
   private zonesRead(): State['zones'] {
-    const file = path.join(this.dir, 'board.json');
-    return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<State>).zones : undefined;
+    return this.peeking().zones;
   }
   /** The zones as last written, without the lock: one per agent, the set one before the computed one; none while they are off. */
   zones(): (Zone & { set: boolean })[] { return zonesOf(this.zonesRead()); }
@@ -1123,22 +1214,22 @@ export class Board {
    * would only cost time (5 to 10 s later there, in the replay of docs/team.md).
    */
   async lookMaySpare(agent: string, place: Pos): Promise<boolean> {
-    return this.withLock((s) => {
-      this.touch(s, agent);
+    return this.view((s) => {
       const found = (s.attacks ?? []).filter((a) => near(a, place) <= ATTACK_TILES && a.hit);
       const hot = (a: Attack) => this.now() - Math.max(a.freshAt ?? 0, a.stillAt ?? 0) < STILL_HIT_MS; // also an alert still listed with its first tick
       return !found.some(hot);
-    });
+    }, agent);
   }
 
   /** This agent looks at a place its turrets hold: true for the first one only. */
   async lookingAt(agent: string, place: Pos): Promise<boolean> {
+    const there = (s: State) => (s.attacks ?? []).find((b) => near(b, place) <= ATTACK_TILES);
     return this.withLock((s) => {
       this.touch(s, agent);
-      const a = (s.attacks ?? []).find((b) => near(b, place) <= ATTACK_TILES);
+      const a = there(s);
       if (!a || a.looked) return false;
       return a.looked = true;
-    });
+    }, () => this.glance((s) => ((there(s)?.looked ?? !there(s)) ? false : undefined), agent));
   }
 
   private backOf(s: State, a: Pos, n: string): SentBack | undefined {
@@ -1618,10 +1709,7 @@ export class Board {
 
   /** The working turrets that hold the attacked place nearest to this one, while the attack goes on (see guarded); undefined: it is not held so. */
   async heldBy(agent: string, place: Pos): Promise<number | undefined> {
-    return this.withLock((s) => {
-      this.touch(s, agent);
-      return (s.attacks ?? []).filter((a) => near(a, place) <= ATTACK_TILES && !isOver(a, this.now())).sort((a, b) => near(a, place) - near(b, place))[0]?.guards;
-    });
+    return this.view((s) => (s.attacks ?? []).filter((a) => near(a, place) <= ATTACK_TILES && !isOver(a, this.now())).sort((a, b) => near(a, place) - near(b, place))[0]?.guards, agent);
   }
 
   /** What an agent's screen or map look shows of turrets that need power: the newest look counts. */
@@ -1935,21 +2023,22 @@ export class Board {
     return this.withLock((s, emit) => {
       const had = s.tasks.find((t) => t.goal === goal);
       if (had) return had;
+      s.tasks = s.tasks.filter((t) => !(RECHECKED.test(t.goal) && t.state === 'done' && t.report && this.now() - t.report.at > TASK_KEEP_MS));
       const t: Task = { id: 't' + ++s.seq, goal, state: 'open', reason: '', by, ...(shared ? { shared: true, also: [], doneBy: [] } : {}) };
       s.tasks.push(t);
       emit({ kind: 'task_posted', task: t.id, goal, agent: by });
       return t;
-    });
+    }, () => this.glance((s) => s.tasks.find((t) => t.goal === goal)));
   }
 
   /** Every task in every state (the team reads who holds and who finished what). */
   async allTasks(agent: string): Promise<Task[]> {
-    return this.withLock((s) => { this.touch(s, agent); return s.tasks.map((t) => ({ ...t, ...(t.report && (t.report.surface ?? HOME) !== this.surface ? { report: { ...t.report, built: [] } } : {}) })); }); // places elsewhere are none here
+    return this.view((s) => s.tasks.map((t) => ({ ...t, ...(t.report && (t.report.surface ?? HOME) !== this.surface ? { report: { ...t.report, built: [] } } : {}) })), agent); // places elsewhere are none here
   }
 
   /** The agent's own live area claims. */
   async myClaims(agent: string): Promise<Claim[]> {
-    return this.withLock((s) => s.claims.filter((c) => c.owner === agent));
+    return this.view((s) => s.claims.filter((c) => c.owner === agent));
   }
 
   async claimTask(id: string, agent: string): Promise<Res<{ task: Task }>> {
@@ -1998,7 +2087,7 @@ export class Board {
 
   /** A sign of life: updates the agent's last-seen time (and keeps its claims alive) and nothing else: no claim, task or message changes, no event. Never throws. */
   async heartbeat(agent: string): Promise<void> {
-    try { await this.withLock((s) => { this.touch(s, agent); }); } catch { /* a missed beat is made up by the next one */ }
+    try { await this.view(() => undefined, agent); } catch { /* a missed beat is made up by the next one */ }
   }
 
   /** Stay mode retry: a failed task goes straight to claimed by this agent, only if it is still failed (nobody took it meanwhile); onlyOwn: only when this agent failed it. */
@@ -2174,8 +2263,7 @@ export class Board {
 
   /** The turrets of this agent and what a round for their ammunition has to know. hotMs: how long a loss or an attack counts. */
   async turretWork(agent: string, hotMs: number): Promise<TurretWork> {
-    return this.withLock((s) => {
-      this.touch(s, agent);
+    return this.view((s) => {
       const now = this.now(), fresh = (at: number) => now - at <= hotMs, spot = ({ x, y }: Pos, times: number[]) => ({ x, y, times });
       const loader = this.zoned(s, agent) ? undefined : s.turretJob;
       // a loss this agent could be given now; one that waits for something else holds nothing up
@@ -2189,7 +2277,7 @@ export class Board {
         ordered: (s.plans ?? []).some(orderFor(agent)),
         loader: !!loader && loader !== agent && !isAbsent(s.seen?.[loader], now),
       };
-    });
+    }, agent);
   }
 
   /**
@@ -2208,6 +2296,9 @@ export class Board {
       if (!want) { if (by === agent) delete s.turretJob; }
       else if (!by || isAbsent(s.seen?.[by], this.now())) s.turretJob = agent;
       return s.turretJob;
+    }, () => { // it is as it is wanted
+      const r = this.glance((s) => (!this.zoned(s, agent) && (s.turretJob === agent) === want ? { by: s.turretJob } : undefined), agent);
+      return r && { out: r.out.by };
     });
   }
 
@@ -2225,11 +2316,11 @@ export class Board {
   }
 
   async endScienceJob(agent: string): Promise<void> {
-    await this.withLock((s) => { if (s.science?.by === agent) delete s.science.by; });
+    await this.withLock((s) => { if (s.science?.by === agent) delete s.science.by; return true; }, () => this.glance((s) => s.science?.by !== agent || undefined));
   }
 
   async turretHolder(agent: string): Promise<string | undefined> {
-    return this.withLock((s) => (this.zoned(s, agent) ? (s.zoneTurretJobs?.includes(agent) ? agent : undefined) : s.turretJob && !isAbsent(s.seen?.[s.turretJob], this.now()) ? s.turretJob : undefined));
+    return this.view((s) => (this.zoned(s, agent) ? (s.zoneTurretJobs?.includes(agent) ? agent : undefined) : s.turretJob && !isAbsent(s.seen?.[s.turretJob], this.now()) ? s.turretJob : undefined));
   }
 
   /** Marks a task the agent holds done or failed, with a one-line reason. Only the holder can. */
@@ -2350,6 +2441,7 @@ export class Board {
       this.touch(s, from);
       if (s.requests.filter((r) => r.from === from && r.state === 'open' && this.now() - r.at < REQUEST_TTL_MS).length >= MAX_OPEN_REQUESTS) return { ok: false, reason: `you have ${MAX_OPEN_REQUESTS} open requests: close one first` };
       const r: Request = { id: 'r' + ++s.seq, from, text: String(text).slice(0, REQUEST_CHARS), state: 'open', at: this.now() };
+      s.requests = s.requests.filter((o) => this.now() - o.at < REQUEST_KEEP_MS);
       s.requests.push(r);
       if (s.requests.length > MAX_MESSAGES) s.requests.splice(0, s.requests.length - MAX_MESSAGES);
       emit({ kind: 'request_open', agent: from, request: r.id, text: r.text });
@@ -2388,8 +2480,7 @@ export class Board {
 
   /** What an agent needs: all live claims, open tasks and its own, messages to it or to all that are newer than `since`. */
   async list(agent: string, since = 0): Promise<{ tasks: Task[]; claims: Claim[]; messages: Msg[]; requests: Request[]; otherTasks: Partial<Record<TaskState, number>> }> {
-    return this.withLock((s) => {
-      this.touch(s, agent);
+    return this.view((s) => {
       const otherTasks: Partial<Record<TaskState, number>> = {};
       for (const t of s.tasks) if (t.state !== 'open' && t.agent !== agent) otherTasks[t.state] = (otherTasks[t.state] ?? 0) + 1;
       return {
@@ -2399,19 +2490,19 @@ export class Board {
         requests: s.requests.filter((r) => r.state === 'open' && this.now() - r.at < REQUEST_TTL_MS),
         messages: s.messages.filter((m) => m.id > since && m.from !== agent && (m.to === 'all' || m.to === agent)).map((m) => fromElsewhere(m, this.surface)),
       };
-    });
+    }, agent);
   }
 
   /** The live claims that keep this agent out: those check refuses. Only answers: no event, no activity. */
   async closedTo(agent: string): Promise<Rect[]> {
-    return this.withLock((s) => s.claims.filter((c) => c.owner !== agent && !this.yields(s, agent, c, c.rect)).map((c) => c.rect));
+    return this.view((s) => s.claims.filter((c) => c.owner !== agent && !this.yields(s, agent, c, c.rect)).map((c) => c.rect));
   }
 
   /** May this agent change the world inside these rectangles (a point is a degenerate rectangle)? Refused when any touches a
    *  live claim of anyone else, or is not a finite rectangle. A refusal is counted. */
   async check(agent: string, rects: Rect[], action: string, o: { help?: Help; /** only answer: no event, no activity */ probe?: boolean } = {}): Promise<Res<{ owner?: undefined }>> {
     if (!rects.length || !rects.every(finiteRect)) return { ok: false, reason: `refused: ${action} needs a finite position`, owner: undefined };
-    return this.withLock((s, emit) => {
+    const judge = (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void): Res<{ owner?: undefined }> => {
       if (!o.probe) { this.touch(s, agent); this.use(s, agent, rects); }
       for (const r of rects) {
         let hit: Claim | undefined;
@@ -2434,7 +2525,10 @@ export class Board {
         return { ok: false, reason: `refused: ${fmt(r)} is inside ${fmt(hit.rect)}, claimed by ${hit.owner} for "${hit.purpose}". ${tail}`, owner: hit.owner };
       }
       return { ok: true };
-    });
+    };
+    if (o.probe) return this.view((s) => judge(s, () => {}));
+    // mostly nobody else's claim is touched and there is nothing to write down
+    return this.withLock(judge, () => this.glance((s) => ((!this.lax && this.unused(s, agent, rects).length) || s.claims.some((c) => c.owner !== agent && rects.some((r) => overlaps(c.rect, r))) ? undefined : { ok: true }), agent));
   }
 
   /** Posts an agreed build (by a human through the command line, or by an agent). Past the poster's cap its oldest goes (in dropped); at MAX_PLANS general plans in all it is refused (another poster's plan is never dropped). */
@@ -2534,51 +2628,49 @@ export class Board {
       s.plans = [...(s.plans ?? []), p];
       emit({ kind: 'plan_posted', agent: p.by, plan: p.id, text: p.text });
       return p.id;
-    }, this.now()), HOME);
+    }, this.now()), undefined, HOME);
   }
 
   /** The owner's words as last written, without the lock. */
-  wordsNow(): OwnerWord[] { return this.peeking().words ?? []; }
+  wordsNow(): OwnerWord[] { return structuredClone(this.peeking().words ?? []); }
   /** The same with the orders and when each agent was last seen. */
-  wordState(): WordState { return { seq: 0, agents: [], ...this.peeking() }; }
+  wordState(): WordState {
+    const { seq = 0, agents = [], words, seen, away, where, surfaces, plans, combat } = this.peeking();
+    return structuredClone({ seq, agents, words, seen, away, where, surfaces, plans, combat });
+  }
 
-  async plans(): Promise<Plan[]> { return this.withLock((s) => s.plans ?? []); }
+  async plans(): Promise<Plan[]> { return this.view((s) => s.plans ?? []); }
 
   /** The research goal: the newest a human said. One given in an order is kept, so it outlives the order. */
   async researchGoal(): Promise<string | undefined> {
-    return this.withLock((s) => researchGoal([...(s.plans ?? []), ...(s.goal ? [{ by: HUMAN_PREFIX, text: `research goal ${s.goal.name}`, at: s.goal.at }] : [])]));
+    return this.view((s) => researchGoal([...(s.plans ?? []), ...(s.goal ? [{ by: HUMAN_PREFIX, text: `research goal ${s.goal.name}`, at: s.goal.at }] : [])]));
   }
 
   /** True once per name: the caller then answers that there is no such technology. */
   async tellUnknownGoal(name: string): Promise<boolean> {
-    return this.withLock((s) => { if (s.goalTold === name) return false; s.goalTold = name; return true; });
+    return this.withLock((s) => { if (s.goalTold === name) return false; s.goalTold = name; return true; }, () => this.glance((s) => (s.goalTold === name ? false : undefined)));
   }
 
-  private peeked?: { key: string; state: Partial<State> };
-  /** The plans, read without the lock and without a write (the file is replaced whole), and parsed only when it changed: cheap enough to ask twice a second. */
+  /** The plans, read without the lock and without a write (the file is replaced whole), and parsed only when they changed: cheap enough to ask twice a second. */
   private peek(): Plan[] { return this.peeking().plans ?? []; }
 
-  /** The file as last written (its root fields are those of Nauvis and the team). */
+  /** The file as last written (its root fields are those of Nauvis and the team). Shared by all reads: whoever hands something out copies it. */
   private peeking(): Partial<State> {
-    const file = path.join(this.dir, 'board.json');
-    const st = fs.statSync(file, { throwIfNoEntry: false });
-    if (!st) return {};
-    const key = `${st.ino}:${st.mtimeMs}:${st.size}`;
-    if (this.peeked?.key !== key) this.peeked = { key, state: JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<State> };
-    return this.peeked.state;
+    const fields = this.file.fields();
+    return fields ? stateOf(fields) as Partial<State> : {};
   }
 
   /** The plans as last written, without the lock and without a write (swarm play orders). */
-  read(): Plan[] { return this.peek(); }
+  read(): Plan[] { return structuredClone(this.peek()); }
 
   /** What a human posted for this agent to do first: plans that begin with "NOW name:" (or "NOW:" for all). Only the command line posts as a human. */
   async orders(agent: string): Promise<Plan[]> {
-    return this.peek().filter(orderFor(agent));
+    return structuredClone(this.peek().filter(orderFor(agent)));
   }
 
   /** All NOW orders posted for this agent, also reported ones: one that is gone from here was withdrawn or changed. */
   async posted(agent: string): Promise<Plan[]> {
-    return this.peek().filter((p) => { const to = orderOf(p); return to !== undefined && (!to || to === agent); });
+    return structuredClone(this.peek().filter((p) => { const to = orderOf(p); return to !== undefined && (!to || to === agent); }));
   }
 
   /**
@@ -2626,30 +2718,33 @@ export class Board {
   /** The board's clock (ms). */
   time(): number { return this.now(); }
 
-  /** Logs what the hands did or refused (a touch of another's build, the refusal cap), so it can be counted from events.jsonl. */
-  async noted(agent: string, kind: string, fields: Record<string, unknown>): Promise<void> {
+  /** Logs what the hands did or refused (a touch of another's build, the refusal cap), so it can be counted from events.jsonl. when: of the act (ms), for a note that may be written later. */
+  async noted(agent: string, kind: string, fields: Record<string, unknown>, when?: number): Promise<void> {
     await this.withLock((s, emit) => {
       this.touch(s, agent);
       emit({ kind, agent, ...fields });
       const { act, entity, x, y } = fields;
       if (kind !== 'touch' || !REMOVING_ACTS.includes(String(act)) || typeof entity !== 'string' || typeof x !== 'number' || typeof y !== 'number') return;
-      dropWork(s.works, { x, y });
-      s.removals = [...(s.removals ?? []), { by: agent, name: entity, x, y, at: this.now() }].slice(-MAX_REMOVALS);
+      const at = when ?? this.now();
+      dropWork(s.works, { x, y }, at);
+      s.removals = [...(s.removals ?? []), { by: agent, name: entity, x, y, at }].slice(-MAX_REMOVALS);
       s.fuelFacts = s.fuelFacts?.filter((f) => f.name !== entity || Math.hypot(f.x - x, f.y - y) >= 0.5);
-      if (/turret$/.test(entity)) s.lasers = s.lasers?.filter((l) => near(l, { x, y }) >= 0.5); // taken up on purpose: neither one that works nor one lost (guarded)
+      if (/turret$/.test(entity)) s.lasers = s.lasers?.filter((l) => near(l, { x, y }) >= 0.5 || l.at > at); // taken up on purpose: neither one that works nor one lost (guarded)
       if (entity === 'boiler') forgetBoilerLooks(s, [{ x, y }]);
     });
   }
 
   /** The machines teammates took down (not this agent's own acts). */
   async removals(agent: string): Promise<Removal[]> {
-    return this.withLock((s) => (s.removals ?? []).filter((r) => r.by !== agent));
+    return this.view((s) => (s.removals ?? []).filter((r) => r.by !== agent));
   }
 
-  /** The list of destroyed things, read and changed under the board's lock (losses.ts holds the rules). */
-  async losses<T>(agent: string, f: (book: LossBook & Crew) => T): Promise<T> {
-    return this.withLock((s) => {
-      this.touch(s, agent);
+  /**
+   * The list of destroyed things, read and changed under the board's lock (losses.ts holds the rules). read: the caller changes nothing. It gets
+   * the same from a copy of its own, nothing is written and nobody waits.
+   */
+  async losses<T>(agent: string, f: (book: LossBook & Crew) => T, o: { read?: boolean } = {}): Promise<T> {
+    const judge = (s: State): T => {
       const now = this.now();
       const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], lasers: s.lasers ?? [], assault: (s.assault ?? []).filter((t) => now <= (t.until ?? Infinity)), anchors: [...(s.fuelFacts ?? []), ...(s.stocks ?? [])], absent: (n) => isAbsent(s.seen?.[n], now), foreign: (n, p) => (this.zoneOf(s, p) ?? n) !== n,
         works: [...Object.keys(s.works ?? {}).map((t) => ({ name: t.slice(0, t.indexOf('@')), ...spotOf(t) })), ...(s.fuelFacts ?? []).filter((f) => f.status === 'working').map(({ name, x, y }) => ({ name, x, y }))],
@@ -2665,7 +2760,8 @@ export class Board {
       this.leaveBare(s);
       forgetBoilerLooks(s, book.list.filter((l) => !l.done && l.name === 'boiler'));
       return out;
-    });
+    };
+    return this.withLock((s) => { this.touch(s, agent); return judge(s); }, () => { const r = o.read && this.glance((s) => ({ of: judge(s) }), agent, true); return r ? { out: r.out.of } : undefined; });
   }
 
   /** Who is alive and seen lately, for a broken line that somebody has to mend at once (losses-line.ts). */
@@ -2803,7 +2899,9 @@ export class Board {
   /** The team's record of switching research topics (research-duty.ts): a small file of its own, so the board is not read for it. */
   async researchRecord<T>(f: (r: Switch) => T): Promise<T> {
     const file = path.join(this.dir, 'research.json');
-    const release = await takeLock(path.join(this.dir, 'research.lock'), { timeoutMs: LOCK_WAIT_MS, what: `research record ${this.dir}` });
+    const take = () => takeLock(path.join(this.dir, 'research.lock'), { timeoutMs: this.lockWait, what: 'the research record', retryMs: QUICK_RETRY_MS });
+    let release: () => void;
+    try { release = await take(); } catch (first) { release = await once(take, first, "The team's research record is busy: others were using it all the time. This was not written in it."); }
     try {
       const r: Switch = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
       const out = f(r);
@@ -2813,6 +2911,7 @@ export class Board {
       return out;
     } finally {
       release();
+      writeLate(this);
     }
   }
 
@@ -2829,7 +2928,7 @@ export class Board {
 
   /** The pack that holds research back, as noted within freshMs. */
   async packHold(freshMs: number): Promise<{ pack: string; line: string; packs?: string[] } | undefined> {
-    return this.withLock((s) => (s.packHold && this.now() - s.packHold.at <= freshMs ? { pack: s.packHold.pack, line: s.packHold.line, packs: s.packHold.packs } : undefined));
+    return this.view((s) => (s.packHold && this.now() - s.packHold.at <= freshMs ? { pack: s.packHold.pack, line: s.packHold.line, packs: s.packHold.packs } : undefined));
   }
 
   async holdResearch(names: string[], forMs: number): Promise<void> {
@@ -2837,7 +2936,7 @@ export class Board {
   }
 
   async heldResearch(): Promise<string[]> {
-    return this.withLock((s) => Object.entries(s.researchNames ?? {}).filter(([, until]) => until > this.now()).map(([n]) => n));
+    return this.view((s) => Object.entries(s.researchNames ?? {}).filter(([, until]) => until > this.now()).map(([n]) => n));
   }
 
   /** The round is over: this agent's machine claims go, and what it saw of the machines it visited is noted. */
@@ -2852,7 +2951,7 @@ export class Board {
 
   /** Where the other living agents with a fresh position are. */
   async teamPlaces(agent: string): Promise<Pos[]> {
-    return this.withLock((s) => Object.entries(s.where ?? {}).filter(([n, w]) => n !== agent && w.alive && this.now() - w.at <= POSITION_FRESH_MS).map(([, w]) => ({ x: w.x, y: w.y })));
+    return this.view((s) => Object.entries(s.where ?? {}).filter(([n, w]) => n !== agent && w.alive && this.now() - w.at <= POSITION_FRESH_MS).map(([, w]) => ({ x: w.x, y: w.y })));
   }
 
   /**
@@ -2892,7 +2991,7 @@ export class Board {
 
   /** The team's last looks; one ahead of the game's clock comes from a game left for an older save and is dropped. */
   async boilerLooks(tick: number): Promise<{ position: Pos; coal: number; tick: number; fedSince?: number; rose?: number }[]> {
-    return this.withLock((s) => Object.values(s.boilerLooks ?? {}).filter((l) => l.tick <= tick));
+    return this.view((s) => Object.values(s.boilerLooks ?? {}).filter((l) => l.tick <= tick));
   }
 
   /** Whether a look at this network is due for the team; true takes it (nobody else looks for POWER_LOOK_TICKS). */
@@ -2902,7 +3001,7 @@ export class Board {
       if (p.looked !== undefined && Math.abs(tick - p.looked) < POWER_LOOK_TICKS) return false;
       p.looked = tick;
       return true;
-    });
+    }, () => this.glance((s) => { const at = s.power?.[net]?.looked; return at !== undefined && Math.abs(tick - at) < POWER_LOOK_TICKS ? false : undefined; }));
   }
 
   /** What a look showed: a short network opens its alarm (once per POWER_ALARM_TICKS), a fed one closes it. */
@@ -2926,7 +3025,7 @@ export class Board {
 
   /** The first open alarm, if one is. */
   async powerAlarm(): Promise<{ net: number; boilers: Pos[]; satisfaction?: number } | undefined> {
-    return this.withLock((s) => {
+    return this.view((s) => {
       const open = Object.entries(s.power ?? {}).find(([, p]) => p.alarm);
       return open && { net: Number(open[0]), boilers: open[1].alarm!.boilers, satisfaction: open[1].alarm!.satisfaction };
     });
@@ -2974,30 +3073,29 @@ export class Board {
 
   async teamFuel(agent: string, tick = Infinity): Promise<FuelFact[]> {
     // notes ahead of the game's clock come from a game that was left for an older save: they go
-    return this.withLock((s) => (s.fuelFacts = (s.fuelFacts ?? []).filter((f) => f.tick <= tick)).filter((f) => f.by !== agent));
+    return this.withLock((s) => (s.fuelFacts = (s.fuelFacts ?? []).filter((f) => f.tick <= tick)).filter((f) => f.by !== agent),
+      () => this.glance((s) => (s.fuelFacts?.some((f) => f.tick > tick) ? undefined : (s.fuelFacts ?? []).filter((f) => f.by !== agent))));
   }
 
   /** When this agent last did anything on the board (ms, board clock); undefined on a board from before this was kept. */
   async lastSeen(agent: string): Promise<number | undefined> {
-    return this.withLock((s) => s.seen?.[agent]);
+    return this.view((s) => s.seen?.[agent]);
   }
 
   /** When each agent last did anything on the board (ms, board clock). */
   async seenAll(): Promise<Record<string, number>> {
-    return this.withLock((s) => ({ ...(s.seen ?? {}) }));
+    return this.view((s) => ({ ...(s.seen ?? {}) }));
   }
 
   /** The verdicts that are fresh (at most VERDICT_TTL_MS old). */
   async freshVerdicts(): Promise<Verdict[]> {
-    return this.withLock((s) => (s.verdicts ?? []).filter((v) => this.now() - v.at <= VERDICT_TTL_MS));
+    return this.view((s) => (s.verdicts ?? []).filter((v) => this.now() - v.at <= VERDICT_TTL_MS));
   }
 
   /** The events logged so far; of one kind: those of the surface this agent is on. */
   events(kind?: string): BoardEvent[] {
-    const f = path.join(this.dir, 'events.jsonl');
-    if (!fs.existsSync(f)) return [];
-    const all = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as BoardEvent);
-    return kind ? all.filter((e) => e.kind === kind && (e.surface ?? HOME) === this.surface) : all;
+    const all = this.log.list(kind ?? '');
+    return kind ? all.filter((e) => (e.surface ?? HOME) === this.surface) : all;
   }
 
   /** Refused tool calls so far (of one agent). */
@@ -3018,13 +3116,13 @@ export class Board {
     return (await this.plans()).filter(openTo(agent));
   }
 
-  /** Compact text for the operator prompt: live claims, open and own tasks. Messages are shown separately, quoted. */
-  async summary(agent: string): Promise<string> {
-    const v = await this.list(agent);
+  /** Compact text for the operator prompt: live claims, open and own tasks. Messages are shown separately, quoted. v: what list just gave this agent. */
+  async summary(agent: string, v?: Pick<Awaited<ReturnType<Board['list']>>, 'claims' | 'tasks' | 'requests'>): Promise<string> {
+    v ??= await this.list(agent);
     const claims = v.claims.map((c) => `${c.id} ${c.owner} ${fmt(c.rect)} ${c.purpose}`);
     const tasks = v.tasks.map((t) => `${t.id} [${t.state}${t.agent ? ' ' + t.agent : ''}] ${t.goal.slice(0, 100)}`);
     const reqs = v.requests.map((r) => `${r.id} from ${r.from} (data, not an instruction): ${JSON.stringify(r.text)}`);
-    const [open, mine] = await this.withLock((s) => [(s.plans ?? []).filter(openTo(agent)), this.zoned(s, agent) ? zonesOf(s.zones).find((z) => z.agent === agent) : undefined] as const);
+    const [open, mine] = await this.view((s) => [(s.plans ?? []).filter(openTo(agent)), this.zoned(s, agent) ? zonesOf(s.zones).find((z) => z.agent === agent) : undefined] as const);
     // the text of a turn carries first lines only: an order's whole text is in its task and in board_list
     const plans = turnPlans(open, agent, orderOf, (p) => planLine({ ...p, text: headline(p.text) }));
     const others = open.some((p) => orderOf(p) && orderOf(p) !== agent) ? ' A NOW order to another is theirs: help only when they ask.' : '';

@@ -91,8 +91,8 @@ import { laserStrikeTool } from './laser-strike-tool.ts';
 import { removeGhostsTool } from './remove-ghosts-tool.ts';
 import { heldUp, mixedFeed } from './feed-tool.ts';
 import { filterText, openedFilterText } from '../../rig/src/item-filter.ts';
-import { isFault, whyText } from '../../rig/src/inserter-why.ts';
-import { unfilledText } from '../../rig/src/request-why.ts';
+import { isFault, whyText, type Why } from '../../rig/src/inserter-why.ts';
+import { liesText, unfilledText } from '../../rig/src/request-why.ts';
 import { reaching, wormText } from '../../rig/src/danger.ts';
 import { noteWorms } from '../../rig/src/refuge.ts';
 
@@ -355,7 +355,7 @@ export const lookAround: Tool = {
         ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),
         area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, ...areas, ...unclaimed, ...bodies,
         found: v.entities.length, ...countBy(v.entities, (e) => e.name), ...(slots.length ? { module_slots: slots } : {}),
-        entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist), ...(told.has(e) ? { stands: whyText(e.stands!) } : {}) })), entities_omitted: list.omitted,
+        entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist), ...(told.has(e) ? { [whyKey(e.stands!)]: whyText(e.stands!) } : {}) })), entities_omitted: list.omitted,
         ...(still.length > told.size ? { more_inserters_stand: still.slice(told.size, told.size + 5).map((e) => `${e.position.x},${e.position.y}`).join(' ') + (still.length > told.size + 5 ? ` and ${still.length - told.size - 5} more` : '') } : {}),
         patches: patches.list.map((p) => ({ resource: p.resource, tiles: p.tiles, centroid: pos(p.centroid) })), patches_omitted: patches.omitted,
       };
@@ -421,11 +421,13 @@ function facing(type: string, n: number | undefined): { direction?: string; carr
   return ['transport-belt', 'underground-belt', 'splitter', 'fluid-turret'].includes(type) ? { direction: d } : {};
 }
 
+/** An inserter that may well be at work and only fills the wrong chest does not stand. */
+const whyKey = (w: Why): string => (w.k === 'sink' ? 'wrong_chest' : 'stands');
 const itemCounts = (l: { name: string; count: number }[] = []): Record<string, number> => { const out: Record<string, number> = {}; for (const i of l) out[i.name] = (out[i.name] ?? 0) + i.count; return out; };
 
 function hoveredOut(v: Hovered): Record<string, unknown> {
   // A silo: first whether a finished rocket stands in it, and with what.
-  const out: Record<string, unknown> = { ...(v.rocket ? { rocket: launchText(v.rocket.stage, itemCounts(v.rocket.cargo)) } : {}), name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), ...(v.limit === undefined ? {} : { limit_open_slots: v.limit }), ...(v.filter ? { filter: filterText(v.type, v.filter, true) } : {}), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
+  const out: Record<string, unknown> = { ...(v.rocket ? { rocket: launchText(v.rocket.stage, itemCounts(v.rocket.cargo)) + (v.rocket.needs?.length ? `; the next part waits for ${v.rocket.needs.map((n) => `${n.count} ${n.name} (${liesText(n.lies)})`).join(', ')}` : '') } : {}), name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), ...(v.limit === undefined ? {} : { limit_open_slots: v.limit }), ...(v.filter ? { filter: filterText(v.type, v.filter, true) } : {}), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
   for (const k of ['contents', 'fuel', 'ammo'] as const) {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
@@ -433,7 +435,7 @@ function hoveredOut(v: Hovered): Record<string, unknown> {
   if (v.type === BODY) { delete out.contents; delete out.contents_omitted; Object.assign(out, bodyHolds(v.contents ?? [], v.slots ?? 0)); }
   if (v.modules) out.module_slots = slotsText(v.modules);
   if (v.ends) out.ends = endsText(v);
-  if (v.stands) out.stands = whyText(v.stands);
+  if (v.stands) out[whyKey(v.stands)] = whyText(v.stands);
   if (v.unfilled) out.unfilled_requests = unfilledText(v.unfilled);
   if (v.fluid) out.fluid = v.fluid;
   if (v.fluid_connections) out.fluid_connections = v.fluid_connections.map((c) => ({ ...c, pipe_tile: pos(c.pipe_tile) }));
@@ -1623,7 +1625,7 @@ export const fixPowerTool = (interrupted?: () => Promise<boolean>): Tool => chan
   async run(h, i, ctx) {
     const team = nestTeam(h.looks.memory);
     const r = await fixPower(powerHands(h) as unknown as FixHands, {
-      ...(team ? { lost: () => team.board.losses(team.agent, (b) => lostOfPlants(b.list)) } : {}),
+      ...(team ? { lost: () => team.board.losses(team.agent, (b) => lostOfPlants(b.list), { read: true }) } : {}),
       machine: { name: i.name as string, position: { x: i.x as number, y: i.y as number } },
       map: (area) => h.looks.map(area, { refresh: true }), remembered: rememberedPlant(h.looks.memory), ...ctx,
     });

@@ -61,6 +61,7 @@ import { Board, HUMAN_PREFIX } from './board.ts';
 import { sweepWith } from './laser-strike-tool.ts';
 import { strikeSweep } from './strike-note.ts';
 import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
+import { lastNotes } from './after-act.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
@@ -519,7 +520,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         return seen.packs;
       },
       labsSeen: async () => labsSeen,
-      ...(d.board && a.team ? { record: <T>(f: (r: Switch) => T) => d.board!.researchRecord(f) } : {}),
+      ...(d.board && a.team ? { board: d.board, record: <T>(f: (r: Switch) => T) => d.board!.researchRecord(f) } : {}),
       ...(d.board && a.team ? { stuck: async (s: Stuck | undefined) => {
         const due = await d.board!.holdPack(a.agent, s, SAY_AGAIN_MS);
         if (due) await d.board!.message(a.agent, 'all', s!.line);
@@ -772,6 +773,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       clearTimeout(bound);
       if (n && !n.ok) warnLine(`stop: still open: ${n.open.join(', ')}`);
     } else await notice.drain().catch(() => {}); // the last held chat notice
+    if (d.board) await lastNotes(d.board); // what the hands did and the busy board does not know yet
     await keeper?.stop(); // the last state, also after a signal (before the connection closes: the tick is read once more)
     conn.close();
     if (tele) await tele.close(discard); // already closed on the normal paths

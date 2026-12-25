@@ -142,7 +142,7 @@ export function cutLook(o: CutLookOptions): { /** Between two steps, the hands f
     if (now() - looked < LOOK_MS || now() - asked < ASK_MS || trouble()) return;
     asked = now();
     const trip = trips, me = await o.hands.self();
-    const lost = await o.board.losses(o.agent, (b) => ({ due: b.list.some((l) => due(l, b.now)), behind: b.list.flatMap((l) => (l.cut && !l.done ? l.cut.spots.map(spotOf) : [])), base: [...b.anchors, ...(b.works ?? []), ...b.list].map(({ x, y }) => ({ x, y })) }));
+    const lost = await o.board.losses(o.agent, (b) => ({ due: b.list.some((l) => due(l, b.now)), behind: b.list.flatMap((l) => (l.cut && !l.done ? l.cut.spots.map(spotOf) : [])), base: [...b.anchors, ...(b.works ?? []), ...b.list].map(({ x, y }) => ({ x, y })) }), { read: true });
     const starts = stillSeen(o.memory, me.tick).filter((m) => !rests(key(m)) && !lost.behind.some((p) => dist(p, m) < 1));
     if (me.opened !== 'none' || me.cursor) return;
     const combat = await o.hands.combat();
@@ -223,7 +223,7 @@ export function namesCuts(reg: ToolRegistry, team?: { board: Pick<Board, 'losses
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<undefined>((done) => { timer = setTimeout(() => done(undefined), HINT_MS); });
       try {
-        const cut = await Promise.race([team.board.losses(team.agent, (b) => cutBehind(b.list, m, b.now)), late]);
+        const cut = await Promise.race([team.board.losses(team.agent, (b) => cutBehind(b.list, m, b.now), { read: true }), late]);
         return cut ? { ...r, cut_line: cut } : r;
       } catch { return r; } finally { clearTimeout(timer); } // the look's own answer stands
     } });

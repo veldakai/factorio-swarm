@@ -324,7 +324,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         const bad = badDrop(drop);
         if (bad) return { ok: false, reason: bad };
         for (const d of drop as Drop[]) dropped += await board.dropLosses(agent, d);
-        const to_rebuild = await board.losses(agent, (b) => { const open = b.list.filter(isListed); return [...cutLines(open, b.now), ...lossLines(open.filter((l) => !l.cut))]; });
+        const to_rebuild = await board.losses(agent, (b) => { const open = b.list.filter(isListed); return [...cutLines(open, b.now), ...lossLines(open.filter((l) => !l.cut))]; }, { read: true });
         const v = await board.list(agent);
         const view = listView({ plans: await board.planLines(agent), own: v.tasks.filter((t) => t.agent === agent), open: v.tasks.filter((t) => t.agent !== agent), claims: v.claims.map(claimText), requests: v.requests, rebuild: to_rebuild, messages: v.messages.map(quoted) });
         return { ok: true, ...(dropped ? { dropped } : {}), ...view, other_tasks: v.otherTasks };
@@ -456,7 +456,7 @@ export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTi
     /** The summary when it changed since the last step, plus new messages, quoted. */
     async beforeStep() {
       const v = await board.list(agent, lastMessage);
-      const sum = await board.summary(agent);
+      const sum = await board.summary(agent, v);
       const parts: string[] = [];
       if (sum !== lastSummary) { parts.push(sum); lastSummary = sum; }
       for (const m of v.messages) { parts.push(quoted(m)); lastMessage = Math.max(lastMessage, m.id); }

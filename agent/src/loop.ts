@@ -7,6 +7,7 @@ import { FINISH_TOOL, validateInput, type CostedHands, type Hands, type Tool, ty
 import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable, type EndWish, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
 import { saysUrgent } from './order-watch.ts';
+import { BoardBusy } from './board-file.ts';
 import type { Defence } from './self-defence.ts';
 
 /**
@@ -479,7 +480,7 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
         result = c.result;
       } catch (e) {
         const m = e instanceof Error ? e.message : String(e);
-        result = { ok: false, reason: m.startsWith('you are dead') ? m : `tool crashed: ${m}` }; // a death is a state of the game, not a crash
+        result = { ok: false, reason: m.startsWith('you are dead') || e instanceof BoardBusy ? m : `tool crashed: ${m}` }; // a death is a state of the game, not a crash; nor is a board others are using
       }
     }
   }

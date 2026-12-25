@@ -3,6 +3,7 @@
 import { buildPlan, planSeconds, MAX_ENTRIES } from '../../rig/src/routines/build-plan.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import type { Board, LossBook } from './board.ts';
+import { afterAct } from './after-act.ts';
 import { chestsWith, teamChests } from './chests.ts';
 import { planHands } from './hands-guard.ts';
 import { goClear, noClearing, sortGhosts, sortOut, TeamNests, type Marked, type Nest } from './losses-nests.ts';
@@ -392,13 +393,15 @@ export async function buildBack(board: Board, agent: string, asked: Loss[], h: H
       const unpowered = (l: Loss) => dark.left.some((p) => dist(p, l) < 0.5), done = plan.of.filter((l, k) => stands.has(k) && !unpowered(l));
       const refused = r.failed.flatMap((f) => (plan.of[f.index] ? [{ loss: plan.of[f.index]!, reason: f.reason }] : []));
       const after = await freeDrills(h, refused.filter((f) => f.reason.startsWith('no ore under it')).map((f) => f.loss));
-      const closed = await board.losses(agent, (book) => {
-        for (const l of book.list) if (done.some((d) => d.name === l.name && dist(d, l) < 0.5)) { l.done = true; release(l); } else if (l.name === 'gun-turret' && !l.done && unpowered(l)) l.dark = dark.tick;
-        return noteRefusals(book, agent, refused.map((f) => ({ ...f, free: before.has(f.loss) && after.has(f.loss) })));
-      });
+      const closed = await afterAct(board, 'losses built back', () => board.losses(agent, (book) => {
+        // the note may be written late: what fell again since is a new loss
+        const meant = (l: Loss, d: Loss) => d.name === l.name && dist(d, l) < 0.5 && l.tick <= d.tick;
+        for (const l of book.list) if (done.some((d) => meant(l, d))) { l.done = true; release(l); } else if (l.name === 'gun-turret' && !l.done && unpowered(l) && plan.of.some((d) => meant(l, d))) l.dark = dark.tick;
+        return noteRefusals(book, agent, refused.filter((f) => book.list.some((l) => meant(l, f.loss))).map((f) => ({ ...f, free: before.has(f.loss) && after.has(f.loss) })));
+      })) ?? [];
       h.looks.changed('inventory'); h.looks.changed('around'); h.looks.changed('at');
       // what the ghost knew and what stands there now; whether the plant runs again
-      const checked: { not_as_before?: string[]; not_checked?: string; not_running?: string[] } = done.length ? await plantRuns(h, done, () => board.losses(agent, (b) => lostOfPlants(b.list)), signal) : {};
+      const checked: { not_as_before?: string[]; not_checked?: string; not_running?: string[] } = done.length ? await plantRuns(h, done, () => board.losses(agent, (b) => lostOfPlants(b.list), { read: true }), signal) : {};
       if (unread) checked.not_checked = `which ghosts lie there (built as the team noted it): ${unread}`;
       else if (done.length) {
         try {

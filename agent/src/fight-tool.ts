@@ -371,7 +371,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     const fallenThere = async (worm: Worm): Promise<string> => {
       const memory = h.looks?.memory, team = memory && nestTeam(memory);
       if (!team || !body) return '';
-      try { return endIt(await team.board.losses(team.agent, (b) => b.list.filter((l) => !l.done && off(l) <= GIVEN_UP_TILES)), [{ ...worm, worm: true }], noClearing(memory, body.tick)); } catch { return ''; } // a busy board
+      try { return endIt(await team.board.losses(team.agent, (b) => b.list.filter((l) => !l.done && off(l) <= GIVEN_UP_TILES), { read: true }), [{ ...worm, worm: true }], noClearing(memory, body.tick)); } catch { return ''; } // a busy board
     };
     const nothing = (ok: boolean, reason: string, worm?: Worm, more = ''): ToolResult => {
       if (poll) clearInterval(poll);

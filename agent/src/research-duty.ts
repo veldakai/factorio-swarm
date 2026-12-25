@@ -7,6 +7,7 @@ import type { ResearchView, Tech } from '../../rig/src/research.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import type { ToolRegistry } from './tools.ts';
 import { HUMAN_PREFIX } from './board.ts';
+import { afterAct } from './after-act.ts';
 import { CHANGE_MS, comesBack, scarcest, shortOf, standIn, standsOn, type First, type Stood, type Supply, type Wish, type Wished } from './research-order.ts';
 
 const NOT_QUEUED = 'technology was not queued';
@@ -169,6 +170,8 @@ export type SwitchRecord = <T>(f: (r: Switch) => T) => Promise<T>;
 export type DutyOptions = {
   /** The team's record of switching (the board). Absent: this agent alone. */
   record?: SwitchRecord;
+  /** The board of that record: with it a write after an act that finds the record busy is kept and made later (after-act.ts). */
+  board?: object;
   /** Each science pack the team saw lying in labs and chests. Also shares what this agent saw. */
   stock?: () => Promise<Record<string, number>>;
   /** After stock: has anyone seen inside a lab? If not, a pack neither made nor in stock is unknown, not 0. Absent: yes. */
@@ -273,7 +276,11 @@ export function researchDuty(o: DutyOptions) {
       }
       return false;
     }
-    await record((r) => { r.put = tech; r.first = { name: tech.name, at: now(), by: 'duty' }; r.queue = got.queue; r.queueAt = now(); noted(r); });
+    const at = now();
+    await afterAct(o.board ?? record, 'research put first', () => record((r) => {
+      if (r.first && r.first.at > at && (r.first.by || r.first.name !== tech.name)) return; // written late: somebody put another one first since
+      r.put = tech; r.first = { name: tech.name, at, by: 'duty' }; r.queue = got.queue; r.queueAt = at; noted(r);
+    }));
     seen = got.queue; last = { name: tech.name, progress: tech.progress }; since = undefined; pace = undefined;
     await o.stuck?.(undefined);
     return true;

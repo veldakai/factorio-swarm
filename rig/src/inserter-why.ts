@@ -9,18 +9,20 @@ export type Why = {
   /** filter: nothing at its source passes the filter. unwanted: the target cannot use what lies there. condition: a circuit or logistic condition is not met.
    *  limit: the only conditions not met cap the stock of an item, as in a mall: it has what was asked for (has).
    *  full: the target has no room. enough: the machine has its fill. hand: it holds what the target cannot use. bare, ghost, empty: nothing to take from. */
-  k: 'filter' | 'unwanted' | 'condition' | 'full' | 'enough' | 'hand' | 'limit' | 'bare' | 'ghost' | 'empty' | 'no_power' | 'unplugged' | 'no_fuel';
+  k: 'filter' | 'unwanted' | 'condition' | 'full' | 'enough' | 'hand' | 'limit' | 'bare' | 'ghost' | 'empty' | 'no_power' | 'unplugged' | 'no_fuel' | 'sink';
   mode?: 'whitelist' | 'blacklist'; /** What the filter names. */ takes?: string[]; /** The circuit network sets the filter. */ wired?: boolean;
   /** What it takes from and puts into, with the kind of thing. */ from?: string; fromType?: string; into?: string; intoType?: string;
   /** What lies at its source, or in a full target: the most useful three. */ has?: WhyItem[]; /** Kinds not named in has. */ more?: number;
   /** Slots in front of the red bar. */ bar?: number; /** enough: the machine stands because its own output is full. */ clogged?: true;
   conditions?: { by: 'circuit' | 'logistic'; a?: string; op: string; b: string }[];
+  /** empty: what the machine behind it lacks, with how many lie in the robot network of that chest, which robots never fill and nothing else does. */ never?: WhyItem[];
+  /** It puts what a machine makes into this requester chest, which nothing empties: robots do not either. sink: nothing else is wrong with it, it may be at work. */ sink?: string;
   /** It takes from a requester chest that waits for these: so many lie in buffer chests, and the chest has not the tick to take from those. */ buffers?: WhyItem[]; /** And with the tick this item would go round (CIRCLE_LUA). */ circle?: string;
 };
 
 /**
  * Lua: local W = a table with why(inserter) (nil when it works or nothing visible says why), passes(inserter or loader, item, quality),
- * uses(machine, item, quality) and recipeOf(machine). Reads only; needs nothing around it.
+ * uses(machine, item, quality), recipeOf(machine) and short(machine): the items it holds less of than it takes at once. Reads only; needs nothing around it.
  */
 export const WHY_LUA = `local W = (function()
 ${UNFILLED_LUA}  local S = defines.entity_status
@@ -214,8 +216,68 @@ ${UNFILLED_LUA}  local S = defines.entity_status
     if (h or not BELT[s.type]) and uses(d, good[1].name, good[1].quality) then return enough(good) end
     return nil
   end
+  local function short(m)
+    local l, t = {}, m.type
+    if t == 'lab' then
+      local inv, r = m.get_inventory(defines.inventory.lab_input), m.force.current_research
+      for _, i in ipairs(r and r.research_unit_ingredients or {}) do if inv.get_item_count(i.name) == 0 then l[#l + 1] = i.name end end
+    elseif MACHINE[t] then
+      local r, inv = recipeOf(m), m.get_inventory(defines.inventory.crafter_input)
+      for _, i in ipairs(r and inv and r.ingredients or {}) do if i.type == 'item' and inv.get_item_count(i.name) < i.amount then l[#l + 1] = i.name end end
+    end
+    return l
+  end
+  -- whether anything but a hand or a robot puts into this chest (drop_target) or takes out of it (pickup_target)
+  local function joined(c, side)
+    local p = c.position
+    -- a drill or a recycler that drops into it; the target fills in only with the first piece, the place is known before
+    local function drops(t)
+      local ok, q = pcall(function() return t.drop_position end) q = ok and q or nil
+      return t.drop_target == c or q and math.abs(q.x - p.x) <= 0.5 and math.abs(q.y - p.y) <= 0.5
+    end
+    for _, t in ipairs(c.surface.find_entities_filtered{type = {'inserter', 'loader', 'loader-1x1', 'mining-drill', 'furnace'}, force = c.force, area = {{p.x - 4, p.y - 4}, {p.x + 4, p.y + 4}}}) do
+      if t.type == 'inserter' then if t[side] == c then return true end
+      elseif t.type == 'mining-drill' or t.type == 'furnace' then if side == 'drop_target' and drops(t) then return true end
+      elseif t.loader_container == c and (t.loader_type == 'input') == (side == 'drop_target') then return true end
+    end
+    return false
+  end
+  local function robots(c)
+    local net = c.force.find_logistic_network_by_position(c.position, c.surface)
+    return net and net.all_logistic_robots > 0 and net or nil
+  end
+  local function modeOf(c) return c.type == 'logistic-container' and c.prototype.logistic_mode end
+  -- an empty chest that only hands fill, while the machine behind lacks something a requester chest would get
+  local function never(i)
+    local s, d = i.pickup_target, i.drop_target
+    if not s or not d or not CHEST[s.type] then return nil end
+    local mode, l = modeOf(s), {}
+    if mode == 'requester' or mode == 'buffer' then return nil end
+    local kept = mode == 'storage' and s.storage_filter -- robots do bring a storage chest what its filter names
+    kept = kept and str(kept.name)
+    for _, n in ipairs(short(d)) do if n ~= kept and passes(i, n) then l[#l + 1] = {name = n} end end
+    local net = #l > 0 and not joined(s, 'drop_target') and robots(s)
+    if not net then return nil end
+    local o = {}
+    for _, x in ipairs(l) do
+      x.count = net.get_item_count(x.name)
+      if mode or x.count > 0 then o[#o + 1] = x end
+    end
+    return #o > 0 and o or nil
+  end
+  local function sink(i)
+    local d = i.drop_target
+    if not d or modeOf(d) ~= 'requester' then return nil end
+    local s = i.pickup_target
+    if not s or not MACHINE[s.type] then return nil end
+    local at = d.get_logistic_point(defines.logistic_member_index.logistic_container)
+    if at and at.trash_not_requested then return nil end -- 'Trash unrequested' is ticked: robots empty it
+    return not joined(d, 'pickup_target') and robots(d) and d.name or nil
+  end
   local function whole(i)
-    local o = why(i)
+    local o, to = why(i), sink(i)
+    if to then o = o or {k = 'sink'} o.sink = to end
+    if o and o.k == 'empty' then o.never = never(i) end
     if not o or not (o.k == 'empty' or o.k == 'enough' or o.k == 'filter' or o.k == 'unwanted') then return o end
     local s = i.pickup_target
     if s and s.type == 'logistic-container' and s.prototype.logistic_mode == 'requester' and not s.request_from_buffers then
@@ -223,7 +285,7 @@ ${UNFILLED_LUA}  local S = defines.entity_status
     end
     return o
   end
-  return {why = whole, passes = passes, uses = uses, recipeOf = recipeOf}
+  return {why = whole, passes = passes, uses = uses, recipeOf = recipeOf, short = short}
 end)()
 `;
 
@@ -233,11 +295,11 @@ const isBelt = (type?: string) => /belt|splitter|loader/.test(type ?? '');
 const place = (name?: string, type?: string) => (/container/.test(type ?? '') ? 'chest' : isBelt(type) ? 'belt' : name ?? 'thing there');
 
 /** Something is wrong with it: not that its target has enough, that a stock limit is reached, or that nothing has come yet. What lies on a belt or in a machine changes by itself, so only a chest of the wrong items is a fault. */
-export const isFault = (w: Why): boolean => !!list<WhyItem>(w.buffers).length || (w.k === 'filter' || w.k === 'unwanted' ? /container/.test(w.fromType ?? '') : !['full', 'enough', 'empty', 'limit'].includes(w.k));
+export const isFault = (w: Why): boolean => !!w.sink || !!list<WhyItem>(w.never).length || !!list<WhyItem>(w.buffers).length || (w.k === 'filter' || w.k === 'unwanted' ? /container/.test(w.fromType ?? '') : !['full', 'enough', 'empty', 'limit'].includes(w.k));
 
 /** Whether this keeps one of the items a machine lacks out of it, as far as can be told. */
 export function keepsOut(w: Why, lacks: string[]): boolean {
-  if (list<WhyItem>(w.buffers).some((b) => lacks.includes(b.name))) return true;
+  if ([...list<WhyItem>(w.buffers), ...list<WhyItem>(w.never)].some((b) => lacks.includes(b.name))) return true;
   if (['full', 'enough', 'empty', 'limit', 'hand'].includes(w.k)) return false; // hand: said by HeldUp.machines.hands
   if (w.k !== 'filter' || !lacks.length || w.more || lacks.some((l) => l === 'fuel' || l === 'ammunition')) return true;
   return [...list<WhyItem>(w.has).map((h) => h.name), ...list<string>(w.takes)].some((n) => lacks.includes(n));
@@ -245,8 +307,18 @@ export function keepsOut(w: Why, lacks: string[]): boolean {
 
 /** The reason in a few words. first: items to name before others. */
 export function whyText(w: Why, first: string[] = []): string {
+  const sink = w.sink ? `robots do not take from the ${w.sink} it puts into, and nothing else does: use a passive-provider-chest there` : '';
+  if (w.k === 'sink') return sink;
   const b = list<WhyItem>(w.buffers).slice(0, 2);
-  return reason(w, first) + (b.length ? `; that chest waits for ${b.map((x) => x.name).join(' and ')}: ${b.map((x) => x.count).join(' and ')} lie in buffer chests, but it does not take from them: ${tickAdvice(w.circle)}` : '');
+  return reason(w, first) + neverText(w) + (sink && `; ${sink}`) + (b.length ? `; that chest waits for ${b.map((x) => x.name).join(' and ')}: ${b.map((x) => x.count).join(' and ')} lie in buffer chests, but it does not take from them: ${tickAdvice(w.circle)}` : '');
+}
+/** After "the chest it takes from is empty": why it stays so, what to put there and how much of that the network has. */
+function neverText(w: Why): string {
+  const l = list<WhyItem>(w.never).slice(0, 3), items = l.map((x) => x.name).join(', ');
+  if (!l.length) return '';
+  const lie = l.length === 1 ? (l[0]!.count ? `${l[0]!.count} lie in this network` : 'none lies in this network') : `${l.map((x) => `${x.count} ${x.name}`).join(', ')} in this network`;
+  return w.fromType === 'container' ? `: a requester-chest here that asks for ${items} would be filled by robots (${lie})`
+    : `, and robots never fill ${/^[aeiou]/.test(w.from ?? '') ? 'an' : 'a'} ${w.from}${/storage/.test(w.from ?? '') ? ' on demand' : ''}: replace it by a requester-chest that asks for ${items} (${lie})`;
 }
 function reason(w: Why, first: string[]): string {
   const has = [...list<WhyItem>(w.has)].sort((a, b) => Number(first.includes(b.name)) - Number(first.includes(a.name)));
@@ -271,5 +343,6 @@ function reason(w: Why, first: string[]): string {
     case 'no_power': return 'its network gives no power';
     case 'unplugged': return 'no pole reaches it';
     case 'no_fuel': return 'it has no fuel';
+    case 'sink': return '';
   }
 }

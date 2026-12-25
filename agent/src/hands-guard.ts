@@ -18,6 +18,7 @@
 // stop line and nothing else while the claim holds; after MAX_REFUSALS in a run every further attempt gets one summary line. Upkeep,
 // filler and gather ask hands.spots and skip a spot that was refused.
 import type { Board, Rect } from './board.ts';
+import { afterAct } from './after-act.ts';
 import { clipChat, gpsTag, richLine, tagPlaces } from '../../rig/src/chat-text.ts';
 import { isNatural, type Ownership, type OwnershipMode } from './ownership.ts';
 import type { FullHands, Hands } from './tools.ts';
@@ -157,7 +158,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   const early = async (label: string, p: Pos): Promise<Refusal | undefined> => {
     if (total >= MAX_REFUSALS) {
       total++;
-      if (!capNoted) { capNoted = true; await o.board.noted(o.agent, 'refusal_cap', { refusals: MAX_REFUSALS }); }
+      if (!capNoted) { capNoted = true; await afterAct(o.board, 'refusal cap', () => o.board.noted(o.agent, 'refusal_cap', { refusals: MAX_REFUSALS })); }
       return { ok: false, refused: true, repeat: true, reason: 'refused: ' + MAX_REFUSALS + ' refusals in this run. Stop trying what is refused and work on something else.' };
     }
     const again = claimRefused.get(key(label, p));
@@ -181,10 +182,15 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   };
 
   type Group = 'additive' | 'changing';
-  /** Records one touch of another's build: an event (who, whose, what act, group, reason, where) and the counters. */
+  /** The event of a touch, with the time of the act: written late it says nothing about what was built there since. */
+  const noteTouch = async (verb: string, fields: Record<string, unknown>): Promise<void> => {
+    const when = o.board.time();
+    await afterAct(o.board, `touch ${verb}`, () => o.board.noted(o.agent, 'touch', fields, when));
+  };
+  /** Records one touch of another's build, after the act: an event (who, whose, what act, group, reason, where) and the counters. */
   const touch = async (verb: string, group: Group, e: Ent, owner: string | undefined, why: string, coded: boolean) => {
     stats[group]++;
-    await o.board.noted(o.agent, 'touch', { act: verb, group, mode, entity: e.name, x: e.position.x, y: e.position.y, owner: owner ?? 'unknown', ...(why ? { reason: why } : {}), ...(coded ? { coded: true } : {}) });
+    await noteTouch(verb, { act: verb, group, mode, entity: e.name, x: e.position.x, y: e.position.y, owner: owner ?? 'unknown', ...(why ? { reason: why } : {}), ...(coded ? { coded: true } : {}) });
   };
 
   /** A teammate placed it within FRESH_TICKS: it is still building there. */
@@ -209,7 +215,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     if (!isNatural(e.name) && o.own.owns(e.name, p)) {
       // A removal of its own goes on the board too (no chat line, no touch count): teammates forget the machine instead of walking to it.
       if (verb !== 'mine' && verb !== 'pick_up_entity') return {};
-      return { after: () => o.board.noted(o.agent, 'touch', { act: verb, group, mode, entity: e.name, x: p.x, y: p.y, owner: o.agent, ...(coded ? { coded: true } : {}) }) };
+      return { after: () => noteTouch(verb, { act: verb, group, mode, entity: e.name, x: p.x, y: p.y, owner: o.agent, ...(coded ? { coded: true } : {}) }) };
     }
     // Cooperation: additive help, taking items out and hand-gathering of natural things (ore not under another's drill) pass inside a
     // teammate's claim: a claim keeps two builders off one spot, what the machines make belongs to the team.

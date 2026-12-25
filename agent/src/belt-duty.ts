@@ -9,6 +9,7 @@ import type { Looks } from '../../rig/src/looks.ts';
 import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import type { Board } from './board.ts';
+import { afterAct } from './after-act.ts';
 import { recentTrouble } from './self-defence.ts';
 import type { UpkeepReport } from './upkeep.ts';
 
@@ -266,9 +267,9 @@ export function beltJob(o: BeltJobOptions): () => Promise<JamJob | undefined> {
         done: async () => {
           try {
             const still = (await look()).some((x) => where(x) === where(j));
-            await say(!still ? 'gone.' : h.tries + 1 < TRIES ? `still blocked after try ${h.tries + 1}.` : `still blocked after ${TRIES} tries; it is left.`);
+            await afterAct(o.board, 'belt job over', () => say(!still ? 'gone.' : h.tries + 1 < TRIES ? `still blocked after try ${h.tries + 1}.` : `still blocked after ${TRIES} tries; it is left.`));
           } finally {
-            await o.board.claimFuel(o.agent, [JOB_KEY], 0);
+            await o.board.claimFuel(o.agent, [JOB_KEY], 0).catch(() => []); // it lapses by itself
           }
         },
       };
@@ -339,7 +340,7 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
       }
       cleared.set(where(jam), now());
       const line = `${head(jam)}: took ${jam.foreign.join(', ')} off (${jam.waiting[0]!.name} was waiting); it comes from ${sourceText(jam.sources)}.`;
-      await o.board?.message(o.agent, 'all', line, tick, true);
+      if (o.board) await afterAct(o.board, 'belt unblocked', () => o.board!.message(o.agent, 'all', line, tick, true));
       let put = '';
       if (o.hands.stow && r.gained && Object.keys(r.gained).length) put = await o.hands.stow(r.gained, jam.sources, async (p) => !o.board || (await o.board.check(o.agent, [{ x1: p.x, y1: p.y, x2: p.x, y2: p.y }], 'stash_into', { probe: true })).ok).catch((e) => `kept in the bag (${(e as Error).message.slice(0, 80)})`);
       return report(put ? `${line} Then ${put}.` : line, true, true);

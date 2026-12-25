@@ -261,7 +261,7 @@ export function ghostSweep(o: SweepOptions) {
       return true;
     });
     if (!mine) return read(o.board.dir);
-    const known: Pos[] = await o.board.losses(o.agent, (book) => [...book.anchors, ...book.list].map((p) => ({ x: p.x, y: p.y })));
+    const known: Pos[] = await o.board.losses(o.agent, (book) => [...book.anchors, ...book.list].map((p) => ({ x: p.x, y: p.y })), { read: true });
     const ghosts = await o.hands.look(baseBox([...known, ...seenAnchors(o.memory)], me.position));
     if (!ghosts) return read(o.board.dir);
     let given: Known[] = [];
@@ -300,14 +300,14 @@ export function ghostSweep(o: SweepOptions) {
     if (nests.length) {
       const ghosts = open.flatMap((g) => g.parts.map((p) => { const [name, x, y] = p.split(/[@,]/); return { gap: g, name: name!, x: Number(x), y: Number(y) }; }));
       // only the list is read under the board's lock: the check goes through all this agent remembers
-      const book = await o.board.losses(o.agent, (b) => ({ ...b, ordered: () => false }));
+      const book = await o.board.losses(o.agent, (b) => ({ ...b, ordered: () => false }), { read: true });
       const off = new Set(sortGhosts(book, o.agent, ghosts, nests, o.memory).off.map((x) => x.g.gap));
       open = open.filter((g) => !off.has(g) && !nestInWay(me.position, g, nests));
     }
     // a job outside the loaded turrets is an armed teammate's when this agent is not armed (its arming duty fetches rounds at the next quiet boundary)
     const arms = asJob && open.length ? await o.arms?.().catch(() => undefined) : undefined;
     if (arms && !armedFor(arms)) {
-      const { turrets, mate } = await o.board.losses(o.agent, (b) => ({ turrets: loadedTurrets(b).map(({ x, y }) => ({ x, y })), mate: armedMate(b, o.agent) }));
+      const { turrets, mate } = await o.board.losses(o.agent, (b) => ({ turrets: loadedTurrets(b).map(({ x, y }) => ({ x, y })), mate: armedMate(b, o.agent) }), { read: true });
       open = open.filter((g) => {
         const key = `${g.x},${g.y}`;
         if (!mate || !leadsOutside(me.position, g, turrets)) return true;

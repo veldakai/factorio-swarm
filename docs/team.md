@@ -13,10 +13,29 @@ agents (below). Not yet tried with a real human building.
 | Hands guard | Checks other agents' claims and records touches of others' builds, at the hands every consumer uses | `agent/src/hands-guard.ts`, `agent/src/ownership.ts` |
 | Tools | `board_list`, `board_claim_task`, `board_claim_area`, `board_release`, `board_done`, `board_message` | `agent/src/board-tools.ts` |
 
-Several processes share one board safely: every operation takes the rig's cross-process lock
-(`rig/src/lock.ts`, atomic takeover of a dead owner's lock) after an in-process queue, then reads,
-changes and writes the file in one step. Tested with four parallel processes, also with a lock
-left by a dead process (no lost post, one winner per task and per area).
+Several processes share one board safely. An operation that changes something takes the rig's
+cross-process lock (`rig/src/lock.ts`, atomic takeover of a dead owner's lock) after an in-process
+queue, then reads, changes and writes the file in one step. Tested with four parallel processes, also
+with a lock left by a dead process (no lost write of any kind, one winner per task and per area).
+
+| What keeps it quick | How |
+| --- | --- |
+| Reads | No lock and no write: the file is replaced whole, so a read sees one state. The caller gets a copy. A read that finds a claim or plan run out goes under the lock and removes it. A read comes after the writes its process asked for before, unless one has waited 0.2 s for the lock: then it answers from the file at once, and its sign of life is written later |
+| Sign of life | A call that changes nothing else writes when its agent was last seen at most every 5 s (`BEAT_MS`), so an agent can count as absent up to 5 s early |
+| Parsing | Only the fields an operation uses are parsed and written anew (`agent/src/board-file.ts`). The file stays one JSON object |
+| Waiting | A waiter looks again after 10 to 30 ms, more often once it has waited 0.3 s. After 10 s it tries once more; then the tool answers that the board is busy and this was not written on it |
+| Notes after an act | What the hands did stands. A note about it that finds the board busy is kept and written when this process next gets the lock, in order (`agent/src/after-act.ts`; at most 50, for 2 minutes), and once more when the run ends (3 s). It carries the time of the act and leaves what is newer alone. The trace shows `note_late` and `note_dropped` |
+| Loss list | `board.losses(agent, f, { read: true })` for a caller that changes nothing |
+
+`node agent/test/sim/board-bench.ts BOARD.json [OLD/agent/src/board.ts] [--pause MS]` measures it on a
+copy of a board with four processes.
+
+| List in the file | Ends |
+| --- | --- |
+| Requests | One hour after they were made, met or not (prompts show open ones for 10 minutes) |
+| Tasks "recheck UNIT #window" | One hour after they were done. Units, build jobs and failed tasks stay |
+| Losses | One hour after the thing fell, beside a nest too once it is done; 600 at most |
+| Messages, removals, turrets, lasers, chests | By number, oldest first |
 
 ## On another planet or aboard a platform
 

@@ -835,3 +835,13 @@ test('a round number near the count is named as such, both ways', async () => {
   const few = fakeHands({ takeFrom: async () => ({ ok: true, taken: { 'iron-plate': 5 }, requested: 40, why: 'it holds no more iron-plate' }) });
   assert.equal((await run('take_from', few.hands, chest)).note, 'took 5 of 40 asked; it holds no more iron-plate');
 });
+
+test('look_at a waiting silo names each part the next rocket part lacks and where it lies; an inserter that fills the wrong chest does not "stand"', async () => {
+  const at = (value: object) => fakeHands({}, { at: async () => ({ ok: true, value: { position: { x: 3, y: 3 }, status: 'item_ingredient_shortage', ...value }, tick: 1, ageTicks: 0, remembered: true }) }).hands;
+  const rocket = { stage: 'building_rocket', needs: [{ name: 'processing-unit', count: 10, lies: { count: 59, most: 59, chest: 'passive-provider-chest', x: 1.5, y: 2.5 } }, { name: 'rocket-fuel', count: 4, lies: { count: 0 } }] };
+  const silo = await run('look_at', at({ name: 'rocket-silo', type: 'rocket-silo', rocket }), { x: 3, y: 3 });
+  assert.match(silo.rocket, /; the next part waits for 10 processing-unit \(59 in the passive-provider-chest at 1\.5, 2\.5\), 4 rocket-fuel \(none in this network\)$/);
+  assert.doesNotMatch((await run('look_at', at({ name: 'rocket-silo', type: 'rocket-silo', rocket: { stage: 'building_rocket' } }), { x: 3, y: 3 })).rocket, /waits for/);
+  const hand = await run('look_at', at({ name: 'inserter', type: 'inserter', status: 'working', stands: { k: 'sink', sink: 'requester-chest' } }), { x: 3, y: 3 });
+  assert.deepEqual([hand.stands, hand.wrong_chest], [undefined, 'robots do not take from the requester-chest it puts into, and nothing else does: use a passive-provider-chest there']);
+});

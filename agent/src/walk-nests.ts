@@ -24,7 +24,7 @@ export function noteRefused(memory: object | undefined, to: Pos): void {
 export async function allowed(memory: Memory, to: Pos): Promise<string | undefined> {
   if (refused.get(memory)?.some((r) => Date.now() - r.at < AGAIN_WITHIN_MS && dist(r, to) <= SAME_TILES)) return 'you called again';
   const team = nestTeam(memory);
-  return team && (await team.board.losses(team.agent, (b) => !!b.ordered?.(team.agent, to))) ? 'an order names the place' : undefined;
+  return team && (await team.board.losses(team.agent, (b) => !!b.ordered?.(team.agent, to), { read: true })) ? 'an order names the place' : undefined;
 }
 
 /** Turrets this agent saw empty or gone, by surface and place, and the game tick of that look. Of this process: the note on the board is corrected too, which a restart leaves. */
@@ -35,7 +35,7 @@ const loadedNotes = (memory: Memory, surface: string | undefined) => (b: LossBoo
 /** Turrets that need power and had it at the last look of anybody. */
 const powered = (b: LossBook) => (b.lasers ?? []).filter((l) => l.power && !l.dead);
 /** The team's turrets that can shoot, by the board and what this agent has seen since: gun turrets with ammunition, lasers with power. */
-export const turrets = async (memory: Memory): Promise<Pos[]> => { const team = nestTeam(memory), notes = team && loadedNotes(memory, team.board.surface); return team ? (await team.board.losses(team.agent, (b) => [...notes!(b), ...powered(b)])).map(({ x, y }) => ({ x, y })) : []; };
+export const turrets = async (memory: Memory): Promise<Pos[]> => { const team = nestTeam(memory), notes = team && loadedNotes(memory, team.board.surface); return team ? (await team.board.losses(team.agent, (b) => [...notes!(b), ...powered(b)], { read: true })).map(({ x, y }) => ({ x, y })) : []; };
 /** Those of them that somebody saw loaded in the last STANDS_MS (board.ts): the only ones a trip or a fight falls back to. */
 export const freshTurrets = async (memory: Memory): Promise<(Pos & { /** ms since then */ age: number })[]> => {
   const team = nestTeam(memory), surface = team?.board.surface;
@@ -43,14 +43,14 @@ export const freshTurrets = async (memory: Memory): Promise<(Pos & { /** ms sinc
   return team.board.losses(team.agent, (b) => {
     const loaded = new Set(loadedNotes(memory, surface)(b).map(spot));
     return [...b.turrets.filter((t) => loaded.has(spot(t)) && standsLoaded(t, b.now)), ...powered(b).filter((l) => b.now - l.at <= STANDS_MS)].map((t) => ({ x: t.x, y: t.y, age: b.now - lastSeen(t) }));
-  });
+  }, { read: true });
 };
 
 /** Those of them that somebody saw in the last OUTLINE_MS: the line a coded trip starts from. Older notes may be of turrets that fell unseen. */
 export const OUTLINE_MS = 3 * 3600_000;
 export const outlineTurrets = async (memory: Memory): Promise<Pos[]> => {
   const team = nestTeam(memory), surface = team?.board.surface;
-  return team ? team.board.losses(team.agent, (b) => { const loaded = new Set(loadedNotes(memory, surface)(b).map(spot)); return [...b.turrets.filter((t) => loaded.has(spot(t))), ...powered(b)].filter((t) => b.now - lastSeen(t) <= OUTLINE_MS).map(({ x, y }) => ({ x, y })); }) : [];
+  return team ? team.board.losses(team.agent, (b) => { const loaded = new Set(loadedNotes(memory, surface)(b).map(spot)); return [...b.turrets.filter((t) => loaded.has(spot(t))), ...powered(b)].filter((t) => b.now - lastSeen(t) <= OUTLINE_MS).map(({ x, y }) => ({ x, y })); }, { read: true }) : [];
 };
 
 const LISTED = 24; // turrets a look lists at the most (combat.ts): a full list says nothing of one that is not in it
@@ -60,7 +60,7 @@ export async function turretsSeen(memory: Memory, c: Pick<Combat, 'tick' | 'posi
   const team = nestTeam(memory), half = c.half;
   if (!team || !half) return; // the map is open: nothing round the body is on the screen
   const surface = team.board.surface, facts: TurretFact[] = [];
-  for (const t of await team.board.losses(team.agent, loadedNotes(memory, surface))) {
+  for (const t of await team.board.losses(team.agent, loadedNotes(memory, surface), { read: true })) {
     if (t.tick > c.tick) continue; // loaded after the look
     const there = c.turrets.find((q) => dist(q, t) < 0.5), shows = Math.abs(t.x - c.position.x) <= half.x - EDGE && Math.abs(t.y - c.position.y) <= half.y - EDGE;
     if (there ? there.loaded !== false : !shows || c.turrets.length >= LISTED) continue;
@@ -76,7 +76,7 @@ export async function turretsSeen(memory: Memory, c: Pick<Combat, 'tick' | 'posi
 async function lasersSeen(memory: Memory, c: Pick<Combat, 'tick' | 'position' | 'half' | 'turrets'>): Promise<void> {
   const team = nestTeam(memory)!, half = c.half!, facts: LaserFact[] = c.turrets.filter((t) => t.laser).map((t) => ({ x: t.x, y: t.y, tick: c.tick, power: !!t.loaded }));
   if (!team.board.laserLooks) return;
-  if (c.turrets.length < LISTED) for (const l of await team.board.losses(team.agent, (b) => (b.lasers ?? []).filter((n) => !n.dead && n.tick <= c.tick).map(({ x, y }) => ({ x, y })))) {
+  if (c.turrets.length < LISTED) for (const l of await team.board.losses(team.agent, (b) => (b.lasers ?? []).filter((n) => !n.dead && n.tick <= c.tick).map(({ x, y }) => ({ x, y })), { read: true })) {
     if (Math.abs(l.x - c.position.x) <= half.x - EDGE && Math.abs(l.y - c.position.y) <= half.y - EDGE && !c.turrets.some((t) => dist(t, l) < 0.5)) facts.push({ ...l, tick: c.tick, power: false, dead: true });
   }
   if (facts.length) await team.board.laserLooks(team.agent, facts);

@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { SeenIndex, SeenIndexes } from '../../rig/src/seen.ts';
-import { takeLock } from '../../rig/src/lock.ts';
+import { QUICK_RETRY_MS, takeLock } from '../../rig/src/lock.ts';
 import { surfaceFile } from '../../rig/src/place.ts';
 
 export type Detail = { name: string; direction?: number; recipe?: string; /** When the recipe was seen: a later look around shows none. */ recipeTick?: number; underground?: 'input' | 'output'; tick: number };
@@ -113,7 +113,7 @@ export class Details {
   async add(facts: (Detail & Pos)[], tick: number): Promise<void> {
     this.pending = this.pending.concat(facts);
     if (tick >= this.written.tick && (!this.pending.length || this.now() - this.written.at < WRITE_EVERY_MS)) return;
-    const release = await takeLock(path.join(this.dir, 'layout.lock'), { timeoutMs: 5000, what: `layout ${this.dir}` });
+    const release = await takeLock(path.join(this.dir, 'layout.lock'), { timeoutMs: 5000, what: `layout ${this.dir}`, retryMs: QUICK_RETRY_MS });
     try {
       const store = this.read();
       let changed = merge(store, this.pending);

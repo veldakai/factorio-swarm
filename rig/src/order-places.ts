@@ -191,7 +191,7 @@ function thing(t: Seen, place: Pos): string {
   const lanes = t.lanes ? `[L ${t.lanes[0]?.join('+') || '-'} | R ${t.lanes[1]?.join('+') || '-'}]` : '';
   return [t.ghost ? `ghost ${t.n}` : t.n, t.x === place.x && t.y === place.y ? '' : `at ${at(t)}`, t.d ?? '', t.recipe ? `makes ${t.recipe}` : '', lanes,
     t.fluid?.length ? `has ${t.fluid.join('+')}` : '', t.items ? (t.items.length ? `holds ${t.items.map((i) => `${i.count} ${i.name}`).join(', ')}` : 'empty') : '', t.filter && t.why?.k !== 'filter' ? filterText(/splitter$/.test(t.n) ? 'splitter' : 'inserter', t.filter, true) : '',
-    t.unfilled?.length ? unfilledText(t.unfilled) : '', t.why ? `stands: ${whyText(t.why)}` : t.status === 'normal' ? '' : t.status ?? ''].filter(Boolean).join(' ');
+    t.unfilled?.length ? unfilledText(t.unfilled) : '', t.why ? `${t.why.k === 'sink' ? '' : 'stands: '}${whyText(t.why)}` : t.status === 'normal' ? '' : t.status ?? ''].filter(Boolean).join(' ');
 }
 
 /** True when a worm's reach covers the place. */

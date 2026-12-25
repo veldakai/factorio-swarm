@@ -40,6 +40,28 @@ local function circle(e)
   end
 end
 `;
+/** Where an item lies in a robot network: all of it (count), and the chest in sight that holds most (most of them, at x, y). */
+export type Lies = { count: number; chest?: string; most?: number; x?: number; y?: number };
+/** Lua: local lies(network, item): a Lies. Reads only; needs nothing around it. */
+export const LIES_LUA = `local function lies(net, item)
+  local o = {count = net.get_item_count(item)}
+  if o.count == 0 then return o end
+  for _, points in ipairs({net.passive_provider_points, net.active_provider_points, net.storage_points, net.requester_points}) do for _, p in ipairs(points) do
+    local c = p.owner
+    if c.type == 'logistic-container' and c.prototype.logistic_mode ~= 'requester' and c.force.is_chunk_visible(c.surface, {math.floor(c.position.x / 32), math.floor(c.position.y / 32)}) then
+      local k = c.get_inventory(defines.inventory.chest).get_item_count(item)
+      if k > (o.most or 0) then o.most, o.chest, o.x, o.y = k, c.name, c.position.x, c.position.y end
+    end
+  end end
+  return o
+end
+`;
+export function liesText(l?: Lies): string {
+  if (!l) return 'no roboport covers this place';
+  if (!l.count) return 'none in this network';
+  return l.chest ? `${l.most === l.count ? l.count : `${l.count} in this network, ${l.most} of them`} in the ${l.chest} at ${l.x}, ${l.y}` : `${l.count} in this network`;
+}
+
 /** What to do about a requester chest without the tick, where what it waits for lies in buffer chests. circle: from CIRCLE_LUA; there chest_request does not set it. */
 export const tickAdvice = (circle?: string): string => (circle
   ? `leave the tick off, robots would carry its ${circle} round (an inserter takes it from there back into a buffer chest): put what it waits for into a provider chest, or take its request for ${circle} away first, then chest_request sets the tick`

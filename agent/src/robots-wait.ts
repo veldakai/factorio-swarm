@@ -147,7 +147,7 @@ export async function leftToRobots(h: RobotHands, spots: Spot[], now: number = D
 /** The team's loss list: what was destroyed where, and when it was noted. */
 async function lossesOf(looks: object): Promise<(Spot & { at: number })[]> {
   const memory = (looks as { memory?: Memory }).memory, team = memory && nestTeam(memory);
-  return team ? team.board.losses(team.agent, (book) => book.list.map(({ name, x, y, at }) => ({ name, x, y, at }))) : [];
+  return team ? team.board.losses(team.agent, (book) => book.list.map(({ name, x, y, at }) => ({ name, x, y, at })), { read: true }) : [];
 }
 
 /** A roboport of a network that has construction robots, free or not, reaches the place; one out of sight counts too: without power it would be in no network. */

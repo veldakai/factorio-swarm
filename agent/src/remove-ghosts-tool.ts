@@ -25,7 +25,7 @@ async function drawings(h: Hands, ghosts: Thing[]): Promise<Map<Thing, string>> 
   const out = new Map<Thing, string>(), memory = h.looks.memory, team = nestTeam(memory);
   if (!team || !ghosts.length) return out;
   const { board, agent } = team, surface = board.surface ?? HOME;
-  const { fell, left } = await board.losses(agent, (b) => ({ fell: b.list.map(({ name, x, y, at }) => ({ name, x, y, at })), left: (b.assault ?? []).map(({ name, x, y }) => ({ name, x, y })) }));
+  const { fell, left } = await board.losses(agent, (b) => ({ fell: b.list.map(({ name, x, y, at }) => ({ name, x, y, at })), left: (b.assault ?? []).map(({ name, x, y }) => ({ name, x, y })) }), { read: true });
   const strikes = (await board.strikes?.(agent, (b) => b.list.flatMap((n) => [...n.lasers.map((l) => ({ name: LASER, ...l })), ...n.poles, ...n.ways]))) ?? [];
   const plans = ((await board.plans?.()) ?? []).filter((p) => p.rect && !p.by.startsWith(HUMAN_PREFIX) && (p.surface ?? HOME) === surface).map((p) => p.rect!);
   const drawn = await drawnGhosts(h.looks), zero = { tick: 0, wall: 0 };

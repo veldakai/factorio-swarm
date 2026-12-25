@@ -28,7 +28,7 @@ export function ownPlaces(o: { agent: string; memory: Memory; tick?: () => Promi
     return v?.position ? [{ name: v.name, type: v.type, ...v.position }] : [];
   }));
   const chests = async (): Promise<Chest[]> => (await o.board?.chests(o.agent, (l) => l).catch(() => undefined)) ?? [];
-  const written = async (): Promise<Thing[]> => (await o.board?.losses(o.agent, (b) => [...b.list, ...b.anchors, ...b.turrets.map((t) => ({ name: 'gun-turret', x: t.x, y: t.y }))]).catch(() => undefined)) ?? [];
+  const written = async (): Promise<Thing[]> => (await o.board?.losses(o.agent, (b) => [...b.list, ...b.anchors, ...b.turrets.map((t) => ({ name: 'gun-turret', x: t.x, y: t.y }))], { read: true }).catch(() => undefined)) ?? [];
   return {
     async own(name, at) {
       if (name && (isNatural(name) || ENEMY.test(name))) return false;

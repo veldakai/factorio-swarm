@@ -168,14 +168,8 @@ local STATUS = {} for k, v in pairs(defines.entity_status) do STATUS[v] = k end
 local WAITS = {no_fuel = true, no_ingredients = true, item_ingredient_shortage = true, missing_science_packs = true, no_ammo = true}
 local TYPES = {'assembling-machine', 'furnace', 'lab', 'rocket-silo', 'boiler', 'ammo-turret'}
 local function lacks(m)
-  local l, t = {}, m.type
-  if t == 'lab' then
-    local inv = m.get_inventory(defines.inventory.lab_input)
-    for _, i in ipairs(f.current_research and f.current_research.research_unit_ingredients or {}) do if inv.get_item_count(i.name) == 0 then l[#l + 1] = i.name end end
-  elseif t == 'assembling-machine' or t == 'furnace' or t == 'rocket-silo' then
-    local r, inv = recipeOf(m), m.get_inventory(defines.inventory.crafter_input)
-    for _, i in ipairs(r and inv and r.ingredients or {}) do if i.type == 'item' and inv.get_item_count(i.name) < i.amount then l[#l + 1] = i.name end end
-  elseif t == 'ammo-turret' then l[1] = 'ammunition' end
+  local l = W.short(m)
+  if m.type == 'ammo-turret' then l[1] = 'ammunition' end
   if STATUS[m.status] == 'no_fuel' then l[#l + 1] = 'fuel' end
   return l
 end

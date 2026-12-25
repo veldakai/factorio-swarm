@@ -22,7 +22,7 @@ export const HOT_TILES = 24;
 /** The job turns one group gets from its holder before it is given up, and for how long. */
 export const JOB_TURNS = 3;
 export const REST_MS = 10 * 60_000;
-/** Entries are dropped after this long. */
+/** Entries are dropped after this long, one left alone beside a nest or in a cut line only once it is done. */
 export const KEEP_MS = 60 * 60_000;
 /** The board file stays under about 400 KB: an entry is about 330 bytes, the rest of a long game's board about 135 KB. */
 export const MAX_KEPT = 600;
@@ -378,7 +378,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     l.recipe ??= known.recipe;
     if (BELT.test(l.name) && !l.ends?.length) l.ends = lookedBeside(memory, l);
   };
-  book.list = book.list.filter((l: Marked) => (l.left || l.ghostOff || (l.noGhost && !l.done) || l.leave?.why === 'nest' || (l.cut && !l.done) || now - l.at < KEEP_MS) && l.tick <= read.tick); // a later tick is another game's
+  book.list = book.list.filter((l: Marked) => (l.left || l.ghostOff || (l.noGhost && !l.done) || (l.leave?.why === 'nest' && !l.done) || (l.cut && !l.done) || now - l.at < KEEP_MS) && l.tick <= read.tick); // a later tick is another game's
   const base: (Pos & { name?: string })[] = basePlaces(memory);
   const solid = base.filter((p) => p.name && !CHEAP.has(p.name.replace(/^.*(transport-belt|wall|electric-pole)$/, '$1')));
   if (!base.length) base.push(read.position);
@@ -651,7 +651,7 @@ export function lossTracker(o: LossTrackerOptions) {
     let kind: LossFailure = 'board';
     try {
       // written: a loss closed as written off may still reopen, with nothing else to judge the list for; after an hour it does not count
-      const { places, written } = await o.board.losses(o.agent, (book) => ({ places: book.list.filter((l) => !l.done), written: book.list.some((l) => l.closed === WRITTEN && book.now - l.at < KEEP_MS) }));
+      const { places, written } = await o.board.losses(o.agent, (book) => ({ places: book.list.filter((l) => !l.done), written: book.list.some((l) => l.closed === WRITTEN && book.now - l.at < KEEP_MS) }), { read: true });
       kind = 'read';
       // the read looks at the first MAX_PLACES only: the nearest to where the agent was, so a long list is still seen to stand
       const r = await o.read(places.sort((a, b) => dist(a, position) - dist(b, position)));

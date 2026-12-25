@@ -5,7 +5,7 @@
 import type { Bridge } from './bridge.ts';
 import { parseGps } from './chat-text.ts';
 import { WHY_LUA, type Why } from './inserter-why.ts';
-import { UNFILLED_LUA, type Unfilled } from './request-why.ts';
+import { LIES_LUA, UNFILLED_LUA, type Lies, type Unfilled } from './request-why.ts';
 
 export type Pos = { x: number; y: number };
 export type Box = { left_top: Pos; right_bottom: Pos };
@@ -390,7 +390,7 @@ export type Hovered = {
   /** Machines with module slots: how many, how many of them are empty, and the modules in the others. */
   modules?: { slots: number; empty: number; items?: Item[] };
   /** Rocket silos only: what the silo does with its rocket (a finished one stands in it for all to see) and the cargo in it, which contents has too. */
-  rocket?: { stage: string; cargo?: Item[] };
+  rocket?: { stage: string; cargo?: Item[]; /** While it waits for parts: what the next rocket part lacks, and where the robot network over the silo has it. */ needs?: (Item & { lies?: Lies })[] };
   /** Chests with the red X set only: how many slots stay open. */
   limit?: number;
   /** Inserters and splitters, in alt mode only: the filter icons on them (an inserter draws the first 4 at most) and a splitter's priority arrows. */
@@ -426,7 +426,7 @@ end
 
 export type InserterEnd = { position: Pos; name?: string; type?: string; ghost?: true };
 
-export const HOVERED = PRE + FILTER_LUA + WHY_LUA + UNFILLED_LUA + `
+export const HOVERED = PRE + FILTER_LUA + WHY_LUA + UNFILLED_LUA + LIES_LUA + `
 local e = P.selected
 if not e then return '{}' end
 local t = e.type
@@ -519,7 +519,16 @@ if t == 'assembling-machine' or t == 'furnace' or t == 'lab' or t == 'mining-dri
   if m and #m > 0 then modules = {slots = #m, empty = m.count_empty_stacks(), items = items(m)} end
 end
 local rocket
-if t == 'rocket-silo' then rocket = {stage = rev(defines.rocket_silo_status, e.rocket_silo_status), cargo = items(e.get_inventory(defines.inventory.rocket_silo_rocket))} end
+if t == 'rocket-silo' then rocket = {stage = rev(defines.rocket_silo_status, e.rocket_silo_status), cargo = items(e.get_inventory(defines.inventory.rocket_silo_rocket))}
+  -- the ingredients its window shows in red, and where the robot network over it has them
+  if e.force == P.force and (e.status == defines.entity_status.item_ingredient_shortage or e.status == defines.entity_status.no_ingredients) then
+    local net, r, has = e.force.find_logistic_network_by_position(e.position, e.surface), e.get_recipe(), e.get_inventory(defines.inventory.crafter_input)
+    for _, n in ipairs(W.short(e)) do
+      rocket.needs = rocket.needs or {}
+      for _, i in ipairs(r.ingredients) do if i.name == n then rocket.needs[#rocket.needs + 1] = {name = n, count = i.amount - has.get_item_count(n), lies = net and lies(net, n) or nil} end end
+    end
+  end
+end
 -- what alt mode and the hover panel show of fluids
 local fluid, ports
 if t == 'pipe' or t == 'pipe-to-ground' or t == 'storage-tank' then
