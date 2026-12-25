@@ -83,7 +83,8 @@ export function standIn(o: Choice): Tech | undefined {
   /** Share of the labs a technology keeps at work. */
   const share = (t: Tech) => Math.min(1, feeds(t, o.supply, o.now, stoodOf(t)) / fullPace(t, o.labs));
   const now = cur && o.pace ? o.pace / fullPace(cur, o.labs) : 0;
-  let list = open.filter((t) => share(t) > 0 && share(t) >= 2 * now);
+  // a trickle is no work; few packs in sight may be: not every lab is looked into
+  let list = open.filter((t) => feeds(t, o.supply, o.now, stoodOf(t)) >= Math.min(1, fullPace(t, o.labs) / 2) && share(t) >= 2 * now);
   if (!list.length && o.known && cur) {
     list = open.filter((t) => Object.keys(cur.packs).some((p) => !t.packs[p]) && Object.keys(t.packs).every((p) => o.known!.includes(p)));
   }
@@ -101,8 +102,8 @@ export function comesBack(targets: { tech: Tech; stood?: Stood }[], o: { supply:
   return targets.find(({ tech, stood }) => enough(tech, o.supply, o.now, { labs: o.labs, stood, ...(share > 0 ? { need: share * fullPace(tech, o.labs) } : {}) }))?.tech;
 }
 
-/** Packs of a technology that are short now: under a quarter of what the labs would use. */
-export const shortOf = (packs: string[], s: Supply, labs = 4): string[] => packs.filter((p) => (s.made[p] ?? 0) + (s.stock[p] ?? 0) / WORK_MIN < labs / 4);
+/** Packs of a technology that are short now: under a quarter of what the labs would use, or under one a minute. */
+export const shortOf = (packs: string[], s: Supply, labs = 4): string[] => packs.filter((p) => (s.made[p] ?? 0) + (s.stock[p] ?? 0) / WORK_MIN < Math.max(1, labs / 4));
 
 /** Notes that the labs stood still on it. misled: it was put first because its packs seemed to suffice, so none of those seen counts any more. */
 export function standsOn(tech: Tech, s: Supply, now: number, labs?: number, misled?: boolean): Stood {
@@ -151,8 +152,10 @@ export function withResearchWish(reg: ToolRegistry, o: WishOptions): ToolRegistr
     const supply = await o.supply().catch(() => undefined), labs = await o.labs().catch(() => undefined);
     const first = names.find((n) => queue.includes(n) && packs[n] && supply && shortOf(packs[n]!, supply, labs).length);
     if (first && supply) {
-      const next = view && r.current?.name === first ? standIn({ view: { available: view.available, queue }, current: first, supply, now: 0, ...(labs ? { labs } : {}), wishes, queueMax: o.queueMax }) : undefined;
-      said.push(lackLine(first, packs[first]!, supply, { ...(labs ? { labs } : {}), ...(r.current ? { current: r.current.name } : {}), ...(next ? { next: next.name } : {}) })!);
+      const cur = r.current?.name, runs = view?.available.find((x) => x.name === cur);
+      const stands = !cur || cur === first || (!!runs && shortOf(Object.keys(runs.packs), supply, labs).length > 0); // the current one waits for packs too
+      const next = view && cur && stands ? standIn({ view: { available: view.available, queue }, current: cur, supply, now: 0, ...(labs ? { labs } : {}), wishes, queueMax: o.queueMax }) : undefined;
+      said.push(lackLine(first, packs[first]!, supply, { ...(labs ? { labs } : {}), ...(stands ? {} : { current: cur }), ...(next && next.name !== first ? { next: next.name } : {}) })!);
     }
     return { ...out, ...(said.length ? { note: said.join(' ') } : {}) } as ToolResult;
   };

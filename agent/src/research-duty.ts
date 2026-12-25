@@ -300,7 +300,8 @@ export function researchDuty(o: DutyOptions) {
     if (!best) {
       await record((r) => { r.rest = now() + LOOK_MS; });
       if (!inside) return undefined; // nobody saw inside a lab: which pack is missing is not known
-      const open = topics.filter((t) => Object.keys(t.packs).length), wait = waitsFor(open, supplyOf(made, stock)) ?? (() => { const pack = scarcest(cur, supply); return { pack, line: `research waits: ${cur.name} and all others lack packs; too few ${colour(pack)} science packs are made, make more` }; })();
+      const waiting = topics.filter((t) => queue.includes(t.name)); // what is asked for in the first place, not what any endless topic needs
+      const wait = waitsFor(waiting, supplyOf(made, stock)) ?? (() => { const pack = scarcest(cur, supply); return { pack, line: `research waits: ${cur.name} and all others lack packs; too few ${colour(pack)} science packs are made, make more` }; })();
       const say = await record((r) => { if (now() - (r.said ?? -Infinity) < SAY_AGAIN_MS) return false; r.said = now(); return true; });
       if (!say) return undefined;
       const by = await o.maker?.(wait.pack).catch(() => undefined);

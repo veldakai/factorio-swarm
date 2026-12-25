@@ -187,6 +187,29 @@ test('first on a full queue: the last entries that are not on the way go out and
   assert.deepEqual(g.queue, ['alpha', 'bravo', 'laser', 'inserter', 'lamp', 'radar', 'wall']);
 });
 
+test('first with after: behind what a human ordered, wherever that stands; what is ahead already stays, and an ordered one is not taken out of a full queue', async () => {
+  const f = fakeScreen(SILO, ['laser', 'inserter', 'lamp', 'radar']);
+  const r = await startResearchAll(f.p, ['wall'], { first: true, after: ['inserter', 'gate'] });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['laser', 'inserter', 'wall', 'lamp', 'radar']);
+  const s = await startResearchAll(f.p, ['laser'], { first: true, after: ['inserter'] });
+  assert.ok(s.ok, JSON.stringify(s));
+  assert.deepEqual(f.queue, ['laser', 'inserter', 'wall', 'lamp', 'radar']);
+  const g = fakeScreen(SILO, ['laser', 'inserter', 'lamp', 'radar', 'wall', 'gate', 'turret']);
+  const t = await startResearchAll(g.p, ['rail'], { first: true, after: ['turret'] });
+  assert.ok(t.ok, JSON.stringify(t));
+  assert.deepEqual(t.removed, ['gate']);
+  assert.deepEqual(g.queue, ['laser', 'inserter', 'lamp', 'radar', 'wall', 'turret', 'rail']);
+});
+
+test('first with behind: the one that waits stands second, whatever packs it needs', async () => {
+  const f = fakeScreen(SILO, ['laser', 'inserter', 'lamp', 'radar'], { packs: { radar: ['red'], inserter: ['red', 'production'] } });
+  const r = await startResearchAll(f.p, ['radar'], { first: true, behind: 'inserter', made: async () => ({ ok: true as const, packs: new Set(['red']) }) });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['radar', 'inserter', 'laser', 'lamp']);
+  assert.deepEqual(r.packs, { radar: ['red'] });
+});
+
 test('a full queue: of a chain that does not fit, the first steps are queued and without first nothing is pushed out', async () => {
   const six = ['laser', 'inserter', 'lamp', 'radar', 'wall', 'gate'];
   const f = fakeScreen(SILO, six);

@@ -148,6 +148,13 @@ test('a full queue: what stands in it goes first, nothing is taken out for anoth
   assert.equal(best?.name, 'worker-robots-speed-4');
 });
 
+test('the note while the current one waits for packs too: the one that will run is named; under one pack a minute is lacking also with one lab', async () => {
+  const view: ResearchView = { current: { name: laser.name, progress: 0 }, queue: [laser.name], researched: [], by_action: [], available: [laser, inserter, robots] };
+  const tool = withResearchWish(new ToolRegistry().add({ name: 'start_research', run: async () => ({ ok: true, current: view.current, queue: [laser.name, inserter.name], packs: { [inserter.name]: Object.keys(inserter.packs) } }) } as never),
+    { agent: 'pax', orders: async () => [], wishes: async () => [], note: async () => {}, view: () => view, supply: async () => ({ made: { [PURPLE]: 0.4, [MIL]: 0.4 }, stock: { [RED]: 40, [GREEN]: 40, [BLUE]: 40, [YELLOW]: 100 } }), labs: async () => 1, queueMax: 7 }).get('start_research')!;
+  assert.equal((await tool.run({} as never, { names: [inserter.name], first: false }) as { note?: string }).note, 'inserter-capacity-bonus-4 lacks science packs now: production (0 seen, 0.4 a minute made); when the labs stand still, worker-robots-speed-4 is put first by itself and runs meanwhile. It comes back to first place by itself when its packs suffice.');
+});
+
 test('names in an order: by the game name, with spaces when known, not after "not", a single word only after research', () => {
   const known = ['laser-weapons-damage-3', 'laser-weapons-damage-30', 'logistics', 'worker-robots-speed-4'];
   assert.deepEqual(namedIn('NOW mike: research Laser weapons damage 3 first, then worker-robots-speed-4.', known), ['laser-weapons-damage-3', 'worker-robots-speed-4']);

@@ -109,6 +109,22 @@ on a space platform are not read from its production window: they count once see
 that does not fit the queue of 7 the first steps are queued; only with `first` are the last entries removed.
 When nothing can be started, the whole team waits 5 minutes.
 
+**The first technology is changed without a model** (`agent/src/research-order.ts`; unit-tested, seen live in a lab of
+4 labs with a scripted model, not yet with four agents). Between two steps of any agent, one for the team, with
+the clicks and drags of `start_research`; never in a fight, with a window open or an item in hand.
+
+| Case | What happens |
+| --- | --- |
+| The labs do less than half of their work for 30 s (progress on the screen; without a lab looked at: none) | Goes first: an available technology whose packs lie in labs, on belts and in chests seen, or are made. An ordered one before the others, then the one that keeps most labs at work, then one already queued. The one that waits stands second and keeps its progress. A full queue loses nothing |
+| The packs of the one that waits, or of an ordered one, suffice | It goes first again: each pack is made at three quarters of the labs' use, or lasts 5 minutes with what lies about. Looked at every 3 minutes |
+| Between two changes | At least 3 minutes, for the team, also after a restart (`research.json` beside the board) |
+| Ordered | Names in open orders and plans of humans, the newest first; then what an agent with an order about research put first with `first`. `first` of any other agent goes behind them |
+| Nothing can run | One line on the board, at most every 20 minutes: the pack that is missing and the machine known to make it |
+| The labs seen last had no power, or the hands failed | Nothing is changed; after a failure the model gets the job |
+
+`start_research` says in `note` which packs the technology lacks and what runs meanwhile. Trace: a
+`research_put_first` span with the name, what it replaced, and why.
+
 **A research goal** narrows the job. A plan or order of a human on the board with `research goal NAME`
 (for example `research goal rocket-silo`, also with "is", "to", a colon or quotes; the newest wins) makes the job offer only what is on the way to
 it and itself, in order, until it is researched. A goal given in an order (`NOW ...`) stays after the order
