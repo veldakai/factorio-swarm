@@ -95,8 +95,9 @@ the curated queries in `rig/src/senses`, which also limit answers to what the pl
 force has actually charted or can see.
 
 In client Lua never call `can_insert` with an item that has durability, ammo or health: it
-desyncs the client (measured with `repair-pack`, 2.1.25, and `firearm-magazine` on a chest; ore does not).
-Read the slots, or ask `count_empty_stacks()`.
+desyncs the client (measured with `repair-pack`, 2.1.25, and `firearm-magazine` on a chest, 2.1.28; ore, plates and circuits do not).
+Which items a read meets depends on the base, so do not call it with a list of what lies there. Ask
+`count_empty_stacks(false, false)` (without the arguments it counts the slots behind a chest's red bar too), then read the slots.
 Never ask Lua for an object the game creates on first use (measured, 2.1.28): `get_item_production_statistics` of a surface
 where the force made nothing, `get_pollution` of a chunk that does not exist. First prove it exists (a row in the window, `get_chunks`).
 Never call `get_supply_counts` of a logistic network: it changes the network, and the client drops out at the next full checksum
@@ -108,6 +109,16 @@ its short list of safe uses gives a reason for each.
 Not every write is noticed at once: statistics created for a second surface passed the running check and
 failed only the full one. To test a new read, run it, then `game.force_crc()` over RCON (`rig/test/live/fresh-map.test.ts`,
 and `rig/test/live/robot-network.test.ts` for robot networks).
+
+**A new or changed Lua read is proven on a copy of the real save, not only in the empty lab:**
+
+    ./swarm lab real-save --run FILE --only     the reads of FILE (.lua: one query; .ts: default export {name, run(sample)} or a list)
+    ./swarm lab real-save                       every read of sense smoke and more, at up to 8 places of the base
+
+It copies the newest save of the server `first` (`--server NAME` or `--save FILE` for another), starts a server and one
+client of its own (about 3 GB), asks for a full checksum after each read and removes both at the end. A client that is
+thrown out joins again, and the last reads run one by one until the culprit is named. Exit 1 on a desync or a failed read.
+The original save is only read. Reads that need an open window see none open here.
 
 ## How it works
 

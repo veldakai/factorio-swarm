@@ -42,7 +42,7 @@ Every command and every wait gets a timeout. A hung call once cost 30 minutes.
 At --scale 0.5 a screenshot's pixel coordinates equal window points, which makes measuring a GUI layout quick.
 
 ## Desync check
-After anything that adds or changes Lua queries: confirm the client is still in game (bridge ping, senses work) and that the server log has no desync line. For a new heavy query run the soak test: FSWARM_SOAK=1 node --test rig/test/live/soak.test.ts
+After anything that adds or changes Lua queries: confirm the client is still in game (bridge ping, senses work) and that the server log has no desync line. A new or changed Lua read is proven on a copy of the real save, not only in the empty lab: ./swarm lab real-save --run FILE --only (docs/bridge.md). For a new heavy query run the soak test: FSWARM_SOAK=1 node --test rig/test/live/soak.test.ts
 
 ## Run
 - node --test --test-concurrency=1 rig/test/live/    all live tests (in parallel the files change each other's world)

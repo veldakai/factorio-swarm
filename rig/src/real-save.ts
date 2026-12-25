@@ -163,7 +163,7 @@ export async function realSave(o: LabArgs, say: (l: string) => void = console.lo
     const serverLog = path.join(serverDir(server), 'server.out');
     let from = 0, at: Pos | undefined;
     const dropped = () => {
-      const lines = fs.readFileSync(serverLog).subarray(from).toString('utf8').split('\n').filter((l) => /desync/i.test(l));
+      const lines = fs.readFileSync(serverLog).subarray(from).toString('utf8').split('\n').filter((l) => /playerDesynced/.test(l)); // the moment itself: what the server says of a client thrown out before may come later
       return lines[0] ?? (clientRunning(loadClient(agent)) ? undefined : 'the client process ended');
     };
     const stand = async (p: Pos) => {
