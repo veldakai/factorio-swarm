@@ -2400,6 +2400,13 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "review: a recycler fills a chest, trash unrequested empties one, a storage chest filtered for the item"
+        },
+        {
+          "id": "brake-finder-1",
+          "title": "find_brake: one tool that says what limits a good now",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "find_brake: reads, judge, tool, tests"
         }
       ]
     },
@@ -2832,6 +2839,15 @@
           "changed": "2026-12-24",
           "loadable": true,
           "loadableAt": "b56d431ba7ce75c028c4e16f369b82b8ac115a21"
+        },
+        {
+          "id": "tree-clean-1",
+          "title": "swarm work tree clean: remove landed, clean, idle worktrees",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "second review: fixes of tree clean",
+          "loadable": true,
+          "loadableAt": "4ef8ed985bf28a004b4e04192655a89d2e8a54ec"
         }
       ]
     },
