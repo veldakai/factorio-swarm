@@ -10,7 +10,7 @@ import path from 'node:path';
 import { connect, env } from './fixture.ts';
 import { NORTH, SOUTH, strikeGround, type Base, type Nest } from './strike-fixture.ts';
 import { Looks } from '../../src/looks.ts';
-import { laserStrike, type StrikeOptions, type StrikeResult } from '../../src/routines/laser-strike.ts';
+import { laserStrike, readStrikeSite, type StrikeOptions, type StrikeResult } from '../../src/routines/laser-strike.ts';
 import { smoke } from '../../src/sense-smoke.ts';
 
 const { p, rcon, truth } = await connect();
@@ -23,7 +23,7 @@ after(async () => {
   await truth(`P.teleport({${home.x}, ${home.y}}, '${home.surface}') if game.surfaces['${name}'] then game.delete_surface('${name}') end return true`).catch(() => {});
   p.close(); rcon.close();
 });
-const ground = async (nest: Nest, base: Base = {}) => { await strikeGround(truth, name, nest, base); await p.until(() => p.self(), (s) => s.surface === name, 10_000); };
+const ground = async (nest: Nest, base: Base = {}) => { await strikeGround(truth, name, nest, base); await p.until(() => p.self(), (s) => s.surface === name, 10_000); await p.until(() => readStrikeSite(hands, AIM, []), (s) => s.foes.length >= nest.spawners, 20_000); };
 const call = async (o: Partial<StrikeOptions> = {}): Promise<StrikeResult> => {
   const r = await laserStrike(hands, { ...AIM, action: 'strike', ...o });
   assert.equal((await p.view()).render_mode, 'game', 'the map stayed open');

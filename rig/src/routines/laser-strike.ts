@@ -318,7 +318,8 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     await showMap(around(pole, 20));
     await h.click(await pointOf(pole));
     const w = (await until(() => powerWindow(h.bridge, h.name), (x) => x !== null, 1500)).value;
-    await own.closeWindows();
+    // One Escape, then wait: a game that answers late takes a second one for the map itself, and every map key after it is out of step (measured).
+    if (w) { await h.tap('toggle-menu'); if (!(await until(own.screen, (s) => s.opened === 0, 4000)).held) await own.closeWindows(); }
     if (!w) refuse(`the window of the pole at ${round(pole)} did not open: the power to spare is unknown. Next: call again`);
     const old = r.ghosts.filter((g) => g.net === net!.id), few = old.length <= FEW_GHOSTS ? old : [], owed = (name: string) => few.filter((g) => g.name === name).length;
     const have = (p: Plan): Have => ({ lasers: (net!.supply[LASER] ?? 0) - owed(LASER), poles: (net!.supply[p.kind.name] ?? 0) - owed(p.kind.name), packs: net!.supply[PACK] ?? 0, robots: net!.free - few.length, watts: w!.max - w!.demand, each: LASER_WATTS * r.rate });
