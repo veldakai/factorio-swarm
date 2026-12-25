@@ -284,25 +284,26 @@ export function gap(p: Plan, measured: Record<string, number>, tolerance = 0.05)
     return m !== undefined && m < p.items[item]!.perMin * (1 - tolerance);
   };
   const rows: GapRow[] = Object.entries(p.items).map(([item, v]) => ({ item, required: v.perMin, measured: measured[item] ?? null, short: short(item) }));
-  const seen = new Set<string>();
-  const found: Bottleneck[] = [];
-  const unmeasured = new Set<string>();
+  const t = traceShort(Object.keys(p.targets), (item) => (stepOf.get(item)?.inputs ?? []).map((i) => i.item), (item) => (measured[item] === undefined ? undefined : short(item)));
+  const found = t.roots.map((item): Bottleneck => { const required = p.items[item]!.perMin; return { item, shortfall: required - measured[item]!, fraction: 1 - measured[item]! / required }; });
+  found.sort((x, y) => y.fraction - x.fraction || x.item.localeCompare(y.item));
+  return { rows, bottlenecks: found, unmeasured: t.unmeasured.sort() };
+}
+
+/** From items that are short up the recipes: roots are short while nothing they are made from is; unmeasured are inputs of a short item for which
+ *  short() has no answer (undefined): look at those before blaming the item. */
+export function traceShort(from: string[], inputsOf: (item: string) => string[], short: (item: string) => boolean | undefined): { roots: string[]; unmeasured: string[] } {
+  const seen = new Set<string>(), roots: string[] = [], unmeasured = new Set<string>();
   const walk = (item: string) => {
     if (seen.has(item) || !short(item)) return;
     seen.add(item);
-    const inputs = (stepOf.get(item)?.inputs ?? []).map((i) => i.item);
-    const shortIn = inputs.filter(short);
+    const inputs = inputsOf(item), shortIn = inputs.filter(short), blind = inputs.filter((i) => short(i) === undefined);
     for (const i of shortIn) walk(i);
-    const blind = inputs.filter((i) => measured[i] === undefined);
     for (const i of blind) unmeasured.add(i);
-    if (!shortIn.length && !blind.length) {
-      const required = p.items[item]!.perMin;
-      found.push({ item, shortfall: required - measured[item]!, fraction: 1 - measured[item]! / required });
-    }
+    if (!shortIn.length && !blind.length) roots.push(item);
   };
-  for (const t of Object.keys(p.targets)) walk(t);
-  found.sort((x, y) => y.fraction - x.fraction || x.item.localeCompare(y.item));
-  return { rows, bottlenecks: found, unmeasured: [...unmeasured].sort() };
+  for (const i of from) walk(i);
+  return { roots, unmeasured: [...unmeasured] };
 }
 
 export interface TechCost { techs: string[]; packs: Record<string, number>; labSeconds: number }

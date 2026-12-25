@@ -1,8 +1,9 @@
 // Unit: a raw good that runs dry, from the graph of the production window and what the map shows of its field.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fallOf, fallsOf, fieldsFor, judgeField, lookAtFields, STEADY_MINUTES, type Digger } from '../../src/ore-falls.ts';
+import { fallOf, fallsOf, fieldFalls, fieldsFor, judgeField, lookAtFields, STEADY_MINUTES, type Digger, type Mine } from '../../src/ore-falls.ts';
 import type { Flow } from '../../src/production.ts';
+import { Memory } from '../../src/memory.ts';
 
 const series = (s: string) => s.split(' ').map(Number);
 /** From saves of the game of 2026-12-25, minute by minute, the newest first. */
@@ -77,7 +78,7 @@ test('fields: drills round a known ore belong to it, those over another ore do n
 });
 
 test('a field: 8 of 12 dry, no power, all waiting, dry ones beside many that wait, out of sight, another status', () => {
-  const field = (...parts: [number, string?][]) => judgeField(parts.flatMap(([c, s]) => Array.from({ length: c }, () => s)).map((s, i) => drill(3 * i, s)));
+  const field = (...parts: [number, string?][]) => judgeField(parts.flatMap(([c, s]) => Array.from({ length: c }, () => s)).map((s, i) => drill(3 * i, s, s === 'no_minable_resources' ? undefined : 'good')));
   const of = (l: ReturnType<typeof judgeField>) => [l.state, l.count, l.of];
   assert.deepEqual(of(field([8, 'no_minable_resources'], [4, 'working'])), ['dry', 8, 12]);
   assert.deepEqual(of(field([2, 'no_minable_resources'], [10, 'working'])), ['dry', 2, 12]);
@@ -103,6 +104,39 @@ function hands(all: Digger[], seen: (d: Digger) => Digger, extra: Digger[] = [])
     } } };
   return { h: h as never, log };
 }
+
+test('under the fog the map says it: no ore round 8 of 12 drills is a dry field, round one of 12 it is none; for drills nobody knows it says nothing', () => {
+  const field = (dry: number, more: number) => [...Array.from({ length: dry }, (_, i) => drill(3 * i)), ...Array.from({ length: more }, (_, i) => drill(3 * (dry + i), undefined, 'good'))];
+  const l = judgeField(field(8, 4));
+  assert.deepEqual([l.state, l.count, l.of, l.map], ['dry', 8, 12, true]);
+  assert.equal(judgeField(field(1, 11)).state, 'unseen');
+  assert.equal(judgeField(field(8, 0), true).state, 'unseen');
+});
+
+test('a field that delivered at the last look and does not now has fallen, once; one new to this agent, one with a single dry drill and one that was dry have not', () => {
+  const memory = new Memory(), row = (x: number, dry: number, of: number, ore = 'coal'): Mine[] => Array.from({ length: of }, (_, i) => ({ name: 'electric-mining-drill', x: x + 3 * i, y: 0, ores: i < dry ? [] : [ore] }));
+  const see = (...m: Mine[][]) => fieldFalls({ mines: m.flat(), tick: 1 }, memory, 1);
+  assert.deepEqual(see(row(0, 0, 10), row(100, 0, 4), row(200, 5, 8)).fell, [], 'the first look');
+  assert.deepEqual(see(row(0, 4, 10), row(100, 1, 4), row(200, 6, 8)).fell, []);
+  const r = see(row(0, 6, 10), row(100, 1, 4), row(200, 8, 8));
+  assert.deepEqual(r.fell.map((f) => [f.good, f.at, f.diggers.length]), [['coal', { x: 13.5, y: 0 }, 10]]);
+  assert.deepEqual(r.runs, [{ good: 'coal', x: 104.5, y: 0 }]);
+  assert.deepEqual(see(row(0, 10, 10), row(100, 1, 4)).fell, [], 'said once, also when the last ore is gone: what they dug is remembered');
+  assert.deepEqual(see(row(0, 0, 10)).fell, []);
+  assert.equal(see(row(0, 10, 10)).fell.length, 1, 'fallen again');
+  const dark = row(0, 0, 4).map((m) => ({ ...m, stands: true }));
+  see(row(0, 0, 4)); assert.equal(see(dark).fell.length, 1, 'in sight without power');
+});
+
+test('the fields that feed a machine are asked for first; with none on its belts all of them', async () => {
+  const all = [drill(0, undefined, 'good'), drill(3, undefined, 'good'), drill(200, undefined, 'good'), drill(203, undefined, 'good'), drill(206, undefined, 'good')];
+  const { h } = hands(all, (d) => ({ ...d, status: 'working' })), raw = (h as any).bridge.raw;
+  let fed: Digger[] = all.slice(0, 2);
+  (h as any).bridge.raw = async (r: { code: string }) => (JSON.parse(/\[==\[(.*?)\]==\]/.exec(r.code)![1]!).at ? { ok: true, result: JSON.stringify({ diggers: fed }) } : raw(r));
+  assert.deepEqual((await lookAtFields(h, 'coal', undefined, { at: [{ x: 9, y: 9 }] })).map((l) => l.of), [2]);
+  fed = [];
+  assert.deepEqual((await lookAtFields(h, 'coal', undefined, { at: [{ x: 9, y: 9 }] })).map((l) => l.of), [3, 2]);
+});
 
 test('the look opens the map at the field and closes it; how a thing stands is read only there', async () => {
   const { h, log } = hands([drill(150, undefined, 'good'), drill(153, undefined, 'good')], (d) => ({ ...d, status: 'no_power' }));

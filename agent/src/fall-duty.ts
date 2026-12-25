@@ -1,8 +1,10 @@
-// A raw good that runs dry far from everybody (rig/src/ore-falls.ts): one agent a planet looks at the production window every 3 minutes, no model
-// call. When much less of a good is dug than in the hour before, though it was used, the map is opened at its field, one board line says what is
-// wrong there, and the nearest free agent gets the job; who is under an order gets one line. All that is remembered is on the board: it holds
-// over a restart. Drills without ore that somebody can see are the drill duty's (drill-duty.ts); neither takes a field the other has.
-import { fallsOf, GOODS, lookAtFields, rateNow, type Fall, type FieldHands, type FieldLook } from '../../rig/src/ore-falls.ts';
+// A raw good that runs dry far from everybody (rig/src/ore-falls.ts), or a product that is no longer made because an input is short
+// (rig/src/product-falls.ts): one agent a planet looks at the production window every 3 minutes, no model call. When much less is dug or made than
+// in the hour before, the map is opened at the field, or at the machines and up the recipe to the first step that is short; also when one field
+// stops while the others still make up for it. One board line says what is wrong and where, and the nearest free agent gets the job; who is under an
+// order gets one line. What was said is on the board: it holds over a restart. Drills without ore that somebody can see are the drill duty's (drill-duty.ts); neither takes a field the other has.
+import { fallsOf, fieldFalls, GOODS, lookAtFields, rateNow, readMines, type Digger, type Fall, type FieldFall, type FieldHands, type FieldLook } from '../../rig/src/ore-falls.ts';
+import { productFall, PRODUCTS, whyFell, type Steps, type Why } from '../../rig/src/product-falls.ts';
 import { DRILLS } from '../../rig/src/dry-drills.ts';
 import type { Flows, GraphOf } from '../../rig/src/production.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
@@ -25,31 +27,55 @@ export const SAY_MS = 30 * 60_000;
 export const ATTACK_TILES = 60;
 /** The other duty has a field when it named drills this near to it. */
 export const SAME_FIELD = 60;
-/** After all fell at once, one good alone is not told of for this long: they do not come back in the same minute. */
+/** After all fell at once, one good alone is not told of for this long: they do not come back in the same minute. A product whose machines did not
+ *  wait is not looked at on the map again for as long. */
 export const REST_MS = 10 * 60_000;
+/** One field, seen again: its middle moves a little when drills are moved. */
+const ONE_FIELD = 40;
+const RAW = new Set([...GOODS.items, ...GOODS.fluids]);
 const WATCH_KEY = 'ore-watch', JOB_KEY = 'ore-job', ALL = 'everything';
 
 export type FallHands = {
   /** The graphs of the production window; undefined when opening it would disturb the agent. */
   flows(of: GraphOf): Promise<Flows | undefined>;
-  fields(good: string): Promise<FieldLook[]>;
+  /** How the fields of a good stand; only: those of these drills. */
+  fields(good: string, only?: Digger[]): Promise<FieldLook[]>;
+  /** Why a product fell; undefined: its machines do not wait. */
+  why(good: string, steps: Steps): Promise<Why | undefined>;
+  /** The fields that stopped since this agent looked last, and those that deliver. */
+  mines(): Promise<{ fell: FieldFall[]; runs: (Pos & { good: string })[] }>;
+  /** The science packs that the research needs now, as far as it is known. */
+  packs(): string[];
   self(): Promise<{ position: Pos }>;
   combat(): Promise<Combat>;
 };
-export const fallHandsOf = (p: FieldHands & Pick<Player, 'self'>, flows: FallHands['flows'], memory?: Memory): FallHands => ({
-  flows, fields: (good) => lookAtFields(p, good, memory), self: () => p.self(), combat: () => readCombat(p.bridge, p.name),
+export const fallHandsOf = (p: FieldHands & Pick<Player, 'self'>, flows: FallHands['flows'], memory?: Memory, packs: () => string[] = () => []): FallHands => ({
+  flows, packs, fields: (good, only) => lookAtFields(p, good, memory, only ? { only } : {}), why: (good, steps) => whyFell(p, good, steps, memory), self: () => p.self(), combat: () => readCombat(p.bridge, p.name),
+  mines: async () => {
+    const r = memory && await readMines(p);
+    return memory && r?.surface === memory.surface ? fieldFalls(r, memory, Date.now()) : { fell: [], runs: [] };
+  },
 });
 type FallBoard = Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders' | 'stocks'>;
 export type FallDutyOptions = { agent: string; hands: FallHands; board: FallBoard; tick: () => Promise<number>; trouble?: () => boolean; now?: () => number };
 
-const LINE = /^Ore fall, ([a-z-]+): (.*)$/, FIELD = /Field at (-?[\d.]+), (-?[\d.]+): (\d+) of (\d+) ([a-z0-9-]+) (.*)$/;
+const LINE = /^(?:Ore|Product) fall, ([a-z-]+): (.*)$/, FIELD = /(?:Field|Machines) at (-?[\d.]+), (-?[\d.]+): (\d+) of (\d+) ([a-z0-9-]+) (.*)$/, CAUSE = /Cause: ([a-z-]+)\. (?:Field|Machines) at /, ONE = 'one field stopped, ';
 const place = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
 const plain = (s: string) => s.replace(/[-_]/g, ' ');
 /** What the line says of a field, by its state; a state that is not here is said by its own name and is no job. */
-const SAYS: Record<string, string> = { dry: 'show no ore left', power: 'have no power', full: 'wait with a full output, and its users go short', unseen: 'out of sight' };
-const fieldLine = (l: FieldLook) => `Field at ${place(l.at)}: ${l.count} of ${l.of} ${l.name} ${SAYS[l.state] ?? (l.state === 'working' ? 'in sight work' : `show ${plain(l.state)}`)}${l.guess ? ' (nobody knows what they dug)' : ''}.`;
+const SAYS: Record<string, string> = { dry: 'show no ore left', power: 'have no power', full: 'wait with a full output, and its users go short', unseen: 'out of sight', input: 'wait for', fuel: 'have no fuel' };
+const fieldLine = (l: FieldLook) => `Field at ${place(l.at)}: ${l.count} of ${l.of} ${l.name} ${SAYS[l.state] ?? (l.state === 'working' ? 'in sight work' : `show ${plain(l.state)}`)}${l.map ? ' on the map' : ''}${l.guess ? ' (nobody knows what they dug)' : ''}.`;
+/** The board line of a product: how it hangs on the step that is short, and how that step stands. */
+function whyLine(w: Why): string {
+  const links = w.chain.flatMap((s, i) => { const next = w.chain[i + 1]; return s.makers && next ? [`${plain(s.good)} waits for ${plain(next.good)} at ${place(s.makers.at)}`] : []; });
+  if (links.length > 4) links.splice(1, links.length - 4, '...'); // the board cuts a long line
+  const end = w.chain.at(-1)!, user = w.chain.at(-2)?.makers, m = end.makers ?? user;
+  const stands = end.field ? fieldLine(end.field) : !m ? '' : `Machines at ${place(m.at)}: ${m.count} of ${m.of} ${m.name} ${SAYS[m.state]}${m.state !== 'input' ? '' : end.makers ? ` ${plain(w.missing ?? 'an input')}${w.from ? `, there is enough at ${place(w.from)} and it does not arrive` : ''}` : ` ${plain(end.good)}, and nothing in sight makes it`}.`;
+  return `${links.length ? `${links.join(', ')}. ` : ''}Cause: ${end.good}. ${stands}`;
+}
 
-type Report = { at: number; before: number; field?: { at: Pos; count: number; of: number; name: string; state: string; guess: boolean } };
+/** cause: the good that is short in the end, itself for a raw one. one: only one field of it stopped. text: of a product, how it hangs together. */
+type Report = { at: number; before: number; cause: string; one: boolean; text?: string; field?: { at: Pos; count: number; of: number; name: string; state: string; guess: boolean; rest: string } };
 type Story = { report?: Report; /** Who went there for that report and has not said that he is done. */ on?: { agent: string; at: number }; went: boolean; offered: boolean; over: boolean };
 /** What the board says of the fall of each good. */
 function stories(board: Pick<Board, 'events'>): Map<string, Story> {
@@ -64,8 +90,8 @@ function stories(board: Pick<Board, 'events'>): Map<string, Story> {
     else if (/ goes there\.$/.test(text)) { s.on = { agent: text.slice(0, -' goes there.'.length), at: m.at }; s.went = true; }
     else if (/ is done there\.$/.test(text)) delete s.on;
     else if (/^offered to /.test(text)) s.offered = true;
-    else Object.assign(s, { over: false, went: false, offered: false, report: { at: m.at, before: Number(text.match(/, (\d+) before/)?.[1] ?? 0),
-      ...(f ? { field: { at: { x: +f[1]!, y: +f[2]! }, count: +f[3]!, of: +f[4]!, name: f[5]!, state: Object.keys(SAYS).find((k) => f[6]!.startsWith(SAYS[k]!)) ?? 'other', guess: /nobody knows/.test(f[6]!) } } : {}) } });
+    else Object.assign(s, { over: false, went: false, offered: false, report: { at: m.at, before: Number(text.match(/, (\d+) before/)?.[1] ?? 0), cause: text.match(CAUSE)?.[1] ?? good, one: text.startsWith(ONE), ...(CAUSE.test(text) ? { text } : {}),
+      ...(f ? { field: { at: { x: +f[1]!, y: +f[2]! }, count: +f[3]!, of: +f[4]!, name: f[5]!, state: Object.keys(SAYS).find((k) => f[6]!.startsWith(SAYS[k]!)) ?? 'other', guess: /nobody knows/.test(f[6]!), rest: f[6]! } } : {}) } });
   }
   return all;
 }
@@ -87,13 +113,15 @@ function cure(good: string, f: NonNullable<Report['field']>): string {
   switch (f.state) {
     case 'dry': return `The ground is empty: ${move}.`;
     case 'power': return `They have no power: ${power(f.name)}.`;
+    case 'fuel': return `They have no fuel: refuel_round brings a first load, then see why the belt or inserter that feeds them stands still.`;
+    case 'input': return `They ${f.rest} Walk there and look (look_around): ${/does not arrive/.test(f.rest) ? `${belt}; an inserter without power or a chest that nobody fills holds it up too` : `find where it came from (a belt, a chest, a train, a platform), bring that back or build what makes it, and bring a first load by hand`}.`;
     case 'full': return `What they dig does not get through: ${belt}.`;
     default: return [`From here nobody sees how they stand. Walk there and look (look_around), then do what fits:`, ...(GOODS.fluids.includes(good) ? [] : [`- no minable resources: ${move};`]), `- no power: ${power(f.name)};`, `- full output while the users go short: ${belt}.`, 'When the users themselves stand and need none, it is no fault: leave it.'].join('\n');
   }
 }
 const jobText = (good: string, r: Report & { field: NonNullable<Report['field']> }, line: string) => [
   `Bring back the ${plain(good)} before your goal. You alone have this job. ${line}`,
-  cure(good, r.field),
+  cure(r.cause, r.field),
   `Look at production (look_production, 1m) at the end: ${plain(good)} was ${r.before} a minute before. Then call finish_task with status done, or failed with the reason.`,
 ].join('\n');
 
@@ -104,7 +132,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
   let watched = -Infinity, asked = -Infinity, stepped = -Infinity, trips = 0; // asked: between tasks, stepped: before a step; a step just made keeps no job back
   /** Falls that are none (the users stand, the belt is full), by good: not looked at on the map again for SAY_MS. */
   const quiet = new Map<string, number>();
-  const say = async (good: string, rest: string) => { await o.board.message(o.agent, 'all', `Ore fall, ${good}: ${rest}`, await o.tick(), true); };
+  const say = async (good: string, rest: string) => { await o.board.message(o.agent, 'all', `${good === ALL || RAW.has(good) ? 'Ore' : 'Product'} fall, ${good}: ${rest}`, await o.tick(), true); };
   const attackSince = async (minutes: number, near?: Pos) => (await o.board.stocks(o.agent, (b) => b.hot.map((h) => ({ ...h }))))
     .find((h) => now() - h.at <= (minutes + 2) * 60_000 && (!near || Math.hypot(h.x - near.x, h.y - near.y) <= ATTACK_TILES));
   const due = (s: Story | undefined) => !s?.report || s.over || now() - s.report.at >= SAY_MS;
@@ -114,13 +142,16 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     if (now() - watched < ASK_MS) return;
     watched = now();
     if (!(await o.board.claimFuel(o.agent, [WATCH_KEY], WATCH_MS)).length) return; // a teammate has this turn
-    const trip = trips, graph = await o.hands.flows(GOODS);
+    const trip = trips, products = [...new Set([...PRODUCTS, ...o.hands.packs()])], graph = await o.hands.flows({ items: [...GOODS.items, ...products], fluids: GOODS.fluids });
     if (trip !== trips) return;
     if (!graph) { await o.board.claimFuel(o.agent, [WATCH_KEY], 0); return; } // not now: whoever can looks next
     watched = now() + WATCH_MS - ASK_MS;
-    const told = stories(o.board), { falls, together } = fallsOf(graph);
+    const told = stories(o.board), { falls, together } = fallsOf(Object.fromEntries(Object.entries(graph).filter(([good]) => !products.includes(good))));
+    const mines = await o.hands.mines();
+    if (trip !== trips) return;
     for (const [good, s] of told) {
       if (!s.report || s.over || falls.some((f) => f.good === good)) continue;
+      if (s.report.one) { const at = s.report.field?.at; if (at && mines.runs.some((f) => f.good === good && Math.hypot(f.x - at.x, f.y - at.y) <= ONE_FIELD)) await say(good, 'over, the field delivers.'); continue; }
       if (good === ALL ? !falls.length : graph[good] && rateNow(graph[good]) >= s.report.before / 2) await say(good, good === ALL ? 'over.' : `over, ${Math.round(rateNow(graph[good]))} a minute.`);
     }
     if (together) {
@@ -139,6 +170,32 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (trip !== trips) return;
       if (line) await say(f.good, line); else if (line === undefined) quiet.set(f.good, now() + SAY_MS);
     }
+    for (const f of mines.fell) {
+      if (!due(stories(o.board).get(f.good)) || said(f.good, f.at) || fieldNamed(o.board, f.at, SAME_FIELD, now()) || !graph[f.good]?.used.some((v) => v > 0)) continue;
+      const l = (await o.hands.fields(f.good, f.diggers)).find((x) => x.state === 'dry' || x.state === 'power'), made = graph[f.good]!.made;
+      if (trip !== trips) return;
+      if (l) await say(f.good, `${ONE}${Math.round(rateNow(graph[f.good]))} a minute in all, ${Math.round(made.reduce((n, v) => n + v, 0) / made.length)} before. ${fieldLine(l)}`);
+    }
+    await watchProducts(products.flatMap((good) => (graph[good] && productFall(good, graph[good].made)) ?? []), trip);
+  }
+
+  /** Whether a line of the last SAY_MS already named that good as short at that place. */
+  const said = (cause: string, at: Pos) => [...stories(o.board).values()].some((s) => s.report && !s.over && s.report.cause === cause && now() - s.report.at < SAY_MS && s.report.field && Math.hypot(s.report.field.at.x - at.x, s.report.field.at.y - at.y) <= SAME_FIELD);
+
+  /** Products that fell: one line for all that hang on the same step. */
+  async function watchProducts(falls: Fall[], trip: number): Promise<void> {
+    const steps: Steps = new Map(), lines = new Map<string, { f: Fall; line: string; also: string[] }>();
+    for (const f of falls.sort((a, b) => b.minutes - a.minutes)) {
+      if (!due(stories(o.board).get(f.good)) || now() < (quiet.get(f.good) ?? 0)) continue;
+      const w = await o.hands.why(f.good, steps);
+      if (trip !== trips) return;
+      if (!w) { quiet.set(f.good, now() + REST_MS); continue; }
+      const line = whyLine(w), at = line.match(FIELD), cause = w.chain.at(-1)!.good, key = `${cause} ${at?.[1]} ${at?.[2]}`, same = lines.get(key);
+      if (at && said(cause, { x: +at[1]!, y: +at[2]! })) quiet.set(f.good, now() + SAY_MS);
+      else if (same) { same.also.push(f.good); quiet.set(f.good, now() + SAY_MS); }
+      else lines.set(key, { f, line, also: [] });
+    }
+    for (const { f, line, also } of lines.values()) await say(f.good, `${f.now} a minute, ${f.before} before, for ${f.minutes} min${also.length ? `; ${also.map(plain).join(', ')} fell with it` : ''}. ${line}`);
   }
 
   /** The board line of a fall; undefined: it is none, empty: nothing to say this time. */
@@ -167,8 +224,8 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (!f || f.state === 'other' || s.over || s.went || (s.on && now() - s.on.at < JOB_MS)) return [];
       const age = now() - s.report!.at;
       if (age < wait + near(f.at) * MS_PER_TILE || age > SAY_MS + WATCH_MS || (/dry|unseen/.test(f.state) && fieldNamed(o.board, f.at, SAME_FIELD, now()))) return [];
-      const rest = `${s.report!.before} a minute before. ${fieldLine({ ...f, ...(f.guess ? { guess: true } : { guess: undefined }) } as FieldLook)}`;
-      return [{ good, s, report: { ...s.report!, field: f }, line: `${plain(good)[0]!.toUpperCase()}${plain(good).slice(1)} fell far below the ${rest}` }];
+      const name = `${plain(good)[0]!.toUpperCase()}${plain(good).slice(1)}`, rest = `Field at ${place(f.at)}: ${f.count} of ${f.of} ${f.name} ${f.rest}`;
+      return [{ good, s, report: { ...s.report!, field: f }, line: s.report!.text ? `${name}: ${s.report!.text}` : s.report!.one ? `One field of ${plain(good)} stopped. ${rest}` : `${name} fell far below the ${s.report!.before} a minute before. ${rest}` }];
     }).sort((a, b) => near(a.report.field.at) - near(b.report.field.at));
   };
   return {
@@ -194,7 +251,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], ASK_MS)).length) return undefined;
       await say(x.good, `offered to ${o.agent}.`);
       await o.board.claimFuel(o.agent, [JOB_KEY], 0);
-      return `${x.line} Nobody is free. Your order stays first; when it allows: ${cure(x.good, x.report.field)}`;
+      return `${x.line} Nobody is free. Your order stays first; when it allows: ${cure(x.report.cause, x.report.field)}`;
     },
     moved: () => { trips++; quiet.clear(); watched = asked = stepped = -Infinity; },
   };

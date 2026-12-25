@@ -35,7 +35,8 @@ import { beltsStood } from './routines/belt-guard.ts';
 import { MINE_DRILLS, MINE_LOOK } from './routines/mine.ts';
 import { MOVE_LOOK, MOVE_STATE } from './routines/move-drills.ts';
 import { LINE_ORES, readDrills } from './dry-drills.ts';
-import { readDiggers } from './ore-falls.ts';
+import { readDiggers, readMines } from './ore-falls.ts';
+import { readMakers } from './product-falls.ts';
 import { BELT, GROUND, JOINED, standing, UNDER } from './routines/belt-route.ts';
 import { FEEDS, readSite } from './routines/build-plan.ts';
 import { readPath } from './routines/clear-belt.ts';
@@ -184,7 +185,9 @@ export const READS: SenseRead[] = [
   read('routines/remove-ghosts.ts', 'readGhostsIn', (s) => readGhostsIn(hands(s), s.box), () => 'ghosts and marked things near, if any'),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
-  read('ore-falls.ts', 'readDiggers', async (s) => [await readDiggers(hands(s), 'coal'), await readDiggers(hands(s), 'crude-oil', s.box)], () => 'the drills, pumpjacks and pumps that exist'),
+  read('ore-falls.ts', 'readDiggers', async (s) => [await readDiggers(hands(s), 'coal'), await readDiggers(hands(s), 'crude-oil', { box: s.box })], () => 'the drills, pumpjacks and pumps that exist'),
+  read('ore-falls.ts', 'readMines', (s) => readMines(hands(s))),
+  read('product-falls.ts', 'readMakers', async (s) => [await readMakers(hands(s), 'iron-gear-wheel'), await readMakers(hands(s), 'plastic-bar', s.box)], () => 'the machines that make it, if any'),
   read('research.ts', 'readView', (s) => readView(hands(s), 'rocket-silo')),
   read('research.ts', 'researchGlance', (s) => researchGlance(hands(s))),
   read('research.ts', 'techState', (s) => techState(hands(s), 'automation', searchText('automation'))),
