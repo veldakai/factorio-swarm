@@ -20,7 +20,17 @@ export const LASERS = { least: 8, most: 30 } as const;
 export const GO = 0.85;
 /** So much of the block has to stand and have power, or it is given up. */
 export const ENOUGH = 2 / 3;
-export const ROBOTS_PER_PART = 1.2;
+/** Idle robots asked for: half as many as the parts of one stage (the poles, then the lasers), and no fewer than this. Fewer only take longer. */
+export const robotsFor = (stage: number): number => Math.max(10, Math.ceil(stage / 2));
+/** The guard of a forward store: so many charged lasers this near to the roboport make one; round it so many are drawn. */
+export const GUARD = { least: 6, most: 8, tiles: 15 } as const;
+/** Places of the guard's lasers round the middle of the roboport, the best first: one free tile or more between two. */
+export const GUARD_SPOTS: Pos[] = [[5, 0], [-5, 0], [0, 5], [0, -5], [5, 5], [-5, 5], [5, -5], [-5, -5], [6, 0], [-6, 0], [0, 6], [0, -6], [6, 3], [-6, 3], [6, -3], [-6, -3], [3, 6], [-3, 6], [3, -6], [-3, -6], [6, 6], [-6, 6], [6, -6], [-6, -6]]
+  .map(([x, y]) => ({ x: x!, y: y! }));
+/** A laser at one of the guard's places round one of these roboports. */
+export const atGuardSpot = (l: Pos, ports: Pos[]): boolean => ports.some((p) => GUARD_SPOTS.some((o) => Math.abs(l.x - p.x - o.x) < 0.1 && Math.abs(l.y - p.y - o.y) < 0.1));
+/** The lasers that guard a roboport which stands: the nearest ones within reach of a guard, up to a full guard each. */
+export const guardOf = <T extends Pos>(lasers: T[], ports: Pos[]): T[] => [...new Set(ports.flatMap((p) => lasers.filter((l) => dist(l, p) <= GUARD.tiles).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, GUARD.most)))];
 export const SPARE_POLES = 2;
 /** Up to this many lasers in two rows; the third row stands 24 tiles off the worms and shoots only what comes. */
 const TWO_ROWS = 16;
@@ -306,12 +316,12 @@ export type Have = { lasers: number; poles: number; packs: number; robots: numbe
 export type Stock = { lasers: number; poles: number; packs: number };
 /** What is missing for so many lasers and poles, each with the next step; empty: go. What has to be carried there is one line: when any of it falls short of
  *  the least, it names for all of it what is needed, there and missing, and what the whole job takes. */
-export function lacking(n: number, poles: number, kind: string, trees: number, have: Have, where: { chest: string }, job: { /** The least to go. */ least?: Partial<Stock>; whole?: Partial<Stock>; /** Parts robots carry besides. */ besides?: number } = {}): string[] {
-  const out: string[] = [], load = n + poles + trees + (job.besides ?? 0), need = Math.ceil(load * ROBOTS_PER_PART), mw = (w: number) => Math.round(w / 1e5) / 10;
+export function lacking(n: number, poles: number, kind: string, trees: number, have: Have, where: { chest: string }, job: { /** The least to go. */ least?: Partial<Stock>; whole?: Partial<Stock>; /** Parts robots carry besides. */ besides?: number; /** Parts of the largest stage, when n and poles hold more than one. */ stage?: number } = {}): string[] {
+  const out: string[] = [], stage = job.stage ?? Math.max(n + (job.besides ?? 0), poles + trees), need = robotsFor(stage), mw = (w: number) => Math.round(w / 1e5) / 10;
   const least: Stock = { lasers: n, poles: SPARE_POLES * poles, packs: n, ...job.least }, names = { lasers: LASER, poles: kind, packs: 'repair-pack' };
   const keys = ['lasers', 'poles', 'packs'] as const, there = (k: typeof keys[number]) => Math.max(0, have[k]);
   if (keys.some((k) => have[k] < least[k])) out.push(`bring in one trip into ${where.chest}: ${keys.map((k) => `${names[k]} needed ${least[k]}, there ${there(k)}, missing ${Math.max(0, least[k] - there(k))} (whole nest ${Math.max(least[k], job.whole?.[k] ?? 0)})`).join('; ')}`);
-  if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}, ${ROBOTS_PER_PART} for each of ${load} parts): insert_into the roboport more, or wait until they have charged`);
+  if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}: half of the ${stage} parts of one stage, at least 10; more are not needed, fewer only take longer): insert_into the roboport more, or wait until they have charged`);
   if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): add generators first`);
   return out;
 }
@@ -330,4 +340,4 @@ export function dimChunks(b: Box, reach: number): Pos[] {
 }
 /** The most lasers these stocks carry, at most the wanted number. */
 export const carried = (wanted: number, poles: number, trees: number, have: Have): number =>
-  Math.min(wanted, have.lasers, have.packs, Math.floor(have.robots / ROBOTS_PER_PART) - poles - trees, Math.floor(have.watts / have.each));
+  Math.min(wanted, have.lasers, have.packs, have.robots * 2, Math.floor(have.watts / have.each));

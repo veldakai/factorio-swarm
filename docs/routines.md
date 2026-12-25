@@ -3056,6 +3056,11 @@ Lasers draw every enemy and cannot shoot without power; a substation is mostly l
 (later with a long flight), no laser is drawn and the answer says why. When a pole of the block falls while lasers wait as ghosts,
 those go off the map until it stands again (up to 3 times a call).
 
+A store goes only inside charged lasers. When fewer than 6 charged own lasers stand within 15 tiles of the roboport,
+`strike` and `creep` first draw a guard of up to 8 round it (one free tile or more between them, power first), and only
+then the first block. The supply list and `dry_run` count it, and a refused answer names the spots. `take_back` and
+`outpost` leave the nearest 8 lasers within 15 tiles of a standing roboport and say so. Proven against a fake map only.
+
 Old ghosts in the way go with [remove_ghosts](#remove_ghosts); its hands clear the ghosts of a strike too.
 
 | Rule | Why |
@@ -3071,7 +3076,7 @@ Old ghosts in the way go with [remove_ghosts](#remove_ghosts); its hands clear t
 It refuses with the whole list in `missing`, each line with number and next step. What has to be carried is one line with the chest:
 for lasers, poles (twice as many) and repair packs (one for each laser; packs in the network's roboports count) it names what is needed
 to start, what is there, what is missing and what the whole nest takes. `notes` names the whole nest in every such answer. Lasers that
-construction robots carry count as there. Then: 1.2 idle robots for each part, power to spare while all fire (read in the window of the pole it joins), more than 2
+construction robots carry count as there. Then: idle robots, half as many as the parts of one stage and at least 10 (fewer only take longer), power to spare while all fire (read in the window of the pole it joins), more than 2
 old ghosts of these parts in the network, somebody without armour within 40 tiles or in a worm's reach, more than a quarter
 of the chunks from which a worm could hit the block out of sight (up to a quarter is a note that names them). Also refused: no
 roboport in reach (`roboport_at` names a place), a pole line that cannot join, no free ground (up to 4 trees are cleared).

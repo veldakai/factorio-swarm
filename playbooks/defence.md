@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 23
+version: 24
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -69,7 +69,8 @@ Which first: the one the owner or lead names, then the one that blocks what the 
 Robots place the lasers, nobody walks there. Stay at the store or farther back, not right behind the last block: an enemy near you ends the call, and walking near the nest kills you.
 Power first: a block gets its substation or poles alone, and only when they have power all its lasers at once. Lasers draw every enemy and
 cannot shoot without power; a substation is mostly left alone.
-1. Roboport 35 to 50 tiles from the nest, out of the worms' reach, on the power network; `dry_run` names a place. In it 40 to 55 idle construction-robot.
+1. Roboport 35 to 50 tiles from the nest, out of the worms' reach, on the power network; `dry_run` names a place. In it 25 or more idle construction-robot (fewer only take longer).
+   A store goes only inside charged lasers, or 6 to 8 go up round it before any goods go in; never overnight without them; keep all robots on one front.
 2. The store beside it, before the first ghost: a passive-provider-chest with lasers, substations (or medium-electric-pole) and repair-pack, and a storage-chest.
    Link this roboport to the mall's network by roboports about 50 tiles apart. At the front a buffer-chest with `chest_request` for the `dry_run` amounts: robots fill it.
    Carry by hand only for the first block. For far over 30 lasers, have a second block in the store first.
