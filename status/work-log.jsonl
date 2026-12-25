@@ -1748,3 +1748,8 @@
 {"at":"2026-12-25T19:40:19.030Z","item":"trip-leash-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"a refused boiler no longer holds up the next one (recorded after commit)"}
 {"at":"2026-12-25T19:41:24.130Z","item":"bait-calls-nobody-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review delta cabf1229..07039835"}
 {"at":"2026-12-25T19:41:24.244Z","item":"trip-leash-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review delta ad1d846e..b059adcb"}
+{"at":"2026-12-25T20:10:32.835Z","item":"long-belt-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 324fadea"}
+{"at":"2026-12-25T20:13:26.655Z","item":"long-belt-2","phase":"fix","agent":"ts-builder","model":"claude-sonnet-5-6","note":"long_belt: worm reach, nest ends, foreign line at from, bounded reads"}
+{"at":"2026-12-25T20:18:10.973Z","item":"long-belt-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of ac89281e"}
+{"at":"2026-12-25T20:19:48.124Z","item":"ship-sinks-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"magazine reserve so a cargo ship stays over the other planet"}
+{"at":"2026-12-25T20:23:40.382Z","item":"ship-sinks-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of f45e6260"}
