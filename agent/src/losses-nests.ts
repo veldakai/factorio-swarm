@@ -52,7 +52,12 @@ const reach = (n: Nest) => nestReach(n);
 
 // ----- the team's nests -----
 
-type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number })[]; /** Seen to be gone, for good: an older look of a teammate does not bring it back. */ gone: string[]; /** Where one of the team was killed by biters. */ deaths?: Death[]; /** Kinds of moving enemies an agent has had on screen here, each with the game tick it was last added. */ kinds?: Record<string, number> };
+/** A nest not seen for longer is no front any more (game ticks: one hour). */
+export const FRESH_TICKS = 216_000;
+/** When a look last showed it, to the minute, so that the file is not written at every sighting. */
+const minute = (tick: number) => tick - (tick % 3600);
+
+type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number; last?: number })[]; /** Seen to be gone, for good: an older look of a teammate does not bring it back. */ gone: string[]; /** Where one of the team was killed by biters. */ deaths?: Death[]; /** Kinds of moving enemies an agent has had on screen here, each with the game tick it was last added. */ kinds?: Record<string, number> };
 export type Death = Pos & { by: string; /** Wall clock, ms. */ at: number };
 /** Biters notice a body from 30 tiles (vision_distance in data/base): so far is kept from the place where one of the team was killed, for
  *  half an hour; then the distance shrinks to half of it, and after an hour the place counts no more. */
@@ -77,7 +82,9 @@ export class TeamNests {
   private read(): Stored {
     try { return JSON.parse(fs.readFileSync(this.file, 'utf8')) as Stored; } catch { return { tick: 0, nests: [], gone: [] }; }
   }
-  list(): Nest[] { return this.read().nests; }
+  list(): Nest[] { return this.read().nests.map(({ last: _, ...n }) => n); }
+  /** Those a look showed within the last hour: a nest destroyed before a restart is nobody's to remove, and ages out here. */
+  current(now: number): Nest[] { return this.read().nests.filter((n) => n.last !== undefined && now - n.last < FRESH_TICKS); }
   /** The kinds seen; one from a later tick than now is another game's. */
   kinds(now = Infinity): Record<string, number> { return Object.fromEntries(Object.entries(this.read().kinds ?? {}).filter(([, t]) => t <= now)); }
   addKinds(seen: Record<string, number>, now: number): void {
@@ -107,7 +114,7 @@ export class TeamNests {
   saw(nests: Nest[], tick: number): void {
     const s = this.read(), all = new Map(s.nests.map((n) => [key(n), n])), now = new Set(nests.map(key));
     const next: Stored = { ...s, tick: Math.max(s.tick, tick), nests: [], gone: s.gone.filter((k) => !now.has(k)) };
-    for (const n of nests) { const name = n.name ?? all.get(key(n))?.name; all.set(key(n), { x: n.x, y: n.y, worm: n.worm, ...(name ? { name } : {}) }); }
+    for (const n of nests) { const name = n.name ?? all.get(key(n))?.name; all.set(key(n), { x: n.x, y: n.y, worm: n.worm, last: minute(tick), ...(name ? { name } : {}) }); }
     next.nests = [...all.values()];
     if (JSON.stringify([next.nests, next.gone]) !== JSON.stringify([s.nests, s.gone])) this.write(next);
   }
@@ -119,14 +126,15 @@ export class TeamNests {
     const before = JSON.stringify([s.nests, s.gone, s.deaths ?? []]);
     if (s.tick > tick) s = { tick, nests: [], gone: [] };
     const map = new Map(onMap(memory).map((n) => [key(n), n])), seen = onScreen(memory);
+    const mapTick = memory.recall('threats', 'me', { tick: 0, wall: 0 })?.tick ?? 0, last = (k: string, at: number) => Math.max(all.get(k)?.last ?? 0, minute(at));
     const gone = new Set(s.gone), all = new Map(s.nests.map((n) => [key(n), n]));
     if (this.mine && map.size < MAX_NESTS) for (const k of this.mine.keys()) if (!map.has(k)) { gone.add(k); all.delete(k); }
     this.mine = map;
-    for (const [k, n] of map) if (!gone.has(k)) { const name = n.name ?? all.get(k)?.name; all.set(k, { x: n.x, y: n.y, worm: n.worm, ...(name ? { name } : {}) }); }
+    for (const [k, n] of map) if (!gone.has(k)) { const name = n.name ?? all.get(k)?.name; all.set(k, { x: n.x, y: n.y, worm: n.worm, last: last(k, mapTick), ...(name ? { name } : {}) }); }
     for (const n of seen.nests) {
       const k = key(n), old = all.get(k);
-      if (old && old.screen === undefined) all.set(k, { ...old, name: n.name! });
-      else if (!gone.has(k) && tick - seen.tick < SCREEN_TICKS) all.set(k, { ...n, screen: Math.max(old?.screen ?? 0, seen.tick) });
+      if (old && old.screen === undefined) all.set(k, { ...old, name: n.name!, last: last(k, seen.tick) });
+      else if (!gone.has(k) && tick - seen.tick < SCREEN_TICKS) all.set(k, { ...n, screen: Math.max(old?.screen ?? 0, seen.tick), last: last(k, seen.tick) });
     }
     for (const [k, n] of all) if (n.screen !== undefined && tick - n.screen >= SCREEN_TICKS) all.delete(k);
     this.noted = this.looksOf(memory);
