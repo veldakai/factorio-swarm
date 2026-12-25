@@ -1,10 +1,10 @@
 // The platform_go tool: a space platform's flight plan, the check before a departure, start and pause, from the ground
 // (rig/src/routines/platform-go.ts).
-import { platformGo, DEFAULT_WAIT, GO_SECONDS, HUB_MAGAZINES, PLATFORM_GO, type GoHands, type Stop } from '../../rig/src/routines/platform-go.ts';
+import { platformGo, DEFAULT_WAIT, GO_SECONDS, HUB_MAGAZINES, LOAD_WAIT, PLATFORM_GO, type GoHands, type Stop } from '../../rig/src/routines/platform-go.ts';
 import { loose, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 
-const FORM = '{"planet": "vulcanus", "wait_seconds": 60}';
+const FORM = '{"planet": "vulcanus", "item": "plastic-bar", "count": 2000}';
 const unjson = (v: unknown): unknown => {
   if (typeof v !== 'string') return v;
   try { return JSON.parse(v); } catch { return v; }
@@ -31,7 +31,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
   name: 'platform_go',
   description:
     'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready, nor to a planet its layout was never flown to. ' +
-    'dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel. Steps: playbook ship-flight.',
+    'dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for the magazines home. Steps: playbook ship-flight.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'dry_run'],
     properties: {
@@ -42,8 +42,8 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
           type: 'object', additionalProperties: false, required: ['planet'],
           properties: {
             planet: { type: 'string', description: 'e.g. nauvis, vulcanus.' },
-            wait_seconds: { type: 'integer', description: `Stay so long; ${DEFAULT_WAIT} when the stop names nothing to wait for.` },
-            item: { type: 'string', description: 'Also wait until the hub holds count of it.' },
+            wait_seconds: { type: 'integer', description: `Stay so long. The stop names nothing to wait for: ${LOAD_WAIT} where rockets load a ready ship (vulcanus), else ${DEFAULT_WAIT}.` },
+            item: { type: 'string', description: 'Also wait until the hub holds count of it: the way to wait for cargo.' },
             count: { type: 'integer', description: 'For item.' },
             until: { type: 'string', enum: ['', 'requests_satisfied'], description: 'Also wait until the hub has all it requests.' },
           },
@@ -51,7 +51,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       }),
       start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
       min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}.` }),
-      go_anyway: loose({ type: 'boolean', description: 'true: depart whatever is missing, also to a planet this ship was not proven for.' }),
+      go_anyway: loose({ type: 'boolean', description: 'true: depart now whatever is missing, also to a planet this ship was not proven for. Later stops wait as always.' }),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
     },
   },

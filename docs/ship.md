@@ -157,7 +157,7 @@ The first departure came 66 minutes after the build, with 300 magazines sent up 
 |---|---|
 | Stops | `nauvis`, then `vulcanus`; it goes round by itself |
 | Wait at Nauvis | Item count: firearm-magazine ≥ 900 (cargo-ship 800; counts the hub only, not belt or turrets), and time passed: 63 min (cargo-ship 55 min), in which empty tanks fill to 22,000. `platform_go` sets both in every round trip |
-| Wait at Vulcanus | Time passed: 10 s to 10 min |
+| Wait at Vulcanus | Item count: firearm-magazine ≥ 400, set by `platform_go`, and the cargo: item count of it, or time passed, 10 min when the call names nothing. cargo-ship arrives with about 510 to 590 in the hub and uses about 8 a minute there: after about 14 minutes it is under 400 and waits until more come up |
 | Mode | Automatic, not "Paused thrust". A new platform is paused |
 
 | Note | |
@@ -359,6 +359,7 @@ Over Vulcanus filling from empty is slow and uncertain, and the ship shoots more
 | Does carbon from the hub help | hardly. With carbon supplied without end by script, both reached 5,000 after 14 and 38 min; with iron-ore too after 29 and 85. A real feed from the hub was not built |
 | To bring per trip | carbon 0, iron-ore 0; magazines 400 for the way home and 8 for each minute of waiting there, so 700 to 1,100 |
 | Better | leave Nauvis with 22,000 of each: about 17,000 are left over Vulcanus, and it need not wait there |
+| Is one way out and 10 percent (13,200) enough from Nauvis, as the ship makes fuel over Vulcanus | no, reckoned, not flown: cargo-ship uses 10,950 and makes about 2,500 on the way (from the trips above), so it arrives with about 4,700, under the 5,000 it leaves with. To make the rest is slow there and costs 8 magazines a minute, four of six flights home with 2,000 to 4,000 hung over Vulcanus, and no condition of the plan sees the tanks |
 
 | Leaves with, of each | Way | Result |
 |---|---|---|

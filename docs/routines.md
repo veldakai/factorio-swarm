@@ -31,7 +31,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `mall_cell` | 1 | unit tested, not tried in a client: one cell of the robot-fed mall by an imported blueprint string; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 3 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_go` | 4 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -1731,10 +1731,10 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 |---|---|
 | `platform` | its name; empty when there is one |
 | `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Empty: only look |
-| stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, or it stays there when it is the only stop. A stop over Nauvis in a round trip gets more, see [Round trips](#round-trips) |
+| stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, 600 s where a ready layout was measured (Vulcanus), or it stays there when it is the only stop. The stops of a round trip get more, see [Round trips](#round-trips) |
 | `start` | true: automatic. false: paused thrust |
 | `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship |
-| `go_anyway` | true: departs whatever the table below holds back, also to a planet the ship was not proven for. Only without a thruster it does not |
+| `go_anyway` | true: departs now, whatever the table below holds back, also to a planet the ship was not proven for. Only without a thruster it does not. The plan is the safe one all the same: later stops wait |
 | `dry_run` | only look |
 
 | Result | Seen where |
@@ -1745,7 +1745,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `damaged` | health bars, cracked foundation |
 | `not_ready` | what is missing or broken: the table below, and the number of damaged foundation tiles |
 | `layout` | the ready layout this ship is, known by the places of its thrusters |
-| `note` | what is short although it flies; low fuel; critical spares the hub has none of; a planet without a measured flight |
+| `note` | what is short although it flies; low fuel; critical spares the hub has none of; a planet without a measured flight; magazines over Vulcanus; a stop too short to load; a plan that is not safe |
 | `next` | a step that can be done where the platform is |
 
 | Missing | Over Nauvis | Over another planet | Under way |
@@ -1754,7 +1754,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | No thruster built, but a ghost of one | refused, nothing is changed; `next`: `platform_build`, or wait for the hub | the same | the same |
 | A thruster without fuel or oxidizer, no `gun-turret` | plan set, stays paused | plan set, stays paused | flies on, `note` |
 | Parts or foundation that are only ghosts (named) | plan set, stays paused | departs, `note`: the hub may lack the part there | flies on, `note` |
-| A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 400 in the hub or 10 in a turret: plan set, stays paused; `next`: `launch_rocket` from a silo there. Else departs, `note` | flies on, `note` |
+| A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 400 in the hub or 10 in a turret: plan set, stays paused; `next`: `launch_rocket` from a silo there. Only the hub is short and it waits by its plan: it waits on. Else departs, `note` | flies on, `note` |
 | Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (22000), 12000 for any other ship: plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 5000: plan set, stays paused. Else under 9000: departs, `note` | under 9000: flies on, `note` |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
 | No spare `thruster`, `space-platform-foundation`, `pipe` or `storage-tank` in the hub | departs, `note`; a look says it in `next` too | the same | not said |
@@ -1771,18 +1771,23 @@ are only ghosts it names no time, since what makes the fluids may be missing: `p
 
 ### Round trips
 
-After the first start the ship flies by itself, so the plan itself must be safe. With two stops or more, without `go_anyway`:
+After the first start the ship flies by itself, so the plan itself must be safe. With two stops or more, also with `go_anyway`:
 
-| Set by the tool at each stop over Nauvis | Value |
+| Set by the tool | Value |
 |---|---|
-| Item count, firearm-magazine | at least `min_magazines`; beside another item to wait for as a condition of its own |
-| Time passed | at least as long as empty tanks take to fill: cargo-ship 55 min, vulcanus-ship 63 min, any other ship 35 min |
+| Over Nauvis: item count, firearm-magazine | at least `min_magazines`; beside another item to wait for as a condition of its own |
+| Over Nauvis: time passed | at least as long as empty tanks take to fill: cargo-ship 55 min, vulcanus-ship 63 min, any other ship 35 min |
+| Over a planet in `per_minute` of the ready layout (Vulcanus): item count, firearm-magazine | at least 400, or `min_magazines` when that is less; beside what the call asked |
+| The same planet, a stop that names nothing: time passed | 600 s; `note` proposes `item` and `count`. A shorter `wait_seconds` is kept, `note` says it is too short to load |
 
 | Case | Behaviour |
 |---|---|
 | The ship stands over Nauvis and that stop is the first | it goes to the end of the plan, because the time would start anew: once checked, the ship leaves at once. Not when the stop waits for cargo or requests: then it waits the whole time too |
 | It waits over Nauvis by such a plan | a look says so. `start` true lets it leave at once when it is ready, else it waits on, whichever stop the call names first |
-| It is under way with an older plan, or one set with `go_anyway` | left as it is, `note` says that it does not wait |
+| `go_anyway` and `start` where it waits, over Nauvis or Vulcanus | that stop goes to the end, it leaves at once. Not when the stop waits for cargo or requests |
+| It waits over Vulcanus | its guns shoot more than it makes, so the wait for magazines ends only when some come up. `note` (and `next` of a look) says the rate, how many minutes those in the hub last, and what to send: iron-plate when the layout has an inserter for it from the hub, else magazines |
+| It is under way with an older plan | left as it is, `note` names the stops that do not wait safely, over Nauvis or Vulcanus |
+| It waits over Nauvis with an older plan whose Vulcanus stop does not wait for magazines | the same stops set it anew; not ready, it is then paused until the next call |
 
 A new plan is read back before the switch goes to automatic; when it reads differently, the platform stays paused.
 
