@@ -2,7 +2,7 @@
 // holds, the condition in its window, the power icon. The one place for this: look_at, look_around, the feed of a waiting machine
 // (feed-chest.ts, for look_at and look_by_hand) and the place check of `swarm play order` all run WHY_LUA and say whyText.
 
-import { UNFILLED_LUA } from './request-why.ts';
+import { tickAdvice, UNFILLED_LUA } from './request-why.ts';
 
 export type WhyItem = { name: string; count: number };
 export type Why = {
@@ -15,7 +15,7 @@ export type Why = {
   /** What lies at its source, or in a full target: the most useful three. */ has?: WhyItem[]; /** Kinds not named in has. */ more?: number;
   /** Slots in front of the red bar. */ bar?: number; /** enough: the machine stands because its own output is full. */ clogged?: true;
   conditions?: { by: 'circuit' | 'logistic'; a?: string; op: string; b: string }[];
-  /** It takes from a requester chest that waits for these: so many lie in buffer chests, and the chest has not the tick to take from those. */ buffers?: WhyItem[];
+  /** It takes from a requester chest that waits for these: so many lie in buffer chests, and the chest has not the tick to take from those. */ buffers?: WhyItem[]; /** And with the tick this item would go round (CIRCLE_LUA). */ circle?: string;
 };
 
 /**
@@ -219,7 +219,7 @@ ${UNFILLED_LUA}  local S = defines.entity_status
     if not o or not (o.k == 'empty' or o.k == 'enough' or o.k == 'filter' or o.k == 'unwanted') then return o end
     local s = i.pickup_target
     if s and s.type == 'logistic-container' and s.prototype.logistic_mode == 'requester' and not s.request_from_buffers then
-      for _, u in ipairs(unfilled(s) or {}) do if u.k == 'buffers' then o.buffers = o.buffers or {} o.buffers[#o.buffers + 1] = {name = u.item, count = u.held} end end
+      for _, u in ipairs(unfilled(s) or {}) do if u.k == 'buffers' then o.buffers = o.buffers or {} o.buffers[#o.buffers + 1] = {name = u.item, count = u.held} o.circle = u.circle end end
     end
     return o
   end
@@ -246,7 +246,7 @@ export function keepsOut(w: Why, lacks: string[]): boolean {
 /** The reason in a few words. first: items to name before others. */
 export function whyText(w: Why, first: string[] = []): string {
   const b = list<WhyItem>(w.buffers).slice(0, 2);
-  return reason(w, first) + (b.length ? `; that chest waits for ${b.map((x) => x.name).join(' and ')}: ${b.map((x) => x.count).join(' and ')} lie in buffer chests, but it does not take from them: chest_request sets the tick` : '');
+  return reason(w, first) + (b.length ? `; that chest waits for ${b.map((x) => x.name).join(' and ')}: ${b.map((x) => x.count).join(' and ')} lie in buffer chests, but it does not take from them: ${tickAdvice(w.circle)}` : '');
 }
 function reason(w: Why, first: string[]): string {
   const has = [...list<WhyItem>(w.has)].sort((a, b) => Number(first.includes(b.name)) - Number(first.includes(a.name)));

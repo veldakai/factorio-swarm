@@ -3,7 +3,7 @@
 // shows the place live (radar or sight), what a roboport window or a hover over a chest shows. Pure helpers say what
 // robots can do on their own at a place.
 import type { Bridge } from './bridge.ts';
-import { UNFILLED_LUA, unfilledText, type Unfilled } from './request-why.ts';
+import { CIRCLE_LUA, UNFILLED_LUA, unfilledText, type Unfilled } from './request-why.ts';
 import { query, type Pos } from './senses.ts';
 
 /** The most roboports and chests a read returns; more are counted in omitted. */
@@ -22,11 +22,11 @@ export type Port = {
 export type Chest = {
   name: string; position: Pos; mode: string; network?: number;
   /** Only where the place is in sight. */
-  items?: Count[]; requests?: { name: string; count: number }[]; filter?: string; from_buffers?: boolean;
+  items?: Count[]; requests?: { name: string; count: number }[]; filter?: string; from_buffers?: boolean; /** Without that tick: the item robots would carry round with it (CIRCLE_LUA). */ circle?: string;
 };
 export type RobotView = { ports: Port[]; chests: Chest[]; networks: Network[]; omitted: { ports: number; chests: number } };
 
-export const ROBOTS = `local P = game.get_player(A.player)
+export const ROBOTS = CIRCLE_LUA + `local P = game.get_player(A.player)
 local surf, force = P.surface, P.force
 local function chunk(p) return {math.floor(p.x / 32), math.floor(p.y / 32)} end
 local function list(c) local o = {} for _, x in ipairs(c) do o[#o+1] = {name = x.name, count = x.count} end return o end
@@ -79,7 +79,7 @@ for _, e in ipairs(surf.find_entities_filtered{type = 'logistic-container', forc
               if f.value then q.requests[#q.requests+1] = {name = iname(f.value), count = f.min or 0} end
             end
           end
-          if mode == 'requester' then q.from_buffers = e.request_from_buffers end
+          if mode == 'requester' then q.from_buffers = e.request_from_buffers if not q.from_buffers then q.circle = circle(e) end end
         end
       end
       chests[#chests+1] = q

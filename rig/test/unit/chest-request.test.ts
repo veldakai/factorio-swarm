@@ -121,8 +121,8 @@ test('no tick by a look, by taking a request away, or in a circle; a window that
 });
 
 /** Chests in a row, each with a window of its own. */
-function row(list: Off[], o: { foes?: (k: number) => number; walk?: (x: number) => boolean; ms?: number } = {}) {
-  const f = fake('requester', true, { req: 5 }), me = { x: 0, y: 0 }, opened: string[] = [], ticks = new Set<string>(), log: string[] = [];
+function row(list: Off[], o: { foes?: (k: number) => number; /** What the k-th look at the enemies shows. */ sights?: (k: number) => { tick: number; units: { x: number; y: number }[] }; walk?: (x: number) => boolean; ms?: number; boxes?: number } = {}) {
+  const f = fake('requester', true, { req: 5, ...(o.boxes ? { boxes: o.boxes } : {}) }), me = { x: 0, y: 0 }, opened: string[] = [], ticks = new Set<string>(), log: string[] = [];
   let at = '', looks = 0, t = 0;
   const h = f.h as unknown as TickHands & Record<string, unknown>, raw = (h.bridge as unknown as { raw: (q: { op: string; code?: string }) => Promise<unknown> }).raw;
   Object.assign(h, {
@@ -131,7 +131,7 @@ function row(list: Off[], o: { foes?: (k: number) => number; walk?: (x: number) 
     walkTo: async (p: { x: number; y: number }) => { if (o.walk && !o.walk(p.x)) return { ok: false, reason: 'no way' }; Object.assign(me, p); return { ok: true, position: p }; },
     openEntity: async (e: { position: { x: number; y: number } }) => { if (at && f.s.tick) ticks.add(at); at = `${e.position.x}`; opened.push(at); f.s.open = true; f.s.tick = false; t += o.ms ?? 0; return { ok: true, opened: {} }; },
   });
-  const run = (more: object = {}) => tickChests(h, { at: { x: 0, y: 0 }, radius: 30, now: () => t, foes: (async () => ({ tick: 0, nests: [], units: Array.from({ length: o.foes?.(looks++) ?? 0 }, () => ({ x: 0, y: 0 })) })) as never, ...more });
+  const run = (more: object = {}) => tickChests(h, { at: { x: 0, y: 0 }, radius: 30, now: () => t, foes: (async () => o.sights ? { nests: [], ...o.sights(looks++) } : ({ tick: 0, nests: [], units: Array.from({ length: o.foes?.(looks++) ?? 0 }, () => ({ x: 0, y: 0 })) })) as never, ...more });
   return { run, opened, log, s: f.s };
 }
 const OFF = (x: number, circle?: string): Off => ({ x, y: 0.5, name: 'requester-chest', ...(circle ? { circle } : {}) });
@@ -148,10 +148,51 @@ test('all chests round a place: nearest first, one window each, a circle and a c
 test('it stops between two chests: an enemy in sight, or the time is up; what is left is said', async () => {
   const foe = row([OFF(3.5), OFF(4.5), OFF(5.5)], { foes: (k) => (k === 1 ? 2 : 0) }), r = await foe.run();
   assert.deepEqual([r.ok, r.ticked, r.left, foe.s.open], [false, ['3.5, 0.5'], 2, false]);
-  assert.match(r.reason!, /1 of 3 .* 2 are left: enemies are in sight/);
+  assert.match(r.reason!, /1 of 3 .* 2 are left: enemies are near or come/);
   const exact = await row([OFF(3.5), OFF(4.5)], { ms: TICKING_MS }).run(), late = await row([OFF(3.5), OFF(4.5)], { ms: TICKING_MS + 1 }).run();
   assert.deepEqual([exact.ok, late.ok, late.left], [true, false, 1]);
   const far = await row([OFF(20.5), OFF(3.5)], { walk: () => false }).run();
-  assert.deepEqual([far.ok, far.ticked, far.kept], [true, ['3.5, 0.5'], ['20.5, 0.5: no way']]);
+  assert.deepEqual([far.ok, far.ticked, far.failed, far.kept], [true, ['3.5, 0.5'], ['20.5, 0.5: no way'], undefined]);
+  assert.equal(far.line, '1 of 2 requester chests got the tick for buffer chests; 1 failed: 20.5, 0.5: no way');
   assert.match((await row([]).run({ radius: 33 })).reason!, /whole number from 1 to 32/);
+});
+
+test('biters that stay at their nest do not stop it; those that come do, and so does one within 40 tiles', async () => {
+  const three = [OFF(3.5), OFF(4.5), OFF(5.5)], stay = { x: 100, y: 0 };
+  const run = async (at: (k: number) => { x: number; y: number }) => { const g = row(three, { sights: (k) => ({ tick: 1000 + 30 * k, units: [at(k)] }) }), r = await g.run(); return [r.ok, r.ticked?.length ?? 0, r.left]; };
+  assert.deepEqual(await run((k) => ({ x: stay.x + (k % 2), y: 0 })), [true, 3, undefined], 'they wander at the nest');
+  assert.deepEqual(await run((k) => ({ x: 100 - 4 * k, y: 0 })), [false, 0, 3], '8 tiles a second towards it');
+  assert.deepEqual(await run(() => ({ x: 40, y: 0 })), [false, 0, 3], 'near: at 40 tiles');
+  assert.deepEqual(await run(() => ({ x: 45.6, y: 0.5 })), [true, 3, undefined], 'never within 40 of the place it stands at');
+});
+
+test('a chest with the tick whose request goes round: the new request says so, and so does a look; nothing is clicked for it', async () => {
+  const told = /also from buffer chests, but robots carry its iron-gear-wheel round: it goes back into a buffer chest from here\. Next: take its request for iron-gear-wheel away with count 0, or the inserter that takes it$/;
+  const f = fake('requester', true, { circle: ITEM });
+  f.s.tick = true;
+  const r = await chestRequest(f.h, { name: 'requester-chest', at: AT, item: ITEM, count: 40 });
+  assert.deepEqual([r.ok, r.ticked, f.s.req, f.s.tick], [true, undefined, 40, true], r.reason);
+  assert.match(r.line!, told);
+  assert.match(r.line!, /^request set: /);
+  const before = f.s.clicks;
+  assert.match((await chestRequest(f.h, { name: 'requester-chest', at: AT })).line!, told);
+  assert.equal(f.s.clicks, before);
+  const fine = fake('requester', true, { req: 40 });
+  fine.s.tick = true;
+  assert.match((await chestRequest(fine.h, { name: 'requester-chest', at: AT })).line!, /also from buffer chests$/);
+});
+
+test('when no chest got the tick it is not ok: how many failed and why; a teammate alone there likewise', async () => {
+  const five = [20.5, 21.5, 22.5, 23.5, 24.5].map((x) => OFF(x)), none = await row(five, { walk: () => false }).run();
+  assert.deepEqual([none.ok, none.ticked, none.failed!.length, none.left], [false, undefined, 5, undefined]);
+  assert.equal(none.reason, '0 of 5 requester chests got the tick for buffer chests; 5 failed: 20.5, 0.5: no way; 21.5, 0.5: no way; 22.5, 0.5: no way; and 2 more');
+  assert.match(none.next!, /mend what the reasons say/);
+  const box = row([OFF(3.5)], { boxes: 3 }), odd = await box.run();
+  assert.deepEqual([odd.ok, box.s.open], [false, false]);
+  assert.match(odd.reason!, /^0 of 1 .*; 1 failed: 3\.5, 0\.5: .*box 'Request from buffer chests' was not found/);
+  const kit = await row([OFF(3.5)]).run({ claimed: async () => 'claimed by kit' });
+  assert.deepEqual([kit.ok, kit.kept, kit.failed], [false, ['3.5, 0.5: claimed by kit'], undefined]);
+  assert.match(kit.reason!, /1 on ground of a teammate left alone/);
+  const round = await row([OFF(12.5, ITEM)]).run();
+  assert.deepEqual([round.ok, round.kept!.length], [true, 1], 'a circle alone: nothing was to do');
 });

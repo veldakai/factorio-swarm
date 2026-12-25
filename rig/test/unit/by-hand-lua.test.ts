@@ -13,7 +13,7 @@ type E = {
   /** The other end of an underground belt; exit: this is the end that comes out. */ pair?: At; exit?: boolean;
   /** Where an inserter takes, where it or a drill puts. */ from?: At; to?: At;
   /** What a drill mines; what a machine needs and makes. */ ore?: string; needs?: string[]; makes?: string[];
-  /** A chest or landing pad: contents, requests, logistic mode. */ holds?: Record<string, number>; asks?: string[]; mode?: string; /** A requester chest set to request from buffer chests. */ buffers?: boolean;
+  /** A chest or landing pad: contents, requests, logistic mode. */ holds?: Record<string, number>; asks?: string[]; mode?: string; /** A requester chest set to request from buffer chests. */ buffers?: boolean; /** An inserter, by the places of what it takes from and puts into (what the game knows as its targets). */ links?: [At, At];
 };
 type Net = { robots: number; storage?: string[]; buffer?: string[]; passive?: string[]; active?: string[] };
 
@@ -101,6 +101,11 @@ F.current_research = {research_unit_ingredients = {{name = 'automation-science-p
 defines = {entity_status = {}, inventory = {chest = 1, cargo_landing_pad_main = 1}}
 prototypes = {recipe = {}, item = setmetatable({}, {__index = function(_, n) return {fuel_value = n == 'coal' and 4 or 0, type = 'item'} end})}
 game = {get_player = function() return {force = F, surface = surface} end}
+for _, e in ipairs(all) do rawset(e, 'surface', surface) end
+for n, p in ipairs(PARTS) do if p.links then
+  local e, a, b = all[n], p.links[1], p.links[2]
+  rawset(e, 'pickup_target', grid[k(a[1], a[2])]) rawset(e, 'drop_target', grid[k(b[1], b[2])])
+end end
 local function json(v)
   if type(v) == 'table' then
     local out = {}
@@ -231,6 +236,8 @@ test('a requester chest set to request from buffer chests counts their stock; tw
   assert.deepEqual(await lacks(parts({ buffers: true }), SMALL, net), []);
   assert.match((await lacks(parts({ buffers: false }), SMALL, net))[0]!, UNKNOWN);
   assert.match((await lacks(parts({ mode: 'buffer', buffers: true, holds: { 'iron-plate': 50 } }), SMALL, net))[0]!, UNKNOWN);
+  const round = [...parts({ buffers: false }), { type: 'inserter', x: 9.5, y: 0.5, from: [10.5, 0.5] as At, to: [8.5, 0.5] as At, links: [[10.5, 0.5], [8.5, 0.5]] as [At, At] }, { type: 'logistic-container', x: 8.5, y: 0.5, mode: 'buffer', holds: {}, asks: ['iron-plate'] }];
+  assert.match((await lacks(round, SMALL, net))[0]!, /where it lies: leave the tick off, robots would carry its iron-plate round/);
   assert.match((await lacks(parts({ buffers: true }), SMALL, { robots: 0, buffer: ['iron-plate'] }))[0]!, UNKNOWN);
 });
 

@@ -3,6 +3,7 @@
 // learns by hovering or opening them. assess() (pure) says for every input of every machine whether it arrives by itself.
 import type { Bridge } from './bridge.ts';
 import { CHARTED, query, type Box } from './senses.ts';
+import { CIRCLE_LUA, tickAdvice } from './request-why.ts';
 import { SIDE_FEED, shutSaid, type SideFeed } from './build.ts';
 
 export type Part = {
@@ -27,7 +28,7 @@ export type Part = {
   brings?: string[];
   /** Items a chest or landing pad may get by itself, but it cannot be told: asked for and not to be had now, or in the pad without a request. */
   maybe?: string[];
-  /** Of maybe: what lies in buffer chests of the network only, while the requester chest has not the tick to take from those. */ untick?: string[];
+  /** Of maybe: what lies in buffer chests of the network only, while the requester chest has not the tick to take from those. */ untick?: string[]; /** Then: the item robots would carry round with that tick. */ circle?: string;
   /** Modules in its slots. */
   modules?: number;
 };
@@ -167,7 +168,7 @@ local function provided(net)
   end end
   return set
 end
--- what comes to a part from where this read does not list the parts (Part.brings), and what may (Part.maybe)
+${CIRCLE_LUA}-- what comes to a part from where this read does not list the parts (Part.brings), and what may (Part.maybe)
 local function brings(e, o)
   local t, out, maybe, untick = e.type, {}, {}, {}
   if t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' then
@@ -204,6 +205,7 @@ local function brings(e, o)
   end
   for n in pairs(out) do maybe[n] = nil end
   o.brings, o.maybe, o.untick = keys(out), keys(maybe), keys(untick)
+  if o.untick then o.circle = circle(e) end
 end
 local status = {}
 for k, v in pairs(defines.entity_status) do status[v] = k end
@@ -379,7 +381,7 @@ export function assess(r: HandRead): MachineState[] {
         if (out) ends.push({ why: 'a belt runs in from outside the area looked at (look with a larger radius)', at: out, unknown: true });
         const from = line.flatMap((b) => into.get(b.id) ?? []);
         const maybe = p.maybe?.some(need.wanted);
-        if (maybe) ends.push({ why: p.type === 'cargo-landing-pad' ? 'a landing pad that asks for it and holds none, or holds it without a request' : p.untick?.some(need.wanted) ? 'a requester chest that asks for it and does not take from buffer chests, where it lies: chest_request sets the tick' : 'a chest that asks robots for it, but their network has no robots or holds none', at: p, unknown: true });
+        if (maybe) ends.push({ why: p.type === 'cargo-landing-pad' ? 'a landing pad that asks for it and holds none, or holds it without a request' : p.untick?.some(need.wanted) ? `a requester chest that asks for it and does not take from buffer chests, where it lies: ${tickAdvice(p.circle)}` : 'a chest that asks robots for it, but their network has no robots or holds none', at: p, unknown: true });
         if (!from.length && !out && !maybe) {
           ends.push({ why: BELTS.includes(p.type) ? 'a belt that nothing feeds' : p.type === 'cargo-landing-pad' ? 'a landing pad that holds none of it and has no request for it' : `${a(CHESTS.includes(p.type) ? 'chest' : p.name)} that only hands fill`, at: line[line.length - 1] });
         }

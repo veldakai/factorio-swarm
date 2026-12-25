@@ -393,7 +393,8 @@ place check of `swarm play order`. It reads only what a hover or the open window
 
 `rig/src/request-why.ts` does the same for a request of a requester or buffer chest, while no robot is on its way with the
 item: so many lie in buffer chests, but the chest does not take from them, nothing of it in the network, no
-roboport covers the chest, no robots, none free. `chest_request` sets that tick.
+roboport covers the chest, no robots, none free. `chest_request` sets that
+tick; where robots would then carry an item round, the reason says to leave it off and what to do instead.
 
 ## Death and respawn
 

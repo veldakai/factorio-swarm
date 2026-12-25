@@ -252,6 +252,10 @@ test('look_robots says when construction robots are few, and what the cell that 
   assert.equal((await say(net(10, 0), 0)).few_robots, undefined, 'all busy, and no ghost waits');
   assert.match((await say(net(10, 0), 5, [])).few_robots!, /^network 7 has 10 construction robots, 0 free; 5 ghosts wait\. no machine in sight makes construction-robot: mall_cell$/);
   assert.match((await say(net(3, 0, [{ name: 'construction-robot', count: 30 }]), 0, [{ ...maker, lacks: [], asks: [], status: 'disabled_by_control_behavior' }])).few_robots!, /30 construction-robot lie in the chests: put them into a roboport\. .* stands \(disabled by control behavior\)/);
+  const chests = (l: Partial<Chest>[]) => ({ ...net(3, 0), chests: l.map((c, i) => ({ name: 'requester-chest', mode: 'requester', position: { x: i, y: 1 }, network: 7, items: [], requests: [{ name: 'coal', count: 2 }], from_buffers: false, ...c })) });
+  assert.match((await say(chests([{ circle: 'coal' }, {}, {}]), 1)).no_tick!, /^2 requester chests do not take .*first at 1, 1\): chest_request with radius .*; 1 stay without that tick on purpose, robots would carry an item round \(first at 0, 1: coal\)$/);
+  assert.match((await say(chests([{ circle: 'coal' }]), 1)).no_tick!, /^1 stay without that tick on purpose/);
+  assert.equal((await say(chests([{ from_buffers: true }]), 1)).no_tick, undefined);
 });
 
 test('chest_request with radius sets only the tick, under the claims of the team; without it one chest as before', async () => {

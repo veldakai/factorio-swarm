@@ -8,7 +8,9 @@ import { guessCell, readItems } from '../item-filter.ts';
 import { MOUSE } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
 import { cleanup, endWanted, runningSignal, SETTLE_MS } from '../cancel.ts';
-import { enemiesInSight } from '../threats.ts';
+import { enemiesInSight, type InSight } from '../threats.ts';
+import { CHASE_TICKS, chasing } from './drive-to.ts';
+import { CIRCLE_LUA } from '../request-why.ts';
 import type { Looks } from '../looks.ts';
 import type { Player } from '../player.ts';
 import { editRequest, MAX_REQUEST, pause, refuse, searchAndClick, SLOTS_LUA, stepToward, waitFor, type RequestHands, type Section } from './request-window.ts';
@@ -27,28 +29,6 @@ export type ChestResult = {
   /** The tick 'Request from buffer chests' of a requester chest, and whether this call set it. */ from_buffers?: boolean; ticked?: true;
 };
 
-/**
- * Lua: local circle(chest, asks): an item the requester chest asks for (asks[name]) that an inserter takes from it into a buffer chest which
- * asks for it too, or into a machine that makes it. With the tick robots would carry it from that buffer chest back here without end.
- */
-const CIRCLE_LUA = `local function circle(e, asks)
-  local function back(d)
-    if d.type == 'logistic-container' and d.prototype.logistic_mode == 'buffer' then
-      for _, s in ipairs(d.get_logistic_sections().sections) do for _, x in ipairs(s.active and slots(s) or {}) do if asks[x.name] then return x.name end end end
-    elseif d.type == 'assembling-machine' then
-      local r = d.get_recipe()
-      for _, x in ipairs(r and r.products or {}) do if asks[x.name] then return x.name end end
-    end
-  end
-  for _, i in ipairs(e.surface.find_entities_filtered{type = 'inserter', force = e.force, area = {{e.position.x - 4, e.position.y - 4}, {e.position.x + 4, e.position.y + 4}}}) do
-    local d = i.pickup_target == e and i.drop_target
-    local n = d and back(d)
-    if n then return n end
-  end
-end
-local function asked(e) local l = {} for _, s in ipairs(e.get_logistic_sections().sections) do for _, x in ipairs(s.active and slots(s) or {}) do l[x.name] = true end end return l end
-`;
-
 /** What the open logistic chest window shows: its mode, contents, request sections or storage filter. */
 export const OPEN_CHEST = SLOTS_LUA + CIRCLE_LUA + `local P = game.get_player(A.player)
 local e = P.opened_gui_type == defines.gui_type.entity and P.opened or nil
@@ -58,7 +38,7 @@ local o = {position = e.position, mode = mode, items = {}, sections = {}}
 for _, c in ipairs(e.get_inventory(defines.inventory.chest).get_contents()) do o.items[#o.items+1] = {name = c.name, count = c.count} end
 if mode == 'requester' or mode == 'buffer' then
   for _, s in ipairs(e.get_logistic_sections().sections) do o.sections[#o.sections+1] = {on = s.active, manual = s.is_manual, slots = slots(s)} end
-  if mode == 'requester' then o.from_buffers = e.request_from_buffers o.circle = circle(e, asked(e)) end
+  if mode == 'requester' then o.from_buffers = e.request_from_buffers o.circle = circle(e) end
 elseif mode == 'storage' then
   local f = e.storage_filter
   if f then local n = f.name if type(n) ~= 'string' then n = n and n.name end o.filter = n end
@@ -82,7 +62,7 @@ function tell(res: ChestResult, p: ChestWindow): void {
     return;
   }
   res.requests = p.sections.flatMap((s) => s.slots.map((x) => ({ item: x.name, count: x.min, ...(s.on ? {} : { off: true as const }) })));
-  res.line = `the ${p.mode} chest at ${p.position.x}, ${p.position.y} requests ${res.requests.map((r) => `${r.count} ${r.item}`).join(', ') || 'nothing'}${p.mode !== 'requester' || !res.requests.length ? '' : p.from_buffers ? ', also from buffer chests' : ', not from buffer chests'}`;
+  res.line = `the ${p.mode} chest at ${p.position.x}, ${p.position.y} requests ${res.requests.map((r) => `${r.count} ${r.item}`).join(', ') || 'nothing'}${p.mode !== 'requester' || !res.requests.length ? '' : p.from_buffers ? `, also from buffer chests${p.circle ? `, but robots carry its ${p.circle} round: it goes back into a buffer chest from here. Next: take its request for ${p.circle} away with count 0, or the inserter that takes it` : ''}` : ', not from buffer chests'}`;
   if (p.mode === 'requester') res.from_buffers = p.from_buffers === true;
 }
 
@@ -178,7 +158,7 @@ async function setStorageFilter(h: RequestHands, o: Required<ChestOptions>, res:
 export const MAX_RADIUS = 32;
 /** No further chest is begun after this. */
 export const TICKING_MS = 200_000;
-const REACH = 9, WALK_MS = 30_000;
+const REACH = 9, WALK_MS = 30_000, SECOND_LOOK_MS = 400, TOLD = 3;
 /** A requester chest without the tick. */
 export type Off = { x: number; y: number; name: string; circle?: string };
 /** Requester chests with requests and without the tick, where the map shows them live. */
@@ -188,7 +168,7 @@ for x = math.floor(A.x1 / 32), math.floor(A.x2 / 32) do for y = math.floor(A.y1 
 for _, e in ipairs(P.surface.find_entities_filtered{type = 'logistic-container', force = P.force, area = {{A.x1, A.y1}, {A.x2, A.y2}}}) do
   if e.prototype.logistic_mode == 'requester' and not e.request_from_buffers and P.force.is_chunk_visible(P.surface, {math.floor(e.position.x / 32), math.floor(e.position.y / 32)}) then
     local a = asked(e)
-    if next(a) then o.list[#o.list+1] = {x = e.position.x, y = e.position.y, name = e.name, circle = circle(e, a)} end
+    if next(a) then o.list[#o.list+1] = {x = e.position.x, y = e.position.y, name = e.name, circle = circle(e)} end
   end
 end
 return helpers.table_to_json(o)`;
@@ -199,15 +179,26 @@ export async function readOff(h: Pick<RequestHands, 'bridge' | 'name'>, b: Box):
 }
 
 export type TickHands = RequestHands & Pick<Player, 'self' | 'walkTo' | 'closeMap'> & { looks: Pick<Looks, 'map'> };
-export type TickResult = { ok: boolean; reason?: string; line?: string; next?: string; ticked?: string[]; /** Chests left as they are, each with why. */ kept?: string[]; left?: number };
+export type TickResult = { ok: boolean; reason?: string; line?: string; next?: string; ticked?: string[]; /** Chests left as they are on purpose, each with why. */ kept?: string[]; /** Chests that should have it and did not get it, each with why. */ failed?: string[]; left?: number };
 /**
  * The tick on every requester chest round a place that asks for something and has it not: the nearest first, one window each. It stops
- * between two chests with an enemy in sight, when something else came first and when the time is up; the next call goes on.
+ * between two chests when enemies are near or come (those that stay at their nest do not count), when something else came first and when the time is up; the next call goes on.
  * claimed: why this ground is not to be touched, a teammate builds there.
  */
 export async function tickChests(h: TickHands, o: { at: Pos; radius: number; claimed?: (b: Box) => Promise<string | undefined>; /** For tests. */ foes?: typeof enemiesInSight; now?: () => number }): Promise<TickResult> {
-  const res: TickResult = { ok: false, ticked: [], kept: [] }, r = o.radius, now = o.now ?? Date.now, spot = (c: Pos) => `${c.x}, ${c.y}`;
-  let todo: Off[] = [], stop = '';
+  const res: TickResult = { ok: false, ticked: [], kept: [], failed: [] }, r = o.radius, now = o.now ?? Date.now, spot = (c: Pos) => `${c.x}, ${c.y}`;
+  let todo: Off[] = [], stop = '', claims = 0, was: InSight | undefined;
+  /** Enemies near this place or on their way to it, as the self-defence judges them: whether they come shows in two looks, the second at once. */
+  const comes = async (at: Pos): Promise<boolean> => {
+    const look = () => (o.foes ?? enemiesInSight)(h.bridge, h.name);
+    let s = await look();
+    if (chasing(s.units, at).length) return true;
+    const paired = () => !!was && s.tick - was.tick >= CHASE_TICKS[0] && s.tick - was.tick <= CHASE_TICKS[1];
+    if (s.units.length && !paired()) { was = s; await pause(SECOND_LOOK_MS); s = await look(); }
+    const before = paired() ? was : undefined;
+    was = s;
+    return chasing(s.units, at, before?.units, before ? (s.tick - before.tick) / 60 : 0).length > 0;
+  };
   try {
     if (!Number.isInteger(r) || r < 1 || r > MAX_RADIUS) refuse(`radius is a whole number from 1 to ${MAX_RADIUS}`);
     const box: Box = { left_top: { x: o.at.x - r, y: o.at.y - r }, right_bottom: { x: o.at.x + r, y: o.at.y + r } };
@@ -224,8 +215,9 @@ export async function tickChests(h: TickHands, o: { at: Pos; radius: number; cla
     while (todo.length) {
       if (runningSignal()?.aborted || endWanted()) { stop = 'something else came first'; break; }
       if (now() > end) { stop = 'the time for one call is up'; break; }
-      if ((await (o.foes ?? enemiesInSight)(h.bridge, h.name)).units.length) { stop = 'enemies are in sight'; break; }
-      const me = (await h.self()).position, far = (c: Pos) => Math.hypot(c.x - me.x, c.y - me.y);
+      const me = (await h.self()).position;
+      if (await comes(me)) { stop = 'enemies are near or come'; break; }
+      const far = (c: Pos) => Math.hypot(c.x - me.x, c.y - me.y);
       const c = todo.sort((a, b) => far(a) - far(b))[0]!;
       const why = await o.claimed?.({ left_top: { x: c.x - 0.5, y: c.y - 0.5 }, right_bottom: { x: c.x + 0.5, y: c.y + 0.5 } });
       const w = !why && far(c) > REACH ? await h.walkTo({ x: c.x, y: c.y + 2 }, 3, WALK_MS) : { ok: true as const };
@@ -233,12 +225,15 @@ export async function tickChests(h: TickHands, o: { at: Pos; radius: number; cla
       if (!one.reason) await editRequest<ChestWindow>(h, { noun: 'chest', name: c.name, at: { x: c.x, y: c.y }, item: '', count: 0, read: () => readChest(h), tell, last: (x: ChestResult, p) => setTick(h, x, p) }, one);
       if (!one.ok && runningSignal()?.aborted) { stop = 'something else came first'; break; }
       todo.shift();
-      if (one.from_buffers) res.ticked!.push(spot(c)); else res.kept!.push(`${spot(c)}: ${one.reason ?? one.line}`);
+      if (why) claims++;
+      if (one.from_buffers) res.ticked!.push(spot(c)); else (one.ok || why ? res.kept : res.failed)!.push(`${spot(c)}: ${one.reason ?? one.line}`);
     }
     if (todo.length) res.left = todo.length;
-    res.ok = !stop;
-    res.line = `${found ? `${res.ticked!.length} of ${found} requester chests got the tick for buffer chests` : 'no requester chest in sight there lacks the tick for buffer chests'}${seen.dark ? `; ${seen.dark} chunks there are not in sight` : ''}`;
+    const bad = res.failed!, more = bad.length - TOLD;
+    res.ok = !stop && (res.ticked!.length > 0 || !(bad.length + claims));
+    res.line = `${found ? `${res.ticked!.length} of ${found} requester chests got the tick for buffer chests` : 'no requester chest in sight there lacks the tick for buffer chests'}${bad.length ? `; ${bad.length} failed: ${bad.slice(0, TOLD).join('; ')}${more > 0 ? `; and ${more} more` : ''}` : ''}${claims ? `; ${claims} on ground of a teammate left alone` : ''}${seen.dark ? `; ${seen.dark} chunks there are not in sight` : ''}`;
     if (stop) { res.reason = `${res.line}; ${todo.length} are left: ${stop}`; res.next = 'call again later with the same place: it goes on'; }
+    else if (!res.ok) { res.reason = res.line; res.next = bad.length ? 'mend what the reasons say, then call again with the same place' : 'call again when the teammate is done there'; }
   } catch (e) {
     res.ok = false;
     if (todo.length) res.left = todo.length;
@@ -246,5 +241,6 @@ export async function tickChests(h: TickHands, o: { at: Pos; radius: number; cla
   }
   if (!res.kept!.length) delete res.kept;
   if (!res.ticked!.length) delete res.ticked;
+  if (!res.failed!.length) delete res.failed;
   return res;
 }

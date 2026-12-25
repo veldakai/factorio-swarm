@@ -18,7 +18,7 @@ type Set = {
   /** Changes the blueprint the game understood, or what comes down at the click. */
   held?: (b: Blueprint) => void; down?: (b: Blueprint) => void; shift?: number; noUndo?: boolean;
   /** Cells that stand; places the ground is free at, besides none; the poles of the network. */
-  stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; poles?: Pole[]; /** Turrets and machines round the place. */ ring?: Ring;
+  stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; poles?: Pole[]; /** Turrets and machines round the place. */ ring?: Ring | 'fails';
   /** Runs before every input op. */
   input?: (what: string) => void;
 };
@@ -61,7 +61,7 @@ function game(o: Set = {}) {
   const lua = (code: string): unknown => {
     const A = JSON.parse(/\[==\[(.*?)\]==\]/s.exec(code)?.[1] ?? '{}');
     if (code.endsWith(ROOM)) return { free: A.spots.map(o.free ?? (() => false)), poles: o.poles ?? [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }], kinds: { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1, known: true }, substation: { half: 9, wire: 18, width: 2, known: true } } };
-    if (code.endsWith(RING)) return o.ring ?? {};
+    if (code.endsWith(RING)) { if (o.ring === 'fails') throw new Error('the look broke off'); return o.ring ?? {}; }
     if (code.endsWith(BARE)) return A.boxes.map(() => true);
     if (code.endsWith(HAND)) return s.hand ? { name: 'blueprint', temporary: true, entities: s.hand.entities.map((e) => ({ ...e, wires: s.hand!.wires.filter((w) => w[0] === e.entity_number) })) } : {};
     if (code.endsWith(SITE)) return site(A);
@@ -564,4 +564,17 @@ test('the place found lies behind the turrets when it can; open ground is taken 
   type Pos2 = { x: number; y: number };
   assert.deepEqual([open([]), open([{ x: 0, y: 25 }]), open([{ x: 0, y: 25.1 }]), open([{ x: 0, y: -10 }])], [nest, undefined, nest, nest]);
   assert.deepEqual([open([], [{ x: 2, y: 8 }]), open([], [{ x: 2, y: 5 }]), open([], [], [{ x: 0, y: 151 }]), open([], [], [])], [undefined, nest, undefined, undefined]);
+});
+
+test('when the nests or the turrets round the place cannot be read, the cell is placed all the same and the notes say so', async () => {
+  const nests = { dangers: async () => [{ x: 96.5, y: 200, worm: false }] } as unknown as Known, broken = { dangers: async () => { throw new Error('the board is gone'); } } as unknown as Known;
+  for (const [ring, known, why] of [['fails', nests, 'the look broke off'], [undefined, broken, 'the board is gone']] as const) {
+    const g = vulcanus(ring ? { ring } : {});
+    useKnown(g.h.bridge, known);
+    const r = await three(g, { cells: 2 });
+    assert.deepEqual([r.ok, g.s.placed], [true, 1], r.reason);
+    assert.match(r.notes!.join('; '), new RegExp(`not read whether turrets stand between the place and the nests: .*${why}`));
+    assert.doesNotMatch(r.notes!.join('; '), /open ground/);
+    tidy(g);
+  }
 });

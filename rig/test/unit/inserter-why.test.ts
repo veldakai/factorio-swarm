@@ -160,15 +160,20 @@ test('the case of the silo: the waiting machine and the place check name the ins
 });
 
 const PACK = 'utility-science-pack';
+/** An inserter that takes from the chest e, by what it puts into. */
+const into = (mode: string) => `near = {{pickup_target = e, drop_target = {type = 'logistic-container', prototype = {logistic_mode = '${mode}'}, get_logistic_sections = function() return {sections = {{active = true, filters_count = 1, get_slot = function() return {value = {name = '${PACK}'}} end}}} end}}}`;
+const ROUND = { none: '', buffer: into('buffer'), provider: into('passive-provider'), ghost: 'near = {{pickup_target = e}}', machine: `near = {{pickup_target = {}, drop_target = {}}, {pickup_target = e, drop_target = {type = 'assembling-machine', get_recipe = function() return {products = {{name = '${PACK}'}}} end}}}` };
 /** A chest that asks for 100 packs in a network that holds them so. */
-const asks = (o: { mode?: string; has?: number; all?: number; storage?: number; provider?: number; ticked?: boolean; robots?: [number, number]; coming?: number; net?: boolean } = {}): string | undefined => {
+const asks = (o: { mode?: string; has?: number; all?: number; storage?: number; provider?: number; ticked?: boolean; robots?: [number, number]; coming?: number; net?: boolean; round?: 'buffer' | 'machine' | 'provider' | 'ghost' } = {}): string | undefined => {
   const p = { mode: 'requester', has: 0, all: 42, storage: 0, provider: 0, ticked: false, robots: [5, 5], coming: 0, net: true, ...o };
   const r = lua(`local net = {all_logistic_robots = ${p.robots[0]}, available_logistic_robots = ${p.robots[1]}, passive_provider_points = {{owner = chest{${p.provider ? `{'${PACK}', ${p.provider}}` : ''}}}}, active_provider_points = {},
     get_item_count = function(_, part) if part == 'storage' then return ${p.storage} end return ${p.all} end}
     net.passive_provider_points[1].owner.type = 'logistic-container'
-    local e = strict{name = 'c', type = 'logistic-container', prototype = {logistic_mode = '${p.mode}'}, position = {x = 0, y = 0}, surface = {}, request_from_buffers = ${p.ticked}, force = {find_logistic_network_by_position = function() return ${p.net ? 'net' : 'nil'} end},
+    local near = {}
+    local e = strict{name = 'c', type = 'logistic-container', prototype = {logistic_mode = '${p.mode}'}, position = {x = 0, y = 0}, surface = {find_entities_filtered = function(q) assert(q.type == 'inserter') return near end}, request_from_buffers = ${p.ticked}, force = {find_logistic_network_by_position = function() return ${p.net ? 'net' : 'nil'} end},
       get_inventory = function() return inv{${p.has ? `{'${PACK}', ${p.has}}` : ''}} end, get_logistic_point = function() return {targeted_items_deliver = items{${p.coming ? `{'${PACK}', ${p.coming}}` : ''}}} end,
       get_logistic_sections = function() return {sections = {{active = false, filters_count = 1, get_slot = function() error('off') end}, {active = true, filters_count = 2, get_slot = function(i) return i == 1 and {value = {name = '${PACK}', quality = 'normal'}, min = 100} or {} end}}} end}
+    ${ROUND[p.round ?? 'none']}
     return unfilled(e)`);
   return r.none ? undefined : unfilledText(r as Unfilled[]);
 };
@@ -184,16 +189,26 @@ test('a request that is not filled: only in buffer chests, nowhere, no roboport,
   assert.match(asks({ mode: 'buffer', has: 2 })!, /holds 40 utility-science-pack only in other buffer chests/);
 });
 
+test('where the tick would send an item round, the reason does not advise it: into a buffer chest that asks for it, or a machine that makes it', { skip }, () => {
+  for (const round of ['buffer', 'machine'] as const) {
+    assert.equal(asks({ round }), `asks for 100 ${PACK} (has 0): 42 lie in buffer chests, but this chest does not take from them: leave the tick off, robots would carry its ${PACK} round (an inserter takes it from there back into a buffer chest): put what it waits for into a provider chest, or take its request for ${PACK} away first, then chest_request sets the tick`);
+    assert.doesNotMatch(asks({ round, mode: 'buffer', has: 2 })!, /tick/);
+  }
+  for (const round of ['provider', 'ghost'] as const) assert.match(asks({ round })!, /: chest_request sets the tick$/);
+});
+
 test('an inserter that waits at a requester chest without the tick: what lies in buffer chests is named, and it is a fault', { skip }, () => {
   // The case of 25 Dec: 276 green circuits in the chest, 216 red ones in buffer chests, the processing-unit machine stands.
-  const at = (o: { ticked?: boolean; all?: number; holds?: string } = {}) => why(`local net = {all_logistic_robots = 5, available_logistic_robots = 5, passive_provider_points = {}, active_provider_points = {}, get_item_count = function(_, part) return part == 'storage' and 0 or ${o.all ?? 216} end}
-    local c = strict{name = 'requester-chest', type = 'logistic-container', force = {name = 'player', find_logistic_network_by_position = function() return net end}, prototype = {logistic_mode = 'requester'}, position = {x = 0, y = 0}, surface = {}, request_from_buffers = ${o.ticked ?? false},
+  const at = (o: { ticked?: boolean; all?: number; holds?: string; round?: boolean } = {}) => why(`local near = {} local net = {all_logistic_robots = 5, available_logistic_robots = 5, passive_provider_points = {}, active_provider_points = {}, get_item_count = function(_, part) return part == 'storage' and 0 or ${o.all ?? 216} end}
+    local c = strict{name = 'requester-chest', type = 'logistic-container', force = {name = 'player', find_logistic_network_by_position = function() return net end}, prototype = {logistic_mode = 'requester'}, position = {x = 0, y = 0}, surface = {find_entities_filtered = function() return near end}, request_from_buffers = ${o.ticked ?? false},
       get_inventory = function() return inv{${o.holds ?? "{'electronic-circuit', 276}"}} end, get_logistic_point = function() return {targeted_items_deliver = {}} end,
       get_logistic_sections = function() return {sections = {{active = true, filters_count = 1, get_slot = function() return {value = {name = 'advanced-circuit', quality = 'normal'}, min = 40} end}}} end}
     local m = machine{'electronic-circuit', 'advanced-circuit'} m.force = c.force
+    ${o.round ? "near = {{pickup_target = c, drop_target = {type = 'assembling-machine', get_recipe = function() return {products = {{name = 'advanced-circuit'}}} end}}}" : ''}
     local i = ins(${FULL}, c, m) i.force = c.force return W.why(i)`);
   const w = at()!;
   assert.equal(whyText(w), 'the assembling-machine-1 has enough electronic-circuit; that chest waits for advanced-circuit: 216 lie in buffer chests, but it does not take from them: chest_request sets the tick');
+  assert.match(whyText(at({ round: true })!), /216 lie in buffer chests, but it does not take from them: leave the tick off, robots would carry its advanced-circuit round/);
   assert.deepEqual([isFault(w), keepsOut(w, ['advanced-circuit']), keepsOut(w, ['electronic-circuit'])], [true, true, false]);
   assert.match(whyText(at({ holds: '' })!), /that chest waits for advanced-circuit: 216 lie/);
   for (const o of [{ ticked: true }, { all: 0 }]) { const q = at(o)!; assert.deepEqual([q.buffers, isFault(q)], [undefined, false]); }

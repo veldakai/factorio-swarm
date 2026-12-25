@@ -505,7 +505,15 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       await show(from);
       const net = s.cells.find((c) => c.net !== undefined)?.net ?? s.network?.id, machine = p.spec.machine;
       let room = await readMallRoom(h, from, [], net), kept: string | undefined;
-      const nests = (await knownTo(h.bridge)?.dangers() ?? seenSoFar(h.bridge)).filter((n) => !('died' in n)), ring = nests.length ? await readRing(h, from) : { turrets: [], machines: [] };
+      let nests: Pos[] = [], ring: Ring = { turrets: [], machines: [] }, blind = '';
+      try { // only advice: a cell is placed without it, too
+        nests = (await knownTo(h.bridge)?.dangers() ?? seenSoFar(h.bridge)).filter((n) => !('died' in n));
+        if (nests.length) ring = await readRing(h, from);
+      } catch (e) {
+        if (runningSignal()?.aborted) throw e;
+        nests = [];
+        blind = `not read whether turrets stand between the place and the nests: ${(e as Error).message}`;
+      }
       const claimed = (q: Pos) => bad(groundOf(q), [{ name: machine, position: q }]);
       for (const spotsOf of [() => gridSpots([...s.cells, ...places], { at: from, tiles: SEARCH }), () => allSpots(from, SEARCH, [...s.cells, ...places])]) {
         if (places.length >= need) break;
@@ -529,7 +537,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
         p = mallPlan(s, item, first, o.target ?? 0, o.cells);
       }
       const open = places.flatMap((q) => { const n = openTo(q, nests, ring); return n ? [openText(q, n)] : []; })[0];
-      if (open) p.notes.push(open);
+      if (open ?? blind) p.notes.push(open ?? blind);
       return { s, p, places, poles: power.poles, ...(power.why ? { dark: power.why } : {}), ...(instead ? { instead } : {}) };
     } finally { await cleanup(() => h.closeMap(), closing()); } // also after a failed look: keepOpen leaves it open
   };

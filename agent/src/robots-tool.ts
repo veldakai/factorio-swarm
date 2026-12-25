@@ -1,5 +1,5 @@
 // The look_robots tool: the robot networks, read with the map open (rig/src/robots.ts).
-import { fewRobotsText, readMakers, readRobots, shortOfRobots, type RobotView } from '../../rig/src/robots.ts';
+import { fewRobotsText, readMakers, readRobots, shortOfRobots, type Chest, type RobotView } from '../../rig/src/robots.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
@@ -8,6 +8,16 @@ const counts = (l: { name: string; count: number }[], max = 15) => {
   const all = [...l].sort((a, b) => b.count - a.count);
   return { ...Object.fromEntries(all.slice(0, max).map((i) => [i.name, i.count])), ...(all.length > max ? { more_kinds: all.length - max } : {}) };
 };
+
+/** Requester chests that do not take from buffer chests; those where the tick would send an item round are to stay so. */
+function noTick(l: Chest[]): { no_tick?: string } {
+  const off = l.filter((c) => !c.circle), round = l.filter((c) => c.circle);
+  const say = [
+    off.length ? `${off.length} requester chests do not take from buffer chests, where the mall cells keep what they make (first at ${at(off[0]!.position)}): chest_request with radius sets the tick on all of them round a place` : '',
+    round.length ? `${round.length} stay without that tick on purpose, robots would carry an item round (first at ${at(round[0]!.position)}: ${round[0]!.circle})` : '',
+  ].filter(Boolean);
+  return say.length ? { no_tick: say.join('; ') } : {};
+}
 
 export function robotsOut(v: RobotView): ToolResult {
   if (!v.ports.length && !v.chests.length) return { ok: true, note: 'no roboport and no logistic chest of yours on the map' };
@@ -25,7 +35,7 @@ export function robotsOut(v: RobotView): ToolResult {
       ...(c.requests ? { requests: Object.fromEntries(c.requests.map((r) => [r.name, r.count])) } : {}),
       ...(c.filter ? { filter: c.filter } : {}), ...(c.from_buffers === undefined ? {} : { from_buffers: c.from_buffers }),
     })),
-    ...(() => { const off = v.chests.filter((c) => c.from_buffers === false && c.requests?.length); return off.length ? { no_tick: `${off.length} requester chests do not take from buffer chests, where the mall cells keep what they make (first at ${at(off[0]!.position)}): chest_request with radius sets the tick on all of them round a place` } : {}; })(),
+    ...noTick(v.chests.filter((c) => c.from_buffers === false && c.requests?.length)),
     ...(v.omitted.ports || v.omitted.chests ? { omitted: v.omitted } : {}),
   };
 }

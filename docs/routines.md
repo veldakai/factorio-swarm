@@ -2890,8 +2890,8 @@ the tick "Request from buffer chests" in its window.
 | --- | --- |
 | `mall_cell` | the blueprint string has the tick. A standing cell without it gets it by the next real call for its item |
 | `chest_request` with a count | sets the request and the tick; when the request stands already only the tick, and `line` says so |
-| `chest_request` with `radius` 1 to 32 | only the tick, on every requester chest in sight round `x`, `y` that asks for something: the nearest first, one window each. It stops between two chests with an enemy in sight, for something more urgent, or after 200 s, and passes over ground a teammate claims. The next call goes on |
-| It would carry in a circle | no tick, and the answer says why: an inserter takes an item the chest asks for into a buffer chest that asks for it, or into a machine that makes it |
+| `chest_request` with `radius` 1 to 32 | only the tick, on every requester chest in sight round `x`, `y` that asks for something: the nearest first, one window each. It stops between two chests when enemies are within 40 tiles or come (biters that stay at their nest do not count), for something more urgent, or after 200 s, and passes over ground a teammate claims. The next call goes on. `line` says how many got it, how many failed and why; `ok` is false when none did though one should have |
+| It would carry in a circle | no tick, and the answer says why: an inserter takes an item the chest asks for into a buffer chest that asks for it, or into a machine that makes it. The reads below then advise a provider chest, or taking that request away first. A chest that has the tick already keeps it, and `line` says that robots carry the item round |
 | Nothing taken away | a look and count 0 leave the tick as it is |
 
 The cell that fills the buffer chest makes more as soon as something is taken: its inserter counts that

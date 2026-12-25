@@ -7,11 +7,46 @@ export type Unfilled = {
    *  no_robots: the network has no logistic robot. busy: none is free. */
   k: 'uncovered' | 'nowhere' | 'buffers' | 'no_robots' | 'busy';
   item: string; want: number; have: number;
-  /** buffers: how many the buffer chests hold. */ held?: number; /** buffers: the chest that asks is a buffer chest itself: it has no box to tick. */ buffer?: true;
+  /** buffers: how many the buffer chests hold. */ held?: number; /** buffers: with the tick this item would go round, see CIRCLE_LUA. */ circle?: string; /** buffers: the chest that asks is a buffer chest itself: it has no box to tick. */ buffer?: true;
 };
 
+/**
+ * Lua: local asked(chest): the items its requests name, as a set. local circle(chest): an item a requester chest asks for that an inserter takes
+ * from it into a buffer chest which asks for it too, or into a machine that makes it. With the tick 'Request from buffer chests' robots would
+ * carry it from that buffer chest back here without end. Reads only; needs nothing around it.
+ */
+export const CIRCLE_LUA = `local function asked(e)
+  local function nm(v) if type(v) == 'string' or v == nil then return v end local n = v.name if type(n) == 'string' or n == nil then return n end return n.name end
+  local l, s = {}, e.get_logistic_sections()
+  for _, x in ipairs(s and s.sections or {}) do
+    for i = 1, x.active and x.filters_count or 0 do local n = nm(x.get_slot(i).value) if n then l[n] = true end end
+  end
+  return l
+end
+local function circle(e)
+  local asks = asked(e)
+  local function back(d)
+    if d.type == 'logistic-container' and d.prototype.logistic_mode == 'buffer' then
+      for n in pairs(asked(d)) do if asks[n] then return n end end
+    elseif d.type == 'assembling-machine' then
+      local r = d.get_recipe()
+      for _, x in ipairs(r and r.products or {}) do if asks[x.name] then return x.name end end
+    end
+  end
+  for _, i in ipairs(e.surface.find_entities_filtered{type = 'inserter', force = e.force, area = {{e.position.x - 4, e.position.y - 4}, {e.position.x + 4, e.position.y + 4}}}) do
+    local d = i.pickup_target == e and i.drop_target
+    local n = d and back(d)
+    if n then return n end
+  end
+end
+`;
+/** What to do about a requester chest without the tick, where what it waits for lies in buffer chests. circle: from CIRCLE_LUA; there chest_request does not set it. */
+export const tickAdvice = (circle?: string): string => (circle
+  ? `leave the tick off, robots would carry its ${circle} round (an inserter takes it from there back into a buffer chest): put what it waits for into a provider chest, or take its request for ${circle} away first, then chest_request sets the tick`
+  : 'chest_request sets the tick');
+
 /** Lua: local unfilled(chest): the requests nothing is on the way for, each with its reason; nil when there are none. Reads only. */
-export const UNFILLED_LUA = `local function unfilled(e)
+export const UNFILLED_LUA = CIRCLE_LUA + `local function unfilled(e)
   local mode = e.type == 'logistic-container' and e.prototype.logistic_mode
   if mode ~= 'requester' and mode ~= 'buffer' then return nil end
   local function str(v) if type(v) == 'string' or v == nil then return v end return v.name end
@@ -52,7 +87,7 @@ export const UNFILLED_LUA = `local function unfilled(e)
             local all = net.get_item_count(id) - (mode == 'buffer' and had or 0) -- all but requester chests; a buffer chest's own stock is no supply
             if all <= 0 then o.k = 'nowhere'
             elseif not (mode == 'requester' and e.request_from_buffers) and net.get_item_count(id, 'storage') == 0 and not gives(k) then
-              o.k, o.held, o.buffer = 'buffers', all, mode == 'buffer' or nil
+              o.k, o.held, o.buffer, o.circle = 'buffers', all, mode == 'buffer' or nil, mode == 'requester' and circle(e) or nil
             elseif net.all_logistic_robots == 0 then o.k = 'no_robots'
             elseif net.available_logistic_robots == 0 then o.k = 'busy' end
           end
@@ -74,7 +109,7 @@ export function unfilledText(l: Unfilled[]): string {
     const u = g[0]!, items = g.slice(0, MAX).map((x) => `${x.want} ${x.item} (has ${x.have})`).join(', ') + (g.length > MAX ? ` and ${g.length - MAX} more` : '');
     const why = {
       uncovered: 'no roboport covers it', nowhere: `nothing of ${g.length === 1 ? 'it' : 'them'} in this network`, no_robots: 'its network has no logistic robots', busy: 'no robot free',
-      buffers: u.buffer ? `the network holds ${u.held} ${u.item} only in other buffer chests, and a buffer chest takes nothing from those` : `${u.held} lie in buffer chests, but this chest does not take from them: chest_request sets the tick`,
+      buffers: u.buffer ? `the network holds ${u.held} ${u.item} only in other buffer chests, and a buffer chest takes nothing from those` : `${u.held} lie in buffer chests, but this chest does not take from them: ${tickAdvice(u.circle)}`,
     }[u.k];
     return `asks for ${items}: ${why}`;
   });
