@@ -203,7 +203,7 @@ export function jobText(j: Jam, back: boolean): string {
     return [
       `Cure a belt jam before your goal. You alone have this job: ${names} fills the belt over ${j.drain.tiles} tiles or more, up to ${where(j)}, and ${waits} waits${missing(j) ? ` for ${missing(j)}` : ''}.${back ? ' It jammed here before.' : ''}`,
       'Do not use clear_belt here: so long a stretch fills again. It needs a drain that stays.',
-      `The drain: ${drainPlace(j)} place an inserter that takes from the belt and drops into a chest, with set_filter for ${names} only. See that it has power and leave it there.`,
+      `The drain: ${drainPlace(j)} place an inserter that takes from the belt and drops into a chest, with set_filter (whitelist) for ${names} only. See that it has power and leave it there.`,
       packJam(j)
         ? 'Do not stop or filter what brings the packs: another research needs them again.'
         : openOnes(j).length

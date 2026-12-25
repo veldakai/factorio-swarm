@@ -290,7 +290,7 @@ test('a lane packed for good: report, job and offer say a drain with a filter an
   assert.equal(r.texts()[0], `Belt blocked at 25.5, 180.5: solid-fuel stands there, assembling-machine-2 waits. ${short}`);
   assert.match(text, /solid-fuel fills the belt over 30 tiles or more, up to 25.5, 180.5, and assembling-machine-2 at 25.5, 183.5 waits for plastic-bar/);
   assert.match(text, /Do not use clear_belt here/);
-  assert.match(text, /set_filter for solid-fuel only/);
+  assert.match(text, /set_filter \(whitelist\) for solid-fuel only/);
   assert.match(text, /let the inserter at -19.5, 152.5 and the inserter at -19.5, 154.5 pass only what this line needs \(plastic-bar is missing\)/);
   assert.doesNotMatch(text, /call clear_belt/);
   r.end();
