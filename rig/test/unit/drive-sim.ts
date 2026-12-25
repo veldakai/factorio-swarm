@@ -4,7 +4,7 @@ import { CAR } from '../../src/drive-path.ts';
 import type { Step } from '../../src/bridge.ts';
 import { Player } from '../../src/player.ts';
 
-export type World = { solid: (x: number, y: number) => boolean; uncharted?: (x: number, y: number) => boolean; water?: (x: number, y: number) => boolean; nests?: () => { x: number; y: number }[]; /** Nests under fog that nobody saw: they show 2 chunks round the car, and are remembered. */ fogged?: { x: number; y: number }[]; /** Moving enemies in sight. */ units?: (car: SimCar) => { x: number; y: number }[]; /** Enemies within 10 tiles of the car. */ mob?: (x: number) => boolean; /** Other people, at this tick. */ people?: (tick: number) => { x: number; y: number }[]; /** Who used the standing car last. */ user?: 'you' | 'other'; /** What the trunk holds. */ trunk?: { name: string; count: number }[]; /** The bag: 50 coal when not given. */ bag?: { name: string; count: number }[]; /** The engine uses fuel up: MJ a tick with the gas held (a tank 0.01, a car 0.0025). */ burn?: number; lag?: number; /** What the brake takes a tick. */ brake?: number; rot?: number; name?: string; /** Where the player stands while on foot; at the car when not given. */ foot?: { x: number; y: number } };
+export type World = { solid: (x: number, y: number) => boolean; /** Tiles with a pipe end, 0.58 x 0.49 tiles in their middle. */ ends?: (x: number, y: number) => boolean; uncharted?: (x: number, y: number) => boolean; water?: (x: number, y: number) => boolean; nests?: () => { x: number; y: number }[]; /** Nests under fog that nobody saw: they show 2 chunks round the car, and are remembered. */ fogged?: { x: number; y: number }[]; /** Moving enemies in sight. */ units?: (car: SimCar) => { x: number; y: number }[]; /** Enemies within 10 tiles of the car. */ mob?: (x: number) => boolean; /** Other people, at this tick. */ people?: (tick: number) => { x: number; y: number }[]; /** Who used the standing car last. */ user?: 'you' | 'other'; /** What the trunk holds. */ trunk?: { name: string; count: number }[]; /** The bag: 50 coal when not given. */ bag?: { name: string; count: number }[]; /** The engine uses fuel up: MJ a tick with the gas held (a tank 0.01, a car 0.0025). */ burn?: number; lag?: number; /** What the brake takes a tick. */ brake?: number; rot?: number; name?: string; /** Where the player stands while on foot; at the car when not given. */ foot?: { x: number; y: number } };
 /** Tiles/s, as in the game: the body, and the kinds of enemies. */
 const FOOT = 9, SPEEDS: Record<string, number> = { 'small-biter': 12, 'medium-biter': 14.4, 'big-biter': 13.8, 'behemoth-biter': 18 };
 const GAS2 = 0.00095, FRICTION = 0.003, BRAKE = 0.0075, TANK_BRAKE = 5.4 / 3600; // the tank: 5.4 tiles/s2
@@ -63,6 +63,14 @@ export class SimCar {
       const px = Math.floor(x + f.x * a - f.y * b), py = Math.floor(y + f.y * a + f.x * b);
       if (this.world.solid(px, py) || this.world.water?.(px, py)) return true;
     }
+    // A pipe end: two boxes are apart when they are along one of their four sides. The tank is 1.8 x 2.6.
+    const [w, l] = this.world.name === 'tank' ? [0.9, 1.3] : [0.7, 1];
+    if (this.world.ends) for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+      const tx = Math.floor(x) + i, ty = Math.floor(y) + j;
+      if (!this.world.ends(tx, ty)) continue;
+      const dx = tx + 0.5 - x, dy = ty + 0.5 - y, s = Math.abs(f.x), c = Math.abs(f.y);
+      if (Math.abs(dx) < 0.29 + s * l + c * w && Math.abs(dy) < 0.245 + c * l + s * w && Math.abs(dx * f.x + dy * f.y) < l + s * 0.29 + c * 0.245 && Math.abs(dy * f.x - dx * f.y) < w + c * 0.29 + s * 0.245) return true;
+    }
     return false;
   }
   run(ms: number): void { for (let n = Math.max(1, Math.round(ms / (1000 / 60))); n > 0; n--) this.step(); }
@@ -75,7 +83,7 @@ export class SimCar {
   }
   private cells(a: { x: number; y: number; size: number }): string {
     let out = '';
-    for (let y = a.y; y < a.y + a.size; y++) for (let x = a.x; x < a.x + a.size; x++) out += this.world.uncharted?.(x, y) ? '?' : this.world.water?.(x, y) ? 'w' : this.world.solid(x, y) ? '1' : '0';
+    for (let y = a.y; y < a.y + a.size; y++) for (let x = a.x; x < a.x + a.size; x++) out += this.world.uncharted?.(x, y) ? '?' : this.world.water?.(x, y) ? 'w' : this.world.solid(x, y) ? '1' : this.world.ends?.(x, y) ? 'p' : '0';
     return out;
   }
   /** Where the player is, and how far from the car. */

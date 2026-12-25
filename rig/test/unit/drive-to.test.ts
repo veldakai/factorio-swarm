@@ -160,6 +160,19 @@ test('a pipe end the map read did not show: the drive goes on round it, and the 
   assert.match(r.note!, /it ran into a pipe-to-ground at 14\d,-?\d/);
 });
 
+test('parked in a ring of pipe ends with 2 tiles free, facing away from the place: it gets out between them, the car and the tank', async () => {
+  const side = (a: number, b: number) => Math.abs(a) === 8 && Math.abs(b) <= 8 && ((b + 8) % 3 === 0 || b === 8);
+  for (const more of [{}, { name: 'tank', rot: 0.0035, brake: 0.00114 }]) {
+    parked({ solid: () => false, ends: (x, y) => side(x, y) || side(y, x), ...more });
+    const r = await driveTo(car.hands(), TO);
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.ok(r.from_target <= 9, JSON.stringify(r));
+    // The tank cannot turn within the ring: it touches a pipe end, backs off and goes on from there.
+    assert.ok((r.crashes ?? 0) <= ('name' in more ? 2 : 0), JSON.stringify(r));
+    assert.equal(car.down.size, 0);
+  }
+});
+
 test('an unseen wall that cannot be passed: it gives up after a few tries, says where, and stands beside the car', async () => {
   parked({ solid: () => false });
   car.world.solid = (x) => x === 150 && car.gas !== undefined && hidden;

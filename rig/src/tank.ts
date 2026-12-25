@@ -5,7 +5,7 @@ import type { Step } from './bridge.ts';
 import { Cancelled, cleanup, inputStop, rest, STOP_WORDS, stoppable, type StopReason } from './cancel.ts';
 import type { Combat } from './combat.ts';
 import { besides, driveWay, enter, leave, parkedNear, peopleNear, readVehicle, restingPlace, standStill, type Drove, type Vehicle } from './drive.ts';
-import { planDrive, readGround, speedFor, speeds, STOPS_CAR, TANK, wrap, type Body, type Drive, type Way } from './drive-path.ts';
+import { planDrive, readGround, speedFor, speeds, STOPPING, STOPS_CAR, TANK, wrap, type Body, type Drive, type Way } from './drive-path.ts';
 import { centre, characterSlot, coveringWindows, descendants, entitySlot, readTree, type Tree } from './layout.ts';
 import { KEYS } from './keys.ts';
 import { ENEMY_CLOSE, inGuiBand, MAIN_SIZE, OUT_TILES, SLOTS, type Player, type Result } from './player.ts';
@@ -601,7 +601,7 @@ function roomOf(read: ReadBlock): (p: Pos) => Promise<number> {
       if (d >= least) continue;
       const bx = Math.floor((x + i) / BLOCK), by = Math.floor((y + j) / BLOCK), k = `${bx},${by}`;
       if (!blocks.has(k)) blocks.set(k, read(bx, by));
-      if ('1w'.includes((await blocks.get(k)!)[(y + j - by * BLOCK) * BLOCK + x + i - bx * BLOCK]!)) least = d;
+      if (STOPPING.includes((await blocks.get(k)!)[(y + j - by * BLOCK) * BLOCK + x + i - bx * BLOCK]!)) least = d;
     }
     return least;
   };
@@ -756,7 +756,7 @@ async function freeAt(h: TankHands, v: Vehicle, heading: number, tiles: number):
   const read = readGround(h.bridge, h.name, v.position), sign = back ? 1 : -1, f = { x: sign * Math.sin(heading), y: -sign * Math.cos(heading) };
   for (let a = 1; a <= tiles; a++) for (const s of [-1, 0, 1]) {
     const x = Math.floor(v.position.x - f.x * a - f.y * s), y = Math.floor(v.position.y - f.y * a + f.x * s), bx = Math.floor(x / BLOCK), by = Math.floor(y / BLOCK);
-    if ('1w'.includes((await read(bx, by))[(y - by * BLOCK) * BLOCK + x - bx * BLOCK]!)) return false;
+    if (STOPPING.includes((await read(bx, by))[(y - by * BLOCK) * BLOCK + x - bx * BLOCK]!)) return false;
   }
   return true;
 }

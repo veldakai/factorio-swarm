@@ -5,7 +5,7 @@
 import { cleanup, inputStop, rest, Cancelled, type StopReason } from '../cancel.ts';
 import { readCombat } from '../combat.ts';
 import { enter, leave, parkedNear, peopleNear, readVehicle, turnRound, type Parked, type Vehicle } from '../drive.ts';
-import { planDrive, readGround, smooth, speedFor, speeds, TANK, type Drive, type Way } from '../drive-path.ts';
+import { planDrive, readGround, smooth, speedFor, speeds, STOPPING, TANK, type Drive, type Way } from '../drive-path.ts';
 import { ENEMY_CLOSE, OUT_TILES, type Player } from '../player.ts';
 import { noteKinds } from '../refuge.ts';
 import { query, type Pos } from '../senses.ts';
@@ -906,7 +906,7 @@ export async function through(ground: ReadBlock, from: Pos, places: Pos[], off: 
     let least = 6;
     for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) {
       const d = Math.hypot(i, j), x = Math.floor(p.x) + i, y = Math.floor(p.y) + j, bx = Math.floor(x / BLOCK), by = Math.floor(y / BLOCK);
-      if (d < least && '1w'.includes(blocks.get(`${bx},${by}`)?.[(y - by * BLOCK) * BLOCK + x - bx * BLOCK] ?? '0')) least = d;
+      if (d < least && STOPPING.includes(blocks.get(`${bx},${by}`)?.[(y - by * BLOCK) * BLOCK + x - bx * BLOCK] ?? '0')) least = d;
     }
     return least;
   };

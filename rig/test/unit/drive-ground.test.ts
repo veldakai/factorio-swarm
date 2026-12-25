@@ -75,9 +75,9 @@ const at = (s: string, x: number, y: number) => s[y * BLOCK + x];
 test('a pipe end is solid for a car and open for a walker; belts, rails, signals and heat pipes are open for both', { skip: !hasLua }, async () => {
   const b = surface([{ type: 'pipe-to-ground', x: 5.5, y: 5.5 }, { type: 'transport-belt', x: 9.5, y: 5.5 }, { type: 'underground-belt', x: 11.5, y: 5.5 }, { type: 'straight-rail', x: 14, y: 6 }, { type: 'rail-signal', x: 17.5, y: 5.5 }, { type: 'heat-pipe', x: 20.5, y: 5.5 }, { type: 'pipe', x: 23.5, y: 5.5 }]);
   const car = await readGround(b, 't')(0, 0), foot = await readBlock(b, 't')(0, 0), row = (s: string) => [5, 9, 11, 14, 17, 20, 23].map((x) => at(s, x, 5)).join('');
-  assert.equal(row(car), '1bb0001');
+  assert.equal(row(car), 'pbb0001');
   assert.equal(row(foot), '0000001');
-  assert.equal([...car].filter((c) => c === '1').length, 2, 'one tile each');
+  assert.equal([...car].filter((c) => c === '1' || c === 'p').length, 2, 'one tile each');
 });
 
 test('for a car: an offshore pump and a standing train are solid; a rolling train, one on an elevated rail, a gate and the own car are not', { skip: !hasLua }, async () => {
@@ -102,9 +102,10 @@ test('what it touches: the thing right before the vehicle, not one behind, besid
 
 // ---------- the way ----------
 
-const map = (solid: (x: number, y: number) => boolean): ReadBlock => async (bx, by) => {
+/** Pipe ends and walls as the read gives them. */
+const map = (end: (x: number, y: number) => boolean, wall: (x: number, y: number) => boolean = () => false): ReadBlock => async (bx, by) => {
   let s = '';
-  for (let y = by * BLOCK; y < (by + 1) * BLOCK; y++) for (let x = bx * BLOCK; x < (bx + 1) * BLOCK; x++) s += solid(x, y) ? '1' : '0';
+  for (let y = by * BLOCK; y < (by + 1) * BLOCK; y++) for (let x = bx * BLOCK; x < (bx + 1) * BLOCK; x++) s += wall(x, y) ? '1' : end(x, y) ? 'p' : '0';
   return s;
 };
 const ok = (d: Drive) => { assert.ok(d.ok, JSON.stringify(d)); return d; };
@@ -133,6 +134,72 @@ test('a start and a target right beside pipe ends are no refusal, nor is a car s
   assert.ok(tightest(d.way.slice(5), solid) > 1.4);
   const ring = (x: number, y: number) => Math.max(Math.abs(x), Math.abs(y)) === 4 && (x + y) % 2 === 0;
   ok(await planDrive(map(ring), { x: 0.5, y: 0.5 }, { x: 150.5, y: 0.5 }, CAR));
+});
+
+/** Rows of pipe ends in a square, r tiles from its middle, with so many free tiles between them. */
+const square = (r: number, gap: number, cx = 0) => (x: number, y: number) => {
+  const i = x - cx, side = (a: number, b: number) => Math.abs(a) === r && Math.abs(b) <= r && ((b + r) % (gap + 1) === 0 || b === r);
+  return side(i, y) || side(y, i);
+};
+const FROM = { x: 0.5, y: 0.5 }, FAR_OFF = { x: 150.5, y: 0.5 };
+/** It passes the pipe ends slowly and with the room that the gap gives: 1 tile to the middle of each end, 1.5 where two tiles are free. */
+const passes = (d: Drive, end: (x: number, y: number) => boolean, gap: number, what: string) => {
+  const { way, narrow } = ok(d), least = tightest(way, end);
+  assert.equal(narrow, true, what);
+  assert.ok(least >= (gap === 1 ? 0.99 : 1.45) && least < 2, `${what}: ${least} tiles`);
+  for (const p of way) if (tightest([p, p], end) < 1.6) assert.ok(p.v <= 2, `${what}: ${p.v} tiles/s at ${p.x},${p.y}`);
+};
+
+test('shut in by pipe ends 6, 8 or 12 tiles off: the car goes between them where 1 tile is free, the tank where 2 are', async () => {
+  for (const r of [6, 8, 12]) for (const [body, gap] of [[CAR, 1], [CAR, 2], [TANK, 2]] as const) {
+    const end = square(r, gap), d = ok(await planDrive(map(end), FROM, FAR_OFF, body)), what = `${body === CAR ? 'car' : 'tank'}, ${r} off, ${gap} free`;
+    assert.ok(d.gap <= 8, `${what}: ${d.gap} left`);
+    passes(d, end, gap, what);
+  }
+});
+
+test('a yard with walls and pipe ends in its only opening, 20 tiles off', async () => {
+  const wall = (x: number, y: number) => Math.max(Math.abs(x), Math.abs(y)) === 20 && !(x === 20 && Math.abs(y) <= 6);
+  for (const [body, gap] of [[CAR, 1], [CAR, 2], [TANK, 2]] as const) {
+    const end = (x: number, y: number) => x === 20 && Math.abs(y) <= 6 && (y + 6) % (gap + 1) === 0, d = ok(await planDrive(map(end, wall), FROM, FAR_OFF, body));
+    assert.ok(d.gap <= 8, String(d.gap));
+    passes(d, end, gap, `${gap} free`);
+    assert.ok(tightest(d.way, wall) >= 1.4);
+  }
+});
+
+test('a target shut in by pipe ends is driven to; one tile farther off than wanted is no reason to go between them', async () => {
+  for (const r of [6, 8, 12]) for (const [body, gap] of [[CAR, 1], [CAR, 2], [TANK, 2]] as const) {
+    const end = square(r, gap, 150), d = ok(await planDrive(map(end), FROM, FAR_OFF, body, [], 1.5));
+    assert.ok(d.gap <= 3, `${r} off, ${gap} free: ${d.gap} left`);
+    passes(d, end, gap, `${r} off, ${gap} free`);
+  }
+  const near = ok(await planDrive(map(square(6, 1, 150)), FROM, FAR_OFF, CAR));
+  assert.equal(near.narrow, undefined);
+  assert.ok(near.gap <= 9 && tightest(near.way, square(6, 1, 150)) >= 1.9);
+});
+
+test('no gap wide enough: refused, and the reason names the pipe ends; it does not where none is in the way', async () => {
+  const reason = async (read: ReadBlock, body = CAR) => String((await planDrive(read, FROM, FAR_OFF, body) as { reason?: string }).reason);
+  assert.match(await reason(map(square(8, 0))), /no way for a car: .*the ends of underground pipes close it/);
+  assert.match(await reason(map(square(8, 1)), TANK), /the ends of underground pipes close it/);
+  assert.match(await reason(map(() => false, square(8, 0))), /trees or buildings close it/);
+  assert.match(await reason(map(() => false, square(8, 1))), /trees or buildings close it/, 'a gap of one tile between buildings stays closed');
+});
+
+test('a gate 1 or 2 tiles wide right beside the start is driven through, not round', async () => {
+  for (const wide of [1, 2]) {
+    const wall = (x: number, y: number) => x === 3 && Math.abs(y) <= 60 && !(y >= 0 && y < wide), d = ok(await planDrive(map(() => false, wall), FROM, FAR_OFF, CAR));
+    assert.ok(d.tiles < 150, `${wide} wide: ${d.tiles} tiles`);
+  }
+});
+
+test('driven in the simulation: out between pipe ends with 2 tiles free, nothing touched, no key held', async () => {
+  for (const [name, body] of [['car', CAR], ['tank', TANK]] as const) for (const r of [6, 8, 12]) for (const heading of name === 'car' ? [1.57, 2, 4] : [1.57, 2]) {
+    const end = square(r, 2), car = new SimCar({ solid: () => false, ends: end, name, ...(name === 'tank' ? { rot: 0.0035, brake: 0.00114 } : {}) }, FROM, heading), h = car.hands();
+    const run = await driveWay(h, ok(await planDrive(map(end), FROM, { x: 60.5, y: 20.5 }, body)).way, { maxMs: 60_000, pause: car.pause });
+    assert.deepEqual([run.ok, run.crashes, car.hits, car.down.size], [true, 0, 0, 0], `${name}, ${r} off, heading ${heading}: ${run.reason} at ${car.x},${car.y}`);
+  }
 });
 
 // ---------- what was hit ----------

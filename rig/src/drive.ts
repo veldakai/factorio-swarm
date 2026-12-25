@@ -4,7 +4,7 @@
 import type { Player } from './player.ts';
 import type { Bridge, Step } from './bridge.ts';
 import { Cancelled, cleanup, inputStop, type StopReason } from './cancel.ts';
-import { CAR, speedFor, speeds, STOPS_CAR, TANK, wrap, type Body, type Way } from './drive-path.ts';
+import { CAR, speedFor, speeds, STOPPING, STOPS_CAR, TANK, wrap, type Body, type Way } from './drive-path.ts';
 import { KEYS } from './keys.ts';
 import { CHARTED, query, type Pos } from './senses.ts';
 import { BLOCK, type ReadBlock } from './wayfind.ts';
@@ -423,7 +423,7 @@ export async function driveWay(h: DriveHands, first: Way[], o: { maxMs: number; 
       let open = true;
       for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) {
         const c = cell(p.x + dx, p.y + dy);
-        if (c === '1' || c === 'w') { blocked = 'something stands on the way'; return; }
+        if (STOPPING.includes(c)) { blocked = 'something stands on the way'; return; }
         if (c === '?') open = false;
       }
       if (open) seen.push(p);
@@ -431,7 +431,7 @@ export async function driveWay(h: DriveHands, first: Way[], o: { maxMs: number; 
     if (!seen.length) return;
     for (const p of seen) {
       let room = ROOM + 1;
-      for (let dy = -ROOM; dy <= ROOM; dy++) for (let dx = -ROOM; dx <= ROOM; dx++) if ('1w'.includes(cell(p.x + dx, p.y + dy))) room = Math.min(room, Math.hypot(dx, dy));
+      for (let dy = -ROOM; dy <= ROOM; dy++) for (let dx = -ROOM; dx <= ROOM; dx++) if (STOPPING.includes(cell(p.x + dx, p.y + dy))) room = Math.min(room, Math.hypot(dx, dy));
       delete p.unknown;
       p.v = speedFor(room, bodyOf(v!.name).top);
     }
