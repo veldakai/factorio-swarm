@@ -708,6 +708,8 @@ const OPEN = [
 ];
 const OWN: [number, number][] = [[-618, -94], [-618, -100], [-618, -106], [-612, -106], [-609, -106], [-612, -109], [-609, -116], [-627, -121], [-630, -121], [-627, -127], [-630, -126]];
 const PORTS: [number, number][] = [[-602, -110], [-613, -103], [-608, -97]];
+// Lasers on the guard spots of the store that are far from the nest: the store needs none, the numbers are those of the block alone.
+const GUARDED = [...OWN, ...[[0, -5], [5, -5], [-5, -5], [0, -6], [6, -6], [-6, -6]].map(([x, y]) => [-602 + x!, -110 + y!] as [number, number])].map(([x, y]) => ({ x, y, on: true }));
 const openCreep = async (ports: number, more: Site = {}) => {
   const f = fake({
     foes: OPEN, lasers: OWN.map(([x, y]) => ({ x, y, on: true })),
@@ -723,10 +725,14 @@ const openCreep = async (ports: number, more: Site = {}) => {
 };
 test('creep on open ground with a front that cannot cover a next block draws one forward out of every reach and asks for no roboport', async () => {
   for (const ports of [1, 3]) {
-    const r = await openCreep(ports);
+    // The stores as they were, without a guard: 30 lasers are drawn for, and the guard's come on top of the two thirds.
+    const bare = await openCreep(ports);
+    assert.match(bare.plan!, /^30 laser/, bare.plan);
+    assert.equal(bare.roboport_at, undefined, bare.next);
+    const r = await openCreep(ports, { lasers: GUARDED });
     assert.equal(r.ok, true, r.reason ?? r.next);
     assert.equal(r.roboport_at, undefined, r.next);
-    assert.match(r.plan!, /^(?:[6-9]|1[0-2]) laser/, r.plan);
+    assert.match(r.plan!, /^30 laser/, r.plan);
     assert.ok(r.block!.y > -92 && r.block!.y < -75, JSON.stringify(r.block));
   }
 });
@@ -736,4 +742,31 @@ test('a creep that no block and no nearer roboport can help says so and asks for
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.roboport_at, undefined, r.next);
   assert.match(r.next!, /^no block fits ahead of the front at -618, -100, and another roboport would not help: .* 15 tiles nearer to the nest than the one at -618, -88/);
+});
+
+test('a block on its own goes with two thirds of its lasers in the store: 23 of 30 go, 13 are 7 short', async () => {
+  const stock = (n: number) => openCreep(1, { lasers: GUARDED, nets: [{ id: 1, free: 35, all: 35, supply: { 'laser-turret': n, 'medium-electric-pole': 24, substation: 6 } }] });
+  const some = await stock(23), few = await stock(13), least = await stock(20), under = await stock(19);
+  assert.equal(some.ok, true, some.reason);
+  assert.match(some.notes!.join(), /a block on its own of 30 laser-turret, the store holds 23: .* bring 7 laser-turret/);
+  assert.deepEqual([least.ok, under.ok], [true, false], under.reason);
+  assert.equal(few.ok, false);
+  assert.match(few.missing!.join(), /laser-turret needed 20, there 13, missing 7/);
+});
+
+test('the stuck creep names no strike for a nest one block cannot take, so strike and creep do not send the caller to each other', async () => {
+  const stuck = { ports: [{ x: -618, y: -88, half: 8, on: true, net: 1, grid: 1 }] };
+  const creep = await openCreep(0, stuck);
+  assert.doesNotMatch(creep.next!, /action strike/, creep.next);
+  assert.match(creep.next!, /Next: call creep from another side of the nest, or from a foothold nearer to it/);
+  const f = fake({ foes: OPEN, lasers: OWN.map(([x, y]) => ({ x, y, on: true })), ...stuck, nets: [{ id: 1, free: 35, all: 35, supply: { 'laser-turret': 23 } }], poles: [] });
+  const strike_ = await laserStrike(f.h, { x: -621, y: -58, action: 'strike', dryRun: true });
+  assert.match(strike_.reason!, /too strong for one block.*action creep/);
+});
+
+test('a dark roboport is reported before the lack of a place for a block', async () => {
+  const live_ = { x: -618, y: -88, half: 8, on: true, net: 1, grid: 1 }, dark = { x: -600, y: -100, half: 55, on: false, net: 1, grid: 1 };
+  const bare = await openCreep(0, { lasers: [], ports: [live_] }), r = await openCreep(0, { lasers: [], ports: [live_, dark] });
+  assert.match(bare.reason!, /reaches the nest, but no block of/);
+  assert.match(r.reason!, /^the roboport at -600, -100 has no power or no construction robots\. Next: mend that/);
 });

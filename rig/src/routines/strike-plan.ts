@@ -274,16 +274,16 @@ const answers = (b: Block, worms: Enemy[]): number => {
 /** So many tiles at least a block on its own stands nearer to the nest than the lasers in front, or it is no step forward. */
 const ONWARD = CREEP.ahead.at(-1)!;
 /** Places for a block where the front cannot cover one (a few lasers ahead, the rest far behind): out of every worm's reach like a first block, a step
- *  nearer to the nest than the front, never weaker than a guard. */
-export function onward(nest: Enemy[], all: Enemy[], front: Pos[], home: Pos, squares: Square[], n: number, kind: Kind): Placed[] {
+ *  nearer to the nest than the front. No block covers it, so it has all the lasers one block takes for the nest, never fewer than a guard. */
+export function onward(nest: Enemy[], all: Enemy[], front: Pos[], home: Pos, squares: Square[], full: number, kind: Kind): Placed[] {
   const near = (l: Pos[]) => Math.min(...l.map((p) => Math.min(...nest.map((e) => dist(p, e))))), best = near(front) - ONWARD;
-  return outside(nest, all, home, squares, Math.max(GUARD.least, n), kind).filter((b) => near(b.lasers) <= best).map((b) => ({ ...b, alone: true }));
+  return outside(nest, all, home, squares, Math.max(GUARD.least, Math.min(LASERS.most, full)), kind).filter((b) => near(b.lasers) <= best).map((b) => ({ ...b, alone: true }));
 }
 
 /** The places for the next block of a creep, the best first: a step ahead of the front (where none stands, a block on its own), or the first block. */
 export const creepPlaces = (o: { nest: Enemy[]; all: Enemy[]; /** creepFront of the charged lasers. */ front: Pos[]; home: Pos; squares: Square[]; /** Lasers of one block for the whole nest. */ full: number; kind: Kind }): Placed[] =>
   (o.front.length >= CREEP.cover ? [...((l, w = outranged(o.front, o.all)) => (w.length ? l.map((b) => ({ b, k: answers(b, w) })).sort((x, y) => x.k - y.k).map(({ b }) => b) : l))(ahead(o.nest, o.all, o.front, o.squares, stepLasers(o.full), o.kind)),
-      ...onward(o.nest, o.all, o.front, o.home, o.squares, stepLasers(o.full), o.kind)]
+      ...onward(o.nest, o.all, o.front, o.home, o.squares, o.full, o.kind)]
     : (o.full > LASERS.most ? outside : places)(o.nest, o.all, o.home, o.squares, Math.min(LASERS.most, o.full), o.kind));
 
 /** idle: it reaches no worm, or, when none lives, nothing. bait: worms it does not reach shoot at it, after what it kills is dead. */
