@@ -385,6 +385,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     let anchored: boolean | undefined, before = {};
     if ((l?.done || l?.left) && lost.tick > l.tick) { anchored = l.anchored; before = fellAgain(l, now); book.list.splice(book.list.indexOf(l), 1); l = undefined; } // destroyed again
     if (!l) book.list.push((l = { ...lost, at: now, ...(anchored ? { anchored } : {}), ...before }));
+    else if (!l.done && lost.tick > l.tick) { l.tick = lost.tick; l.at = now; } // it stood in between, though nobody saw it (robots built it)
     if (l.done) continue;
     const known = { ...(lost.direction !== undefined ? { direction: lost.direction } : {}), ...(lost.recipe ? { recipe: lost.recipe } : {}), ...(lost.underground ? { underground: lost.underground } : {}) };
     Object.assign(l, known);

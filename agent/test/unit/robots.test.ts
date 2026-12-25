@@ -195,6 +195,19 @@ test('a loss noted before the drawing, or in the same moment, ends no wait', asy
   assert.equal((await d.left(VIEW)).left.size, 1);
 });
 
+test('a loss open before the drawing: rebuilt unseen and lost again, the place is work for the hands', async (t) => {
+  const d = drawnPipe(t);
+  await d.lose(18_000);
+  d.at(1000);
+  await d.draw();
+  d.at(300_000);
+  await d.lose(18_000); // the same alert read once more
+  assert.equal((await d.left(VIEW)).left.size, 1);
+  await d.lose(36_000);
+  d.at(301_000);
+  assert.equal((await d.left(VIEW, 'cy')).left.size, 0);
+});
+
 test('a drawn one is left only while its network has construction robots, busy ones count', async (t) => {
   const d = drawnPipe(t);
   await d.draw();
