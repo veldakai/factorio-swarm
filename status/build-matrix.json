@@ -2540,14 +2540,16 @@
           "title": "Research duty calls red packs short while thousands lie in the lab chests, and swaps to a tech that cannot run",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "review fixes: every pack needs evidence; a board line also with no or several packs unseen"
+          "note": "review fixes: every pack needs evidence; a board line also with no or several packs unseen",
+          "loadable": true,
+          "loadableAt": "b731df724775f0c1eff286cebc54db20a985011a"
         },
         {
           "id": "fix-power-steam-1",
           "title": "fix_power asks for a boiler where steam comes from a chemical plant by pipe (Vulcanus)",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "fix_power follows the steam pipe to its source"
+          "note": "review fixes: warm-up, header boilers, platform advice, error rethrow, 8 sources, sense smoke, pipe cap (done, on fix-power-steam-1-last)"
         }
       ]
     },

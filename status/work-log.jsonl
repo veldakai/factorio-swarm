@@ -1766,3 +1766,5 @@
 {"at":"2026-12-25T21:32:30.431Z","item":"research-pick-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 01b19150"}
 {"at":"2026-12-25T21:36:51.906Z","item":"research-pick-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: every pack needs evidence; a board line also with no or several packs unseen"}
 {"at":"2026-12-25T21:38:40.370Z","item":"fix-power-steam-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix_power follows the steam pipe to its source"}
+{"at":"2026-12-25T21:41:42.090Z","item":"fix-power-steam-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 6542d00b"}
+{"at":"2026-12-25T21:45:04.243Z","item":"fix-power-steam-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: warm-up, header boilers, platform advice, error rethrow, 8 sources, sense smoke, pipe cap (done, on fix-power-steam-1-last)"}
