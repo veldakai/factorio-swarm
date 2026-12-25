@@ -67,7 +67,7 @@ test('look_at says why each inserter stands, and the filter also of one that wor
   const say = async (x: number, y: number) => { const r = await look('inserter', x, y); t.diagnostic(`${x},${y}: ${r.status} | ${r.filter ?? '-'} | ${r.stands ?? '-'}`); return r; };
   assert.equal((await say(4.5, -4.5)).stands, FILTER);
   assert.equal((await say(-6.5, -5.5)).stands, 'the assembling-machine-1 does not want iron-plate');
-  assert.equal((await say(-11.5, -5.5)).stands, 'the assembling-machine-1 has enough copper-plate');
+  assert.equal((await say(-11.5, -5.5)).stands, 'the assembling-machine-1 has enough copper-plate: its own output is full');
   assert.match((await say(-9.5, 3.5)).stands, /^the chest it puts into is full up to its red bar, set at 1 slot: 100 iron-plate$/);
   assert.equal((await say(-9.5, 5.5)).stands, 'nothing stands where it takes from');
   assert.equal((await say(-9.5, 7.5)).stands, 'stock limit reached (10 iron-plate)');
