@@ -312,7 +312,7 @@ agent writes its memory of the world to `runtime/agents/NAME/memory.json` at mos
 when something changed, and at a stop (a hard kill loses up to the last 30 s): looks with their game tick, placements, ore patches, and the
 last task with its note. Screen looks are packed (each seen entity stored once, under
 `looks`, those of other planets under `surfaceLooks`; the newest 10 also plain under `facts`; the
-newest 300 per planet are kept). An older version loads such a file, but
+newest 300 per planet are kept, and older ones that show an entity or ore patch no newer look shows). An older version loads such a file, but
 knows only those 10 looks and drops the rest at its next save. On start it loads the file only when it is the same game (server address and
 map seed equal; the board name too when there is one), the game tick has not gone backwards
 and has not run further than the wall time since the save allows (60 ticks a second plus 10 %

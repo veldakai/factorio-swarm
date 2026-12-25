@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { LookPacker, SPARE_ROWS } from '../../src/look-pack.ts';
-import { MAX_LOOKS, readResume, ResumeKeeper, SAVE_EVERY_MS } from '../../src/resume.ts';
+import { boundLooks, MAX_LOOKS, readResume, ResumeKeeper, SAVE_EVERY_MS } from '../../src/resume.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-writes-'));
 const drain = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
@@ -40,7 +40,7 @@ test('the newest MAX_LOOKS looks are kept; another surface is packed too and com
   try {
     const m = new Memory();
     m.moveTo('vulcanus');
-    for (let i = 0; i < MAX_LOOKS + 5; i++) m.remember('around', `k${i}`, look(i), { tick: i + 1, wall: i });
+    for (let i = 0; i < MAX_LOOKS + 5; i++) m.remember('around', `k${i}`, look(i < 5 ? MAX_LOOKS : i), { tick: i + 1, wall: i }); // k0..k4 show only what a newer look shows
     await keeperOf(file, m).stop();
     assert.equal(m.keys('around').length, MAX_LOOKS);
     assert.equal(m.keys('around').includes('k4'), false);
@@ -53,6 +53,35 @@ test('the newest MAX_LOOKS looks are kept; another surface is packed too and com
     assert.equal(readResume(file, 'g', 1000, back, assert.fail)!.facts, MAX_LOOKS);
     assert.deepEqual(back.recall('around', 'k7', { tick: 1000, wall: 0 })!.value, look(7));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an old look with something seen nowhere newer survives; a redundant one is dropped', () => {
+  const m = new Memory();
+  const put = (key: string, tick: number, entities: unknown[], resources: unknown[] = []) => m.remember('around', key, { entities, resources }, { tick, wall: tick });
+  const ore = { resource: 'iron-ore', centroid: { x: 3, y: 4 } };
+  put('machine', 1, [entity(-1)]);
+  put('ore', 2, [], [ore]);
+  put('renamed', 3, [{ ...entity(7), name: 'steel-chest' }]);
+  put('redundant', 4, [entity(7)]);
+  put('older twin', 5, [entity(-2)]);
+  put('newer twin', 6, [entity(-2)]);
+  for (let i = 0; i < MAX_LOOKS + 50; i++) put(`k${i}`, 10 + i, [entity(i % 20)]);
+  boundLooks(m);
+  const kept = m.keys('around');
+  for (const k of ['machine', 'ore', 'renamed', 'newer twin']) assert.ok(kept.includes(k), k);
+  for (const k of ['redundant', 'older twin', 'k0']) assert.ok(!kept.includes(k), k);
+  assert.equal(kept.length, MAX_LOOKS + 4);
+});
+
+test('2,000 looks of 100 entities are bounded quickly', () => {
+  const m = new Memory();
+  for (let i = 0; i < 2000; i++) m.remember('around', `k${i}`, { entities: Array.from({ length: 100 }, (_, j) => entity(i * 5 + j)), resources: [] }, { tick: i + 1, wall: i });
+  const from = performance.now();
+  boundLooks(m);
+  const ms = performance.now() - from;
+  console.log(`boundLooks, 2,000 looks: ${ms.toFixed(0)} ms`);
+  assert.equal(m.keys('around').length, 2000); // each shows something no newer one does
+  assert.ok(ms < 1000, `${ms} ms`);
 });
 
 test('an old file with another surface stored plain loads', () => {

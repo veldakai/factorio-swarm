@@ -13,7 +13,7 @@ export const RESUME_FILE = 'memory.json';
 export const RESUME_VERSION = 1;
 /** The whole file is written at most this often (an agent's memory is over a megabyte), and at stop. */
 export const SAVE_EVERY_MS = 30_000;
-/** The screen looks kept per surface; older ones are dropped. A look is one view position and zoom. */
+/** The newest screen looks kept per surface; an older one is dropped only if newer ones show all it showed. A look is one view position and zoom. */
 export const MAX_LOOKS = 300;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -33,12 +33,27 @@ const packerOf = (memory: Memory, name = 'around'): LookPacker => {
 };
 const isLooks = (name: string): boolean => name === 'around' || /^@.+ around$/.test(name);
 
-/** Drops the oldest looks of the surface the player is on beyond MAX_LOOKS (the other surfaces do not grow meanwhile). */
-function boundLooks(memory: Memory): void {
+type LookThings = { entities?: { name?: string; position?: { x: number; y: number } }[]; resources?: { resource?: string; centroid?: { x: number; y: number } }[] };
+
+/**
+ * Drops looks of the surface the player is on beyond the newest MAX_LOOKS (the other surfaces do not grow meanwhile), but only those
+ * whose every entity (name and position) and resource patch (resource and centroid) is in a newer look that stays: nothing seen is forgotten.
+ */
+export function boundLooks(memory: Memory): void {
   const keys = memory.keys('around');
   if (keys.length <= MAX_LOOKS) return;
-  const tickOf = new Map(keys.map((k) => [k, memory.recall('around', k, { tick: 0, wall: 0 })!.tick]));
-  for (const k of keys.sort((a, b) => tickOf.get(b)! - tickOf.get(a)!).slice(MAX_LOOKS)) memory.forget('around', k);
+  const looks = keys.map((key) => ({ key, ...memory.recall<LookThings>('around', key, { tick: 0, wall: 0 })! })).sort((a, b) => b.tick - a.tick);
+  const shown = new Set<string>();
+  looks.forEach(({ key, value }, i) => {
+    let adds = false;
+    const see = (name: string, p: { x: number; y: number }) => {
+      const id = `${name} ${p.x} ${p.y}`;
+      if (!shown.has(id)) { shown.add(id); adds = true; }
+    };
+    for (const e of value?.entities ?? []) if (e.name && e.position) see(e.name, e.position);
+    for (const p of value?.resources ?? []) if (p.resource && p.centroid) see(`ore ${p.resource}`, p.centroid);
+    if (i >= MAX_LOOKS && !adds) memory.forget('around', key);
+  });
 }
 
 /**
