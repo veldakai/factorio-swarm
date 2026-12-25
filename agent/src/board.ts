@@ -2826,13 +2826,19 @@ export class Board {
     return this.withLock((s) => Object.entries(s.where ?? {}).filter(([n, w]) => n !== agent && w.alive && this.now() - w.at <= POSITION_FRESH_MS).map(([, w]) => ({ x: w.x, y: w.y })));
   }
 
-  /** Notes what a look at a boiler saw, and since when every look found it fed (3 coal or more). An older look than the noted one is dropped. */
-  async boilerLook(position: Pos, coal: number, tick: number): Promise<void> {
-    await this.withLock((s) => {
+  /**
+   * Notes what a look at a boiler saw, and since when every look found it fed (3 coal or more). An older look than the noted one is dropped.
+   * One that shows fuel takes the boiler-dry lines from before it off the board; true: there were some.
+   */
+  async boilerLook(position: Pos, coal: number, tick: number): Promise<boolean> {
+    return this.withLock((s) => {
       const all = (s.boilerLooks ??= {}), key = `${position.x},${position.y}`, was = all[key];
-      if (was && was.tick >= tick && was.tick - tick < 3600) return; // further ahead: a game left for an older save
+      if (was && was.tick >= tick && was.tick - tick < 3600) return false; // further ahead: a game left for an older save
       const since = coal < 3 ? undefined : was && was.tick < tick ? (was.fedSince ?? tick) : tick;
       all[key] = { position, coal, tick, ...(since !== undefined ? { fedSince: since } : {}) };
+      const void_ = coal < 3 ? [] : s.messages.filter((m) => m.text.startsWith(`boiler-dry ${key}:`) && (m.tick ?? 0) <= tick);
+      if (void_.length) s.messages = s.messages.filter((m) => !void_.includes(m));
+      return void_.length > 0;
     });
   }
 

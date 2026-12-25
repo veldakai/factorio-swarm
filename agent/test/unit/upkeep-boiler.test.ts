@@ -130,9 +130,11 @@ test('no coal anywhere: the model hears it first, the board hears it once', asyn
   assert.match(rep.line, /^the boiler at -41\.5, -2 runs dry in about 80 s: power will drop; bring coal/);
   assert.match(rep.line, /about 18 coal fill it for 10 min/);
   assert.equal(a.st.rounds.length, 0);
-  a.st.tick.v = QUICK_GAP_TICKS + 10; // the retry: still nothing
+  a.st.tick.v = QUICK_GAP_TICKS + 10; // the retry: still nothing, and a new look finds it empty
+  a.st.onLook = () => see(a.memory, hover({ status: 'no_fuel', fuel: undefined }), a.st.tick.v);
   const rep2 = (await a.up.step())!;
-  assert.match(rep2.line, /^the boiler at -41\.5, -2 is dry: power is down; bring coal/);
+  assert.match(rep2.line, /^the boiler at -41\.5, -2 is dry; bring coal/);
+  assert.equal(a.st.looked.length, 1);
   a.st.tick.v += QUICK_GAP_TICKS + 10;
   assert.equal((await a.up.step())!.quiet, true, 'the same shortage: for the trace only');
   const dry = (await board.list('lead')).messages.filter((m) => /^boiler-dry/.test(m.text));
@@ -671,7 +673,7 @@ test('a dead belt: the boiler is found empty when its coal must have burnt, fill
   assert.equal(a.st.looked.length, 1);
   a.st.tick.v += 60;
   const first = (await a.up.step())!;
-  assert.match(first.line, /^the boiler at -41\.5, -2 is dry: power is down/);
+  assert.match(first.line, /^the boiler at -41\.5, -2 is dry; fuel upkeep went/); // nobody saw the power short
   assert.doesNotMatch(first.line, /Build a feed now/);
   const lasts = a.st.rounds[0]!.target / 0.025; // what was filled burns
   a.st.tick.v += (lasts + 10) * 60; await a.up.step();

@@ -3,7 +3,7 @@
 // broken, that is said (at most every 10 minutes), and the machine may be fuelled by hand. Kept in Memory (kind 'fed'), so it survives a restart.
 import type { Clock, Memory } from './memory.ts';
 import type { Box, Hovered, Pos } from './senses.ts';
-import { screensOf, standingThings, type Screen, type Thing as Seen } from './seen.ts';
+import { screensOf, SeenIndex, SeenIndexes, standingThings, type Screen, type Thing as Seen } from './seen.ts';
 
 export const FED_DRY_TICKS = 7200;
 export type FedMachine = { name: string; position: Pos };
@@ -91,72 +91,127 @@ export function brokenFeeds(memory: Memory, now: Clock): string[] {
 
 const INSERTER = /^(burner-|fast-|bulk-|stack-|long-handed-)?inserter$/;
 const SOURCE = /(transport-belt|underground-belt|splitter|chest|furnace|assembling-machine-\d|mining-drill)$/;
+export const FUEL = /^(coal|wood|solid-fuel|rocket-fuel|nuclear-fuel)$/;
 /** The side an inserter picks up from, by its direction (16 directions, north is up). */
-const FUEL = /^(coal|wood|solid-fuel|rocket-fuel|nuclear-fuel)$/;
 const SIDE: Record<number, Pos> = { 0: { x: 0, y: -1 }, 4: { x: 1, y: 0 }, 8: { x: 0, y: 1 }, 12: { x: -1, y: 0 } };
 type Thing = { name: string; position: Pos; box?: Box };
 
 /** The centre of the widest thing is this near to any spot it covers (a silo is 9 wide). */
 const HALF = 5;
 
-const BELTS = /transport-belt$|underground-belt$|splitter$/;
+export const BELTS = /transport-belt$|underground-belt$|splitter$/;
+/** What a build plan or a turn noted: a belt built long ago may be on no screen that is still remembered. */
+const planned = new SeenIndexes(() => new SeenIndex(['built'], (e) => `${e.name}|${e.position.x}|${e.position.y}|${e.direction}`));
+/** Everything remembered near a spot: screens, looks, own builds. */
+export const rememberedNear = (memory: Memory) => {
+  const a = standingThings(memory), b = planned.get(memory);
+  return (p: Pos, r: number, wanted?: RegExp): Seen[] => [...a.near(p, r, wanted), ...b.near(p, r, wanted)];
+};
 /** How far along its line a belt is taken to be the same row. */
 const ROW_TILES = 32;
-/**
- * Whether a destroyed belt, splitter, inserter or drill belonged to the coal supply of these boilers, as far as this agent remembers
- * what stood there: true (on the belts that lead to their inserters, a belt seen with coal, a drill on coal), false (seen carrying
- * or mining something else), undefined (not known), 'anywhere' (a belt, while no belt of the coal path is remembered, as after a
- * reload, and no belt in line with it is known to carry something else: it may be the coal belt however far off).
- */
-export function coalSupply(memory: Memory, boilers: Pos[]): (lost: FedMachine) => boolean | 'anywhere' | undefined {
-  const things = standingThings(memory), near = (p: Pos, r: number) => things.near(p, r);
-  const on = (t: Seen, p: Pos) => (t.box
-    ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
-    : /splitter$/.test(t.name) && (t.direction ?? 0) % 8 === 0 ? Math.abs(p.x - t.position.x) < 1 && Math.abs(p.y - t.position.y) < 0.5
-      : /splitter$/.test(t.name) ? Math.abs(p.x - t.position.x) < 0.5 && Math.abs(p.y - t.position.y) < 1
-        : Math.max(Math.abs(p.x - t.position.x), Math.abs(p.y - t.position.y)) < 0.5);
-  const path = new Set<Seen>(), todo: Seen[] = [];
-  let walked = false;
+export type FuelWay = { path: Set<Seen>; arms: Seen[]; into: Map<Seen, Seen[]> };
+/** The way of the fuel to these boilers, upstream from their inserters (arms). into: what moves items onto a piece. */
+export function fuelWay(memory: Memory, boilers: Pos[]): FuelWay {
+  const near = rememberedNear(memory);
+  const path = new Set<Seen>(), arms: Seen[] = [], into = new Map<Seen, Seen[]>(), todo: Seen[] = [];
+  const link = (t: Seen, q: Seen) => { const l = into.get(t); if (l) l.push(q); else into.set(t, [q]); };
   const take = (t: Seen) => { if (!path.has(t)) { path.add(t); todo.push(t); } };
-  const beltsAt = (p: Pos) => near(p, 2).filter((t) => BELTS.test(t.name) && on(t, p));
-  /** Where an inserter takes from and puts to. */
-  const ends = (i: Seen) => {
-    const v = INSERTER.test(i.name) && i.direction !== undefined ? SIDE[i.direction] : undefined;
-    if (!v) return undefined;
-    const r = i.name.startsWith('long-handed') ? 2 : 1, p = i.position;
-    return { from: { x: p.x + v.x * r, y: p.y + v.y * r }, to: { x: p.x - v.x * r * 1.2, y: p.y - v.y * r * 1.2 } };
-  };
-  const feed = (i: Seen) => { const e = ends(i); if (e) { path.add(i); beltsAt(e.from).forEach(take); } };
-  /** From the boilers' inserters upstream: what moves items onto a tile of the path (a belt, an underground pair, an inserter). */
-  const walk = () => { walked = true;
-  for (const b of boilers) for (const i of near(b, HALF)) { const e = ends(i); if (e && Math.max(Math.abs(e.to.x - b.x), Math.abs(e.to.y - b.y)) <= 1.6) feed(i); }
+  const feed = (i: Seen) => { if (path.has(i)) return; path.add(i); for (const b of near(endsOf(i)!.from, 2, BELTS)) if (covers(b, endsOf(i)!.from)) { link(i, b); take(b); } };
+  for (const b of boilers) for (const i of near(b, HALF)) { const e = endsOf(i); if (e && Math.max(Math.abs(e.to.x - b.x), Math.abs(e.to.y - b.y)) <= 1.6) { arms.push(i); feed(i); } }
   for (let t = todo.pop(); t; t = todo.pop()) {
     for (const q of near(t.position, /underground-belt$/.test(t.name) ? 12 : 3)) {
-      if (q === t || path.has(q)) continue;
-      const e = ends(q);
-      if (e) { if (on(t, e.to)) feed(q); continue; }
+      if (q === t) continue;
+      const e = endsOf(q);
+      if (e) { if (covers(t, e.to)) { link(t, q); feed(q); } continue; }
       const v = BELTS.test(q.name) && q.direction !== undefined ? SIDE[q.direction] : undefined;
       if (!v) continue;
       const wide = /splitter$/.test(q.name) ? [-0.5, 0.5] : [0];
-      const pushes = wide.some((w) => on(t, { x: q.position.x + v.x + Math.abs(v.y) * w, y: q.position.y + v.y + Math.abs(v.x) * w }));
+      const pushes = wide.some((w) => covers(t, { x: q.position.x + v.x + Math.abs(v.y) * w, y: q.position.y + v.y + Math.abs(v.x) * w }));
       const dx = t.position.x - q.position.x, dy = t.position.y - q.position.y, ahead = dx * v.x + dy * v.y;
       const under = /underground-belt$/.test(t.name) && /underground-belt$/.test(q.name) && q.direction === t.direction && Math.abs(dx * v.y - dy * v.x) < 0.5 && ahead > 0 && ahead <= 11;
-      if (pushes || under) take(q);
+      if (pushes || under) { link(t, q); take(q); }
     }
   }
-  };
+  return { path, arms, into };
+}
+const covers = (t: Seen, p: Pos) => (t.box
+  ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
+  : /splitter$/.test(t.name) && (t.direction ?? 0) % 8 === 0 ? Math.abs(p.x - t.position.x) < 1 && Math.abs(p.y - t.position.y) < 0.5
+    : /splitter$/.test(t.name) ? Math.abs(p.x - t.position.x) < 0.5 && Math.abs(p.y - t.position.y) < 1
+      : Math.max(Math.abs(p.x - t.position.x), Math.abs(p.y - t.position.y)) < 0.5);
+/** Where an inserter takes from and puts to. */
+const endsOf = (i: Seen): { from: Pos; to: Pos } | undefined => {
+  const v = INSERTER.test(i.name) && i.direction !== undefined ? SIDE[i.direction] : undefined;
+  if (!v) return undefined;
+  const r = i.name.startsWith('long-handed') ? 2 : 1, p = i.position;
+  return { from: { x: p.x + v.x * r, y: p.y + v.y * r }, to: { x: p.x - v.x * r * 1.2, y: p.y - v.y * r * 1.2 } };
+};
+const holdsFuel = (t: Seen) => [...t.holds].some((c) => FUEL.test(c));
+
+/**
+ * Whether a destroyed belt, splitter, inserter or drill belonged to the fuel supply of these boilers, as far as this agent remembers
+ * what stood there: true (on the belts that lead to their inserters, a belt seen with fuel, a drill on coal), false (seen carrying
+ * or mining something else), undefined (not known), 'anywhere' (a belt, while no belt of the fuel path is remembered, as after a
+ * reload, and no belt in line with it is known to carry something else: it may be the fuel belt however far off).
+ */
+export function coalSupply(memory: Memory, boilers: Pos[]): (lost: FedMachine) => boolean | 'anywhere' | undefined {
+  const near = rememberedNear(memory);
+  let path: Set<Seen> | undefined;
   return (lost) => {
-    if (!walked) walk(); // asked about losses only: usually there are none
+    path ??= fuelWay(memory, boilers).path; // asked about losses only: usually there are none
     const seen = near(lost.position, 1).filter((t) => same(t, lost));
-    if (seen.some((t) => path.has(t))) return true;
-    const holds = seen.flatMap((t) => [...t.holds]);
-    if (holds.includes('coal')) return true;
-    if (holds.length && !INSERTER.test(lost.name)) return false;
+    if (seen.some((t) => path!.has(t)) || seen.some(holdsFuel)) return true;
+    if (seen.some((t) => t.holds.size > 0) && !INSERTER.test(lost.name)) return false;
     if (!BELTS.test(lost.name) || [...path].some((t) => BELTS.test(t.name))) return undefined;
     const { x, y } = lost.position;
-    const other = near(lost.position, ROW_TILES).some((t) => BELTS.test(t.name) && (Math.abs(t.position.x - x) < 0.5 || Math.abs(t.position.y - y) < 0.5) && t.holds.size > 0 && !t.holds.has('coal'));
+    const other = near(lost.position, ROW_TILES).some((t) => BELTS.test(t.name) && (Math.abs(t.position.x - x) < 0.5 || Math.abs(t.position.y - y) < 0.5) && t.holds.size > 0 && !holdsFuel(t));
     return other ? false : 'anywhere';
   };
+}
+
+const MAKER = /(chest|furnace|assembling-machine-\d|chemical-plant|mining-drill)$/;
+const place = (t: FedMachine) => `the ${t.name} at ${t.position.x}, ${t.position.y}`;
+/**
+ * Why no fuel comes to a boiler that a belt feeds, with the place: a piece of the way that a later screen shows gone, else (empty: the
+ * belt was seen with no fuel on it) where the belt starts and what stands there. Undefined when nothing remembered tells it.
+ * way: as it was remembered before the last look at the screen, which may have replaced the one that showed the missing piece.
+ */
+export function feedCause(memory: Memory, { arms, into }: FuelWay, empty: boolean): string | undefined {
+  const torn = (t: Seen) => `${place(t)} on the way of its fuel is gone: build it again (rebuild_losses)`;
+  const standing = arms.filter((t) => !gone(memory, t));
+  if (arms.length && !standing.length) return torn(arms[0]!);
+  const todo = new Set(standing);
+  let start: Seen | undefined;
+  for (const t of todo) { // grows while it is gone through: the nearest break comes first
+    const from = into.get(t) ?? [], left = from.filter((q) => !gone(memory, q));
+    if (from.length && !left.length) return torn(from[0]!);
+    if (!from.length) start = t;
+    for (const q of left) todo.add(q);
+  }
+  if (!empty || !start) return undefined;
+  const at = endsOf(start)?.from ?? start.position, near = rememberedNear(memory);
+  const maker = near(at, HALF, MAKER).find((t) => covers(t, at)) ?? near(at, 3, /mining-drill$/)[0];
+  if (!maker) return `no fuel lies on its belt, which starts at ${place(start)}: look what should fill it there`;
+  const seen = lastLook(memory, maker);
+  return `no fuel lies on its belt, which is filled by ${place(maker)}${seen?.status ? ` (last seen: ${seen.status})` : ''}: look why no fuel comes out there`;
+}
+
+/** The newest look at a machine. */
+function lastLook(memory: Memory, m: FedMachine): Hovered | undefined {
+  let out: { tick: number; value: Hovered } | undefined;
+  for (const k of memory.keys('at')) { const l = memory.recall<Hovered>('at', k, ZERO)!; if (l.value?.position && same(l.value, m) && (!out || l.tick > out.tick)) out = l; }
+  return out?.value;
+}
+
+/** A fuel other than coal that was seen lying somewhere: in a chest, else on a belt, else in the plant that makes it; the nearest. */
+export function fuelBesidesCoal(memory: Memory, from: Pos): (FedMachine & { item: string }) | undefined {
+  const rank = [/chest$/, BELTS, /chemical-plant$/];
+  const all = [...standingThings(memory).things()].flatMap((t) => {
+    const item = [...t.holds].find((c) => c !== 'coal' && FUEL.test(c)), r = rank.findIndex((x) => x.test(t.name));
+    return item && r >= 0 ? [{ t, item, r, d: Math.hypot(t.position.x - from.x, t.position.y - from.y) }] : [];
+  }).sort((a, b) => a.r - b.r || a.d - b.d);
+  const best = all.find((x) => !gone(memory, x.t));
+  return best && { name: best.t.name, position: best.t.position, item: best.item };
 }
 
 /** Whether an inserter standing so takes from the one tile a chest covers. */
@@ -167,16 +222,24 @@ export function takesFrom(i: { name: string; position: Pos; direction?: number }
   return Math.max(Math.abs(i.position.x + v.x * reach - chest.x), Math.abs(i.position.y + v.y * reach - chest.y)) < 0.5;
 }
 
-/** A later screen that shows the spot without this thing: it was taken away. */
+/** A look around lists the nearest 500 things (senses.entitiesIn): on a crowded screen it ends before the edge. */
+const SCREEN_MOST = 500;
+const shows = (s: Screen, p: Pos) => {
+  const r = s.value.rect, list = s.value.entities ?? [];
+  if (!r || !(p.x > r.left_top.x && p.x < r.right_bottom.x && p.y > r.left_top.y && p.y < r.right_bottom.y)) return false;
+  if (list.length < SCREEN_MOST) return true;
+  const last = (list.at(-1) as { dist?: number }).dist ?? 0; // the player stands in the middle of the screen
+  return Math.hypot(p.x - (r.left_top.x + r.right_bottom.x) / 2, p.y - (r.left_top.y + r.right_bottom.y) / 2) + 1 < last;
+};
+/** The newest screen that shows the spot is later than the last sight of this thing and has none there (a belt of another kind counts): it was taken away. */
 const goneFrom = (screens: readonly Screen[], i: Seen) => {
-  const p = i.position;
   for (const s of screens) {
     if (s.tick <= i.tick) return false; // the newest come first
-    const r = s.value.rect;
-    if (r && p.x > r.left_top.x && p.x < r.right_bottom.x && p.y > r.left_top.y && p.y < r.right_bottom.y && !(s.value.entities ?? []).some((e) => same(e, i))) return true;
+    if (shows(s, i.position)) return !(s.value.entities ?? []).some((e) => same(e, i) || (BELTS.test(i.name) && BELTS.test(e.name) && Math.hypot(e.position.x - i.position.x, e.position.y - i.position.y) < 0.6));
   }
   return false;
 };
+export const gone = (memory: Memory, i: Seen): boolean => goneFrom(screensOf(memory), i);
 
 /** Whether the screens and looks this agent remembers show an inserter that takes from this chest. */
 export function emptiedByInserter(memory: Memory, chest: Pos): boolean {
