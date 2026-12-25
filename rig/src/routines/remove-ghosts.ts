@@ -23,7 +23,6 @@ const BODY_TILES = 25;
 /** The game takes a thing away when the right button is held on it this long (measured 2.1.28: 150 ms is too short, 400 enough). */
 const HOLD_MS = 1200;
 const PLANNER = 'deconstruction-planner';
-
 /** The call that takes the ghosts at these places away, ready to copy. */
 export const removeText = (at: Pos[]): string => {
   const xs = at.map((p) => p.x), ys = at.map((p) => p.y);
@@ -32,8 +31,19 @@ export const removeText = (at: Pos[]): string => {
 
 export type GhostHands = RobotBuildHands;
 type Own = Pick<ReturnType<typeof platformView>, 'guard' | 'until' | 'pointOf' | 'screen'>;
-/** keep: what no rectangle may touch. marked: how many things that stand have a cross they had not before. */
-export type WipeNow = { mine: Thing[]; keep: Box[]; marked: number };
+/** keep: what no rectangle may touch. marked: how many things that stand have a cross they had not before. trees: those of keep that are trees without a
+ *  cross; the crown of one may hide a ghost altogether. */
+export type WipeNow = { mine: Thing[]; keep: Box[]; marked: number; trees?: Box[] };
+type Part = Thing & { box?: Box };
+/** Half a side of the smallest square drawn with the planner, in tiles. */
+const DOT = 0.1;
+const touches = (b: Box, p: Pos, by: number) => p.x + by > b.left_top.x && p.x - by < b.right_bottom.x && p.y + by > b.left_top.y && p.y - by < b.right_bottom.y;
+/** Where on the ghost nothing else lies: its middle, else a point of a grid over it. */
+export function freePoint(g: Part, keep: Box[]): Pos | undefined {
+  const b = g.box, spots: Pos[] = [{ x: g.x, y: g.y }];
+  if (b) for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++) spots.push({ x: b.left_top.x + ((b.right_bottom.x - b.left_top.x) * i) / 8, y: b.left_top.y + ((b.right_bottom.y - b.left_top.y) * j) / 8 });
+  return spots.find((p) => !keep.some((k) => touches(k, p, DOT + 0.05)));
+}
 
 /** What the hand holds: the planner's name, or false. */
 const HAND = `local c = game.get_player(A.player).cursor_stack
@@ -47,22 +57,17 @@ const same = (a: Thing, b: Thing) => a.name === b.name && dist(a, b) < 0.1;
 export function ghostHands(h: GhostHands, own: Own) {
   const { guard, until, pointOf, screen } = own;
   /** Holds the right button on a thing or ghost until it is gone or crossed out, as a player clears it by hand. shown: what the game calls it under the
-   *  pointer. aside: how far from its middle it is looked for when something else lies over that. */
-  const takeAway = async (t: Thing, shown: string, gone: () => Promise<boolean>, aside = 0): Promise<boolean> => {
-    let on = false;
-    for (const [dx, dy] of aside ? [[0, 0], [-1, -1], [1, 1], [1, -1], [-1, 1]] as const : [[0, 0]] as const) {
-      await guard();
-      await h.moveMouse(await pointOf({ x: t.x + dx * aside, y: t.y + dy * aside }));
-      on = (await until(screen, (s) => s.selected === shown && !!s.at && dist(s.at, t) < 0.1, dx ? 300 : 800)).held;
-      if (on) break;
-    }
-    if (!on) return false;
+   *  pointer. at: where on it to point. */
+  const takeAway = async (t: Thing, shown: string, gone: () => Promise<boolean>, at: Pos = t): Promise<boolean> => {
+    await guard();
+    await h.moveMouse(await pointOf(at));
+    if (!(await until(screen, (s) => s.selected === shown && !!s.at && dist(s.at, t) < 0.1, 800)).held) return false;
     await h.seq([{ op: 'mouse_button', button: MOUSE.right, down: true }]);
     const done = await until(gone, (g) => g, HOLD_MS).finally(() => h.seq([{ op: 'mouse_button', button: MOUSE.right, down: false }]));
     return done.held;
   };
-  const drag = async (l: Pos[], shift: boolean) => {
-    const xs = l.map((q) => q.x), ys = l.map((q) => q.y), a = await pointOf({ x: Math.min(...xs) - 0.3, y: Math.min(...ys) - 0.3 }), b = await pointOf({ x: Math.max(...xs) + 0.3, y: Math.max(...ys) + 0.3 });
+  const drag = async (l: Pos[], shift: boolean, by = 0.3) => {
+    const xs = l.map((q) => q.x), ys = l.map((q) => q.y), a = await pointOf({ x: Math.min(...xs) - by, y: Math.min(...ys) - by }), b = await pointOf({ x: Math.max(...xs) + by, y: Math.max(...ys) + by });
     const key = (down: boolean) => (shift ? [{ op: 'key' as const, key: 'Left Shift', down }, { op: 'wait' as const, ms: 50 }] : []);
     await h.seq([...key(true), { op: 'mouse_move', x: a.x, y: a.y }, { op: 'wait', ms: 60 }, { op: 'mouse_button', button: MOUSE.left, down: true }, { op: 'wait', ms: 60 },
       { op: 'mouse_move', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { op: 'wait', ms: 60 }, { op: 'mouse_move', x: b.x, y: b.y }, { op: 'wait', ms: 60 }, { op: 'mouse_button', button: MOUSE.left, down: false }, { op: 'wait', ms: 60 }, ...key(false)]);
@@ -74,8 +79,9 @@ export function ghostHands(h: GhostHands, own: Own) {
     } finally { await cleanup(async () => { if ((await readHeld(h)) === PLANNER) await h.tap('clear-cursor'); }, 2000); }
   };
   /** The ghosts of these parts: with the planner in as few drags as leave out what read().keep names, one that lies alone among it by right-click.
-   *  A cross on something that stands is taken off again by the same drag with Shift. stop: begin no further one. */
-  const wipe = async (parts: (Thing & { half?: number })[], read: () => Promise<WipeNow>, stop: () => boolean = () => false): Promise<void> => {
+   *  Under the crown of a tree the pointer finds only the tree: there the planner draws a dot, and the next dot with Shift takes the cross off the tree in the
+   *  same breath. Any other cross on something that stands is taken off again by the same drag with Shift. stop: begin no further one. */
+  const wipe = async (parts: Part[], read: () => Promise<WipeNow>, stop: () => boolean = () => false): Promise<void> => {
     const first = await read();
     if (!first.mine.length) return;
     const isMine = (n: WipeNow, q: Thing) => n.mine.some((m) => same(m, q));
@@ -89,11 +95,27 @@ export function ghostHands(h: GhostHands, own: Own) {
       await uncross(groups);
     });
     const alone: Pos[][] = []; // no planner, one it left, or one among other things
-    for (const g of (await read()).mine) {
+    const now = await read(), part = (q: Thing): Part => parts.find((o) => same(o, q)) ?? q;
+    for (const q of now.mine) {
       if (stop()) break;
-      await takeAway(g, 'entity-ghost', async () => !isMine(await read(), g), parts.find((q) => same(q, g))?.half);
-      alone.push([g]);
+      const at = part(q).box ? freePoint(part(q), now.keep) : q;
+      if (at) { await takeAway(q, 'entity-ghost', async () => !isMine(await read(), q), at); alone.push([q]); }
     }
+    // Those the pointer did not find: a dot where nothing else lies, or over a tree.
+    const rest = await read(), dots = rest.mine.flatMap((q) => {
+      const p = part(q), at = p.box && freePoint(p, rest.keep), over = rest.keep.filter((k) => touches(k, q, DOT + 0.05));
+      return at ? [{ q, at, tree: false }] : p.box && over.every((k) => rest.trees?.includes(k)) ? [{ q, at: { x: q.x, y: q.y }, tree: true }] : [];
+    });
+    if (dots.length && !stop()) await withPlanner(async () => {
+      for (const { q, at, tree } of dots) {
+        if (stop()) break;
+        await guard();
+        await drag([at], false, DOT);
+        if (tree) await drag([at], true, DOT);
+        alone.push([q]);
+      }
+      await until(read, (n) => !dots.some((d) => isMine(n, d.q)) && !n.marked, 600);
+    });
     if (alone.length && (await read()).marked) await withPlanner(() => uncross(alone));
   };
   return { takeAway, wipe };
@@ -107,7 +129,7 @@ export type RemoveResult = ViewResult & { line?: string; /** By name. */ removed
 
 export type GhostSeen = Thing & { box: Box };
 /** stands: what the planner could mark, other people's ghosts of tiles too. marked: what has a cross. */
-export type GhostsSeen = { ghosts: GhostSeen[]; stands: (Thing & { box: Box })[]; marked: Thing[] };
+export type GhostsSeen = { ghosts: GhostSeen[]; stands: (Thing & { box: Box; tree?: true })[]; marked: Thing[] };
 // Of a box on the open map: the own ghosts, everything there that a deconstruction planner could mark, and what is marked already.
 export const GHOSTS_IN = `local P = game.get_player(A.player)
 ${CHARTED}local surf, o = P.surface, {ghosts = {}, stands = {}, marked = {}}
@@ -122,7 +144,7 @@ for _, e in ipairs(surf.find_entities_filtered{area = area, type = {'resource', 
     local p = e.position
     if e.type == 'entity-ghost' then o.ghosts[#o.ghosts+1] = {name = e.ghost_name, x = p.x, y = p.y, box = both(e)}
     elseif always[e.type] or e.minable then
-      o.stands[#o.stands+1] = {name = e.name, x = p.x, y = p.y, box = both(e)}
+      o.stands[#o.stands+1] = {name = e.name, x = p.x, y = p.y, box = both(e), tree = e.type == 'tree' or nil}
       if e.type ~= 'tile-ghost' and e.to_be_deconstructed() then o.marked[#o.marked+1] = {name = e.name, x = p.x, y = p.y} end
     end
   end
@@ -152,7 +174,7 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
   };
   const why = new Map<string, Thing[]>(), leave = (reason: string, t: Thing) => { const l = why.get(reason); if (l) l.push(t); else why.set(reason, [t]); };
   const gone: Thing[] = [];
-  let before = new Set<string>(), checked = 0;
+  let before = new Set<string>(), checked = 0, looked = false;
   const crossed = new Map<string, Thing>();
   /** What came of these ghosts, and whether anything has a cross now that had none. */
   const tally = async (box: Box, list: GhostSeen[], late: () => boolean) => {
@@ -162,6 +184,7 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
       else if (now.stands.some((q) => same(q, g))) leave('built in the meantime, it stands now', g);
       else gone.push({ name: g.name, x: g.x, y: g.y });
     }
+    looked = true;
     checked += now.stands.length;
     for (const m of now.marked) if (!before.has(key(m))) crossed.set(key(m), m);
   };
@@ -196,10 +219,11 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
     for (const cell of cells.values()) {
       if (late()) { for (const g of cell) leave('no time was left: call again', g); continue; }
       const box: Box = { left_top: { x: Math.min(...cell.map((g) => g.box.left_top.x)) - 2, y: Math.min(...cell.map((g) => g.box.left_top.y)) - 2 }, right_bottom: { x: Math.max(...cell.map((g) => g.box.right_bottom.x)) + 2, y: Math.max(...cell.map((g) => g.box.right_bottom.y)) + 2 } };
-      const parts = cell.map((g) => ({ name: g.name, x: g.x, y: g.y, half: (g.box.right_bottom.x - g.box.left_top.x) / 4 }));
+      const parts = cell.map((g) => ({ name: g.name, x: g.x, y: g.y, box: g.box }));
       const read = async (): Promise<WipeNow> => {
         const n = await readGhostsIn(h, box), mine = n.ghosts.filter((g) => parts.some((q) => same(q, g)));
-        return { mine: mine.map(({ name, x, y }) => ({ name, x, y })), keep: [...n.ghosts.filter((g) => !mine.includes(g)), ...n.stands].map((t) => t.box), marked: n.marked.filter((m) => !before.has(key(m))).length };
+        return { mine: mine.map(({ name, x, y }) => ({ name, x, y })), keep: [...n.ghosts.filter((g) => !mine.includes(g)), ...n.stands].map((t) => t.box), marked: n.marked.filter((m) => !before.has(key(m))).length,
+          trees: n.stands.filter((t) => t.tree && !n.marked.some((m) => same(m, t))).map((t) => t.box) };
       };
       await guard();
       await showMap(box, true);
@@ -209,7 +233,7 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
   }, REMOVE_SECONDS);
 
   if (why.size) res.left = [...why].map(([reason, l]) => `${said(l)}, the first at ${where(l[0]!)}: ${reason}`);
-  if (!o.dryRun && (gone.length || checked)) {
+  if (looked) {
     res.gone = gone;
     res.removed = count(gone);
     res.line = `${gone.length} ghosts removed${gone.length ? ` (${said(gone)})` : ''}`;

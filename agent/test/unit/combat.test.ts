@@ -272,7 +272,7 @@ test('a teammate that is away does not take the duties: the holder drops none; o
 });
 
 test('with no holder the prompt texts are those of main', async () => {
-  assert.equal(loadPlaybook('defence').hash, '1e694123');
+  assert.equal(loadPlaybook('defence').hash, 'bb05bad6');
   assert.match(STAY_NEAR_BASE, /\(playbook defence\)/);
   assert.equal(stayNearBase(false), STAY_NEAR_BASE);
   assert.match(stayNearBase(true), /\(playbook combat\)/);

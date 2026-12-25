@@ -21,7 +21,7 @@ Only an `ATTACK at x, y` line that says go, or a player asking, comes before you
 - Once energy-shield-equipment is researched: `gear_up` with armour modular-armor. In all 54 advanced circuits, 115 steel, 7 solar panels and 5 batteries; it names what is missing and where it lies. The shields take the first hits and load again by day.
 - power-armor only when an order says so: its 50 processing units are for rockets.
 - Your corpse holds your armour with its grid: fetch it when the place is quiet, it is worn again by itself.
-- Afterwards replace what `fight` says was destroyed, repair (`repair_area` there: it takes repair packs, turrets first), and check that the magazine belt is whole. In reach of a worm or nest do not rebuild: `remove_ghosts` there, or robots bring turret after turret into the fire.
+- Afterwards replace what `fight` says was destroyed, repair (`repair_area` there: it takes repair packs, turrets first), and check that the magazine belt is whole. In reach of a worm or nest rebuild nothing: `remove_ghosts`, or robots go on with it.
 
 ## Use what is researched
 - `laser-turret`: new turrets for base defence are laser-turrets where power reaches (20 steel-plate, 20 electronic-circuit,

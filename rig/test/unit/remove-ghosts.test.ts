@@ -13,14 +13,15 @@ function fake(map: { ghosts: T[]; stands?: T[]; marked?: T[] }, o: { health?: nu
   const zoom = 8;
   const world = () => ({ x: (st.mouse.x - 640) / zoom, y: (st.mouse.y - 340) / zoom });
   const over = (t: T, x: number, y: number) => Math.abs(t.x - x) <= (t.r ?? 1) && Math.abs(t.y - y) <= (t.r ?? 1);
-  const under = () => { const { x, y } = world(), g = st.ghosts.find((t) => over(t, x, y)); return g === o.hidden ? undefined : g; };
+  /** The crown of a tree lies over a ghost for the pointer too. */
+  const under = () => { const { x, y } = world(); if (st.stands.some((t) => t.name.startsWith('tree') && over(t, x, y))) return undefined; const g = st.ghosts.find((t) => over(t, x, y)); return g === o.hidden ? undefined : g; };
   const reply = (code: string): unknown => {
     if (code.includes('physical_position')) return { health: 'health' in o ? o.health : 300, now: 0, alerts: [] };
     if (code.includes('cursor_ghost')) { const g = under(); return { surface: 'nauvis', mode: st.mode, zoom: 1, opened: 0, ghost: null, tick: 1, ...(g ? { selected: 'entity-ghost', at: { x: g.x, y: g.y } } : {}) }; }
     if (code.includes('ghost_name')) {
       if (o.fails?.()) throw new Error('lost');
       const a = (JSON.parse(code.match(/\[==\[(.*)\]==\]/)![1]!) as { box: { left_top: T; right_bottom: T } }).box, here = (t: T) => t.x + (t.r ?? 1) >= a.left_top.x && t.x - (t.r ?? 1) <= a.right_bottom.x && t.y + (t.r ?? 1) >= a.left_top.y && t.y - (t.r ?? 1) <= a.right_bottom.y;
-      const row = (t: T) => ({ name: t.name, x: t.x, y: t.y, box: boxOf(t) });
+      const row = (t: T) => ({ name: t.name, x: t.x, y: t.y, box: boxOf(t), ...(t.name.startsWith('tree') ? { tree: true } : {}) });
       return { ghosts: st.ghosts.filter(here).map(row), stands: st.stands.filter(here).map(row), marked: st.marked.filter(here).map(({ name, x, y }) => ({ name, x, y })) };
     }
     if (code.includes('cursor_stack')) return { name: st.hand };
@@ -84,6 +85,15 @@ test('a robot sets one down in the moment of the drag: its cross is taken off ag
   assert.ok(st.undone >= 1);
 });
 
+test('a ghost half under a tree is clicked beside it; one wholly under the crown goes with the planner, and the tree has no cross afterwards', async () => {
+  const pole = { name: 'medium-electric-pole', x: 0, y: 0, r: 0.5 }, half = await run({ ghosts: [pole], stands: [{ name: 'tree-01', x: 0.8, y: 0, r: 0.9 }] });
+  assert.deepEqual([half.r.ok, half.st.clicks, half.st.drags, half.st.marked], [true, 1, 0, []], half.r.reason);
+  const tree = { name: 'tree-02', x: 0, y: 0.5, r: 1.3 }, whole = await run({ ghosts: [pole], stands: [tree] });
+  assert.deepEqual([whole.r.ok, whole.st.ghosts, whole.st.marked, whole.st.clicks], [true, [], [], 0], whole.r.reason);
+  const crossed = await run({ ghosts: [pole], stands: [tree], marked: [tree] });
+  assert.deepEqual([crossed.r.ok, crossed.st.drags, crossed.st.marked], [false, 0, [tree]], 'a tree somebody else has marked keeps its cross: the ghost stays');
+});
+
 test('dry_run says what would go and what stands there, and sends nothing', async () => {
   const { r, st } = await run({ ghosts: [laser(0, 0), { name: 'gun-turret', x: 6, y: 0 }], stands: [wall(3, 0), wall(3, 1)] }, {}, { dryRun: true });
   assert.deepEqual([r.ok, r.would_remove, r.stands, st.ghosts.length, st.drags + st.clicks], [true, { 'laser-turret': 1, 'gun-turret': 1 }, { 'stone-wall': 2 }, 2, 0]);
@@ -99,7 +109,7 @@ test('names, and what the team spares, stay with the reason; one that does not g
   assert.match(stuck.r.left![0]!, /1 laser-turret, the first at 0, 0: not taken/);
   assert.equal(stuck.r.next, 'call again for what is left');
   const none = await run({ ghosts: [g] }, { hidden: g });
-  assert.deepEqual([none.r.ok, none.st.clicks], [false, 0], 'not clicked while the pointer shows something else');
+  assert.deepEqual([none.r.ok, none.st.clicks, none.st.drags], [true, 0, 1], 'not clicked while the pointer does not find it: the planner takes it');
 });
 
 test('refused with a reason: no ghosts, an area too large, a dead body; a read that fails midway closes the map and lets go', async () => {

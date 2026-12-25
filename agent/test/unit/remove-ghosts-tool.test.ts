@@ -89,8 +89,8 @@ test('an open drawing whose ghosts were taken away is no job any more for a team
 }));
 
 test('a place left alone for a worm names the call with the area of its losses, the first time and after that', () => setup(async ({ board }) => {
-  const lost = [laser(16, 219), laser(26, 242)];
+  const lost = [laser(16, 225), laser(26, 242)];
   const worm = [{ x: 8, y: 270, worm: true, name: 'big-worm-turret' }];
   const say = () => board.losses('mira', (book) => { if (!book.list.length) book.list.push(...lost.map((l) => loss(l))); return sortOut(book, 'mira', book.list, worm).left!; });
-  for (let i = 0; i < 2; i++) assert.match(await say(), /If robots rebuild it there again and again: remove_ghosts with x1 15, y1 218, x2 27, y2 243 ends that\.$/);
+  for (let i = 0; i < 2; i++) assert.match(await say(), /If robots rebuild it there again and again: remove_ghosts with x1 15, y1 224, x2 27, y2 243 ends that\. /);
 }));

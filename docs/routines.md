@@ -33,6 +33,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `mall_cell` | 2 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 1 | working: a nest beside a roboport falls block by block to lasers that robots place in one blow; checks, gives up cleanly, takes back (live tested, 2.1.28); see [laser_strike](#laser_strike) |
+| `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 6 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
@@ -2904,6 +2905,28 @@ robots build them; the character stays where it is, anywhere on the planet. Code
 | 11 belts, 2 inserters, a machine with recipe over trees, character 160 tiles from the roboport | all stand after 37 s |
 | The look with 31 roboports, 200 poles, 60 places | 4 ms, at most 8 ms |
 
+## remove_ghosts
+
+Takes ghosts off the map in an area of up to 200 by 200 tiles, from wherever the body stands, so that robots stop rebuilding
+what is shot again. Code: `rig/src/routines/remove-ghosts.ts`, `agent/src/remove-ghosts-tool.ts`.
+
+| Step | How |
+| --- | --- |
+| Look | Opens the map there; `dry_run` says what would go, what stays and why, and closes it |
+| Ghosts with nothing else between them | The deconstruction planner (Alt+D) in one drag |
+| Ghosts among standing things, trees, rocks, items or other ghosts | Several drags round those, or a right-click on the single ghost |
+| Proof | A second look: `check` says whether anything that stands has a cross it had not before. One that came is taken off at once by the same drag with Shift |
+
+| What stays | Why |
+| --- | --- |
+| ghosts of other names than `names` | only when names are given |
+| ghosts in a teammate's claim | unless the call names them and its area lies in the claim |
+| ghosts of a laser_strike a teammate is making now | robots are on their way with the parts |
+
+The board closes the losses of the ghosts that went, a late alert adds none, gaps and open drawings with them are no job any
+more, and the others get one line. `rebuild_losses`, `build_ghosts` and `fight` name the call with its area where they leave a
+place to a worm or nest.
+
 ## laser_strike
 
 Status: live tested on 2.1.28 in a lab, evolution 0.8. Construction robots place a block of laser turrets beside a nest
@@ -2914,7 +2937,8 @@ in one blow; the character stays where it is. Code: `rig/src/routines/laser-stri
 | --- | --- |
 | `strike` | Look, plan, check, draw all, watch up to 60 s, say what is left and the next step. `dry_run` stops before drawing |
 | `take_back` | Marks the lasers of the block at the point, known by its pattern (3 tiles apart; up to 16 tiles from the point); robots bring them into the chests. Blocks beside it are named and stay, and so do the poles, for the next block |
-| `clear_ghosts` | Takes away ghosts of lasers and poles within 30 tiles of the point |
+
+Old ghosts in the way go with [remove_ghosts](#remove_ghosts); its hands clear the ghosts of a strike too.
 
 | Rule | Why |
 | --- | --- |
@@ -2952,7 +2976,7 @@ lasers one by one into the fire. So with a team board the block is noted there b
 | it is of a game tick more than 5 s ahead of the client's | an older save was loaded: it goes, nothing is cleared |
 | no ghost is left, but lasers of a failed strike stand | it sleeps for up to an hour; when one of them falls and shows on the list of losses, its ghost is cleared too |
 
-A run without a team board (`--team`) keeps no note: there a stopped strike leaves its ghosts, and `clear_ghosts` takes them away.
+A run without a team board (`--team`) keeps no note: there a stopped strike leaves its ghosts, and [remove_ghosts](#remove_ghosts) takes them away.
 Lasers and poles of a strike are no losses for an hour after it, so nobody is sent to rebuild them.
 
 | Measured in the lab (robot speed 2) | Result |
