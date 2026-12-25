@@ -53,7 +53,7 @@ async function rig() {
 test('a new engine against an OBS that already matches the windows: the requests it sends', async () => {
   const { m, obs, make, close } = await rig();
   try {
-    const feeds = () => JSON.stringify([...m.inputs].filter(([n]) => !n.startsWith('swarm-overlay-')));
+    const feeds = () => JSON.stringify([...m.inputs].filter(([n]) => !n.startsWith('swarm-overlay-') && n !== 'swarm-board'));
     const feedsBefore = feeds();
     const scenesBefore = JSON.stringify([...m.scenes]);
     obs.requests.length = 0;
@@ -65,9 +65,9 @@ test('a new engine against an OBS that already matches the windows: the requests
     const sent = obs.requests.filter((r) => !/^Get/.test(r.type));
     const kinds = [...new Set(obs.requests.map((r) => r.type))].sort();
     assert.ok(obs.requests.length > 0, 'the engine did look at OBS (the layout load runs a forced tick)');
-    // Measured: one write per overlay page. The new engine has a new cache-busting stamp, so it points the overlay browser sources at new
+    // Measured: one write per overlay page and one for the board page. The new engine has a new cache-busting stamp, so it points the overlay browser sources at new
     // URLs (the pages reload). It creates, removes or re-points no feed input and changes no scene.
-    assert.deepEqual(sent.map((r) => [r.type, r.data.inputName, /^http:\/\/127\.0\.0\.1:4470\/overlay\?scene=\w+&v=\w+$/.test(r.data.inputSettings.url)]), ['Overview', 'Focus', 'Grid', 'Board', 'Code'].map((s) => ['SetInputSettings', 'swarm-overlay-' + s, true]), 'writes sent: ' + JSON.stringify(sent));
+    assert.deepEqual(sent.map((r) => [r.type, r.data.inputName, /^http:\/\/127\.0\.0\.1:4470\/(?:overlay\?scene=\w+&|board\?)v=\w+$/.test(r.data.inputSettings.url)]), [...['Overview', 'Focus', 'Grid', 'Board', 'Code'].map((s) => 'swarm-overlay-' + s), 'swarm-board'].map((n) => ['SetInputSettings', n, true]), 'writes sent: ' + JSON.stringify(sent));
     assert.deepEqual(kinds.filter((k) => !/^Get/.test(k)), ['SetInputSettings']);
     assert.ok(!kinds.some((k) => /^(Create|Remove)/.test(k)), 'request types: ' + kinds.join(', '));
     assert.equal(feeds(), feedsBefore, 'no feed input or helper input created, removed or re-pointed');

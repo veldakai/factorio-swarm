@@ -11,6 +11,8 @@ import { frameOf, framesOf, hasOverlay, SCENE_OVERLAYS, tilesFor, type Canvas, t
 export const overlayInput = (scene: string): string => 'swarm-overlay-' + scene;
 /** The one overlay all scenes shared before. */
 export const OLD_OVERLAY = 'swarm-overlay';
+/** The page of the Board scene. Like an overlay page it is an item in all our scenes, outside the canvas in the others: in its own scene only, OBS never painted it
+ *  before the cut (measured: such a page is loaded, but stays hidden, gets no animation frame and its picture is empty). */
 export const BOARD = 'swarm-board';
 export const CARD_START = 'swarm-card-start';
 export const CARD_BRB = 'swarm-card-brb';
@@ -51,7 +53,7 @@ export function desiredState(e: Env): Desired {
   const inputs: DesiredInput[] = [
     ...feeds.filter(bound).map((f) => (f.kind === 'browser' ? page(src(f), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: src(f), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name], show_cursor: false, show_hidden_windows: true } })),
     { name: WINDOWS, kind: 'screen_capture', settings: { type: 1, window: 0, show_cursor: false, show_hidden_windows: true } }, // hidden windows shown: a window on another Space is not an on-screen window and is lost without it
-    ...layout.scenes.filter(hasOverlay).map((n) => page(overlayInput(n), `${e.control}/overlay?scene=${encodeURIComponent(n)}${e.rev ? '&v=' + e.rev : ''}`, c.w, c.h * framesOf(n))), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'), page(CARD_CODE, e.control + '/card/code'),
+    ...layout.scenes.filter(hasOverlay).map((n) => page(overlayInput(n), `${e.control}/overlay?scene=${encodeURIComponent(n)}${e.rev ? '&v=' + e.rev : ''}`, c.w, c.h * framesOf(n))), page(BOARD, layout.board.url || `${e.control}/board${e.rev ? '?v=' + e.rev : ''}`), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'), page(CARD_CODE, e.control + '/card/code'),
   ];
   const has = (n: string) => layout.scenes.includes(n);
   const codeSrc = has(CODE) && e.windows[CODE] ? feedInput(CODE, e.windows[CODE], e.gens?.[CODE] ?? 0) : '';
@@ -66,7 +68,7 @@ export function desiredState(e: Env): Desired {
     const n = framesOf(scene), i = frameOf(feeds, layout.focus);
     return n > 1 ? { cut: { top: i * c.h, bottom: (n - 1 - i) * c.h } } : {};
   };
-  const overlays = (scene: string): DesiredItem[] => [...paged.filter((n) => n !== scene).map((n) => ({ source: overlayInput(n), rect: parked })), ...(paged.includes(scene) ? [{ source: overlayInput(scene), rect: full, ...frame(scene) }] : [])];
+  const overlays = (scene: string): DesiredItem[] => [...(has('Board') && scene !== 'Board' ? [{ source: BOARD, rect: parked }] : []), ...paged.filter((n) => n !== scene).map((n) => ({ source: overlayInput(n), rect: parked })), ...(paged.includes(scene) ? [{ source: overlayInput(scene), rect: full, ...frame(scene) }] : [])];
   const heard = (rect: Rect | null, kind: string | undefined) => (rect === null && kind === 'owner' ? parked : rect);
   const scenes = layout.scenes.map((name) => {
     if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }, ...overlays(name), ...audio] };

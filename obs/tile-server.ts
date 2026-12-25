@@ -8,6 +8,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RUNTIME } from '../rig/src/paths.ts';
+import { boardPage } from '../rig/src/stream/board-page.ts';
+import { boardView } from './board.ts';
 import { buildTile, loadCharter, parseLoki, parseOrders, roleIndex, titlesById, type Ev, type OrderEv, type Progress } from './tile.ts';
 import { PAGE } from './tile-page.ts';
 import { claudeAsk, Narrator } from './why-model.ts';
@@ -84,6 +86,16 @@ export async function stateJson(at?: number): Promise<string> {
   return body;
 }
 
+const BOARD_MS = 4000;
+let board: { at: number; body: string } | undefined;
+/** What the Board scene shows, worked out at most every 4 s. Starts no narrator: the board uses the lines /why has written. */
+function boardJson(): string {
+  if (!board || Date.now() - board.at >= BOARD_MS) board = { at: Date.now(), body: JSON.stringify(boardView()) };
+  return board.body;
+}
+/** The control server's page (another port) asks here: pages of this machine may read the answer, no others. */
+const localOrigin = (o: string | undefined): Record<string, string> => (o && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(o) ? { 'access-control-allow-origin': o, vary: 'origin' } : {});
+
 const WHY_TICK_MS = 5000;
 let narrator: Narrator | undefined;
 /** The narrator of /why starts with the first request for it, so a server only used for the tile never asks a model. */
@@ -106,6 +118,8 @@ export function serve(port = TILE_PORT): http.Server {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
       } else if (u.pathname === '/why') { why(); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(WHY_PAGE); }
       else if (u.pathname === '/why.json') res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ...why().state(), stats: why().stats }));
+      else if (u.pathname === '/board') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(boardPage());
+      else if (u.pathname === '/board.json') { const body = boardJson(); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...localOrigin(req.headers.origin) }).end(body); }
       else if (u.pathname === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(PAGE);
       else res.writeHead(404).end('not found');
     } catch (e) {

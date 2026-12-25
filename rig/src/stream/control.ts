@@ -3,6 +3,7 @@
 // header (so a web page cannot post to it), and serves the pages OBS shows (labels and cards) plus a live state stream.
 import http from 'node:http';
 import { hasOverlay, NAME_RE, SCENE_OVERLAYS } from './layout.ts';
+import { boardPage, TILE_SERVER } from './board-page.ts';
 import { BEAT_MS, cardPage, codeCardPage, overlayPage } from './overlay.ts';
 
 export const DEFAULT_PORT = 4470;
@@ -62,6 +63,7 @@ export function startControl(engine: Engine, port = DEFAULT_PORT): Promise<Contr
         if (scene && !hasOverlay(scene)) return send(res, 404, { ok: false, message: 'no such scene' });
         if (url.pathname === '/state') return send(res, 200, textFor(scene, engine.state()));
         if (url.pathname === '/overlay') return send(res, 200, overlayPage(scene), 'text/html');
+        if (url.pathname === '/board') return send(res, 200, boardPage(TILE_SERVER), 'text/html');
         if (url.pathname === '/card/starting') return send(res, 200, cardPage('Starting soon'), 'text/html');
         if (url.pathname === '/card/brb') return send(res, 200, cardPage('Be right back'), 'text/html');
         if (url.pathname === '/card/code') return send(res, 200, codeCardPage(), 'text/html');

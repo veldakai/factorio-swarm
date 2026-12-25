@@ -4,10 +4,10 @@
 import fs from 'node:fs';
 import { ObsWs } from './obsws.ts';
 import { DEFAULT_LAYOUT, displayLabel, feedsOf, focusFeed, frameFeeds, framesOf, hasOverlay, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, SCENE_OVERLAYS, type Canvas, type Feed, type Layout } from './layout.ts';
-import { desiredState, feedInput, reconcile, WINDOWS, type Desired } from './plan.ts';
+import { BOARD, desiredState, feedInput, reconcile, WINDOWS, type Desired } from './plan.ts';
 import { CODE, judgeCode, type CodeVerdict } from './code.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
-import { decodePng, dataUriBytes, isBlack } from './png.ts';
+import { decodePng, dataUriBytes, isBlack, isFlat } from './png.ts';
 import { anyOutput, outputsActive, PROFILE, MIC, type AudioReport } from './setup.ts';
 import { audioSources } from './guard.ts';
 import { crashReportsSince } from './crashes.ts';
@@ -591,6 +591,17 @@ export class StreamEngine implements Engine {
     return lines.join('\n');
   }
 
+  /** The page of the Board scene: drawn, or blank. It is painted while a scene of ours is on air (parked outside the canvas), so blank means that it does not work. */
+  private async boardLine(c: ObsWs): Promise<string> {
+    const own = !this.layout.board.url;
+    if (!this.layout.scenes.includes('Board')) return 'board    not in the layout';
+    if (!this.layout.scenes.includes(this.onAir)) return `board    not known: OBS paints it only while a scene of ours is on air (now ${this.onAir || 'unknown'})`;
+    try {
+      const r = await c.request('GetSourceScreenshot', { sourceName: BOARD, imageFormat: 'png', imageWidth: 480, imageHeight: 270 }, 3000);
+      return isFlat(decodePng(dataUriBytes(r.imageData))) ? `board    BLANK: the page ${own ? 'of this server' : this.layout.board.url} shows nothing in OBS. ${own ? 'Restart this control server: OBS then loads the page again' : 'Look whether its server answers, or set board.url to "" in the layout file for our own page'}` : 'board    drawn';
+    } catch (e) { return `board    not known: no picture of ${BOARD} (${(e as Error).message})`; }
+  }
+
   /** The microphone: present, muted or not, and whether a level was seen within 2 s. */
   private async micLine(): Promise<string> {
     const hint = 'check the macOS microphone permission for OBS (System Settings, Privacy and Security, Microphone) and the device\'s own mute';
@@ -622,6 +633,7 @@ export class StreamEngine implements Engine {
     lines.push(crashes.length ? `crash    OBS crashed since this server started: ${crashes.join(', ')}` : 'crash    no OBS crash report since this server started');
     const incomplete = this.deps.profileComplete?.() === false;
     lines.push(`profile  ${incomplete ? 'Factorio Swarm profile is INCOMPLETE (a setup failed half way): run swarm stream setup again, from the profile you want copied' : PROFILE === this.profile ? 'Factorio Swarm' : `${this.profile} (swarm stream setup makes the Factorio Swarm profile)`}`);
+    lines.push(await this.boardLine(c));
     lines.push(await this.micLine());
     return { ok: true, message: lines.join('\n'), data: this.state() };
   }

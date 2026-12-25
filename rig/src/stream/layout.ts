@@ -15,7 +15,7 @@ export type Layout = {
   owner: { enabled: boolean; label: string };
   /** follow: name of the play session whose agents are shown (null: none). names: always shown. hidden: never shown. */
   agents: { follow: string | null; names: string[]; hidden: string[] };
-  /** Page of the Board scene (the Grafana live dashboard). */
+  /** Page of the Board scene; empty: our own (board-page.ts). */
   board: { url: string };
   /** Pages shown as tiles beside the games (kind browser), w and h: the size of the page as the browser draws it (smaller than the tile makes the text larger). Empty by default. */
   pages: { name: string; label: string; url: string; w: number; h: number }[];
@@ -42,7 +42,7 @@ export const DEFAULT_LAYOUT: Layout = {
   collection: 'Factorio Swarm',
   owner: { enabled: true, label: 'You' },
   agents: { follow: 'play', names: [], hidden: [] },
-  board: { url: 'http://127.0.0.1:3030/d/swarm-live?kiosk' },
+  board: { url: '' },
   pages: [],
   focus: 'owner',
   strip: true,
@@ -78,7 +78,7 @@ export function parseLayout(text: string, notes: string[] = []): Layout {
   const focus = j.focus ?? d.focus;
   if (!isStr(focus) || !(focus === 'owner' || NAME_RE.test(focus))) throw new Error('layout: focus must be "owner" or an agent name');
   const url = j.board?.url ?? d.board.url;
-  if (!isStr(url) || !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url)) throw new Error('layout: board.url must be an http address on this machine (127.0.0.1 or localhost)');
+  if (!isStr(url) || (url && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url))) throw new Error('layout: board.url must be an http address on this machine (127.0.0.1 or localhost), or empty for our own page');
   const label = j.owner?.label ?? d.owner.label;
   if (!isStr(label) || label.length > 40) throw new Error('layout: owner.label must be text up to 40 characters');
   const pre = (v: unknown, dflt: string, what: string): string => { if (v === undefined) return dflt; if (!isStr(v) || v.length > 20) throw new Error(`layout: labelPrefix.${what} must be text up to 20 characters`); return v; };

@@ -66,7 +66,7 @@ Status: unit tests with fakes (`stream-play.test.ts`). Not verified: `--stream` 
 | Overview | Your game large, the agents as a column of tiles beside it, a page (see `pages`) in the strip below your game. With no owner feed it is the Grid |
 | Focus | One game full screen, an agent's with a card (who, where, what, why); the other games as a small strip along the bottom (`strip off` hides it) |
 | Grid | The agents as equal tiles, without your game (its sound stays on) and without pages |
-| Board | The Grafana live dashboard full screen with the focused game as an inset |
+| Board | [The team board](#the-team-board) full screen with the focused game as an inset |
 | Code | The VS Code window that has this repository open, full screen (bars at the sides when its shape differs), the agents as a small strip along the bottom (`strip off` hides it). See [VS Code on stream](#vs-code-on-stream-what-is-shown-and-what-is-not) |
 | Starting soon, Be right back | Plain cards |
 
@@ -99,7 +99,7 @@ All return in well under a second (3 to 70 ms measured) and are safe while live.
 | Command | Does |
 | --- | --- |
 | `swarm stream status` | OBS, canvas, scene on air, each feed's state (live, down, black) and its line |
-| `swarm stream check` | The same, plus which agent clients are in a capturable profile, the profile (and whether it is incomplete) and the microphone: present, muted or not, level seen within 2 s. No level: check the macOS microphone permission for OBS and the device's own mute |
+| `swarm stream check` | The same, plus which agent clients are in a capturable profile, the profile (and whether it is incomplete), the page of the Board scene (`drawn`, `BLANK`, or `not known` while a scene of your own is on air) and the microphone: present, muted or not, level seen within 2 s. No level: check the macOS microphone permission for OBS and the device's own mute |
 | `swarm stream overview \| grid \| board \| starting \| brb` | Put that scene on air |
 | `swarm stream code` | Put the Code scene on air (about 0.5 s: the window's title is read twice first) and say whether the window or its card is shown. `status` and `check` have a `code` line: `ready`, `live`, `black`, `missing` or `HIDDEN`, why, and whether several windows match |
 | `swarm stream focus NAME\|owner\|next\|prev` | Focus scene with that game full screen |
@@ -124,7 +124,7 @@ A mistake is reported in `status` and the last good layout stays. The commands a
 | `owner` | `enabled`, `label`: your own game feed and the name on its tile |
 | `agents` | `follow`: the play session to follow (`null`: none); `names`: always shown; `hidden`: never shown |
 | `pages` | Up to two browser tiles: `name`, `label`, `url` (this machine only), `w`, `h` (page size; smaller than the tile makes text larger) |
-| `board.url` | The Board scene's page |
+| `board.url` | The Board scene's page; `""` (the default) is [our own](#the-team-board). A file made before 25 December 2026 names the Grafana dashboard: set it to `""` |
 | `focus`, `strip`, `labels` | Focus feed, strip on or off, labels on or off |
 | `labelScale`, `labelOpacity` | Label size (default 0.75, 0.4 to 1.5) and opacity of the whole label (default 0.8, 0.3 to 1); followed live within seconds; a bad value is clamped or replaced by the default and `check` says so |
 | `code.folder` | The folder name the VS Code title must show (default `factorio-swarm`) |
@@ -156,6 +156,26 @@ node obs/tile-server.ts --port 3031     # the page is /why
 
 The calls start with the first request for `/why` or `/why.json` and go on while the server runs (about 2000 input and 450 output
 tokens each; about 200 calls an hour for four busy agents, 240 at most). `/why.json` also counts calls and tokens.
+
+### The team board
+
+The page of the Board scene, 1920 x 1080 (scaled to other canvases); the corner of the inset stays free. Per agent: name, place,
+role, **what it does**, why, and its open order. Beside them the research with the packs the labs lack, the last word on the
+ship, and the last five events of the hour.
+
+| Part | How |
+| --- | --- |
+| Page | `/board` of the control server. Its address changes with every start of that server, so OBS loads it again by itself, also when it was opened before the server was up |
+| Content | `/board.json` of the tile server (port 3031), asked every 3 s. It reads the files of the running session and asks no model; what an agent does is the line of the why strip while younger than 4 minutes, else one made by code |
+| Privacy | The filter of the why strip, and the owners' names. A line that does not pass is left out; so are an order's sentences with a place in numbers |
+| Tile server silent | The board stays and says *no news since 17:05* after 20 s. Never an answer: *The board is on its way*. No session: *The team is not playing now* |
+| Painted before the cut | OBS paints a page only while an item of it is in the scene on air. So the page is an item in all our scenes, just outside the canvas in the others, as the overlay pages are |
+
+Measured on OBS 32.1.2: a page that is an item of the Board scene only is loaded at once, but off air it is `hidden`, gets no
+animation frame and its picture is transparent (a viewer of images may show that as white). A picture of it taken off air says
+nothing then. Grafana 13.4 draws in Chrome 127, the version inside OBS; whether it draws in OBS in time after a cut is not known.
+`node obs/tile-server.ts --port 3041` serves the same board on `/board` for a look in a browser. Not verified: the board in the
+Board scene of the live OBS (seen in headless Chrome 127 at 1080p and 1440p; the OBS browser loads it and asks for its content).
 
 The older **team tile** (`/`, `/state.json`) is still served. It is not reliable: it shows the kind of the last task or the oldest
 open order in place of what the agent does.

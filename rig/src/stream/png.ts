@@ -62,5 +62,19 @@ export function lumaStats(img: Image): { mean: number; lit: number } {
 /** True when the picture is (nearly) black or empty: almost no pixel is lit. Alpha is ignored: OBS draws transparent as black here. */
 export const isBlack = (img: Image): boolean => lumaStats(img).lit < 0.01;
 
+/** True when the picture has one colour only (a page that drew nothing is transparent, white or black all over): fewer than 1 pixel in 500 differs from the most frequent colour. */
+export function isFlat(img: Image): boolean {
+  const seen = new Map<number, number>();
+  let most = 0;
+  for (let o = 0; o < img.data.length; o += img.channels) {
+    const alpha = img.channels === 4 ? img.data[o + 3] : 255;
+    const k = alpha < 8 ? -1 : ((img.data[o] >> 3) << 10) | ((img.data[o + 1] >> 3) << 5) | (img.data[o + 2] >> 3);
+    const n = (seen.get(k) ?? 0) + 1;
+    seen.set(k, n);
+    if (n > most) most = n;
+  }
+  return img.w * img.h - most < (img.w * img.h) / 500;
+}
+
 /** A hash of the pixels: two shots with different hashes show different frames. */
 export const frameHash = (img: Image): string => createHash('sha1').update(img.data).digest('hex').slice(0, 12);

@@ -21,15 +21,15 @@ export function tail(file: string, bytes: number): string[] {
 }
 const parsed = (lines: string[]): Record<string, any>[] => lines.flatMap((l) => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } });
 
-export type Session = { server: string; agents: string[]; /** The share of the Claude plan this session may use (--max-share). */ maxShare?: number };
+export type Session = { server: string; agents: string[]; /** The share of the Claude plan this session may use (--max-share). */ maxShare?: number; /** The humans' names in the game: never shown on the board page. */ owners?: string[] };
 /** The play session that runs now, the last begun. */
 export function session(runtime = RUNTIME): Session | undefined {
   const dir = path.join(runtime, 'play');
   const all = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatMap((n) => {
-    const s = json<{ startedAt: string; ended?: string; server: { name: string }; agents: { name: string }[]; opts?: { maxShare?: number } }>(path.join(dir, n, 'session.json'));
+    const s = json<{ startedAt: string; ended?: string; server: { name: string }; agents: { name: string }[]; owners?: string[]; opts?: { maxShare?: number } }>(path.join(dir, n, 'session.json'));
     return s && !s.ended ? [s] : [];
   }).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  return all[0] && { server: path.basename(all[0].server.name), agents: all[0].agents.map((a) => a.name).slice(0, 4), ...(all[0].opts?.maxShare !== undefined ? { maxShare: all[0].opts.maxShare } : {}) };
+  return all[0] && { server: path.basename(all[0].server.name), agents: all[0].agents.map((a) => a.name).slice(0, 4), ...(all[0].opts?.maxShare !== undefined ? { maxShare: all[0].opts.maxShare } : {}), ...(all[0].owners?.length ? { owners: all[0].owners } : {}) };
 }
 
 export function traceOf(agent: string, runtime = RUNTIME): string | undefined {
