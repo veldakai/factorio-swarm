@@ -195,6 +195,8 @@ export const APART = 12;
 /** Tiles farther that a place may be, for each group more that can join on to it there. */
 const NO_ROOM = 30;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+/** An end of a line as the file has it: anchor, x, y. */
+const END = /^([\w-]+) (-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
 
 /** Up to three places for a group by its anchor's rule, best first, or in none why there is no such place. */
 export function findPlaces(base: Base, group: Group, near: Pos, l: Land, protos: Record<string, Proto>, /** Groups that will not be built, by name: whether they fit does not count. */ leave: string[] = [], /** The place of the rule's beside. */ joins?: Pos): { places: Found[]; none?: string; /** Land not charted that may hold a better place. */ note?: string } {
@@ -226,10 +228,13 @@ export function findPlaces(base: Base, group: Group, near: Pos, l: Land, protos:
 
   if (rule.on) {
     const others = beside.map((g) => ({ name: g.name, tiles: footprint(g.rows, protos) }));
+    // Where the pipe of the well begins, and the tile after that, straight out: a pipe keeps off the sides of a pumpjack.
+    const mouths = base.stages.flatMap((s) => s.runs ?? []).filter((r) => r.what.startsWith('pipe')).flatMap((r) => [r.from, r.to]).flatMap((text) => { const m = END.exec(text); return m?.[1] === group.anchor ? [{ x: Number(m[2]), y: Number(m[3]) }] : []; })
+      .flatMap((e) => [e, ...DIRS.map(vec).filter((v) => tiles.some((t) => t.x === e.x - v.x && t.y === e.y - v.y)).map((v) => ({ x: e.x + v.x, y: e.y + v.y }))]);
     for (const w of l.wells.filter((x) => x.name === rule.on)) {
       const a = { x: Math.floor(w.x), y: Math.floor(w.y) };
       const s = stood.at(a);
-      if (!fits(a, under(l, tiles, a, s.tiles))) continue;
+      if (!fits(a, under(l, s.n ? tiles : [...tiles, ...mouths], a, s.tiles))) continue;
       const also = others.map((g) => ({ name: g.name, bits: under(l, g.tiles, a, s.tiles) & BAD })), no = also.filter((g) => g.bits), rich = w.yield >= (rule.yield ?? 0);
       if (no.length && no.every((g) => !(g.bits & ~(L_OUTSIDE | L_UNKNOWN)))) beyond.push(a);
       good.push({ ...a, lacks: no.length, score: (s.n >= BEGUN ? 0 : (rich ? 0 : 100_000) + no.length * 10_000) + dist(a, here), why: () => `${begun(s.n)}${w.name} of ${w.yield} %${rich ? '' : ` (less than the ${rule.yield} % it should have)`}, ${group.name} fits`
@@ -301,7 +306,6 @@ export type Line = { why: string; with: string; from: string; to: string; /** Th
 /** One end of a line: its anchor and the world place when that anchor has one. */
 export type LineEnd = { anchor?: string; at?: Pos; said: string };
 export type LineRun = { run: Run; belt: boolean; pipe: boolean; from: LineEnd; to: LineEnd; line: Line };
-const END = /^([\w-]+) (-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
 /** The lines of a stage with their known ends as world places. places: where the anchors are, as far as known. */
 export function runsOf(base: Base, stage: Stage, places: Record<string, Pos>): LineRun[] {
   const end = (text: string): LineEnd & { rel?: Pos } => {

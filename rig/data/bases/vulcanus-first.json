@@ -903,7 +903,7 @@
         {
           "name": "plastic-cell-1",
           "anchor": "cell-1",
-          "first": "joined to nothing of stage D. Everything comes in at the north end: coal on the west belt, calcite on the belt beside it, acid in the pipe; plastic leaves there too, so the lines stay when more cells are added in the south",
+          "first": "nothing by hand, and nothing of stage D joins it. Everything comes in at the north end: coal on the west belt, calcite on the belt beside it, acid in the pipe; plastic leaves there too, so the lines stay when more cells are added in the south",
           "rows": [
           {"name":"oil-refinery","x":-4,"y":3,"direction":"south","recipe":"simple-coal-liquefaction"},
           {"name":"oil-refinery","x":5,"y":3,"direction":"south","recipe":"simple-coal-liquefaction"},
