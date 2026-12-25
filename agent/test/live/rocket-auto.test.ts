@@ -165,7 +165,7 @@ test('a change, another planet, one item among several, a smaller load, taking a
   assert.equal((await request('inserter', 50, { from: 'gleba' })).ok, true);
   const moved = await request('inserter', 50);
   assert.match(moved.note, /it came from gleba before/);
-  assert.deepEqual(await has(), [['coal', 1500, 'vulcanus', 200], ['inserter', 50, 'vulcanus', 0]]);
+  assert.deepEqual(await has(), [['coal', 1500, 'vulcanus', 200], ['inserter', 50, 'vulcanus', 17]]);
   assert.match((await request('inserter', 0, { from: '' })).line, /^request taken away/);
   assert.match((await request('inserter', 0)).line, /^there was no such request/);
   assert.match((await request('coal', 5, { from: 'mars' })).reason, /mars is no planet: nauvis, vulcanus/);

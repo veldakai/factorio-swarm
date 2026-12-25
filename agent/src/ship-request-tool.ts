@@ -21,7 +21,7 @@ export const shipRequestTool = (run: typeof shipRequest = shipRequest): Tool => 
       item: { type: 'string', description: 'e.g. coal; empty: only look.' },
       count: loose({ type: 'integer', description: 'How many the hub shall hold; 0 removes the request.' }),
       from: { type: 'string', description: 'The planet it comes from, e.g. vulcanus. Over any other planet the request rests.' },
-      smallest_load: loose({ type: 'integer', description: 'A rocket starts with this many when the chests hold no full load. 0: the tool sets a third of a load, so that the last ones come too, and says so. A full load (500 coal): only full rockets, for a thin supply.' }),
+      smallest_load: loose({ type: 'integer', description: 'A rocket starts with this many when the chests hold no full load. 0: the tool sets a third of a load, so that the last ones come too, and says so. A full load (500 coal): only full rockets, which saves rockets where the chests fill slowly.' }),
     },
   },
   routine: { name: SHIP_REQUEST.name, version: SHIP_REQUEST.version },

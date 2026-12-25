@@ -36,10 +36,10 @@ test('enough in the hub or on the way needs nothing; the exact number is enough;
 
 const LOADS = { 'processing-unit': { load: 300, stack: 100 }, 'low-density-structure': { load: 200, stack: 50 }, coal: { load: 500, stack: 50 }, 'plastic-bar': { load: 2000, stack: 100 } };
 /** The hub that stood for ever: 1333 of 2000 plastic-bar, the rest is there. */
-const tail = (o: { least?: number; has?: Record<string, number>; coal?: number; free?: number; target?: string } = {}) => ship({ free: o.free ?? 29, loads: LOADS,
+const tail = (o: { least?: number; has?: Record<string, number>; coal?: number; free?: number; target?: string; fills?: Record<string, number> } = {}) => ship({ free: o.free ?? 29, loads: LOADS,
   items: Object.entries({ 'processing-unit': 100, 'low-density-structure': 200, coal: o.coal ?? 500, 'plastic-bar': 1333 }).map(([name, count]) => ({ name, count })),
   sections: [{ on: true, manual: true, slots: [['processing-unit', 100], ['low-density-structure', 200], ['coal', 500], ['plastic-bar', 2000]].map(([name, min], i) => ({ slot: i + 1, name: name as string, min: min as number, plain: true, from: 'vulcanus', ...(name === 'plastic-bar' && o.least ? { least: o.least } : {}) })) }],
-}, { has: o.has ?? { 'plastic-bar': 835 }, ...(o.target ? { target: o.target } : {}) });
+}, { has: o.has ?? { 'plastic-bar': 835 }, ...(o.target ? { target: o.target } : {}), ...(o.fills ? { fills: o.fills } : {}) });
 const open = (p: Ship) => requestsOf(p).flatMap((r) => obstacles(p, r));
 
 test('the smallest load chosen: a third of a load or a smaller count, nothing under a tenth or for a load of one', () => {
@@ -51,6 +51,8 @@ test('a tail under a full ton is named with its numbers; with a smallest load, a
   assert.deepEqual(open(tail({ least: 667 })), []);
   assert.match(open(tail({ least: 900 }))[0], /^its chests hold only 835 plastic-bar and a rocket starts with 900 or more$/);
   assert.deepEqual(open(tail({ has: { 'plastic-bar': 2000 } })), []);
+  // Robots have carried most of it into the rocket already: seen in the game, 515 of 835 left.
+  assert.deepEqual([open(tail({ least: 667, has: { 'plastic-bar': 515 }, target: 'Ramon', fills: { 'plastic-bar': 835 } })), open(tail({ least: 667, has: {}, target: 'Other' })).length], [[], 1]);
   // 334 missing coal and 667 plastic-bar are a ton; 333 coal fall short, but for a chest with more plastic-bar.
   assert.deepEqual(open(tail({ coal: 166, has: { coal: 334, 'plastic-bar': 667 } })), []);
   assert.equal(open(tail({ coal: 400, has: { coal: 100, 'plastic-bar': 667 } })).length, 2);

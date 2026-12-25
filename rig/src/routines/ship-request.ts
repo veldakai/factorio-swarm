@@ -29,7 +29,7 @@ export function leastFor(count: number, load: number): number {
 export type ShipHands = ViewHands & Omit<RequestHands, 'openEntity' | 'closeGui'>;
 export type ShipOptions = { platform?: string; /** Empty: only look. */ item?: string; /** 0 takes the request away. */ count?: number; /** The planet it comes from. */ from?: string; /** The least a rocket may start with; 0 or omitted: leastFor chooses. */ least?: number };
 /** A rocket silo on the planet of origin. box: automatic requests; covered: in the area of a roboport; robots: logistic ones of that network; has: of each requested item in its chests. */
-export type OriginSilo = { x: number; y: number; box: boolean; covered: boolean; robots: number; has: Record<string, number>; stage: string; /** The platform whose request it fills now. */ target?: string; parts: number; needed: number };
+export type OriginSilo = { x: number; y: number; box: boolean; covered: boolean; robots: number; has: Record<string, number>; stage: string; /** The platform whose request it fills now. */ target?: string; /** What robots bring into its rocket for this platform. */ fills?: Record<string, number>; parts: number; needed: number };
 /** What one item's description says. load: how many a full rocket carries. */
 export type LoadOf = { load: number; stack: number };
 /** The open hub window. over: the planet it stands over, null under way. way: on the way up in rockets and pods. silos: by planet of origin.
@@ -74,8 +74,14 @@ for planet, items in pairs(asked) do
     local net = w.surface.find_logistic_network_by_position(z.position, P.force)
     local has = {}
     for n in pairs(items) do has[n] = net and net.get_item_count(n, 'providers') + net.get_item_count(n, 'storage') or 0 end
+    local t, fills = z.transitional_request_target, nil
+    if t and t.valid and t == q then
+      fills = {}
+      local g = z.get_logistic_sections()
+      for _, s in ipairs(g and g.sections or {}) do for _, x in ipairs(slots(s)) do fills[x.name] = x.min end end
+    end
     l[#l+1] = {x = z.position.x, y = z.position.y, box = z.use_transitional_requests, covered = net ~= nil, robots = net and net.all_logistic_robots or 0, has = has,
-      stage = stage[z.rocket_silo_status] or '', target = z.transitional_request_target and z.transitional_request_target.valid and z.transitional_request_target.name or nil, parts = z.rocket_parts, needed = z.prototype.rocket_parts_required}
+      stage = stage[z.rocket_silo_status] or '', target = t and t.valid and t.name or nil, fills = fills, parts = z.rocket_parts, needed = z.prototype.rocket_parts_required}
   end
   o.silos[planet] = l
 end
@@ -88,7 +94,7 @@ export async function readShip(h: Pick<ShipHands, 'bridge' | 'name'>): Promise<S
   if (!r.size) return null;
   return { ...r, over: r.over || null, items: list(r.items), way: dict(r.way), construction: dict(r.construction), loads: dict(r.loads),
     sections: list<Section>(r.sections).map((s) => ({ ...s, slots: list<Slot>(s.slots) })),
-    silos: Object.fromEntries(Object.entries(dict<unknown>(r.silos)).map(([p, l]) => [p, list<OriginSilo>(l).map((s) => ({ ...s, has: dict(s.has) }))])) };
+    silos: Object.fromEntries(Object.entries(dict<unknown>(r.silos)).map(([p, l]) => [p, list<OriginSilo>(l).map((s) => ({ ...s, has: dict(s.has), fills: dict(s.fills) }))])) };
 }
 
 /** The places the list of planets shows, in its order. */
@@ -110,7 +116,7 @@ export const requestsOf = (p: Ship): ShownRequest[] => p.sections.flatMap((s) =>
 const READY = /^(rocket_ready|launch|engine|arms_retract|rocket_flying)/;
 /** A finished rocket that fills no request of a platform. */
 const idle = (s: OriginSilo): boolean => s.box && s.stage === 'rocket_ready' && !s.target;
-const rocketOf = (s: OriginSilo): string => (idle(s) ? 'stands ready, fills no request now' : READY.test(s.stage) ? 'stands ready or is starting' : s.stage === 'building_rocket' ? `${s.parts} of ${s.needed} parts made` : 'is being raised');
+const rocketOf = (s: OriginSilo): string => (s.target ? `is being loaded for ${s.target}` : idle(s) ? 'stands ready, fills no request now' : READY.test(s.stage) ? 'stands ready or is starting' : s.stage === 'building_rocket' ? `${s.parts} of ${s.needed} parts made` : 'is being raised');
 
 const missing = (r: ShownRequest): number => Math.max(0, r.count - r.in_hub - r.on_the_way);
 /** Whether the requests from one planet fill a ton together with what the silo's chests hold: each its missing ones, one of them more (measured). */
@@ -128,6 +134,7 @@ function lacks(s: OriginSilo, r: ShownRequest, load: number, shared: boolean): s
   if (!s.box) out.push(`the box for automatic requests of the silo at ${at(s)} is off: call silo_auto with x, y and on true`);
   if (!s.covered) out.push(`no roboport covers the silo at ${at(s)}: place one within 25 tiles of it`);
   else if (!s.robots) out.push(`the roboport at the silo has no logistic-robot: insert_into it, 10 or more`);
+  if (s.fills?.[r.item]) return out; // it leaves the chests now
   if (s.covered && !has) out.push(`no chest in the area of its roboport holds ${r.item}: put it into a passive-provider-chest there, by inserter from the belt`);
   else if (s.covered && has < least && !shared) {
     const tail = !r.smallest_load && missing(r) < load, own = tail ? leastFor(r.count, load) : 0;
