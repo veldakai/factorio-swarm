@@ -12,7 +12,7 @@ export type Base = { robots?: number; lasers?: number; poles?: number; substatio
 /** Lua that gives the network one source of so many megawatts that runs day and night, as steam does (s: the surface). */
 export const powerIs = (mw: number): string => `for _, e in ipairs(s.find_entities_filtered{name = 'electric-energy-interface'}) do e.destroy() end
     local gen = s.create_entity{name = 'electric-energy-interface', position = {-72, -10}, force = P.force}
-    gen.electric_interface_mode = defines.electric_interface_mode.primary_output gen.power_usage = 0 gen.electric_buffer_size = ${mw} * 1e6 / 30 gen.power_production = ${mw} * 1e6 / 60`;
+    gen.electric_interface_mode = defines.electric_interface_mode.primary_output gen.power_usage = 0 gen.electric_buffer_size = ${mw} * 1e6 / 60 gen.power_production = ${mw} * 1e6 / 60`;
 /** The nearest worm of every nest stands at 0, 0: the others lie east of it. */
 export async function strikeGround(truth: Truth, name: string, nest: Nest, base: Base = {}): Promise<void> {
   const b = { robots: 60, lasers: 60, poles: 100, substations: 0, packs: 100, power: 200, port: true, research: [0, 0], moat: false, ...base };
