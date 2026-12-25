@@ -17,7 +17,7 @@ const inserter = tech('inserter-capacity-bonus-4', 250, [RED, GREEN, BLUE, PURPL
 const laser = tech('laser-weapons-damage-3', 200, [RED, GREEN, BLUE, MIL]), plain = tech('braking-force-3', 250, [RED, GREEN, BLUE]);
 const MIN = 60_000, STEP = 10_000, LABS = 29, AGENTS = ['mike', 'pax', 'kit', 'jo'];
 
-type Game = { topics: Tech[]; queue: string[]; rates: (ms: number) => Record<string, number>; stock?: Record<string, number>; wishes?: string[]; /** When they were ordered. */ wishAt?: number; ordered?: string[]; endless?: string[]; /** Someone puts one first with the mouse; by: noted by start_research. */ hand?: { at: number; name: string; by?: 'order' | 'own' }; /** Somebody queues one at the end. */ joins?: { at: number; name: string }; minutes?: number; busy?: string[]; fail?: string; dark?: boolean; unseen?: boolean; restart?: number };
+type Game = { topics: Tech[]; queue: string[]; rates: (ms: number) => Record<string, number>; stock?: Record<string, number>; wishes?: string[]; /** When they were ordered. */ wishAt?: number; ordered?: string[]; endless?: string[]; /** Someone puts one first with the mouse; by: noted by start_research. */ hand?: { at: number; name: string; by?: 'order' | 'own' }; /** Somebody queues one at the end. */ joins?: { at: number; name: string }; minutes?: number; busy?: string[]; fail?: string; dark?: boolean; unseen?: boolean; /** No lab seen inside, the chests are. */ noLab?: boolean; /** What lies about does not reach the labs. */ apart?: boolean; restart?: number };
 /** Plays the game with four agents; the labs use a pack of each kind for a unit as far as they are there. */
 async function play(g: Game) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'order-')), T0 = 1_000_000_000, queue = [...g.queue], lying: Record<string, number> = { ...g.stock }, units: Record<string, number> = {}, done: string[] = [];
@@ -28,7 +28,7 @@ async function play(g: Game) {
   const agent = (name: string) => {
     const board = new Board(dir, { now: () => t });
     return researchDuty({ now: () => t, glance: async () => current(), view: async () => view(), goals: async () => [], labs: async () => LABS, packs: async () => Object.keys(g.rates(t - T0)), rates: async () => g.rates(t - T0),
-      stock: async () => (g.unseen ? {} : { ...lying }), labsSeen: async () => !g.unseen, claim: (ms) => board.claimResearch(name, ms), record: (f) => board.researchRecord(f), wishes: async () => ({ names: g.wishes ?? [], at: T0 + (g.wishAt ?? 0), ordered: [...(g.wishes ?? []), ...(g.ordered ?? [])] }), endless: (n) => !!g.endless?.includes(n), dark: async () => !!g.dark,
+      stock: async () => (g.unseen ? {} : { ...lying }), labsSeen: async () => !g.unseen && !g.noLab, claim: (ms) => board.claimResearch(name, ms), record: (f) => board.researchRecord(f), wishes: async () => ({ names: g.wishes ?? [], at: T0 + (g.wishAt ?? 0), ordered: [...(g.wishes ?? []), ...(g.ordered ?? [])] }), endless: (n) => !!g.endless?.includes(n), dark: async () => !!g.dark,
       maker: async (p) => (p === MIL ? 'assembling-machine-3 at 12, 40 makes it (item ingredient shortage)' : undefined),
       stuck: async (s) => { const due = await board.holdPack(name, s, SAY_AGAIN_MS); if (due) await board.message(name, 'all', s!.line); return due; },
       start: async (n, behind, keep) => {
@@ -56,7 +56,7 @@ async function play(g: Game) {
       for (const x of await Promise.all(team.map((d) => d.job()))) if (x) jobs.push(x);
       for (const [p, r] of Object.entries(g.rates(t - T0))) lying[p] = Math.min((lying[p] ?? 0) + (r * STEP) / MIN, 400);
       const head = queue[0]; if (!head) { idle += STEP; continue; }
-      const needs = Object.keys(of(head).packs), full = (LABS * STEP) / 1000 / of(head).seconds, n = Math.min(full, ...needs.map((p) => lying[p] ?? 0));
+      const needs = Object.keys(of(head).packs), full = (LABS * STEP) / 1000 / of(head).seconds, n = g.apart ? 0 : Math.min(full, ...needs.map((p) => lying[p] ?? 0));
       if (n < full / 2) idle += STEP;
       for (const p of needs) lying[p] = (lying[p] ?? 0) - n;
       units[head] = (units[head] ?? 0) + n;
@@ -141,7 +141,7 @@ test('what waits and the 3 minutes survive a restart', async () => {
 });
 
 test('nobody has looked inside a lab: a technology without the scarce pack is tried', async () => {
-  const g = await play({ topics: [inserter, plain], queue: ['inserter-capacity-bonus-4'], rates: () => ({ [RED]: 0, [GREEN]: 0, [BLUE]: 0, [PURPLE]: 0 }), stock: { [RED]: 300, [GREEN]: 300, [BLUE]: 300 }, unseen: true, minutes: 5 });
+  const g = await play({ topics: [inserter, plain], queue: ['inserter-capacity-bonus-4'], rates: () => ({ [RED]: 0, [GREEN]: 0, [BLUE]: 0, [PURPLE]: 0 }), stock: { [RED]: 300, [GREEN]: 300, [BLUE]: 300 }, noLab: true, minutes: 5 });
   assert.equal(g.puts[0]?.name, 'braking-force-3');
 });
 
@@ -155,6 +155,25 @@ test('the incident: nothing with production packs is put first when none lie any
       rates: () => ({ [RED]: 0, [GREEN]: 0, [BLUE]: 12, [MIL]: 0, [PURPLE]: 0 }), stock: { [RED]: 34000, [GREEN]: 26000, [BLUE]: 5100 }, unseen: true, minutes: 10 });
     assert.deepEqual(g.puts, []);
   }
+});
+
+test('no lab seen and no military pack anywhere: nothing that needs military is tried', () => {
+  const all = tech('x', 200, [RED, GREEN, BLUE, PURPLE, MIL]);
+  const pick = (stock: Record<string, number>) => standIn({ view: { available: [all, laser], queue: [all.name] }, current: all.name, supply: { made: {}, stock }, now: 0, labs: LABS, known: [RED, GREEN, BLUE, PURPLE, MIL], queueMax: 7 })?.name;
+  assert.equal(pick({ [RED]: 300, [GREEN]: 300, [BLUE]: 300 }), undefined);
+  assert.equal(pick({ [RED]: 300, [GREEN]: 300, [BLUE]: 300, [MIL]: 1 }), laser.name);
+});
+
+test('no lab seen, nothing can run: a line also when no pack or several are nowhere', async () => {
+  const today = { rates: () => ({ [RED]: 0, [GREEN]: 0, [BLUE]: 0, [MIL]: 0, [PURPLE]: 0, [YELLOW]: 0 }), stock: { [RED]: 34000, [GREEN]: 26000, [BLUE]: 5100, [MIL]: 160 }, noLab: true, apart: true };
+  const none = await play({ ...today, topics: [explosives], queue: [explosives.name] });
+  assert.equal(none.puts.length, 0);
+  assert.ok(none.lines.length >= 2 && none.lines.length <= 3, String(none.lines.length));
+  assert.match(none.lines[0]!, /stronger-explosives-3 stands and nothing queued can run: too few military science packs are made, make more/);
+  const both = tech('x', 200, [RED, GREEN, BLUE, PURPLE, YELLOW]);
+  const several = await play({ ...today, topics: [both], queue: [both.name] });
+  assert.ok(several.lines.length >= 2 && several.lines.length <= 3, String(several.lines.length));
+  assert.match(several.lines[0]!, /x stands and nothing queued can run: no production or utility science packs made lately or in stock, make them/);
 });
 
 test('the pack named short is one the labs lack, not one whose chests were not seen', () => {

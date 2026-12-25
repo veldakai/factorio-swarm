@@ -335,9 +335,10 @@ export function researchDuty(o: DutyOptions) {
     if (!best) {
       await record((r) => { r.rest = now() + LOOK_MS; });
       const none = Object.keys(cur.packs).filter((p) => !there(p, supply));
-      if (!inside && none.length !== 1) return undefined; // nobody saw inside a lab: which pack is missing is not known
       const pack = scarcest(none.length ? { ...cur, packs: Object.fromEntries(none.map((p) => [p, cur.packs[p]!])) } : cur, supply, held);
-      const short = (made[pack] ?? 0) > 0 || (stock[pack] ?? 0) > 0 ? `too few ${colour(pack)} science packs are made, make more` : `no ${colour(pack)} science packs made lately or in stock, make them`;
+      // nobody saw inside a lab: which of several unseen packs holds it is not known, so all are named
+      const named = !inside && none.length > 1 ? none.map(colour).join(' or ') : colour(pack);
+      const short = (made[pack] ?? 0) > 0 || (stock[pack] ?? 0) > 0 ? `too few ${named} science packs are made, make more` : `no ${named} science packs made lately or in stock, make them`;
       const wait = { pack, line: `research waits: ${cur.name} stands and nothing queued can run: ${short}` };
       const say = await record((r) => { if (now() - (r.said ?? -Infinity) < SAY_AGAIN_MS) return false; r.said = now(); return true; });
       if (!say) return undefined;

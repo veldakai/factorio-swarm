@@ -123,9 +123,9 @@ the clicks and drags of `start_research`; never in a fight, with a window open o
 | One the duty put in only to fill in (endless, or not queued before) | A queued one goes ahead of it as soon as its packs suffice, whatever way the filler came to be first. The queue is read again every 6 minutes. Put first by a human or with `first`, it stays |
 | Between two changes | At least 3 minutes, for the team, also after a restart (`research.json` beside the board) |
 | Ordered | What the newest open order or plan of a human that names technologies wants ("pause X", "instead of X", "X can wait" do not count), or what an agent put first with `first` for an order that asks for research in words. It ends when the order is closed, a later one names another, or it is researched. `first` of any other agent goes behind it |
-| Nobody has opened a lab | A technology without one of the current one's packs is tried. A pack the current one does not need must lie somewhere seen or be made |
+| Nobody has opened a lab | A technology without one of the current one's packs is tried. Each of its packs must lie somewhere seen or be made |
 | Which pack is short | The one the fewest labs seen inside hold; without that, the one with the least lying about and made |
-| Nothing can run | No change. One line on the board, at most every 20 minutes: the technology that stands, the pack it is missing and the machine known to make it. With no lab seen inside, only when exactly one of its packs is nowhere |
+| Nothing can run | No change. One line on the board, at most every 20 minutes: the technology that stands, the pack it is missing and the machine known to make it. With no lab seen inside and several of its packs nowhere, all of these are named; with none nowhere, the scarcest |
 | The labs seen last had no power, or the hands failed | Nothing is changed; after a failure the model gets the job |
 
 `start_research` says in `note` which packs the technology lacks and what runs meanwhile. Trace: a

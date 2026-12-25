@@ -113,7 +113,7 @@ export type Choice = {
   view: Pick<ResearchView, 'available' | 'queue'>; current: string; supply: Supply; now: number;
   /** Units a minute the labs did of the current technology lately. */ pace?: number;
   labs?: number; wishes?: string[]; stood?: Record<string, Stood>;
-  /** Packs that can be had, when nobody has seen inside a lab: tried when nothing better is known; one the current technology does not need has to be there at all. */ known?: string[];
+  /** Packs that can be had, when nobody has seen inside a lab: tried when nothing better is known; each pack has to be there at all. */ known?: string[];
   queueMax: number;
   /** Never taken out of a full queue: what humans ordered, and the one that waits. */ keep?: string[];
   /** Queued by the duty only to fill in: it counts as not queued. */ fill?: string[];
@@ -130,7 +130,7 @@ export function standIn(o: Choice): Tech | undefined {
   // a trickle is no work; few packs in sight may be: not every lab is looked into
   let list = open.filter((t) => feeds(t, o.supply, o.now, stoodOf(t)) >= Math.min(1, fullPace(t, o.labs) / 2) && share(t) >= 2 * now);
   if (!list.length && o.known && cur) {
-    list = open.filter((t) => Object.keys(cur.packs).some((p) => !t.packs[p]) && Object.keys(t.packs).every((p) => o.known!.includes(p) && (!!cur.packs[p] || there(p, o.supply, fullPace(t, o.labs)))));
+    list = open.filter((t) => Object.keys(cur.packs).some((p) => !t.packs[p]) && Object.keys(t.packs).every((p) => o.known!.includes(p) && there(p, o.supply, fullPace(t, o.labs))));
   }
   // a full queue loses an entry only when none of it can run, and never one that is kept
   if (o.view.queue.length >= o.queueMax && (list.some(queued) || o.view.queue.every((n) => n === o.current || o.keep?.includes(n)))) list = list.filter(queued);
