@@ -6,8 +6,9 @@ import { Cancelled, endingSoon, runningSignal } from '../../src/cancel.ts';
 import { DIR_NUM, vec, type Dir } from '../../src/build.ts';
 import { Memory } from '../../src/memory.ts';
 import { BELTS, groundOf, mark, TAKEN, UNDER_EW, UNKNOWN, NATURAL, type Ground } from '../../src/routines/belt-route.ts';
+import { useKnown, type Known } from '../../src/threats.ts';
 import type { PlanEntry } from '../../src/routines/build-plan.ts';
-import { calmly, comes, CROWD_MS, foeOf, follow, inTheWay, nextBack, KEEPS, layLongBelt, LEAST_MAGAZINES, loose, nestsBy, offTheMap, othersBy, planLong, planSteps, type Belts, type Crowd, type LongHands, type LongOptions, type Piece } from '../../src/routines/long-belt.ts';
+import { calmly, comes, CROWD_MS, foeOf, follow, inTheWay, nextBack, KEEPS, layLongBelt, LEAST_MAGAZINES, loose, nestsBy, offTheMap, othersBy, planLong, planSteps, readRun, type Belts, type Crowd, type LongHands, type LongOptions, type Piece } from '../../src/routines/long-belt.ts';
 
 type P = { x: number; y: number };
 const P = (x: number, y: number): P => ({ x, y });
@@ -56,7 +57,7 @@ test('the whole way: under the river and the cliff line, round the lake and the 
 });
 
 test('no way 64 tiles off a nest: the next number, and it is said', () => {
-  const l = { ...withBelts(NONE), nests: Array.from({ length: 7 }, (_, i) => P(600, -190 + i * 96)) }; // 96 apart: 45 tiles fit between two, 64 do not
+  const l = { ...withBelts(NONE), nests: Array.from({ length: 7 }, (_, i) => ({ ...P(600, -190 + i * 96), worm: true })) }; // small worms 96 apart: 45 tiles fit between two, 64 do not
   const p = planLong(RUN, l);
   assert.ok(p.ok && p.keep === 45, JSON.stringify(p.ok ? p.keep : p));
 });
@@ -164,7 +165,7 @@ function world(bag = 3000) {
       const cell = (x: number, y: number) => { const c = l.ground.cells[(y - l.ground.y) * l.ground.w + x - l.ground.x]; return x < l.ground.x || y < l.ground.y || x >= l.ground.x + l.ground.w || y >= l.ground.y + l.ground.h ? st.beyond : at.has(`${x},${y}`) ? 17 : c!; };
       const answer = code.includes('string.format') ? Array.from({ length: A.h }, (_, j) => Array.from({ length: A.w }, (_, i) => cell(A.x + i, A.y + j).toString(36)).join(''))
         : code.includes('{belts = belts, drops = drops}') ? { belts: [...at.values()].filter((p) => p.x >= A.area.left_top.x && p.x <= A.area.right_bottom.x && p.y >= A.area.left_top.y && p.y <= A.area.right_bottom.y).map((p) => [p.x + 0.5, p.y + 0.5, DIR_NUM[p.d], p.kind, p.name, ...(p.pair ? p.pair.split(',').map(Number) : [])]), drops: {} }
-        : code.includes('polluted') ? { nests: l.nests.map((n) => ({ ...n, worm: false })), own: {}, polluted: {}, turrets: {} }
+        : code.includes('polluted') ? { nests: l.nests.map((n) => ({ worm: false, ...n })), own: {}, polluted: {}, turrets: {} }
         : code.includes('units = units') ? { tick, nests: {}, units: st.units }
         : code.includes('get_alerts') ? { tick, position: pos, health: st.health, maxHealth: 250, gun: st.gun, ammo: 'firearm-magazine', magazines: 10, spare: st.magazines - 10, loadedSlot: 1, selectedSlot: 1, enemies: {}, turrets: {}, friends: {}, alerts: {} }
         : code.includes('names = out') ? { names: A.tiles.map((t: P) => (t.x >= 500 && t.x <= 502 ? 'water' : t.x === 700 || t.x === 701 ? 'cliff' : 'obstacle')) }
@@ -501,4 +502,66 @@ test('an underground input whose output is gone does not pair with one beyond an
   for (const p of at.values()) mark(ground, p, 17 | (p.kind ? UNDER_EW : 0));
   const p = planLong({ from: A, to: P(40, 0), under: 4 }, { ground, belts: { at, drops: new Set() }, nests: [], laid: new Set() });
   assert.ok(!p.ok && /10,0 has no room for its other end/.test(p.reason), JSON.stringify(p.ok ? p.parts.slice(0, 3) : p));
+});
+
+// ----- reach of nests and worms, a line of somebody else at from, bounded reads -----
+
+const strip = (nests: (P & { worm?: boolean; name?: string })[], belts = NONE) => ({ ground: groundOf(-10, -4, 230, 8), belts, nests });
+const nearest = (line: PlanEntry[], n: P) => Math.min(...line.map((e) => Math.hypot(e.x - n.x, e.y - n.y)));
+const ASK = { from: A, to: P(200, 0), under: 4 };
+
+test('a big worm is kept 48 tiles off and a behemoth 58, where 45 would have had a way', () => {
+  const at = P(100, 50);
+  const big = planLong(ASK, strip([{ ...at, worm: true, name: 'big-worm-turret' }]));
+  assert.ok(big.ok && nearest(big.line, at) >= 48, JSON.stringify(big.ok ? nearest(big.line, at) : big));
+  const behemoth = planLong(ASK, strip([{ ...at, worm: true, name: 'behemoth-worm-turret' }]));
+  assert.ok(!behemoth.ok, JSON.stringify(behemoth.ok && nearest(behemoth.line, at)));
+});
+
+test('an end inside the reach of a nest is refused with the nest and the distance; just outside it is kept', () => {
+  const near = planLong(ASK, strip([P(220, 0)]));
+  assert.ok(!near.ok && /^the last tile 200,0 lies 19 tiles from the nest at 220,0, and a belt keeps 60 from it/.test(near.reason), JSON.stringify(near));
+  const worm = planLong(ASK, strip([{ ...P(-30, 0), worm: true, name: 'behemoth-worm-turret' }]));
+  assert.ok(!worm.ok && /^the first tile 0,0 lies 30 tiles from the behemoth worm at -30,0, and a belt keeps 58/.test(worm.reason), JSON.stringify(worm));
+  const out = planLong(ASK, strip([P(261, 0)]));
+  assert.ok(out.ok && nearest(out.line, P(261, 0)) >= 60, JSON.stringify(out));
+});
+
+test('a gap in a standing belt within reach of a nest is not mended', () => {
+  const full = planLong(ASK, strip([]));
+  assert.ok(full.ok);
+  const belts = built(full.line, (_, i) => i === 100);
+  const p = planLong(ASK, { ...strip([P(100, 40)], belts), laid: new Set(belts.at.keys()) });
+  assert.ok(!p.ok && /^the part at 100,0 would lie \d+ tiles from the nest or worm at 100,40/.test(p.reason), JSON.stringify(p));
+});
+
+test('the look carries what kind of worm it is, also where the map read does not say', async () => {
+  const w = world(200), worm = { x: 1000, y: 232, worm: true, name: 'behemoth-worm-turret' };
+  w.l.nests.splice(0, 3, { x: 1000, y: 232, worm: true } as P);
+  useKnown(w.h.bridge, { dangers: async () => [worm] } as unknown as Known);
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok && /^the last tile 1000,180 lies 51 tiles from the behemoth worm at 1000,232/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+});
+
+test('dry run: from on a line that no call laid is told, with the place the run would start', async () => {
+  const w = world(200);
+  for (let x = 0; x < 12; x++) w.at.set(key(P(x, 0)), { ...P(x, 0), d: 'east', kind: 0, name: 'transport-belt' });
+  const r = await w.lay({ dryRun: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.match(r.carried_on!, /stands at 0,0 and runs 12 belts to 11,0: .* first new part at \d+,-?\d+$/);
+  for (let x = 0; x < 12; x++) w.laid.add(key(P(x, 0)));
+  assert.equal((await w.lay({ dryRun: true })).carried_on, undefined);
+});
+
+test('a long way is read in pieces of 128 tiles a side at most, and the pieces make one belt', async () => {
+  const areas: { left_top: P; right_bottom: P }[] = [];
+  const bridge = { raw: async (r: { code: string }) => {
+    areas.push(JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]!).area);
+    return { ok: true, result: JSON.stringify({ belts: [[128.5, 0.5, DIR_NUM.east, 0, 'transport-belt']], drops: [[1, 2]] }) };
+  } };
+  const got = await readRun({ name: 'a1', bridge } as unknown as LongHands, { left_top: P(0, 0), right_bottom: P(1000, 300) });
+  assert.equal(areas.length, 8 * 3);
+  assert.ok(areas.every((a) => a.right_bottom.x - a.left_top.x <= 128 && a.right_bottom.y - a.left_top.y <= 128));
+  assert.equal(areas.reduce((n, a) => n + (a.right_bottom.x - a.left_top.x) * (a.right_bottom.y - a.left_top.y), 0), 1000 * 300);
+  assert.deepEqual([[...got.at.keys()], [...got.drops]], [['128,0'], ['1,2']]);
 });

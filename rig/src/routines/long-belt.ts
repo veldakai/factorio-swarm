@@ -12,6 +12,7 @@ import { DIR_NUM, dirOf, opposite, protos, tileOf, vec, type Dir } from '../buil
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
 import { enemiesInSight, knownTo, readThreats, seenSoFar, type InSight } from '../threats.ts';
 import { readNames } from '../wayfind.ts';
+import { nestReach, type Danger } from '../safe-route.ts';
 import { atOnce, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, groundOf, guideSteps, JOINED, lacking, leftOut, mark, readTiles, routeSteps, said, TAKEN, UNDER, UNDER_EW, UNDER_NS, UNKNOWN,
   type Built, type Ground, type Joined, type RouteHands, type Steps } from './belt-route.ts';
 import { stepBack } from './fight.ts';
@@ -82,18 +83,28 @@ for _, e in ipairs(P.surface.find_entities_filtered{area = A.area, force = P.for
 end
 return helpers.table_to_json{belts = belts, drops = drops}`;
 
-/** The belts of an area and where things are dropped, as the map shows them. */
+/** A box in pieces of at most BLOCK tiles a side: what one read of the client covers. */
+export function blocks({ left_top: a, right_bottom: b }: Box): Box[] {
+  const out: Box[] = [];
+  for (let y = a.y; y < b.y; y += BLOCK) for (let x = a.x; x < b.x; x += BLOCK) out.push({ left_top: { x, y }, right_bottom: { x: Math.min(x + BLOCK, b.x), y: Math.min(y + BLOCK, b.y) } });
+  return out;
+}
+
+/** The belts of an area and where things are dropped, as the map shows them; one read a block, one after the other. */
 export async function readRun(h: Pick<RouteHands, 'bridge' | 'name'>, area: Box): Promise<Belts> {
-  const r: { belts: unknown; drops: unknown } = await query(h.bridge, RUN, { player: h.name, area });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
-  const at: Belts['at'] = new Map();
-  for (const [x, y, num, kind, name, px, py] of list<[number, number, number, Piece['kind'], string, number?, number?]>(r.belts)) {
+  const at: Belts['at'] = new Map(), drops = new Set<string>();
+  for (const box of blocks(area)) {
+    const r: { belts: unknown; drops: unknown } = await query(h.bridge, RUN, { player: h.name, area: box });
+    for (const [x, y] of list<[number, number]>(r.drops)) drops.add(`${x},${y}`);
+    for (const [x, y, num, kind, name, px, py] of list<[number, number, number, Piece['kind'], string, number?, number?]>(r.belts)) {
     const d = dirOf(num);
     if (!d) continue;
     const half = kind !== 3 ? [0] : [-0.5, 0.5], flat = d === 'north' || d === 'south';
     for (const s of half) { const t = tileOf(flat ? { x: x + s, y } : { x, y: y + s }); at.set(key(t), { ...t, d, kind, name, ...(px !== undefined && py !== undefined ? { pair: `${px},${py}` } : {}) }); }
   }
-  return { at, drops: new Set(list<[number, number]>(r.drops).map(([x, y]) => `${x},${y}`)) };
+  }
+  return { at, drops };
 }
 
 /** Where a followed belt ends. last: it holds the tile looked for. open: the tile after it is free of belts. under: an underground input without its other end. */
@@ -136,7 +147,9 @@ export function loose(belts: Belts, last: Pos): Chain[] {
 // ---------- the plan ----------
 
 export type LongAsk = { from: Pos; to: Pos; endDirection?: Dir; join?: boolean; /** Most tiles an underground pair passes under. */ under: number };
-export type LongLand = { ground: Ground; belts: Belts; /** Nests and worms known. */ nests: Pos[]; /** Tiles ("x,y") laid by calls with these ends. A piece that stands loose is taken in only when it is of them. */ laid?: ReadonlySet<string> };
+/** A nest or worm, or (with a count) a crowd of enemies seen lately. */
+export type LongNest = Danger & { count?: number };
+export type LongLand = { ground: Ground; belts: Belts; /** Nests and worms known. */ nests: LongNest[]; /** Tiles ("x,y") laid by calls with these ends. A piece that stands loose is taken in only when it is of them. */ laid?: ReadonlySet<string> };
 /** A line of somebody else that nothing feeds. */
 export type Other = { from: Pos; to: Pos; belts: number };
 /** line: the run from the first tile on, what stands and what is planned, in the order items travel. parts: what of it is to be built or turned.
@@ -157,12 +170,35 @@ function crop(g: Ground, box: Box): Ground {
   for (let j = 0; j < h; j++) out.cells.set(g.cells.subarray((y + j - g.y) * g.w + x - g.x, (y + j - g.y) * g.w + x - g.x + w), j * w);
   return out;
 }
-/** The ground with the land round the nests closed; not where an end itself lies nearer. */
-function* shun(g: Ground, nests: Pos[], keep: number, ends: Pos[]): Steps<Ground> {
+/** What is kept from one of them: less where an end itself lies nearer, but from a nest or worm never less than its reach (safe-route.ts). */
+const keptFrom = (n: LongNest, keep: number, ends: Pos[]): number =>
+  Math.max(n.count === undefined ? nestReach(n) : 0, Math.min(keep, ...ends.map((e) => dist(middle(e), n) - 2)));
+/** Why an end cannot be there: it lies within the reach of a nest or worm. */
+function endInReach(nests: LongNest[], A: Pos, B: Pos): { reason: string; at: Pos } | undefined {
+  for (const [word, end] of [['first', A], ['last', B]] as const) {
+    for (const n of nests) {
+      const far = dist(middle(end), n), reach = nestReach(n);
+      if (n.count !== undefined || far >= reach) continue;
+      const what = n.name?.replace(/-turret$/, '').replaceAll('-', ' ') ?? (n.worm ? 'worm' : 'nest');
+      return { reason: `the ${word} tile ${key(end)} lies ${Math.floor(far)} tiles from the ${what} at ${Math.round(n.x)},${Math.round(n.y)}, and a belt keeps ${reach} from it: choose an end farther off, or clear it first`, at: end };
+    }
+  }
+  return undefined;
+}
+/** Why a part cannot be on one of these tiles. */
+function partInReach(nests: LongNest[], tiles: Pos[]): { reason: string; at: Pos } | undefined {
+  for (const t of tiles) {
+    const n = nests.find((q) => q.count === undefined && dist(middle(t), q) < nestReach(q));
+    if (n) return { reason: `the part at ${key(t)} would lie ${Math.floor(dist(middle(t), n))} tiles from the nest or worm at ${Math.round(n.x)},${Math.round(n.y)}, and a belt keeps ${nestReach(n)} from it`, at: t };
+  }
+  return undefined;
+}
+/** The ground with the land round the nests closed. */
+function* shun(g: Ground, nests: LongNest[], keep: number, ends: Pos[]): Steps<Ground> {
   const out = copyGround(g);
   for (const [i, n] of nests.entries()) {
     if (i % 16 === 15) yield;
-    const r = Math.min(keep, ...ends.map((e) => dist(middle(e), n) - 2));
+    const r = keptFrom(n, keep, ends);
     for (let y = Math.max(g.y, Math.floor(n.y - r)); y <= Math.min(g.y + g.h - 1, n.y + r); y++) for (let x = Math.max(g.x, Math.floor(n.x - r)); x <= Math.min(g.x + g.w - 1, n.x + r); x++) {
       if (dist(middle({ x, y }), n) < r) mark(out, { x, y }, UNKNOWN);
     }
@@ -175,6 +211,8 @@ export const planLong = (o: LongAsk, land: LongLand): LongPlan => atOnce(planSte
 /** The same in steps. far: told how near to the last tile a way comes, as soon as that is known. */
 export function* planSteps(o: LongAsk, land: LongLand, far: { at?: Pos } = {}): Steps<LongPlan> {
   const { belts, nests } = land, A = tileOf(o.from), B = tileOf(o.to), ground = copyGround(land.ground);
+  const inReach = endInReach(nests, A, B);
+  if (inReach) return { ok: false, ...inReach };
   // a run that would end in the side of one of these, where only one lane enters, is no way
   ground.unders = [...belts.at.values()].flatMap((p) => (p.kind === 1 || p.kind === 2 ? [{ x: p.x, y: p.y, direction: p.d, end: p.kind === 1 ? 'input' as const : 'output' as const }] : []));
   const line: PlanEntry[] = [], parts: PlanEntry[] = [], isB = (p: Pos) => p.x === B.x && p.y === B.y;
@@ -183,6 +221,8 @@ export function* planSteps(o: LongAsk, land: LongLand, far: { at?: Pos } = {}): 
   /** The cheapest way that keeps as far from the nests as one can: near by first, then on all of the land. open: standing belts that may be turned. */
   const way = function* (from: Pos, to: Pos, arrive: Dir | undefined, endDirection: Dir | undefined, join: boolean, open: Pos[] = []): Steps<PlanEntry[] | null> {
     const close = nests.some((n) => n.x > ground.x - KEEPS[0]! && n.y > ground.y - KEEPS[0]! && n.x < ground.x + ground.w + KEEPS[0]! && n.y < ground.y + ground.h + KEEPS[0]!);
+    const bad = partInReach(nests, [from, to]);
+    if (bad) { why = bad; return null; }
     const at = function* (k: number): Steps<PlanEntry[] | null> {
       for (const near of walk(from, to) < 200 ? [true, false] : [false]) {
         const g = yield* shun(near ? crop(ground, boxAround([from, to], 40)) : ground, nests, k, [from, to]);
@@ -274,6 +314,11 @@ export function* planSteps(o: LongAsk, land: LongLand, far: { at?: Pos } = {}): 
       mark(ground, t, TAKEN | BELTS | (e.underground ? axisOf(e.direction!) : 0));
     }
   };
+  /** A gap is mended beside what stands without a search: no part of it may come within reach either. */
+  const finish = (): LongPlan => {
+    const bad = partInReach(nests, parts.map(tileOf));
+    return bad ? { ok: false, ...bad } : { ok: true, line, parts, keep, gaps };
+  };
   const take = (c: Chain) => { tail = c; line.push(...c.line.map(entryOf)); };
   const first = belts.at.get(key(A)), rest = loose(belts, B).filter((c) => key(c.line[0]!) !== key(A) && land.laid && c.line.every((p) => land.laid!.has(key(p)))
     // a few belts before a blocked tile: what was left when the run was turned round it
@@ -282,7 +327,7 @@ export function* planSteps(o: LongAsk, land: LongLand, far: { at?: Pos } = {}): 
   const no = (reason: { reason: string; at?: Pos }): LongPlan => ({ ok: false, ...reason, ...(far.at && !reason.at ? { gets: far.at } : {}) });
   for (let n = 0; n < 400; n++) {
     yield;
-    if (tail && isB(tail.line.at(-1)!)) return { ok: true, line, parts, keep, gaps };
+    if (tail && isB(tail.line.at(-1)!)) return finish();
     if (tail?.end.why === 'cut') return no({ reason: `the belt from ${key(A)} does not come to ${key(B)}: at ${key(tail.end.at)} ${tail.end.what}`, at: tail.end.at });
     const here = tail ? tail.line.at(-1)! : A;
     if (tail?.end.why === 'open' && !within(ground, step(here, tail.line.at(-1)!.d))) return no({ reason: `the belt from ${key(A)} runs off the land looked at, at ${key(here)}` }); // no `at`: the wider strip shows the rest of it
@@ -299,7 +344,7 @@ export function* planSteps(o: LongAsk, land: LongLand, far: { at?: Pos } = {}): 
     if (next.some((c) => isB(c.line.at(-1)!))) return no(why);
     for (const s of all) {
       const r = yield* way(s.from, B, s.arrive, o.endDirection, o.join === true, s.again);
-      if (r) { lay([...s.pre, ...r], s.again); return { ok: true, line, parts, keep, gaps }; }
+      if (r) { lay([...s.pre, ...r], s.again); return finish(); }
     }
     return no(all.length ? why : { reason: `the underground belt at ${key(here)} has no room for its other end` });
   }
@@ -345,7 +390,7 @@ export function inTheWay(land: LongLand, gets: Pos, B: Pos): { tiles: Pos[]; nes
   let nest: Pos | undefined;
   for (let i = 1; i <= n; i++) {
     const p = { x: Math.round(gets.x + ((B.x - gets.x) * i) / n), y: Math.round(gets.y + ((B.y - gets.y) * i) / n) };
-    const by = land.nests.find((q) => dist(middle(p), q) < KEEPS.at(-1)!);
+    const by = land.nests.find((q) => dist(middle(p), q) < keptFrom(q, KEEPS.at(-1)!, []));
     if (cellAt(land.ground, p) & TAKEN || by) { tiles.push(p); nest ??= by; } else if (tiles.length) break;
   }
   return { tiles, ...(nest ? { nest } : {}) };
@@ -401,6 +446,7 @@ export type LongSummary = {
   nests?: { x: number; y: number; tiles: number }[]; /** Tiles kept from every nest. */ keep?: number;
   /** For the missing parts. */ minutes?: number; next_tile?: Pos;
   /** Lines of somebody else beside the way, left alone. */ others?: Other[];
+  /** Dry run: from lies on a line not laid with these ends, and where the run would start. */ carried_on?: string;
   /** What is known of enemies by the way: a nest nearer than NEST_NEAR (dry run), a crowd that stopped an earlier call. */ danger?: string;
   /** With no way: how far one gets, and how many tiles that is. */ part?: { to: Pos; tiles?: number };
   joined?: Joined; placed: Record<string, number>; cleared: Record<string, number>; failed: Problem[];
@@ -414,10 +460,12 @@ const AGAIN = 'call long_belt again with the same ends, it goes on from what sta
 /** What the open map shows of the land, the belts and the nests between two tiles. */
 async function lookLand(h: LongHands, area: Box, B: Pos, start: Pos): Promise<{ ok: true; land: LongLand } | { ok: false; reason: string }> {
   const told = (await knownTo(h.bridge)?.dangers().catch(() => [])) ?? [];
-  const belts: Belts = { at: new Map(), drops: new Set() }, nests = new Map<string, Pos>();
+  const belts: Belts = { at: new Map(), drops: new Set() }, nests = new Map<string, LongNest>();
+  /** What one source does not know of a worm (its name), another may. */
+  const note = (n: Danger) => nests.set(key(n), { ...nests.get(key(n)), x: n.x, y: n.y, ...(n.worm === undefined ? {} : { worm: n.worm }), ...(n.name ? { name: n.name } : {}) });
   const w = area.right_bottom.x - area.left_top.x, ground = groundOf(area.left_top.x, area.left_top.y, w, area.right_bottom.y - area.left_top.y);
   ground.cells.fill(UNKNOWN);
-  for (const n of [...seenSoFar(h.bridge), ...told.filter((n) => !n.died)]) nests.set(key(n), { x: n.x, y: n.y });
+  for (const n of [...seenSoFar(h.bridge), ...told.filter((n) => !n.died)]) note(n);
   const shown: Box[] = [];
   /** Shows a box on the map, in halves when it does not fit, and does the reads while it is open. */
   const show = async (box: Box, reads: () => Promise<string | undefined>, depth = 0): Promise<string | undefined> => {
@@ -434,8 +482,8 @@ async function lookLand(h: LongHands, area: Box, B: Pos, start: Pos): Promise<{ 
     return reads();
   };
   const each = async (box: Box, read: (b: Box) => Promise<string | undefined>): Promise<string | undefined> => {
-    for (let y = box.left_top.y; y < box.right_bottom.y; y += BLOCK) for (let x = box.left_top.x; x < box.right_bottom.x; x += BLOCK) {
-      const no = await read({ left_top: { x, y }, right_bottom: { x: Math.min(x + BLOCK, box.right_bottom.x), y: Math.min(y + BLOCK, box.right_bottom.y) } });
+    for (const b of blocks(box)) {
+      const no = await read(b);
       if (no) return no;
     }
     return undefined;
@@ -445,7 +493,7 @@ async function lookLand(h: LongHands, area: Box, B: Pos, start: Pos): Promise<{ 
       const box = shown.at(-1)!, r = await readRun(h, box);
       for (const [k, p] of r.at) belts.at.set(k, p);
       for (const d of r.drops) belts.drops.add(d);
-      for (const n of (await readThreats(h.bridge, h.name, box, told.filter((n) => !n.died))).nests) nests.set(key(n), { x: n.x, y: n.y });
+      for (const n of (await readThreats(h.bridge, h.name, box, told.filter((n) => !n.died))).nests) note(n);
       return undefined;
     });
     if (no) return { ok: false, reason: no };
@@ -497,11 +545,15 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
   const stopped = (why: StopReason): LongResult => ({ ok: true, interrupted: why, next: `${why === 'chat' ? 'stopped for a chat line: answer it, then' : `stopped (${STOP_WORDS[why]}):`} ${AGAIN}`, ...summary() });
   const A = tileOf(o.from), B = tileOf(o.to);
   const laid = new Set(o.laid), known = (o.crowds ?? []).filter((c) => now() - c.at < CROWD_MS);
-  let nests: Pos[] = [], plan: Extract<LongPlan, { ok: true }> | undefined;
+  let nests: LongNest[] = [], plan: Extract<LongPlan, { ok: true }> | undefined;
   /** What stands after building, read without the map: which parts, and how far the run goes without a gap. */
   const count = async () => {
     if (!plan) return;
-    const belts = await readRun(h, boxAround(plan.line, 2)), first = belts.at.get(key(A));
+    // only the blocks the run goes through: the box round a long diagonal way is mostly other land
+    const through = new Map<string, Pos[]>(), belts: Belts = { at: new Map(), drops: new Set() };
+    for (const e of plan.line) { const k = `${Math.floor(e.x / BLOCK)},${Math.floor(e.y / BLOCK)}`, g = through.get(k); if (g) g.push(e); else through.set(k, [e]); }
+    for (const g of through.values()) for (const [k, p] of (await readRun(h, boxAround(g, 2))).at) belts.at.set(k, p);
+    const first = belts.at.get(key(A));
     const stands = plan.line.filter((e) => { const p = belts.at.get(key(tileOf(e))); return !!p && p.d === e.direction && p.name === e.name; });
     Object.assign(sum, { stand: stands.length, left: plan.line.length - stands.length, line: stands });
     if (first) { const c = follow(belts, first, B), end = c.line.at(-1)!; sum.reached = { x: end.x, y: end.y }; }
@@ -570,7 +622,11 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
         if (e.name) sum.joined = { name: e.name, ...front, from: e.direction === DIR_NUM[last.direction!] ? 'behind' : 'side' };
       }
       const tail = land!.belts.at.get(key(A));
-      if (tail) { const end = follow(land!.belts, tail, B).line.at(-1)!; sum.reached = { x: end.x, y: end.y }; }
+      if (tail) {
+        const chain = follow(land!.belts, tail, B).line, end = chain.at(-1)!;
+        sum.reached = { x: end.x, y: end.y };
+        if (o.dryRun && firstOpen && !laid.has(key(A))) sum.carried_on = `a belt that no call with these ends laid stands at ${key(A)} and runs ${chain.length} ${chain.length > 1 ? 'belts' : 'belt'} to ${key(end)}: the run would be carried on from there, the first new part at ${key(tileOf(firstOpen))}`;
+      }
       if (o.dryRun && by[0] && by[0].tiles < NEST_NEAR) sum.danger = [sum.danger, `the way passes ${by[0].tiles} tiles from the nest at ${by[0].x},${by[0].y}: under ${NEST_NEAR}, its biters may come while you lay there`].filter(Boolean).join('; ');
       if (o.dryRun) { sum.crossings = await crossingsOf(h, p.line); return { ok: true, ...summary() }; }
       if (sum.through) return { ok: true, ...summary() };
@@ -640,7 +696,7 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
       idle = total(sum.placed) > had || b.turned ? 0 : idle + 1;
       if (run.why === 'alarm' && foe) {
         const seen = foe as Foe;
-        if (seen.nest) { nests.push(seen.at); if (now() < end - 20_000) continue; }
+        if (seen.nest) { nests.push({ ...seen.at }); if (now() < end - 20_000) continue; }
         let back = '';
         if (!seen.nest) { // off at once, the counting comes after
           void Promise.resolve(o.met?.({ x: seen.at.x, y: seen.at.y, count: seen.count ?? 1, at: now() })).catch(() => {});
@@ -715,7 +771,7 @@ export function foeOf(s: InSight, body: Pos, near: number, known: Pos[], todo: P
     return { text: `${units.length} ${units.length > 1 ? 'enemies' : 'enemy'} within ${Math.round(near)} tiles, the nearest ${Math.round(dist(at, body))} tiles off at ${Math.round(at.x)},${Math.round(at.y)}`, at, count: units.length };
   }
   const nest = s.nests.find((n) => !known.some((k) => dist(k, n) < 1) && todo.some((e) => dist(e, n) < KEEPS[0]!));
-  return nest && { text: `a nest nobody had seen lies ${Math.round(Math.min(...todo.map((e) => dist(e, nest))))} tiles from the way, at ${Math.round(nest.x)},${Math.round(nest.y)}`, at: { x: nest.x, y: nest.y }, nest: true };
+  return nest && { text: `a nest nobody had seen lies ${Math.round(Math.min(...todo.map((e) => dist(e, nest))))} tiles from the way, at ${Math.round(nest.x)},${Math.round(nest.y)}`, at: { ...nest }, nest: true };
 }
 
 /** Walks to within reach of a place however far, in stretches; the reason when it does not get there. */

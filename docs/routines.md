@@ -395,7 +395,8 @@ is at it, where enemies stopped it and whether it is broken (`agent/src/long-way
 
 | Case | What happens |
 |---|---|
-| Nests | The way keeps 64 tiles from every known nest and worm, else 45, else 30; `keeps_off_nests` names it. Nearer only where an end lies nearer |
+| Nests | The way keeps 64 tiles from every known nest and worm, else 45, else 30, but never less than its reach (60 from a spawner or a nest of unknown kind, a worm's range and 10; `safe-route.ts`), also near the ends; `keeps_off_nests` names it. Nearer than 64 only where an end lies nearer. An end inside that reach is refused with the nest and the distance. Unit tested only |
+| `from` on a standing line | The run goes on from that line's far end. When no call with these ends laid it, the dry run says so (`carried_on`) with the place it would start |
 | Water, cliffs | Gone round, or under when at most 4 tiles wide |
 | Land not on the map | No way over it. When only that is missing, the reason names the first such tile |
 | No way | The reason says how far a belt gets, how many tiles that is, and what is in the way there |
