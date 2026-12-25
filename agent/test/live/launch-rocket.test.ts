@@ -50,14 +50,15 @@ async function setup(bag: Record<string, number>, silo = true): Promise<void> {
     P.teleport({0, 14}, s)
     s.create_entity{name = 'electric-energy-interface', position = {12, 0}, force = f} s.create_entity{name = 'substation', position = {9, 6}, force = f}
     if ${silo} then s.create_entity{name = 'rocket-silo', position = {0.5, 0.5}, force = f} end
+    P.insert{name = 'firearm-magazine', count = 200} -- fills the gun of a new character, which else takes magazines of the bag for itself
     P.get_main_inventory().clear()
     for n, k in pairs(helpers.json_to_table('${JSON.stringify(bag)}')) do P.insert{name = n, count = k} end
     f.chart(s, {{-40, -40}, {40, 40}})
     return 1`);
   const names = Object.keys(bag);
   const seen = await p.until(async () => ({ inv: (await p.self()).inventory, near: await p.nearby(30, { names: ['rocket-silo'] }) }),
-    (x) => names.every((n) => x.inv.some((i) => i.name === n && i.count >= bag[n])) && x.near.length === (silo ? 1 : 0), 5000);
-  assert.ok(seen.held, 'the fixture reached the client');
+    (x) => names.every((n) => x.inv.some((i) => i.name === n && i.count >= bag[n])) && x.near.length === (silo ? 1 : 0), 20_000); // a new server under load takes longer than 5 s
+  assert.ok(seen.held, `the fixture reached the client: ${JSON.stringify(seen.value).slice(0, 400)}`);
   hands.looks.changed('inventory'); hands.looks.changed('around');
 }
 const server = () => truth(`local e = game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1]
@@ -325,6 +326,7 @@ for (const [what, change, why] of [
     let changed = false;
     const changing = p.until(slots, (s: any) => s.cargo['firearm-magazine'] === 100, 60_000, 500).then(async (r) => {
       assert.ok(r.held, 'the cargo went in before the wait');
+      await new Promise((done) => setTimeout(done, 5000)); // the call has read its cargo back by then and stands by (28 s)
       await truth(`local c = game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1].get_inventory(9) ${change} return 1`);
       changed = true;
     });
