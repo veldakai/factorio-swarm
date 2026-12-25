@@ -20,13 +20,12 @@ Stops are flown to in their order, then again from the first, for ever. Over a p
 {"planet": "nauvis", "wait_seconds": 60, "item": "firearm-magazine", "count": 900}
 {"planet": "vulcanus", "item": "plastic-bar", "count": 2000}
 ```
-| Want | Call |
+| Want | Call (turning back on the way is refused: let it land, then set the new plan) |
 | --- | --- |
 | Depart | `stops` as above, `start` true. The answer reads the plan back |
 | One way | a single stop: it flies there and stays |
 | Hold it back (on automatic it departs by itself, ready or not) | the same `stops`, `start` false. Do it over a planet: between planets it drifts on at 10 km/s among asteroids |
-| Keep it longer where it waits | that planet as the only stop with the new wait, `hold` true: it never leaves by this. `start` true with other stops sends it off |
-| Turn back on the way | refused: it costs as many shots as flying on. Let it land, then set the new plan |
+| Keep it longer where it waits | that planet as the only stop with the new wait, `hold` true; `start` true with other stops sends it off |
 
 Conditions of one stop: `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied (the hub has all it requests, also repair packs for its damage: it may wait for ever, so take item and count). Cargo that runs without you: playbook rocket-and-platform, step 3. Over Vulcanus the stop waits for the item and count of `ship_request`, over Nauvis `pad_request` takes it down while the ship waits there.
 
