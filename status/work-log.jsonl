@@ -1758,3 +1758,9 @@
 {"at":"2026-12-25T20:54:48.912Z","item":"creep-short-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"review fixes: never offer a needed laser for mining"}
 {"at":"2026-12-25T20:58:02.060Z","item":"creep-short-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of c8da23a5: laser mining advice"}
 {"at":"2026-12-25T20:58:39.843Z","item":"creep-short-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"answer never offers lasers shielding store, roboport or front"}
+{"at":"2026-12-25T21:20:46.614Z","item":"creep-ports-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ed174ac9: creep moves forward on open ground"}
+{"at":"2026-12-25T21:23:32.767Z","item":"creep-ports-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: size of a lone block, strike/creep loop, dark roboport first, store threshold"}
+{"at":"2026-12-25T21:25:57.697Z","item":"creep-ports-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of c791fea6"}
+{"at":"2026-12-25T21:28:10.235Z","item":"creep-ports-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"last review fixes: plan pole kinds, refusal list, lone block at four fifths"}
+{"at":"2026-12-25T21:28:50.860Z","item":"research-pick-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"coded research duty puts a runnable technology first"}
+{"at":"2026-12-25T21:32:30.431Z","item":"research-pick-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 01b19150"}

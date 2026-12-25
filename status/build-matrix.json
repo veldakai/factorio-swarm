@@ -2511,7 +2511,7 @@
         {
           "id": "ship-sinks-1",
           "title": "Cargo ship does not fly home empty: enough magazines to stay at the silo",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "review of f45e6260",
           "loadable": true,
@@ -2522,7 +2522,23 @@
           "title": "Laser creep short of lasers starts smaller and says where lasers stand",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "answer never offers lasers shielding store, roboport or front"
+          "note": "answer never offers lasers shielding store, roboport or front",
+          "loadable": true,
+          "loadableAt": "b1b25510d18916f129facb79409e60e05331e6fb"
+        },
+        {
+          "id": "creep-ports-1",
+          "title": "Laser creep loops: asks for one roboport after the other in the same place",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "last review fixes: plan pole kinds, refusal list, lone block at four fifths"
+        },
+        {
+          "id": "research-pick-1",
+          "title": "Research duty calls red packs short while thousands lie in the lab chests, and swaps to a tech that cannot run",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "reviewing 01b19150"
         }
       ]
     },
@@ -3117,7 +3133,7 @@
         {
           "id": "long-belt-2",
           "title": "long_belt: findings of the review closed",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "review of ac89281e",
           "loadable": true,
