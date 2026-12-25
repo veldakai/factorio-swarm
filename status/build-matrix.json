@@ -2547,7 +2547,7 @@
         {
           "id": "fix-power-steam-1",
           "title": "fix_power asks for a boiler where steam comes from a chemical plant by pipe (Vulcanus)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "review fixes: warm-up, header boilers, platform advice, error rethrow, 8 sources, sense smoke, pipe cap (done, on fix-power-steam-1-last)",
           "loadable": true,
@@ -2556,7 +2556,7 @@
         {
           "id": "bare-far-1",
           "title": "Attack alarm sends an agent without armour 600 tiles out: the no-armour exception looks at the short list, not the team",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "review fixes: dropped bare agents no longer block others",
           "loadable": true,
@@ -2565,9 +2565,28 @@
         {
           "id": "strike-solar-1",
           "title": "laser_strike counts no solar power: at noon it sees 22 MW to spare where 58 are",
+          "state": "done",
+          "changed": "2026-12-25",
+          "note": "reviewing ea64ecee",
+          "loadable": true,
+          "loadableAt": "496f765f58355b38d2b84329773816e85d45155e"
+        },
+        {
+          "id": "power-trip-far-1",
+          "title": "Nobody refuels an empty power plant: every agent refuses the trip as too far (60 or 150 tiles)",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "reviewing ea64ecee"
+          "note": "three fixes: no empty walks, skip busy agents, one board write",
+          "loadable": false
+        },
+        {
+          "id": "look-from-map-1",
+          "title": "look_at opens the map instead of walking out of cover",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "re-review 7ab8d7e3",
+          "loadable": true,
+          "loadableAt": "496f765f58355b38d2b84329773816e85d45155e"
         }
       ]
     },
