@@ -1618,13 +1618,14 @@ test('a stopped order and then another one: never a half-set plan on automatic, 
         const f = make(), id = `${first}, ${how} at ${n} of ${steps.at(-1)}, then ${second}`;
         await stoppedAt(f, one, n, how);
         // An order that came as far as the switch is done, and may have sent the ship off: then the next one finds that plan.
-        const cut = !f.s.automatic, gone = !cut && !!options.loading && !f.s.blocked && f.s.stops[f.s.current - 1]?.planet !== options.at, r = await platformGo(f.h, two), got = outcome(f), said = `${got.automatic ? 'automatic' : 'paused'}, next ${got.plan[0]?.planet}, ${r.reason ?? r.line}`;
+        const cut = !f.s.automatic, done = f.s.history.includes('automatic'), gone = !cut && !!options.loading && !f.s.blocked && f.s.stops[f.s.current - 1]?.planet !== options.at, r = await platformGo(f.h, two), got = outcome(f), said = `${got.automatic ? 'automatic' : 'paused'}, next ${got.plan[0]?.planet}, ${r.reason ?? r.line}`;
         pairs++;
         if (got.automatic && !whole(f.s.stops)) wrong.push(`${id}: half set, ${said}`);
         else if (options.groups && !isDeepStrictEqual(got.groups, options.groups)) wrong.push(`${id}: groups ${got.groups}, ${said}`);
         else if (r.ok && !asSaid(f, two)) wrong.push(`${id}: not as said, ${said}`);
         else if (two.hold && cut && !one.hold) { if (got.automatic || r.ok) wrong.push(`${id}: a hold went on, ${said}`); }
-        else if (!cut) { if (!gone && two.goAnyway && two.stops![0].planet === options.at && !(got.automatic && got.plan[0]?.planet === options.at)) wrong.push(`${id}: does not stay, ${said}`); }
+        else if (two.hold && cut && !whole(f.s.stops)) { if (r.ok || got.automatic || !/left unfinished\. Next: call with all stops and start true/.test(r.reason!)) wrong.push(`${id}: ${said}`); }
+        else if (done) { if (!gone && two.goAnyway && two.stops![0].planet === options.at && !(got.automatic && got.plan[0]?.planet === options.at)) wrong.push(`${id}: does not stay, ${said}`); }
         else if (got.automatic !== want.automatic || got.plan[0]?.planet !== want.plan[0]?.planet) wrong.push(`${id}: ${said}, alone ${want.automatic ? 'automatic' : 'paused'}, next ${want.plan[0]?.planet}`);
       }
     }
