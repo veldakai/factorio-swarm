@@ -6,11 +6,12 @@ import type { Hovered } from '../../rig/src/senses.ts';
 import type { ProductionRow, ProductionView } from '../../rig/src/production.ts';
 import type { ResearchView } from '../../rig/src/research.ts';
 import type { Board } from './board.ts';
+import { madeOn, type Planets } from './planets.ts';
 
 /** Ingredient names of each item's recipe. */
 export type Ingredients = (item: string) => string[];
 export type Step = { working: number; waiting: number; full: number; total: number };
-export type ScienceFacts = { /** No research is left with the packs there are (research-duty.ts): the further pack that is the step, and why. */ held?: { pack: string; line: string }; machines: Hovered[]; rows?: ProductionRow[]; ingredients: Ingredients; /** The packs of the research that runs, when the research screen showed them. */ research?: string[] };
+export type ScienceFacts = { /** No research is left with the packs there are (research-duty.ts): the further pack that is the step, and why. */ held?: { pack: string; line: string }; machines: Hovered[]; rows?: ProductionRow[]; ingredients: Ingredients; /** The packs of the research that runs, when the research screen showed them. */ research?: string[]; /** The other planet an item is made on (planets.ts): the chain ends there. */ from?: (item: string) => string | undefined };
 export type Science = { line: string; /** Set when something holds science back: 'power', 'labs' or an item. */ step?: string; /** A look that is still missing: the job begins with it. */ look?: string };
 
 /** A hover look older than this says nothing about a machine now. */
@@ -59,8 +60,11 @@ export function science(f: ScienceFacts): Science | undefined {
   const step = (item: string) => count(byItem.get(item) ?? []);
   const stocked = (item: string) => { const s = step(item); return (stock.get(item) ?? 0) >= STOCKED || (s.full > 0 && s.full >= s.waiting); };
   const holds = (s: Step) => s.waiting > 0 && s.waiting >= s.total * WAIT_SHARE;
-  const waits = (item: string) => !stocked(item) && holds(step(item));
-  const missing = (item: string) => !stocked(item) && !byItem.has(item) && !!f.rows && !(f.rows.find((r) => r.item === item)?.produced);
+  const idle = (item: string) => !stocked(item) && holds(step(item));
+  const unmade = (item: string) => !stocked(item) && !byItem.has(item) && !!f.rows && !(f.rows.find((r) => r.item === item)?.produced);
+  const shipped = (item: string) => (idle(item) || unmade(item) ? f.from?.(item) : undefined);
+  const waits = (item: string) => idle(item) && !shipped(item);
+  const missing = (item: string) => unmade(item) && !shipped(item);
 
   const rate = (of: 'produced' | 'consumed') => Math.round((f.rows ?? []).filter((r) => PACK.test(r.item)).reduce((n, r) => n + r[of], 0));
   const chestPacks = packs.reduce((n, i) => n + (stock.get(i) ?? 0), 0);
@@ -104,8 +108,9 @@ export function science(f: ScienceFacts): Science | undefined {
   const unknown = at === 'labs' && !lack.length ? LAB_LOOK : '';
   const named = unfed.length ? `feed labs from chests (more inserters, or by hand first): ${unfed.map((i) => `${stock.get(i)} ${i}`).join(', ')}, none used`
     : at === 'labs' && lack.length ? `labs lack ${lack.join(' and ')}: bring it to them` : '';
-  const nothing = need.length && at === 'labs' ? none.filter((i) => need.includes(i)) : none;
-  const found = [named, nothing.length ? `nothing makes ${nothing.join(' or ')} (none in 10 min): build that` : ''].filter(Boolean);
+  const needed = (list: string[]) => (need.length && at === 'labs' ? list.filter((i) => need.includes(i)) : list);
+  const nothing = needed(none);
+  const found = [named, needed(inputs).filter(shipped).map((i) => `${i} comes from ${shipped(i)}, bring it by ship`).join('; '), nothing.length ? `nothing makes ${nothing.join(' or ')} (none in 10 min): build that` : ''].filter(Boolean);
   const why = (found.length ? [unknown, ...found] : [at !== 'labs' ? `${s.waiting} of ${s.total} of its machines wait for input: bring it to them${f.rows ? ' (belt, inserter)' : ''}`
     : there.length ? `packs wait in stock: build labs or feed the ${s.waiting} idle` : `feed the ${s.waiting} idle labs`, unknown]).filter(Boolean).join('; ');
   const enough = [...new Set([...there, ...f.ingredients(at).filter(stocked)])].filter((i) => !unfed.includes(i));
@@ -124,7 +129,7 @@ export function machineFacts(memory: Memory, tick: number): Hovered[] {
 export type ScienceJob = { text: string; done: () => Promise<void> };
 export type ScienceDuty = { line: () => Promise<string | undefined>; job: () => Promise<ScienceJob | undefined> };
 
-export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void> }): ScienceDuty {
+export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold' | 'planets'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void> }): ScienceDuty {
   const now = async () => {
     const tick = await o.tick();
     const p = o.memory.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 });
@@ -135,7 +140,8 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     const packs = screen?.value.available?.find((t) => t.name === running)?.packs;
     // Said by the research duty; something running on the HUD again ends it.
     const held = running ? undefined : await o.board.packHold?.(HELD_FRESH_MS);
-    return { ...(held ? { held } : {}), machines: machineFacts(o.memory, tick), rows: p && !p.stale ? p.value.rows : undefined, ingredients: o.ingredients, ...(packs ? { research: Object.keys(packs) } : {}) };
+    const planets: Planets | undefined = await o.board.planets?.(() => {}).catch(() => undefined);
+    return { from: (item: string) => madeOn(planets, o.memory.surface, item)?.surface, ...(held ? { held } : {}), machines: machineFacts(o.memory, tick), rows: p && !p.stale ? p.value.rows : undefined, ingredients: o.ingredients, ...(packs ? { research: Object.keys(packs) } : {}) };
   };
   return {
     line: async () => science(await now())?.line,

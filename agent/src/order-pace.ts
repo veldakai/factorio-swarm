@@ -133,17 +133,48 @@ export function sameThing(a: string, b: string): boolean {
   return x.items.some((i) => y.items.includes(i)) || [...x.words].some((w) => y.words.has(w)) || inShort(x.items, y.words) || inShort(y.items, x.words);
 }
 
+/** What can be lacking and is no recipe's name. */
+const RAW = ['coal', 'stone', 'wood', 'iron-ore', 'copper-ore', 'uranium-ore', 'tungsten-ore', 'calcite', 'scrap', 'water', 'steam', 'crude-oil', 'petroleum-gas', 'light-oil', 'heavy-oil', 'power'];
+/** Machines and what connects them: in a reason they say where, unless they are what is lacking. */
+const MACHINE = '(?:machine|plant|furnace|assembler|refinery|refinerie|drill|miner|lab|foundry|foundrie|boiler|engine|turbine|reactor|centrifuge|pump|pumpjack|inserter|belt|pipe|chest|pole|substation|turret|roboport|beacon|silo|pad)';
+const NAMES_MACHINE = new RegExp(`\\b${MACHINE}\\b`);
+const LACKED = '(?:no|not enough|lacks?|lacking|needs?|needed|without|missing|out of|short of|more|waits? for|waiting for) (?:(?:an?|the|any|more|other|enough|further|free|of|\\d+|one|two|three|four) )*';
+/** Words of a reason that say where, or nothing. */
+const PLACE_WORDS = new Set('nauvis vulcanus fulgora gleba aquilo base site area spot factory planet reach reache reachable arrive available enough left found nothing stopped blocked goal game minute'.split(' ').map(single));
+const spaced = (item: string): string => item.replace(/-/g, ' ');
+
+/** What a blocked report says is lacking: things with a name, and the other words. none: names and words that tell nothing. */
+function causesOf(report: string, none: ReadonlySet<string>): { items: string[]; words: string[] } {
+  const parts = missingIn(report).split(/[.;,:!?\n]+(?=\s|$)/), lacking = parts.filter((p) => LACKS.test(p)), items = new Set<string>(), words = new Set<string>();
+  for (const part of lacking.length ? lacking : parts) {
+    let t = ` ${part.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `.replace(/ (?:electricity|energy|(?:un)?powered) /g, ' power ');
+    const named = [...namedItems(t, RAW).keys()];
+    for (const i of named) if (NAMES_MACHINE.test(spaced(i))) { // "lack electric furnaces" is a cause, "at the electric furnaces" a place
+      const lack = new RegExp(` ${LACKED}${spaced(i)}s? | ${spaced(i)}s? (?:(?:is|are|still) )*(?:missing|needed|lacking) `, 'g');
+      if (lack.test(t)) { items.add(i); t = t.replace(lack, ' '); }
+    }
+    const kind = [...named.map(spaced), 'purple', 'yellow', 'red', 'green', 'blue', 'black', 'white', 'science', 'pack'].join('|');
+    t = t.replace(new RegExp(` (?:(?:${kind})s? )*${MACHINE}s?(?= )`, 'g'), ' '); // with what they make: "the coal drills"
+    const thingsIn = (x: string): string[] => [...namedItems(x, RAW).keys(), ...Object.entries(KINDS).flatMap(([k, of]) => (x.includes(` ${k} `) ? of : []))].filter((i) => !none.has(i) && !NAMES_MACHINE.test(spaced(i)));
+    // what stands after "for", "at" and the like is what it is wanted for, or where; "wait for coal" names it only there
+    const head = ` ${t.split(/ (?:for|to|at|in|on|near|from) /)[0]!.trim()} `, before = thingsIn(head), found = before.length ? before : thingsIn(t);
+    for (const i of found) items.add(i);
+    const rest = found.reduce((x, i) => x.replace(new RegExp(` ${spaced(i)}s?(?= )`, 'g'), ' '), before.length ? head : t);
+    for (const w of wordsOf(rest).map(single)) if (!none.has(w) && !PLACE_WORDS.has(w)) words.add(w);
+  }
+  return { items: [...items], words: [...words] };
+}
+
 /**
- * Two blocked reports give the same cause: what they say is lacking names an item in common, else shares a third of the words of the shorter.
+ * Two blocked reports give the same cause: they name a thing in common that is lacking, or, when neither names one, share more than half of
+ * the words of the shorter. Machines and places are no cause. In doubt they differ: a goal that rests wrongly is hidden from the team.
  * except: the item the goal is about, which is in both and tells nothing.
  */
 export function sameReason(a: string, b: string, except = ''): boolean {
-  const none = new Set([...except.split('-').map(single), except]);
-  const of = (t: string) => { const x = thingsOf(missingIn(t)); return { items: x.items.filter((i) => !none.has(i)), words: [...x.words].filter((w) => !none.has(w)) }; };
-  const x = of(a), y = of(b);
-  if (x.items.length && y.items.length) return x.items.some((i) => y.items.includes(i));
+  const none = new Set([...except.split('-').map(single), except]), x = causesOf(a, none), y = causesOf(b, none);
+  if (x.items.length || y.items.length) return x.items.some((i) => y.items.includes(i));
   const least = Math.min(x.words.length, y.words.length);
-  return least > 0 ? x.words.filter((w) => y.words.includes(w)).length * 3 >= least : a.trim() === b.trim();
+  return least > 0 ? x.words.filter((w) => y.words.includes(w)).length * 2 > least : a.trim() === b.trim();
 }
 
 export type OrderLine = { n: number; text: string };

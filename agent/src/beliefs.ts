@@ -54,6 +54,8 @@ export class Beliefs {
   private charter: Charter;
   private readonly o: BeliefOptions;
   private readonly records = new Map<string, Belief>();
+  /** The goals the charter got since the saved state, in parts that were done then: the part still counts as reached, its unit is opened again (driver.ts). */
+  added: string[] = [];
   private readonly since = new Map<string, number>();
   private readonly looks = new Map<string, LookSample[]>(); // what each sustained working check saw, look by look
   constructor(o: BeliefOptions) { this.o = o; this.charter = o.charter; this.setCharter(o.charter); }
@@ -67,7 +69,9 @@ export class Beliefs {
     this.tick = tick;
     const read = evaluate(this.charter, { memory, events, tick, since: this.since, looks: this.looks, final, ...(chests ? { chests } : {}), ...(planets ? { planets } : {}) });
     const visit = (g: Goal): boolean => {
-      const kids = (g.children ?? []).map(visit), now = read.get(g.id)!, age = g.check && lookAgeSeconds(memory, { tick, wall: 0 }, g.check);
+      const kids = (g.children ?? []).map(visit), seen = read.get(g.id)!, age = g.check && lookAgeSeconds(memory, { tick, wall: 0 }, g.check);
+      // Nobody is there to look again, and a line does not move: what was done stays done until a newer look says otherwise.
+      const now: Verdict = seen.old && this.everDone(g.id) ? { status: 'done', reason: `it held when last looked at; now ${seen.reason}` } : seen;
       const b: Belief = { ...this.records.get(g.id), now, age };
       this.records.set(g.id, b);
       if (!b.everDone && (now.status === 'done' || (!g.check && kids.length > 0 && kids.every(Boolean)))) {
@@ -169,9 +173,10 @@ export class Beliefs {
   /** Takes over what an earlier run of the same charter (name, version and goal sig) had done; a condition is still read anew. False when the state is another charter's. */
   load(s: LatchState | undefined): s is LatchState {
     if (!latchMatches(s, this.charter)) return false;
-    for (const { g: { id } } of this.nodes) {
-      const e = s.goals[id];
+    for (const { g } of this.nodes) {
+      const { id } = g, e = s.goals[id];
       if (!e?.done || this.everDone(id)) continue;
+      if (!g.check) this.added.push(...tasksOf(g).filter((t) => !s.goals[t.id]?.done && !this.nodes.find((n) => n.g.id === t.id)!.later).map((t) => t.id));
       this.records.set(id, { now: NOT_YET, everDone: { reason: e.reason, tick: e.tick } });
       this.o.events.push({ tick: e.tick, name: 'goal_done', data: { id } });
     }

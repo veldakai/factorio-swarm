@@ -234,7 +234,8 @@ Not verified: touches through `refuel_round` (no position in the span), a human 
 Each agent judges it from what it has seen itself: the production window (10 minutes), hover
 looks and chest contents from the last 30 minutes. The chain starts at the labs and follows the
 machines that wait for input. It ends at the last waiting step whose inputs are there, or that
-nothing makes.
+nothing makes. An item [made on another planet](goals.md#any-planet) also ends it: the line says to
+bring it by ship, not to build what makes it.
 Labs or science machines with low or no power come first: the job is then to restore power.
 "Nothing makes it" is said only after the production window showed none in 10 minutes; without
 that look the job begins with it. A pack the labs lack is named only when that is certain: an

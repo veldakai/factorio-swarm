@@ -51,6 +51,32 @@ test('an input nothing makes is named', () => {
   assert.match(s.line, /nothing makes .*copper-plate.*build that/);
 });
 
+test('an item made on another planet is the end of the chain: it is brought by ship, its raw goods are not asked for', () => {
+  const recipes: Record<string, string[]> = { 'production-science-pack': ['low-density-structure'], 'low-density-structure': ['plastic-bar', 'copper-plate'], 'plastic-bar': ['coal', 'petroleum-gas'] };
+  const base = [...many(4, 'lab', 'missing_science_packs'), ...many(2, 'assembling-machine', 'item_ingredient_shortage', 'low-density-structure'), ...many(2, 'furnace', 'working', 'copper-plate')];
+  const of = (machines: Hovered[], from?: (i: string) => string | undefined) => science({ ingredients: (i) => recipes[i] ?? [], rows: rows({ 'copper-plate': 50 }), machines, research: ['production-science-pack'], ...(from ? { from } : {}) })!;
+  const pack = many(3, 'assembling-machine', 'item_ingredient_shortage', 'production-science-pack'), plants = many(2, 'assembling-machine', 'item_ingredient_shortage', 'plastic-bar');
+  const from = (i: string) => (i === 'plastic-bar' ? 'vulcanus' : undefined);
+  assert.match(of([...base, ...pack, ...plants]).line, /plastic-bar holds it back.*nothing makes coal/);
+  for (const machines of [[...base, ...pack, ...plants], [...base, ...pack]]) {
+    const s = of(machines, from);
+    assert.equal(s.step, 'low-density-structure');
+    assert.match(s.line, /plastic-bar comes from vulcanus, bring it by ship/);
+    assert.doesNotMatch(s.line, /nothing makes|coal/);
+  }
+  assert.doesNotMatch(of([...base, ...pack, chest({ 'plastic-bar': 500 })], from).line, /comes from/, 'enough of it lies here');
+});
+
+test('the science line asks the board where an item is made', async () => {
+  const memory = new Memory(), at = { tick: 100, wall: 0 };
+  for (const h of [...many(4, 'lab', 'missing_science_packs'), ...many(3, 'assembling-machine', 'item_ingredient_shortage', 'production-science-pack')]) memory.remember('at', `${h.position!.x},${h.position!.y}`, h, at);
+  memory.remember('production_10m', 'me', { frame: '10m', rows: rows({ 'copper-plate': 50 }) }, at);
+  const planets = { made: { vulcanus: { rates: { 'plastic-bar': { '10m': { n: 80, tick: 50 } } }, machines: {} } } };
+  const duty = scienceDuty({ agent: 'a1', memory, tick: async () => 100, ingredients: (i) => (i === 'production-science-pack' ? ['plastic-bar'] : ['coal']),
+    board: { takeScienceJob: async () => true, endScienceJob: async () => {}, planets: async () => planets } as never });
+  assert.match((await duty.line())!, /plastic-bar comes from vulcanus, bring it by ship/);
+});
+
 test('a healthy factory has no job, nor has one without science', () => {
   const s = science({ ingredients, rows: rows(made, 30), machines: [...many(10, 'lab', 'working'), ...many(12, 'assembling-machine', 'working', 'logistic-science-pack')] })!;
   assert.equal(s.step, undefined);

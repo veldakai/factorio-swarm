@@ -9,7 +9,7 @@ import { TRUST, type Memory, type Clock } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Around } from '../../rig/src/looks.ts';
 import { CHEST_TICKS, ownChests, type Chest } from './chests.ts';
-import { KEPT_TICKS, machinesElsewhere, madeItem, ratesElsewhere, type Planets } from './planets.ts';
+import { KEPT_TICKS, machinesElsewhere, madeItem, madeOn, ratesElsewhere, type Planets } from './planets.ts';
 import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { screensOf } from '../../rig/src/seen.ts';
@@ -70,7 +70,7 @@ export type Charter = { name: string; version: number; text: string; profile: Re
 
 export type Status = 'done' | 'not_done' | 'unknown' | 'late';
 /** look names the look tool that would settle an unknown. untold: fresh looks do not tell it, and more of the same will not (runsItself). */
-export type Verdict = { status: Status; reason: string; look?: string; untold?: true; /** Set when the verdict is a teammate's word (beliefs.ts), not this agent's own look. */ source?: 'told' };
+export type Verdict = { status: Status; reason: string; look?: string; untold?: true; /** Set when the verdict is a teammate's word (beliefs.ts), not this agent's own look. */ source?: 'told'; /** It does not hold only because a look on another planet is over KEPT_TICKS old: once done it stays so (beliefs.ts). */ old?: true };
 export type Results = Map<string, Verdict>;
 /** since: goal id to the tick from which its check held at every evaluation; the caller keeps it between evaluations (sustainMinutes goals). */
 export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; since?: Map<string, number>; looks?: Map<string, LookSample[]>;
@@ -244,13 +244,16 @@ function anyPlanet(g: Goal, here: Verdict, { memory, tick, planets }: EvalInput)
     const sum = all.reduce((n, r) => n + (r.age <= KEPT_TICKS ? r.n : 0), own ?? 0);
     const parts = [own === undefined ? `${memory.surface} not looked at lately` : `${own} on ${memory.surface}`, ...all.map((r) => `${r.n} on ${r.surface} ${Math.round(r.age / 3600)} min ago${r.age > KEPT_TICKS ? ', too old to count' : ''}`)];
     const reason = `${Math.round(sum * 100) / 100} of ${c.perMinute} ${item} per minute over ${FRAMES[frame].minutes} minutes on all planets (${parts.join('; ')})`;
-    return sum >= c.perMinute ? { status: 'done', reason } : { ...here, reason };
+    if (sum >= c.perMinute) return { status: 'done', reason };
+    const last = all.reduce((n, r) => n + r.n, f?.value.rows.find((r) => r.item === item)?.produced ?? 0);
+    return { ...here, reason, ...(last >= c.perMinute && madeOn(planets, memory.surface, item) ? { old: true as const } : {}) };
   }
   if (c?.kind !== 'state' || (c.is !== 'runs_itself' && c.is !== 'has_modules')) return here;
   const all = machinesElsewhere(planets, memory.surface, item, tick).map((o) => ({ on: o.surface, v: c.is === 'runs_itself' ? runsItself(o.memory, now, c, KEPT_TICKS) : runCheck(c, { memory: o.memory, events: [], tick }) }));
   const met = all.find((o) => o.v.status === 'done');
   if (met) return { status: 'done', reason: `on ${met.on}: ${met.v.reason}` };
-  return all.length ? { ...here, reason: `${here.reason}; ${all.map((o) => `on ${o.on}: ${o.v.reason}`).join('; ')}` } : here;
+  const old = c.is === 'runs_itself' && !!madeOn(planets, memory.surface, item) && machinesElsewhere(planets, memory.surface, item, tick).some((o) => runsItself(o.memory, now, c, Infinity).status === 'done');
+  return all.length ? { ...here, reason: `${here.reason}; ${all.map((o) => `on ${o.on}: ${o.v.reason}`).join('; ')}`, ...(old ? { old: true as const } : {}) } : here;
 }
 
 /**

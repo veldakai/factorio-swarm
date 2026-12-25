@@ -7,11 +7,12 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { rememberByHand } from '../../src/by-hand-tool.ts';
 import { Board } from '../../src/board.ts';
+import { Beliefs, charterSig, type LatchState } from '../../src/beliefs.ts';
 import { runCharter } from '../../src/driver.ts';
-import { evaluate, loadCharter, type Charter, type Goal } from '../../src/goals.ts';
+import { evaluate, loadCharter, tasksOf, type Charter, type GameEvent, type Goal } from '../../src/goals.ts';
 import { sameReason } from '../../src/order-pace.ts';
 import { BLOCKED_REST_TICKS, KEPT_TICKS, LINE_PER_MINUTE, madeOn, noteBlocked, noteMade, restsFor, type Planets } from '../../src/planets.ts';
-import { Team } from '../../src/team.ts';
+import { Team, unitText } from '../../src/team.ts';
 import { createTracer } from '../../src/trace.ts';
 
 const T = 1_000_000;
@@ -118,12 +119,89 @@ test('sameReason: what is lacking counts, not the wording nor the item of the go
   assert.ok(!same('needs 20 steel plates', 'needs 20 copper plates'));
 });
 
+// Each pair is told as two agents would; the machines and places are the same in both of a pair that must differ.
+for (const [a, b] of [
+  ['no power at the purple science machines', 'the purple science machines lack electric furnaces'],
+  ['no power at the coal drills', 'no coal reaches the plants'],
+  ['the chemical plants lack power', 'the chemical plants lack coal'],
+  ['no water reaches the oil refinery', 'no power reaches the oil refinery'],
+  ['the labs on Nauvis need purple science', 'the labs on Nauvis need yellow science'],
+  ['the chemical plants lack petroleum gas', 'there are no chemical plants left to place'],
+  ['needs crude oil at the refinery', 'needs heavy oil at the refinery'],
+  ['the purple science machines are not connected', 'the purple science machines cannot be reached, biters'],
+  ['no power for the pump that brings the water', 'the pump brings no water'],
+] as const) test(`two causes: "${a}" and "${b}"`, () => { assert.ok(!sameReason(a, b, 'plastic-bar')); assert.ok(!sameReason(b, a, 'plastic-bar')); });
+for (const [a, b] of [
+  ['no coal reaches the plants', 'the chemical plants still wait for coal'],
+  ['no coal reaches the plants', 'coal is missing: the nearest field is 700 tiles off'],
+  ['no power at the purple science machines', 'the machines for purple science have no electricity'],
+  ['the purple science machines lack electric furnaces', 'I need 30 electric furnaces for purple science'],
+  ['the refinery needs petroleum gas', 'no petroleum gas comes to the chemical plants'],
+  ['no fuel for the boilers', 'the boilers have no coal'],
+  ['the silo waits for engine units', 'no engine units are left'],
+  ['a human must allow the demolition', 'waits until the human allows the demolition of the wall'],
+] as const) test(`one cause: "${a}" and "${b}"`, () => { assert.ok(sameReason(a, b, 'plastic-bar')); assert.ok(sameReason(b, a, 'plastic-bar')); });
+
+test('the newest look says where an item is made: a later 1 minute look that shows none ends the 10 minute one; an old one still keeps the goal off Nauvis', () => {
+  const m = vulcanus(80, T), p = known(m);
+  assert.equal(madeOn(known(m, T + 10 * KEPT_TICKS), 'nauvis', 'plastic-bar')?.n, 80);
+  seeRate(m, 0, T + 3600, '1m');
+  noteMade(p, m, plastic, 'mira', T + 3600);
+  assert.equal(madeOn(p, 'nauvis', 'plastic-bar'), undefined);
+  seeRate(m, 90, T + 7200, '1m');
+  noteMade(p, m, plastic, 'mira', T + 7200);
+  assert.equal(madeOn(p, 'nauvis', 'plastic-bar')?.n, 90);
+});
+
+test('a space platform is no planet: nothing is made there for good, and knowing one gives no goal a rest', () => {
+  const m = new Memory();
+  m.moveTo('platform-3');
+  seeRate(m, 80, T);
+  const p = known(m);
+  assert.equal(madeOn(p, 'nauvis', 'plastic-bar'), undefined);
+  for (let i = 0; i < 2; i++) noteBlocked(p, RATE, 'nauvis', 'no coal', T, [], () => true);
+  assert.equal(restsFor(p, RATE, 'nauvis', T, []), undefined);
+});
+
+test('a goal that was done stays done when the look on the other planet gets old, also after a restart; a newer look that shows less ends it, and one never done is not done by an old look', () => {
+  const p = known(vulcanus(120, T)), events: GameEvent[] = [], late = T + KEPT_TICKS + 1;
+  const home = (tick: number): Memory => { const m = new Memory(); seeRate(m, 0, tick); return m; };
+  const at = (b: Beliefs): string[] => ['plastic-rate-120', 'plastic-plants'].map((id) => b.standing(id).status);
+  const b = new Beliefs({ charter: plastic, memory: home(T), events });
+  b.evaluate(T, false, undefined, p);
+  assert.deepEqual(at(b), ['done', 'done']);
+  b.evaluate(late, false, undefined, p);
+  assert.deepEqual(at(b), ['done', 'done']);
+  assert.ok(!b.failing().some((g) => ['plastic-rate-120', 'plastic-plants'].includes(g.id)), 'nor does a final check open its unit again');
+  assert.match(b.standing('plastic-rate-120').reason, /held when last looked at.*120 on vulcanus 120 min ago, too old/);
+  const again = new Beliefs({ charter: plastic, memory: home(late), events: [] });
+  again.load(b.save(() => ({ attempts: 0, lookTurns: 0 }), false));
+  again.evaluate(late, false, undefined, p);
+  assert.deepEqual(at(again), ['done', 'done']);
+  const both = home(T), sum = known(vulcanus(80, T)), c = new Beliefs({ charter: plastic, memory: both, events: [] });
+  seeRate(both, 40, T);
+  c.evaluate(T, false, undefined, sum);
+  c.evaluate(late, false, undefined, sum);
+  assert.equal(c.standing('plastic-rate-120').status, 'done', 'made on two planets, both looks old');
+  const never = new Beliefs({ charter: plastic, memory: home(late), events: [] });
+  never.evaluate(late, false, undefined, p);
+  assert.ok(at(never).every((s) => s !== 'done'));
+  noteMade(p, vulcanus(50, late), plastic, 'mira', late);
+  b.evaluate(late, false, undefined, p);
+  assert.notEqual(b.standing('plastic-rate-120').status, 'done', 'a newer look shows 50');
+  const stopped = vulcanus(120, T);
+  seeRate(stopped, 0, T + 60, '1m');
+  const q = known(stopped, T + 60);
+  again.evaluate(late, false, undefined, q);
+  assert.notEqual(again.standing('plastic-rate-120').status, 'done', 'the line stood still at the newest look');
+});
+
 type Said = { prompts: string[]; chat: string[] };
 /** A stay run of one agent for some game hours; every turn ends with what claim says. */
-async function play(o: { dir?: string; charter?: Charter; memory?: Memory; tick?: number; hours: number; agent?: string; away?: () => { surface: string } | undefined; claim?: (prompt: string) => string | undefined }): Promise<Said> {
+async function play(o: { dir?: string; seed?: LatchState; charter?: Charter; memory?: Memory; tick?: number; hours: number; agent?: string; away?: () => { surface: string } | undefined; claim?: (prompt: string) => string | undefined }): Promise<Said> {
   const out: Said = { prompts: [], chat: [] }, ac = new AbortController(), charter = o.charter ?? plastic, memory = o.memory ?? new Memory(), from = o.tick ?? T;
   let tick = from;
-  await runCharter({ agent: o.agent ?? 'otto', charter, memory, events: [], tracer: createTracer({ sink: () => {} }), signal: ac.signal, clock: { tick: async () => tick },
+  await runCharter({ agent: o.agent ?? 'otto', charter, memory, events: [], ...(o.seed ? { seed: o.seed } : {}), tracer: createTracer({ sink: () => {} }), signal: ac.signal, clock: { tick: async () => tick },
     ...(o.dir ? { team: new Team({ board: new Board(o.dir), agent: o.agent ?? 'otto', charter, memory }) } : {}), ...(o.away ? { away: o.away as never } : {}),
     sleep: async () => { tick += 1800; if (tick - from > o.hours * 216_000) ac.abort(new Error('over')); },
     stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async (l: string) => { out.chat.push(l); } },
@@ -164,6 +242,42 @@ test('an agent on Vulcanus is told the goals whose goods are there, as they read
     assert.match(p, /Goals of the team that are worked here[^]*- 120 plastic bars.*Now: 80 of 120/);
     assert.ok(!p.includes(titled('plastic-modules')), 'met here');
     assert.ok(!p.includes(titled('plastic-arrives')));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an agent on Vulcanus is asked for a new look when the last one there is over two hours old, not before', async () => {
+  for (const [age, asked] of [[KEPT_TICKS, false], [KEPT_TICKS + 1, true]] as const) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planets-'));
+    try {
+      await new Board(dir).planets((p) => noteMade(p, vulcanus(130, T - age), plastic, 'otto', T));
+      const m = new Memory();
+      m.moveTo('vulcanus');
+      const run = await play({ dir, memory: m, hours: 0.1, agent: 'mira', away: () => ({ surface: 'vulcanus' }) });
+      const p = run.prompts.find((x) => /worked here/.test(x))!;
+      assert.equal(/120 plastic bars.*The last look at it here is 120 min old.*look_production 10m first/.test(p), asked);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+for (const team of [true, false]) test(`a goal the charter got after its part was done is given to an agent after the reload (${team ? 'on a board' : 'alone'})`, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planets-'));
+  try {
+    const part = plastic.goals[0]!, arrives = 'plastic-arrives', was: Charter = { ...plastic, goals: [{ ...part, children: part.children!.filter((g) => g.id !== arrives) }] };
+    // another part that nobody can finish keeps the final check, which would open the unit too, from ever coming
+    const other = { id: 'other', title: 'Other', kind: 'milestone' as const, children: [{ id: 'iron', title: 'Iron', kind: 'task' as const, check: { kind: 'state' as const, is: 'inventory_at_least' as const, item: 'iron-plate', count: 5 } }] };
+    const now: Charter = { ...plastic, was: [charterSig(was)], goals: [part, other] }, done = { done: true, reason: 'made', tick: T - 10, attempts: 0, lookTurns: 0 };
+    const seed: LatchState = { charter: plastic.name, version: plastic.version, sig: charterSig(was), goals: Object.fromEntries([part.id, ...tasksOf(was.goals[0]!).map((g) => g.id)].map((id) => [id, done])) };
+    const memory = vulcanus(130, T, { modules: 2 });
+    memory.moveTo('nauvis');
+    if (team) {
+      const board = new Board(dir), unit = new Team({ board, agent: 'otto', charter: now, memory }).units.find((u) => u.id === part.id)!;
+      await board.ensureTask(unitText(unit), 'team', false);
+      const task = (await board.allTasks('otto')).find((t) => t.goal === unitText(unit))!;
+      await board.claimTask(task.id, 'otto');
+      await board.complete(task.id, 'otto', 'done', 'its goals hold');
+    }
+    const run = await play({ ...(team ? { dir } : {}), charter: now, seed, memory, hours: 0.2 });
+    assert.equal(goalsOf(run)[0], titled(arrives));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

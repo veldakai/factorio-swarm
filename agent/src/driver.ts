@@ -11,7 +11,7 @@ import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import type { ScienceJob } from './science.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import type { Chest } from './chests.ts';
-import { itemsOf, madeItem, madeOn, noteBlocked, noteMade, restsFor, type Planets } from './planets.ts';
+import { itemsOf, lookedLongAgo, madeItem, madeOn, noteBlocked, noteMade, restsFor, type Planets } from './planets.ts';
 import { DRILLS_SEEN, DRILLS_TICKS, entityNames, evaluate, rateFrames, STOCK_MINUTES, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
 import type { CombatLoop } from './combat.ts';
@@ -826,7 +826,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const mine = b.nodes.filter(({ g, later }) => !later && madeOn(planets, HOME, madeItem(g))?.surface === surface).map((n) => n.g);
     const now = mine.length ? evaluate({ ...charter, goals: mine }, { memory, events: [], tick, planets }) : undefined;
     const open = mine.filter((g) => now!.get(g.id)?.status !== 'done');
-    return open.length ? ['Goals of the team that are worked here, where their goods are; they come first:', ...open.map((g) => `- ${g.title}: counts as done ${howChecked(g)}. Now: ${now!.get(g.id)?.reason}`)] : [];
+    const again = (g: Goal): string => { const old = lookedLongAgo(planets, surface, madeItem(g), tick); return old === undefined ? '' : `. The last look at it here is ${Math.round(old / 3600)} min old, nobody else can look: look_production 10m first`; };
+    return open.length ? ['Goals of the team that are worked here, where their goods are; they come first:', ...open.map((g) => `- ${g.title}: counts as done ${howChecked(g)}. Now: ${now!.get(g.id)?.reason}${again(g)}`)] : [];
   };
   let inHand: { goal: Goal; unit?: Unit } | undefined; // the goal of the model turn that is running
   /** What a waiting agent could do instead (stay mode), for wait_until: the goal in hand, else what it gets next, open duties, a teammate's requests. */
@@ -1109,6 +1110,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       }
       if (off()) { await sharePlanets(await gameTick()); if (!await carryTurn()) await awaySlice(); continue; }
       if (o.team) {
+        if (b.added.length) try { await o.team.reopen(b.added); b.added = []; } catch { /* the next turn tries again */ } // units that were done before the charter gave them a new goal
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { turn = await o.team.assign(b.reached(), b.standings()); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'work' && turn.tookOver) o.tracer.startSpan('team_takeover', { parent: span, attributes: { 'swarm.team_takeover': turn.tookOver.slice(0, 300), 'swarm.team_takeover_unit': turn.unit.id } }).end();

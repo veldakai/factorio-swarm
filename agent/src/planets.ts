@@ -88,11 +88,24 @@ export function machinesElsewhere(p: Planets | undefined, here: string, item: st
   });
 }
 
-/** The other planet whose line makes the item, more of it than is made here: more of it is made there. However old the look is, for a line does not move. */
+/** A space platform's surface: it passes, so nothing is made there for good. */
+const onPlatform = (surface: string): boolean => surface.startsWith('platform-');
+/** The newest look at the item on a surface, whatever its frame; of two at one tick the 10 minute one. */
+function newest(p: Planets | undefined, on: string, item: string): Rate | undefined {
+  const r = p?.made?.[on]?.rates[item];
+  return [r?.['10m'], r?.['1h'], r?.['1m']].reduce((best, x) => (x && (!best || x.tick > best.tick) ? x : best), undefined);
+}
+/** How old the newest look at the item on this surface is, in ticks, once it no longer counts (KEPT_TICKS): somebody there looks again. */
+export function lookedLongAgo(p: Planets | undefined, on: string, item: string | undefined, tick: number): number | undefined {
+  const r = item ? newest(p, on, item) : undefined;
+  return r && tick - r.tick > KEPT_TICKS ? tick - r.tick : undefined;
+}
+
+/** The other planet whose line makes the item, more of it than is made here: more of it is made there. However old the look is, for a line does not move; a newer look that shows none ends it. */
 export function madeOn(p: Planets | undefined, here: string, item: string | undefined): { surface: string; n: number } | undefined {
   if (!item) return undefined;
-  const line = (on: string): number => { const r = p?.made?.[on]?.rates[item]; return (r?.['10m'] ?? r?.['1h'] ?? r?.['1m'])?.n ?? 0; };
-  const best = Object.keys(p?.made ?? {}).filter((s) => s !== here).map((surface) => ({ surface, n: line(surface) })).sort((a, b) => b.n - a.n)[0];
+  const line = (on: string): number => newest(p, on, item)?.n ?? 0;
+  const best = Object.keys(p?.made ?? {}).filter((s) => s !== here && !onPlatform(s)).map((surface) => ({ surface, n: line(surface) })).sort((a, b) => b.n - a.n)[0];
   return best && best.n >= LINE_PER_MINUTE && best.n > line(here) ? best : undefined;
 }
 
@@ -107,7 +120,7 @@ const namedIn = (text: string, techs: string[]): string[] => { const t = ` ${tex
  * goal about making an item, and only once the team knows another planet: any other can be met here alone, and what blocks it may pass in minutes.
  */
 export function noteBlocked(p: Planets, g: Goal, here: string, reason: string, tick: number, researched: string[], same: (a: string, b: string) => boolean): void {
-  if (!madeItem(g) || !p.places?.some((x) => x !== here)) return;
+  if (!madeItem(g) || !p.places?.some((x) => x !== here && !onPlatform(x))) return;
   const all = (p.rests ??= {});
   for (const [k, r] of Object.entries(all)) if (r.tick > tick || tick - r.tick > PAIR_TICKS + BLOCKED_REST_TICKS) delete all[k];
   const key = restKey(g, here), old = all[key], again = old && tick - (old.until ?? old.tick) <= PAIR_TICKS && same(old.reason, reason);
