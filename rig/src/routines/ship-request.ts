@@ -12,6 +12,8 @@ import { editRequest, findRequest, refuse, SLOTS_LUA, type RequestHands, type Se
 
 export const SHIP_REQUEST = { name: 'ship_request', version: 1 } as const;
 export const SHIP_REQUEST_SECONDS = 75;
+/** Slots a hub keeps free for the magazines made on board: a full one makes none, and the guns run dry. */
+const MAGAZINE_SLOTS = 5;
 
 /** Hands for the hub in remote view: no entity in reach is opened. */
 export type ShipHands = ViewHands & Omit<RequestHands, 'openEntity' | 'closeGui'>;
@@ -139,8 +141,9 @@ function tell(res: ShipResult, p: Ship, item?: string): void {
   if (open.length) res.next = open.join('; '); else delete res.next;
   const away = [...new Set(all.filter((r) => r.from !== ANY && r.from !== p.over && r.in_hub < r.count).map((r) => r.from))];
   if (away.length) notes.push(`rockets start only while ${p.platform} stands over ${away.join(' or ')}`);
-  const most = mostSlots(p);
-  if (most > p.size) notes.push(`each rocket brings a full ton, so with what else is in the hub these requests can take ${most} slots and it has ${p.size}: a stop that waits for their counts may then wait for ever. Ask for less, or free slots`);
+  const most = all.some((r) => r.count) ? mostSlots(p) : 0;
+  if (most > p.size) notes.push(`each rocket brings a full ton, so with what else is in the hub these requests can take ${most} slots and it has ${p.size}: a stop that waits for their counts may then wait for ever, and no slot is left for firearm-magazine, so the guns run dry. Ask for less, or free slots`);
+  else if (most > p.size - MAGAZINE_SLOTS) notes.push(`each rocket brings a full ton, so with what else is in the hub these requests can take ${most} of ${p.size} slots and leave ${p.size - most}: keep ${MAGAZINE_SLOTS} free for firearm-magazine, a full hub makes none and the guns run dry. Ask for less, or free slots`);
   const built = Object.entries(p.construction).filter(([, k]) => k > 0);
   if (built.length) notes.push(`the hub also requests for ghosts and repairs ${built.map(([n, k]) => `${k} ${n}`).join(', ')}: a stop that waits "until requests_satisfied" waits for these too, so wait for item and count`);
   if (notes.length) res.note = notes.join('. '); else delete res.note;
@@ -150,7 +153,13 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
   const res: ShipResult = { ok: false };
   const item = (o.item ?? '').trim(), count = o.count ?? 0, from = (o.from ?? '').trim().toLowerCase(), least = o.least || undefined;
   const remote = platformView(h, res);
-  const read = () => readShip(h);
+  /** The platform asked for. A late click on another row can turn the view: another one's hub is neither read out nor changed. */
+  let mine = '';
+  const read = async (): Promise<Ship | null> => {
+    const p = await readShip(h);
+    if (p && p.platform !== mine) remote.refuse(`the hub window that opened is of ${p.platform}, not of ${mine}: changed nothing there. Next: call again`);
+    return p;
+  };
 
   /** Chooses the planet, and the smallest load, in the open selection window. */
   const fill = (cell: number, cells: number) => async (p: RequestPicker, was?: Slot): Promise<void> => {
@@ -175,10 +184,13 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
 
   const run = async (): Promise<void> => {
     await remote.guard();
-    const { hub } = await remote.enter(o.platform);
+    const { hub, surface, platform } = await remote.enter(o.platform);
+    mine = platform.name;
     const origins = item && count ? await readOrigins(h) : [], cell = origins.findIndex((x) => x.n === from && x.planet);
     if (item && count && cell < 0) remote.refuse(`${from ? `${from} is no planet` : 'name the planet the item comes from'}: ${origins.filter((x) => x.planet).map((x) => x.n).join(', ')}; nothing was changed`);
-    await h.click(await remote.pointOf(hub));
+    const point = await remote.pointOf(hub);
+    if ((await remote.screen()).surface !== surface) remote.refuse(`the remote view turned to another platform before the hub of ${mine} was clicked: clicked nothing. Next: call again`);
+    await h.click(point);
     const open = await remote.until(read, (x) => x !== null, 2000);
     if (!open.held) remote.refuse('the hub window did not open. Next: call again');
     const before = findRequest(open.value!, item)?.slot;

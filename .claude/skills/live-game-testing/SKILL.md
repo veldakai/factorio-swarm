@@ -35,6 +35,8 @@ Every command and every wait gets a timeout. A hung call once cost 30 minutes.
 - A fixture set through RCON reaches the client a moment later: poll for it with a timeout before reading through the client.
 - The first RCON command on a fresh server may need repeating (achievements warning).
 - arena() clears chests and rocks only: a test that places other entities removes them itself.
+- Long labs: WATCH of ship-fixture.ts registers event handlers, and no client can join until the server was restarted from its save. A server with nobody on it stands still. At game.speed 60 a client falls minutes behind and answers nothing: stay at 8, or restart the client.
+- Script steps of over 30 s on a real-save lab overlap: the next one starts while the first still runs. Wait for the end of each before you send the next.
 
 ## Screenshots
 ./swarm client shot NAME --scale 0.3 and view it only when numbers cannot answer the question. They are expensive to read.

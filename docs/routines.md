@@ -1757,7 +1757,7 @@ rockets away: no silo, box off, no roboport over the silo, no robots, no chest w
 |---|---|
 | Load | a rocket always brings a full ton (500 coal, 1000 iron-plate) as soon as one piece is missing: 400 plates in the hub, 1000 asked, 1400 after it |
 | Several requests from one planet | share the rocket: 600 coal and 100 iron-plate missing, 450 coal and 100 iron-plate came in one |
-| Room | the hub needs free slots for a full load, also with a smaller `smallest_load`: with 9 free no coal came, with 10 it did. It has 59 without cargo bays |
+| Room | the hub needs free slots for a full load, also with a smaller `smallest_load`: with 9 free no coal came, with 10 it did. It has 59 without cargo bays. The answer warns when the requests can leave fewer than 5 free: a full hub makes no magazines |
 | Time | 1000 coal by ten robots without research, one roboport: 27 minutes. Each carries one piece; a rocket takes 150 s to build |
 | Planet named | nothing comes over any other planet, also from a silo with its box on and the goods beside it |
 | No planet | every planet fills the hub up, and the pad there gets nothing. So the tool asks for one |
@@ -1788,6 +1788,7 @@ So 1000 coal in about two hours. More robots shorten the stay over Vulcanus, whe
 |---|---|
 | Requests of another quality | not changed |
 | The list of planets shows another number of places than expected | nothing is chosen |
+| The view or the open hub is another platform's | refused, nothing changed there; the same call again |
 | A stop in the middle | windows and view closed, the answer says what the hub requests then |
 
 ## silo_auto
@@ -1797,6 +1798,9 @@ silo at `x`, `y` and reads it back; `on` "look" only looks. It walks there first
 
 With the box on nobody can put cargo in by hand. `launch_rocket` says so (`automatic` in its answer) and loads nothing; cargo the
 robots brought it still launches. Untick, launch, tick again.
+
+Ticking it moves cargo put in by hand from the rocket into the silo's trash (300 plastic-bar, seen on a copy of a real game). The
+answer names it (`to_trash`), and a later look says what still lies there. Send the half-loaded rocket first, or take the cargo out.
 
 ## platform_go
 

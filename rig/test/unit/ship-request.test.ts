@@ -54,8 +54,8 @@ test('the slots the requests can take: one load less one on top of each, beside 
 type Req = { name: string; min: number; from?: string; least?: number };
 const PLANETS = ['nauvis', 'vulcanus', 'gleba'];
 /** A hub window with its fixed and its own section, the selection window and the list of planets. */
-function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Reads until a window is gone after Escape. */ slow?: number } = {}) {
-  const s = { mode: 1, hub: false, closing: 0, menu: false, reqs: [...(o.reqs ?? [])] as (Req | null)[], pick: null as null | { slot: number; name: string; low: string; least: string; box: boolean; from: string; focus: string; text: string; field: boolean; planets: boolean }, seen: [] as string[] };
+function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Reads until a window is gone after Escape. */ slow?: number; /** The hub that opens belongs to this platform. */ opens?: string; /** A late click on another row: the view shows its surface from this look on. */ lateAfter?: number } = {}) {
+  const s = { looks: 0, hubClicks: 0, mode: 1, hub: false, closing: 0, menu: false, reqs: [...(o.reqs ?? [])] as (Req | null)[], pick: null as null | { slot: number; name: string; low: string; least: string; box: boolean; from: string; focus: string; text: string; field: boolean; planets: boolean }, seen: [] as string[] };
   const gui = () => {
     const w: unknown[][] = [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1]];
     const add = (cls: string, x: number, y: number, ww: number, h: number, depth: number, parent: number) => w.push([cls, x, y, ww, h, depth, 0, parent]) - 1;
@@ -79,7 +79,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
   const lua = (code: string): unknown => {
     if (code.includes('physical_position')) return { health: 300, now: 0, alerts: [] };
     if (code.includes('cursor_ghost') && s.closing && !--s.closing) s.hub = false;
-    if (code.includes('cursor_ghost')) return { surface: s.mode === 3 ? 'platform-1' : 'vulcanus', mode: s.mode, zoom: 0.5, opened: s.hub ? 1 : 0, tick: 1 };
+    if (code.includes('cursor_ghost')) return { surface: s.mode !== 3 ? 'vulcanus' : o.lateAfter !== undefined && s.looks++ >= o.lateAfter ? 'platform-2' : 'platform-1', mode: s.mode, zoom: 0.5, opened: s.hub ? 1 : 0, tick: 1 };
     if (code.includes('space_platform_state')) return { here: 'vulcanus', list: [{ index: 1, name: 'Ramon', location: 'vulcanus', state: 'paused', hub: true }] };
     if (code.includes('q.surface.name')) return { name: 'platform-1' };
     if (code.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [], tileGhosts: [], things: [] };
@@ -88,7 +88,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
       if (o.loseAt && s.seen.includes(o.loseAt)) throw new Error('lost');
       if (!s.hub) return {};
       const slots = s.reqs.flatMap((r, i) => (r ? [{ slot: i + 1, plain: true, ...r }] : []));
-      return { platform: 'Ramon', over: 'vulcanus', size: 59, free: 40, items: [], way: {}, construction: { 'repair-pack': 50 }, loads: { coal: { load: 500, stack: 50 } }, sections: [{ on: true, manual: false, slots: {} }, { on: true, manual: true, slots }], silos: { vulcanus: [SILO] } };
+      return { platform: o.opens ?? 'Ramon', over: 'vulcanus', size: 59, free: 40, items: [], way: {}, construction: { 'repair-pack': 50 }, loads: { coal: { load: 500, stack: 50 } }, sections: [{ on: true, manual: false, slots: {} }, { on: true, manual: true, slots }], silos: { vulcanus: [SILO] } };
     }
     return { list: [{ n: 'coal', g: 'items', go: 'c', so: 'a', o: '1', shown: true }], groups: { items: 'c' }, unknown: [] };
   };
@@ -105,7 +105,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
       else { p.field = true; p.focus = 'text'; }
       return;
     }
-    if (!s.hub) { if (s.mode === 3 && x > 600) s.hub = true; return; }
+    if (!s.hub) { if (s.mode === 3 && x > 600) { s.hub = true; s.hubClicks++; } return; }
     const i = Math.floor((x - 515) / 25), r = s.reqs[i];
     if (y < 288 || y > 313) return;
     if (right) { s.reqs[i] = null; s.seen.push('cleared'); } else s.pick = { slot: i, name: r?.name ?? '', low: String(r?.min ?? ''), least: String(r?.least ?? 500), box: !!r?.least, from: r?.from ?? '', focus: '', text: '', field: false, planets: false };
@@ -161,6 +161,42 @@ test('an empty item only looks; no planet, a wrong one, too large a smallest loa
   closed(f);
 });
 
+test('the open hub of another platform is refused with nothing changed or told of it', async () => {
+  const f = fake({ opens: 'Ship', reqs: [{ name: 'coal', min: 300, from: 'gleba' }] });
+  for (const o of [{ item: 'coal', count: 800, from: 'vulcanus' }, { item: 'coal', count: 0 }, {}]) {
+    const r = await shipRequest(f.h, { platform: 'Ramon', ...o });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, /^the hub window that opened is of Ship, not of Ramon: changed nothing there\. Next: call again/);
+    assert.deepEqual([r.requests, r.hub], [undefined, undefined]);
+  }
+  assert.deepEqual([f.reqs(), f.s.seen], [[{ name: 'coal', min: 300, from: 'gleba' }], []]);
+  closed(f);
+});
+
+test('a view that turned to another platform before the click on the hub: nothing is clicked there', async () => {
+  const all = fake({ lateAfter: 1e9 });
+  await shipRequest(all.h, {}); // counts the looks of a call up to its end
+  let refused = 0;
+  for (let n = 1; n < all.s.looks; n++) {
+    const f = fake({ lateAfter: n }), r = await shipRequest(f.h, {});
+    if (/^the remote view turned to another platform/.test(r.reason ?? '')) { refused++; assert.equal(f.s.hubClicks, 0); closed(f); }
+  }
+  assert.ok(refused > 0, 'no look right before the click');
+});
+
+test('five slots stay for magazines: silent up to 54 of 59, from 55 on the note says how many are left', async () => {
+  const note = async (free: number) => {
+    const f = fake({ reqs: [{ name: 'coal', min: 1, from: 'vulcanus' }] }), raw = f.h.bridge.raw.bind(f.h.bridge);
+    (f.h.bridge as any).raw = async (q: any) => { const a: any = await raw(q); return a.result?.includes('"platform":"Ramon"') ? { ...a, result: a.result.replace('"free":40', `"free":${free}`) } : a; };
+    return (await shipRequest(f.h, {})).note ?? '';
+  };
+  // One coal missing brings a ton: 10 slots.
+  assert.doesNotMatch(await note(15), /magazine/);
+  assert.match(await note(14), /can take 55 of 59 slots and leave 4: keep 5 free for firearm-magazine/);
+  assert.match(await note(10), /can take 59 of 59 slots and leave 0: keep 5 free for firearm-magazine/);
+  assert.match(await note(9), /can take 60 slots and it has 59: .*wait for ever.*no slot is left for firearm-magazine/);
+});
+
 test('a window that is slow to close gets one Escape: a second would open the game menu', async () => {
   const f = fake({ slow: 5 });
   assert.equal((await shipRequest(f.h, {})).ok, true);
@@ -184,8 +220,8 @@ test('no window, no parts of one', () => {
 });
 
 /** A silo window with its box. */
-function silo(o: { on?: boolean; covered?: boolean; robots?: number; deaf?: boolean; far?: boolean; lose?: boolean } = {}) {
-  const s = { on: o.on ?? false, open: false, clicks: 0, walked: false };
+function silo(o: { on?: boolean; covered?: boolean; robots?: number; deaf?: boolean; far?: boolean; lose?: boolean; cargo?: Record<string, number>; trash?: Record<string, number>; /** Reads until the cargo has moved. */ late?: number } = {}) {
+  const s = { cargo: o.cargo ?? {}, trash: { ...o.trash }, late: o.late ?? 0, on: o.on ?? false, open: false, clicks: 0, walked: false };
   const h = {
     name: 'a', window: { w: 1280, h: 720, pxPerPt: 1 }, closeMap: async () => ({ ok: true }),
     nearby: async () => (o.far ? [] : [{ name: 'rocket-silo', position: { x: 1, y: 2 }, reachable: s.walked }]),
@@ -196,7 +232,8 @@ function silo(o: { on?: boolean; covered?: boolean; robots?: number; deaf?: bool
     bridge: { raw: async (q: { op: string }) => {
       if (q.op === 'gui') return { ok: true, widgets: [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['13RocketSiloGui', 228, 164, 825, 333, 1, 0, 0], ['18LogisticGuiSection', 788, 359, 250, 50, 2, 0, 1], ['N4agui8CheckBoxE', 795, 364, 240, 13, 3, 0, 2]] };
       if (o.lose) throw new Error('lost');
-      return { ok: true, result: JSON.stringify(s.open ? { x: 1, y: 2, on: s.on, asks: {}, cargo: {}, covered: o.covered ?? true, robots: o.robots ?? 10 } : {}) };
+      if (s.open && s.on && s.late-- <= 0) { for (const [n, k] of Object.entries(s.cargo)) s.trash[n] = (s.trash[n] ?? 0) + k; s.cargo = {}; }
+      return { ok: true, result: JSON.stringify(s.open ? { x: 1, y: 2, on: s.on, asks: {}, cargo: s.cargo, trash: s.trash, covered: o.covered ?? true, robots: o.robots ?? 10 } : {}) };
     } },
   };
   return { h: h as unknown as SiloHands, s };
@@ -212,6 +249,20 @@ test('the box is ticked and read back, left alone when it is as asked, only look
   assert.equal((await siloAuto(f.h, { at, on: false })).automatic, false);
   assert.match((await siloAuto(silo({ covered: false, robots: 0 }).h, { at, on: true })).next!, /^no roboport covers the silo: place one within 25 tiles of 1, 2$/);
   assert.match((await siloAuto(silo({ robots: 0 }).h, { at, on: true })).next!, /no logistic-robot/);
+});
+
+test('cargo put in by hand goes to the trash when the box is ticked: said with name and count, also when it moves a moment later', async () => {
+  const at = { x: 1, y: 2 }, cargo = { 'plastic-bar': 300 };
+  for (const late of [0, 2]) {
+    const f = silo({ cargo, trash: { coal: 5 }, late }), r = await siloAuto(f.h, { at, on: true });
+    assert.equal(r.ok, true, r.reason);
+    assert.match(r.line!, /^box ticked: .*; it moved 300 plastic-bar from the rocket into the silo's trash$/);
+    assert.deepEqual(r.to_trash, { 'plastic-bar': 300 });
+    assert.match((await siloAuto(f.h, { at })).line!, /; in its trash: 5 coal, 300 plastic-bar$/);
+  }
+  const none = await siloAuto(silo().h, { at, on: true });
+  assert.doesNotMatch(none.line!, /trash/);
+  assert.equal(none.to_trash, undefined);
 });
 
 test('a box that does not change, no silo there and a lost read end with a reason and a closed window', async () => {
