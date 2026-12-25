@@ -193,7 +193,7 @@ test('plastic block: a cell has the machines for 60 plastic a minute, its belts 
   assert.deepEqual([heavy, light, gas, gas / 20 * 2], [1200, 900, 600, 60]);
   assert.ok(count('plastic-bar') * 60 >= gas / 20 && count('steam-condensation') * 60 * 90 >= water && count('acid-neutralisation') * 120 * 1000 >= water / 90 * 1000);
   for (let y = 0; y < 18; y++) assert.deepEqual([at('transport-belt', 0, y), at('transport-belt', 1, y), at('transport-belt', -7, y)], ['south', 'south', 'north'], String(y));
-  assert.ok(rows.some((r) => r.name === 'pipe' && r.x === 8 && r.y === 0) && rows.some((r) => r.name === 'pipe' && r.x === 8 && r.y === 17));
+  assert.ok(rows.some((r) => r.name === 'pipe' && r.x === 9 && r.y === 0) && rows.some((r) => r.name === 'pipe' && r.x === 9 && r.y === 17));
   const on = new Set<string>();
   for (const dy of [0, 18, 36]) for (const r of rows) for (const t of tiles({ ...r, y: r.y + dy })) { assert.ok(!on.has(t), say(r)); on.add(t); }
   // Drills of 30 a minute: 270 coal and 68 calcite for a cell, three mines on one belt of 900.

@@ -331,7 +331,8 @@ export function runsOf(base: Base, stage: Stage, places: Record<string, Pos>): L
 }
 /** The lines of a stage that begin or end at this anchor: work for route_belt and route_pipe. */
 export const linesOf = (base: Base, stage: Stage, anchor: string, places: Record<string, Pos>): Line[] =>
-  runsOf(base, stage, places).filter((r) => r.from.anchor === anchor || r.to.anchor === anchor).map((r) => r.line);
+  // Where two groups meet, the line would begin on a part of the other one: there is none to lay.
+  runsOf(base, stage, places).filter((r) => (r.from.anchor === anchor || r.to.anchor === anchor) && !(r.from.at && rowsAt(base, r.to, places).some((x) => x.x === r.from.at!.x && x.y === r.from.at!.y))).map((r) => r.line);
 
 const tileAt = (p: Pos): Pos => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
 const key = (t: Pos): string => `${t.x},${t.y}`;

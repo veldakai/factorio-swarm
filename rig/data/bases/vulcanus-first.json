@@ -63,18 +63,18 @@
     },
     "cell-1": {
       "is": "head of the coal belt in the first cell of the plastic block",
-      "choose": "x -9 to 10, y -4 to 19 free of cliffs, lava and ore, between the coal, the calcite and the geysers; better with 36 free tiles south of it: the next two cells join on there without any line",
-      "find": {"free":[-9,-4,10,19],"no_ore":["calcite","coal","tungsten-ore"]}
+      "choose": "x -9 to 11, y -4 to 19 free of cliffs, lava and ore, between the coal, the calcite and the geysers; better with 36 free tiles south of it: the next two cells join on there without any line",
+      "find": {"free":[-9,-4,11,19],"no_ore":["calcite","coal","tungsten-ore"]}
     },
     "cell-2": {
       "is": "head of the coal belt in the second cell",
       "choose": "18 tiles south of the first cell, where both share belts, pipe and power without a line; else free ground anywhere, with four short lines",
-      "find": {"beside":["cell-1",0,18],"free":[-9,-6,10,19],"no_ore":["calcite","coal","tungsten-ore"]}
+      "find": {"beside":["cell-1",0,18],"free":[-9,-6,11,19],"no_ore":["calcite","coal","tungsten-ore"]}
     },
     "cell-3": {
       "is": "head of the coal belt in the third cell",
       "choose": "18 tiles south of the second cell; else free ground anywhere, with four short lines",
-      "find": {"beside":["cell-2",0,18],"free":[-9,-6,10,19],"no_ore":["calcite","coal","tungsten-ore"]}
+      "find": {"beside":["cell-2",0,18],"free":[-9,-6,11,19],"no_ore":["calcite","coal","tungsten-ore"]}
     },
     "cell-coal-1": {
       "is": "top left drill of ten on coal, their belt runs east",
@@ -923,14 +923,16 @@
           {"name":"pipe","x":6,"y":0},
           {"name":"pipe","x":7,"y":0},
           {"name":"pipe","x":8,"y":0},
-          {"name":"pipe-to-ground","x":8,"y":1,"direction":"north"},
-          {"name":"pipe-to-ground","x":8,"y":11,"direction":"south"},
-          {"name":"pipe","x":8,"y":12},
-          {"name":"pipe","x":8,"y":13},
-          {"name":"pipe","x":8,"y":14},
+          {"name":"pipe","x":9,"y":0},
+          {"name":"pipe-to-ground","x":9,"y":1,"direction":"north"},
+          {"name":"pipe-to-ground","x":9,"y":11,"direction":"south"},
+          {"name":"pipe","x":9,"y":12},
+          {"name":"pipe","x":9,"y":13},
+          {"name":"pipe","x":9,"y":14},
+          {"name":"pipe","x":9,"y":15},
+          {"name":"pipe","x":9,"y":16},
+          {"name":"pipe","x":9,"y":17},
           {"name":"pipe","x":8,"y":15},
-          {"name":"pipe","x":8,"y":16},
-          {"name":"pipe","x":8,"y":17},
           {"name":"pipe","x":7,"y":15},
           {"name":"pipe","x":6,"y":15},
           {"name":"pipe","x":5,"y":15},
@@ -1180,7 +1182,7 @@
       "runs": [
         {"what":"transport-belt","from":"cell-coal-1 17,2","to":"cell-1 0,-1","why":"coal"},
         {"what":"transport-belt","from":"cell-calcite 13,2","to":"cell-1 1,-1","why":"calcite"},
-        {"what":"pipe, straight parts as pipe-to-ground","from":"cell-acid-1 1,-2","to":"cell-1 8,-1","why":"sulfuric acid"},
+        {"what":"pipe, straight parts as pipe-to-ground","from":"cell-acid-1 1,-2","to":"cell-1 9,-1","why":"sulfuric acid"},
         {"what":"transport-belt","from":"cell-1 -7,-1","to":"where the base wants it: the silo, the circuits, or a chest behind an inserter","why":"plastic"},
         {"what":"pipe, straight parts as pipe-to-ground","from":"cell-acid-2 1,-2","to":"beside a straight pipe or corner of the first acid line","why":"more acid, geyser 2"},
         {"what":"pipe, straight parts as pipe-to-ground","from":"cell-acid-3 1,-2","to":"beside a straight pipe or corner of the first acid line","why":"more acid, geyser 3"},
@@ -1190,11 +1192,11 @@
         {"what":"transport-belt","from":"cell-coal-3 17,2","to":"cell-coal-2 -2,2","why":"coal of the third mine"},
         {"what":"transport-belt","from":"cell-1 0,18","to":"cell-2 0,-1","why":"coal on to cell 2"},
         {"what":"transport-belt","from":"cell-1 1,18","to":"cell-2 1,-1","why":"calcite on to cell 2"},
-        {"what":"pipe, straight parts as pipe-to-ground","from":"cell-1 8,18","to":"cell-2 8,-1","why":"acid on to cell 2"},
+        {"what":"pipe, straight parts as pipe-to-ground","from":"cell-1 9,18","to":"cell-2 9,-1","why":"acid on to cell 2"},
         {"what":"transport-belt","from":"cell-2 -7,-1","to":"cell-1 -7,18","why":"plastic of cell 2"},
         {"what":"transport-belt","from":"cell-2 0,18","to":"cell-3 0,-1","why":"coal on to cell 3"},
         {"what":"transport-belt","from":"cell-2 1,18","to":"cell-3 1,-1","why":"calcite on to cell 3"},
-        {"what":"pipe, straight parts as pipe-to-ground","from":"cell-2 8,18","to":"cell-3 8,-1","why":"acid on to cell 3"},
+        {"what":"pipe, straight parts as pipe-to-ground","from":"cell-2 9,18","to":"cell-3 9,-1","why":"acid on to cell 3"},
         {"what":"transport-belt","from":"cell-3 -7,-1","to":"cell-2 -7,18","why":"plastic of cell 3"},
         {"what":"big-electric-pole","from":"nearest big pole of the network","to":"cell-coal-1 2,1, cell-calcite 2,1, cell-acid-1 2,-1 and cell-1 -2.5,11.5"}
       ],

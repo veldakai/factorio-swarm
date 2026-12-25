@@ -447,7 +447,7 @@ test('the third cell a tile beside its place, with two of the same rows standing
   remember(v, { 'cell-1': cell.one, 'cell-2': cell.two });
   assert.deepEqual((await v.call('plastic-cell-3', cell.three, { ...G, dryRun: true })).at, cell.three);
   // An acid line that fits the acid pipe of a cell six tiles higher (seen in the lab) is no cell.
-  const acid = (x: number, y: number, name = 'pipe', dir = 0): Ent => ({ name, x: cell.two.x + 8 + x, y: cell.two.y - 6 + y, dir });
+  const acid = (x: number, y: number, name = 'pipe', dir = 0): Ent => ({ name, x: cell.two.x + 9 + x, y: cell.two.y - 6 + y, dir });
   const u = world({ bag: STOCK, ents: [...cells(cell.one), acid(2, 0), acid(2, 1, 'pipe-to-ground'), acid(2, 11, 'pipe-to-ground', 8), acid(2, 12)] });
   remember(u, { 'cell-1': cell.one });
   assert.deepEqual((await u.call('plastic-cell-2', cell.two, { ...G, dryRun: true })).at, cell.two);
