@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { APP, BIN, DYLIB, DYLIB_EXP, RUNTIME, clientDir, configIni, ensureDataDir, readJson, writeJson, requireName, socketPathOk } from './paths.ts';
 import { isRunning, openApp, stopProcess, waitFor, withTimeout } from './proc.ts';
+import { giveWay } from './priority.ts';
 import { Bridge, type Reply, type Step } from './bridge.ts';
 import { STARTING_MARKER, checkSeeded, cleanClients, clientsRoot, dropTemplates, durableNames, logsRoot, promoteToTemplate, pruneTemplates, removeFolder, seedFromTemplate, startingFresh, templateKey, templatesRoot, type CleanResult } from './clientdisk.ts';
 
@@ -221,6 +222,7 @@ async function startClientInner(agent: string, connect: string, opts: { size: st
     '--window-size', opts.size,
     ...(opts.password ? ['--password', opts.password] : []),
   ], { env, outFile: path.join(dir, 'client.out'), background: !opts.attached, needle: ini });
+  giveWay(pid, { port: Number(connect.split(':').pop()) });
   const info: ClientInfo = { agent, connect, pid, started: new Date().toISOString(), profile, size: opts.size, ...(build === 'exp' ? { bridge: build } : {}) };
   writeJson(path.join(dir, 'client.json'), info);
   const log = path.join(dir, 'factorio-current.log');

@@ -78,6 +78,9 @@ Agent clients run as background windows on the same desktop. The bridge makes su
 
 Sound is off (`--disable-audio`).
 
+Every server and client that no running `swarm play` session owns runs at niceness 10
+(`rig/src/priority.ts`): lab games take only what the played game and the desktop leave.
+
 **Launch.** `swarm client start` launches the game through LaunchServices in the background
 (`open -n -g`, the bridge passed with `--env`). A game started directly by a process of the
 front app (Terminal running Claude Code) is activated by AppKit at launch and takes the

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { BIN, serverDir, serversRoot, ensureDataDir, readJson, writeJson, requireName } from './paths.ts';
 import { isRunning, spawnDetached, stopProcess, waitFor, withTimeout } from './proc.ts';
+import { giveWay } from './priority.ts';
 import { Rcon } from './rcon.ts';
 import { lockDir, takeLock } from './lock.ts';
 
@@ -163,6 +164,7 @@ export async function startServer(name: string, lan: boolean | string): Promise<
     '--rcon-bind', `127.0.0.1:${info.rconPort}`,
     '--rcon-password', info.rconPassword,
   ], { cwd: dir, outFile: out });
+  giveWay(pid, { server: name });
   info.pid = pid;
   writeJson(path.join(dir, 'server.json'), info);
   await waitFor('server to reach InGame', () => fs.readFileSync(out, 'utf8').slice(offset).includes('to(InGame)'), 60_000, () => isRunning(pid, dir));
