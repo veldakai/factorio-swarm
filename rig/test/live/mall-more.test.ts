@@ -96,6 +96,7 @@ test('three shall stand: two more beside it, all three work with power of the ne
   const r = await call({ cells: 3 });
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.per_minute, 22.5);
+  assert.match(r.line!, /all 3 cells together stop at 334/); // 200 of the first, a third of 200 for each new one
   assert.ok(r.poles?.length, 'a pole of its own');
   const m = await built(3, 4);
   assert.equal(m.held, true, JSON.stringify(m.value));
@@ -111,7 +112,7 @@ test('cells at their target, and cells that starve, are not doubled', async () =
   await stockOf(200);
   await sleep(1000);
   const full = await call({ cells: 4 });
-  assert.match(full.reason!, /has reached its target \(20\d in its chest, target 200\)/);
+  assert.match(full.reason!, /has reached its target \(20\d in its chest, target (200|67)\)/);
   await stockOf(0);
   await inputs(0);
   await sleep(2000);
@@ -134,6 +135,21 @@ test('requests for one craft: a dry run says so, the next call raises them in th
   const at = { x: first.x, y: first.y }, r = await call({ at });
   assert.deepEqual([r.ok, r.mended?.length], [true, 3], r.reason);
   assert.deepEqual(await asks(), good);
+
+  // With cells and no place: what somebody set stays, what mall_cell once wrote (one craft) is raised.
+  const write = async (n: Record<string, number>) => {
+    await truth(`local n, q = {${Object.entries(n).map(([k, v]) => `['${k}'] = ${v}`).join(', ')}}, ${chest}.get_logistic_sections().sections[1] for i = 1, 3 do local f = q.get_slot(i) f.min = n[f.value.name] q.set_slot(i, f) end return true`);
+    await sleep(1000);
+  };
+  const own = { 'electronic-circuit': 5, 'plastic-bar': 5, 'copper-cable': 5 };
+  await write(own);
+  const left = await call({ cells: 3 });
+  assert.deepEqual([left.ok, left.mended], [true, undefined], left.reason);
+  assert.deepEqual(await asks(), own);
+  await write({ 'electronic-circuit': 3, 'plastic-bar': 3, 'copper-cable': 5 });
+  const raised = await call({ cells: 3 });
+  assert.deepEqual([raised.ok, raised.mended?.length], [true, 3], raised.reason);
+  assert.deepEqual(await asks(), good);
 });
 
 test('from 45 tiles away, with substations only: it walks there, sets them and all five work', async () => {
@@ -148,6 +164,24 @@ test('from 45 tiles away, with substations only: it walks there, sets them and a
   const m = await p.until(machines, (l) => l.length === 5 && l.every((x) => x.made >= (before.get(`${x.x},${x.y}`) ?? 0) + 3), 120_000, 1000);
   assert.equal(m.held, true, JSON.stringify(m.value));
   assert.ok(m.value.every((x) => x.net));
+});
+
+test('shallows are passed over; a cell of dear parts asks for two quick crafts', async () => {
+  const item = 'assembling-machine-3', shallows = ['oil-ocean-shallow', 'wetland-yumako'];
+  await inputs(1000);
+  await truth(`P.teleport({14, 6}) local t = {} for x = 12, 18 do for y = -6, 2 do t[#t + 1] = {name = x < 15 and '${shallows[0]}' or '${shallows[1]}', position = {x, y}} end end P.surface.set_tiles(t) return true`);
+  await sleep(1500);
+  for (const at of [{ x: 13.5, y: -4.5 }, { x: 16.5, y: -4.5 }]) {
+    const dry = await call({ item, at, target: 0, dryRun: true });
+    assert.match(dry.notes!.join(), /was not taken: 18 tiles there are water or the like/);
+  }
+  const r = await call({ item, at: { x: 13.5, y: -4.5 }, target: 0 });
+  assert.equal(r.ok, true, r.reason);
+  const [x, y] = String(r.cell!.at).split(', ').map(Number);
+  const got = await truth(`local g = P.surface.find_entities_filtered{ghost_name = 'requester-chest', position = {${x! - 1}, ${y! + 3}}}[1] or P.surface.find_entities_filtered{name = 'requester-chest', position = {${x! - 1}, ${y! + 3}}}[1]
+    local o = {} for i = 1, 2 do local f = g.get_logistic_sections().sections[1].get_slot(i) o[f.value.name] = f.min end
+    return {asks = o, wet = P.surface.count_tiles_filtered{area = {{${x! - 1.45}, ${y! - 1.45}}, {${x! + 1.45}, ${y! + 4.45}}}, name = {'${shallows.join("', '")}'}}}`);
+  assert.deepEqual(got, { asks: { 'speed-module': 8, 'assembling-machine-2': 4 }, wet: 0 });
 });
 
 test('no desync', async () => {

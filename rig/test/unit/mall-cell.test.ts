@@ -462,3 +462,54 @@ test('called at the cell itself: a dry run says what is too small, the next call
   const big = asker(), more = await three(vulcanus({ stand: [{ ...CASE, asks: CASE.asks!.map((x) => ({ ...x, count: x.count * 9 })) }] }), { cells: 1, request: big.request });
   assert.deepEqual([more.ok, big.asked, more.mended], [true, [], undefined], 'more than needed is left alone');
 });
+
+test('cells raises only what mall_cell itself wrote: one craft; what somebody set or cleared stays', async () => {
+  const set = [{ name: 'electronic-circuit', count: 5 }, { name: 'plastic-bar', count: 5 }, { name: 'copper-cable', count: 5 }];
+  for (const asks of [set, [], FEW.asks!.slice(1), FEW.asks!.map((x, k) => (k ? x : { ...x, count: 4 }))]) {
+    const a = asker(), g = vulcanus({ stand: [{ ...FEW, asks }] }), r = await three(g, { request: a.request });
+    assert.deepEqual([r.ok, a.asked, r.mended, g.s.placed], [true, [], undefined, 2]);
+    const b = asker(), at = await three(vulcanus({ stand: [{ ...FEW, asks }] }), { cells: 3, at: { x: 96.5, y: 118.5 }, request: b.request });
+    assert.deepEqual([at.ok, b.asked.length > 0], [true, true], 'the call names the cell');
+  }
+  const two = asker(), other = { ...FEW, x: 101.5, asks: set };
+  assert.equal((await three(vulcanus({ stand: [FEW, other] }), { request: two.request })).ok, true);
+  assert.deepEqual(two.asked, RAISED, 'only the one of the two');
+});
+
+test('the target is the stock of all cells together: shared, rounded up, said; one that stands keeps its own', async () => {
+  const conditions = (g: ReturnType<typeof game>) => Object.values(g.s.cells).map((c) => c.feeder!.condition!.constant);
+  const all = vulcanus({ stand: [] }), r = await three(all);
+  assert.deepEqual([r.ok, conditions(all)], [true, [67, 67, 67]]);
+  assert.match(r.line!, /while there are fewer than 67 in its own chest, all 3 cells together stop at 201/);
+  assert.doesNotMatch(String(r.notes), /the target is shared/);
+  for (const dryRun of [true, false]) {
+    const g = vulcanus(), more = await three(g, { dryRun });
+    assert.deepEqual(conditions(g), dryRun ? [] : [67, 67]);
+    assert.match(more.line!, /all 3 cells together stop at 334/);
+    assert.match(more.notes!.join(), /the target is shared, 67 for each new cell; the one at 96\.5, 118\.5 keeps its 200/);
+  }
+  const unnamed = vulcanus();
+  assert.equal((await three(unnamed, { target: 0 })).ok, true);
+  assert.deepEqual(conditions(unnamed), [67, 67], 'none named: what the standing one has, not one stack');
+  const one = vulcanus({ stand: [] }), single = await three(one, { cells: undefined, at: { x: 96.5, y: 118.5 } });
+  assert.deepEqual([single.ok, conditions(one)], [true, [200]]);
+  assert.match(single.line!, /works while there are fewer than 200, its chest/);
+});
+
+test('shallows and shallow oil count as water: a player walks there, nothing can be built', () => {
+  for (const lua of [SITE, ROOM, BARE]) assert.match(lua, /find_tiles_filtered\{area = area, collision_mask = \{'player', 'water_tile'\}\}/);
+});
+
+test('a claim that comes while it walks, draws the poles or types stops it before the next click', async () => {
+  const late = (g: ReturnType<typeof game>, from: (seen: string[]) => boolean) => async () => (from(g.s.seen) ? 'claimed by kit' : undefined);
+  const typed = vulcanus(), r = await three(typed, { claimed: late(typed, (l) => l.includes('type')) });
+  assert.deepEqual([r.ok, typed.s.placed, typed.s.hand], [false, 0, null]);
+  assert.match(r.reason!, /^nothing was placed: .*: claimed by kit\. Next: call again/);
+  tidy(typed);
+  let asked = 0;
+  const walked = vulcanus({ me: { x: 99.5, y: 160 } }), poles = await three(walked, { claimed: async () => (walked.me.y < 150 && ++asked ? 'claimed by kit' : undefined) });
+  assert.deepEqual([poles.ok, asked, walked.s.placed, walked.s.seen.some((x) => x.startsWith('poles'))], [false, 1, 0, false], 'nor are the poles drawn');
+  const second = vulcanus(), s = await three(second, { claimed: async () => (second.s.placed ? 'claimed by kit' : undefined) });
+  assert.deepEqual([s.ok, second.s.placed, second.s.hand], [false, 1, null]);
+  assert.match(s.reason!, /^placed so far: 1 /);
+});

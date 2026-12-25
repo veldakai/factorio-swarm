@@ -12,7 +12,7 @@ export const mallTool = (run: typeof mallCell = mallCell): Tool => ({
   name: 'mall_cell',
   description:
     'Build a cell of the robot-fed mall for an item: assembling machine, requester and buffer chest, two inserters, with recipe, requests, wire and condition set. ' +
-    'It makes the item while fewer than target are in its buffer chest, and that chest calls every loose piece back. Places ghosts; robots or build_ghosts finish them. ' +
+    'It makes the item while fewer than its share of target are in its buffer chest, and that chest calls every loose piece back. Places ghosts; robots or build_ghosts finish them. ' +
     'Finds a free place in the roboport\'s logistic square and draws the poles. One makes too few: cells 3 puts two more beside it, unless it starves. dry_run true checks place, power, ingredients and parts. The same call again places nothing twice.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['item', 'x', 'y', 'cells', 'target', 'dry_run'],
@@ -21,7 +21,7 @@ export const mallTool = (run: typeof mallCell = mallCell): Tool => ({
       x: zeroWhenMissing(loose({ type: 'number', description: 'Middle of the machine. x and y 0: the tool finds the place.' })),
       y: zeroWhenMissing(loose({ type: 'number', description: 'Middle of the machine; the chests stand 3 tiles south of it.' })),
       cells: zeroWhenMissing(loose({ type: 'integer', description: `Cells of the item that shall stand, up to ${MAX_CELLS}. 0: one.` })),
-      target: loose({ type: 'integer', description: `Make it while there are fewer than this. 0: one stack, at most ${TARGET}.` }),
+      target: loose({ type: 'integer', description: `Stock of all cells together, shared among them. 0: one stack, at most ${TARGET}, or what stands.` }),
       dry_run: { type: 'boolean', description: 'true: only look.' },
     },
   },

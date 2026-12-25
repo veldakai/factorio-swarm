@@ -1,7 +1,7 @@
 // The further cells of mall_cell: what the cells of an item make a minute and why one stands still, a free place beside them on the same
 // grid, and the poles that lead the network's power there. Pure, but for one read of the ground the map shows.
 import type { Box, Pos } from '../senses.ts';
-import { CELL, GROUND, requestsFor, tooLittle } from '../blueprint.ts';
+import { CELL, GROUND, requestFor, requestsFor, tooLittle } from '../blueprint.ts';
 import { covers, polePath } from './power.ts';
 import { boxGap } from '../pole-geometry.ts';
 
@@ -39,6 +39,9 @@ export type Work = Stock & { recipe?: { ingredients: { name: string; amount: num
 export const wanted = (r: NonNullable<Work['recipe']>, speed: number, load: number) => requestsFor(r.ingredients, { seconds: r.rate.energy / speed, built: r.built, load });
 /** The requests of a cell that are so small that its machine waits for robots. */
 export const small = (c: Standing, s: Work) => (c.ghost || !c.speed || !c.asks || !s.recipe ? [] : tooLittle(c.asks, wanted(s.recipe, c.speed, s.load)));
+/** Its requests are what mall_cell wrote until 2026-12-25, one craft and a tenth: nobody chose them. */
+export const ofOneCraft = (c: Standing, s: Work): boolean =>
+  !!s.recipe && c.asks?.length === s.recipe.ingredients.length && s.recipe.ingredients.every((i) => c.asks!.some((a) => a.name === i.name && a.count === requestFor(i.amount)));
 export const smallText = (c: Standing, s: Work): string => `its requester chest asks for only ${small(c, s).map((x) => `${x.count} ${x.name} (${x.want} keep it at work)`).join(', ')}`;
 /** Why more cells would not help: this one stands still for want of power, material or buyers, and the next one would too. */
 export function standsStill(c: Standing, s: Work): { why: string; next: string } | undefined {

@@ -8,7 +8,7 @@ import { query, type Box, type Pos } from '../senses.ts';
 import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, REQUESTER, BUFFER, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
 import { cleanup, endWanted, runningSignal } from '../cancel.ts';
 import { importString, readHand, type ImportHands } from './import-string.ts';
-import { allSpots, choose, gridSpots, groundOf, isLit, makes, planPoles, poleBox, POLES, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
+import { allSpots, choose, gridSpots, groundOf, isLit, makes, planPoles, poleBox, POLES, ofOneCraft, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
 import { chestRequest } from './chest-request.ts';
 import { robotBuild, type RobotBuildHands } from './robot-build.ts';
 import { guardedPlaces } from '../build.ts';
@@ -40,7 +40,7 @@ const closing = () => (runningSignal()?.aborted ? STOPPED_MS : CLOSE_MS);
 
 export type MallHands = ImportHands & RobotBuildHands & RequestHands & { looks: Pick<Looks, 'map'> } & Pick<Player, 'self' | 'view' | 'toScreen' | 'moveMouse' | 'seq' | 'closeMap' | 'standForClick' | 'walkTo' | 'releaseAll'>;
 export type MallOptions = {
-  item: string; /** Left out: beside the cells of the item that stand, else near the player. */ at?: Pos; /** 0: one stack, at most TARGET. */ target?: number; dryRun?: boolean;
+  item: string; /** Left out: beside the cells of the item that stand, else near the player. */ at?: Pos; /** The stock of all cells of the item together; each gets its share. 0: what the standing ones have, at least one stack or TARGET. */ target?: number; dryRun?: boolean;
   /** How many cells of the item shall stand. Left out: one, and a second is refused with the ways to more. */ cells?: number;
   /** Why this ground is not to be built on: a teammate's claim. */ claimed?: (b: Box) => Promise<string | undefined>;
   drawing?: Parameters<typeof robotBuild>[1]['drawing']; /** For tests. */ draw?: typeof robotBuild; request?: typeof chestRequest;
@@ -144,7 +144,8 @@ for _, e in ipairs(surf.find_entities_filtered{area = area}) do
     if l.object or l.is_object or l.player or (l.is_lower_object and e.type ~= 'item-entity') then o.blocks[#o.blocks+1] = at end
   end
 end
-o.water = #surf.find_tiles_filtered{area = area, collision_mask = 'player'}
+-- shallow water and shallow oil let a player walk and nothing be built: they have water_tile only
+o.water = #surf.find_tiles_filtered{area = area, collision_mask = {'player', 'water_tile'}}
 end
 local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
 `;
@@ -367,8 +368,9 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
   if (r.surface) stop.push(`the recipe ${r.name} cannot be made here (${r.surface})`);
   if (!s.visible) { stop.push(`${at.x}, ${at.y} is not in sight: walk there first`); return none; }
   const machine = r.machines.find((m) => (s.supply[m] ?? 0) + (s.bag[m] ?? 0) > 0) ?? r.machines[0];
-  const target = asked || Math.min(s.stack, TARGET);
-  if (!Number.isInteger(target) || target < 1 || target > s.full) stop.push(`target is a whole number from 1 to ${s.full}, or 0 for ${Math.min(s.stack, TARGET)}`);
+  const share = Math.max(cells ?? 1, s.cells.length), usual = Math.max(Math.min(s.stack, TARGET), s.cells.reduce((n, c) => n + (c.target ?? 0), 0)), together = asked || usual;
+  if (!Number.isInteger(together) || together < 1 || together > s.full * share) stop.push(`target is a whole number from 1 to ${s.full * share}, or 0 for ${usual}`);
+  const target = Math.ceil(together / share);
   const spec: CellSpec = { item, recipe: r.name, machine, target, requests: wanted(r, s.cells.find((c) => far(c, at) < 0.1)?.speed ?? s.kinds[machine]?.speed ?? 1, s.load), full: s.full };
   const here = s.cells.some((c) => Math.abs(c.x - at.x) < 0.1 && Math.abs(c.y - at.y) < 0.1);
   let next: string | undefined;
@@ -505,11 +507,11 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     if (spec && at) res.cell = { machine: spec.machine, recipe: spec.recipe, at: spotOf(at), target: spec.target, requests: Object.fromEntries(spec.requests.map((r) => [r.name, r.count])), full_chest: spec.full };
     const said = p.here && !!spec && !!given && !places.length && !(p.stop.length && (o.cells ?? 1) > s.cells.length);
     if (!o.dryRun && spec && (said || !p.stop.length)) {
-      await mend(s, said ? s.cells.filter((c) => far(c, given!) < 0.1) : s.cells);
+      await mend(s, s.cells.filter((c) => (given && far(c, given) < 0.1) || (!said && ofOneCraft(c, s)))); // others were set by somebody
       if (res.mended) { count(s); if (said) s.cell = (await readCell(h, given!)).cell; }
     }
     if (said && spec && given) { // nothing is placed over it: only said how it is, and its requests raised
-      const has = s.cell.feeder?.condition, target = !o.target && has?.on && has.constant ? has.constant : spec.target; // no target named: the one it has
+      const has = s.cell.feeder?.condition, target = has?.on && has.constant && (!o.target || has.constant === o.target) ? has.constant : spec.target; // no target named, or it is the only one that had it: the one it has
       const faults = cellFaults(s.cell, { ...spec, target }, MACHINES);
       report(res, s.cell, given, s, p);
       if (s.unread.length) (res.notes ??= []).push(`not read: ${s.unread.join('; ')}`);
@@ -529,13 +531,17 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       return res;
     }
     const total = s.cells.length + places.length, where = places.map(spotOf).join('; ');
+    // The new cells share the target; the condition of one that stands is not touched.
+    const stock = places.length * spec!.target + s.cells.reduce((n, c) => n + (c.target ?? spec!.target), 0), more = s.cells.filter((c) => (c.target ?? 0) > spec!.target);
+    const limit = `fewer than ${spec!.target}${total > 1 ? ` in its own chest, all ${total} cells together stop at ${stock}` : ''}`;
+    if (more.length) (res.notes ??= p.notes).push(`the target is shared, ${spec!.target} for each new cell; ${more.map((c) => `the one at ${spotOf(c)} keeps its ${c.target}`).join(', ')}`);
     if (poles.length) res.poles = poles.map((q) => `${q.name} ${spotOf(q)}`);
     if (dark) { res.next = 'make or bring the poles, then call again'; refuse(`${nothing}${dark}`); }
     if (poles.length && !s.network!.all) { res.next = `build_plan with these poles: ${res.poles!.join('; ')}; then call again`; refuse(`${nothing}no pole reaches the place and the network has no construction robots to set them`); }
     if (o.dryRun) {
       res.ok = true;
       count(s, places, spec!.machine);
-      res.line = `free: ${places.length === 1 ? `a cell of ${item} fits` : `${places.length} cells of ${item} fit`} at ${where}${poles.length ? `, with ${poles.length} new ${poles[0]!.name}` : ''}${p.notes.length ? ', see notes' : ', with power, robots, parts and ingredients'}`;
+      res.line = `free: ${places.length === 1 ? `a cell of ${item} fits` : `${places.length} cells of ${item} fit`} at ${where}${poles.length ? `, with ${poles.length} new ${poles[0]!.name}` : ''}${p.notes.length ? ', see notes' : ', with power, robots, parts and ingredients'}; each would work while there are ${limit}`;
       res.next = 'call again with dry_run false';
       return res;
     }
@@ -546,6 +552,10 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       const w = await h.walkTo({ x: at.x, y: at.y + GROUND.y2 + 3 }, 6, WALK_MS);
       if (!w.ok) refuse(`nothing was placed: on the way to ${spotOf(at)}: ${w.reason}`);
     }
+    // A teammate may have claimed the ground since it was chosen: on the way, or while the string was typed.
+    const taken = async (b: Box, at: Pos) => { const why = await o.claimed?.(b); if (why) refuse(`nothing was placed: ${spotOf(at)}: ${why}. Next: call again`); };
+    for (const q of places) await taken(groundOf(q), q);
+    for (const q of poles) await taken(poleBox(q, q.name === 'substation' ? 2 : 1), q);
     if (poles.length) { // power first: a cell without it is what nobody notices
       const r = await (o.draw ?? robotBuild)(h, { entities: poles, watchSeconds: 0, ...(o.drawing ? { drawing: o.drawing } : {}) });
       if (!r.ok) { if (r.next) res.next = r.next; refuse(`no cell was placed: its poles could not be drawn: ${r.reason}`); }
@@ -569,10 +579,11 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
         if (wrong.length) refuse(`nothing was placed: the blueprint in the hand is not the cell: ${wrong.join('; ')}. Next: tell a person`);
       }
       // The place once more, now on screen: somebody may have built there meanwhile.
-      const now = await readMallSite(h, item, at), taken = [...now.blocks, ...now.ghosts];
-      if (taken.length || now.cells.length > s.cells.length + k) refuse(`nothing was placed: meanwhile there is ${spots(taken.length ? taken : now.cells)}`);
+      const now = await readMallSite(h, item, at), there = [...now.blocks, ...now.ghosts];
+      if (there.length || now.cells.length > s.cells.length + k) refuse(`nothing was placed: meanwhile there is ${spots(there.length ? there : now.cells)}`);
       await h.moveMouse(h.toScreen(middle, await h.view()));
       await pause(200);
+      await taken(groundOf(at), at);
       const v = await h.view(); // the camera follows the body, so the point is worked out again right before the click
       if (v.render_mode !== 'game') refuse('nothing was placed: the map is open. Next: close_map, then call again');
       clicked = true;
@@ -601,7 +612,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     res.ok = true;
     Object.assign(res, { stands, waits });
     count(s, places, spec!.machine);
-    res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are fewer than ${spec!.target}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}`;
+    res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are ${limit}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}`;
     if (!emptied.ok) res.next = `clear the hand (${emptied.reason}), then ${res.next}`;
   } catch (e) {
     res.ok = false;

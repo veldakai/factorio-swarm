@@ -63,17 +63,19 @@ export const requestFor = (amount: number): number => Math.max(Math.ceil(amount)
 
 /** Seconds of work the requester chest holds, so that the machine never waits for a robot; at least this many crafts, about this many pieces at most. */
 const WORK_SECONDS = 60, WORK_CRAFTS = 5, WORK_PIECES = 500;
-/** Pieces in one craft from which a thing that is built or worn, and is made rarely, gets two crafts, or one; from which anything gets one. */
-const RARE_TWO = 10, RARE_ONE = 50, ANY_ONE = 100;
+/** What costs next to nothing: smelted, cut or cast in one step, and the green circuit. */
+const CHEAP = new Set(['iron-plate', 'copper-plate', 'steel-plate', 'copper-cable', 'iron-gear-wheel', 'iron-stick', 'electronic-circuit', 'pipe', 'stone', 'stone-brick', 'plastic-bar']);
+/** A craft of dear parts that takes less than this many seconds gets two. */
+const QUICK_SECONDS = 5;
 /**
- * What the requester chest asks for. Goods that flow (circuits, cable, packs): what the machine uses in a minute. Things that are placed,
- * worn or put into slots (built) are made up to their target and then seldom: five crafts of cheap ones, one or two of dear ones, so that
- * nothing is hoarded. seconds: of one craft on this machine. load: what one robot carries; full loads only.
+ * What the requester chest asks for. Only cheap parts: what the machine uses in a minute, or five crafts of a thing that is placed, worn
+ * or put into slots (built), for that is made up to its target and then seldom; in full robot loads. With one dearer part in it (a
+ * machine, a module, red circuits): one craft, so that nothing of worth lies idle. seconds: of one craft on this machine. load: what one robot carries.
  */
 export function requestsFor(ingredients: { name: string; amount: number }[], o: { seconds: number; built: boolean; load: number }): { name: string; count: number }[] {
-  const pieces = ingredients.reduce((n, i) => n + i.amount, 0);
-  const crafts = pieces > (o.built ? RARE_ONE : ANY_ONE) ? 1 : !o.built ? Math.max(WORK_CRAFTS, Math.min(Math.ceil(WORK_SECONDS / o.seconds), Math.floor(WORK_PIECES / pieces))) : pieces > RARE_TWO ? 2 : WORK_CRAFTS;
-  return ingredients.map((i) => ({ name: i.name, count: crafts === 1 ? requestFor(i.amount) : Math.ceil((i.amount * crafts) / o.load) * o.load }));
+  if (!ingredients.every((i) => CHEAP.has(i.name))) return ingredients.map((i) => ({ name: i.name, count: o.seconds < QUICK_SECONDS ? Math.ceil(i.amount * 2) : requestFor(i.amount) }));
+  const pieces = ingredients.reduce((n, i) => n + i.amount, 0), crafts = Math.min(Math.floor(WORK_PIECES / pieces), Math.max(WORK_CRAFTS, o.built ? 0 : Math.ceil(WORK_SECONDS / o.seconds)));
+  return ingredients.map((i) => ({ name: i.name, count: crafts > 1 ? Math.ceil((i.amount * crafts) / o.load) * o.load : requestFor(i.amount) }));
 }
 type Asked = { name: string; count: number }[];
 /** What a chest asks for less than half as much of as it should: the machine waits for robots. More is no fault, and a little less neither. */

@@ -2982,7 +2982,7 @@ robot-fed mall as ghosts, with every setting. The pattern and its reasons are in
 | `item` | what the cell makes |
 | `x`, `y` | middle of the machine. The cell takes 3 x 6 tiles: 1.5 to the north, 4.5 to the south (the last row stays free to walk in). Both 0 or left out: the tool finds the place |
 | `cells` | how many cells of the item shall stand, 1 to 10. 0 or left out: one, and a second is refused |
-| `target` | each cell works while fewer than this are in its buffer chest; 0: one stack, at most 50 |
+| `target` | the stock of all cells of the item together. Each new cell gets an equal share and works while fewer are in its own buffer chest; one that stands keeps its condition, and `notes` say so. 0: one stack, at most 50, or what the standing cells have |
 | `dry_run` | true: only the map is shown at the place and the place read |
 
 | It is refused when | It is only noted when |
@@ -2999,7 +2999,7 @@ A cell that only waits for robots, with the material in the network, is no reaso
 | Question | Answer |
 | --- | --- |
 | Which place | the one given, when free. Else on the grid of the cells that stand (5 tiles across, 6 down), the nearest first, a place without power counting as 6 tiles farther. Else any free tile |
-| Free means | no thing, ghost, ore, cliff or water on the 3 x 6, no claim of a teammate, no demolisher's area |
+| Free means | no thing, ghost, ore, cliff, water, lava or shallows (Gleba, Fulgora's oil) on the 3 x 6, no claim of a teammate (asked again right before each click), no demolisher's area |
 | Which poles | medium, substation or small: the kind of which there are enough, then the one that needs fewest. Only researched kinds. They start at a pole on the line of the nearest roboport: one that lights the whole cell from there, else a way |
 | What a cell makes | the machine's speed with its modules and bonus, while nothing is missing |
 
@@ -3026,14 +3026,18 @@ nothing: at a cell that stands it compares the cell with the pattern and lists w
 
 | The requester chest asks for | when |
 | --- | --- |
-| what the machine uses in a minute, at least five crafts, at most about 500 pieces, in full robot loads | the item flows on into other recipes (circuits, cable, packs), up to 100 pieces a craft |
-| five crafts, in full robot loads | the item is placed, worn or a module, up to 10 pieces a craft |
-| two crafts, in full robot loads | the same, 11 to 50 pieces |
-| one craft and a tenth, so that nothing is hoarded | the same above 50 pieces (roboport, silo; the owner's laser turret: 22, 13 and 22), or anything above 100 |
+| what the machine uses in a minute, at least five crafts | all parts are cheap: plates of iron, copper and steel, copper cable, gears, sticks, green circuits, pipes, stone, bricks, plastic |
+| five crafts | the same, and the item is placed, worn or a module: it is made up to its target and then seldom |
+| one craft and a tenth, at least one more | any part is dearer (a machine, a module, red circuits, batteries), so that nothing of worth lies idle. The owner's laser turret: 22, 13 and 22 |
+| two crafts | the same, and the machine needs less than 5 s for one |
+
+Cheap parts come in full robot loads, at most about 500 pieces together.
 
 A cell that stands and asks for less than half of that makes its machine wait for robots: its line in
-`cells` says so. A call for its place, or with `cells`, raises the requests at the chest
-([chest_request](#robots)) and lists them in `mended`; `dry_run` only says it. More is left alone.
+`cells` says so. The requests are raised at the chest ([chest_request](#robots)) and listed in
+`mended`: by a call for the cell's own place, and by a call with `cells` only where they are one craft
+and a tenth, as mall_cell once wrote them. Others were set or cleared by somebody and stay. `dry_run`
+only says it. More is left alone.
 
 Not yet confirmed in a client: the way over the shortcut list (its search, icon and box), taken only
 when "Import string" is not first on the bar; a cell on Vulcanus ground beside lava and its own cliffs;

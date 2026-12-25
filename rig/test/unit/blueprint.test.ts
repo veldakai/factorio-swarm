@@ -39,24 +39,24 @@ test('requests: a craft and a tenth, at least one more', () => {
   assert.deepEqual([1, 5, 9, 10, 12, 20, 100].map(requestFor), [2, 6, 10, 11, 13, 22, 110]);
 });
 
-test('goods that flow: a minute of work, at least five crafts, full robot loads', () => {
-  const list = (o: Record<string, number>) => Object.entries(o).map(([name, amount]) => ({ name, amount })), counts = (l: { count: number }[]) => l.map((x) => x.count);
-  const flow = { built: false, load: 4 };
-  assert.deepEqual(counts(requestsFor(list({ 'electronic-circuit': 2, 'plastic-bar': 2, 'copper-cable': 4 }), { ...flow, seconds: 8 })), [16, 16, 32]); // advanced-circuit on assembling-machine-2: 7.5 crafts a minute
-  assert.deepEqual(counts(requestsFor(list({ 'copper-plate': 1 }), { ...flow, seconds: 0.5 / 0.75 })), [92]); // copper-cable: 90 crafts
-  assert.deepEqual(counts(requestsFor(list({ 'advanced-circuit': 5, 'electronic-circuit': 5 }), { ...flow, seconds: 60 })), [28, 28], 'five crafts, however slow');
-  assert.deepEqual(counts(requestsFor(list({ stone: 50 }), { ...flow, seconds: 0.5 })), [500], 'no more than about 500 pieces');
+const parts = (o: Record<string, number>) => Object.entries(o).map(([name, amount]) => ({ name, amount })), counts = (o: Record<string, number>, seconds: number, built = false, load = 4) => requestsFor(parts(o), { seconds, built, load }).map((x) => x.count);
+test('only cheap parts: a minute of work, at least five crafts, full robot loads', () => {
+  assert.deepEqual(counts({ 'electronic-circuit': 2, 'plastic-bar': 2, 'copper-cable': 4 }, 8), [16, 16, 32]); // advanced-circuit on assembling-machine-2: 7.5 crafts a minute
+  assert.deepEqual(counts({ 'copper-plate': 1 }, 0.5 / 0.75), [92]); // copper-cable: 90 crafts
+  assert.deepEqual(counts({ 'steel-plate': 2, 'copper-plate': 20, 'plastic-bar': 5 }, 60), [12, 100, 28], 'five crafts, however slow');
+  assert.deepEqual(counts({ stone: 50 }, 0.5), [500], 'no more than about 500 pieces');
+  assert.deepEqual([counts({ 'iron-plate': 250 }, 1), counts({ 'iron-plate': 251 }, 1)], [[500], [276]], 'one craft where two are more');
+  assert.deepEqual(counts({ 'iron-plate': 1, 'iron-gear-wheel': 1, 'electronic-circuit': 1 }, 0.67, true), [8, 8, 8], 'inserter: placed, so five and not a minute');
 });
 
-test('dear parts of things made rarely: one or two crafts, nothing is hoarded', () => {
-  const list = (...n: number[]) => n.map((amount, i) => ({ name: `part-${i}`, amount })), counts = (n: number[], built = true, seconds = 1) => requestsFor(list(...n), { built, load: 4, seconds }).map((x) => x.count);
-  assert.deepEqual(counts([45, 45, 45]), [50, 50, 50]); // roboport
-  assert.deepEqual(counts([20, 12, 20]), [22, 13, 22]); // laser turret, the owner's own cell
-  assert.deepEqual(counts([1000, 1000, 200, 1000, 1000]), [1100, 1100, 220, 1100, 1100]); // rocket silo
-  assert.deepEqual(counts([10, 5, 6]), [20, 12, 12]); // substation: two
-  assert.deepEqual(counts([1, 1, 1]), [8, 8, 8]); // inserter: five, they cost nothing
-  assert.deepEqual([counts([25, 25]), counts([25, 26]), counts([5, 5]), counts([5, 6])], [[52, 52], [28, 29], [28, 28], [12, 12]], 'the limits: 50 and 10 pieces');
-  assert.deepEqual([counts([100], false, 60), counts([101], false, 60)], [[500], [111]], 'over 100 pieces anything gets one craft');
+test('one dearer part: one craft, two when it takes under 5 s, however few pieces', () => {
+  assert.deepEqual(counts({ 'speed-module': 4, 'assembling-machine-2': 2 }, 0.5 / 0.75, true), [8, 4]); // assembling-machine-3: was 20 and 12
+  assert.deepEqual(counts({ 'speed-module': 4, 'advanced-circuit': 5, 'processing-unit': 5 }, 40, true), [5, 6, 6]); // speed-module-2
+  assert.deepEqual(counts({ 'speed-module': 1, 'iron-plate': 1 }, 5), [2, 2], 'at 5 s one');
+  assert.deepEqual(counts({ 'speed-module': 1, 'iron-plate': 1 }, 4.9, false, 10), [2, 2], 'below it two, not a robot load of modules');
+  assert.deepEqual(counts({ 'steel-plate': 20, battery: 12, 'electronic-circuit': 20 }, 26, true), [22, 13, 22]); // laser turret, the owner's own cell
+  assert.deepEqual(counts({ 'steel-plate': 45, 'iron-gear-wheel': 45, 'advanced-circuit': 45 }, 6.7, true), [50, 50, 50]); // roboport
+  assert.deepEqual(counts({ 'steel-plate': 1000, 'processing-unit': 200 }, 40, true), [1100, 220]); // rocket silo
 });
 
 test('too little is under half', () => {
