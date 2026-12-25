@@ -1,5 +1,6 @@
 // The request groups of a platform's hub, ticked and unticked in its open window (platform_go, ship_request), and a small record on disk of what
-// was left unfinished: groups this tool switched off for a moment and has not seen on again, and since when a rocket's load has stood still.
+// was left unfinished: groups this tool switched off for a moment and has not seen on again, since when a rocket's load has stood still, a ship it
+// paused to change its plan, and a silo it has emptied for a stop that waits for requests.
 // The record survives a stopped call and a restart of the agent, and any agent's next call mends what another left.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -30,7 +31,10 @@ export function groupBoxes(t: Tree): Rect[] {
   return !hub ? [] : descendants(t, hub.i).filter((w) => w.cls === 'agui::CheckBox' && !!w.clip && w.clip.h >= w.rect.h / 2 && ancestry(t, w.i).includes('LogisticGuiSection')).map((w) => w.rect).sort((a, b) => a.y - b.y);
 }
 
-type Records = Record<string, { off?: number[]; load?: { text: string; tick: number; since?: number } }>;
+/** The ship is paused by a call that has not finished. on: that call wanted it on automatic. to: the planet it flew to. */
+export type Paused = { on: boolean; to?: string };
+/** emptied: a silo was emptied for this stay and loads again. */
+type Records = Record<string, { off?: number[]; load?: { text: string; tick: number; since?: number }; paused?: Paused; emptied?: true }>;
 /** Ticks a rocket's load has stood still, and since the plan waits for it in all. */
 export type Load = { still: number; all: number };
 /** FSWARM_SHIPS_FILE moves it (unit tests). */
@@ -38,11 +42,15 @@ const file = (): string => process.env.FSWARM_SHIPS_FILE ?? path.join(RUNTIME, '
 const records = (): Records => readJson<Records>(file()) ?? {};
 function put(key: string, part: Records[string]): void {
   const all = records(), next = { ...all[key], ...part };
-  if (next.off === undefined && next.load === undefined) { if (!all[key]) return; delete all[key]; } else all[key] = next;
+  if (Object.values(next).every((x) => x === undefined)) { if (!all[key]) return; delete all[key]; } else all[key] = next;
   fs.mkdirSync(path.dirname(file()), { recursive: true });
   writeJson(file(), all);
 }
 export const recordOff = (key: string, off: number[] | undefined): void => put(key, { off });
+export const recordPaused = (key: string, paused: Paused | undefined): void => put(key, { paused });
+export const leftPaused = (key: string): Paused | undefined => records()[key]?.paused;
+export const recordEmptied = (key: string, emptied: true | undefined): void => put(key, { emptied });
+export const wasEmptied = (key: string): boolean => records()[key]?.emptied === true;
 export const leftOff = (key: string): number[] => records()[key]?.off ?? [];
 /** For how many ticks this load has stood still and has held the ship in all, as the calls saw it. anew: the count begins now. */
 export function loadStill(key: string, text: string | null, tick: number, anew = false): Load {

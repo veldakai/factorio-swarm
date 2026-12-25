@@ -156,7 +156,7 @@ The first departure came 66 minutes after the build, with 300 magazines sent up 
 | Setting | Value |
 |---|---|
 | Stops | `nauvis`, then `vulcanus`; it goes round by itself |
-| Wait at Nauvis | Until the facts are there: firearm-magazine ≥ 900 in the hub (cargo-ship 800; belt and turrets do not count), 22,000 of each fluid (cargo-ship 13,000), the cargo unloaded, 120 s for the landing pad's goods. At the latest after 40 min (vulcanus-ship 76) with the magazines and 10,000 of each fluid. `platform_go` wires the tanks to the hub and sets it, see [Wired tanks](routines.md#wired-tanks). Without circuit-network: magazines, and time passed, 63 min (cargo-ship 33) |
+| Wait at Nauvis | Until the facts are there: firearm-magazine ≥ 900 in the hub (cargo-ship 800; belt and turrets do not count), 22,000 of each fluid (cargo-ship 13,000), the cargo unloaded, 120 s for the landing pad's goods. At the latest after 40 min (vulcanus-ship 76) with the magazines and 12,000 of each fluid. `platform_go` wires the tanks to the hub and sets it, see [Wired tanks](routines.md#wired-tanks). Without circuit-network: magazines, and time passed, 63 min (cargo-ship 33) |
 | Wait at Vulcanus | Item count: firearm-magazine ≥ 400 and, tanks wired, 6,000 of each fluid, set by `platform_go`, and the cargo: item count of it, at the latest 20 min (without the rest of the cargo), or time passed, 10 min when the call names nothing. cargo-ship arrives with about 510 to 590 in the hub and uses about 8 a minute there. A stop for cargo lets it go when 440 are left, 9 to 18 minutes after it came, loaded or not: iron-plate from Vulcanus keeps it there longer. Under 400 it cannot leave until more come up |
 | Mode | Automatic, not "Paused thrust". A new platform is paused |
 
@@ -406,7 +406,7 @@ Over Vulcanus filling from empty is slow and uncertain, and the ship shoots more
 
 | `platform_go` lets a ship leave | with, of each fluid | Why |
 |---|---|---|
-| Nauvis, a ready layout | `depart_fluid` of its file: 22,000, cargo-ship 13,000. At its latest time by the plan 10,000 | the way out and back; 10,000 are one leg and a reserve |
+| Nauvis, a ready layout | `depart_fluid` of its file: 22,000, cargo-ship 13,000. At its latest time by the plan 12,000 | the way out and back; 12,000 are one leg and about the 6,000 it leaves Vulcanus with. From 10,000 it arrives with 4,600: at the rates above the rest takes 13 minutes, and 500 magazines are under 400 after 12.5, so it could never leave (reckoned, not flown) |
 | Nauvis, any other ship | 12,000 | the most one way out took |
 | Vulcanus, a ready layout | 6,000, and 400 magazines in the hub, 10 in each turret | it makes its own there, and below that it may hang there: a leg used up to 5,400. Not the 9,000 of a fast way back: over Vulcanus the tanks fill ever slower, and the turrets shoot up to 23 magazines a minute |
 | Any other planet, or a ship that is no ready layout | anything, with a warning | nobody has seen it make fuel there: held, it could be locked in |
