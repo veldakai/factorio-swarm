@@ -1,6 +1,9 @@
 // The lead engineer's commands on a running play session: swarm play order, orders, unorder, zone, role and candidate.
 import fs from 'node:fs';
 import path from 'node:path';
+import { Bridge } from './bridge.ts';
+import { sockPath } from './client.ts';
+import { MAX_PLACES, covered, parsePlaces, placeLine, readPlaces, recentTouches, type Place, type PlaceRead, type Touch } from './order-places.ts';
 import { Board, rectOf, type Rect } from '../../agent/src/board.ts';
 import { parseZone, zoneText } from '../../agent/src/zones.ts';
 import { buildCandidate, candidateLines, recordCandidate, sessionTree } from './candidate.ts';
@@ -12,13 +15,14 @@ import { MAIN_ROOT } from './paths.ts';
 import { readSession, sessionDir, type Session } from './play.ts';
 import { parseArgs, flag } from './proc.ts';
 
-const USAGE = `usage: swarm play order [--name play] AGENT TEXT [TEXT ...] [--add] [--alarms "X1,Y1,X2,Y2[;X1,Y1,X2,Y2]"] | order [--name play] --draw TEXT [TEXT ...]
+const USAGE = `usage: swarm play order [--name play] AGENT TEXT [TEXT ...] [--add] [--check] [--anyway] [--alarms "X1,Y1,X2,Y2[;X1,Y1,X2,Y2]"] | order [--name play] --draw TEXT [TEXT ...]
        swarm play orders [--name play] | unorder [--name play] ID
        swarm play zone [--name play] [on | off | AGENT "x -150..-40, y > 100" | AGENT off]  (nothing: show the switch and the zones)
        swarm play role [--name play] [AGENT combat|off]  (nothing: show who holds the combat role)
        swarm play candidate [--name play] [--without ITEM ...] [--allow BRANCH ...]
 An order TEXT holds up to 900 characters and may have line breaks; lists show its first line.
 An order TEXT that begins with URGENT keeps its agent from attacks more than 40 tiles away (6 minutes at most).
+Each place a text names is shown as it is now, with warnings. --check: only show, send nothing. --anyway: send although a worm covers a place.
 --alarms: while the agent has one of these orders to do, alarms call it only to places in these areas; elsewhere only when something fell there and
 no other agent is free. It ends with the order. Zones are off until zone on: then each agent of a wide base answers the alarms of its own area.`;
 
@@ -73,6 +77,41 @@ export async function zoneCommand(board: Board, session: { name: string; agents:
   return [`zones: ${on ? 'on' : 'off'}${lines.length ? '' : on ? ' (none now: every agent answers everywhere)' : ' (every agent answers everywhere)'}`, ...lines];
 }
 
+export type Look = (places: Place[]) => Promise<PlaceRead[]>;
+
+/** Reads through the first of these clients that answers. */
+export async function lookThrough(clients: string[], player: string, places: Place[], ms = 5000): Promise<PlaceRead[]> {
+  let last = 'no client';
+  for (const c of clients) {
+    let b: Bridge | undefined, timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`no answer within ${ms} ms`)), ms); });
+    const read = Bridge.connect(sockPath(c)).then((x) => readPlaces((b = x), player, places));
+    try { return await Promise.race([read, late]); }
+    catch (e) { last = `${c}: ${(e as Error).message}`; }
+    finally { clearTimeout(timer); b?.close(); read.catch(() => {}); }
+  }
+  throw new Error(last);
+}
+
+/** The lines on the places the texts name; held: a worm covers one of them and the order is for an agent. A failed read says so and holds nothing back. */
+export async function orderCheck(agent: string | undefined, texts: string[], look: Look, touches: Touch[]): Promise<{ lines: string[]; held: boolean }> {
+  const all = texts.flatMap((t) => parsePlaces(t, Infinity)), places = all.slice(0, MAX_PLACES);
+  if (!places.length) return { lines: [], held: false };
+  const rest = all.length > places.length ? [`${all.length - places.length} more places not checked`] : [];
+  let reads: PlaceRead[];
+  try { reads = await look(places); }
+  catch (e) { return { lines: [`places not checked: ${(e as Error).message}`], held: false }; }
+  return { lines: [...places.map((p, i) => placeLine(p, reads[i], touches)), ...rest], held: agent !== undefined && reads.some(covered) };
+}
+
+/** swarm play order: shows what is at the named places, and posts unless only checking or held back. */
+export async function orderCommand(board: Board, o: { agent?: string; texts: string[]; add: boolean; alarms: Rect[]; check: boolean; anyway: boolean }, look: Look, touches: Touch[]): Promise<{ lines: string[]; held: boolean }> {
+  const c = await orderCheck(o.agent, o.texts, look, touches);
+  if (o.check) return { lines: [...c.lines, ...(c.held && !o.anyway ? ['a worm covers a place: sending needs --anyway'] : []), 'nothing was sent'], held: false };
+  if (c.held && !o.anyway) return { lines: [...c.lines, 'NOT SENT: a worm covers a place named for the agent; --anyway sends it'], held: true };
+  return { lines: [...c.lines, ...await postOrders(board, o.agent, o.texts, o.add, o.alarms)], held: false };
+}
+
 /** The worktree the session runs from. */
 export function treeOf(s: Session): string {
   const ps = run('ps', ['-ww', '-o', 'command=', '-p', String(s.supervisor)], MAIN_ROOT);
@@ -88,8 +127,8 @@ export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'zone' |
     if (x.startsWith('--')) taking = undefined;
     (taking ?? argv).push(x);
   }
-  const a = parseArgs(argv, ['add', 'draw']);
-  const known = sub === 'order' ? ['name', 'add', 'draw', 'alarms'] : ['name'];
+  const a = parseArgs(argv, ['add', 'draw', 'check', 'anyway']);
+  const known = sub === 'order' ? ['name', 'add', 'draw', 'alarms', 'check', 'anyway'] : ['name'];
   const odd = Object.keys(a.flags).find((f) => !known.includes(f));
   if (odd) throw new Error(`unknown option --${odd}\n${USAGE}`);
   const name = flag(a, 'name') ?? 'play';
@@ -132,6 +171,10 @@ export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'zone' |
     if (!texts.length || (draw && (a.flags.add === true || a.flags.alarms !== undefined))) throw new Error(USAGE);
     if (agent !== undefined && !s.agents.some((x) => x.name === agent)) throw new Error(`no agent ${agent} in session ${name} (${s.agents.map((x) => x.name).join(', ')}); nothing was changed`);
     const alarms = flag(a, 'alarms');
-    (await postOrders(board, agent, texts as string[], a.flags.add === true, alarms === undefined ? [] : parseAreas(alarms))).forEach((l) => console.log(l));
+    const names = s.agents.map((x) => x.name), who = agent ?? names[0] ?? '';
+    const r = await orderCommand(board, { ...(agent === undefined ? {} : { agent }), texts: texts as string[], add: a.flags.add === true, alarms: alarms === undefined ? [] : parseAreas(alarms), check: a.flags.check === true, anyway: a.flags.anyway === true },
+      (places) => lookThrough([who, ...names.filter((n) => n !== who)], who, places), recentTouches(path.join(MAIN_ROOT, 'runtime/games', s.server.name, 'events.jsonl')));
+    r.lines.forEach((l) => console.log(l));
+    if (r.held) process.exitCode = 1;
   }
 }
