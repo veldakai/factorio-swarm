@@ -105,8 +105,9 @@ test('no modules in the bag: named, no walk for them, all else is set', async ()
   const r = await w.run();
   assert.deepEqual(r.settings, { set: 5, open: 1, not_set: ['assembling-machine-2 at 6.5, 0.5: 2 speed-module (none in your bag: bag_request)'] });
   assert.equal(r.open, 'none');
-  w.bag['speed-module'] = 1; // fewer than asked: what there is goes in on the next calls
-  w.state.get('assembling-machine-2@6.5,0.5')!.modules = { empty: 1, items: [{ name: 'speed-module', count: 1 }] };
+  w.bag['speed-module'] = 1; // fewer than asked: what there is goes in, the rest is named
+  assert.deepEqual((await w.run()).settings, { open: 1, not_set: ['assembling-machine-2 at 6.5, 0.5: 1 speed-module (only 1 in your bag: bag_request)'] });
+  w.bag['speed-module'] = 1;
   assert.deepEqual((await w.run()).settings, { set: 1, open: 0 });
 });
 

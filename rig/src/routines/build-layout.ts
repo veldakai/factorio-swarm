@@ -312,7 +312,10 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
     if (s.kind === 'slots') return o.limit ? o.limit(it, s.count!) : limitChest(h as unknown as LimitHands, it, s.count!);
     if (s.kind === 'requests') return o.request ? o.request(it, s.item!, s.count!) : chestRequest(h as unknown as RequestHands, { name: e.name, at: it.position, item: s.item!, count: s.count! });
     if (!states.has(e)) await readStates([k]); // out of sight before the walk: how many are in it already
-    return lack(k, s) ? h.insertInto(it, s.item!, lack(k, s)) : { ok: true };
+    const need = lack(k, s), have = me.inventory.reduce((n, i) => n + (i.name === s.item ? i.count : 0), 0);
+    if (!need) return { ok: true };
+    const r = await h.insertInto(it, s.item!, Math.min(need, have));
+    return r.ok && have < need ? { ok: false, reason: `only ${have} in your bag: bag_request` } : r;
   };
   /** Sets what is open in a group that stands. One that cannot be set is named and stays for the next call. Why it ended early, if it did. */
   const settle = async (k: number): Promise<StopReason | 'time' | undefined> => {
