@@ -255,6 +255,8 @@ The window is opened or raised by a press only, never by the server on its own o
 | Grafana stops while on air | Hidden after two refused requests, 2 to 4 s |
 | Mouse and sound | The pointer is in the picture; the sound is muted |
 | Close it | Close the window as any other. The control server leaves it open when it stops |
+| After closing | Our second Chrome goes on running without a window; Cmd-Q in it ends it |
+| Back to an older version | Take `Grafana` out of `scenes` in `runtime/stream/layout.json` first: an older version refuses the file with it |
 
 **Full screen and Spaces** (what macOS does by its own rules, not tested here). A new window opens on the Space you are on. From a full-screen game macOS takes you to a
 desktop Space, and to the Space of the window when it exists already; your own game's tile stands still until you go back ([Known limits](#known-limits)).

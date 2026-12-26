@@ -293,7 +293,8 @@ export class StreamEngine implements Engine {
       if (d.seen.window !== was) this.fresh(d);
     }
     if (this.due('owners', 1000)) void this.learnOwners();
-    if (this.raiseNew && this.desk(GRAFANA).seen.window) { this.raiseNew = false; void this.raise(); }
+    if (!this.opening) this.raiseNew = false; // too late: the owner is at something else by now
+    else if (this.raiseNew && this.desk(GRAFANA).seen.window) { this.raiseNew = false; void this.raise(); }
     await this.hideWrong();
   }
 
@@ -332,7 +333,7 @@ export class StreamEngine implements Engine {
   private openUntil = 0;
   private get opening(): boolean { return this.now() < this.openUntil; }
   private openProblem = '';
-  /** The window that appears next is brought to the front: a browser that ran already opens it behind. */
+  /** The window that appears while the opening runs is brought to the front, never a later one: a browser that ran already opens it behind. */
   private raiseNew = false;
 
   private browserIs(pid: number): void { if (pid !== this.browser) { this.browser = pid; this.owners.clear(); } }
@@ -363,7 +364,7 @@ export class StreamEngine implements Engine {
     this.openUntil = this.now() + OPENING_MS;
     this.openProblem = '';
     this.raiseNew = this.browser > 0;
-    g.open(this.layout.grafana.url).then(() => { this.at.ps = 0; }, (e) => { this.openUntil = 0; this.openProblem = 'the window could not be opened: ' + (e as Error).message; });
+    g.open(this.layout.grafana.url).then(() => { this.at.ps = 0; }, (e) => { this.openUntil = 0; this.raiseNew = false; this.openProblem = 'the window could not be opened: ' + (e as Error).message; });
     return '';
   }
 
