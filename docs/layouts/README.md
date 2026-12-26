@@ -141,8 +141,8 @@ entities stood with the right direction and recipe after 3 calls, about 7 minute
 hand, the rest by robots. Not yet built in a play session.
 
 - With all 99 roboports of the base in its list robots build it but for the 20 undergrounds (the tool read only 60 of them until 26 Dec 2026).
-- It sets no requests, chest limits or modules: do `chest_requests`, `chest_limits` and `modules` of the
-  file afterwards. It has no field for modules or beacon modules; this layout has no beacons.
+- Its 9 requests, 3 chest limits and 70 modules stand in `chest_requests`, `chest_limits` and `modules`:
+  `build_layout` sets them (modules out of your bag). That was not yet run on this block.
 - The numbers above come from the script-built block. The one built by the tool was not run.
 
 `fulgora-start.json`, `fulgora-scrap.json`, `fulgora-science.json`: the first base on Fulgora at

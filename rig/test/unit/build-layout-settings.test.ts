@@ -209,6 +209,7 @@ test('the fields of the files: rows, and the lists of a whole file by place and 
   assert.deepEqual(kinds(scrap), { filter: 16, slots: 3 });
   assert.equal(kinds(science).slots, 2);
   assert.ok(kinds(science).requests! >= 13);
+  assert.deepEqual(kinds(loadLayout('red-circuits-belt-nauvis')!), { modules: 35, slots: 3, requests: 9 });
   const listed = parseLayout({ surface: 'nauvis', chest_requests: [{ x: 1.5, y: 0.5, request: { ice: 200 } }], chest_limits: [{ x: 0.5, y: 0.5, slots: 2 }], modules: { 'assembling-machine-2': { 'productivity-module': 2 } },
     groups: [{ name: 'g', entities: [{ name: 'passive-provider-chest', x: 0.5, y: 0.5 }, { name: 'requester-chest', x: 1.5, y: 0.5 }, { name: 'assembling-machine-2', x: 5.5, y: 0.5 }] }] }, 't');
   assert.deepEqual(listed.groups[0]!.settings, [{ entry: 0, kind: 'slots', count: 2 }, { entry: 1, kind: 'requests', item: 'ice', count: 200 }, { entry: 2, kind: 'modules', item: 'productivity-module', count: 2 }]);
