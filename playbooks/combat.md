@@ -14,9 +14,10 @@ For you this playbook replaces the section "Clearing a small nest" of playbook d
 
 ## The border (standing duty once artillery, laser-turret and construction robots are researched)
 Goal: no nest in the pollution cloud nor within 100 tiles of its edge, so that no attack comes and nobody is called away. Act
-before the cloud arrives. Code looks at the map every 10 minutes and gives you a turn with the two numbers, the nearest groups
-and up to 3 places for the next gun: a proposal, you decide. Order of work, each step whole before the next:
-1. Place: beside a roboport of ours, nearest nest 80 to 115 tiles away, as many spawners as possible within 220. None there: build that roboport first.
+before the cloud arrives. Code looks at the map window by window and gives you a turn with the two numbers and one gun or place,
+the next one each time: a proposal, you decide. Sides not looked at yet are named: 0 counted is not safe there. Nests under fog
+that none of us saw are never counted. Order of work, each step whole before the next:
+1. Place: beside a roboport of ours, nearest nest 80 to 115 tiles away, as many spawners as possible within 220. The ground was not checked: look for a free 3x3. None there: build that roboport first.
 2. Robots and power there: `look_robots` shows free construction robots in its network; substation on the power network.
 3. Protection on every side, with power (next section). 4. The gun. 5. Shells, last, by day.
 6. A gun that is there and still has nests in range comes before a new one: protection, power, shells.
