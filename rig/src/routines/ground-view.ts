@@ -14,6 +14,12 @@ import type { Pos } from '../senses.ts';
 export const TOO_FAR = ['off screen', 'out of reach'];
 /** How long one try from the map may last. */
 export const GROUND_SECONDS = 40;
+/** One try of set_recipe from the map: it takes about 4 s; one was seen to hang in the window until the 40 s above. */
+export const RECIPE_SECONDS = 20;
+/** How long a stopped try may take to put things back from the map and report: more than the undo of limit_chest (chest-limit.ts). */
+export const GROUND_SETTLE_MS = 5000;
+/** The settle a tool declares (Tool.settleMs): the try's, and leaving the view after it. */
+export const GROUND_TOOL_SETTLE_MS = GROUND_SETTLE_MS + 4000;
 /** After so many tries from the map that failed the character walks. */
 export const TRIES = 2;
 /** The time a tool that makes a setting from the map declares: every try, and the window by hand after a walk (the walk is walkingFirst's own). */
@@ -68,7 +74,7 @@ const same = (a: { name: string; position: Pos } | null, e: Spot): boolean => !!
  * one of the hands ("out of reach") with not_from_map, and the caller may walk. An attack or a stop ends the call without a walk.
  * Which attack stopped a call is remembered for the next ground calls; health and shield count only within a call.
  */
-export async function fromHere<H extends GroundHands, R extends Answer>(h: H, looks: MapLook | undefined, e: Spot, gesture: (h: H) => Promise<R>): Promise<R & FromMap> {
+export async function fromHere<H extends GroundHands, R extends Answer>(h: H, looks: MapLook | undefined, e: Spot, gesture: (h: H) => Promise<R>, seconds = GROUND_SECONDS): Promise<R & FromMap> {
   // A map left open on a ship or another planet: what stands at the place there is not meant.
   if (looks) await h.closeMap().catch(() => {});
   const thing = await meant(h, e);
@@ -78,7 +84,7 @@ export async function fromHere<H extends GroundHands, R extends Answer>(h: H, lo
   if (was) ground.set(h.bridge, { ...was, health: null, shield: null });
   let why = '';
   for (let i = 0; i < TRIES; i++) {
-    const r = await onMap(h, looks, e, thing, ground, gesture);
+    const r = await onMap(h, looks, e, thing, ground, gesture, seconds);
     if ('answer' in r) return r.answer;
     why = r.why;
     if (r.unseen) break;
@@ -87,7 +93,7 @@ export async function fromHere<H extends GroundHands, R extends Answer>(h: H, lo
 }
 
 /** One try: the gesture's answer, or why its window did not open. e: the thing as the gesture names it; thing: where it stands. */
-async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLook, e: Spot, thing: Spot, watched: Watched, gesture: (h: H) => Promise<R>): Promise<{ answer: R & FromMap } | { why: string; unseen?: boolean }> {
+async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLook, e: Spot, thing: Spot, watched: Watched, gesture: (h: H) => Promise<R>, seconds: number): Promise<{ answer: R & FromMap } | { why: string; unseen?: boolean }> {
   const res: ViewResult = { ok: false }, view = platformView(h, res, { alertTiles: BODY_TILES, watched });
   let got: R | undefined, failed = '', unseen = false, own: string | undefined, inside = false; // own: the planet of the character; inside: the window was open once
 
@@ -140,7 +146,7 @@ async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLo
     got = await gesture(withHands(h, { openEntity, closeGui } as Partial<Record<keyof H, unknown>>));
   };
   // A read that fails is a try that failed; its words are kept as they are.
-  await view.run(() => work().catch((err: unknown) => { if (err instanceof Refused || err instanceof Cancelled) throw err; failed = (err as Error).message; }), GROUND_SECONDS);
+  await view.run(() => work().catch((err: unknown) => { if (err instanceof Refused || err instanceof Cancelled) throw err; failed = (err as Error).message; }), seconds, GROUND_SETTLE_MS);
 
   const next = res.next ? { next: res.next } : {}; // the view did not close: said, and nobody walks
   if (res.interrupted) {

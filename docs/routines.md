@@ -1888,7 +1888,8 @@ that a setting is made from where the character stands. Status: proven against a
 | Watch | as in [platform_build](#platform_build): an attack within 25 tiles of the character, health or shield lost during the call, or a stop ends the call at once, without a walk. An attack that lasts stops one call; after that only a newer, nearer one does |
 | Stopped half way | the reason says why it stopped and, when the old setting is not back, what stands now |
 | End | window closed and map left, however the call ends |
-| Time | 40 s for one try, two tries |
+| Time | 40 s for one try (`set_recipe` 20 s), two tries |
+| Time after a stop | `limit_chest` and `set_recipe` have up to 9 s to put back and report (other tools 2 s): from the map the window is opened anew for that |
 | Not from the map | whatever moves items between bag and thing; `rotate`, `upgrade`; a thing on another planet |
 
 ## pad_request

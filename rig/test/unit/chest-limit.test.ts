@@ -98,5 +98,5 @@ test('stopped after any click: the old limit, or none, stands again and is what 
     assert.deepEqual([f.state().limit, f.state().open, f.state().cursor], [done ? 2 : limit, false, null]);
   }
   const g = fake({ limit: 4, stopAfter: 1, gone: true });
-  assert.deepEqual(await limitChest(g.h, chest, 2), { ok: false, reason: `${reason}; the limit could not be read or put back after that (it was: 4 open slots)` });
+  assert.deepEqual(await limitChest(g.h, chest, 2), { ok: false, reason: `${reason}; the limit could not be read or put back after that (it was: 4 open slots, last read: no limit)` });
 });

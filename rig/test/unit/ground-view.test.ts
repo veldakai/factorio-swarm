@@ -4,12 +4,13 @@
 import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fromHere, GROUND_SECONDS, TRIES, withHands, type GroundHands, type MapLook } from '../../src/routines/ground-view.ts';
+import { fromHere, GROUND_SECONDS, GROUND_TOOL_SETTLE_MS, TRIES, withHands, type GroundHands, type MapLook } from '../../src/routines/ground-view.ts';
 import { platformView, type ViewResult } from '../../src/routines/platform-view.ts';
 import { SILO_AUTO_SECONDS } from '../../src/routines/silo-auto.ts';
 import { limitChest, type LimitHands } from '../../src/chest-limit.ts';
 import { Cancelled, inputStop, stoppable } from '../../src/cancel.ts';
 import { Player } from '../../src/player.ts';
+import { setRecipe } from '../../src/recipes.ts';
 
 type Pos = { x: number; y: number };
 const CHEST = { name: 'steel-chest', position: { x: 200.5, y: 40.5 } };
@@ -297,4 +298,38 @@ test('withHands on the real Player: its own state still works, the replaced hand
   const h = withHands(p, { openEntity: async () => ({ ok: false, reason: 'replaced' }) });
   assert.deepEqual([h.name, (await h.openEntity(CHEST) as { reason?: string }).reason, (await h.view()).render_mode], ['a1', 'replaced', 'game']);
   assert.equal(p.openEntity === h.openEntity, false);
+});
+
+test('a stop just after the X was clicked: the old limit is put back from the map, though that takes over 2 s', async () => {
+  const f = fake({ limit: 2 }), stop = new AbortController(), click = f.h.click.bind(f.h);
+  let cut = false;
+  (f.h as any).click = async (p: Pos) => {
+    if (cut) for (const end = Date.now() + 800; Date.now() < end;) { /* a slow server: real time, which the skipped waits do not take */ }
+    await click(p);
+    if (!cut && f.s.open && f.s.limit === undefined) { cut = true; stop.abort(new Cancelled('chat')); }
+  };
+  const c = await stoppable(() => fromHere(f.h, f.looks, CHEST, (h) => limitChest(h as unknown as LimitHands, CHEST, 3)), { hands: {}, limitMs: 60_000, settleMs: GROUND_TOOL_SETTLE_MS, signals: [stop.signal] });
+  assert.deepEqual([c.settled, (c.value as { reason?: string }).reason, f.s.limit], [true, 'stopped: a chat line is waiting', 2]);
+  left(f);
+});
+
+test('set_recipe stopped in the window: the answer says what the machine is set to, and what it was', async () => {
+  const machine = { name: 'assembling-machine-2', position: { x: 1.5, y: 1.5 } };
+  for (const shut of [false, true]) {
+    let recipe = 'iron-gear-wheel', open = false;
+    const window = () => ({ name: machine.name, type: 'assembling-machine', position: machine.position, recipe });
+    const p = {
+      name: 'a1', window: { w: 1280, h: 720, pxPerPt: 2 },
+      bridge: { raw: async (r: { op: string }) => (r.op === 'gui' ? { ok: false, error: 'no' } : { ok: true, result: JSON.stringify({ known: true, enabled: true, can: true, matches: 1, rank: 0, groups: 1, rows: 1 }) }) },
+      self: async () => ({ scale: 1.25 }), view: async () => ({ render_mode: 'game' }), nearby: async () => [], moveMouse: async () => {}, closeGui: async () => ({ ok: true }), tap: async () => {},
+      openEntity: async () => { open = true; return { ok: true, opened: window() }; },
+      opened: async () => (open ? window() : null),
+      click: async () => { recipe = 'copper-cable'; open = !shut; throw new Cancelled('timeout'); },
+    } as unknown as Player;
+    const r = await setRecipe(p, machine, 'pipe') as { ok: boolean; reason?: string; interrupted?: string };
+    assert.deepEqual([r.ok, r.interrupted], [false, 'timeout']);
+    assert.equal(r.reason, 'stopped: the time for this call ran out; ' + (shut
+      ? 'what the machine is set to now was not read (before the call: iron-gear-wheel): look_at it'
+      : 'the machine is set to copper-cable now (before the call: iron-gear-wheel)'));
+  }
 });

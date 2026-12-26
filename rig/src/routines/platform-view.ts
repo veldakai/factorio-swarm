@@ -196,12 +196,12 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     return { surface: surfaceName, hub: hubAt, platform: named[0] };
   };
   /** Runs the routine for at most so many seconds and leaves the view, however it ends; what ended it goes into res. */
-  const run = async (work: () => Promise<void>, seconds: number): Promise<void> => {
+  const run = async (work: () => Promise<void>, seconds: number, settleMs?: number): Promise<void> => {
   try {
     // The remote view hides the body: asked twice a second, and danger stops the step that runs.
     let fight = '';
     const r = await stoppable(work, {
-      hands: h as StopHands, limitMs: seconds * 1000,
+      hands: h as StopHands, limitMs: seconds * 1000, ...(settleMs !== undefined ? { settleMs } : {}),
       watch: async () => { const why = await danger(); if (!why) return undefined; fight = why; return 'alarm'; },
     });
     if (r.why === 'alarm' && fight) { res.interrupted = 'alarm'; refuse(fight); }

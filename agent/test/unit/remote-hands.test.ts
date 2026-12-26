@@ -3,10 +3,12 @@
 import '../../../rig/test/unit/skip-waits.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultTools } from '../../src/tools.ts';
+import { defaultTools, type Tool } from '../../src/tools.ts';
+import { callTool } from '../../src/loop.ts';
+import { Cancelled } from '../../../rig/src/cancel.ts';
 import { fakeHands } from './helpers.ts';
 import { WALK_SECONDS } from '../../src/tools.ts';
-import { GROUND_SECONDS, TRIES } from '../../../rig/src/routines/ground-view.ts';
+import { GROUND_SECONDS, GROUND_TOOL_SETTLE_MS, TRIES } from '../../../rig/src/routines/ground-view.ts';
 
 type Pos = { x: number; y: number };
 const AT = { x: 61, y: 2 };
@@ -125,4 +127,14 @@ test('every tool that sets from the map declares time for both tries, the whole 
     const t = defaultTools().get(name)!;
     assert.ok(t.deadlineSeconds!({ name: 'steel-chest', ...AT, radius: 0 }) >= TRIES * GROUND_SECONDS + WALK_SECONDS + 30, name);
   }
+});
+
+test('a stopped call of a tool with a longer settle still gives its own answer', async () => {
+  for (const name of ['limit_chest', 'set_recipe']) assert.equal(defaultTools().get(name)!.settleMs, GROUND_TOOL_SETTLE_MS, name);
+  const stop = new AbortController();
+  // Real time: the settle is counted by a timer, which the skipped waits would end at once.
+  const slow: Tool = { name: 'limit_chest', description: '', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, settleMs: 20_000,
+    run: async () => { stop.abort(new Cancelled('chat')); await new Promise((r) => setImmediate(r)); return { ok: false, reason: 'put back', interrupted: 'chat' }; } };
+  const c = await callTool(slow, fakeHands({}).hands as never, {}, { limitMs: 60_000, signals: [stop.signal] });
+  assert.equal((c.result as { reason?: string }).reason, 'put back');
 });

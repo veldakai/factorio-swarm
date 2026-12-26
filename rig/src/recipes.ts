@@ -6,6 +6,7 @@
 // gesture and the machine's recipe is the proof. Whatever happens, the machine window is closed
 // before returning.
 import { query, type Pos } from './senses.ts';
+import { Cancelled } from './cancel.ts';
 import { parkMouse, closeModals } from './research.ts';
 import { SHOWN_NAMES, WORDS_LUA, shownName } from './shown-names.ts';
 import { readTree, picker, recipeButton, centre, noteFallback, lastTreeError, type Picker } from './layout.ts';
@@ -128,7 +129,7 @@ async function pickerNow(p: Player, ms: number, field = false): Promise<Picker |
  * try starts from a freshly opened machine; the machine's recipe is the proof. Works at any window
  * size and whatever the dialog's height.
  */
-async function setRecipeOnScreen(p: Player, machine: { name: string; position: Pos }, recipe: string):
+async function setRecipeOnScreen(p: Player, machine: { name: string; position: Pos }, recipe: string, seen: Seen):
   Promise<Result<{ recipe: string; changed: boolean; layout: 'widget'; position?: Pos }>> {
   const info = await query(p.bridge, INFO, { player: p.name, entity: machine.name, recipe, text: shownName(recipe), shown: SHOWN_NAMES });
   if (!info.known) return { ok: false, reason: 'unknown recipe' };
@@ -144,6 +145,7 @@ async function setRecipeOnScreen(p: Player, machine: { name: string; position: P
       const o = await p.openEntity(machine);
       if (!o.ok) return o;
       if (o.opened.type !== 'assembling-machine') return { ok: false, reason: `${machine.name} has no recipe to set` };
+      if (seen.was === undefined) seen.was = o.opened.recipe;
       if (o.opened.recipe === recipe) return { ok: true, recipe, changed: false, layout: 'widget', position: o.opened.position };
       if (o.opened.recipe !== null) { // the picker opens by itself only on a machine without a recipe
         const t = await readTree(p.bridge, p.window.pxPerPt);
@@ -184,25 +186,44 @@ async function setRecipeOnScreen(p: Player, machine: { name: string; position: P
  * recipe's name and clicks the first predicted result (then the next ones if the recipe is not
  * the one asked for). Verified by the machine's recipe. Fails with a reason for an unknown or
  * unresearched recipe, one this machine cannot make, and a machine that is not an assembling
- * machine. Leaves no window open.
+ * machine. Leaves no window open. A call stopped after the window opened says what the machine is set to.
  */
 export async function setRecipe(p: Player, machine: { name: string; position: Pos }, recipe: string):
+  Promise<Result<{ recipe: string; changed: boolean; shift?: number; layout: 'widget' | 'table'; fallback?: string; position?: Pos }>> {
+  const seen: Seen = {};
+  try {
+    return await setRecipeIn(p, machine, recipe, seen);
+  } catch (err) {
+    if (!(err instanceof Cancelled) || seen.was === undefined) throw err;
+    // The stopped call has not closed the window yet: what it shows is what stands.
+    const o = await p.opened().catch(() => null), words = (r: string | null) => r ?? 'no recipe';
+    const stands = o?.name === machine.name
+      ? `the machine is set to ${words(o.recipe)} now (before the call: ${words(seen.was)})`
+      : `what the machine is set to now was not read (before the call: ${words(seen.was)}): look_at it`;
+    return { ok: false, reason: `${err.message}; ${stands}`, interrupted: err.why };
+  }
+}
+
+/** The recipe the machine had when its window first opened; undefined: it never did. */
+type Seen = { was?: string | null };
+
+async function setRecipeIn(p: Player, machine: { name: string; position: Pos }, recipe: string, seen: Seen):
   Promise<Result<{ recipe: string; changed: boolean; shift?: number; layout: 'widget' | 'table'; fallback?: string; position?: Pos }>> {
   // Every control is found on screen with the bridge's gui op; the measured layout is the fallback without it, or when the
   // screen does not show what layout.ts looks for. A fallback is counted (layout.noteFallback) and named in the result.
   let fallback: string;
   if (await readTree(p.bridge, p.window.pxPerPt)) {
-    const w = await setRecipeOnScreen(p, machine, recipe);
+    const w = await setRecipeOnScreen(p, machine, recipe, seen);
     if (w.ok || !w.missing) return w;
     fallback = String(w.reason);
   } else fallback = lastTreeError() || 'no gui op';
   noteFallback('picker', fallback);
-  const t = await setRecipeByTable(p, machine, recipe);
+  const t = await setRecipeByTable(p, machine, recipe, seen);
   return { ...t, layout: 'table', fallback } as Awaited<ReturnType<typeof setRecipe>>;
 }
 
 /** setRecipe by the measured picker layout (PICKER_LAYOUTS), for a bridge without the gui op. */
-async function setRecipeByTable(p: Player, machine: { name: string; position: Pos }, recipe: string): Promise<Result<{ recipe: string; changed: boolean; shift?: number; position?: Pos }>> {
+async function setRecipeByTable(p: Player, machine: { name: string; position: Pos }, recipe: string, seen: Seen): Promise<Result<{ recipe: string; changed: boolean; shift?: number; position?: Pos }>> {
   const key = `${p.window.w}x${p.window.h}@${(await p.self()).scale}`;
   const l = PICKER_LAYOUTS[key];
   const info = await query(p.bridge, INFO, { player: p.name, entity: machine.name, recipe, text: shownName(recipe), shown: SHOWN_NAMES });
@@ -225,6 +246,7 @@ async function setRecipeByTable(p: Player, machine: { name: string; position: Po
       const o = await p.openEntity(machine);
       if (!o.ok) return o;
       if (o.opened.type !== 'assembling-machine') return { ok: false, reason: `${machine.name} has no recipe to set` };
+      if (seen.was === undefined) seen.was = o.opened.recipe;
       if (o.opened.recipe === recipe) return { ok: true, recipe, changed: false, position: o.opened.position };
       let recipeNow = o.opened.recipe;
       let searched = false;

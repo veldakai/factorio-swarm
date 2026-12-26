@@ -4,15 +4,17 @@
 import { readTree, descendants, centre, lastTreeError, type Widget } from './layout.ts';
 import type { Player } from './player.ts';
 import type { Pos } from './senses.ts';
-import { Cancelled, cleanup, inCleanup, SETTLE_MS } from './cancel.ts';
+import { Cancelled, cleanup, inCleanup, } from './cancel.ts';
 
 export type LimitHands = Pick<Player, 'openEntity' | 'opened' | 'closeGui' | 'click' | 'until' | 'self' | 'bridge' | 'window'>;
 export type LimitResult =
   | { ok: true; name: string; position: Pos; open_slots: number; size: number; limited: boolean; contents: { name: string; count: number }[] }
   | { ok: false; reason: string; open_slots?: number };
 
-/** A stopped call has SETTLE_MS to report: the undo gets this much of it (it needs about half a second), closing the window the rest. */
-const UNDO_MS = SETTLE_MS - 600, CLOSE_MS = 300;
+/** What the undo of a stopped call may take: from the map it opens the window anew, which does not fit in SETTLE_MS (limit_chest declares a
+ *  longer settle, ground-view.ts). Beside the chest it needs about half a second. */
+const UNDO_MS = 4000;
+const CLOSE_MS = 300;
 /** The undo after any other error. */
 const ERROR_UNDO_MS = 10_000;
 
@@ -21,6 +23,7 @@ export async function limitChest(h: LimitHands, e: { name: string; position: Pos
   let open: number | undefined; // the open slots as last read
   let undo: ((reason: string) => Promise<LimitResult>) | undefined; // set before the first click
   let stopped = false;
+  let lost = () => ''; // after the first click: which limit stood before, and which was read last
   try {
     // A window closed and opened again cannot have the X armed by an earlier call.
     const shut = await h.closeGui();
@@ -33,7 +36,7 @@ export async function limitChest(h: LimitHands, e: { name: string; position: Pos
     const want = slots === 'none' ? size : slots;
     if (!Number.isInteger(want) || want < 0 || want > size) return { ok: false, reason: `slots must be a whole number from 0 to ${size} for a ${o.opened.name}, or "none"` };
     open = o.opened.limit ?? size;
-    let now = o.opened;
+    let last = open, now = o.opened;
     if (open !== want) {
       const tree = await readTree(h.bridge, h.window.pxPerPt);
       if (!tree) return { ok: false, reason: `cannot read the chest window (${lastTreeError() || 'no gui op'}): clicked nothing`, open_slots: open };
@@ -46,7 +49,7 @@ export async function limitChest(h: LimitHands, e: { name: string; position: Pos
       const click = async (w: Widget, expect: number): Promise<boolean> => {
         await h.click(centre(w.rect));
         const r = await h.until(() => h.opened(), (x) => !!x && (x.limit ?? size) === expect, 1500);
-        if (r.value) { now = r.value; open = r.value.limit ?? size; }
+        if (r.value) { now = r.value; open = last = r.value.limit ?? size; }
         return r.held;
       };
       /** From the limit that stands to another; why it did not come out. */
@@ -61,15 +64,16 @@ export async function limitChest(h: LimitHands, e: { name: string; position: Pos
         return 'the limit did not come out as asked';
       };
       const was = open, words = (n: number) => (n < size ? `${n} open slots` : 'no limit');
+      lost = () => ` (it was: ${words(was)}${last === was ? '' : `, last read: ${words(last!)}`})`;
       /** Puts the old limit back, on the window opened anew: the X is not armed then, and a click just before a stop may not be read yet. */
       const back = undo = async (reason) => {
         open = undefined; // until it is read again
         const o = (await h.closeGui()).ok ? await h.openEntity(e) : undefined;
-        if (!o?.ok) return { ok: false, reason: `${reason}; the limit could not be read or put back after that (it was: ${words(was)})` };
-        open = o.opened.limit ?? size;
+        if (!o?.ok) return { ok: false, reason: `${reason}; the limit could not be read or put back after that${lost()}` };
+        open = last = o.opened.limit ?? size;
         await change(was).catch(async (err) => {
           if (err instanceof Cancelled && !inCleanup()) throw err; // stopped now, not out of time: the catch below runs this once more
-          const x = await h.opened().catch(() => null); if (x) open = x.limit ?? size;
+          const x = await h.opened().catch(() => null); if (x) open = last = x.limit ?? size;
         });
         return { ok: false, reason: open === was ? reason : `${reason}; the old limit is not back: it was ${words(was)}, now it is ${words(open)}`, open_slots: open };
       };
@@ -83,7 +87,7 @@ export async function limitChest(h: LimitHands, e: { name: string; position: Pos
     const reason = (err as Error).message, f = undo;
     stopped = err instanceof Cancelled;
     if (!f) return { ok: false, reason, ...(open === undefined ? {} : { open_slots: open }) };
-    return await cleanup(() => f(reason), stopped ? UNDO_MS : ERROR_UNDO_MS).catch(() => ({ ok: false, reason: `${reason}; the limit could not be read or put back after that` }));
+    return await cleanup(() => f(reason), stopped ? UNDO_MS : ERROR_UNDO_MS).catch(() => ({ ok: false, reason: `${reason}; the limit could not be read or put back after that${lost()}` }));
   } finally {
     await cleanup(() => h.closeGui(), stopped ? CLOSE_MS : ERROR_UNDO_MS).catch(() => {});
   }

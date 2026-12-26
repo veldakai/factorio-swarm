@@ -450,7 +450,7 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
     endSoon = saysUrgent(news) ? 'urgent' : 'order';
     return undefined;
   } : undefined;
-  const c = await stoppable((signal) => endingSoon(() => endSoon, () => tool.run(hands, input, { signal })), { ...rest, hands: hands as StopHands, ...(watch ? { watch } : {}) });
+  const c = await stoppable((signal) => endingSoon(() => endSoon, () => tool.run(hands, input, { signal })), { ...rest, ...(rest.settleMs === undefined && tool.settleMs !== undefined ? { settleMs: tool.settleMs } : {}), hands: hands as StopHands, ...(watch ? { watch } : {}) });
   if (!c.why) {
     if ('error' in c) throw c.error;
     return { result: c.value!, heeded: true };

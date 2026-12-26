@@ -89,7 +89,7 @@ import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts
 import type { Bridge } from '../../rig/src/bridge.ts';
 import { nearTarget } from './near.ts';
 import { limitChestTool } from './limit-tool.ts';
-import { fromHere, GROUND_DEADLINE_SECONDS, TOO_FAR, type GroundHands } from '../../rig/src/routines/ground-view.ts';
+import { fromHere, GROUND_DEADLINE_SECONDS, GROUND_TOOL_SETTLE_MS, RECIPE_SECONDS, TOO_FAR, type GroundHands } from '../../rig/src/routines/ground-view.ts';
 import { setFilterTool } from './filter-tool.ts';
 import { robotsTool } from './robots-tool.ts';
 import { BLIND_CHEST, blindChestLine, downgradeRefusal, filledChest, filledChests, type Planned } from './blind-chest.ts';
@@ -165,12 +165,14 @@ export type Tool = {
   deadlineSeconds?: (input: Record<string, unknown>) => number;
   /** Set on a long tool: asked twice a second while the call runs, a reason stops the call through its signal (a chat line, the character's death). Made anew for every call. */
   watch?: (hands: Hands) => () => Promise<StopReason | undefined>;
+  /** How long a stopped call may take to put back what it changed and report, where 2 s are not enough. */
+  settleMs?: number;
   /** A short call that only an enemy close by or a hit on the body ends (RunTaskOptions.near), not a call for an attack elsewhere. */
   nearOnly?: boolean;
   /** An attack does not end the call, near or far: its own watch says when one must (drive_to: a car outruns it). */
   ownAlarm?: boolean;
   /**
-   * ctx.signal is aborted when the call must stop (rig/src/cancel.ts): the tool ends within 2 s and returns what it did so far. The hands
+   * ctx.signal is aborted when the call must stop (rig/src/cancel.ts): the tool ends within 2 s (or settleMs) and returns what it did so far. The hands
    * know the signal too: after the abort every input throws Cancelled, whether the tool looks at ctx or not.
    */
   run(hands: Hands, input: Record<string, unknown>, ctx?: ToolContext): Promise<ToolResult>;
@@ -2128,13 +2130,14 @@ export const setRecipe: Tool = changing({
   name: 'set_recipe',
   description:
     'Choose what an assembling machine makes: opens its window, opens the recipe picker, searches the recipe and clicks it, then closes the window. ' +
-    'Works from where you stand: a machine out of reach is set on the map ("from_map"). It walks only where the map does not show the place now ("not_from_map" says why). ' +
+    'Works from where you stand: a machine out of reach is set on the map ("from_map"). It walks only when the place is not in sight now, or the map failed twice ("not_from_map" says why). A call that is stopped says what the machine is set to. ' +
     'Afterwards put the ingredients in with insert_into and collect the product with take_from. Changing a recipe beside the machine returns the old contents to your inventory. Fails with "unknown recipe", "recipe not researched", "... cannot make this recipe" or the walk\'s reason.',
   input_schema: schema({ ...target, recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' } }),
   deadlineSeconds: () => GROUND_DEADLINE_SECONDS,
+  settleMs: GROUND_TOOL_SETTLE_MS,
   run: (h, i) => {
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
-    return h.looks.setRecipe(e, i.recipe as string, (p, set) => fromHere(p, h.looks, e, set));
+    return h.looks.setRecipe(e, i.recipe as string, (p, set) => fromHere(p, h.looks, e, set, RECIPE_SECONDS));
   },
 }, ['inventory', 'at']); // the machine's hover panel shows its recipe; around lists names and positions only
 
