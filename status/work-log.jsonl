@@ -1815,3 +1815,8 @@
 {"at":"2026-12-26T01:13:46.427Z","item":"research-other-planet-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"start_research counts known science pack stock across surfaces"}
 {"at":"2026-12-26T01:19:36.123Z","item":"research-other-planet-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing e49864c2"}
 {"at":"2026-12-26T01:21:57.988Z","item":"research-other-planet-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"research texts match held packs"}
+{"at":"2026-12-26T01:39:04.396Z","item":"fall-names-fuel-1","phase":"build","agent":"typescript-builder","model":"claude-sonnet-5-6","note":"fall line names what keeps fuel away"}
+{"at":"2026-12-26T01:41:41.290Z","item":"fall-names-fuel-1","phase":"build","agent":"typescript-builder","model":"claude-sonnet-5-6","note":"committed, waiting for review and lab trial"}
+{"at":"2026-12-26T01:42:15.534Z","item":"fall-names-fuel-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing b4772139"}
+{"at":"2026-12-26T01:44:07.343Z","item":"fall-names-fuel-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fuel sentence names only what is shown to carry fuel; line under 500"}
+{"at":"2026-12-26T01:45:56.177Z","item":"fall-names-fuel-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of 33b82567"}

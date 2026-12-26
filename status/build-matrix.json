@@ -2648,7 +2648,16 @@
           "title": "start_research from another planet knows the packs that lie at the labs",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "research texts match held packs"
+          "note": "research texts match held packs",
+          "loadable": true,
+          "loadableAt": "14adfc09bde06020e915693bdc76629d3a87dd06"
+        },
+        {
+          "id": "fall-names-fuel-1",
+          "title": "The product-fall line names makers that stand without fuel and the inserter whose filter starves them",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "second review of 33b82567"
         }
       ]
     },
