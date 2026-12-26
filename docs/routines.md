@@ -11,6 +11,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 |---|---|---|
 | `gather` | 7 | working; calcite, rocks and ash trees live tested on Vulcanus (see below); the older live tests pass on a peaceful map with version 6, except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 4 | working; live tests pass (see below); the warning about poles is unit tested only |
+| `build_layout` | 1 | unit tested only, against a fake builder (see below) |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 7 | working; unit and live tests pass (see below) |
 | `long_belt` | 2 | working; unit tests pass and live runs over 1000 tiles of natural ground (see [long_belt](#long_belt)) |
@@ -343,6 +344,25 @@ Measured (Factorio 2.1.25, background client, three runs, the last on a client t
 |---|---|
 | 20 mixed entities (drill, belts, underground pair, furnaces, inserters, poles, assembler with recipe), 2 trees | 16.2, 18.7 and 21.9 s: 0.81, 0.93 and 1.09 s an entity |
 | 24 belts, 35 tiles away | 18.1, 18.8 and 18.7 s, map look and walk included |
+
+## build_layout
+
+`buildLayout(hands, {name, from, groups, dryRun})` (`rig/src/routines/build-layout.ts`, tool
+`build_layout`) builds a plan file of `docs/layouts` group by group with `build_plan`.
+Unit tested against a fake builder only; not yet run in the game.
+
+| Case | What happens |
+|---|---|
+| Every call | A dry run of each group first; standing entries are skipped |
+| `from` empty | Starts at the first group not standing; `groups` 0 means 6 |
+| A group fails | The call stops and names group, entries and reasons; call again |
+| `dry_run` | Groups standing and open, and `parts` the bag is short of |
+| Splitter into a standing belt | The belt is taken up, the splitter set at once; on failure the belt is laid again. No splitter in the bag: the belt stays |
+| About 7 minutes used | No further group is started |
+| Unknown name | Lists the layouts |
+
+A part removed on purpose later (the priming pipe) makes its group open again: pass
+`from` to keep the call from rebuilding it.
 
 ## A belt into the side of an underground
 

@@ -41,6 +41,7 @@ import { MAGAZINES } from '../../rig/src/routines/arm.ts';
 import { gearUp, gearHandsOf, CRAFT_WAIT_MS, DEAR } from '../../rig/src/routines/gear-up.ts';
 import { queuedNote, readyIn } from '../../rig/src/craft-queue.ts';
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
+import { buildLayout, BUILD_LAYOUT, DEFAULT_GROUPS, LAYOUT_SECONDS } from '../../rig/src/routines/build-layout.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { BACK_SECONDS, layLongBelt, LEAST_MAGAZINES, LONG_BELT, LONG_MAX, LONG_SECONDS } from '../../rig/src/routines/long-belt.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
@@ -1284,6 +1285,29 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     } as ToolResult;
   },
 }, ['inventory', 'around', 'at']); // builds, turns and sets recipes; ore and map facts are unchanged
+
+/** The build_layout tool: a ready-made plan of docs/layouts, group by group (rig/src/routines/build-layout.ts). */
+export const buildLayoutTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'build_layout',
+  description:
+    'Build a large ready-made plan (a file of docs/layouts) by hand from your bag, group by group: use it instead of build_plan when an order names a layout. ' +
+    'What stands already is skipped, so call it again with the same name until open is none; it stops at the first group with a failure. ' +
+    'Start with dry_run true: it says which groups stand and, in parts, what your bag must hold (ask with bag_request). Read the note of the next group: some carry a condition. An unknown name lists the layouts.',
+  input_schema: schema({
+    name: { type: 'string', description: 'Layout name, for example liquefaction-nauvis.' },
+    from: { type: 'string', description: 'Group number or name to start at. Empty: the first group not standing.' },
+    groups: loose(zeroWhenMissing({ type: 'integer', description: `Groups built at most in this call. 0: ${DEFAULT_GROUPS}.` })),
+    dry_run: { type: 'boolean', description: 'true: only look and list, build nothing.' },
+  }),
+  routine: { name: BUILD_LAYOUT.name, version: BUILD_LAYOUT.version },
+  deadlineSeconds: () => LAYOUT_SECONDS + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
+  async run(h, i, ctx) {
+    const r = await buildLayout(planHands(h), { name: String(i.name ?? ''), from: String(i.from ?? ''), groups: Number(i.groups) || 0, dryRun: i.dry_run === true, ...ctx });
+    const { failed, ...rest } = r;
+    return { ...rest, ...failedOut(failed ?? []), ...(i.dry_run === true ? { dry_run: true } : {}) } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
 
 /** A failed entry as the model reads it. */
 const failedOut = (list: { name: string; position: { x: number; y: number }; reason: string }[]) => {
@@ -2611,7 +2635,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const repairTool = fromSafeSide(plainRepair());
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), robotsTool(),
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildLayoutTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), robotsTool(),
     walkingFirst(openEntity, REACH_WHYS, WALK_FIRST_MAX_TILES, true), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), shipRequestTool(), keepingOtherLooks(walkingFirst(siloAutoTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), bagTool(), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)), laserStrikeTool(chatOrDeath()), removeGhostsTool(chatOrDeath()), // chat does not cut a strike: it ends by itself within minutes

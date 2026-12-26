@@ -381,13 +381,13 @@ const SEEN_THROUGH = new Set(['fight', 'laser_strike']);
 const SHORT = new Set(['place', 'take_from', 'insert_into', 'craft', 'rotate', 'build_ghosts']);
 export const FAR_WAIT_MS = 10_000;
 /** Tools that place things: a change of orders does not cut them, it asks them to end at their next safe point (rig/src/cancel.ts endWanted). */
-const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_ghosts', 'route_belt', 'long_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'upgrade', 'setup_power', 'fix_power', 'rotate', 'pick_up_entity', 'base_layout', 'mall_cell',
+const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_layout', 'build_ghosts', 'route_belt', 'long_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'upgrade', 'setup_power', 'fix_power', 'rotate', 'pick_up_entity', 'base_layout', 'mall_cell',
   'drive_to', 'tank_nest', 'kill_demolisher']); // they end where it is safe
 
 /** Tools whose same call goes on where it was cut and does nothing twice. The model is told so and makes it itself: code never repeats a call, which may ask to be confirmed. */
-const GOES_ON = new Set(['walk_to', 'look_at', 'look_around', 'look_inventory', 'look_by_hand', 'look_production', 'look_map', 'look_robots', 'glance', 'open_entity', 'wait_until', 'rebuild_losses', 'build_ghosts', 'build_plan', 'repair_area', 'mall_cell', 'robot_build']);
+const GOES_ON = new Set(['walk_to', 'look_at', 'look_around', 'look_inventory', 'look_by_hand', 'look_production', 'look_map', 'look_robots', 'glance', 'open_entity', 'wait_until', 'rebuild_losses', 'build_ghosts', 'build_plan', 'build_layout', 'repair_area', 'mall_cell', 'robot_build']);
 /** Of those the ones that go to a place: it may be the one attacked. */
-const TO_A_PLACE = new Set(['build_plan', 'mall_cell', 'walk_to']);
+const TO_A_PLACE = new Set(['build_plan', 'build_layout', 'mall_cell', 'walk_to']);
 const goesOn = (name: string, afterwards = ''): string => (TO_A_PLACE.has(name) ? 'Once no enemy or hit is near that place, the same call goes on with it' : `The same call goes on with it${afterwards}`);
 /** A call the attack cut off is kept over these: after the fight the model is reminded of it once. */
 const KEEPS_CUT = /^(fight|chat|board_message|look_)/;
