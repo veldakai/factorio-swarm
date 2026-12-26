@@ -20,7 +20,7 @@ A rocket-silo fits on both isles (it weighs 10 t, so it is made there).
 
 | Danger | Measured |
 |---|---|
-| Lightning | Every night, 82 s of each 180 s day. A strike does 100 damage; a character without a rod near it died in the second night. It breaks chests, belts, poles and machines too |
+| Lightning | Every night, 82 s of each 180 s day. A strike does 100 damage; a character left without a rod near it was dead after five nights. It breaks chests, belts, poles and machines too |
 | What protects | A lightning-rod: nothing was struck within 21 tiles of one. The four rods below guard the whole scrap isle |
 | The walk | Cross the oil with full health and without a stop; about 40 s. Then stay within 20 tiles of a rod |
 | Power at night only | Rods give power only while it storms. Without accumulators all stands still for 98 s of each day: 20 accumulators for each MW |
@@ -31,12 +31,12 @@ Four rods, places kept free by all later layouts: **-88.5, 49.5; -62.5, 49.5; -8
 
 | Item | Count | kg | For |
 |---|---|---|---|
-| accumulator | 20 | 400 | with four rods: 2 drills and 2 recyclers day and night (0.96 MW) |
+| accumulator | 20 | 400 | with four rods: 2 drills and 2 recyclers day and night (0.96 MW, reckoned; with 4 recyclers, 1.3 MW, they were empty after 67 of 98 s) |
 | big-mining-drill | 2 | 100 | made on Vulcanus only |
 | substation | 3 | 60 | |
-| steel-plate | 40 | 100 | 5 rods, 8 each |
-| copper-cable | 60 | 15 | 5 rods, 12 each |
-| stone-brick | 20 | 40 | 5 rods, 4 each |
+| steel-plate | 40 | 100 | four rods and one spare, 8 each |
+| copper-cable | 60 | 15 | 12 each |
+| stone-brick | 20 | 40 | 4 each |
 | processing-unit | 12 | 40 | 2 recyclers, 6 each |
 | concrete | 10 | 100 | reserve, a recycler takes 20 |
 | electronic-circuit | 60 | 30 | inserters |
