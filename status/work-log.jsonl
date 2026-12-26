@@ -1841,3 +1841,9 @@
 {"at":"2026-12-26T06:31:02.700Z","item":"line-call-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"round 2 review of ceea8b3f..6bf1062f"}
 {"at":"2026-12-26T06:32:52.258Z","item":"line-call-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"round 3: far call keeps its hold when it gets nearer; way points past nests"}
 {"at":"2026-12-26T06:35:33.830Z","item":"line-call-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"round 3: kept hold on far calls"}
+{"at":"2026-12-26T07:29:57.330Z","item":"line-call-reach-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"line calls: check reach before cutting a tool"}
+{"at":"2026-12-26T07:35:05.977Z","item":"line-call-reach-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing line call reach"}
+{"at":"2026-12-26T07:37:27.961Z","item":"line-call-reach-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"stale nest list and own trouble no longer close a cut"}
+{"at":"2026-12-26T07:41:06.994Z","item":"line-call-reach-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review round 2 of 0840d2e2"}
+{"at":"2026-12-26T07:42:25.155Z","item":"liquefaction-block-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"layout measured on a lab copy and committed (phase recorded late)"}
+{"at":"2026-12-26T07:46:29.118Z","item":"line-call-reach-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"round 3: place closes on any nest refusal, team cap of 6 failed cuts an hour"}

@@ -2733,11 +2733,26 @@
         {
           "id": "line-call-1",
           "title": "A broken line far away no longer pulls agents out of urgent orders",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2026-12-26",
           "note": "round 3: kept hold on far calls",
           "loadable": true,
-          "loadableAt": "f5cffc74cd0a196225fb2b2690f4bbe06505dd90"
+          "loadableAt": "4a580c5e3f2374e33bfde3852f96a779ead20b9c"
+        },
+        {
+          "id": "line-call-reach-1",
+          "title": "A cut line calls only an agent that can reach it, and never one on a goal for a side line",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "round 3: place closes on any nest refusal, team cap of 6 failed cuts an hour",
+          "loadable": false
+        },
+        {
+          "id": "liquefaction-block-1",
+          "title": "Coal liquefaction block: exact layout measured on a copy of the save",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "layout measured on a lab copy and committed (phase recorded late)"
         }
       ]
     },
