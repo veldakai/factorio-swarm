@@ -2594,7 +2594,9 @@
           "title": "stream-code test fails now and then after its end",
           "state": "done",
           "changed": "2026-12-26",
-          "note": "finding the uncaught JSON error in stream-code test"
+          "note": "finding the uncaught JSON error in stream-code test",
+          "loadable": true,
+          "loadableAt": "bb5dbf887cc36cb3f1ca99c060d40bc7193654f1"
         },
         {
           "id": "nests-gone-1",
@@ -2635,16 +2637,18 @@
         {
           "id": "bait-alarm-1",
           "title": "The bait block of a running strike calls nobody but its striker",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "re-review of 084d9624: mended bait block"
+          "note": "re-review of 084d9624: mended bait block",
+          "loadable": true,
+          "loadableAt": "bb5dbf887cc36cb3f1ca99c060d40bc7193654f1"
         },
         {
           "id": "research-other-planet-1",
           "title": "start_research from another planet knows the packs that lie at the labs",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "start_research counts known science pack stock across surfaces"
+          "note": "research texts match held packs"
         }
       ]
     },
