@@ -37,14 +37,17 @@ export type OrderWatchOptions = {
   fighting?: () => boolean;
   /** Only a new URGENT order ends this task; a plain one waits for the next (the combat role's attack). */
   urgentOnly?: boolean;
-  /** An open order that has had no task yet and would get one now. With own it lets the task's timed wait be asked about (idle). */
-  untried?: (order: string) => Promise<boolean>;
+  /** Of these open orders those that have had no task yet and would get one now, the one handed out first at the front. With own it lets the
+   *  task's timed wait be asked about (idle). */
+  untried?: (orders: string[]) => Promise<string[]>;
+  /** A wait was ended or refused for an order just named. */
+  onNamed?: () => void;
 };
 
 /** Asked often while a task runs: the one line the model is to hear once the task has to end, else nothing. It stays the same from then on.
  *  inFight: asked from a running fight call; only a new URGENT order (not POWER) counts then.
- *  idle: asked for a wait on nothing but time (wait_until seconds or research): an order newer than the task's own that has had no task is
- *  named, plain ones too, once per order; the task goes on. */
+ *  idle: asked for a wait on nothing but time (wait_until seconds or research): of the orders newer than the task's own that have had no task, the one
+ *  handed out first is named, plain ones too, once per order; the task goes on. */
 export function orderWatch(o: OrderWatchOptions): (inFight?: boolean, idle?: boolean) => Promise<string | undefined> {
   let said: string | undefined;
   const named = new Set<string>();
@@ -53,12 +56,11 @@ export function orderWatch(o: OrderWatchOptions): (inFight?: boolean, idle?: boo
     try { open = await (o.open ?? o.posted)(); } catch { return undefined; }
     const at = open.findIndex((x) => textOf(x) === textOf(own));
     if (at < 0) return undefined;
-    for (const x of open.slice(at + 1).reverse()) {
-      if (named.has(textOf(x)) || !await o.untried!(x)) continue;
-      named.add(textOf(x));
-      return `A newer order for you is open and not begun: ${JSON.stringify(headline(x))}. Do not wait: begin with it. Call finish_task now (status done if your order ${idOf(own)} is done, else blocked) and you get it next.`;
-    }
-    return undefined;
+    const x = (await o.untried!(open.slice(at + 1)))[0];
+    if (!x || named.has(textOf(x))) return undefined;
+    named.add(textOf(x));
+    o.onNamed?.();
+    return `A newer order for you is open and not begun: ${JSON.stringify(headline(x))}. Do not wait. Call finish_task now (status done if your order ${idOf(own)} is done, else blocked) and you get your orders next.`;
   };
   return async (inFight, idle) => {
     if (idle) return o.own && o.untried && !o.fighting?.() ? notBegun(o.own) : undefined;

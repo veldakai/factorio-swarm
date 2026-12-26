@@ -7,6 +7,7 @@ import { runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { callTool, runTask } from '../../src/loop.ts';
 import { calls, type Model, type ModelResponse } from '../../src/model.ts';
+import { askedBeforeFinish } from '../../src/order-pace.ts';
 import { KnownOrders, orderWatch } from '../../src/order-watch.ts';
 import { ToolRegistry, finishTask, type Tool } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -29,14 +30,14 @@ function waiting(ran: unknown[], long = false, started: () => void = () => {}): 
   };
 }
 const watchOf = (open: () => string[], own: string, untried: (x: string) => boolean = () => true) =>
-  orderWatch({ posted: async () => open(), known: new KnownOrders(), own, untried: async (x) => untried(x) });
+  orderWatch({ posted: async () => open(), known: new KnownOrders(), own, untried: async (xs) => xs.filter(untried) });
 const reason = (c: { result: unknown }) => (c.result as { reason?: string }).reason ?? '';
 
 test('a timed wait is refused once, naming the newer order; other waits, the newer order\'s own task and a fight are untouched', async () => {
   for (const until of ['seconds', 'research']) {
     const ran: unknown[] = [], ordered = watchOf(() => [OLD, NEW], OLD);
     const call = () => callTool(waiting(ran), fakeHands().hands, { until }, { limitMs: 5000, ordered });
-    assert.match(reason(await call()), /not begun: "p2: NOW a1: that was fast.*begin with it.*finish_task.*p1/);
+    assert.match(reason(await call()), /not begun: "p2: NOW a1: that was fast.*finish_task.*p1.*your orders next/);
     assert.deepEqual(ran, [], until);
     await call();
     assert.deepEqual(ran, [until], 'the same order refuses only once in a task');
@@ -45,7 +46,7 @@ test('a timed wait is refused once, naming the newer order; other waits, the new
     ['own task of the newer order', 'seconds', watchOf(() => [OLD, NEW], NEW)],
     ['another kind of wait', 'items', watchOf(() => [OLD, NEW], OLD)],
     ['the other order had its task', 'seconds', watchOf(() => [OLD, NEW], OLD, () => false)],
-    ['a fight', 'seconds', orderWatch({ posted: async () => [OLD, NEW], known: new KnownOrders(), own: OLD, untried: async () => true, fighting: () => true })],
+    ['a fight', 'seconds', orderWatch({ posted: async () => [OLD, NEW], known: new KnownOrders(), own: OLD, untried: async (xs) => xs, fighting: () => true })],
   ] as const) {
     const ran: unknown[] = [];
     const c = await callTool(waiting(ran), fakeHands().hands, { until: input }, { limitMs: 5000, ordered });
@@ -88,4 +89,34 @@ test('the order came after the task began: the wait is refused, and after finish
   assert.deepEqual(ran, []);
   assert.match(results[1]!, /not begun: .{0,10}p2: NOW a1/);
   assert.match(prompts[1]!, /Your task now is this order[^\n]*that was fast/);
+});
+
+test('of two newer orders the one handed out next is named, and only it', async () => {
+  const ordered = watchOf(() => [OLD, NEW, 'p3: NOW a1: then the western front'], OLD);
+  assert.match((await ordered(false, true)) ?? '', /not begun: "p2: /);
+  assert.equal(await ordered(false, true), undefined);
+});
+
+test('a wait refused for a newer order lets one finish_task blocked end an order of several lines, and the newer one is next', async () => {
+  const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: { speed: 'relaxed', preferences: [] }, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] };
+  const lines = 'p1: NOW a1:\n1. take the lasers to the pole\n2. wait there for my places';
+  let orders = [lines], tick = 100;
+  const prompts: string[] = [], at: number[] = [], ac = new AbortController(), tools = new ToolRegistry().add(waiting([]), finishTask);
+  let n = 0;
+  const model: Model = { id: 'claude-sonnet-5-5', call: async (req) => {
+    const i = n++;
+    if (req.messages.length === 1) { prompts.push(req.messages[0]!.content as string); at.push(i); }
+    if (i === 0) orders = [lines, NEW];
+    if (i >= 2) ac.abort(new Error('over'));
+    const r: ModelResponse = i === 0 ? calls([['wait_until', { until: 'seconds' }]]) : calls([['finish_task', { status: 'blocked', reason: 'a newer order waits' }]]);
+    return { ...r, model: 'claude-sonnet-5-5' };
+  } };
+  const budget = new Budget({ capUsdPerHour: 1000 }), hands = fakeHands().hands;
+  await runCharter({
+    agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 10) }, signal: ac.signal,
+    limits: { maxAttempts: 1000 }, stay: { waitMs: 1 }, orders: async () => [...orders],
+    runOne: (goal, t, hooks) => runTask({ agent: 'a1', goal, system: 'S', model, tools: askedBeforeFinish(tools, hooks.finish && ((claim) => hooks.finish!(claim, 20))), hands, budget, tracer: t, maxSteps: 20, timeoutMs: 60_000, ...(hooks.ordered ? { ordered: hooks.ordered } : {}) }),
+  });
+  assert.equal(at[1], 2, 'the wait and one finish_task, then the next task');
+  assert.match(prompts[1] ?? '', /Your task now is this order[^\n]*that was fast/);
 });
