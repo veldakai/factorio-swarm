@@ -288,6 +288,13 @@ test('the nest too strong for one block falls by creep in one call or several: t
   for (let i = 1; i < v.w.places.length; i++) for (const l of v.w.places[i]!.lasers) assert.ok(v.w.places[i - 1]!.lasers.some((c) => far(c, l) <= 16), `block ${i + 1}`);
 });
 
+test('a creep tells which lasers its looks found standing, with the tick from before the look, each block once in 10 s', async () => {
+  const told: { lasers: { x: number; y: number }[]; tick: number }[] = [], v = living({ half: 100 });
+  const r = await v.call({ creepSeconds: 1, seen: { tick: async () => 7, tell: async (lasers, tick) => { told.push({ lasers, tick }); } } });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(told.map((x) => [x.tick, x.lasers.length]), [[7, v.w.places[0]!.lasers.length]]);
+});
+
 test('a creep whose block loses more than a third goes no step on: it waits for the mending, and goes on when it is whole; else its ghosts go', async () => {
   for (const heals of [true, false]) {
     let lost = 0;

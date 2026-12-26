@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { LossRead } from '../../../rig/src/losses.ts';
-import type { StrikePlace, StrikeResult } from '../../../rig/src/routines/laser-strike.ts';
+import type { StrikeOptions, StrikePlace, StrikeResult } from '../../../rig/src/routines/laser-strike.ts';
 import { Board } from '../../src/board.ts';
 import { boardTools } from '../../src/board-tools.ts';
 import { calls } from '../../src/model.ts';
@@ -45,6 +45,15 @@ function kit(w: ReturnType<typeof world>, then: () => Promise<StrikeResult>) {
   const tool = laserStrikeTool(undefined, (async (_h: unknown, o: { note?: (p: StrikePlace) => Promise<void> }) => { await o.note?.(PLACE); return then(); }) as never);
   return () => tool.run({ self: async () => ({ tick: 400 }), looks: { memory, changed: () => {} } } as never, { action: 'strike', x: 40, y: -140, dry_run: false });
 }
+
+test('the tool tells the board the lasers that the strike saw standing', async (t) => {
+  const w = world(t), memory = new Memory();
+  useNests(memory, w.board(), 'kit');
+  const tool = laserStrikeTool(undefined, (async (_h: unknown, o: StrikeOptions) => { await o.seen!.tell([{ x: 40, y: -122, power: true }], await o.seen!.tick()); return { ok: true }; }) as never);
+  await tool.run({ self: async () => ({ tick: 400 }), looks: { memory, changed: () => {} } } as never, { action: 'creep', x: 40, y: -140, dry_run: false });
+  const seen = await w.board().losses('x', (b) => (b.lasers ?? []).map(({ x, y, tick, power }) => ({ x, y, tick, power })), { read: true });
+  assert.deepEqual(seen, [{ x: 40, y: -122, tick: 400, power: true }]);
+});
 
 test('a stopped strike leaves its note, another agent clears the ghosts first and only then the note goes', async (t) => {
   for (const [what, end] of [['alarm', async () => ({ ok: false, interrupted: 'alarm' })], ['a throw', async () => { throw new Error('gone'); }]] as const) {

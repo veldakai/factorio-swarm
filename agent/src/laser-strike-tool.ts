@@ -42,11 +42,14 @@ export const laserStrikeTool = (watch: Tool['watch'], strike: typeof laserStrike
     if (!ACTIONS.includes(action)) return { ok: false, reason: `action is one of ${ACTIONS.join(', ')}` };
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: 'x and y are the place on the map: look_threats names the nests' };
     const team = h.looks.memory && nestTeam(h.looks.memory), strikes = team?.board.strikes?.bind(team.board);
+    const looks = team?.board.laserLooks?.bind(team.board);
     const noted: Awaited<ReturnType<typeof noteStrike>>[] = [], dryRun = i.dry_run === true || String(i.dry_run) === 'true';
     let how: Pick<StrikeResult, 'clean' | 'remains' | 'holds'> = {}, held: boolean[] | undefined;
     try {
       const from = DRAWS.includes(action) && team && strikes ? await heldNear({ strikes }, team.agent, { x, y }).catch(() => []) : [];
       const { built, clean, remains, holds, held: each, ...r } = await strike(strikeHands(h), {
+        // What the call sees stand is off the fallen count of a bait block (bait-call.ts).
+        ...(team && looks ? { seen: { tick: async () => (await h.self()).tick, tell: (lasers, tick) => looks(team.agent, lasers.map((l) => ({ ...l, tick }))) } satisfies StrikeOptions['seen'] } : {}),
         action, x, y, dryRun, drawing: (ghosts) => drawnForRobots(h.looks, ghosts), ...(from.length ? { from } : {}),
         ...(team && strikes ? { note: async (place: StrikePlace) => { noted.push(await noteStrike({ board: { strikes }, agent: team.agent }, place, (await h.self()).tick)); } } : {}),
       });

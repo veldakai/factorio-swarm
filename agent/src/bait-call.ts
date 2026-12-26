@@ -1,5 +1,5 @@
 // Only the living bait of a running strike is silent: its own lasers and poles, at their noted places (Board.attackLook). Everything else near it,
-// a drill or a gun turret, calls as anywhere. The block calls once, when it is lost: a pole or substation of it or a roboport at it destroyed, or
+// a drill or a gun turret, calls as anywhere. The block calls once, when it is lost: a pole or substation of it (of its way back too) or a roboport at it destroyed, or
 // more than half of its lasers fallen and not rebuilt, however long that took. Then the striker, else the nearest within BAIT_CALL_TILES.
 import { LASER } from '../../rig/src/routines/strike-plan.ts';
 import { STRIKE_KEPT_MS, type StrikeNote } from './strike-note.ts';
@@ -21,11 +21,12 @@ const inBlock = (box: StrikeNote['box'], p: Pos): boolean =>
 export const living = (n: StrikeNote, now: number): boolean =>
   !!n.bait && n.lostAt === undefined && n.given_up === undefined && (!!n.holds || (!n.left && n.asleep === undefined)) && now - (n.asleep ?? n.seen) <= STRIKE_KEPT_MS;
 
-const isPole = (n: StrikeNote, a: BaitAlert): boolean => n.poles.some((p) => p.name === a.name && same(p, a));
+/** A pole of the block or of its way back: without either it may go dark. */
+const isPole = (n: StrikeNote, a: BaitAlert): boolean => [...n.poles, ...n.ways].some((p) => p.name === a.name && same(p, a));
 const isRoboportLost = (n: StrikeNote, a: BaitAlert): boolean => a.type === 'entity_destroyed' && a.name === 'roboport' && inBlock(n.box, a);
 /** The alert is the block's: a part of it at its noted place, or the roboport at it destroyed. */
 export const covers = (n: StrikeNote, a: BaitAlert): boolean =>
-  (a.name === LASER && n.lasers.some((l) => same(l, a))) || isPole(n, a) || n.ways.some((p) => p.name === a.name && same(p, a)) || isRoboportLost(n, a);
+  (a.name === LASER && n.lasers.some((l) => same(l, a))) || isPole(n, a) || isRoboportLost(n, a);
 
 /** Counts the block's fallen lasers on its note: one seen standing or hit after its fall is rebuilt and off the count. True: the block is lost. */
 export function countBait(n: StrikeNote, alerts: BaitAlert[], seen: (Pos & { tick: number; dead?: boolean })[]): boolean {

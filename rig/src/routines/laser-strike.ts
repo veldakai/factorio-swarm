@@ -88,6 +88,7 @@ const CANDIDATE_GROUPS = 3;
 const NO_PACKS = 'for a creep keep repair packs out of the roboport and the store until the nest is dead; bait is replaced, not mended';
 /** So long a creep waits between two stages for robots that fly or charge, when its network has this many at all. */
 export const IDLE_SECONDS = 40;
+export const SEEN_MS = 10_000;
 const IDLE_FLEET = 10;
 const KEEP_FILLED = "To keep the store filled without trips: a buffer-chest there with chest_request for these amounts, when the roboport's network also reaches the mall; robots build from it. They never take from a requester-chest: from that an inserter has to fill a passive-provider-chest";
 const NATURAL = /^(tree|dead-|dry-|.*-rock|rock-|.*-tree)/;
@@ -100,6 +101,7 @@ export type StrikePlace = { box: Box; lasers: Pos[]; poles: Thing[]; ways: Thing
 export type StrikeOptions = { x: number; y: number; action: 'strike' | 'creep' | 'take_back' | 'outpost' | 'sweep'; dryRun?: boolean; place?: StrikePlace;
   /** Told of the whole block before the first ghost, so that whoever comes later can take it away. A throw: nothing is drawn. */ note?: (place: StrikePlace) => Promise<void>;
   /** Told of every ghost before the first is drawn: the team leaves them to the robots. */ drawing?: (ghosts: Spot[]) => Promise<void>; /** Blocks of earlier calls that held when somebody last looked (strike-note.ts): one of them that still does is gone on with. */ from?: StrikePlace[];
+  /** Told which lasers a look found standing, per block at most once in SEEN_MS; the tick is read before the look. */ seen?: { tick: () => Promise<number>; tell: (lasers: (Pos & { power: boolean })[], tick: number) => Promise<void> };
   /** For tests. */ creepSeconds?: number; idleSeconds?: number; watchSeconds?: number; build?: typeof robotBuild; /** For measurements in the lab: so many lasers, whatever the rule says. */ lasers?: number };
 export type StrikeHands = RobotBuildHands;
 export type StrikeResult = ViewResult & {
@@ -295,6 +297,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     } catch { return []; }
   };
   const own = platformView(h, res, { alertTiles: BODY_TILES, expected }), { refuse, guard, until, pointOf, screen } = own;
+  const toldAt = new Map<string, number>(), blockKey = (b: StrikePlace) => `${b.box.left_top.x},${b.box.left_top.y}`;
   const showMap = async (box: Box) => {
     const m = await h.looks.map(box, { refresh: true, keepOpen: true });
     if (!m.ok) refuse(`the map did not show the place (${m.reason}). Next: call again`);
@@ -800,6 +803,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const centre = nest.length ? { x: nest.reduce((s, foe) => s + foe.x, 0) / nest.length, y: nest.reduce((s, foe) => s + foe.y, 0) / nest.length } : aim;
     const alive = (now: Now) => nest.filter((e) => now.foes.some((f) => dist(e, f) < 0.6));
     return async () => {
+      const due = o.seen ? [p, ...before].filter((b) => Date.now() - (toldAt.get(blockKey(b)) ?? -Infinity) >= SEEN_MS) : [];
+      // A tick that cannot be read: nothing is told this time.
+      const tick = due.length ? await o.seen!.tick().catch(() => undefined) : undefined;
       const now = await readStrikeNow(h, list, { box: p.box, ...(main ? { grid: main.grid } : {}), at: centre, radius: NEST_TILES + 20, known, ...(creeping ? { units: true } : {}) });
       const l = now.spots.slice(0, n);
       count = { stand: l.filter((s) => s.state === 'up').length, power: l.filter((s) => s.state === 'up' && s.power).length, shot: l.filter((s) => s.shot).length };
@@ -808,6 +814,17 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       res.nest = { killed: said(nest.filter((e) => !left.includes(e))), left: left.map((e) => `${e.name ?? (e.worm ? 'worm' : 'spawner')} at ${round(e)}`) };
       const up = all.filter((_, i) => now.spots[i]?.state === 'up').map(({ name, x, y }) => ({ name, x, y }));
       res.built = [...(res.built ?? []).filter((b) => !all.some((t) => dist(t, b) < 0.1)), ...up];
+      if (tick !== undefined) {
+        const up: (Pos & { power: boolean })[] = [];
+        let k = all.length;
+        for (const b of [p, ...before]) {
+          const spots = b === p ? l : now.spots.slice(k, k += b.lasers.length);
+          if (!due.includes(b)) continue;
+          toldAt.set(blockKey(b), Date.now());
+          b.lasers.forEach(({ x, y }, j) => { if (spots[j]?.state === 'up') up.push({ x, y, power: !!spots[j]!.power }); });
+        }
+        if (up.length) await o.seen!.tell(up, tick).catch(() => undefined);
+      }
       let i = all.length;
       if (creeping) res.held = steps.map((b) => {
         const mine = isThis(b) ? [] : now.spots.slice(i, i += b.lasers.length).filter((s) => s.state === 'up'), up = isThis(b) ? count.stand : mine.length, lit = isThis(b) ? count.power : mine.filter((s) => s.power).length;

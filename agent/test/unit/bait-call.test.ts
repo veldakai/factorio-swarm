@@ -122,3 +122,19 @@ test('overlapping blocks: the second one\'s substation destroyed calls, the firs
   assert.deepEqual(await calls(look, [hit(7, -546, -242, 'substation', FELL)]), { ...NOBODY, otto: true });
   assert.deepEqual(await calls(look, [hit(9)]), NOBODY, 'the first still lives');
 }));
+
+test('a destroyed pole of the way back is the loss, as the substation is', async () => {
+  const way = { name: 'medium-electric-pole', x: -565.5, y: -230.5 };
+  await world(async ({ look }) => {
+    assert.deepEqual(await calls(look, [hit(5, way.x, way.y, way.name)]), NOBODY, 'a hit is silent');
+    assert.deepEqual(await calls(look, [hit(7, way.x, way.y, way.name, FELL)]), { ...NOBODY, otto: true });
+  }, { ways: [way] });
+});
+
+test('rebuilt without a hit and seen by a creep read: never counted up to the loss', () => world(async ({ b, look }) => {
+  for (let i = 0; i < 4; i++) {
+    const tick = 100 * (i + 1);
+    assert.deepEqual(await calls(look, [fall(tick, i)]), NOBODY, `laser ${i}`);
+    await b.laserLooks('kit', [{ ...LASERS[i]!, tick: tick + 50, power: true }]);
+  }
+}));
