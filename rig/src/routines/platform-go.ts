@@ -131,7 +131,7 @@ export function notAboard(launched: Launched[], platform: string, at: string, ti
   return Object.entries(sent).filter(([n, k]) => !USED_UP.test(n) && n !== FOUNDATION && !(plates && n === PLATE) && (stock[n] ?? 0) < k).map(([n, k]) => `${stock[n] ?? 0} of ${k} ${n}`);
 }
 export type GoResult = ViewResult & {
-  line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean;
+  line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean; /** Set when the launched cargo was looked for in the hub in this call. */ cargo_checked?: boolean;
   fuel?: number; oxidizer?: number; thrusters?: Ready['thrusters']; turrets?: Ready['turrets']; hub_magazines?: number; /** With start true: what the hub holds, without the ship's critical spares. */ hub_cargo?: Record<string, number>; /** What the hub must hold to leave where it is, as used in this call. */ min_magazines?: number;
   /** The ready layout this ship is, when it is one. */ layout?: string;
   damaged?: string[]; /** What is missing or broken; line, note and reason say whether it holds the platform. */ not_ready?: string[]; note?: string;
@@ -1177,6 +1177,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       gate.note();
       if (!gate.again) refuse(`not started, nothing was changed: not all aboard ${res.platform}: the hub holds ${gone.join(', ')} sent up by rocket in the last ${LAUNCHED_TICKS / 3600} minutes (the pad below may have taken it, see pad_request; a rocket still on its way takes about 35 s). To start all the same, make the same call again within 2 minutes`);
     }
+    if (o.start && now.at !== null) res.cargo_checked = true;
     if (wired && open.length && plain.some((x) => x.planet === HOME)) {
       await h.tap('toggle-menu');
       if (!(await until(() => readHub(h), (x) => x === null, 1500)).held) refuse(`the hub window did not close. Nothing was changed. ${again}`);

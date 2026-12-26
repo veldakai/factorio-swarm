@@ -72,8 +72,9 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       const r = await go(powerHands(h) as unknown as GoHands, {
         platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.turn_round) === 'true' ? { turnRound: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}), ...(launched.length ? { launched } : {}),
       });
-      // A start, not a look or a longer stop, is done with all that was launched; a ship seen elsewhere with what was launched here.
-      const started = r.ok && r.started && String(i.start) === 'true' && String(i.dry_run) !== 'true' && String(i.hold) !== 'true';
+      // A start whose cargo was looked for is done with all that was launched; a ship seen elsewhere with what was launched here.
+      const started = r.ok && r.cargo_checked;
+      delete r.cargo_checked;
       if (r.platform && (started || r.state)) {
         try { markShip(h, r.platform, started ? undefined : r.at); }
         catch (e) { r.note = [r.note, `the launches for this ship could not be marked (${(e as Error).message})`].filter(Boolean).join('. '); }

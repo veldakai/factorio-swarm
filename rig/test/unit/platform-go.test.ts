@@ -1422,6 +1422,8 @@ test('the order given again after the ship has come to its first stop: done alre
   const order: Stop[] = [{ planet: 'nauvis', wait_seconds: 3300 }, { planet: 'vulcanus', item: PLASTIC.item!, count: 2500 }];
   const f = over(), r = await platformGo(f.h, { stops: order, start: true, goAnyway: true });
   assert.deepEqual([r.ok, f.s.history, f.s.automatic], [true, [], true], r.reason);
+  assert.equal(r.cargo_checked, undefined); // the hub was not looked through: the launches stay
+  assert.equal((await platformGo(over().h, { start: true })).cargo_checked, undefined);
   assert.match(r.line!, /^done already, nothing was changed: .*arrived here, its wait began 8 s ago, unloading: 200 low-density-structure, 100 processing-unit still on board\. It leaves when all of this holds: nauvis \(waits 3300 s/);
   // For another first stop it is a new order that sends it off. Paused it keeps the stop it stands at and goes on automatic.
   for (const [ask, automatic, first] of [[[order[1], order[0]], true, 'vulcanus'], [order, false, 'nauvis']] as [Stop[], boolean, string][]) {
@@ -1787,8 +1789,9 @@ test('cargo launched and gone: not started once, named as not aboard; the same c
   assert.ok(r.hub_cargo![MAG] > 0);
   assert.deepEqual([f.s.automatic, f.s.history], [false, []]);
   ended(f);
+  assert.equal(r.cargo_checked, undefined);
   const again = await platformGo(f.h, input);
-  assert.equal(again.started, true, again.reason);
+  assert.deepEqual([again.started, again.cargo_checked], [true, true], again.reason);
 });
 
 test('cargo launched and there, or launched long ago, to another ship, elsewhere or in another game: it starts and lists the hub', async () => {

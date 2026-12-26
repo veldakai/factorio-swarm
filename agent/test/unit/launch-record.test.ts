@@ -58,7 +58,8 @@ test('a start, and a ship seen elsewhere, are done with what was launched before
   assert.equal(await left({ ok: true, state: 'paused', at: 'nauvis', started: false }, { start: false }), 1);
   assert.equal(await left({ ok: false, state: 'waiting at station', at: 'nauvis', started: true }, { start: true }), 1);
   assert.equal(await left({ ok: true, state: 'waiting at station', at: 'nauvis', started: true }, { start: true, dry_run: true }), 1);
-  assert.equal(await left({ ok: true, state: 'waiting at station', at: 'nauvis', started: true }, { start: true }), 0);
+  assert.equal(await left({ ok: true, state: 'waiting at station', at: 'nauvis', started: true }, { start: true }), 1, 'done already, or no stops: the cargo was not looked for');
+  assert.equal(await left({ ok: true, state: 'waiting at station', at: 'nauvis', started: true, cargo_checked: true }, { start: true }), 0);
   await send();
   assert.equal(await left({ ok: true, state: 'waiting at station', at: 'vulcanus' }, { dry_run: true }), 0);
   await send();
