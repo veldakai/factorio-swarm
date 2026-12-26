@@ -1467,7 +1467,7 @@ async function moveEmpty(h: Hands, i: Record<string, unknown>, ctx?: ToolContext
 export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_mine',
   description:
-    `Build a mine of ${MINE_MIN} to ${MINE_MAX} electric mining drills, or of the big mining drills that replace them, on an ore patch: belts across it with drills on both sides, small poles that power them, and one output belt (both lanes) to route_belt on from. ` +
+    `Build a mine of ${MINE_MIN} to ${MINE_MAX} electric mining drills, or of the big mining drills that replace them, on an ore patch: belts across it with drills on both sides, small poles that power them (medium ones when your bag has no small ones and cannot make them), and one output belt (both lanes) to route_belt on from. ` +
     'Give the ore, a point on the patch and the side the output leaves to. It hovers a few ore tiles to read their amounts, takes the richest rows first, leaves out rows that would run dry within 30 minutes and places that would also mine another ore, and clears trees and rocks in the way. ' +
     `Big mining drills first: made in a foundry on Vulcanus, one brings as much as five electric ones and uses up half the ore. drills always counts electric ones: ${bigFor(15)} big ones are built for 15. drill "auto" takes big ones when your bag holds enough for this mine, else electric ones, and big_drills_missing says how many to fetch. ` +
     'drills is the number of NEW drills: drills that stand on the patch already are not counted. Only the same call again, with the same arguments, counts its own drills and completes a half-built mine. ' +

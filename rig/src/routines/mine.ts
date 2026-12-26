@@ -1,4 +1,4 @@
-// Routine build_mine (plain code, no model): rows of big or electric mining drills along belts on an ore patch, small poles that power them,
+// Routine build_mine (plain code, no model): rows of big or electric mining drills along belts on an ore patch, electric poles (small, or medium where no small ones are) that power them,
 // and one output belt to route on from. It is safe to call again: what stands already is kept and the rest is added.
 //
 // Design (drawn with the output to the east; every other side is the same turned):
@@ -19,8 +19,10 @@ import type { PlanEntry, Problem } from './build-plan.ts';
 import { billOf, boxAround, buildParts, cellAt, lacking, lookGround, parts, routeBelt, said, showBox, TAKEN, type Built, type Ground, type RouteHands, type Route, type NoRoute } from './belt-route.ts';
 import { lanesAt, type Lanes } from './smelter.ts';
 import { DRILLS } from '../dry-drills.ts';
+import { loadGameData, type Recipe } from '../gamedata.ts';
+import { shortfall } from '../craft-why.ts';
 
-export const MINE = { name: 'build_mine', version: 2 } as const;
+export const MINE = { name: 'build_mine', version: 3 } as const;
 export const MIN_DRILLS = 4;
 export const MAX_DRILLS = 60;
 /** One electric mining drill: 0.5 ore a second. */
@@ -44,8 +46,8 @@ export const bigFor = (electric: number, ore = ''): number => {
 };
 const countFor = (drill: DrillName, o: { drills: number; ore: string }) => (drill === BIG ? bigFor(o.drills, o.ore) : o.drills);
 const plainName = (drill: DrillName) => (drill === BIG ? 'big mining drills' : 'electric mining drills');
-const POLE = 'small-electric-pole', BELT = 'transport-belt', UNDER = 'underground-belt', SPLITTER = 'splitter';
-/** Small pole: supplies 5x5, wires reach 7.5. */
+const POLE = 'small-electric-pole', MEDIUM = 'medium-electric-pole', BELT = 'transport-belt', UNDER = 'underground-belt', SPLITTER = 'splitter';
+/** Small pole: supplies 5x5, wires reach 7.5. A medium one (7x7, 9) does all of that, so it stands on the same places. */
 const WIRE = 7.4, SUPPLY = 2;
 /** Tiles a basic underground pair passes under. */
 const UNDERPASS = 4;
@@ -465,7 +467,9 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
 
   // ----- poles -----
   const poles: PlanEntry[] = [], standingPoles = w.entities.filter((e) => e.type === 'electric-pole').map((e) => back(e));
-  const poleAt = (u: number, v: number): PlanEntry => ({ name: POLE, ...spin(u, v) });
+  /** A small or medium pole that stands is kept under its own name. */
+  const standingName = polesAt(w.entities);
+  const poleAt = (u: number, v: number): PlanEntry => { const p = spin(u, v); return { name: standingName.get(tileKey(p)) ?? POLE, ...p }; };
   const poleFree = (u: number, v: number) => { const e = poleAt(u, v); return isThere(e) || (!used.has(tileKey(e)) && fits(e)); };
   const place = (u: number, v: number) => { if (!poles.some((p) => p.x === poleAt(u, v).x && p.y === poleAt(u, v).y)) put(poles, poleAt(u, v)); };
   const lines = new Map<number, { us: number[]; link: number }>();
@@ -526,6 +530,30 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
     belts, drills, poles, standing: planned.filter(isThere).length, output: { position: { x: last.x, y: last.y }, direction: last.direction as Dir }, trunks: n,
     perMinute, notes,
   } };
+}
+
+// ---------- which pole ----------
+
+/** The small and medium poles that stand, by "x,y" of their tile. */
+const polesAt = (entities: Stand[]) => new Map(entities.filter((e) => e.type === 'electric-pole' && (e.name === POLE || e.name === MEDIUM)).map((e) => [key(Math.floor(e.x), Math.floor(e.y)), e.name]));
+/** Planets where no wood grows. */
+const TREELESS = ['vulcanus', 'fulgora'];
+
+/**
+ * The pole for the n that are still to be built: small when the bag holds them or they can be crafted from it, else medium on
+ * the same terms. neither: none of both; the pole is then the one to fetch, medium where no trees grow, and both are named.
+ */
+export function choosePole(n: number, bag: Map<string, number>, surface: string, recipes: Record<string, Recipe>): { pole: string; neither?: string } {
+  const can = (pole: string) => {
+    const lack = n - (bag.get(pole) ?? 0), r = recipes[pole];
+    if (lack <= 0) return true;
+    return !!r && !shortfall(recipes, pole, Math.ceil(lack / (r.results[0]?.amount || 1)), bag, new Set(['crafting'])).short.length;
+  };
+  const found = [POLE, MEDIUM].find(can);
+  if (found) return { pole: found };
+  const order = TREELESS.includes(surface) ? [MEDIUM, POLE] : [POLE, MEDIUM];
+  const made = (pole: string) => { const r = recipes[pole]; return r ? ` (${r.results[0]?.amount || 1} made of ${r.ingredients.map((i) => `${i.amount} ${i.name}`).join(' and ')})` : ''; };
+  return { pole: order[0]!, neither: `no pole for this mine in the bag, and none can be crafted from it: it takes ${order.map((p) => `${n} ${p}${made(p)}`).join(' or ')}` };
 }
 
 // ---------- the look ----------
@@ -709,12 +737,23 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     const inBag = countFor(BIG, o) - ((await lacking(h, { [BIG]: countFor(BIG, o) }))[BIG] ?? 0);
     const planned = chooseMine({ ground: gr, ore, entities, amounts: amounts.seen }, o, saved, inBag);
     if (!planned.ok) return fail(planned.reason);
-    const { plan, completes, mine: which, say } = planned, drill = plan.drill, all = entriesOf(plan);
+    const { plan, completes, mine: which, say } = planned, drill = plan.drill;
+    // The pole is chosen by what the bag holds now, also for a remembered plan; a pole that stands stays what it is.
+    const stoodPoles = polesAt(entities), nameAt = (p: PlanEntry) => stoodPoles.get(key(Math.floor(p.x), Math.floor(p.y)));
+    const newPoles = plan.poles.filter((p) => !nameAt(p)).length, me = await h.self();
+    const bag = new Map<string, number>();
+    for (const i of [...me.inventory, ...(me.cursor ? [me.cursor] : [])]) bag.set(i.name, (bag.get(i.name) ?? 0) + i.count);
+    let recipes: Record<string, Recipe> = {};
+    try { recipes = loadGameData().recipes; } catch { /* no game data: only what the bag holds counts */ }
+    const choice = newPoles ? choosePole(newPoles, bag, me.surface, recipes) : { pole: POLE };
+    plan.poles = plan.poles.map((p) => ({ ...p, name: nameAt(p) ?? choice.pole }));
+    const all = entriesOf(plan);
     // Kept as planned: the notes added below are of this call only.
     const keep: SavedMine = { plan: { ...plan, notes: [...plan.notes] }, completes };
     sum.mine = which; sum.drill = drill;
     if (planned.bigMissing) sum.bigMissing = planned.bigMissing;
     plan.notes.unshift(...say);
+    if (choice.neither) plan.notes.push(choice.neither);
     short = () => shortNote(countFor(drill, o), plan, plan.drills.filter((e) => stoodDrills.has(key(e.x, e.y))).length + (b.placed[drill] ?? 0), completes);
     if (which === 'completed') plan.notes.unshift('an unfinished mine of this ore and output side stands: it is completed, no new one is started');
     if (patch && !amounts.seen.length) plan.notes.push('the amount of no ore tile could be read: rows are ranked by ore tiles and none is left out as dry');
@@ -726,7 +765,7 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     const toBuild = all.filter((e) => !stands.has(`${e.name}@${e.x},${e.y}`));
     sum.missing = await lacking(h, billOf(toBuild));
     if (o.dryRun) return { ok: true, ...done() };
-    if (Object.keys(sum.missing).length) return fail(`not started: the bag is short of ${said(sum.missing)}`);
+    if (Object.keys(sum.missing).length) return fail(`not started: the bag is short of ${said(sum.missing)}${choice.neither ? `. ${choice.neither}` : ''}`);
 
     h.looks.memory.remember('mine', memo, keep, { tick: (await h.self()).tick, wall: now() });
 

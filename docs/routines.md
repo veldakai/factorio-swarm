@@ -570,7 +570,7 @@ the big ones that replace them, on an ore patch, with one output belt.
 | Size, area it mines | 3x3, 5x5 | 5x5, 13x13 |
 | Puts out, takes out of the ground | 30, 30 a minute | 150, 75 a minute (tungsten ore: a fifth) |
 | Power | 90 kW | 300 kW |
-| Rows from the belt: drills, small poles | 1 to 3, 4 | 1 to 5, 6 |
+| Rows from the belt: drills, poles | 1 to 3, 4 | 1 to 5, 6 |
 | Trunks | 8 tiles apart | 12 tiles apart |
 | Fill one yellow output belt | 30 | 6 |
 
@@ -594,7 +594,7 @@ the big ones that replace them, on an ore patch, with one output belt.
 | Same call again | the same arguments reuse the whole plan (belts, drills, poles) while any part of it stands, or while nothing else is built on its place: nothing is moved or added, and a finished mine is only checked. The plan is remembered by the agent's process: after a restart it plans anew |
 | Trees and rocks | those on or within 1.5 tiles of a part are mined first |
 | Time | when it ends, the result is ok with `next`; the same call goes on |
-| Poles | small poles in a row beyond the drills, one joining pole at the far end of each trunk |
+| Poles | in a row beyond the drills, one joining pole at the far end of each trunk. Small when the bag holds enough or they can be crafted from it, else medium on the same places; with neither, the notes and the refusal name both and what they are made of (medium first on Vulcanus and Fulgora). A standing small or medium pole is kept |
 | More trunks | each turns toward the first and joins it through a splitter |
 | Standing parts | kept; the same call completes a half-built mine |
 | Check | each drill's status as the screen shows it, where it drops, the nearest pole when unpowered, items on the output tile's lanes |

@@ -1,7 +1,7 @@
 // Unit: the build_mine planner on drawn patches.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BIG, bigFor, chooseMine, ELECTRIC, entriesOf, MINE_DRILLS, planMine, sampleTiles, shortNote, type MinePlan, type DrillName, type MineSurvey, type Stand } from '../../src/routines/mine.ts';
+import { BIG, bigFor, buildMine, chooseMine, choosePole, MINE_LOOK, ELECTRIC, entriesOf, MINE_DRILLS, planMine, sampleTiles, shortNote, type MinePlan, type DrillName, type MineSurvey, type Stand } from '../../src/routines/mine.ts';
 import { groundOf, TAKEN } from '../../src/routines/belt-route.ts';
 
 const IRON = 'iron-ore';
@@ -310,7 +310,7 @@ test('a mine smaller than asked says asked, standing, missing and why', () => {
 /** Prototype values of 2.1.28: tiles, the drop point facing north, the reach of the search for ore. */
 const PROTO = { [ELECTRIC]: { size: 3, drop: 1.85, radius: 2.49 }, [BIG]: { size: 5, drop: 2.85, radius: 6.49 } };
 const WAY = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
-const TYPE: Record<string, string> = { [ELECTRIC]: 'mining-drill', [BIG]: 'mining-drill', 'small-electric-pole': 'electric-pole' };
+const TYPE: Record<string, string> = { [ELECTRIC]: 'mining-drill', [BIG]: 'mining-drill', 'small-electric-pole': 'electric-pole', 'medium-electric-pole': 'electric-pole' };
 const asStood = (list: { name: string; x: number; y: number; direction?: any; underground?: any }[]): Stand[] => list.map((e) => ({ name: e.name, x: e.x, y: e.y, direction: e.direction ?? null, type: TYPE[e.name] ?? e.name, ...(e.underground ? { underground: e.underground } : {}) }));
 const footprint = (e: { name: string; x: number; y: number; direction?: any }): string[] => {
   const n = e.name in PROTO ? (PROTO[e.name as typeof BIG].size - 1) / 2 : 0, along = e.direction === 'east' || e.direction === 'west';
@@ -528,3 +528,72 @@ test('a big drill is not put where its far reach finds almost nothing', () => {
 });
 
 test('the check reads the status of both kinds', () => { assert.match(MINE_DRILLS, /name = \{'electric-mining-drill', 'big-mining-drill'\}/); });
+
+// ---------- which pole ----------
+const item = (name: string, amount: number) => ({ name, amount });
+const recipe = (name: string, makes: number, ...of: [string, number][]) => ({ name, categories: ['crafting'], time: 1, ingredients: of.map(([n, a]) => item(n, a)), results: [item(name, makes)] });
+const RECIPES: Parameters<typeof choosePole>[3] = {
+  'small-electric-pole': recipe('small-electric-pole', 2, ['wood', 1], ['copper-cable', 2]),
+  'copper-cable': recipe('copper-cable', 2, ['copper-plate', 1]),
+  'medium-electric-pole': recipe('medium-electric-pole', 1, ['steel-plate', 2], ['iron-stick', 2], ['copper-plate', 2]),
+  'iron-stick': recipe('iron-stick', 2, ['iron-plate', 1]),
+};
+const pole = (bag: Record<string, number>, surface = 'nauvis', n = 3) => choosePole(n, new Map(Object.entries(bag)), surface, RECIPES);
+
+test('which pole: small from the bag or crafted, else medium, else both are named', () => {
+  assert.deepEqual(pole({ 'small-electric-pole': 3, 'medium-electric-pole': 9 }), { pole: 'small-electric-pole' });
+  assert.deepEqual(pole({ wood: 2, 'copper-plate': 2 }), { pole: 'small-electric-pole' });
+  assert.deepEqual(pole({ 'small-electric-pole': 2, 'medium-electric-pole': 3 }), { pole: 'medium-electric-pole' });
+  assert.deepEqual(pole({ 'steel-plate': 6, 'iron-plate': 3, 'copper-plate': 6 }), { pole: 'medium-electric-pole' });
+  const none = pole({ 'medium-electric-pole': 2 }, 'vulcanus');
+  assert.equal(none.pole, 'medium-electric-pole');
+  assert.match(none.neither!, /3 medium-electric-pole \(1 made of 2 steel-plate and 2 iron-stick and 2 copper-plate\) or 3 small-electric-pole \(2 made of 1 wood and 2 copper-cable\)$/);
+  assert.equal(pole({}, 'fulgora').pole, 'medium-electric-pole');
+  const home = pole({});
+  assert.equal(home.pole, 'small-electric-pole');
+  assert.ok(home.neither!.indexOf('small-electric-pole') < home.neither!.indexOf('medium-electric-pole'));
+});
+
+test('a mine with medium poles that stand is planned again with them, and no pole more', () => {
+  for (const drill of [ELECTRIC, BIG] as const) {
+    const w = rich(survey([[IRON, long]])), first = plan(w, { drills: drill === BIG ? 6 : 14, drill } as any);
+    const medium = { ...first, poles: first.poles.map((p) => ({ ...p, name: 'medium-electric-pole' })) };
+    const half = withStanding(long, asStood(entriesOf({ ...medium, drills: medium.drills.slice(0, 2) })), () => 5000);
+    const r = chosen(half, { drills: drill === BIG ? 6 : 14, drill });
+    const places = (l: typeof r.plan.poles) => l.map((p) => `${p.x},${p.y}`).sort();
+    assert.deepEqual(places(r.plan.poles), places(medium.poles), drill);
+    assert.ok(r.plan.poles.every((p) => p.name === 'medium-electric-pole'), drill);
+  }
+});
+
+/** A dry run on the round patch, through a fake bridge and fake hands. */
+async function dryRun(bag: Record<string, number>, surface: string) {
+  const ore: [number, number, string][] = [];
+  for (let x = -11; x <= 11; x++) for (let y = -11; y <= 11; y++) if (round(x, y)) ore.push([x, y, IRON]);
+  const bridge = { raw: async ({ code }: { code: string }) => {
+    const args = JSON.parse(/\[==\[(.*?)\]==\]/s.exec(code)![1]!);
+    if (code.endsWith(MINE_LOOK)) return { ok: true, result: JSON.stringify({ ore, ents: [], nature: [] }) };
+    return { ok: true, result: JSON.stringify(Array.from({ length: args.h }, () => '0'.repeat(args.w))) };
+  } };
+  const inventory = Object.entries(bag).map(([name, count]) => ({ name, count }));
+  const hands = {
+    name: 'a1', bridge, closeGui: async () => ({ ok: true }), releaseAll: async () => {},
+    self: async () => ({ tick: 1, position: { x: 0, y: 0 }, reach: { build: 10 }, inventory, cursor: null, surface }),
+    looks: { map: async (box: object) => ({ ok: true, value: { rect: box } }), richness: async (o: { centroid: object }) => ({ ok: true, value: { position: o.centroid, amount: 5000 } }), memory: { recall: () => undefined } },
+  };
+  return await buildMine(hands as never, { ...wish, dryRun: true });
+}
+
+test('build_mine takes medium poles where the bag has no small ones', async () => {
+  const r = await dryRun({ 'medium-electric-pole': 40, 'electric-mining-drill': 14, 'transport-belt': 100 }, 'vulcanus');
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(r.needs['medium-electric-pole']! > 0);
+  assert.equal(r.needs['small-electric-pole'], undefined);
+  assert.deepEqual(r.missing, {});
+});
+
+test('build_mine with no pole of either kind names both', async () => {
+  const r = await dryRun({}, 'vulcanus');
+  assert.ok(r.missing['medium-electric-pole']! > 0);
+  assert.match(r.notes.join(' '), /no pole for this mine.*medium-electric-pole.* or .*small-electric-pole/);
+});
