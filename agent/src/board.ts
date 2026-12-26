@@ -1241,12 +1241,13 @@ export class Board {
   }
 
   /**
-   * May be given the round that follows an attack: within CALL_TILES of the place, not in a laser_strike (or another tool that is not cut)
-   * and with no open NOW order. What fell stays in the list of losses either way, for the rebuild job.
+   * May be given the round that follows an attack: within CALL_TILES of the place, or farther when called to a place nobody mends (see
+   * tended), not in a laser_strike (or another tool that is not cut) and with no open NOW order. What fell stays in the list of losses either
+   * way, for the rebuild job.
    */
   private roundable(s: State, a: Attack, n: string): boolean {
     const w = s.where?.[n];
-    return !!w && near(w, a) <= CALL_TILES && !(w.busyAt !== undefined && this.now() - w.busyAt < BUSY_KEPT_MS) && !(s.plans ?? []).some(orderFor(n));
+    return !!w && (near(w, a) <= CALL_TILES || (this.onIt(s, a).includes(n) && !this.tended(s, a))) && !(w.busyAt !== undefined && this.now() - w.busyAt < BUSY_KEPT_MS) && !(s.plans ?? []).some(orderFor(n));
   }
 
   /** The attack is over, something fell, and nobody who was called is there or on the way (one that died is not): the nearest that is free does the round there, also with few magazines. One sent back goes before others. */

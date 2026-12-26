@@ -396,11 +396,18 @@ The round after it:
 | Who would do it | Told |
 | --- | --- |
 | within 200 tiles of the place, free | do one round there |
-| over 200 tiles away, called or not, also one that never got there | no round |
+| over 200 tiles away, called to a place nobody mends (the exception below does not hold) | do one round there |
+| over 200 tiles away otherwise: not called, or turrets and robots deal with the place | no round |
 | in a laser_strike or another tool that is not cut (noted in the last 30 s), or holding an open NOW order | no round |
 
-With no round, what fell stays in the list of losses and the [rebuild job](#rebuilding-after-an-attack) gives it to
-whoever is near and free. The call itself and the fight tool's advice still name the round.
+With no round, what fell is left to the [rebuild job](#rebuilding-after-an-attack), within its limits:
+
+| Rebuild job limit | Value |
+| --- | --- |
+| Distance | a loss is listed only within 150 tiles of the machines the reading agent knows (of itself when it knows none); long belts from anywhere |
+| Age | 60 minutes; some stay longer, such as a cut line |
+
+The call itself and the fight tool's advice still name the round.
 
 From over 200 tiles a fallen turret or building does not count where turrets and robots deal with it: 8 working turrets
 still reach something hit or fallen there, and a known roboport of ours covers the place (its 110 tile construction square).

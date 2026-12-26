@@ -1,4 +1,4 @@
-// The round after an attack goes only to an agent near the place that is free for it (board.ts, roundable). The recorded case of
+// The round after an attack goes only to a free agent near the place, or farther to one called where nobody mends (board.ts, roundable). The recorded case of
 // 2026-12-26 (run 20261226-012224): kit at the front, 470 tiles from 137, 146, was sent there for one gun turret.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,19 +43,26 @@ test('the recorded case: robots and turrets there, so nobody is named and nobody
   assert.deepEqual(rounds(await after(b, clock, 'otto', stand(OTTO))), []);
 }));
 
-test('nobody there and no robots known: an agent far off may be named, but gets no round', () => withBoard(async (b, clock) => {
+test('nobody there and no robots known: the agent called from far off gets the round, one not called does not', () => withBoard(async (b, clock) => {
   await b.standing('otto', stand(OTTO));
-  await falls(b, 'kit', stand(KIT));
-  assert.deepEqual(rounds(await after(b, clock, 'kit', stand(LATER))), []);
+  assert.deepEqual((await falls(b, 'kit', stand(KIT))).by, 'kit');
+  assert.equal(rounds(await after(b, clock, 'kit', stand(LATER))).length, 1);
   assert.deepEqual(rounds(await after(b, clock, 'otto', stand(OTTO))), []);
 }));
 
-test('the one called gets its round at CALL_TILES from the place, not one tile farther', async () => {
+test('robots and 8 turrets there: the one called gets its round at CALL_TILES from the place, not one tile farther', async () => {
   for (const [tiles, n] of [[CALL_TILES, 1], [CALL_TILES + 1, 0]] as const) await withBoard(async (b, clock) => {
-    assert.equal((await falls(b, 'kit', stand(NEAR))).call, true);
+    assert.equal((await falls(b, 'kit', stand(NEAR), port)).call, true); // no turret known yet
+    await b.laserLooks('otto', lasers.slice(0, 8));
     assert.equal(rounds(await after(b, clock, 'kit', stand({ x: BASE.x - tiles, y: BASE.y }))).length, n, `${tiles} tiles`);
   });
 });
+
+test('nobody mends there: the one called gets its round also from farther than CALL_TILES', () => withBoard(async (b, clock) => {
+  assert.equal((await falls(b, 'kit', stand(NEAR))).call, true);
+  await b.laserLooks('otto', lasers.slice(0, 8)); // turrets, but no roboport
+  assert.equal(rounds(await after(b, clock, 'kit', stand({ x: BASE.x - CALL_TILES - 1, y: BASE.y }))).length, 1);
+}));
 
 test('an agent with an open NOW order gets no round; once it has reported it, it does', async () => {
   for (const open of [true, false]) await withBoard(async (b, clock) => {
@@ -79,7 +86,8 @@ test('a laser_strike that runs keeps the round away, also when a later note does
 });
 
 test('a loss that got no round is offered to an agent near it as a rebuild job', () => withBoard(async (b, clock) => {
-  await falls(b, 'kit', stand(KIT));
+  await b.laserLooks('otto', lasers);
+  await falls(b, 'kit', stand(KIT), port);
   const lost: Lost[] = [{ name: 'gun-turret', ...BASE, kind: 'ammo-turret', tick: 100 }];
   const read = async (places: Spot[]): Promise<LossRead> => ({
     tick: 200, position: NEAR, lost, hot: [], places: places.map((p) => ({ name: 'gun-turret', x: p.x, y: p.y, stands: false, ends: [] })),

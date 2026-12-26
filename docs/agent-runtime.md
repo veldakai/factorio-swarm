@@ -239,7 +239,7 @@ zones on, each agent of a wide base answers its own area first
 | 8 or more working turrets, lasers with power included, reach the place, and they do not fall faster than 2 or a quarter in 2 minutes ([team.md](team.md#a-place-held-by-turrets)) | Nobody, also while the odd turret falls. One line: held by N turrets |
 | Fewer turrets hold it: nothing has fallen, no turret there is seen under half health or empty, at most one turret or half of those that reach the place (never more than 4) is hit, and a loaded turret stands within 18 tiles of everything hit | Nobody. The nearest agent looks at the place once on the map between two steps. Magazines are the turret duty's work, nobody is sent for them |
 | Harm the turrets do not stop: more than one turret and more than half of them, or more than 4, are hit; a turret there is under half health or empty; no loaded turret in reach; more enemies than 15 small biters' worth for each loaded turret; worms or nests that shoot from out of reach; damage for 60 s, pauses under 2 minutes counted | The nearest agent that can be sent, at once, if it is within 200 tiles |
-| A turret or a building with a purpose fell | The nearest free agent that can be sent, at once, from any distance. An order's alarm areas still keep its agent out |
+| A turret or a building with a purpose fell | The nearest free agent that can be sent, at once, from any distance; not over 200 tiles where turrets and robots deal with it ([team.md](team.md#who-goes-to-an-attack)). An order's alarm areas still keep its agent out |
 | A belt, pole, wall or pipe fell | The same, within 200 tiles |
 | Nobody who can be sent is near enough | Nobody. From any distance only when a turret or building fell, a character is hit, the answerer died or was sent back, somebody asked for help, or a human order names the place |
 | Attacks with pauses under 2 minutes | One attack: where loaded turrets reach what is hit, nobody is called a second time unless something falls or a turret is weak |
@@ -255,14 +255,23 @@ of the team cover that part of it. While somebody of the team wears armour, one 
 95 % health is not called over 200 tiles, except as the defender of a core place. Who is called
 already stays called. When nobody can be sent, the line says so.
 
-**After it.** The call tells the answerer to do one round there when the attack is over (rebuild what
-fell, repair, magazines into the turrets) and to go back to its order; an agent alone in the game is
-told the same. When the attack is over before it gets there, it turns back, or does that round if
-something was destroyed there. When nobody who was called is left for the round (dead, sent back, or
-nobody was fit), one agent is told to do it: one that was sent back, else the nearest, also with few
-magazines, but nobody without a gun, in another fight or called to another attack that goes on.
-After a death nobody is told of the round for 60 s, or until a look shows the place quiet. Nobody stays. An answerer that died is sent again only under the rule above for who can
-be sent.
+**After it.** The answerer does one round there when the attack is over (rebuild what fell, repair,
+magazines into the turrets) and goes back to its order; an agent alone in the game is told the same.
+Nobody stays.
+
+| Case | The round |
+| --- | --- |
+| The answerer, within 200 tiles of the place | It does it, also when the attack is over before it gets there and something was destroyed there; with nothing destroyed it turns back |
+| The answerer, farther, at a place nobody mends | It does it |
+| The answerer, farther, where turrets and robots deal with the place | No round |
+| Nobody called is left for it (dead, sent back, nobody was fit) | One agent within 200 tiles: one that was sent back, else the nearest, also with few magazines |
+| Without a gun, in another fight, called to another attack that goes on, in a tool that is not cut, holding an open `NOW` order | No round |
+| After a death | Nobody is told for 60 s, or until a look shows the place quiet |
+
+"Turrets and robots deal with it" is defined in [team.md](team.md#who-goes-to-an-attack). Without a
+round, what fell is left to the [rebuild job](team.md#rebuilding-after-an-attack): losses within 150
+tiles of the machines the reading agent knows, for 60 minutes. An answerer that died is sent again
+only under the rule above for who can be sent.
 
 **A look before the walk.** An agent called over 60 tiles away looks at the place on the map before
 it goes and every 10 s of the walk (`rig/src/attack-look.ts`, inside the `fight` tool), but not
