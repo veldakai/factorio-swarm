@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGAIN_MS, drillDuty, JOB_MS, LOOK_MS, SAY_MS, type Unfinished } from '../../src/drill-duty.ts';
+import { AGAIN_MS, BACK_MS, drillDuty, JOB_MS, LOOK_MS, SAY_MS, TURNS, type Unfinished } from '../../src/drill-duty.ts';
 import { MS_PER_TILE, OFFER_MS } from '../../src/belt-duty.ts';
 import { Board } from '../../src/board.ts';
 import { dugAt, type DrillSeen } from '../../../rig/src/dry-drills.ts';
@@ -28,7 +28,7 @@ function rig() {
   const world = { drills: row(10), trouble: false, /** The drills there are under the fog: an agent has what it knew. */ gone: false, open: [] as Unfinished[], /** Happens while the look is made. */ during: undefined as (() => void) | undefined };
   const agent = (name: string, x = 30) => drillDuty({ agent: name, board, now: () => at, trouble: () => world.trouble, tick: async () => 1,
     hands: { drills: async (known) => (world.during?.(), world.gone ? known : world.drills), unfinished: async () => world.open, self: async () => ({ position: { x, y: 56.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never } });
-  return { board, world, agent, texts: () => board.events('message').map((m) => String(m.text)), pass: (ms: number) => { at += ms; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { board, world, agent, now: () => at, texts: () => board.events('message').map((m) => String(m.text)), pass: (ms: number) => { at += ms; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 test('ten of eleven coal drills are empty: one job with the whole call in it, one agent, and the board knows', async () => {
@@ -175,6 +175,77 @@ test('empty drills seen on Nauvis are no work on Vulcanus: no line, no job; and 
   r.world.gone = true; r.pass(LOOK_MS);
   assert.equal(await a.offer(), undefined);
   assert.equal(r.texts().length, said);
+  r.end();
+});
+
+/** Drills round 30, 56.5; an agent at x 600 is not at them. */
+const FAR = 600;
+
+test('a drill job nobody was at is no try: a teammate who is not the fighter after 5 minutes, the first one after 10', async () => {
+  const r = rig(), a = r.agent('a1', FAR);
+  await a.job(); r.pass(FAR * MS_PER_TILE);
+  const job = (await a.job())!;
+  await r.board.setCombat('kit');
+  await job.left!();
+  assert.match(r.texts().at(-1)!, /: a1 left it undone; 10 still there\.$/);
+  r.pass(BACK_MS - 1);
+  assert.equal(await r.agent('a2').job(), undefined);
+  r.pass(1);
+  assert.equal(await r.agent('a1').job(), undefined, 'a teammate first');
+  assert.equal(await r.agent('kit').job(), undefined, 'the fighter after the others');
+  r.pass(BACK_MS - 1);
+  assert.equal(await r.agent('a1').job(), undefined);
+  r.pass(1);
+  assert.match((await r.agent('a1').job())!.text, /Move empty drills/);
+  assert.match(r.texts().at(-1)!, /a1 moves them \(try 1 of 2\)\.$/);
+  r.end();
+});
+
+test('nobody went: TURNS jobs for a field in an hour', async () => {
+  const r = rig(), at: number[] = [];
+  for (let minute = 0; minute < 60; minute++) {
+    const job = await r.agent(minute % 2 ? 'a1' : 'a2', FAR).job();
+    if (job) { at.push(minute); await job.done(); }
+    r.pass(60_000);
+  }
+  assert.equal(at.length, TURNS);
+  assert.ok(at.every((t, i) => !i || (t - at[i - 1]!) * 60_000 >= BACK_MS));
+  r.end();
+});
+
+test('somebody who was at the field once during the job made a try, also when the job ends far from it', async () => {
+  const r = rig(), at = { x: 30, y: 56.5 };
+  const a = drillDuty({ agent: 'a1', board: r.board, now: r.now, trouble: () => false, tick: async () => 1, hands: { drills: async () => r.world.drills, self: async () => ({ position: { ...at } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never } });
+  const job = (await a.job()) ?? (r.pass(LOOK_MS), (await a.job())!);
+  await a.offer();
+  at.x = FAR;
+  await job.done();
+  assert.match(r.texts().at(-1)!, /: 10 still there after try 1\.$/);
+  r.end();
+});
+
+test('a restart during a drill job: left undone, and given again by the same rule', async () => {
+  const r = rig();
+  assert.ok(await r.agent('a1').job());
+  const again = r.agent('a1');
+  await again.offer();
+  assert.match(r.texts().at(-1)!, /: a1 left it undone\.$/);
+  r.pass(BACK_MS);
+  assert.equal(await again.job(), undefined);
+  assert.ok(await r.agent('a2').job());
+  r.end();
+});
+
+test('an offer to an agent that holds a drill job keeps its claim', async () => {
+  const r = rig(), a = r.agent('a1');
+  assert.ok(await a.job());
+  await r.board.addPlan('human:pat', 'NOW: send the ship');
+  r.world.drills = [...row(10), ...row(10, 400)];
+  r.pass(SAY_MS);
+  await r.agent('a2').offer();
+  r.pass(OFFER_MS + 500 * MS_PER_TILE);
+  await a.offer();
+  assert.equal((await r.board.claimFuel('a2', ['drill-job'], 1)).length, 0);
   r.end();
 });
 

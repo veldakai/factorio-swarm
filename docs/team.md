@@ -461,7 +461,8 @@ and gives one agent's model the job (`agent/src/drill-duty.ts`, `rig/src/dry-dri
 | Job (`--stay`) | The nearest free agent on that planet, 0.2 s per tile after the line. The text names the call: `build_mine` with `move_empty`, first as a dry run |
 | Orders that all wait | An agent whose open orders all wait, none of them a fight, takes the job before it stands or parks |
 | Nobody free | After 5 minutes one line before a step of an agent under an order that is no fight, once in 30 minutes. The order stays first |
-| At most | One such job on a planet at a time, held for 45 minutes (a task ends after 30) or until its turn is over or cut off; two tries for a field in an hour |
+| Nobody went | The job ended or was cut off and its agent did not come within 40 tiles: no try is counted. The field is given again as a fall is (below): after 5 minutes to another agent that is not the fighter, after 10 also to the first or the fighter. At most 3 jobs in an hour for a field |
+| At most | One such job on a planet at a time, held for 45 minutes (a task ends after 30) or until its turn is over or cut off; two tries at the field in an hour |
 | Restart in the middle of a move | The agent is told once, before a step: how many drills of the move are in its bag, where they stood, and the call that goes on |
 | Never above | An attack, a rebuild, a belt jam, an order |
 

@@ -633,6 +633,17 @@ test('an agent whose orders all wait takes the job, one with an order to fight o
   }
 });
 
+test('an offer to an agent that holds a job keeps its claim: no teammate gets a second job beside it', async () => {
+  const r = await taken();
+  await r.board.addPlan('human:pat', 'NOW: send the ship');
+  r.world.flows = { coal: fell(4), 'steel-plate': steelFell() };
+  r.pass(WATCH_MS); await r.agent('juno').offer(); // coal is said, by another
+  r.pass(OFFER_MS + 500 * MS_PER_TILE);
+  assert.equal(await r.a.offer(), undefined, 'kit has its job');
+  assert.equal((await r.board.claimFuel('juno', ['ore-job'], 1)).length, 0, 'the claim is still kit\'s');
+  r.end();
+});
+
 test('two hours with a fall that nobody can end and nobody goes to: TURNS jobs in an hour for the whole team, never two in BACK_MS', async () => {
   const r = rig(), team = ['kit', 'otto', 'juno'].map((a) => r.agent(a, 400)), at: number[] = [], start = r.now();
   r.world.flows = { coal: runs, 'steel-plate': steelFell() }; r.world.why = { 'steel-plate': STEEL };

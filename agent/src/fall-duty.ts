@@ -18,7 +18,7 @@ import type { Pos } from '../../rig/src/senses.ts';
 import { FIGHT, MS_PER_TILE, OFFER_MS } from './belt-duty.ts';
 import type { Board } from './board.ts';
 import { afterAct } from './after-act.ts';
-import { fieldNamed, JOB_MS, moveCall, type DrillJob } from './drill-duty.ts';
+import { BACK_MS, fieldNamed, heldBack, HOUR_MS, JOB_MS, moveCall, spent, THERE_TILES, TURNS, type DrillJob } from './drill-duty.ts';
 import { recentTrouble } from './self-defence.ts';
 
 /** How often the team looks at the production window for this, on each planet. */
@@ -38,13 +38,8 @@ export const STEP_LOOKS = 2;
 export const REST_MS = 10 * 60_000;
 /** A field that stands is said again after this, while a machine stands for want of the good and no new field delivers; so many times. */
 export const AGAIN_MS = 20 * 60_000, AGAIN = 3;
-/** So long after somebody took a job, and nobody was at the place and the number did not rise, it is given again: first to another agent that does not hold
- *  the fighter's role, after twice the time to whoever is free. While its task goes on it is that agent's (the claim). */
-export const BACK_MS = 5 * 60_000;
-/** One good or field is a job at most so often in an hour, whoever takes it and however often it is said. */
-export const TURNS = 3, HOUR_MS = 60 * 60_000;
-/** This near to the machines or drills of the line, or to where it says the missing thing is made, is there. */
-export const THERE_TILES = 40;
+/** When a job nobody was at is given again, and how often (drill-duty.ts). Here also: not when the number rose. */
+export { BACK_MS, HOUR_MS, THERE_TILES, TURNS };
 /** The number rose when this share of what was lost is back. */
 export const RISE = 0.25;
 /** At this share of the old rate a product is back. */
@@ -332,8 +327,8 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     const me = (await o.hands.self()).position, near = (a: Pos) => Math.hypot(a.x - me.x, a.y - me.y);
     const fighter = o.board.combat()?.by; // also when he takes the team's work meanwhile: an attack calls him away first
     return [...stories(o.board)].flatMap(([key, s]) => {
-      const f = s.report?.field, good = goodOf(key), last = s.turns.at(-1);
-      if (last && now() - last.at < BACK_MS * (s.went && [last.agent, fighter].includes(o.agent) ? 2 : 1)) return [];
+      const f = s.report?.field, good = goodOf(key);
+      if (heldBack(s.turns, o.agent, fighter, now(), s.went)) return [];
       if (!f || ['other', 'power'].includes(f.state) || s.over || (s.went && (s.there || s.rises)) || (s.on && now() - s.on.at < JOB_MS)) return [];
       const age = now() - s.report!.at;
       if (age < wait + near(f.at) * MS_PER_TILE || age > SAY_MS + WATCH_MS || (/dry|unseen/.test(f.state) && fieldNamed(o.board, f.at, SAME_FIELD, now()))) return [];
@@ -349,7 +344,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (orders.length && (!waits || orders.some((p) => FIGHT.test(p.text))) || underAttack(await o.hands.combat())) return undefined;
       asked = now();
       await watch();
-      const x = (await open(0)).find((y) => y.s.turns.filter((t) => now() - t.at < HOUR_MS).length < TURNS);
+      const x = (await open(0)).find((y) => !spent(y.s.turns, now()));
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
       const trip = trips;
       await say(x.key, `${o.agent} goes there.`);
@@ -371,7 +366,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       stepped = now();
       await watch();
       const orders = await o.board.orders(o.agent);
-      if (!orders.length || orders.some((p) => FIGHT.test(p.text))) return undefined;
+      if (mine || !orders.length || orders.some((p) => FIGHT.test(p.text))) return undefined; // with a job of its own, the claim below would let go of it
       const x = (await open(OFFER_MS)).find((y) => !y.s.offered);
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], ASK_MS)).length) return undefined;
       await say(x.key, `offered to ${o.agent}.`);
