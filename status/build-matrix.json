@@ -2703,9 +2703,24 @@
         {
           "id": "strike-power-1",
           "title": "laser_strike counts the lasers' full draw for as long as a block really fires, not for the whole strike",
+          "state": "done",
+          "changed": "2026-12-26",
+          "note": "reviewing laser_strike power conditions",
+          "loadable": true,
+          "loadableAt": "e609a67b4c05bffb2a6e5ff78c5dcfeb5e1111f5"
+        },
+        {
+          "id": "drive-start-chest-1",
+          "title": "drive_to starts again and again against the same chest or roboport beside the car: after one stuck, carry the car to free ground first",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "strike-pole-window-1",
+          "title": "laser_strike reads the power at the next poles of the network when one pole window does not open",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "reviewing laser_strike power conditions"
+          "note": "reviewing pole retry in laser_strike"
         }
       ]
     },
