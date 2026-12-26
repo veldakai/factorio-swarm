@@ -14,6 +14,8 @@ export const STATUS_FILES = ['status/build-matrix.json', 'status/work-log.jsonl'
 const GIT_MS = 60_000;
 
 export type Out = { ok: boolean; out: string };
+/** One check (tsc, npm test) of a landing or a candidate: 6 minutes on a quiet Mac, up to 20 beside a game session and builders. */
+export const CHECK_MS = 25 * 60_000;
 /** Runs a command with a timeout; ok is exit status 0. stderr is merged into out. */
 export function run(cmd: string, args: string[], cwd: string, opts: { env?: Record<string, string>; timeoutMs?: number } = {}): Out {
   const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: opts.timeoutMs ?? GIT_MS, maxBuffer: 64 << 20, env: { ...process.env, GIT_EDITOR: 'true', GIT_TERMINAL_PROMPT: '0', ...opts.env } });
@@ -81,7 +83,7 @@ export async function land(o: LandOpts): Promise<LandResult> {
   if (!o.checks && !(tree + path.sep).startsWith(path.join(main, '.claude/worktrees') + path.sep)) {
     return refuse(`this worktree is outside ${path.join(main, '.claude/worktrees')}, so it has no node_modules and the checks (tsc, npm test) would fail: create it there (git worktree add .claude/worktrees/NAME -b NAME)`);
   }
-  const checkMs = o.checkTimeoutMs ?? 10 * 60_000;
+  const checkMs = o.checkTimeoutMs ?? CHECK_MS;
 
   const preflight = (): LandResult | null => {
     const dirty = dirtyFiles(tree);

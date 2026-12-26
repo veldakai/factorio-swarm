@@ -2,7 +2,7 @@
 // not cleared for loading (swarm work loadable), checked with tsc and the unit tests. Every git call has a timeout.
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultChecks, run, LAND_NOTES, type Check } from './land.ts';
+import { CHECK_MS, defaultChecks, run, LAND_NOTES, type Check } from './land.ts';
 import type { Item } from './matrix.ts';
 import { writeJson } from './paths.ts';
 import { failureText } from './run-check.ts';
@@ -118,7 +118,7 @@ export function buildCandidate(o: CandidateOpts): Candidate {
   for (const c of o.checks ?? defaultChecks(o.main)) {
     const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
     log(`running ${label}`);
-    const r = run(c.cmd, c.args, o.tree, { timeoutMs: 10 * 60_000, env: { ...o.env, PATH: `${path.join(o.main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
+    const r = run(c.cmd, c.args, o.tree, { timeoutMs: CHECK_MS, env: { ...o.env, PATH: `${path.join(o.main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
     if (!r.ok) throw new Error(`${label} failed on the candidate:\n${failureText(r.out)}`);
   }
   return {
