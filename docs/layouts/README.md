@@ -119,10 +119,7 @@ Built once with `build_layout` on the copy (the missing assemblers, inserters an
 entities stood with the right direction and recipe after 3 calls, about 7 minutes; 20 undergrounds by
 hand, the rest by robots. Not yet built in a play session.
 
-- The tool reads at most 60 roboports and the base has 99, so it took groups that robots do reach for hand work
-  and asked the bag for their parts. The run above was given the full list by the lab. Until `MAX_PORTS`
-  in `rig/src/robots.ts` is raised, the first dry run asks for 4 substations, 20 assemblers, 45 fast and
-  16 long-handed inserters, 252 belts and 9 chests in the bag (besides the 20 undergrounds).
+- With all 99 roboports of the base in its list robots build it but for the 20 undergrounds (the tool read only 60 of them until 26 Dec 2026).
 - It sets no requests, chest limits or modules: do `chest_requests`, `chest_limits` and `modules` of the
   file afterwards. It has no field for modules or beacon modules; this layout has no beacons.
 - The numbers above come from the script-built block. The one built by the tool was not run.

@@ -30,7 +30,7 @@ test('a read lists 60 chests at most unless the caller asks for more', async () 
   const asked: string[] = [], b = { raw: async ({ code }: { code: string }) => { asked.push(code); return { ok: true, result: '{}' }; } } as unknown as Bridge;
   await readRobots(b, 'a');
   await readRobots(b, 'a', 300);
-  assert.deepEqual(asked.map((c) => /"max_ports":(\d+),"max_chests":(\d+)/.exec(c)!.slice(1)), [['60', '60'], ['60', '300']]);
+  assert.deepEqual(asked.map((c) => /"max_ports":(\d+),"max_chests":(\d+)/.exec(c)!.slice(1)), [['60', '60'], ['1000', '300']]);
 });
 
 test('empty Lua tables come back as lists; the read writes nothing to the game', async () => {

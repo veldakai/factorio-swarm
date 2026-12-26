@@ -9,6 +9,8 @@ import { query, type Pos } from './senses.ts';
 /** The most roboports and chests a read returns; more are counted in omitted. */
 export const MAX_PORTS = 60;
 export const MAX_CHESTS = 60;
+/** For code: a big base has more than MAX_PORTS (99 on 26 Dec 2026), and a place past the cap would count as one no robot reaches. */
+export const ALL_PORTS = 1000;
 /** For code that looks for one chest among all: a player owns hundreds, and the game's order puts any of them past MAX_CHESTS. */
 export const ALL_CHESTS = 2000;
 
@@ -112,9 +114,9 @@ return helpers.table_to_json{makers = l, ghosts = surf.count_entities_filtered{t
 
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
-/** maxChests: for a look that must find one certain chest; what a model reads keeps to MAX_CHESTS. */
+/** maxChests: for code, which then also gets every roboport; what a model reads keeps to MAX_PORTS and MAX_CHESTS. */
 export async function readRobots(b: Bridge, player: string, maxChests = MAX_CHESTS): Promise<RobotView> {
-  const r = await query(b, ROBOTS, { player, max_ports: MAX_PORTS, max_chests: maxChests });
+  const r = await query(b, ROBOTS, { player, max_ports: maxChests === MAX_CHESTS ? MAX_PORTS : ALL_PORTS, max_chests: maxChests });
   return {
     ports: arr<Port>(r.ports),
     chests: arr<Chest>(r.chests).map((c) => ({ ...c, ...(c.items ? { items: arr<Count>(c.items) } : {}), ...(c.requests ? { requests: arr<Count>(c.requests) } : {}) })),
