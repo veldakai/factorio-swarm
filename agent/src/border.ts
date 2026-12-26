@@ -161,13 +161,13 @@ export function borderOf(r: Surveyed): Border {
     const mine = g.filter((n) => (both as Pos[]).includes(n)).sort((a, b) => nearestOf(a, own) - nearestOf(b, own));
     return mine.length ? [{ x: mine[0]!.x, y: mine[0]!.y, spawners: mine.length, inCloud: mine.some((n) => (inCloud as Pos[]).includes(n)), direction: direction(base, mine[0]!), distance: nearestOf(mine[0]!, own), covered: mine.every(reached) }] : [];
   }).sort((a, b) => a.distance - b.distance);
-  const places = r.ports ? gunPlaces(r.ports, r.nests, guns, unsure) : [], open = groups.find((g) => !g.covered && !unsure(g));
+  const places = r.ports && !r.unread ? gunPlaces(r.ports, r.nests, guns, unsure) : [], open = groups.find((g) => !g.covered && !unsure(g));
   const port = open && [...r.ports ?? []].sort((a, b) => dist(a, open) - dist(b, open))[0];
   return {
     inCloud: inCloud.length, near: near.length, covered: both.filter(reached).length, fogged: both.filter((n) => n.fogged).length, unsure: both.filter(unsure).length,
     groups,
     guns: guns.map((g) => ({ x: g.x, y: g.y, spawners: both.filter((n) => dist(n, g) <= GUN_RANGE).length, ...(r.windows ? { seen: rangeSeen(g, r.windows) } : {}) })).filter((g) => g.spawners).sort((a, b) => b.spawners - a.spawners),
-    places, ...(r.ports && !places.length && open ? { lacksPort: { nest: { x: open.x, y: open.y }, ...(port ? { port: { x: port.x, y: port.y, distance: dist(port, open) } } : {}) } } : {}),
+    places, ...(r.ports && !r.unread && !places.length && open ? { lacksPort: { nest: { x: open.x, y: open.y }, ...(port ? { port: { x: port.x, y: port.y, distance: dist(port, open) } } : {}) } } : {}),
     ...(r.unread ? { unread: r.unread } : {}),
     unseen: r.own.length ? COMPASS.filter((d) => r.unseen?.some((p) => direction(base, p) === d)) : ['the base itself'],
     ...(r.seen ? { seen: r.seen } : {}),

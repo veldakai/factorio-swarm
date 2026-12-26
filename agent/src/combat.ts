@@ -353,8 +353,8 @@ export class CombatLoop {
       const fresh = await this.window(now, { x: gun.x, y: gun.y });
       if (!fresh) return 'idle';
       const still = fresh.guns.find((g) => at(g) === at(gun));
-      this.notBefore = now + (still ? CHECK_MS : 0);
-      if (!still) return 'idle'; // the next step takes what is left
+      this.notBefore = now + CHECK_MS; // also when its nests are dead: one look at a time, not a burst over all guns
+      if (!still) return 'idle'; // a later look takes what is left
       is = fresh; spot = { gun: still };
     }
     const where = spot?.gun ?? spot?.place ?? is.groups[0], before = this.place;

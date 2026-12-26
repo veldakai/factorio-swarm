@@ -56,6 +56,10 @@ test('no fitting roboport: the first step is one, toward the nearest nest; unrea
   assert.match(blind, /How many a gun of ours reaches is not known \(our roboports and guns could not be read: busy\)/);
   assert.match(blind, /First step: look_robots/);
   assert.doesNotMatch(blind, /no roboport of ours|In range of a gun/);
+  // one window read, the one beside it not: a gun may stand there, so no second one is proposed
+  const half = borderOf(read({ nests, ports: [{ x: 100, y: 0 }], guns: [], unread: 'busy' }));
+  assert.deepEqual([half.places, half.lacksPort], [[], undefined]);
+  assert.equal(borderOf(read({ nests, ports: [{ x: 40, y: 0 }], guns: [], unread: 'busy' })).lacksPort, undefined);
 });
 
 /** What a window round aim shows of a whole map: 320 tiles to each side. */
@@ -351,6 +355,22 @@ test('the range of a gun is looked at again from exactly SCOUT_MS on; a look at 
   assert.deepEqual(bad.w.looks.slice(m), [{ at: { x: 1090, y: 0 } }]);
   for (let i = 1; i < SCOUT_MS / CHECK_MS; i++) { bad.w.ms += CHECK_MS; assert.equal(await bad.step(), 'idle'); }
   assert.equal(bad.w.looks.length, m + 1);
+});
+
+test('four guns whose nests all died: their ranges are looked at one a minute, not in a burst', async () => {
+  const guns = [1090, 1590, 2090, 2590].map((x) => ({ x, y: 0 })), nests = guns.flatMap((g) => [spawner(g.x - 90), spawner(g.x - 80)]);
+  const map = { polluted: chunks(-40, 0, 90, 0), nests, guns }, t = world(map, { windows: true });
+  t.w.due = true;
+  for (; t.w.ms < 60 * 60_000; t.w.ms += CHECK_MS) await t.step();
+  t.w.due = false; t.w.map = { ...map, nests: [] };
+  const at: number[] = [];
+  for (const end = t.w.ms + 10 * 60_000; t.w.ms < end; t.w.ms += 5000) {
+    const n = t.w.looks.length;
+    await t.step();
+    if (t.w.looks.slice(n).some((l) => guns.some((g) => g.x === l?.at?.x))) at.push(t.w.ms);
+  }
+  assert.ok(at.length >= 2, `${at}`);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i]! - at[i - 1]! >= CHECK_MS, `${at}`);
 });
 
 test('the second turn names the place of the first, to be finished first if its protection is begun; the same place again does not', async () => {
