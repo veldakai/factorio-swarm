@@ -72,20 +72,21 @@ No electronic circuits are to spare anywhere: about 430 a minute are made and 52
 circuit machines mostly wait for iron plate (network stock 0). The place for a belt is kept free: x -168..-162,
 y 190..196; it goes north into the shared belt at -163.5,189.5 and fills the right lane.
 
-Measured on a lab copy of the live save (game 2.1.28), 5 game minutes each, after 6 or more minutes
-of running in. Built by script; modules put in by script; the lab emptied the output chests.
+Measured on a lab copy of the live save (game 2.1.28), 5 game minutes each, after 5 or more minutes
+of running in. Built by script; modules put in by script; the lab emptied the output chests. The first run
+was made without the 3 copper requester chests, which were added after it.
 
 | Run | Advanced circuits a minute | What waits |
 |---|---|---|
 | no modules, old cells on, electronic circuits from stock | 210 | nothing. The stock of electronic circuits fell by 515 a minute |
 | modules, old cells off, 237 electronic circuits a minute added by the lab | 204, all 28 machines working | nothing; cable machines 60 percent busy |
-| modules, old cells off, electronic circuits as made, calcite added by the lab | 110 | 14 of 28 machines, for electronic circuits; their stock is 0, so other users wait too |
+| modules, old cells off, electronic circuits as made, calcite added by the lab | 110 | 14 of 28 machines, for electronic circuits. Other users got about 300 a minute, as before, but the stock is 0 |
 | the same, calcite used up | 104 | 14 of 28 machines, for copper plate; the network's copper plate is 0 too |
 
 - Turn the old single cells off when the block starts: with both on the stock of electronic circuits is gone
   in minutes. At the same output the block takes 7 percent fewer of each input than cells without productivity modules.
 - For the full 200: about 240 more electronic circuits a minute, which take 240 iron plate and 360 copper plate.
-  Until then build 3 or 4 units (29 a minute each), so that the block does not take what others need.
+  Until then build 3 or 4 units (29 a minute each): about 110 a minute is what the base can feed beside its other users.
 - Full output chests stop the block (limit 2 slots each, 1200 together), so it makes no more than is used.
 - Power about 9 MW with modules, computed from machine ratings and the share of machines working, inserters
   left out. The grid carried it (124 to 134 MW in all, full satisfaction).
@@ -114,7 +115,7 @@ or, for 200, needs 5 units; no change to belts or inserters.
 | requester chest, passive provider chest | 9, 3 | 35, 68 |
 | productivity module | 70 | 0 |
 
-Built once with `build_layout` on the copy (parts laid into the network and the bag by the lab): all 574
+Built once with `build_layout` on the copy (the missing assemblers, inserters and the 20 undergrounds given by the lab): all 574
 entities stood with the right direction and recipe after 3 calls, about 7 minutes; 20 undergrounds by
 hand, the rest by robots. Not yet built in a play session.
 
