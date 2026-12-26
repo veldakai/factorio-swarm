@@ -17,7 +17,7 @@ import { callTool } from '../../src/loop.ts';
 import { createTracer } from '../../src/trace.ts';
 import { Trips } from '../../src/trips.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
-import { callFor, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, PRESS_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
+import { callFor, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, PRESS_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, NEARER_TILES, CALLS_ON_MAX, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
 
 const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'small-electric-pole': 'electric-pole', pumpjack: 'mining-drill', 'stone-wall': 'wall' };
 const lost = (name: string, x: number, y: number, at: number, more: Partial<Loss> = {}): Loss => ({ name, kind: KIND[name] ?? name, x, y, tick: 1, at, direction: 0, near: true, ...more });
@@ -742,5 +742,78 @@ test('a place given back as under attack is called at most five times in an hour
   }
   assert.equal(at.length, 5, String(at));
   assert.ok(at[4]! - at[3]! >= 15 * 60_000, String(at));
+  s.end();
+});
+
+/** A walk that runs out of time after `covers` tiles towards its target. */
+function slow(x: number, bag: Record<string, number>, covers: number) {
+  const h = hands({ x, y: 0.5 }, bag);
+  h.walkTo = async (p: Pos) => {
+    const d = Math.hypot(p.x - h.me.x, p.y - h.me.y), k = d > covers ? covers / d : 1;
+    h.did.push(`walk ${p.x},${p.y}`);
+    h.me.x += (p.x - h.me.x) * k; h.me.y += (p.y - h.me.y) * k;
+    return { ok: k === 1, position: { ...h.me }, ...(k === 1 ? {} : { reason: 'timed out' }) };
+  };
+  return h;
+}
+const BAG = () => ({ 'fast-transport-belt': 1 });
+
+/** Every agent of `at` takes a turn, each CALL_RESTS_MS[0] after the last; who was called and what it heard. */
+async function rounds(at: Record<string, number>, covers: number, turns: number) {
+  const s = await cutAndOrders(at);
+  s.clock.t = s.t0 + PRESS_MS;
+  const all = Object.entries(at).map(([n, x]) => {
+    const h = slow(x, BAG(), covers);
+    return { n, h, ...mender(s, n, h, { now: () => s.clock.t }) };
+  });
+  const heard: [string, string][] = [];
+  for (let i = 0; i < turns; i++, s.clock.t += CALL_RESTS_MS[0]!) {
+    for (const a of all) await s.stand(a.n, a.h.me);
+    for (const a of all) { const r = await a.turn(); if (r) { heard.push([a.n, r]); break; } }
+  }
+  return { ...s, heard };
+}
+
+test('a walk too long for one call: the same agent is called again from where it stands, and mends', async () => {
+  const s = await rounds({ kit: 600, mira: 610, juno: 620, otto: 630 }, 445, 2);
+  assert.deepEqual(s.heard.map(([n]) => n), ['kit', 'kit']);
+  assert.match(s.heard[0]![1], /now 155 tiles from it: the call goes on/);
+  assert.match(s.heard[1]![1], /have just mended it/);
+  s.end();
+});
+
+test('a far call that got 100 tiles nearer keeps its hold and counts nothing; 99 tiles count as failed', async () => {
+  for (const [covers, kept] of [[NEARER_TILES, true], [NEARER_TILES - 1, false], [0, false]] as const) {
+    const s = await rounds({ kit: 600 }, covers, 1);
+    const [l] = await s.open();
+    assert.deepEqual([l!.by, l!.call, l!.running, l!.calls, l!.callRest !== undefined, l!.callFailed], kept
+      ? ['kit', true, undefined, undefined, false, undefined] : [undefined, undefined, undefined, 1, true, ['kit']], String(covers));
+    s.end();
+  }
+});
+
+test('a far call is continued at most four times for one cut and agent, then it counts as failed', async () => {
+  const s = await rounds({ kit: 900 }, NEARER_TILES, CALLS_ON_MAX + 1);
+  assert.equal(s.heard.length, CALLS_ON_MAX + 1);
+  assert.equal(s.heard.filter(([, r]) => r.includes('the call goes on')).length, CALLS_ON_MAX);
+  const [l] = await s.open();
+  assert.deepEqual([l!.by, l!.calls, l!.callFailed], [undefined, 1, ['kit']]);
+  s.end();
+});
+
+test('way points round a nest farther off than a coded trip goes are walked on the pressing call', async () => {
+  const s = await cutAndOrders({ kit: 400 });
+  s.clock.t = s.t0 + PRESS_MS;
+  await s.stand('kit', { x: 400, y: 0.5 });
+  fs.writeFileSync(path.join(s.dir, 'nests.json'), JSON.stringify({ tick: 0, nests: [{ x: 150, y: 0.5, worm: false }], gone: [] }));
+  const h = hands({ x: 400, y: 0.5 }, BAG());
+  const trips = new Trips({ agent: 'kit', tracer: createTracer({ sink: () => {} }), hands: {}, now: () => s.clock.t,
+    read: async () => ({ tick: 0, position: { ...h.me }, health: 250, enemies: [], alerts: [], turrets: [] }) as never,
+    orders: async () => [] });
+  trips.guard(h);
+  const k = mender(s, 'kit', h, { now: () => s.clock.t, drive: async () => {} });
+  const r = await trips.run('line mender', () => k.turn());
+  assert.match(r.value!, /have just mended it/, String(h.did));
+  assert.ok(h.did.filter((d) => d.startsWith('walk')).length > 1, `way points: ${h.did}`);
   s.end();
 });

@@ -48,6 +48,8 @@ export const LEFT_SAY_MS = 10 * 60_000;
 export const STANDS_MS = 3 * 60_000;
 /** Places one chat line names. */
 const SAID_PLACES = 3;
+/** A far call that ran out before the line stood, but got this much nearer, keeps its hold: the same agent goes on, so often per cut. */
+export const NEARER_TILES = 100, CALLS_ON_MAX = 4;
 /** A coded call: inside the loop's own limit for what runs before a model step (90 s). */
 export const MEND_MS = 75_000;
 const NEAR_TILES = 6;
@@ -216,6 +218,8 @@ export function lineMender(o: LineMenderOptions) {
   let surveyed = -Infinity, seen: { me: Awaited<ReturnType<Hands['self']>>; chests: Chest[]; bag: Map<string, number> | undefined; combat: Combat | undefined } | undefined;
   /** When this agent was called out, in the last CALLS_MS; a restart begins with none. */
   let calls: number[] = [];
+  /** By cut: the far calls of this agent that were continued; a restart begins with none. */
+  const wentOn = new Map<string, number>();
   const left: string[] = [];
   const { board, agent, hands: h, now = Date.now } = o;
   let uncut = 0, launchUntil = -Infinity;
@@ -270,10 +274,11 @@ export function lineMender(o: LineMenderOptions) {
       st.walking = true;
       try {
         // round the nests the team knows; the walk itself keeps clear of them only when it is long and has the time
-        const why = await goClear(h, (await h.self()).position, p, new TeamNests(board.dir, board.surface).list(), signal);
-        if (why) return { ok: false as const, reason: why };
-        const walk = () => h.walkTo({ x: p.x, y: p.y }, tiles, MEND_MS - 25_000);
-        return await (st.far ? anyDistance(walk) : walk());
+        const walk = async () => {
+          const why = await goClear(h, (await h.self()).position, p, new TeamNests(board.dir, board.surface).list(), signal);
+          return why ? { ok: false as const, reason: why } : h.walkTo({ x: p.x, y: p.y }, tiles, MEND_MS - 25_000);
+        };
+        return await (st.far ? anyDistance(walk) : walk()); // the way points may lie as far off as the line
       } finally { st.walking = false; }
     };
     if (await quiet()) return { ok: false, reason: st.hot! };
@@ -399,6 +404,9 @@ export function lineMender(o: LineMenderOptions) {
       if (!g?.length) return say();
       calls.push(now());
       const from = Date.now(), what = lossLines(g).join('; '), st: { hot?: string; walking?: boolean; far?: boolean } = { far };
+      /** How far the line is from here; unknown when the body cannot be read. */
+      const off = async (): Promise<number | undefined> => h.self().then((me) => away(g, me.position), () => undefined);
+      const before = st.far ? await off() : undefined;
       const watch = async (): Promise<'alarm' | 'takeover' | undefined> => {
         const why = await o.stop?.();
         const hot = !why && st.walking ? await attacked(g) : undefined;
@@ -407,11 +415,21 @@ export function lineMender(o: LineMenderOptions) {
       };
       const c = await stoppable((s) => mend(g, s, st), { hands: h as StopHands, limitMs: MEND_MS, ...(signal ? { signals: [signal] } : {}), watch });
       const r = c.value;
+      const after = before === undefined ? undefined : await off();
+      const key = g.find((l) => l.cut)?.cut!.id ?? `${g[0]!.x},${g[0]!.y},${g[0]!.at}`;
+      const nearer = after !== undefined && before! - after >= NEARER_TILES && (wentOn.get(key) ?? 0) < CALLS_ON_MAX;
+      let goesOn = false;
       const still = await board.losses(agent, (book) => {
         // the list may have been replaced by a newer read: the losses are known by name and place
         const here = book.list.filter((l) => !l.done && g.some((x) => x.name === l.name && dist(x, l) < 0.5));
         const better = here.length < g.length;
+        goesOn = nearer && !better && !st.hot && here.every((l) => !l.by || l.by === agent);
         for (const l of here) {
+          if (goesOn) { // the way was too long for one call: it stays this agent's, and nothing counts against it
+            hold(l, agent, book.now);
+            l.since = book.now; l.call = true; delete l.running;
+            continue;
+          }
           if (l.by === agent) release(l);
           if (st.hot) { // nobody's failure: called again when it is quiet, the nearest first; the loss leaves the list after KEEP_MS
             l.callHot = (l.callHot ?? 0) + 1;
@@ -424,6 +442,7 @@ export function lineMender(o: LineMenderOptions) {
         }
         return here;
       }).catch(() => g);
+      if (goesOn && still.length) wentOn.set(key, (wentOn.get(key) ?? 0) + 1);
       called = false; // a read during the call saw it running: the next tool is not cut for it
       if (c.why === 'alarm') await o.defend?.();
       const why = st.hot ? st.hot : c.why === 'alarm' ? 'biters came at you' : c.why === 'takeover' ? 'an urgent order came in' : c.why ? 'it took too long' : r ? (r.ok ? '' : r.reason) : String((c.error as Error | undefined)?.message ?? 'it did not work').slice(0, 200);
@@ -431,6 +450,7 @@ export function lineMender(o: LineMenderOptions) {
       const cut = g.find((l) => l.cut)?.cut;
       const head = cut ? cutLine(cut, now()) : `Biters had broken ${what}, and what hangs on it stood still.`;
       if (!still.length) return say(`${head} You were called as the nearest and have just mended it, without a call of yours. Your order or goal goes on where you left it.`);
+      if (goesOn) return say(`${head} You were called to mend it and are now ${Math.round(after!)} tiles from it: the call goes on and you will walk on from where you stand. Your order or goal goes on after it.`);
       if (st.hot) return say(`${head} You were called to mend it, but ${st.hot}. Nothing was built and the call was given back: the nearest free agent is called again when it is quiet there. Your order or goal goes on.`);
       const x = Math.round(still.reduce((s, l) => s + l.x, 0) / still.length), y = Math.round(still.reduce((s, l) => s + l.y, 0) / still.length);
       const radius = Math.ceil(Math.max(...still.map((l) => dist(l, { x, y })))) + 1;
