@@ -737,7 +737,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       }, () => hands.self())) };
       const looksBack = team_ && a.stay && d.reflect ? new Reflection({
         agent: a.agent, ask: d.reflect, tracer, fights: () => !!fighter?.held(), store: fileDecisions(team_.dir, a.agent, gameId), settings: fileSettings(team_.dir), spend: (usd) => budget.spend(usd),
-        facts: (q, signal) => factsProcess({ ...q, gameDir: team_.dir, tracesDir: d.tracesDir }, signal), note: (kind, fields) => team_.noted(a.agent, kind, fields), tell: async (text) => team_.message(a.agent, 'all', text, await tick()),
+        facts: (q, signal) => factsProcess({ ...q, gameDir: team_.dir, tracesDir: d.tracesDir, ...(d.agentDir ? { agentsDir: path.dirname(d.agentDir) } : {}) }, signal),
+        hasOrder: async () => (await team_.orders(a.agent)).length > 0, projects: () => team_.projects().filter((p) => p.state !== 'done' && p.state !== 'given_up').map((p) => `${p.id} ${p.title}${p.owner ? ` (${p.owner} has it)` : ''}`), note: (kind, fields) => team_.noted(a.agent, kind, fields), tell: async (text) => team_.message(a.agent, 'all', text, await tick()),
       }) : undefined;
       reflection = looksBack;
       const stageLines: string[] = []; // one line per finished stage

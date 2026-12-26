@@ -246,7 +246,7 @@ test('the sheet shows the open order the agent is at now, not one that was withd
   assert.deepEqual(h.orders.map((o) => o.id), ['p2', 'p4', 'p3', 'p1']); // worked last, before that, not begun; the withdrawn one with the most work is last
   assert.match(factsOf(r, 'ada', WALL, 'short')[0]!.text, /p2/);
   for (const id of ['p2', 'p3', 'p4']) takeEvent(r, { kind: 'plan_removed', agent: 'human:lead', plan: id, at: ago(1) });
-  assert.match(factsOf(r, 'ada', WALL, 'short')[0]!.text, /none is open now; the last one, p1, withdrawn or closed/);
+  assert.match(factsOf(r, 'ada', WALL, 'short')[0]!.text, /none is open now; the last one, p3, withdrawn by the lead 11:59 UTC/);
 });
 
 // ----- the runner -----

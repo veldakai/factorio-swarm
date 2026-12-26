@@ -42,10 +42,10 @@ export const cliPlanModel = (c: Common, model: string = PLANNER_MODEL): PlanMode
 
 /** A look back: the agent's own model in a short process of its own, so the conversation of its task is not touched. */
 export const REFLECT_MAX_TOKENS = 4000;
-export const cliReflect = (c: Common, everyday: string): AskReflect => (system, user, signal, model = everyday) =>
-  askJson({ ...c, model, effort: 'low', maxTokens: REFLECT_MAX_TOKENS, timeoutMs: ASK_MS }, { system, user, schema: REFLECT_SCHEMA }, signal);
-const apiReflect = (everyday: string): AskReflect => async (system, user, signal, model = everyday) => {
-  const m = new AnthropicModel({ model, effort: 'low', maxTokens: REFLECT_MAX_TOKENS, timeoutMs: ASK_MS }), r = await m.call({ system: `${system}\n\nAnswer with one JSON object of this schema and nothing else: ${JSON.stringify(REFLECT_SCHEMA)}`, tools: [], messages: [{ role: 'user', content: user }] }, signal); return { text: textOf(r.content), usage: r.usage, model: r.model };
+export const cliReflect = (c: Common, everyday: string): AskReflect => (system, user, signal, model = everyday, schema = REFLECT_SCHEMA) =>
+  askJson({ ...c, model, effort: 'low', maxTokens: REFLECT_MAX_TOKENS, timeoutMs: ASK_MS }, { system, user, schema }, signal);
+const apiReflect = (everyday: string): AskReflect => async (system, user, signal, model = everyday, schema = REFLECT_SCHEMA) => {
+  const m = new AnthropicModel({ model, effort: 'low', maxTokens: REFLECT_MAX_TOKENS, timeoutMs: ASK_MS }), r = await m.call({ system: `${system}\n\nAnswer with one JSON object of this schema and nothing else: ${JSON.stringify(schema)}`, tools: [], messages: [{ role: 'user', content: user }] }, signal); return { text: textOf(r.content), usage: r.usage, model: r.model };
 };
 
 export function claudeFor(o: ClaudeOptions): Claude {

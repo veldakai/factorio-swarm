@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { costUsd, type Usage } from './budget.ts';
 import type { FactsAsk, FactsGot } from './reflect-facts.ts';
 import type { Pos } from '../../rig/src/senses.ts';
-import { backTo, due, judge, linesFor, nothingKept, OWN_AN_HOUR, question, readAnswer, sameGauge, settingsOf, skips, standing, systemText, take, taskFor, testDue, type Answer, type Decision, type Fact, type Settings, type Stored } from './reflect.ts';
+import { backTo, due, judge, linesFor, nothingKept, OWN_AN_HOUR, question, readAnswer, sameGauge, schemaFor, settingsOf, skips, standing, systemText, take, taskFor, testDue, type Answer, type Decision, type Fact, type Settings, type Stored } from './reflect.ts';
 import type { FinishClaim } from './loop.ts';
 import type { Tracer } from './trace.ts';
 
@@ -55,11 +55,11 @@ export function factsProcess(q: FactsAsk, signal: AbortSignal, ms = FACTS_MS): P
 }
 
 /** model: another one than the agent's everyday model. */
-export type AskReflect = (system: string, user: string, signal: AbortSignal, model?: string) => Promise<{ text: string; usage: Usage; model: string }>;
+export type AskReflect = (system: string, user: string, signal: AbortSignal, model?: string, /** The form of the answer (reflect.ts schemaFor). */ schema?: Record<string, unknown>) => Promise<{ text: string; usage: Usage; model: string }>;
 export type ReflectDeps = {
   agent: string; store: Decisions; settings: () => Settings; ask: AskReflect;
   facts: (q: Pick<FactsAsk, 'agent' | 'kind' | 'judge'>, signal: AbortSignal) => Promise<FactsGot>;
-  /** Whether it holds the combat role. */ fights: () => boolean;
+  /** Whether it holds the combat role. */ fights: () => boolean; /** Whether an order is open for it now; absent, or when nobody can tell: as if one were. */ hasOrder?: () => Promise<boolean>; /** The team's open projects, one line each. */ projects?: () => string[];
   /** One line of the board log; one message to the team. */ note: (kind: string, fields: Record<string, unknown>) => Promise<unknown>; tell: (text: string) => Promise<unknown>;
   spend?: (usd: number) => void; tracer: Tracer; now?: () => number;
   /** Test seam. */ askMs?: number;
@@ -148,9 +148,10 @@ export class Reflection {
       }
       this.save();
       if (skips(kind, ended.length, worse, judged)) { this.note('reflect_skipped', { look: kind }); close('skipped', { 'swarm.reflect_facts_ms': factsMs }); return undefined; }
-      const fights = d.fights(), system = systemText(d.agent, fights), user = question(got.facts, s, { agent: d.agent, fights, ended, tick, ...(low ? { low } : {}) }, kind);
-      const r = await limited((signal) => d.ask(system, user, signal, model), d.askMs ?? ASK_MS, this.stop.signal, 'the model');
-      const usd = costUsd(r.model, r.usage), a = readAnswer(r.text, got.facts), tokens = { tokens_in: r.usage.input + r.usage.cacheRead + r.usage.cacheWrite, tokens_out: r.usage.output };
+      const free = !standing(s) && await (d.hasOrder?.() ?? Promise.resolve(true)).catch(() => true) === false, projects = free ? d.projects?.() ?? [] : [];
+      const fights = d.fights(), system = systemText(d.agent, fights, free), user = question(got.facts, s, { agent: d.agent, fights, ended, tick, free, projects, ...(low ? { low } : {}) }, kind);
+      const r = await limited((signal) => d.ask(system, user, signal, model, schemaFor(free)), d.askMs ?? ASK_MS, this.stop.signal, 'the model');
+      const usd = costUsd(r.model, r.usage), a = readAnswer(r.text, got.facts, free), tokens = { tokens_in: r.usage.input + r.usage.cacheRead + r.usage.cacheWrite, tokens_out: r.usage.output };
       d.spend?.(usd);
       const cost = { 'swarm.reflect_facts_ms': factsMs, 'gen_ai.response.model': r.model, 'gen_ai.usage.input_tokens': r.usage.input, 'gen_ai.usage.output_tokens': r.usage.output, 'gen_ai.usage.cache_read.input_tokens': r.usage.cacheRead, 'gen_ai.usage.cache_creation.input_tokens': r.usage.cacheWrite, 'swarm.cost_usd': usd, 'swarm.reflect_question': user.slice(0, 6000), 'swarm.reflect_answer': r.text.slice(0, 2000) };
       if ('bad' in a) { this.note('reflect_failed', { look: kind, reason: a.bad, ms: this.now() - from, ...tokens }); close('no answer', { ...cost, 'swarm.reflect_reason': a.bad }); return undefined; }

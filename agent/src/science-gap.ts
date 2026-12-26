@@ -453,3 +453,12 @@ export function gapLines(f: GapFacts): string[] {
   for (const [title, , max] of [sections[1]!, sections[2]!]) while (out.length > MAX_LINES) { const i = out.indexOf(title), n = out.slice(i + 1).findIndex((x) => !x.startsWith('-')); if (n <= Math.ceil(max / 2)) break; out.splice(i + n, 1); }
   return out.slice(0, MAX_LINES);
 }
+
+/** Science in one line, for an agent that looks back: what the labs did when most of them were last seen, and the kind of pack they use least. Undefined: nothing of it was seen. */
+export function scienceLine(f: GapFacts): string | undefined {
+  const all = Math.max(f.labs?.n ?? 0, ...f.states.map((l) => l.n)), lately = f.states.filter((l) => f.at - l.t <= 2 * HOUR), l = newest(lately.filter((x) => x.n * 2 >= all)) ?? newest(lately);
+  const stand = l && Object.entries(l.states).filter(([s, n]) => n && !/working|low_power|low power/.test(s)), lab = l && `; ${hm(l.t)} UTC ${l.by} saw ${l.n} of them, ${l.n - stand!.reduce((s, [, n]) => s + n, 0)} working${stand!.length ? `, ${stand!.map(([s, n]) => `${n} ${s.replace(/_/g, ' ')}`).join(', ')}` : ''}${l.waits.length ? ` (${l.waits.map(short).join(', ')})` : ''}`;
+  const need = f.current?.tech?.packs, used = f.packs.flatMap((p) => { const h = p.planets.find((x) => x.planet === f.planet); return h?.used && (need ? need[p.pack] : h.used.v >= 0.5) ? [{ p: p.pack, u: h.used, m: h.made }] : []; }).sort((a, b) => a.u.v - b.u.v || (a.m?.v ?? 0) - (b.m?.v ?? 0))[0];
+  if (!all && !used) return undefined;
+  return `Science: ${all || 'unknown how many'} labs${f.planet ? ` on ${f.planet}` : ''}${lab ?? '; nobody saw lately what they do'}. ${used ? `Pack they use least: ${short(used.p)}, ${round(used.u.v)} a minute used${used.m ? `, ${round(used.m.v)} made` : ''} (${used.u.frame}, ${ageOf(f.at, used.u.t)}).` : 'Packs used: unknown.'}`;
+}
