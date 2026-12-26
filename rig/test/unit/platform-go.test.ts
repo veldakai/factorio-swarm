@@ -653,6 +653,7 @@ test('every stop over Fulgora ends: after 900 s, with 440 magazines or fewer, or
       assert.deepEqual([seconds - 1, seconds].map((n) => letsGo(stop, n, { [MAG]: 560 })), [false, true], id);
       assert.equal(letsGo(stop, 0, { [MAG]: 560, [cargo]: 500 }), loads1, id);
       assert.match(r.note!, /over fulgora nothing can be sent up to it, so it leaves by itself: after \d+ s, or as soon as only 440 firearm-magazine are left/);
+      assert.match(r.note!, /with a passenger or goods to go down give min_magazines 800 in every call/);
       assert.equal(/is cut to 900/.test(r.note!), (asked.wait_seconds ?? 0) > 900, id);
       assert.equal(unsafePlan({ current: 1, automatic: true, interrupts: 0, stops: r.stops! }, { ...needOf(readLayout('cargo-ship') as Layout, undefined, true, [asked]), wired: !!wires }, 'nauvis'), '', id);
       const n = f.s.history.length;
@@ -699,6 +700,11 @@ test('over Fulgora a single stop is refused, goods for the pad hold it only whil
   }
   const f = at(), cargo = await platformGo(f.h, { stops: [{ planet: 'fulgora', item: PLASTIC.item, count: 500 }], hold: true, minMagazines: 900 });
   assert.deepEqual([cargo.ok, f.s.stops[0]], [true, SHORT(900, { ...magazines(500), item: PLASTIC.item!, mode: 'or' })], cargo.reason);
+  for (const hub of [440, 441]) {
+    const h = await platformGo(at({ hub }).h, { stops: [{ planet: 'fulgora', wait_seconds: 900 }], hold: true });
+    assert.equal(h.ok, hub === 441, `${hub}: ${h.reason}`);
+    if (hub === 440) assert.match(h.reason!, /^only 440 firearm-magazine are left, so it leaves fulgora at once and nothing holds it.*fly home now/);
+  }
   assert.match((await platformGo(at().h, { stops: [{ planet: 'fulgora', item: MAG, count: 900 }], hold: true })).reason!, /^no number of magazines holds it over fulgora.*fly home now/);
   assert.match((await platformGo(at({ stops: [{ planet: 'fulgora', conditions: [time(3600)] }, FACTS] }).h, { stops: [FULGORA], hold: true })).reason!, /does not end the stop over fulgora by itself.*fly home now/);
 });

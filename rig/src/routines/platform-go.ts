@@ -618,7 +618,7 @@ export const latestWords = (stops: Shown[], need: Need): string => (stops.length
 /** Said of a plan with a stop over a planet without supply: when that ends. asked: the stops of the call. */
 export const shortWords = (stops: Shown[], need: Need, asked: Stop[] = []): string => (stops.length < 2 ? [] : stops.filter((x) => noSupply(x.planet, need) && x.ends !== undefined)).map((x) => {
   const over = asked.find((a) => a.planet === x.planet && (a.wait_seconds ?? 0) > NO_SUPPLY_SECONDS), least = need.no_supply![x.planet].depart;
-  return `over ${x.planet} nothing can be sent up to it, so it leaves by itself: after ${x.ends} s, or as soon as only ${NO_SUPPLY_MAGAZINES} ${MAGAZINES[0]} are left${forCargo(x) ? ', or with its cargo on board' : ''}, whichever comes first${over ? ` (wait_seconds ${over.wait_seconds} is cut to ${NO_SUPPLY_SECONDS})` : ''}. ${least} ${MAGAZINES[0]} over ${HOME} are enough to fly, but then it turns round soon after it came; more give it more time there`;
+  return `over ${x.planet} nothing can be sent up to it, so it leaves by itself: after ${x.ends} s, or as soon as only ${NO_SUPPLY_MAGAZINES} ${MAGAZINES[0]} are left${forCargo(x) ? ', or with its cargo on board' : ''}, whichever comes first${over ? ` (wait_seconds ${over.wait_seconds} is cut to ${NO_SUPPLY_SECONDS})` : ''}. ${least} ${MAGAZINES[0]} over ${HOME} are enough to fly, but then it turns round soon after it came: with a passenger or goods to go down give min_magazines 800 in every call${forCargo(x) ? '. Cargo that is on board already when it comes ends the stop at once: name none to unload there' : ''}`;
 }).join('. ');
 /** Said of a round trip that waits over Nauvis by the clock although its tanks are, or can be, wired to the hub. */
 export function byClock(s: Schedule, need: Need, at: string | null): string {
@@ -1269,6 +1269,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (cut && !cut.hold && !s.automatic) return refuse(`a call of platform_go was stopped while it changed the plan, and the ship stays paused over ${place} with what is left of it: ${planText(s.stops)}. ${none}. Next: call with all stops and start true, ${place} first with its new wait and go_anyway true keeps it here`);
     if (noSupply(place, need)) {
       if (p?.planet !== place || !endsSoon(p) || s.stops.length < 2) return refuse(`its plan does not end the stop over ${place} by itself. ${none}. Next: ${flyHome(place)}; with ${place} as the first stop it waits there up to ${NO_SUPPLY_SECONDS} s`);
+      if (hub <= NO_SUPPLY_MAGAZINES) return refuse(`only ${hub} ${MAGAZINES[0]} are left, so it leaves ${place} at once and nothing holds it. ${none}. Next: ${flyHome(place)}`);
       if (want!.wait_seconds === undefined && !want!.requests && (!want!.item || want!.item === MAGAZINES[0])) return refuse(`no number of magazines holds it over ${place}: ${none.toLowerCase()}. Next: ${flyHome(place)}`);
     }
     if (p?.planet !== place) return refuse(`its plan does not wait over ${place} now: ${planText(s.stops)}. ${none}. Next: set a plan with ${place} as the first stop`);
