@@ -138,3 +138,20 @@ test('rebuilt without a hit and seen by a creep read: never counted up to the lo
     await b.laserLooks('kit', [{ ...LASERS[i]!, tick: tick + 50, power: true }]);
   }
 }));
+
+test('one pole broken and mended: one call, then silent again, and the next loss calls anew', async () => {
+  const way = { name: 'medium-electric-pole', x: -565.5, y: -230.5 }, broken = (tick: number) => hit(tick, way.x, way.y, way.name, FELL);
+  await world(async ({ look, b }) => {
+    assert.deepEqual(await calls(look, [broken(1000)]), { ...NOBODY, otto: true });
+    const first = (await look('otto', [broken(1000)])).verdicts[0]!.id;
+    assert.equal((await look('juno', [hit(1500)])).verdicts[0]!.call, false, 'robots still mend it');
+    for (const tick of [4700, 6000]) assert.deepEqual(await calls(look, [hit(tick)]), NOBODY, 'it lives again');
+    assert.deepEqual(await b.attackCalls('juno', stand('juno')), []);
+    assert.deepEqual(await calls(look, [broken(9000)]), { ...NOBODY, otto: true });
+    assert.notEqual((await look('otto', [broken(9000)])).verdicts[0]!.id, first, 'a new call wakes again');
+  }, { ways: [way] });
+  await world(async ({ look }) => { // more than half of the lasers gone: a hit on the rest does not make it whole
+    await calls(look, [0, 1, 2, 3].map((i) => fall(1000 + i, i)));
+    assert.equal(await called(look, [hit(9000, LASERS[5]!.x, LASERS[5]!.y)]), 1);
+  });
+});

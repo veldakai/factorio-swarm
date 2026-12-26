@@ -8,6 +8,8 @@ import { STRIKE_KEPT_MS, type StrikeNote } from './strike-note.ts';
 export const BAIT_TILES = 15;
 /** Another than the striker is called to a lost block only from nearer than this. */
 export const BAIT_CALL_TILES = 150;
+/** Robots mend a pole within so many ticks. Until then a lost block calls nobody else; a laser of it hit later, with not more than half fallen, shows that it lives again. */
+export const MEND_TICKS = 3600;
 /** A lost block is told this long to the one called. */
 export const LOST_TOLD_MS = 2 * 60_000;
 
@@ -42,4 +44,12 @@ export function countBait(n: StrikeNote, alerts: BaitAlert[], seen: (Pos & { tic
     else if (tick > f.tick) { f.tick = tick; delete f.up; }
   }
   return alerts.some((a) => (a.type === 'entity_destroyed' && isPole(n, a)) || isRoboportLost(n, a)) || fallen.filter((f) => !f.up).length * 2 > n.lasers.length;
+}
+
+/** A lost block that stands again: its bait is silent once more, and its next loss calls again. */
+export function revive(n: StrikeNote, alerts: BaitAlert[], seen: Parameters<typeof countBait>[2]): void {
+  const lost = n.lostTick ?? 0, after = alerts.filter((a) => (a.tick ?? 0) > lost);
+  if (countBait(n, after, seen)) return;
+  if (!after.some((a) => a.type !== 'entity_destroyed' && a.name === LASER && (a.tick ?? 0) > lost + MEND_TICKS && covers(n, a))) return;
+  delete n.lostAt; delete n.lostTick; delete n.lostBy;
 }

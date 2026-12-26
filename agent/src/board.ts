@@ -26,7 +26,7 @@ import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
 import { HOME } from '../../rig/src/place.ts';
 import type { OwnerWord, PostOrder, WordState } from './owner-words.ts';
-import { BAIT_CALL_TILES, countBait, covers, living, LOST_TOLD_MS } from './bait-call.ts';
+import { BAIT_CALL_TILES, countBait, covers, living, LOST_TOLD_MS, MEND_TICKS, revive } from './bait-call.ts';
 import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import type { LongWay } from './long-ways.ts';
@@ -1349,7 +1349,9 @@ export class Board {
 
   /** For each alert the strike whose bait it is a part of: such a one opens no attack. Every block is looked at: they may overlap. */
   private takeBait(s: State, alerts: (AttackPlace & { type: AlertKind })[], emit: (e: Omit<BoardEvent, 'at'>) => void): (StrikeNote | undefined)[] {
-    const now = this.now(), strikes = s.strikes ?? [], blocks = strikes.filter((n) => living(n, now));
+    const now = this.now(), strikes = s.strikes ?? [];
+    for (const n of strikes) if (n.bait && n.lostAt !== undefined) revive(n, alerts, s.lasers ?? []);
+    const blocks = strikes.filter((n) => living(n, now));
     for (const n of blocks) {
       if (!countBait(n, alerts, s.lasers ?? [])) continue;
       n.lostAt = now; n.lostTick = Math.max(0, ...alerts.filter((a) => a.type === 'entity_destroyed' && covers(n, a)).map((a) => a.tick ?? 0));
@@ -1358,7 +1360,7 @@ export class Board {
     for (const p of alerts) if (p.type === 'entity_destroyed' && p.name === 'laser-turret' && blocks.some((n) => covers(n, p))) this.fellHere(s, p, now);
     this.dropBait(s);
     // what fell with a lost block is told by its loss, to every agent that still has the alert; what happens there later is an attack as any
-    return alerts.map((p) => strikes.find((n) => n.lostAt !== undefined && (p.tick ?? 0) <= n.lostTick! && covers(n, p)) ?? blocks.find((n) => living(n, now) && covers(n, p)));
+    return alerts.map((p) => strikes.find((n) => n.lostAt !== undefined && (p.tick ?? 0) <= n.lostTick! + MEND_TICKS && covers(n, p)) ?? blocks.find((n) => living(n, now) && covers(n, p)));
   }
 
   /** Attacks of nothing but parts of living bait, written down before it was noted, are dropped. */
@@ -1380,7 +1382,7 @@ export class Board {
       if (by) n.lostBy = by;
     }
     const by = gone ? n.lostBy ?? '' : '';
-    return { by, call: by === agent, others: true, id: `bait ${n.id}${gone ? ' lost' : ''}`, bait, ...(by ? {} : { nobody: 'bait' as const }) };
+    return { by, call: by === agent, others: true, id: `bait ${n.id}${gone ? ` lost ${n.lostTick}` : ''}`, bait, ...(by ? {} : { nobody: 'bait' as const }) };
   }
 
   /** Writes alerts down on their attacks, without judging. The attack of each alert; undefined: a new one, and nobody can answer. */
