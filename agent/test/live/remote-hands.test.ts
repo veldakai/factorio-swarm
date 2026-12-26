@@ -1,7 +1,8 @@
 // Live: the tools that make a setting from the map (rig/src/routines/ground-view.ts), as an agent calls them, for things 80 to 110 tiles
 // off. Prints one row for each case and fails when a row is not right. RCON only sets up and checks.
 // The things stand on an empty surface of their own; the character goes there and back, nothing of the save is touched. It refuses to start
-// without FSWARM_RCON and FSWARM_SOCK, or when anybody else is on the server. Run it on a lab server with a copy of the save (a new game has
+// unless FSWARM_PLAYER starts with rh, without FSWARM_RCON and FSWARM_SOCK, or when anybody else is on the server (asked again before
+// each case). Run it on a lab server with a copy of the save (a new game has
 // not researched requester chests and the box in the silo window), and throw that server away afterwards:
 //   ./swarm server create rh                                  a server of its own, never the one people play on
 //   cp SAVE.zip runtime/servers/rh/saves/                     the copy is now its newest save, which it loads
@@ -21,8 +22,14 @@ import { callTool } from '../../src/loop.ts';
 import { defaultTools } from '../../src/tools.ts';
 
 if (!process.env.FSWARM_RCON || !process.env.FSWARM_SOCK) throw new Error('name the lab server and its client: FSWARM_RCON, FSWARM_RCON_PASS, FSWARM_SOCK, FSWARM_PLAYER');
+// Before anything connects: a client of its own, never one somebody plays with.
+if (!process.env.FSWARM_PLAYER?.startsWith('rh')) throw new Error('FSWARM_PLAYER must start with rh (rh1): this check runs on a lab server and client of its own');
+// The RCON and bridge connects have no time limit of their own.
+const late = setTimeout(() => { console.error('no RCON and bridge connection within 90 s'); process.exit(1); }, 90_000);
 const { p, rcon, truth } = await connect();
-if ((await truth('return #game.connected_players')) !== 1) throw new Error('somebody else is on this server: this check runs on a lab server of its own');
+clearTimeout(late);
+const alone = async () => { if ((await truth('return #game.connected_players')) !== 1) throw new Error('somebody else is on this server: this check runs on a lab server of its own'); };
+await alone();
 const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any), tools = defaultTools({});
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SURFACE = `remote-${Date.now() % 1e6}`;
@@ -181,7 +188,7 @@ const CASES: Case[] = [
 
 test('settings from the map, each compared with the server', { timeout: 1_100_000 }, async () => {
   await setup();
-  for (const c of CASES) await run(c);
+  for (const c of CASES) { await alone(); await run(c); }
   console.table(rows);
   assert.deepEqual(rows.filter((r) => r.result !== 'ok').map((r) => `${r.case}: ${r.note}`), []);
 });
