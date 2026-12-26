@@ -3,7 +3,10 @@
 // called (one with an open urgent order, or whose order leads it elsewhere, only to a line near it, unless the line stops machines and has
 // stood for PRESS_MS with no free agent on it); its running tool ends, coded steps craft the parts, walk there and build, with no model call, and
 // one line tells the model what was done. Its order goes on. What still stands broken after STANDS_MS is said once in the game chat.
+// A place a walk was refused for (nest, no way) is closed to all for a while, and calls that cut a tool and mend nothing are capped for the team.
 // Nobody is called out of a rocket launch or a platform job (UNCUT), and nobody builds where biters are: the call is given back.
+import fs from 'node:fs';
+import path from 'node:path';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { richLine } from '../../rig/src/chat-text.ts';
 import type { Combat } from '../../rig/src/combat.ts';
@@ -52,13 +55,46 @@ const SAID_PLACES = 3;
 export const NEARER_TILES = 100, CALLS_ON_MAX = 4;
 /** A connected agent within this of a cut keeps it for KEEP_NEAR_MS: nobody farther off is called in that time. */
 export const KEEP_NEAR_TILES = 80, KEEP_NEAR_MS = 5 * 60_000;
-/** A walk that ends at a nest or finds no way closes the place for every agent this long; a cut that stops machines only NO_WAY_PRESS_MS. */
-export const NO_WAY_MS = 30 * 60_000, NO_WAY_PRESS_MS = 5 * 60_000;
-const NO_WAY = /^could not walk there: .*(nest|worm|no way|no path)/i;
-/** The walker's own trouble closes the place for nobody, unless the walk also found no way that keeps off the nests. */
-const OWN_TROUBLE = /stuck|enclosed|walled in|a body in its way/i, NEST_WAY = /; no way there keeps /;
+/** A walk refused or failed for a nest or for want of a way closes the place for every agent this long, with every cut within CLOSED_TILES. */
+export const NO_WAY_MS = 30 * 60_000, CLOSED_TILES = 60;
+/** At most this many calls in CUTS_MS, for the whole team, cut a tool and mend nothing. */
+export const CUTS_MAX = 6, CUTS_MS = 60 * 60_000;
+/**
+ * The texts of a refused or failed walk (trips.ts nestBar, losses-nests.ts goClear, rig/src/player.ts), each pinned by a test. place: it
+ * is the place that is bad for anybody. own: the walker's trouble, which closes nothing, unless the walk also found no way that keeps off
+ * the nests (ownNest). at: where the nest named lies.
+ */
+export const WALK_TEXTS = {
+  place: /(?:spawner|worm|nest|place) at -?\d|no way|no path/i,
+  own: /stuck|enclosed|walled in|a body in its way/i,
+  ownNest: /; no way there keeps /,
+  at: /(?:spawner|worm|nest|place) at (-?\d+), ?(-?\d+)/i,
+};
 /** trips.ts barred: the one refusal that hangs on the remembered nests. */
 const BY_NESTS = /; missing for that: /;
+
+/** Beside the board, read and written only under its lock, so the whole team and a restarted agent see the same. */
+type Calls = { /** Calls that cut a tool (failed: and ended without a mend) or may still do so. */ cuts: { by: string; at: number; failed?: boolean }[]; /** When the cap was last said. */ said?: number; shut: (Pos & { until: number; surface: string })[] };
+const callsFile = (dir: string) => path.join(dir, 'line-calls.json');
+function readCalls(dir: string, now: number): Calls {
+  let c: Calls;
+  try { c = JSON.parse(fs.readFileSync(callsFile(dir), 'utf8')) as Calls; } catch { c = { cuts: [], shut: [] }; }
+  return { ...c, cuts: c.cuts.filter((x) => now - x.at < CUTS_MS), shut: c.shut.filter((x) => x.until > now) };
+}
+function writeCalls(dir: string, c: Calls): void {
+  const tmp = `${callsFile(dir)}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(c));
+  fs.renameSync(tmp, callsFile(dir));
+}
+/** Rests every open line near a closed place until it opens again, also one that fell since. */
+function close(book: Book, shut: Calls['shut']): void {
+  for (const l of book.list) for (const s of shut) {
+    if (l.done || !ofLine(l) || dist(l, s) > CLOSED_TILES) continue;
+    l.callRest = Math.max(l.callRest ?? 0, s.until);
+    if (l.call && !l.running) release(l);
+  }
+}
+const middle = (g: Loss[]): Pos => ({ x: g.reduce((s, l) => s + l.x, 0) / g.length, y: g.reduce((s, l) => s + l.y, 0) / g.length });
 /** A coded call: inside the loop's own limit for what runs before a model step (90 s). */
 export const MEND_MS = 75_000;
 const NEAR_TILES = 6;
@@ -73,9 +109,8 @@ export const ON_WAY_TILES = 15;
 const CHEST_TRIES = 2;
 
 type Book = LossBook & Crew;
-/** Until when a place is closed for want of a way, kept beside callRest. */
-type Shut = Loss & { shut?: number };
 const open = (book: Book, l: Loss): boolean => isListed(l) && ofLine(l) && !isHeldBack(l, book.now);
+const at = (p: Pos): string => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 const away = (g: Loss[], p: Pos): number => Math.min(...g.map((l) => dist(l, p)));
 
 /** Since when somebody may go there; Infinity while the attack goes on. */
@@ -230,6 +265,8 @@ export function lineMender(o: LineMenderOptions) {
   let called = false, late = false, calledAt: Pos | undefined;
   /** One tool call was cut for the call since the last step(): the others of that model step run. */
   let cutDone = false;
+  /** This call's entry among the team's cuts (its time); cost: a tool was cut for it; mayCut: the team's cap leaves room for that. */
+  let mine: number | undefined, cost = false, mayCut = false;
   /** The last look of survey(), and when it was made. */
   let surveyed = -Infinity, seen: { me: Awaited<ReturnType<Hands['self']>>; chests: Chest[]; bag: Map<string, number> | undefined; combat: Combat | undefined } | undefined;
   /** When this agent was called out, in the last CALLS_MS; a restart begins with none. */
@@ -240,6 +277,12 @@ export function lineMender(o: LineMenderOptions) {
   const { board, agent, hands: h, now = Date.now } = o;
   let uncut = 0, launchUntil = -Infinity;
   const busy = (): boolean => uncut > 0 || now() < launchUntil;
+  /** Under the board's lock: the call is over. Its entry stays only when it cut a tool and mended nothing. */
+  const settle = (c: Calls, mended: boolean): void => {
+    const i = c.cuts.findIndex((x) => x.by === agent && x.at === mine);
+    if (i >= 0) { if (cost && !mended) c.cuts[i]!.failed = true; else c.cuts.splice(i, 1); }
+    mine = undefined; cost = false; mayCut = false;
+  };
   /** Held up by something more important: the call is anybody's again. */
   const drop = async (): Promise<void> => {
     if (!called) return;
@@ -376,11 +419,11 @@ export function lineMender(o: LineMenderOptions) {
     /** While called: the words for the tool that is cut. */
     calledFor,
     /** Whether a tool call is still to be cut for the call. */
-    due: (): boolean => called && !busy() && !cutDone,
+    due: (): boolean => called && mayCut && !busy() && !cutDone,
     /** A tool call is cut for it now: its words. */
     cut(): string | undefined {
-      const words = cutDone ? undefined : calledFor();
-      if (words) cutDone = true;
+      const words = cutDone || !mayCut ? undefined : calledFor();
+      if (words) cutDone = cost = true;
       return words;
     },
     /** Under the board's lock, after every read of the losses: is this agent called, is a chat line due? */
@@ -394,8 +437,17 @@ export function lineMender(o: LineMenderOptions) {
         const rested = calls.length >= CALLS_MAX && Math.min(...g.map(lineRank)) >= 0;
         for (const l of g) if (rested) (l.rested ??= {})[agent] = book.now; else delete l.rested?.[agent];
       }
+      const c = readCalls(board.dir, book.now), was = JSON.stringify(c);
+      close(book, c.shut.filter((s) => s.surface === (board.surface ?? HOME)));
       if (busy()) { called = false; for (const l of book.list) if (l.by === agent && l.call && !l.running) release(l); }
       else { const g = callFor(book, agent); called = !!g; calledAt = g?.[0]; left.push(...leftToRebuild(book)); }
+      if (!called) settle(c, false);
+      else if (!cost) { // its room among the team's cuts is taken before the tool is cut, so that four at once stay under the cap
+        settle(c, false);
+        mayCut = c.cuts.length < CUTS_MAX;
+        if (mayCut) c.cuts.push({ by: agent, at: (mine = book.now) });
+      }
+      if (JSON.stringify(c) !== was) writeCalls(board.dir, c);
       late = overdue(book).length > 0;
     },
     /** This agent is called: its running tool is to end. */
@@ -425,7 +477,10 @@ export function lineMender(o: LineMenderOptions) {
         for (const l of mine ?? []) l.running = true;
         return mine;
       }).catch(() => undefined);
-      if (!g?.length) return say();
+      if (!g?.length) {
+        await board.losses(agent, (book) => { const c = readCalls(board.dir, book.now); settle(c, false); writeCalls(board.dir, c); }).catch(() => {});
+        return say();
+      }
       calls.push(now());
       const from = Date.now(), what = lossLines(g).join('; '), st: { hot?: string; walking?: boolean; far?: boolean } = { far };
       /** How far the line is from here; unknown when the body cannot be read. */
@@ -442,8 +497,8 @@ export function lineMender(o: LineMenderOptions) {
       const after = before === undefined ? undefined : await off();
       const key = g.find((l) => l.cut)?.cut!.id ?? `${g[0]!.x},${g[0]!.y},${g[0]!.at}`;
       const nearer = after !== undefined && before! - after >= NEARER_TILES && (wentOn.get(key) ?? 0) < CALLS_ON_MAX;
-      let goesOn = false, shut = 0;
-      const noWay = !st.hot && !!r && !r.ok && NO_WAY.test(r.reason) && (!OWN_TROUBLE.test(r.reason) || NEST_WAY.test(r.reason));
+      let goesOn = false, closed = false, capped: string | undefined;
+      const noWay = !st.hot && !!r && !r.ok && WALK_TEXTS.place.test(r.reason) && (!WALK_TEXTS.own.test(r.reason) || WALK_TEXTS.ownNest.test(r.reason));
       const still = await board.losses(agent, (book) => {
         // the list may have been replaced by a newer read: the losses are known by name and place
         const here = book.list.filter((l) => !l.done && g.some((x) => x.name === l.name && dist(x, l) < 0.5));
@@ -465,19 +520,28 @@ export function lineMender(o: LineMenderOptions) {
           l.callRest = book.now + CALL_RESTS_MS[Math.min(l.calls, CALL_RESTS_MS.length) - 1]!;
           if (!better && !l.callFailed?.includes(agent)) l.callFailed = [...l.callFailed ?? [], agent];
         }
+        const c = readCalls(board.dir, book.now), surface = board.surface ?? HOME;
         if (noWay && here.length) { // the way is no better for anybody else
-          const ms = Math.min(...here.map(lineRank)) < 0 ? NO_WAY_PRESS_MS : NO_WAY_MS;
-          if (!here.some((l) => ((l as Shut).shut ?? 0) > book.now)) shut = ms;
-          for (const l of here) { l.callRest = (l as Shut).shut = book.now + ms; }
+          const place = middle(here), nest = (r as { reason: string }).reason.match(WALK_TEXTS.at);
+          closed = !c.shut.some((s) => s.surface === surface && dist(s, place) <= CLOSED_TILES);
+          const shut = [place, ...(nest ? [{ x: Number(nest[1]), y: Number(nest[2]) }] : [])].map((p) => ({ ...p, until: book.now + NO_WAY_MS, surface }));
+          c.shut.push(...shut);
+          close(book, shut);
         }
+        settle(c, !here.length);
+        const failed = c.cuts.filter((x) => x.failed);
+        if (failed.length >= CUTS_MAX && (c.said === undefined || book.now - c.said >= CUTS_MS)) {
+          c.said = book.now;
+          const stand = groups(book.list.filter((l) => !l.done && isListed(l) && ofLine(l) && l.cut)).map((x) => at(middle(x)));
+          capped = `No broken line cuts a running tool for ${Math.ceil((failed[0]!.at + CUTS_MS - book.now) / 60_000)} minutes: ${failed.length} line calls in the last hour cut one and mended nothing.${stand.length ? ` Cuts that stand open: ${stand.slice(0, 8).join('; ')}${stand.length > 8 ? ` and ${stand.length - 8} more` : ''}.` : ''}`;
+        }
+        writeCalls(board.dir, c);
         return here;
       }).catch(() => g);
       if (goesOn && still.length) wentOn.set(key, (wentOn.get(key) ?? 0) + 1);
       called = false; // a read during the call saw it running: the next tool is not cut for it
-      if (shut) {
-        const p = still[0] ?? g[0]!;
-        await board.message(agent, 'all', `Nobody is called for the broken line at ${Math.round(p.x)}, ${Math.round(p.y)} for ${shut / 60_000} minutes: ${(r as { reason: string }).reason}`, null, true).catch(() => {});
-      }
+      if (closed) await board.message(agent, 'all', `Nobody is called for the broken line at ${at(still[0] ?? g[0]!)} for ${NO_WAY_MS / 60_000} minutes: ${(r as { reason: string }).reason}`, null, true).catch(() => {});
+      if (capped) await board.message(agent, 'all', capped, null, true).catch(() => {});
       if (c.why === 'alarm') await o.defend?.();
       const why = st.hot ? st.hot : c.why === 'alarm' ? 'biters came at you' : c.why === 'takeover' ? 'an urgent order came in' : c.why ? 'it took too long' : r ? (r.ok ? '' : r.reason) : String((c.error as Error | undefined)?.message ?? 'it did not work').slice(0, 200);
       o.done?.({ what, ok: !still.length, seconds: Math.round((Date.now() - from) / 1000), result: still.length ? why || 'part of it' : 'mended' });

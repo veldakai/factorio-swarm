@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board, ORDER_HELD_MS, REPORT_KEEP_MS, type LossBook } from '../../src/board.ts';
-import { TeamNests } from '../../src/losses-nests.ts';
+import { goClear, TeamNests } from '../../src/losses-nests.ts';
 import { claimGroup, QUIET_MS, type Crew, type Loss } from '../../src/losses.ts';
 import { ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
 import { calls, say, ScriptedModel } from '../../src/model.ts';
@@ -16,9 +16,9 @@ import { executeRun } from '../../src/run.ts';
 import { fakeHands } from './helpers.ts';
 import { callTool } from '../../src/loop.ts';
 import { createTracer } from '../../src/trace.ts';
-import { LEASH_TILES, Trips } from '../../src/trips.ts';
+import { LEASH_TILES, nestBar, Trips } from '../../src/trips.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
-import { callFor, KEEP_NEAR_MS, KEEP_NEAR_TILES, NO_WAY_MS, NO_WAY_PRESS_MS, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, PRESS_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, NEARER_TILES, CALLS_ON_MAX, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
+import { callFor, KEEP_NEAR_MS, KEEP_NEAR_TILES, NO_WAY_MS, CLOSED_TILES, CUTS_MAX, CUTS_MS, WALK_TEXTS, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, PRESS_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, NEARER_TILES, CALLS_ON_MAX, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
 
 const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'small-electric-pole': 'electric-pole', pumpjack: 'mining-drill', 'stone-wall': 'wall' };
 const lost = (name: string, x: number, y: number, at: number, more: Partial<Loss> = {}): Loss => ({ name, kind: KIND[name] ?? name, x, y, tick: 1, at, direction: 0, near: true, ...more });
@@ -931,19 +931,158 @@ test('a walk that ends by the walker\'s own trouble closes the place for nobody:
   }
 });
 
-test('a cut that stops machines, closed for a nest, is tried again after NO_WAY_PRESS_MS by one agent', async () => {
+const PLAYER = fs.readFileSync(new URL('../../../rig/src/player.ts', import.meta.url), 'utf8');
+/** A text of player.ts walkTo with its places filled in; fails when player.ts no longer says it. */
+function said(template: string, ...values: string[]): string {
+  assert.ok(PLAYER.includes(template), `player.ts no longer says: ${template}`);
+  return template.replace(/\$\{[^}]*\}(?:\})?/g, () => values.shift()!);
+}
+const ENCLOSED = () => said('enclosed at ${pos.x.toFixed(1)},${pos.y.toFixed(1)} by ', '1.0', '0.0') + 'stone-wall';
+
+test('the texts of trips.ts, goClear and player.ts that close a place, and those that do not', async () => {
+  const nest = { name: 'spitter-spawner', worm: false, x: 100, y: 5 }, worm = { name: 'medium-worm-turret', worm: true, x: 100, y: 5 };
+  const wall = Array.from({ length: 41 }, (_, i) => ({ x: 50, y: (i - 20) * 20, worm: false }));
+  const round = await goClear({ walkTo: async () => ({ ok: false, reason: 'no path near the target' }) } as never, { x: 0, y: 0 }, { x: 100, y: 0 }, [{ x: 50, y: 0, worm: false }]);
+  const closes: [string, Pos | undefined][] = [
+    [nestBar({ x: 400, y: 0 }, { x: 100, y: 0 }, [nest], false)!, nest],
+    [nestBar({ x: 400, y: 0 }, { x: 100, y: 0 }, [worm], false)!, worm],
+    [nestBar({ x: 0, y: 0 }, { x: 200, y: 0 }, wall, false)!, { x: 50, y: 0 }],
+    [(await goClear({ walkTo: async () => ({ ok: true }) } as never, { x: 0, y: 0 }, { x: 200, y: 0 }, wall))!, { x: 50, y: 0 }],
+    [round!, { x: 50, y: 0 }],
+    [said('no way round ${nest} was found, and the walk does not pass it', 'the nest at 50,0'), { x: 50, y: 0 }],
+    [said('no way round ${nest} was found, and the walk does not pass it', 'the place at 50,0 where juno was killed'), { x: 50, y: 0 }],
+    [`stuck near you${said('; no way there keeps ${this.shy ? ', '')}30 tiles from the nests and worms`, undefined],
+    [said('no path${describeBlock(obs, target, 4, ', ' near the target'), undefined],
+  ];
+  for (const [text, at] of closes) {
+    assert.ok(WALK_TEXTS.place.test(text) && (!WALK_TEXTS.own.test(text) || WALK_TEXTS.ownNest.test(text)), text);
+    if (!at) continue;
+    const found = text.match(WALK_TEXTS.at)!;
+    assert.ok(found && Math.abs(Number(found[1]) - at.x) <= 1 && Math.abs(Number(found[2]) - at.y) <= 1, text);
+  }
+  for (const text of [ENCLOSED(), said('walled in, no path: the ring round you is ${ring}', 'stone-wall'), `${said('stuck${describeBlock(', '')}near you`,
+    said('and a body in its way dies: wait a minute until it has moved on'), 'not walked to 1, 1: an attack 5 tiles from it, at 2, 2, 3 s ago', 'the parts are missing']) {
+    assert.ok(!WALK_TEXTS.place.test(text) || (WALK_TEXTS.own.test(text) && !WALK_TEXTS.ownNest.test(text)), text);
+  }
+});
+
+/** A fast belt at 0.5, y whose loss stops machines. */
+const trunk = (y: number, t: number, x = 0.5) => lost('fast-transport-belt', x, y + 0.5, t, { kind: 'transport-belt', cut: { id: `c${x},${y}`, x, y: y + 0.5, line: 'belt', gone: { 'fast-transport-belt': 1 }, behind: { 'steel-furnace': 34 }, spots: [], since: t } });
+
+/** Agents as in a run: real Trips and TeamNests, the survey and the judge every 5 s, a tool running that is cut when the mender asks. */
+async function play(s: ReturnType<typeof setup>, at: Record<string, number>, until: () => Promise<boolean>, more: { walk?: (name: string) => string | undefined; ms?: number } = {}) {
+  const nests = new TeamNests(s.board.dir, s.board.surface), t0 = s.clock.t;
+  let cuts = 0;
+  const all = [];
+  for (const [name, x] of Object.entries(at)) {
+    assert.ok((await s.board.postHuman('human:lead', name, ['Build the mall.'])).ok);
+    const h = carrying({ x, y: 0 }, { 'fast-transport-belt': 50 }), walk = h.walkTo;
+    h.walkTo = async (p: Pos) => { const no = more.walk?.(name); return (no ? { ok: false, reason: no } : walk(p)) as never; };
+    const trips = new Trips({ agent: name, tracer: createTracer({ sink: () => {} }), hands: {}, now: () => s.clock.t,
+      read: async () => ({ tick: 0, position: { ...h.me }, health: 250, enemies: [], alerts: [], turrets: [] }) as never,
+      orders: async () => ['p1: build the mall'], nests: () => nests.list() });
+    trips.guard(h);
+    all.push({ name, h, trips, k: mender(s, name, h, { now: () => s.clock.t, drive: async () => {}, barred: (to, seen) => trips.barred(to, false, seen) }) });
+  }
+  for (; s.clock.t < t0 + (more.ms ?? CUTS_MS) && !(await until()); s.clock.t += 5000) {
+    for (const a of all) {
+      await s.stand(a.name, a.h.me);
+      await look(s, a.name, a.k.m);
+      if (a.k.m.due() && a.k.m.cut()) cuts++;
+      await a.trips.run('line mender', () => a.k.m.step());
+    }
+  }
+  return { cuts, seconds: (s.clock.t - t0) / 1000 };
+}
+
+test('one hour, 10 stopping side lines behind real spawners, four agents 400 to 700 tiles off under fresh orders: at most 6 tools are cut', async () => {
+  const s = setup(), t0 = s.clock.t, ys = Array.from({ length: 10 }, (_, i) => (i - 5) * 70);
+  new TeamNests(s.board.dir, s.board.surface).saw(ys.map((y) => ({ name: 'spitter-spawner', worm: false, x: -10, y })), 1);
+  await s.lose(...ys.map((y) => trunk(y, t0)));
+  const r = await play(s, { juno: 400, kit: 500, mira: 600, otto: 700 }, async () => false);
+  assert.equal(r.cuts, CUTS_MAX);
+  const capped = (await s.board.list('mira')).messages.filter((m) => m.text.startsWith('No broken line cuts'));
+  assert.equal(capped.length, 1);
+  assert.match(capped[0]!.text, /^No broken line cuts a running tool for \d+ minutes: 6 line calls in the last hour cut one and mended nothing\. Cuts that stand open: /);
+  s.end();
+});
+
+test('a far main cut with a stale nest beside it is mended within 3 minutes', async () => {
   const s = setup(), t0 = s.clock.t;
-  await s.lose({ ...stopping(t0 - CALL_QUIET_MS) });
-  const h = hands({ x: 0, y: 0 }, BAG());
-  h.walkTo = async () => ({ ok: false, reason: 'no way round the nest at 50,0 was found' }) as never;
+  new TeamNests(s.board.dir, s.board.surface).saw([{ name: 'spitter-spawner', worm: false, x: 5, y: 5 }], 1);
+  await s.lose(trunk(0, t0));
+  // trips.ts looks at the map before the nest refuses: it is gone
+  const nests = new TeamNests(s.board.dir, s.board.surface), recheck = Trips.prototype as unknown as { recheck: () => Promise<boolean> }, was = recheck.recheck;
+  recheck.recheck = async () => { if (!nests.list().length) return false; nests.drop(nests.list(), 2); return true; };
+  try {
+    const r = await play(s, { juno: 400, kit: 500, mira: 600, otto: 700 }, async () => !(await s.open()).length);
+    assert.equal((await s.open()).length, 0);
+    assert.ok(r.seconds <= 180, `${r.seconds}`);
+  } finally { recheck.recheck = was; }
+  s.end();
+});
+
+test('a first walker who ends enclosed: the next one mends within 3 minutes', async () => {
+  const s = setup(), t0 = s.clock.t;
+  await s.lose(trunk(0, t0));
+  let first: string | undefined;
+  const r = await play(s, { juno: 400, kit: 500, mira: 600, otto: 700 }, async () => !(await s.open()).length, { walk: (name) => ((first ??= name) === name ? ENCLOSED() : undefined) });
+  assert.equal((await s.open()).length, 0);
+  assert.ok(r.seconds <= 180, `${r.seconds}`);
+  s.end();
+});
+
+test('a nest refusal closes every cut within 60 tiles of the place for 30 minutes, also one that falls later; nothing opens again before', async () => {
+  const s = setup(), t0 = s.clock.t;
+  await s.lose(trunk(0, t0 - PRESS_MS), trunk(CLOSED_TILES, t0 - PRESS_MS + 1), trunk(3 * CLOSED_TILES, t0 - PRESS_MS + 2));
+  const h = hands({ x: -50, y: 0 }, BAG()), walk = h.walkTo;
+  h.walkTo = async () => ({ ok: false, reason: said('no way round ${nest} was found, and the walk does not pass it', 'the nest at -5,0') }) as never;
   const k = mender(s, 'kit', h, { now: () => s.clock.t });
-  await s.stand('kit', { x: 0, y: 0 });
+  await s.stand('kit', { x: -50, y: 0 });
   assert.match((await k.turn())!, /could not walk there/);
-  const both = async () => { const got: string[] = []; for (const a of ['kit', 'mira']) { await s.stand(a, { x: 0, y: 0 }); if (await s.call(a)) got.push(a); } return got; };
-  s.clock.t = t0 + NO_WAY_PRESS_MS - 1;
-  assert.deepEqual(await both(), []);
-  assert.match((await s.board.list('mira')).messages[0]!.text, /for 5 minutes: could not walk there/);
-  s.clock.t = t0 + NO_WAY_PRESS_MS;
-  assert.deepEqual(await both(), ['mira']);
+  h.walkTo = walk;
+  await s.lose(trunk(-CLOSED_TILES + 1, t0));
+  const calledAt = async (ms: number, agent: string) => {
+    s.clock.t = t0 + ms;
+    await s.stand(agent, { x: 0, y: 0 });
+    const m = mender(s, agent, hands({ x: 0, y: 0 }, BAG()), { now: () => s.clock.t }).m;
+    await s.board.losses(agent, (b) => m.judge(b));
+    const got = (await s.open()).filter((l) => l.by === agent).map((l) => l.y);
+    await m.drop();
+    await s.board.losses(agent, (b) => { for (const l of b.list) if (l.by === agent) { delete l.by; delete l.call; } });
+    return got;
+  };
+  assert.deepEqual(await calledAt(20_000, 'mira'), [3 * CLOSED_TILES + 0.5]);
+  await s.board.losses('lead', (b) => { for (const l of b.list) if (l.y > 2 * CLOSED_TILES) l.done = true; });
+  assert.deepEqual(await calledAt(NO_WAY_MS - 1, 'juno'), []);
+  assert.equal((await calledAt(NO_WAY_MS, 'juno')).length, 1);
+  s.end();
+});
+
+test('after 6 cut tools that mended nothing no call cuts one until the oldest is an hour old, also after a restart; a mend does not count', async () => {
+  const s = setup(), t0 = s.clock.t;
+  await s.lose(...Array.from({ length: 10 }, (_, i) => trunk(i * 100, t0 - PRESS_MS + i)));
+  const h = hands({ x: 0, y: 0 }, { 'fast-transport-belt': 50 }), walk = h.walkTo;
+  const stuck = async () => ({ ok: false, reason: 'stuck near you' }) as never;
+  let k = mender(s, 'kit', h, { now: () => s.clock.t });
+  const call = async (ok = false) => {
+    h.walkTo = ok ? walk : stuck;
+    h.me.x = 0; h.me.y = -50;
+    await s.stand('kit', h.me);
+    await s.board.losses('kit', (b) => k.m.judge(b));
+    const cut = !!k.m.due() && !!k.m.cut();
+    assert.ok(await k.m.step());
+    s.clock.t += 1000;
+    return cut;
+  };
+  assert.equal(await call(true), true); // mends: not counted
+  for (let i = 0; i < CUTS_MAX; i++) assert.equal(await call(), true, `${i}`);
+  assert.equal(await call(), false);
+  k = mender(s, 'kit', h, { now: () => s.clock.t });
+  s.clock.t = t0 + CUTS_MS;
+  assert.equal(await call(), false, 'the oldest is not an hour old');
+  s.clock.t = t0 + CUTS_MS + 1000;
+  await s.lose(trunk(2000, s.clock.t - PRESS_MS));
+  assert.equal(await call(), true);
   s.end();
 });
