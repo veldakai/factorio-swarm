@@ -3,7 +3,7 @@ import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadGameData } from '../../src/gamedata.ts';
-import { shortfall, missingText, gridIndexes, queueNames, wrongGain } from '../../src/craft-why.ts';
+import { shortfall, missingText, partialText, scrapOn, gridIndexes, queueNames, wrongGain } from '../../src/craft-why.ts';
 import { SHOWN_NAMES, shownName } from '../../src/shown-names.ts';
 import { Player, CRAFTABLE } from '../../src/player.ts';
 
@@ -49,6 +49,22 @@ test('need counts every use of a raw item, so missing = need - have', () => {
 test('a direct ingredient is named without the intermediates (wood for a pole)', () => {
   const s = shortfall(data.recipes, 'small-electric-pole', 1, bag({ 'copper-plate': 5 }), HAND);
   assert.equal(missingText('small-electric-pole', 1, s), 'missing for 1 small electric pole: 1 wood (have 0, need 1)');
+});
+
+test('some can be made: the number first, then the nearest level short, raw parts after', () => {
+  const have = bag({ 'steel-plate': 100, 'copper-plate': 100, 'advanced-circuit': 20, 'electronic-circuit': 100, 'copper-cable': 100 });
+  const s = shortfall(data.recipes, 'substation', 7, have, HAND);
+  const t = partialText(data.recipes, 'substation', 7, 4, have, s);
+  assert.match(t.why, /^4 of 7 can be made now, craft count 4; short for the other 3: 15 advanced circuit \(have 20, need 35\); raw parts: \d+ plastic bar \(have 0, need \d+; made in a furnace, not by hand\)$/);
+  assert.match(t.fix, /^craft count 4 now, then get 15 more advanced circuit$/);
+  assert.deepEqual(Object.keys(t.missing), ['advanced-circuit', 'plastic-bar']);
+});
+
+test('what comes out of scrap is said so on Fulgora only', () => {
+  const have = bag({ 'processing-unit': 100, 'steel-plate': 100, 'iron-gear-wheel': 100 });
+  const s = shortfall(data.recipes, 'recycler', 1, have, HAND);
+  assert.match(missingText('recycler', 1, s, scrapOn(data.recipes, 'fulgora')), /concrete \(have 0, need 20; comes out of scrap in a recycler or by hand\)/);
+  assert.doesNotMatch(missingText('recycler', 1, s, scrapOn(data.recipes, 'nauvis')), /scrap/);
 });
 
 // ---------- the primitive, with a fake bridge ----------
@@ -98,6 +114,14 @@ test('not enough in the bag: the sentence counts through the intermediates and t
   assert.deepEqual(r.missing, { 'copper-plate': 4 }); // by item, for who looks where it lies
   assert.equal(r.bag, 'copper-plate:1,iron-plate:20');
   assert.equal(clicks.length, 0); // nothing was clicked
+});
+
+test('fewer than asked can be made: the refusal begins with how many', async () => {
+  const { p, clicks } = fake({ inserter: info({ craftable: 1 }) }, [{ name: 'iron-plate', count: 20 }, { name: 'copper-plate', count: 2 }], () => true);
+  const r = await p.craft('inserter', 3) as any;
+  assert.equal(r.craftable, 1);
+  assert.match(r.why, /^1 of 3 can be made now, craft count 1; short for the other 2: 3 electronic circuit \(have 0, need 3\)/);
+  assert.equal(clicks.length, 0);
 });
 
 test('a recipe a hand cannot craft says a machine makes it', async () => {

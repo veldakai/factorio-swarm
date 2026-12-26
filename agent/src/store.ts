@@ -3,6 +3,7 @@ import { readRobots, type RobotView } from '../../rig/src/robots.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Board } from './board.ts';
 import { allTeamChests, chestsWith, mergeChests, ownChests } from './chests.ts';
 import type { FinishClaim } from './loop.ts';
@@ -109,9 +110,39 @@ async function placesOf(h: Hands, item: string, atLeast: number, wanted: number,
   return [v && storeAt(v, item, near) >= atLeast ? storeLine(v, item, wanted, position, netsAt(v, near)) : '', at && `chests here hold it (take_from): ${at}`].filter(Boolean).join('; ');
 }
 
+/** A chest or machine looked into within this many game ticks (3 minutes) is known. */
+export const OPENED_TICKS = 3 * 3600;
+/** So many places at most are named to be opened. */
+const TO_OPEN = 3;
+type Kept = { name?: string; position?: Pos; recipe?: string; contents?: { name: string }[] };
+
+/**
+ * The chests and machine outputs on this planet the agent built or remembers, not looked into for OPENED_TICKS, that may hold the item:
+ * it was seen in them, their recipe makes it, a recycler for what scrap gives, or a chest never looked into. The nearest, in words.
+ */
+export function unopened(memory: Memory, item: string, from: Pos, tick: number): string {
+  let recipes: ReturnType<typeof loadGameData>['recipes'] = {};
+  try { recipes = loadGameData().recipes; } catch { /* no game data: only what was seen in them counts */ }
+  const gives = (recipe: string | undefined) => !!recipe && !!recipes[recipe]?.results.some((p) => p.name === item);
+  const places = new Map<string, { name: string; position: Pos; recipe?: string; seen?: Kept; tick?: number }>();
+  for (const kind of ['built', 'placed', 'recipe', 'at']) for (const k of memory.keys(kind)) {
+    const f = memory.recall<Kept>(kind, k, { tick, wall: 0 }), v = f?.value;
+    if (!f || !v?.position || !v.name || !/chest$|furnace$|assembling-machine|^recycler$|^electromagnetic-plant$|^foundry$|^biochamber$|^chemical-plant$|^cryogenic-plant$/.test(v.name)) continue;
+    const key = `${v.name}@${v.position.x},${v.position.y}`, was = places.get(key);
+    places.set(key, { ...was, name: v.name, position: v.position, ...(v.recipe ? { recipe: v.recipe } : {}), ...(kind === 'at' ? { seen: v, tick: f.tick, recipe: v.recipe ?? was?.recipe } : {}) });
+  }
+  const far = (p: Pos) => Math.hypot(p.x - from.x, p.y - from.y);
+  return [...places.values()].filter((p) => (p.tick === undefined || tick - p.tick >= OPENED_TICKS)
+    && (p.seen?.contents?.some((c) => c.name === item) || gives(p.recipe)
+      || (p.name === 'recycler' && gives('scrap-recycling')) || (/chest$/.test(p.name) && !p.seen)))
+    .sort((a, b) => far(a.position) - far(b.position)).slice(0, TO_OPEN)
+    .map((p) => `the ${p.name} at ${p.position.x}, ${p.position.y}`).join(', ');
+}
+
 /**
  * The same tools of one task: build_mine says when the ore lies in store already (it builds all the same), and finish_task with status
- * blocked for an item that lies there is refused once, in the first half of the steps, with the way to get it.
+ * blocked for an item that lies there, or may lie in an own chest or machine not looked into lately, is refused once, in the first half
+ * of the steps, with the way to get it.
  */
 export function namesStore(reg: ToolRegistry, maxSteps: number, team?: { board: Board; agent: string }): ToolRegistry {
   const out = new ToolRegistry();
@@ -124,6 +155,8 @@ export function namesStore(reg: ToolRegistry, maxSteps: number, team?: { board: 
         const want = needIn(i as unknown as FinishClaim), n = want?.count ?? FEW;
         const at = want?.kind === 'item' ? await placesOf(h, want.what, Math.min(n, FEW), n, team, `${i.reason} ${i.waits_for ?? ''}`).catch(() => '') : '';
         if (at) { refused = true; return { ok: false, reason: `the task goes on: ${want!.what} is there: ${at}. Get it and go on; if you cannot, call finish_task again and say why.` }; }
+        const open = want?.kind === 'item' ? await h.self().then((s) => unopened(h.looks.memory as Memory, want.what, s.position, s.tick)).catch(() => '') : '';
+        if (open) { refused = true; return { ok: false, reason: `the task goes on: ${want!.what} may lie where you have not looked for 3 minutes: ${open}. Open them (machines: their output) and go on; if it is not there, call finish_task again and say why.` }; }
       }
       const r = await tool.run(h, i, ctx);
       if (name !== 'build_mine' || i.move_empty === true || ctx?.signal.aborted) return r;

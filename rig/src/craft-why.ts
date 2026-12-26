@@ -46,11 +46,41 @@ export function shortfall(recipes: Record<string, Recipe>, recipe: string, count
   return { short: out, via: via.filter((v) => v !== recipe) };
 }
 
+/** Where a lacking item comes from, when that is worth a word. scrap: what comes out of scrap where the agent stands. */
+const from = (item: string, byMachine: boolean, scrap: ReadonlySet<string>) =>
+  scrap.has(item) ? '; comes out of scrap in a recycler or by hand' : byMachine ? '; made in a furnace, not by hand' : '';
+
+/** What comes out of scrap on the planet the agent stands on: only Fulgora has it. */
+export function scrapOn(recipes: Record<string, Recipe>, surface: string | undefined): Set<string> {
+  return new Set(surface === 'fulgora' ? recipes['scrap-recycling']?.results.map((p) => p.name) : []);
+}
+
+/**
+ * The refusal when some but not all of `count` can be made: the number that can, what is short of the recipe's own ingredients, then
+ * the raw parts behind them. missing: the same by item, the recipe's ingredients first.
+ */
+export function partialText(recipes: Record<string, Recipe>, recipe: string, count: number, craftable: number, bag: Map<string, number>, s: Shortfall, scrap: ReadonlySet<string> = new Set()): { why: string; fix: string; missing: Record<string, number> } {
+  const direct = (recipes[recipe]?.ingredients ?? []).flatMap((i) => {
+    const have = bag.get(i.name) ?? 0, need = Math.ceil(i.amount * count - 1e-9);
+    return need > have ? [{ item: i.name, short: need - have, have, need }] : [];
+  });
+  const raw = s.short.filter((n) => !direct.some((d) => d.item === n.item && d.short === n.short));
+  const one = (n: { item: string; short: number; have: number; need: number }, byMachine: boolean) => `${n.short} ${pretty(n.item)} (have ${n.have}, need ${n.need}${from(n.item, byMachine, scrap)})`;
+  const parts = direct.map((d) => one(d, !!s.short.find((n) => n.item === d.item)?.byMachine)).join(', ');
+  const behind = raw.length ? `; raw parts: ${raw.map((n) => one(n, n.byMachine)).join(', ')}` : '';
+  const rest = direct.length ? `short for the other ${count - craftable}: ${parts}${behind}` : 'something in the bag is short for the rest, look at the inventory';
+  return {
+    why: `${craftable} of ${count} can be made now, craft count ${craftable}; ${rest}`,
+    fix: `craft count ${craftable} now${direct.length ? `, then get ${direct.map((d) => `${d.short} more ${pretty(d.item)}`).join(' and ')}` : ''}`,
+    missing: Object.fromEntries([...direct.map((d) => [d.item, d.short] as const), ...raw.filter((n) => !direct.some((d) => d.item === n.item)).map((n) => [n.item, n.short] as const)]),
+  };
+}
+
 /** "missing for 3 inserter: 2 copper-plate (have 1, need 3 counting the electronic circuit)". */
-export function missingText(recipe: string, count: number, s: Shortfall): string {
+export function missingText(recipe: string, count: number, s: Shortfall, scrap: ReadonlySet<string> = new Set()): string {
   if (!s.short.length) return `missing for ${count} ${pretty(recipe)}: something in the bag is short, look at the inventory`;
   const counting = (n: Need) => (s.via.length && !n.direct ? ` counting the ${s.via.map(pretty).join(', ')}` : '');
-  const parts = s.short.map((n) => `${n.short} ${pretty(n.item)} (have ${n.have}, need ${n.need}${counting(n)}${n.byMachine ? '; made in a furnace, not by hand' : ''})`);
+  const parts = s.short.map((n) => `${n.short} ${pretty(n.item)} (have ${n.have}, need ${n.need}${counting(n)}${from(n.item, n.byMachine, scrap)})`);
   return `missing for ${count} ${pretty(recipe)}: ${parts.join(', ')}`;
 }
 

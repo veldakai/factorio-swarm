@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { withBoard } from '../../src/board-tools.ts';
 import type { Chest } from '../../src/chests.ts';
-import { inStore, lookAtStore, namesStore, netsAt, noteStore, ORE_WORTH, placesIn, STORE_TICKS, storeAt, storeEyes, storeLine } from '../../src/store.ts';
+import { inStore, lookAtStore, namesStore, netsAt, noteStore, OPENED_TICKS, ORE_WORTH, placesIn, STORE_TICKS, storeAt, storeEyes, storeLine } from '../../src/store.ts';
 import { robotsTool } from '../../src/robots-tool.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { finishTask, ToolRegistry, type ToolResult } from '../../src/tools.ts';
@@ -100,6 +100,20 @@ test('finish_task blocked for want of what lies there is refused once a task, no
   await board.chests('juno', () => [{ ...chest({ 'steel-plate': 400 }), tick: 1 }]);
   assert.match((await end({ status: 'blocked', reason: 'x', waits_for: 'steel-plate 100' }, namesStore(mine(), 20, team))).reason!, /chests here hold it \(take_from\): 400 steel-plate in the steel-chest at 9, 0/);
 }));
+
+test('blocked for want of what may lie in an own machine or chest not opened for 3 minutes is refused once, naming them', async () => {
+  const f = hands(() => view({})), { memory } = f.hands.looks, { tick } = await f.hands.self();
+  const see = (name: string, x: number, ago: number, more: object = {}) => memory.remember('at', `${x},0`, { name, position: { x, y: 0 }, ...more }, { tick: tick - ago, wall: 0 });
+  see('recycler', 5, OPENED_TICKS);
+  see('steel-chest', 6, OPENED_TICKS - 1, { contents: [{ name: 'concrete', count: 3 }] }); // opened just now, too few to be named as stock
+  see('iron-chest', 7, OPENED_TICKS, { contents: [{ name: 'coal', count: 9 }] }); // seen without it
+  memory.remember('placed', 'iron-chest@8,0', { name: 'iron-chest', position: { x: 8, y: 0 } }, { tick, wall: 0 }); // never looked into
+  const reg = namesStore(mine(), 20), end = () => reg.get('finish_task')!.run(f.hands, { status: 'blocked', reason: 'no concrete', waits_for: 'concrete 30' } as never) as Promise<{ ok: boolean; reason?: string }>;
+  const no = await end();
+  assert.equal(no.ok, false);
+  assert.match(no.reason!, /^the task goes on: concrete may lie where you have not looked for 3 minutes: the recycler at 5, 0, the iron-chest at 8, 0\./);
+  assert.equal((await end()).ok, true);
+});
 
 /** Two networks far from each other: 1 round 0, 0 and 2 round 500, 0. */
 const apart = (one: Record<string, number>, two: Record<string, number>): RobotView => {

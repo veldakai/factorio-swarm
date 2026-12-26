@@ -20,7 +20,7 @@ import * as machines from './machines.ts';
 import { chestFeeds, chestNote, chestRefusal, mayGoIn } from './feed-chest.ts';
 import { blueprintBin, bodySlots, readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, onGui, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
-import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
+import { shortfall, missingText, missingFix, partialText, scrapOn, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
 import { aboutRange, FEW_SINGLES, clickPlan, firstBatch, planGive, planTransfer, waitsForAll, type ClickPlan, type Give, type Slot, type Way as TransferWay } from './transfer-plan.ts';
 import { fullText, isModule, moduleRefusal, moduleRoom, readModuleFit } from './module-slots.ts';
@@ -2017,7 +2017,7 @@ export class Player {
   private async craftOpen(recipe: string, count: number, L: (typeof GUI_LAYOUTS)[string] | null): Promise<Result<{ queued: number; ready_in_seconds?: number; note?: string }>> {
     const info = await senses.query(this.bridge, CRAFTABLE, { player: this.name, recipe, shown: SHOWN_NAMES });
     if (!info.known) return { ok: false, reason: 'unknown recipe', why: `unknown recipe ${recipe}: no recipe of that name exists (names are like iron-gear-wheel)` };
-    const bag = sum((await this.self()).inventory);
+    const me = await this.self(), bag = sum(me.inventory);
     const hand = new Set<string>(info.cats ?? []);
     if (!info.enabled) {
       const techs: [string, boolean][] = Array.isArray(info.techs) ? info.techs : [];
@@ -2025,18 +2025,26 @@ export class Player {
       const need = open.length ? `it needs the technology ${open.join(' or ')} researched` : 'no technology unlocks it';
       return { ok: false, reason: 'recipe not researched', why: `${recipe} is not available yet: ${need}`, fix: open.length ? `research ${open[0]} first` : 'craft something else' };
     }
-    if (!info.hand) return { ok: false, reason: 'not hand-craftable', why: `${recipe} cannot be crafted by hand: a machine makes it (a furnace or assembling machine)`, fix: 'build the machine that makes it' };
+    if (!info.hand) {
+      let scrap = false;
+      try { scrap = scrapOn(loadGameData().recipes, me.surface).has(recipe); } catch { /* no game data: the plain sentence stays */ }
+      return { ok: false, reason: 'not hand-craftable', why: `${recipe} cannot be crafted by hand: ${scrap ? 'it comes out of scrap in a recycler or by hand' : 'a machine makes it (a furnace or assembling machine)'}`, fix: scrap ? 'recycle scrap, or take it where recycled scrap lies' : 'build the machine that makes it' };
+    }
     let allowed: Set<string> | null = null; // the recipe and what the game crafts for it: anything else in the queue is a wrong click
     if (info.craftable < count) {
       let missing: Record<string, number> | undefined, why = `missing ingredients for ${count} ${recipe}`, fix = 'get the missing ingredients first, or craft fewer';
       try {
         const data = loadGameData();
         const s = shortfall(data.recipes, recipe, count, bag, hand);
-        why = missingText(recipe, count, s); fix = missingFix(s);
-        if (s.short.length) missing = Object.fromEntries(s.short.map((n) => [n.item, n.short]));
+        const scrap = scrapOn(data.recipes, me.surface);
+        if (info.craftable > 0) ({ why, fix, missing } = partialText(data.recipes, recipe, count, info.craftable, bag, s, scrap));
+        else {
+          why = missingText(recipe, count, s, scrap); fix = missingFix(s);
+          if (s.short.length) missing = Object.fromEntries(s.short.map((n) => [n.item, n.short]));
+        }
       } catch { /* no game data: the plain sentence stays */ }
       const queued = queuedNote((await this.self()).crafting, recipe);
-      if (queued) { why = `${queued}. To queue more: ${why}`; fix = `wait for the queued ${recipe}`; missing = undefined; }
+      if (queued) { why = info.craftable > 0 ? `${why}. ${queued}` : `${queued}. To queue more: ${why}`; fix = `wait for the queued ${recipe}`; missing = undefined; }
       return { ok: false, reason: 'missing ingredients', craftable: info.craftable, why, fix, ...(missing ? { missing } : {}) };
     }
     let per = 0; // items one craft puts in the bag; 0: unknown, only the queue is counted
