@@ -31,7 +31,7 @@ import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
 import { bodyPlaces, namesChests } from './chest-hint.ts';
 import { bagDuty, robotsBring } from './bag-duty.ts';
-import { inStore, namesStore, networksOf, PLAIN_CHEST, storeAt, storeEyes, type StoreHands } from './store.ts';
+import { inStore, namesStore, PLAIN_CHEST, storeAt, storeEyes, type StoreHands } from './store.ts';
 import { BagLog, teamBodies } from './bodies.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
@@ -402,7 +402,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ingredients: (item) => (recipes[item]?.ingredients ?? []).map((i) => i.name),
       team: { record: (f) => d.board!.researchRecord(f), current: async () => (await researchGlance(powerHands(hands) as unknown as Player)).current, packs: (tech) => { const l = loadGameData().techs[tech]?.packs; return l?.length ? Object.fromEntries(l) : undefined; },
         stock: async (items) => {
-          const v = await networksOf(hands), fluids = new Set(Object.values(recipes).flatMap((r) => r.ingredients.filter((i) => i.fluid).map((i) => i.name)));
+          const v = await storeSeen?.(), fluids = new Set(Object.values(recipes).flatMap((r) => r.ingredients.filter((i) => i.fluid).map((i) => i.name)));
           if (!v?.networks.length) return undefined;
           const tick = await conn.tick!(), plain = (await allTeamChests(d.board!, a.agent, conn.memory!, tick).catch(() => [])).filter((c) => PLAIN_CHEST.test(c.name) && tick - c.tick <= CHEST_TICKS);
           return Object.fromEntries(items.filter((i) => !fluids.has(i)).map((i) => [i, inStore(v, i) + plain.reduce((s, c) => s + (c.items[i] ?? 0), 0)]));
