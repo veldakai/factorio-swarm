@@ -54,6 +54,7 @@ export type Site = {
   /** The item has recipes, but none for an assembling machine. */
   otherwise?: string[];
   blocks: Thing[]; ores: Thing[]; ghosts: Thing[]; near: Thing[]; water: number;
+  /** A pipe that may bring the fluid is on the pipe's tile already, built or a ghost. */ piped?: boolean;
   /** Fluid boxes with another fluid that a pipe on the pipe's tile would join. */ foreign?: (Thing & { fluid: string })[];
   /** The network whose logistic square holds both chests. */
   network?: { id: number; free: number; all: number };
@@ -135,10 +136,11 @@ local function ghostsnear(r)
   return l
 end
 -- what lies on a piece of ground that a cell or a pole could not be built on
-local function ground(area, o)
+local function ground(area, o, skip)
 for _, e in ipairs(surf.find_entities_filtered{area = area}) do
   local at = {name = e.name, x = e.position.x, y = e.position.y}
-  if e.name == 'entity-ghost' or e.name == 'tile-ghost' then at.name = e.ghost_name o.ghosts[#o.ghosts+1] = at
+  if skip and skip(e) then
+  elseif e.name == 'entity-ghost' or e.name == 'tile-ghost' then at.name = e.ghost_name o.ghosts[#o.ghosts+1] = at
   elseif e.type == 'resource' then o.ores[#o.ores+1] = at
   elseif e.type ~= 'character' then
     local m = e.prototype.collision_mask
@@ -168,6 +170,31 @@ local function foreign(x, y, fluid, out)
   end
 end
 local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
+-- A pipe on the pipe's tile is no obstacle: it was laid first, or a row of cells shares it. It may be a ghost; an underground one opens
+-- toward the machine; a built one and what it is joined to hold nothing or this fluid. Another fluid goes to foreign, to be named.
+local function piped(port, fluid, g)
+  local open = port.y < -1 and 8 or port.x > 1 and 12 or 4
+  return function(e)
+    local t = innertype(e)
+    if (t ~= 'pipe' and t ~= 'pipe-to-ground') or (t == 'pipe-to-ground' and e.direction ~= open) then return false end
+    return try('the pipe at ' .. e.position.x .. ', ' .. e.position.y, function()
+      if e.name ~= 'entity-ghost' then
+        local boxes = {{e, 1}}
+        for _, c in ipairs(e.get_fluid_box_pipe_connections(1) or {}) do if c.target then boxes[#boxes+1] = {c.target, c.target_fluidbox_index} end end
+        for _, b in ipairs(boxes) do
+          local f = b[1].get_fluid(b[2]) or b[1].get_fluid_filter(b[2])
+          if f and f.name ~= fluid then
+            if g.foreign then g.foreign[#g.foreign+1] = {name = b[1].name, x = b[1].position.x, y = b[1].position.y, fluid = f.name} end
+            g.wrong = true
+            return true
+          end
+        end
+      end
+      g.piped = true
+      return true
+    end) or false
+  end
+end
 `;
 /** The cell at a place as it stands or is drawn, with every setting, and the ghosts round it. */
 export const CELL_READ = CELL_LUA + `return helpers.table_to_json{cell = cellat(A.x, A.y), near = ghostsnear(A.stray), unread = unread}`;
@@ -177,6 +204,7 @@ local o = {version = helpers.game_version, stack = 0, full = 0, blocks = {}, ore
 local item = prototypes.item[A.item]
 o.item = item ~= nil
 o.visible = true
+o.unread = unread
 for _, c in ipairs{{G.x1, G.y1}, {G.x2, G.y1}, {G.x1, G.y2}, {G.x2, G.y2}} do if not force.is_chunk_visible(surf, chunk(A.x + c[1], A.y + c[2])) then o.visible = false end end
 if not item then return helpers.table_to_json(o) end
 o.stack = item.stack_size
@@ -245,7 +273,7 @@ local pipe = o.recipe and o.recipe.port
 if pipe then
   o.foreign = {}
   if force.is_chunk_visible(surf, chunk(A.x + pipe.x, A.y + pipe.y)) then
-    ground(tilebox(A.x + pipe.x, A.y + pipe.y), o)
+    ground(tilebox(A.x + pipe.x, A.y + pipe.y), o, piped(pipe, o.recipe.fluids[1].name, o))
     foreign(A.x + pipe.x, A.y + pipe.y, o.recipe.fluids[1].name, o.foreign)
   else o.visible = false return helpers.table_to_json(o) end
 end
@@ -327,7 +355,14 @@ if pick then
       local m = e.get_module_inventory()
       if m then q.slots, q.empty = #m, m.count_empty_stacks() end
       for _, i in ipairs(r.ingredients) do
-        if i.type == 'fluid' and e.status ~= defines.entity_status.working and e.get_fluid_count(i.name) < i.amount then q.dry = i.name end
+        if i.type == 'fluid' and e.status ~= defines.entity_status.working and e.get_fluid_count(i.name) < i.amount then
+          q.dry = i.name
+          if pipe and force.is_chunk_visible(surf, chunk(x + pipe.x, y + pipe.y)) then
+            local g = {blocks = {}, ores = {}, ghosts = {}}
+            ground(tilebox(x + pipe.x, y + pipe.y), g, piped(pipe, i.name, g))
+            q.piped = g.piped
+          end
+        end
       end
       q.have = b.get_inventory(defines.inventory.chest).get_item_count(A.item)
       local c = f and f.get_control_behavior()
@@ -345,13 +380,12 @@ if pick then
   for _, e in ipairs(surf.find_entities_filtered{ghost_type = 'assembling-machine', force = force}) do cell(e) end
 end
 o.cell = cellat(A.x, A.y)
-o.unread = unread
 return helpers.table_to_json(o)`;
 
 /** Which of these places on the map are free for a cell and in the logistic square of one network, and the poles and pole kinds there are. */
 export const ROOM = CELL_LUA + `local G = A.ground
-local o = {free = {}, poles = {}, kinds = {}, stock = {}}
-local function clear(area) local g = {blocks = {}, ores = {}, ghosts = {}} ground(area, g) return #g.blocks + #g.ores + #g.ghosts + g.water == 0 end
+local o = {free = {}, piped = {}, poles = {}, kinds = {}, stock = {}}
+local function clear(area, skip, g) g = g or {} g.blocks, g.ores, g.ghosts = {}, {}, {} ground(area, g, skip) return #g.blocks + #g.ores + #g.ghosts + g.water == 0 end
 for i, c in ipairs(A.spots) do
   local a, b = A.parts.requester, A.parts.buffer
   local n = surf.find_logistic_network_by_position({c.x + a.x, c.y + a.y}, force)
@@ -360,9 +394,10 @@ for i, c in ipairs(A.spots) do
     and force.is_chunk_visible(surf, chunk(c.x + G.x1, c.y + G.y1)) and force.is_chunk_visible(surf, chunk(c.x + G.x2, c.y + G.y2))
     and clear{{c.x + G.x1 + 0.05, c.y + G.y1 + 0.05}, {c.x + G.x2 - 0.05, c.y + G.y2 - 0.05}}
   if o.free[i] and A.port then
-    local x, y, other = c.x + A.port.x, c.y + A.port.y, {}
+    local x, y, other, g = c.x + A.port.x, c.y + A.port.y, {}, {}
     foreign(x, y, A.port.fluid, other)
-    o.free[i] = force.is_chunk_visible(surf, chunk(x, y)) and clear(tilebox(x, y)) and #other == 0
+    o.free[i] = force.is_chunk_visible(surf, chunk(x, y)) and clear(tilebox(x, y), piped(A.port, A.port.fluid, g), g) and #other == 0 and not g.wrong
+    o.piped[i] = g.piped == true
   end
 end
 -- the line that feeds the nearest roboport is the network's; poles that are only drawn yet will join it
@@ -424,11 +459,11 @@ export async function readMallSite(h: Eyes, item: string, at: Pos): Promise<Site
   };
 }
 
-export type Room = { free: boolean[]; poles: Pole[]; kinds: Record<string, PoleKind> };
+export type Room = { free: boolean[]; /** By spot: a suitable pipe is on the pipe's tile. */ piped: boolean[]; poles: Pole[]; kinds: Record<string, PoleKind> };
 /** at: the middle of what the map shows. net: only places in this network. */
 export async function readMallRoom(h: Eyes, at: Pos, list: Pos[], net?: number, /** Of a fluid cell: the pipe's tile from the middle, to be free too. */ port?: { x: number; y: number; fluid: string }): Promise<Room> {
   const r = await query(h.bridge, ROOM, { ...args(h, at), ground: GROUND, spots: list, shown: SHOWN, kinds: POLES, ...(net === undefined ? {} : { net }), ...(port ? { port } : {}) });
-  return { free: arr(r.free), poles: arr(r.poles), kinds: table(r.kinds) };
+  return { free: arr(r.free), piped: arr(r.piped), poles: arr(r.poles), kinds: table(r.kinds) };
 }
 export async function readRing(h: Eyes, at: Pos): Promise<Ring> {
   const r = await query(h.bridge, RING, { player: h.name, x: at.x, y: at.y, shown: SHOWN });
@@ -447,10 +482,19 @@ const askedOf = (p: Pos, f?: CellFluid): Box => {
   const t = poleBox(pipeAt(p, f), 1);
   return { left_top: { x: Math.min(g.left_top.x, t.left_top.x), y: Math.min(g.left_top.y, t.left_top.y) }, right_bottom: { x: Math.max(g.right_bottom.x, t.right_bottom.x), y: Math.max(g.right_bottom.y, t.right_bottom.y) } };
 };
-/** What the answer says of the fluid: where the pipe joins and which tool lays it. */
-const pipeText = (at: Pos[], f: CellFluid): string => {
-  const side = f.pipe.y < 0 ? 'north' : f.pipe.x > 0 ? 'east' : 'west';
-  return `${f.name} comes by pipe to the tile ${at.map((p) => spotOf(pipeAt(p, f))).join(' and ')}, ${side} of the machine: the machine waits until route_pipe brings it there`;
+/** The pipe tile of one cell, and whether a pipe is there. */
+type Feed = { at: Pos; piped: boolean };
+const tilesOf = (l: Feed[], f: CellFluid) => `the tile${l.length > 1 ? 's' : ''} ${l.map((q) => spotOf(pipeAt(q.at, f))).join(' and ')}`;
+/** What the answer says of the fluid: where the pipe joins, and which tool lays it where none is. */
+const pipeText = (l: Feed[], f: CellFluid): string => {
+  const side = f.pipe.y < 0 ? 'north' : f.pipe.x > 0 ? 'east' : 'west', bare = l.filter((q) => !q.piped);
+  const there = !bare.length ? '; a pipe is there already' : `; none is there${bare.length < l.length ? ` at ${bare.map((q) => spotOf(pipeAt(q.at, f))).join(' and ')}` : ''} yet: route_pipe`;
+  return `${f.name} comes by pipe to ${tilesOf(l, f)}, ${side} of the machine: a pipe must bring it there${there}`;
+};
+/** The pipe's part of the next step, for all these cells. */
+const pipeNext = (l: Feed[], f: CellFluid): string[] => {
+  const bare = l.filter((q) => !q.piped), laid = l.filter((q) => q.piped);
+  return [bare.length ? `route_pipe ${f.name} to ${tilesOf(bare, f)}` : '', laid.length ? `see that the pipe at ${laid.map((q) => spotOf(pipeAt(q.at, f))).join(' and ')} brings ${f.name}` : ''];
 };
 const same = (a: Thing, b: Thing) => a.name === b.name && Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1;
 /** What the cell takes to build: each part once more than stands. */
@@ -468,7 +512,9 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
   if (!r) { stop.push(s.otherwise?.length ? `${item} is not made in an assembling machine (its recipe: ${s.otherwise.slice(0, 3).join(', ')})` : `no recipe makes ${item}`); return none; }
   if (!r.enabled) stop.push(`the recipe ${r.name} is not unlocked yet`);
   const fluid = r.fluid && r.fluids?.length === 1 && !r.spills && r.port ? { name: r.fluids[0]!.name, direction: r.port.direction, pipe: { x: r.port.x, y: r.port.y } } : undefined;
-  if (r.fluid && !fluid) stop.push(`the recipe ${r.name} ${r.spills ? 'has a fluid product: this cell has no pipe out' : (r.fluids?.length ?? 0) > 1 ? `has ${r.fluids!.length} fluids: this cell takes one` : r.fluids?.length ? `has a fluid, and ${r.machines.join(', ')} has no fluid input` : 'has a fluid: this cell has no pipe'}`);
+  const unreadPort = s.unread.filter((u) => u.startsWith('fluid input of'));
+  if (r.fluid && !fluid && !r.spills && r.fluids?.length === 1 && unreadPort.length) stop.push(`the recipe ${r.name} has a fluid, and where the pipe joins could not be read: ${unreadPort.join('; ')}`);
+  else if (r.fluid && !fluid) stop.push(`the recipe ${r.name} ${r.spills ? 'has a fluid product: this cell has no pipe out' : (r.fluids?.length ?? 0) > 1 ? `has ${r.fluids!.length} fluids: this cell takes one` : r.fluids?.length ? `has a fluid, and ${r.machines.join(', ')} has no fluid input` : 'has a fluid: this cell has no pipe'}`);
   else if (r.products > 1) stop.push(`the recipe ${r.name} makes more than one thing: the buffer chest would fill with the other`);
   if (r.surface) stop.push(`the recipe ${r.name} cannot be made here (${r.surface})`);
   if (!s.visible) { stop.push(`${at.x}, ${at.y} is not in sight: walk there first`); return none; }
@@ -505,7 +551,7 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
 }
 
 /** The cell as it is now, into the answer: what stands, what waits, and what comes next. */
-function report(res: MallResult, cell: CellState, at: Pos, s: Site, p: MallPlan): void {
+function report(res: MallResult, cell: CellState, at: Pos, s: Site, p: MallPlan, /** Of the cells just placed. */ feed?: Feed[]): void {
   const row = (k: PartKey) => `${cell[k]!.name} ${at.x + CELL[k].x}, ${at.y + CELL[k].y}`;
   res.stands = PARTS.filter((k) => cell[k] && !cell[k]!.ghost).map(row);
   res.waits = PARTS.filter((k) => cell[k]?.ghost).map(row);
@@ -513,7 +559,7 @@ function report(res: MallResult, cell: CellState, at: Pos, s: Site, p: MallPlan)
   const lack = Object.entries(p.missing).map(([n, c]) => `${c} ${n}`).join(', ');
   const f = p.spec?.fluid, self = s.cells.find((c) => far(c, at) < 0.1);
   res.next = [
-    f && !(self && !self.ghost && !self.dry) ? `route_pipe ${f.name} to the tile ${spotOf(pipeAt(at, f))}` : '',
+    ...(f ? pipeNext(feed ?? (self && !self.ghost && !self.dry ? [] : [{ at, piped: !!(s.piped || self?.piped) }]), f) : []),
     lack && res.waits.length ? `make or fetch ${lack}` : '',
     s.unpowered.length && !res.poles?.length ? `fix_power with ${cell.machine?.name ?? p.spec!.machine} at ${at.x}, ${at.y}` : '',
     res.waits.length ? (robots && !lack ? `robots build it; what still waits after 2 minutes: ${byHand}` : byHand) : '',
@@ -562,7 +608,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     }
   };
 
-  type Plan = { s: Site; p: MallPlan; places: Pos[]; poles: { name: string; x: number; y: number }[]; dark?: string; instead?: string };
+  type Plan = { s: Site; p: MallPlan; places: Pos[]; poles: { name: string; x: number; y: number }[]; dark?: string; instead?: string; /** The pipe tiles of the places. */ feed?: Feed[] };
   /** What stands, where the cells go and how they get power: everything that is read before something is touched. */
   const plan = async (): Promise<Plan> => {
     try {
@@ -594,12 +640,14 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
         nests = [];
         blind = `not read whether turrets stand between the place and the nests: ${(e as Error).message}`;
       }
+      const laid = new Set<string>(places.length && s.piped ? [spotOf(places[0]!)] : []);
       const claimed = (q: Pos) => bad(askedOf(q, f), [{ name: machine, position: q }]);
       for (const spotsOf of [() => gridSpots([...s.cells, ...places], { at: from, tiles: SEARCH }), () => allSpots(from, SEARCH, [...s.cells, ...places])]) {
         if (places.length >= need) break;
         const list = spotsOf();
         if (!list.length) continue;
         room = await readMallRoom(h, from, list, net, feed);
+        list.forEach((q, i) => { if (room.piped[i]) laid.add(spotOf(q)); });
         const c = await choose(list.filter((_, i) => room.free[i]), need - places.length, [...s.cells, ...places], from, (q) => isLit(q, room.poles), claimed, (q) => !!openTo(q, nests, ring));
         places.push(...c.places);
         kept ??= c.kept;
@@ -619,14 +667,14 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       }
       const open = places.flatMap((q) => { const n = openTo(q, nests, ring); return n ? [openText(q, n)] : []; })[0];
       if (open ?? blind) p.notes.push(open ?? blind);
-      return { s, p, places, poles: power.poles, ...(power.why ? { dark: power.why } : {}), ...(instead ? { instead } : {}) };
+      return { s, p, places, feed: places.map((q) => ({ at: q, piped: laid.has(spotOf(q)) })), poles: power.poles, ...(power.why ? { dark: power.why } : {}), ...(instead ? { instead } : {}) };
     } finally { await cleanup(() => h.closeMap(), closing()); } // also after a failed look: keepOpen leaves it open
   };
 
   try {
     if (given && ![given.x, given.y].every(Number.isFinite)) refuse('x and y are the middle of the machine');
     if (o.cells !== undefined && !(Number.isInteger(o.cells) && o.cells >= 1 && o.cells <= MAX_CELLS)) refuse(`cells is a whole number from 1 to ${MAX_CELLS}`);
-    const { s, p, places, poles, dark, instead } = await plan(), spec = p.spec, at = places[0] ?? given;
+    const { s, p, places, poles, dark, instead, feed = [] } = await plan(), spec = p.spec, at = places[0] ?? given;
     const nothing = o.dryRun ? '' : 'nothing was placed: ';
     if (instead) p.notes.push(instead);
     if (p.notes.length) res.notes = p.notes;
@@ -674,7 +722,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     if (o.dryRun) {
       res.ok = true;
       count(s, places, spec!.machine);
-      res.line = `free: ${places.length === 1 ? `a cell of ${item} fits` : `${places.length} cells of ${item} fit`} at ${where}${poles.length ? `, with ${poles.length} new ${poles[0]!.name}` : ''}${p.notes.length ? ', see notes' : ', with power, robots, parts and ingredients'}; each would work while there are ${limit}${spec!.fluid ? `; ${pipeText(places, spec!.fluid)}` : ''}`;
+      res.line = `free: ${places.length === 1 ? `a cell of ${item} fits` : `${places.length} cells of ${item} fit`} at ${where}${poles.length ? `, with ${poles.length} new ${poles[0]!.name}` : ''}${p.notes.length ? ', see notes' : ', with power, robots, parts and ingredients'}; each would work while there are ${limit}${spec!.fluid ? `; ${pipeText(feed, spec!.fluid)}` : ''}`;
       res.next = 'call again with dry_run false';
       return res;
     }
@@ -696,6 +744,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     }
     const stands: string[] = [], waits: string[] = [], unfinished: string[] = [];
     let emptied: { ok: boolean; reason?: string } = { ok: true };
+    const fed: Feed[] = [];
     for (const [k, at] of places.entries()) {
       const middle = { x: at.x + MIDDLE.x, y: at.y + MIDDLE.y };
       if (endWanted()) refuse('nothing was placed: something else came first. Next: call again');
@@ -739,7 +788,8 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       }
       clicked = false;
       res.placed = [...(res.placed ?? []), ...PARTS.map((q) => `${is.cell[q]!.name} ${at.x + CELL[q].x}, ${at.y + CELL[q].y}`)];
-      report(res, is.cell, at, s, p);
+      fed.push({ at, piped: !!now.piped });
+      report(res, is.cell, at, s, p, fed);
       stands.push(...res.stands!); waits.push(...res.waits!);
       if (now.unpowered.length) {
         const q = [...poles].sort((a, b) => far(a, at) - far(b, at))[0];
@@ -750,7 +800,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     Object.assign(res, { stands, waits });
     count(s, places, spec!.machine);
     if (unfinished.length) { res.unfinished = unfinished; res.next = `${res.next}, then call again at ${spotOf(places[0]!)} with cells ${total} and dry_run true: it says what has no power`; }
-    res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are ${limit}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}${unfinished.length ? `. Not finished yet: ${unfinished.join('; ')}` : ''}${spec!.fluid ? `. ${pipeText(places, spec!.fluid)}` : ''}`;
+    res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are ${limit}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}${unfinished.length ? `. Not finished yet: ${unfinished.join('; ')}` : ''}${spec!.fluid ? `. ${pipeText(fed, spec!.fluid)}` : ''}`;
     if (!emptied.ok) res.next = `clear the hand (${emptied.reason}), then ${res.next}`;
   } catch (e) {
     res.ok = false;

@@ -18,7 +18,7 @@ type Set = {
   /** Changes the blueprint the game understood, or what comes down at the click. */
   held?: (b: Blueprint) => void; down?: (b: Blueprint) => void; shift?: number; noUndo?: boolean;
   /** Cells that stand; places the ground is free at, besides none; the poles of the network. */
-  stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; poles?: Pole[]; /** Turrets and machines round the place. */ ring?: Ring | 'fails';
+  stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; /** Spots with a pipe on the pipe's tile. */ laid?: (p: { x: number; y: number }) => boolean; poles?: Pole[]; /** Turrets and machines round the place. */ ring?: Ring | 'fails';
   /** Runs before every input op. */
   input?: (what: string) => void;
 };
@@ -60,7 +60,7 @@ function game(o: Set = {}) {
   });
   const lua = (code: string): unknown => {
     const A = JSON.parse(/\[==\[(.*?)\]==\]/s.exec(code)?.[1] ?? '{}');
-    if (code.endsWith(ROOM)) return { free: A.spots.map(o.free ?? (() => false)), poles: o.poles ?? [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }], kinds: { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1, known: true }, substation: { half: 9, wire: 18, width: 2, known: true } } };
+    if (code.endsWith(ROOM)) return { free: A.spots.map(o.free ?? (() => false)), piped: A.spots.map(o.laid ?? (() => false)), poles: o.poles ?? [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }], kinds: { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1, known: true }, substation: { half: 9, wire: 18, width: 2, known: true } } };
     if (code.endsWith(RING)) { if (o.ring === 'fails') throw new Error('the look broke off'); return o.ring ?? {}; }
     if (code.endsWith(BARE)) return A.boxes.map(() => true);
     if (code.endsWith(HAND)) return s.hand ? { name: 'blueprint', temporary: true, entities: s.hand.entities.map((e) => ({ ...e, wires: s.hand!.wires.filter((w) => w[0] === e.entity_number) })) } : {};
@@ -590,7 +590,7 @@ test('one fluid: a dry run names the fluid and the pipe tile, and asks only for 
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual([r.cell!.fluid, r.cell!.pipe_tile], ['water', '20.5, 8.5']);
   assert.deepEqual(Object.keys(r.cell!.requests as object), ['iron-ore', 'stone-brick']);
-  assert.match(r.line!, /water comes by pipe to the tile 20\.5, 8\.5, north of the machine: the machine waits until route_pipe brings it there/);
+  assert.match(r.line!, /water comes by pipe to the tile 20\.5, 8\.5, north of the machine: a pipe must bring it there; none is there yet: route_pipe/);
 });
 
 test('one fluid: the cell is placed as any other, facing north, and the next step is the pipe', async () => {
@@ -599,7 +599,7 @@ test('one fluid: the cell is placed as any other, facing north, and the next ste
   assert.deepEqual([r.ok, r.reason, g.s.placed], [true, undefined, 1]);
   assert.equal(r.placed!.length, 5);
   assert.match(r.next!, /^route_pipe water to the tile 20\.5, 8\.5/);
-  assert.match(r.line!, /route_pipe brings it there/);
+  assert.match(r.line!, /a pipe must bring it there; none is there yet: route_pipe/);
   tidy(g);
 });
 
@@ -648,3 +648,59 @@ async function dry(): Promise<{ site: Site }> {
   const g = game({ site: { recipe: WET } });
   return { site: JSON.parse((await g.h.bridge.raw({ op: 'lua', code: SITE } as never) as unknown as { result: string }).result) as Site };
 }
+
+// The fake does not run Lua: this holds both reads to the rule for a pipe on the pipe's tile.
+test('one fluid: the reads pass over a pipe on the pipe tile that may bring the fluid, and name another fluid', () => {
+  for (const read of [SITE, ROOM]) {
+    assert.match(read, /\(t ~= 'pipe' and t ~= 'pipe-to-ground'\) or \(t == 'pipe-to-ground' and e\.direction ~= open\) then return false/);
+    assert.match(read, /local open = port\.y < -1 and 8 or port\.x > 1 and 12 or 4/);
+    assert.match(read, /if e\.name ~= 'entity-ghost' then/);
+    assert.match(read, /boxes\[#boxes\+1\] = \{c\.target, c\.target_fluidbox_index\}/);
+    assert.match(read, /get_fluid\(b\[2\]\) or b\[1\]\.get_fluid_filter\(b\[2\]\)/);
+    assert.match(read, /g\.foreign\[#g\.foreign\+1\] = \{name = b\[1\]\.name/);
+  }
+  assert.match(SITE, /ground\(tilebox\(A\.x \+ pipe\.x, A\.y \+ pipe\.y\), o, piped\(pipe, /);
+  assert.match(ROOM, /clear\(tilebox\(x, y\), piped\(A\.port, A\.port\.fluid, g\), g\) and #other == 0 and not g\.wrong/);
+});
+
+test('one fluid: with a pipe there already, route_pipe is not named', async () => {
+  for (const dryRun of [true, false]) {
+    const g = game({ site: { recipe: WET, piped: true } });
+    const r = await run(g, { dryRun });
+    assert.equal(r.ok, true, r.reason);
+    assert.match(r.line!, /a pipe must bring it there; a pipe is there already/);
+    assert.doesNotMatch(`${r.line} ${r.next}`, /route_pipe/);
+    if (!dryRun) assert.match(r.next!, /see that the pipe at 20\.5, 8\.5 brings water/);
+  }
+});
+
+test('one fluid: a row of cells names the pipe tile of every one, and route_pipe only for those without a pipe', async () => {
+  for (const [laid, piped] of [[undefined, false], [() => true, true]] as const) {
+    const g = game({ site: { recipe: WET, ...(piped ? { piped } : {}) }, free: (p) => p.y === AT.y, ...(laid ? { laid } : {}) });
+    const r = await run(g, { cells: 3 });
+    assert.equal(r.ok, true, r.reason);
+    const tiles = r.placed!.filter((t) => t.startsWith('assembling-machine-2 ')).map((t) => { const [x, y] = t.slice('assembling-machine-2 '.length).split(', ').map(Number); return `${x}, ${y! - 2}`; });
+    assert.equal(tiles.length, 3);
+    const clause = r.next!.split(', then ')[0]!;
+    for (const t of tiles) { assert.ok(clause.includes(t), `${t} not in ${r.next}`); assert.ok(r.line!.includes(t)); }
+    assert.match(clause, piped ? /^see that the pipe at / : /^route_pipe water to the tiles /);
+    assert.equal(/route_pipe/.test(r.line!), !piped);
+  }
+});
+
+test('one fluid: when where the pipe joins cannot be read, the refusal has the error', async () => {
+  const g = game({ site: { recipe: { ...WET, port: undefined }, unread: ['fluid input of assembling-machine-2: no member positions'] } });
+  const r = await run(g);
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /where the pipe joins could not be read: fluid input of assembling-machine-2: no member positions/);
+  assert.doesNotMatch(r.reason!, /has no fluid input/);
+  assert.equal(g.s.placed, 0);
+  assert.match(SITE, /o\.visible = true\no\.unread = unread/);
+});
+
+test('one fluid: a standing dry cell with a pipe there is told to join it to the fluid', async () => {
+  const g = game({ stand: [{ name: 'assembling-machine-2', x: AT.x, y: AT.y, ghost: false, status: 'fluid_ingredient_shortage', dry: 'water', piped: true, have: 0, target: 50 }], site: { recipe: WET } });
+  const r = await run(g, { dryRun: true, at: { x: 40, y: 10 } });
+  assert.match(r.reason!, /has no water: the pipe at 20\.5, 8\.5 brings none/);
+  assert.equal(r.next, 'join the pipe at 20.5, 8.5 to a source of water');
+});

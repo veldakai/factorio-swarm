@@ -3309,10 +3309,13 @@ A recipe with one fluid ingredient (concrete) gets the same cell; the pipe is no
 | Question | Answer |
 | --- | --- |
 | Which way the machine faces | from the prototype's fluid box: the first of north, east, west whose input is not at the south, where the chests are. For `assembling-machine-2` and 3 the input is north when facing north |
-| The pipe's tile | the one that input joins on, for those machines 2 tiles north of the middle. It must be free, is looked for with the place and kept clear of new poles; a fluid box beside it that leads there with another fluid rules the place out |
+| The pipe's tile | the one that input joins on, for those machines 2 tiles north of the middle. It must be free or hold a suitable pipe, is looked for with the place and kept clear of new poles; a fluid box beside it that leads there with another fluid rules the place out |
+| A suitable pipe there | a pipe or underground pipe, built or a ghost, laid first or shared by a row of cells. An underground one opens toward the machine; a built one and what it is joined to are empty or hold the recipe's fluid |
+| Not covered | the pipe tile of a standing dry cell of another item is not read, so a new cell may be put on it |
 | What is asked for | only the solid ingredients |
-| The answer | `cell.fluid`, `cell.pipe_tile`, and `next` begins with `route_pipe` to that tile |
-| A cell that stands dry | its line in `cells` says it has no water, and counts like any standing still |
+| The answer | `cell.fluid`, `cell.pipe_tile`. `next` begins with `route_pipe` to the tile of every new cell that has no pipe there; where one is there, to see that it brings the fluid |
+| A cell that stands dry | its line in `cells` says it has no water (and whether a pipe is there), and counts like any standing still |
+| Where the pipe joins cannot be read | refused, with the game's error |
 
 A cell that only waits for robots, with the material in the network, is no reason to refuse:
 `cells` says so in its line.
