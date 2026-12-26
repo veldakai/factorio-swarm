@@ -8,7 +8,8 @@ import { fromHere, type FromMap, type GroundHands, type MapLook } from './ground
 import type { Player } from '../player.ts';
 
 export const SILO_AUTO = { name: 'silo_auto', version: 1 } as const;
-export const SILO_AUTO_SECONDS = 90;
+/** Two tries from the map of 40 s (ground-view.ts), the walk of 60 s, and 30 s in the window. Written out: the files import each other. */
+export const SILO_AUTO_SECONDS = 2 * 40 + 60 + 30;
 const SILO = 'rocket-silo';
 
 /** The part of the open silo window that says what it does by itself. for: the platform whose request it fills now; asks: what it has robots bring; cargo: what is in the rocket. */

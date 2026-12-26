@@ -261,7 +261,7 @@ test('look_robots says when construction robots are few, and what the cell that 
 test('chest_request with radius sets only the tick, under the claims of the team; without it one chest as before', async () => {
   const seen: unknown[] = [], one = (async (_h: unknown, o: unknown) => { seen.push(o); return { ok: true }; }) as never;
   const many = (async (_h: unknown, o: { at: unknown; radius: number; claimed?: (b: unknown) => Promise<string | undefined> }) => { seen.push({ at: o.at, radius: o.radius, why: await o.claimed?.({ left_top: { x: 1, y: 2 }, right_bottom: { x: 3, y: 4 } }) }); return { ok: true }; }) as never;
-  const h = { looks: { changed: () => {} }, claimOn: async (r: unknown) => ({ reason: `claimed ${JSON.stringify(r)}` }) } as never, tool = chestTool(one, many), at = { name: 'requester-chest', x: 5, y: 6 };
+  const h = { closeMap: async () => ({ ok: true }), looks: { changed: () => {} }, claimOn: async (r: unknown) => ({ reason: `claimed ${JSON.stringify(r)}` }) } as never, tool = chestTool(one, many), at = { name: 'requester-chest', x: 5, y: 6 };
   await tool.run(h, { ...at, item: 'coal', count: 4 });
   await tool.run(h, { ...at, item: '', count: 0, radius: 20 });
   assert.deepEqual(seen, [{ name: 'requester-chest', at: { x: 5, y: 6 }, item: 'coal', count: 4 }, { at: { x: 5, y: 6 }, radius: 20, why: 'claimed [{"x1":1,"y1":2,"x2":3,"y2":4}]' }]);

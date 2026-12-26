@@ -72,6 +72,19 @@ test('set_recipe and set_filter far off reach the window on the map', async () =
   assert.match(s.reason, /cannot find the filter in the inserter window/);
 });
 
+test('pad_request and chest_request far off read the requests on the map', async () => {
+  for (const [tool, name, mark, own] of [
+    ['pad_request', 'cargo-landing-pad', "~= 'cargo-landing-pad'", { planet: 'nauvis', size: 80, free: 80, way: {}, orbit: {}, platforms: [] }],
+    ['chest_request', 'requester-chest', 'logistic_mode', { mode: 'requester', from_buffers: true }],
+  ] as const) {
+    const f = far(name), raw = (f.hands.bridge as any).raw;
+    (f.hands.bridge as any).raw = async (q: { op: string; code?: string }) => (q.code?.includes(mark)
+      ? { ok: true, result: JSON.stringify(f.s.open ? { position: AT, items: [], sections: [{ on: true, manual: true, slots: [{ slot: 1, name: 'coal', min: 9, plain: true }] }], ...own } : {}) } : raw(q));
+    const r = await run(tool, f.hands, { name, ...AT, item: '', count: 0, radius: 0 });
+    assert.deepEqual([r.ok, r.from_map, r.requests?.[0]?.count, f.walks(), f.s.map, f.s.open], [true, true, 9, 0, false, false], JSON.stringify(r));
+  }
+});
+
 test('silo_auto far off looks on the map; where nobody sees it walks and says why', async () => {
   for (const dark of [false, true]) {
     const f = far('rocket-silo', { dark }), raw = (f.hands.bridge as any).raw;

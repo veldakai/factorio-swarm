@@ -11,7 +11,8 @@ import type { Player } from '../player.ts';
 import type { Pos } from '../senses.ts';
 
 /** What was last seen of the body and the attack near it, per bridge: the attack that lasts and has stopped a call. Lost on a restart. */
-const watched = new WeakMap<object, { health: number | null; shield: number | null; attack?: { tick: number; near: number; keys: Set<string> } }>();
+export type Watched = WeakMap<object, { health: number | null; shield: number | null; attack?: { tick: number; near: number; keys: Set<string> } }>;
+const shared: Watched = new WeakMap();
 /** An attack of which no fresh alert was seen for this long (ticks) is over, as is one whose alerts the game dropped. */
 export const ATTACK_GAP = 3600;
 /** An alert closer than this (tiles) is on the character itself. */
@@ -41,8 +42,11 @@ export const wait = async (ms: number): Promise<void> => {
 /** The steps one call takes on a platform (or, without enter, on any map picture: robot_build); what goes wrong is written into res.
  *  alertTiles: how near the body an attack must be to end the call. */
 export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: number;
+  /** A memory of the caller's own for the body and the attack near it, instead of the one all calls share. */
+  watched?: Watched;
   /** Of the fresh attack alerts off the body, those that are expected and end no call (asked only while health has not fallen). */
   expected?: (alerts: { x: number; y: number }[], health: number) => Promise<boolean[]> } = {}) {
+  const watched = o.watched ?? shared;
   const refuse = (why: string): never => { throw new Refused(why); };
   const screen = () => look.readScreen(h);
   const tree = (): Promise<Tree | null> => readTree(h.bridge, h.window.pxPerPt);
@@ -155,18 +159,18 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     }
     return at;
   };
-  /** Opens the surface list's row that shows this platform. */
-  const openPlatform = async (surface: string): Promise<void> => {
+  /** Opens the surface list's row that shows this platform, or this planet. */
+  const openSurface = async (surface: string, planet = false): Promise<void> => {
     const m = await h.openMap();
     if (!m.ok) refuse(`the remote view did not open: ${m.reason}. Next: close_gui, then call again`);
     if ((await screen()).surface === surface) return;
     const rows = (await until(tree, (t) => !!t?.widgets.some((w) => w.cls === 'SurfaceList::SurfaceButton'), 1500)).value?.widgets.filter((w) => w.cls === 'SurfaceList::SurfaceButton' && w.clip) ?? [];
-    rows.reverse(); // platforms are listed below the planets
+    if (!planet) rows.reverse(); // platforms are listed below the planets
     for (const ms of [700, 2500]) for (const r of rows) { // once more with patience: a slow server shows the surface late
       await h.click(centre(r.rect));
       if ((await until(screen, (s) => s.surface === surface, ms)).held) return;
     }
-    refuse('the platform was not found in the list of surfaces of the remote view. Next: tell a person');
+    refuse(`${planet ? surface : 'the platform'} was not found in the list of surfaces of the remote view. Next: tell a person`);
   };
 
 
@@ -177,7 +181,7 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     if (named.length !== 1) refuse(!all.length ? 'you have no space platform with a hub. Next: launch_rocket, target new' : `name one platform: ${all.map((p) => p.name).join(', ')}`);
     res.platform = named[0].name;
     const surfaceName = (await look.readSurfaceName(h, named[0].index)) ?? refuse('the platform has no surface yet. Next: call again in half a minute');
-    await openPlatform(surfaceName);
+    await openSurface(surfaceName);
     const s = await look.readSurface(h);
     if (s.surface !== surfaceName || !s.hub) refuse('the remote view does not show the platform. Next: call again');
     hubAt = s.hub!;
@@ -186,7 +190,7 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     if (!(await centreOn(hubAt))) {
       // Once more on a view opened afresh.
       await h.closeMap();
-      await openPlatform(surfaceName);
+      await openSurface(surfaceName);
       if (!(await centreOn(hubAt))) refuse(`the camera of the remote view is ${Math.round((await off(hubAt)).tiles)} tiles off the hub and dragging did not bring it back. Next: tell a person to centre it on the hub`);
     }
     return { surface: surfaceName, hub: hubAt, platform: named[0] };
@@ -211,5 +215,5 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
   }
   try { await leave(); } catch (e) { res.ok = false; res.next = `the remote view may still be open (${(e as Error).message}): call close_map before anything else`; }
   };
-  return { refuse, screen, tree, guard, until, closeWindows, shut, emptyHand, pointOf, enter, run };
+  return { refuse, screen, tree, guard, until, closeWindows, shut, emptyHand, pointOf, openSurface, enter, run };
 }

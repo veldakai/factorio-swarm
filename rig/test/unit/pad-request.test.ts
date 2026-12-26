@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { padWindow, parseTree, requestPicker } from '../../src/layout.ts';
 import { stoppable } from '../../src/cancel.ts';
+import { fromHere } from '../../src/routines/ground-view.ts';
+import { mapHands } from './map-hands.ts';
 import { MAX_REQUEST, needs, padRequest, type Pad, type PadHands } from '../../src/routines/pad-request.ts';
 
 const PACK = 'space-science-pack', AT = { x: 30, y: 30 };
@@ -89,6 +91,14 @@ test('a new request: searched, picked, the number typed, read back, hovered; the
   assert.deepEqual(f.s.typed, ['space science pack', '50']);
   assert.equal(f.s.seen.at(-1), 'hover');
   assert.match(r.line!, /^request set: the cargo-landing-pad at 30, 30 requests 50 space-science-pack \(0 in the pad, 0 on the way, 500 in orbit\)/);
+  closed(f);
+});
+
+test('a far pad gets its request in the window on the map, also by a rounded place; nobody walks', async () => {
+  const f = fake({ orbit: 500 }), m = mapHands(f.h, { things: [{ name: 'cargo-landing-pad', position: AT }], open: () => f.h.openEntity({ name: 'cargo-landing-pad', position: AT }), isOpen: () => f.s.pad, picking: () => !!f.s.picker });
+  const at = { x: 30.4, y: 30 }, r = await fromHere(m.h, m.h.looks, { name: 'cargo-landing-pad', position: at }, (h: PadHands) => padRequest(h, { at, item: PACK, count: 50 }));
+  assert.deepEqual([r.ok, r.from_map, m.s.maps, m.s.walks, m.s.map], [true, true, 1, 0, false], r.reason);
+  assert.deepEqual(f.reqs(), [{ name: PACK, min: 50 }]);
   closed(f);
 });
 

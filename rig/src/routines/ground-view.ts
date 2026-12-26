@@ -2,7 +2,7 @@
 // where the character stands. The gesture stays the one of a window opened beside the thing; only how the window opens and closes is
 // another: the map is opened, panned and zoomed in on the thing, the thing hovered, checked and clicked. Watching the character
 // meanwhile and leaving the view however a call ends is platform-view.ts. Nothing moves between the bag and the thing this way.
-import { platformView, Refused, type ViewHands, type ViewResult } from './platform-view.ts';
+import { platformView, Refused, type ViewHands, type ViewResult, type Watched } from './platform-view.ts';
 import { readStrikeDim } from '../in-sight.ts';
 import { Cancelled, type StopReason } from '../cancel.ts';
 import type { Looks } from '../looks.ts';
@@ -15,7 +15,7 @@ export const TOO_FAR = ['off screen', 'out of reach'];
 /** How long one try from the map may last. */
 export const GROUND_SECONDS = 40;
 /** After so many tries from the map that failed the character walks. */
-const TRIES = 2;
+export const TRIES = 2;
 /** How near the character an attack must be to end the call, in tiles: as for robot_build. */
 const BODY_TILES = 25;
 /** What the map shows round the thing, to each side (tiles): near enough to hover a single tile, wide enough for a silo. */
@@ -24,7 +24,7 @@ const ROUND = { x: 12, y: 8 };
 const POINTS: [number, number][] = [[0, 0], [0.05, 0.05], [0.2, 0.2], [-0.2, -0.2]];
 
 export type Spot = { name: string; position: Pos };
-export type GroundHands = ViewHands & Pick<Player, 'openEntity' | 'opened' | 'closeGui' | 'clearCursor' | 'until'>;
+export type GroundHands = ViewHands & Pick<Player, 'openEntity' | 'opened' | 'closeGui' | 'clearCursor' | 'until' | 'nearby'>;
 export type MapLook = Pick<Looks, 'map'>;
 type Answer = { ok: boolean; reason?: string; next?: string };
 /** from_map: done from the map, the character stayed where it was. not_from_map: why it could not be, so somebody has to walk. */
@@ -44,13 +44,19 @@ const same = (a: { name: string; position: Pos } | null, e: Spot): boolean => !!
  * Runs a gesture on the window of an own thing: with the character's hands when it is in reach, else from the map. It is to open the
  * window by h.openEntity and close it by h.closeGui. When the place is not in sight, or the map did not work twice, the answer is the
  * one of the hands ("out of reach") with not_from_map, and the caller may walk. An attack or a stop ends the call without a walk.
+ * What the character's health was and which attack stopped a call is remembered for this call only.
  */
 export async function fromHere<H extends GroundHands, R extends Answer>(h: H, looks: MapLook | undefined, e: Spot, gesture: (h: H) => Promise<R>): Promise<R & FromMap> {
+  // A map left open on a ship or another planet: what stands at the place there is not meant.
+  if (looks) await h.closeMap().catch(() => {});
   const near = await gesture(h);
   if (near.ok || !looks || !TOO_FAR.some((w) => near.reason?.includes(w))) return near;
+  // The place may be rounded: the thing is found as the hands find it (Player.inReach).
+  const [thing = e] = await h.nearby(0.1, { center: e.position, names: [e.name], limit: 1 }).catch(() => []);
+  const watched: Watched = new WeakMap();
   let why = '';
   for (let i = 0; i < TRIES; i++) {
-    const r = await onMap(h, looks, e, gesture);
+    const r = await onMap(h, looks, e, { name: thing.name, position: thing.position }, watched, gesture);
     if ('answer' in r) return r.answer;
     why = r.why;
     if (r.unseen) break;
@@ -58,14 +64,16 @@ export async function fromHere<H extends GroundHands, R extends Answer>(h: H, lo
   return { ...near, not_from_map: why };
 }
 
-/** One try: the gesture's answer, or why its window did not open. */
-async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLook, e: Spot, gesture: (h: H) => Promise<R>): Promise<{ answer: R & FromMap } | { why: string; unseen?: boolean }> {
-  const res: ViewResult = { ok: false }, view = platformView(h, res, { alertTiles: BODY_TILES });
-  let got: R | undefined, failed = '', unseen = false;
+/** One try: the gesture's answer, or why its window did not open. e: the thing as the gesture names it; thing: where it stands. */
+async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLook, e: Spot, thing: Spot, watched: Watched, gesture: (h: H) => Promise<R>): Promise<{ answer: R & FromMap } | { why: string; unseen?: boolean }> {
+  const res: ViewResult = { ok: false }, view = platformView(h, res, { alertTiles: BODY_TILES, watched });
+  let got: R | undefined, failed = '', unseen = false, own: string | undefined, inside = false; // own: the planet of the character; inside: the window was open once
 
   // Called by a gesture that puts things back after a stop, too: only waits that go on in a cleanup.
-  const openEntity = async (t: Spot) => {
-    const bad = (reason: string) => { failed = reason; return { ok: false as const, reason }; };
+  const openEntity = async (asked: Spot) => {
+    const t = same(asked, e) ? thing : asked;
+    // Once it was open the gesture has begun: what it says of the thing is the answer, and nothing is tried again.
+    const bad = (reason: string) => { if (!inside) failed = reason; return { ok: false as const, reason }; };
     const open = await h.opened();
     if (same(open, t)) return { ok: true as const, opened: open! };
     if (!await view.shut()) return bad('a window on the map did not close');
@@ -80,9 +88,11 @@ async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLo
       const s = (await h.until(view.screen, (x) => !!x.at && same({ name: x.selected ?? '', position: x.at }, t), 600, 40)).value;
       there = s.selected;
       if (!s.at || !same({ name: s.selected ?? '', position: s.at }, t)) continue;
+      if (s.surface !== own) return bad(`the map shows ${s.surface}, the character is on ${own}`);
+      if (s.ghost) return bad(`${s.ghost} is in the hand`); // the click would place it
       await h.click(at);
       const w: Opened | null = (await h.until(() => h.opened(), (x) => x !== null, 1500)).value;
-      if (same(w, t)) { failed = ''; return { ok: true as const, opened: w! }; }
+      if (same(w, t)) { failed = ''; inside = true; return { ok: true as const, opened: w! }; }
       if (w) await view.shut();
       return bad(w ? `the window of ${w.name} opened instead of ${t.name}` : `the window of ${t.name} did not open`);
     }
@@ -94,8 +104,12 @@ async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLo
     await view.guard();
     // From the character's own screen, so that the map opens on its planet; what is in the hand would be drawn as a ghost by the click.
     for (const step of [() => h.closeGui(), () => h.closeMap(), () => h.clearCursor()]) { const s = await step(); if (!s.ok) view.refuse(s.reason); }
-    if ((await h.view()).aboard) view.refuse('the character is aboard a platform');
-    const { x, y } = e.position;
+    const body = await h.view();
+    if (body.aboard) view.refuse('the character is aboard a platform');
+    own = body.surface;
+    // The map can open on what was looked at last, a ship or another planet.
+    if (own !== undefined) await view.openSurface(own, true);
+    const { x, y } = thing.position;
     const m = await looks.map({ left_top: { x: x - ROUND.x, y: y - ROUND.y }, right_bottom: { x: x + ROUND.x, y: y + ROUND.y } }, { refresh: true, keepOpen: true });
     if (!m.ok) view.refuse(`the map did not show the place (${m.reason})`);
     if ((await readStrikeDim(h, [{ x: Math.floor(x / 32), y: Math.floor(y / 32) }])).length) { unseen = true; view.refuse('no radar, roboport or teammate sees the place now'); }
@@ -109,8 +123,11 @@ async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLo
   const next = res.next ? { next: res.next } : {}; // the view did not close: said, and nobody walks
   if (res.interrupted) {
     const { reason, interrupted } = res;
-    // What was set before the stop stands.
-    return { answer: got?.ok ? { ...got, from_map: true, ...(interrupted === 'alarm' ? { next: reason } : {}), ...next } : { ...got, ok: false, reason, interrupted, ...next } as R & FromMap };
+    // What was set before the stop stands. What the gesture says of the thing as it stands now (an undo that failed) is said too.
+    if (got?.ok) return { answer: { ...got, from_map: true, ...(interrupted === 'alarm' ? { next: reason } : {}), ...next } };
+    const plain = new Cancelled(interrupted).message, said = got?.reason ?? (inside ? 'the call was given up in the window: look at the thing' : '');
+    const more = (said.startsWith(plain) ? said.slice(plain.length) : said).replace(/^[;\s]+/, '');
+    return { answer: { ...got, ok: false, reason: more && !reason?.includes(more) ? `${reason}; ${more}` : reason, interrupted, ...next } as R & FromMap };
   }
   if (got && (got.ok || !failed)) return { answer: { ...got, from_map: true, ...next } };
   const why = failed || res.reason || 'the map did not work';

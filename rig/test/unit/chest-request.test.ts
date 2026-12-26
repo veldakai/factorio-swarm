@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chestRequest, tickChests, TICKING_MS, type Off, type TickHands } from '../../src/routines/chest-request.ts';
 import type { RequestHands } from '../../src/routines/request-window.ts';
+import { fromHere } from '../../src/routines/ground-view.ts';
+import { mapHands } from './map-hands.ts';
 
 const ITEM = 'iron-gear-wheel', AT = { x: 5, y: 5 };
 function fake(mode: 'requester' | 'storage', unlocked = true, o: { req?: number; tick?: boolean; circle?: string; boxes?: number } = {}) {
@@ -120,24 +122,36 @@ test('no tick by a look, by taking a request away, or in a circle; a window that
   }
 });
 
+test('a far chest gets its request and its tick in the window on the map, nobody walks', async () => {
+  const f = fake('requester'), chest = { name: 'requester-chest', position: AT };
+  const m = mapHands(f.h, { things: [chest], open: () => f.h.openEntity(chest), isOpen: () => f.s.open, picking: () => f.s.picker });
+  const r = await fromHere(m.h, m.h.looks, chest, (h: RequestHands) => chestRequest(h, { name: chest.name, at: AT, item: ITEM, count: 40 }));
+  assert.deepEqual([r.ok, r.from_map, f.s.req, f.s.tick, m.s.maps, m.s.walks, m.s.map], [true, true, 40, true, 1, 0, false], r.reason);
+  closed(f.s);
+});
+
 /** Chests in a row, each with a window of its own. */
-function row(list: Off[], o: { foes?: (k: number) => number; /** What the k-th look at the enemies shows. */ sights?: (k: number) => { tick: number; units: { x: number; y: number }[] }; walk?: (x: number) => boolean; ms?: number; boxes?: number } = {}) {
+function row(list: Off[], o: { /** The map shows the chests out of reach. */ seen?: boolean;  foes?: (k: number) => number; /** What the k-th look at the enemies shows. */ sights?: (k: number) => { tick: number; units: { x: number; y: number }[] }; walk?: (x: number) => boolean; ms?: number; boxes?: number } = {}) {
   const f = fake('requester', true, { req: 5, ...(o.boxes ? { boxes: o.boxes } : {}) }), me = { x: 0, y: 0 }, opened: string[] = [], ticks = new Set<string>(), log: string[] = [];
   let at = '', looks = 0, t = 0;
   const h = f.h as unknown as TickHands & Record<string, unknown>, raw = (h.bridge as unknown as { raw: (q: { op: string; code?: string }) => Promise<unknown> }).raw;
   Object.assign(h, {
     bridge: { raw: async (q: { op: string; code?: string }) => {
-      // Nobody sees the chests far off now, so that each is walked to (from the map: agent/test/unit/remote-hands.test.ts, ground-view.test.ts).
+      // Nobody sees the chests far off now, so that each is walked to; with seen (below) they are ticked from the map.
       const c = q.code ?? '', own = c.includes('o.dark') ? { list, dark: 0 } : c.includes('physical_position') ? { health: 300, now: 0, alerts: [] } : c.includes('is_chunk_visible') ? [1] : c.includes('cursor_ghost') ? { opened: 0, tick: 1 } : undefined;
       return own ? { ok: true, result: JSON.stringify(own) } : raw(q);
     } },
-    clearCursor: async () => ({ ok: true }), view: async () => ({ position: me, zoom: 1, density: 1, render_mode: 'chart_zoomed_in' }),
+    clearCursor: async () => ({ ok: true }), nearby: async () => [], view: async () => ({ position: me, zoom: 1, density: 1, render_mode: 'chart_zoomed_in' }),
     self: async () => ({ position: { ...me } }), closeMap: async () => { log.push('map closed'); return { ok: true }; }, looks: { map: async () => { log.push('map'); return { ok: true }; } },
     walkTo: async (p: { x: number; y: number }) => { if (o.walk && !o.walk(p.x)) return { ok: false, reason: 'no way' }; Object.assign(me, p); return { ok: true, position: p }; },
     openEntity: async (e: { position: { x: number; y: number } }) => { if (Math.hypot(e.position.x - me.x, e.position.y - me.y) > 9) return { ok: false, reason: 'out of reach' }; if (at && f.s.tick) ticks.add(at); at = `${e.position.x}`; opened.push(at); f.s.open = true; f.s.tick = false; t += o.ms ?? 0; return { ok: true, opened: {} }; },
   });
-  const run = (more: object = {}) => tickChests(h, { at: { x: 0, y: 0 }, radius: 30, now: () => t, foes: (async () => o.sights ? { nests: [], ...o.sights(looks++) } : ({ tick: 0, nests: [], units: Array.from({ length: o.foes?.(looks++) ?? 0 }, () => ({ x: 0, y: 0 })) })) as never, ...more });
-  return { run, opened, log, s: f.s };
+  const beside = h.openEntity as unknown as (e: Off & { position: { x: number; y: number } }) => Promise<unknown>;
+  const m = o.seen ? mapHands(h, { things: list.map((c) => ({ name: c.name, position: { x: c.x, y: c.y } })), isOpen: () => f.s.open, picking: () => f.s.picker,
+    open: async (t) => { const was = { ...me }; Object.assign(me, t.position); await beside(t as never); Object.assign(me, was); } }) : undefined;
+  if (m) m.h.openEntity = async (e: { position: { x: number; y: number } }) => (Math.hypot(e.position.x, e.position.y) > 9 ? { ok: false, reason: 'out of reach' } : beside(e as never));
+  const run = (more: object = {}) => tickChests(m?.h ?? h, { at: { x: 0, y: 0 }, radius: 30, now: () => t, foes: (async () => o.sights ? { nests: [], ...o.sights(looks++) } : ({ tick: 0, nests: [], units: Array.from({ length: o.foes?.(looks++) ?? 0 }, () => ({ x: 0, y: 0 })) })) as never, ...more });
+  return { run, opened, log, s: f.s, m: m?.s };
 }
 const OFF = (x: number, circle?: string): Off => ({ x, y: 0.5, name: 'requester-chest', ...(circle ? { circle } : {}) });
 
@@ -148,6 +162,12 @@ test('all chests round a place: nearest first, one window each, a circle and a c
   assert.deepEqual([g.log.slice(0, 2), g.s.open], [['map', 'map closed'], false]);
   const none = await row([]).run();
   assert.deepEqual([none.ok, none.line], [true, 'no requester chest in sight there lacks the tick for buffer chests']);
+});
+
+test('the chests out of reach are ticked from the map, one after the other, without a step', async () => {
+  const g = row([OFF(20.5), OFF(3.5), OFF(12.5)], { seen: true }), r = await g.run();
+  assert.deepEqual([r.ok, g.opened, r.ticked, r.failed], [true, ['3.5', '12.5', '20.5'], ['3.5, 0.5', '12.5, 0.5', '20.5, 0.5'], undefined], JSON.stringify(r));
+  assert.deepEqual([g.m!.walks, g.m!.maps, g.m!.map, g.s.open], [0, 3, false, false], 'one look over all, one map for each of the two');
 });
 
 test('it stops between two chests: an enemy in sight, or the time is up; what is left is said', async () => {

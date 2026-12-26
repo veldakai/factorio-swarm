@@ -1872,7 +1872,7 @@ that a setting is made from where the character stands. Status: proven against a
 | Where the thing is | What happens |
 |---|---|
 | In reach | the window opens by hand, as before |
-| Out of reach, its place seen now by a radar, roboport or teammate | map key, pan and zoom, hover, check name and position, click, check the window; the answer has `from_map` |
+| Out of reach, its place seen now by a radar, roboport or teammate | hand emptied, map key, back to the character's planet when the map shows another, pan and zoom, hover, check name, position and planet, click, check the window; the answer has `from_map` |
 | Not seen now, or the map failed twice | the character walks there; `not_from_map` says why |
 
 | Tool | From the map |
@@ -1884,9 +1884,11 @@ that a setting is made from where the character stands. Status: proven against a
 
 | Rule | Detail |
 |---|---|
-| Watch | as in [platform_build](#platform_build): an attack within 25 tiles of the character, lost health or shield, or a stop ends the call at once, without a walk |
+| Place | may be rounded: any point on the thing will do |
+| Watch | as in [platform_build](#platform_build): an attack within 25 tiles of the character, health or shield lost during the call, or a stop ends the call at once, without a walk. Each call starts with a memory of its own |
+| Stopped half way | the reason says why it stopped and, when the old setting is not back, what stands now |
 | End | window closed and map left, however the call ends |
-| Time | 40 s for one try |
+| Time | 40 s for one try, two tries |
 | Not from the map | whatever moves items between bag and thing; `rotate`, `upgrade`; a thing on another planet |
 
 ## pad_request
