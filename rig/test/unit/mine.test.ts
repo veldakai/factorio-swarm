@@ -595,5 +595,5 @@ test('build_mine takes medium poles where the bag has no small ones', async () =
 test('build_mine with no pole of either kind names both', async () => {
   const r = await dryRun({}, 'vulcanus');
   assert.ok(r.missing['medium-electric-pole']! > 0);
-  assert.match(r.notes.join(' '), /no pole for this mine.*medium-electric-pole.* or .*small-electric-pole/);
+  assert.match(r.notes.join(' '), /not enough poles for this mine.*medium-electric-pole.* or .*small-electric-pole/);
 });

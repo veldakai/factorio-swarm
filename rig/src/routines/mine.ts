@@ -553,7 +553,7 @@ export function choosePole(n: number, bag: Map<string, number>, surface: string,
   if (found) return { pole: found };
   const order = TREELESS.includes(surface) ? [MEDIUM, POLE] : [POLE, MEDIUM];
   const made = (pole: string) => { const r = recipes[pole]; return r ? ` (${r.results[0]?.amount || 1} made of ${r.ingredients.map((i) => `${i.amount} ${i.name}`).join(' and ')})` : ''; };
-  return { pole: order[0]!, neither: `no pole for this mine in the bag, and none can be crafted from it: it takes ${order.map((p) => `${n} ${p}${made(p)}`).join(' or ')}` };
+  return { pole: order[0]!, neither: `not enough poles for this mine in the bag, nor parts to craft them: it takes ${order.map((p) => `${n} ${p}${made(p)}`).join(' or ')}` };
 }
 
 // ---------- the look ----------
