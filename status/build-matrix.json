@@ -2697,8 +2697,11 @@
         {
           "id": "wait-breaks-on-order-1",
           "title": "A new NOW order ends a running wait_until (otto idled 150 s at the front while an order with work for that time lay open)",
-          "state": "todo",
-          "changed": "2026-12-26"
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "re-review 9be78619..60d3d8e6",
+          "loadable": true,
+          "loadableAt": "5526ea5d1853e236c3ae879e39049fc307769e7f"
         },
         {
           "id": "strike-power-1",
@@ -2718,9 +2721,11 @@
         {
           "id": "strike-pole-window-1",
           "title": "laser_strike reads the power at the next poles of the network when one pole window does not open",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "reviewing pole retry in laser_strike"
+          "note": "reviewing pole retry in laser_strike",
+          "loadable": true,
+          "loadableAt": "5526ea5d1853e236c3ae879e39049fc307769e7f"
         }
       ]
     },

@@ -1828,3 +1828,7 @@
 {"at":"2026-12-26T03:25:42.241Z","item":"strike-power-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing laser_strike power conditions"}
 {"at":"2026-12-26T04:13:46.500Z","item":"strike-pole-window-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"try other poles of the grid when one pole window does not open"}
 {"at":"2026-12-26T04:15:05.592Z","item":"strike-pole-window-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing pole retry in laser_strike"}
+{"at":"2026-12-26T05:09:50.514Z","item":"wait-breaks-on-order-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"find why wait_until 120 s ran with an urgent order open, then fix"}
+{"at":"2026-12-26T05:13:02.891Z","item":"wait-breaks-on-order-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing wait ends on newer order"}
+{"at":"2026-12-26T05:16:04.799Z","item":"wait-breaks-on-order-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: blocked finish after named order, name the order handed out next"}
+{"at":"2026-12-26T05:18:45.841Z","item":"wait-breaks-on-order-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 9be78619..60d3d8e6"}
