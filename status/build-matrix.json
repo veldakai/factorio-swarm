@@ -3081,7 +3081,9 @@
           "title": "Science line follows the running research and warns of packs from other planets",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "third review of science-line-4 at 3a00d048"
+          "note": "third review of science-line-4 at 3a00d048",
+          "loadable": true,
+          "loadableAt": "4402dbc06d5ebfe99bf654148065feefa30c4985"
         },
         {
           "id": "notice-again-1",
