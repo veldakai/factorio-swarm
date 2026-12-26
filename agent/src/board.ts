@@ -20,7 +20,7 @@ import { SIGHT_TILES } from '../../rig/src/combat.ts';
 import { covered, TURRET_TILES } from '../../rig/src/safe-route.ts';
 import type { Stock } from './stocks.ts';
 import type { DeadBody } from './bodies.ts';
-import type { Chest } from './chests.ts';
+import { CHEST_TICKS, type Chest } from './chests.ts';
 import type { Planets } from './planets.ts';
 import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
@@ -30,7 +30,7 @@ import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts'
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import type { LongWay } from './long-ways.ts';
 import { addLoads, CARRY_OPEN_MS, CARRY_REST_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, goalOf, mallGoal, mallItems, mallKey, MAX_PENDING, settle, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
-import { addReading, cured, JOB_EVERY_TICKS, jobGoal, shortage, type NetReading, type PartChest, type RobotBook } from './robot-duty.ts';
+import { addReading, cured, JOB_EVERY_TICKS, jobGoal, partsGive, REST_MS, shortage, type NetReading, type PartChest, type RobotBook } from './robot-duty.ts';
 import { COUNT_EVERY_MS, isTechGoal, limitsOf, nextReview, nextUse, readBook, REVIEW, REVIEW_EVERY_MS, reviewGoal, settleTech, techKey, UPGRADE_TURN_MS, useGoal, type Data, type Facts, type Making, type TechBook } from './tech-use.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { divide, placesOfTurrets, widthOf, WIDE_TILES, zoneText, type Zone } from './zones.ts';
@@ -2314,7 +2314,8 @@ export class Board {
   async robotsRead(agent: string, readings: NetReading[], tick: number, seen: PartChest[] = []): Promise<string[]> {
     return this.withLock((s, emit) => {
       this.touch(s, agent);
-      const books = s.robots ??= {}, chests = [...new Map([...s.chests ?? [], ...seen].map((c) => [`${c.x},${c.y}`, c])).values()], lines: string[] = [];
+      const fresh = (s.chests ?? []).filter((c) => c.tick <= tick && tick - c.tick <= CHEST_TICKS);
+      const books = s.robots ??= {}, chests = [...new Map([...fresh, ...seen].map((c) => [`${c.x},${c.y}`, c])).values()], lines: string[] = [];
       for (const r of readings) {
         const net = addReading(books, r, tick), short = shortage(net);
         let job = s.tasks.find((t) => t.id === net.task && (t.state === 'open' || t.state === 'claimed'));
@@ -2326,12 +2327,17 @@ export class Board {
           continue;
         }
         if (!short) continue;
-        if (!job && (net.posted === undefined || tick - net.posted >= JOB_EVERY_TICKS)) {
-          job = { id: 't' + ++s.seq, goal: jobGoal(String(r.id), net, short, chests), state: 'open', reason: '', by: 'team' };
-          s.tasks.push(job);
-          (s.carry ??= emptyBook()).jobs.push({ task: job.id, key: `robots>${r.id}@`, posted: this.now() });
-          Object.assign(net, { posted: tick, task: job.id, kind: short.kind, dry: short.dry });
-          emit({ kind: 'task_posted', task: job.id, goal: job.goal, agent: 'team' });
+        const key = `robots>${r.id}@`, give = partsGive(short.kind, chests);
+        if (!job && give > 0 && (net.posted === undefined || tick - net.posted >= JOB_EVERY_TICKS)) {
+          this.settleJobs(s);
+          const last = s.carry?.jobs.findLast((j) => j.key === key);
+          if (!(last?.ended !== undefined && !last.done && this.now() - last.ended < REST_MS)) {
+            job = { id: 't' + ++s.seq, goal: jobGoal(String(r.id), net, short, chests, give), state: 'open', reason: '', by: 'team' };
+            s.tasks.push(job);
+            (s.carry ??= emptyBook()).jobs.push({ task: job.id, key, posted: this.now() });
+            Object.assign(net, { posted: tick, task: job.id, kind: short.kind, dry: short.dry });
+            emit({ kind: 'task_posted', task: job.id, goal: job.goal, agent: 'team' });
+          }
         }
         lines.push(`robots short in network ${r.id}: ${short.kind === 'ports' ? 'they queue for charging' : 'none free'} for ${short.minutes} min${job ? `; job ${job.id} on the board${job.agent ? ` is ${job.agent}'s` : ''}` : ''}`);
       }

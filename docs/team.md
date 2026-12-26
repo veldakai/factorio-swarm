@@ -294,10 +294,11 @@ agent gets the job (`agent/src/robot-duty.ts`). Unit tested only.
 | What | Rule |
 |---|---|
 | Reads | Those made anyway: `look_robots`, the reads before robots build for you, the bag requests (free and all only). Charging and waiting come from roboports in sight. A tool that only says "no robot free" (`look_at`) has no numbers and counts for nothing |
-| Kept | The last 12 readings of each network on the board, by planet, with their tick |
-| Short | 3 readings over 3 minutes or more with 0 free and none over 5 percent between them, or as long with more waiting than charging |
-| Job | One for a network in 20 minutes, given out like a job of carrying (below). More waiting than charging: roboports beside the 3 with the longest queue. Else: as many robots again, at most 250, with the chests known to hold robots, frames and circuits |
-| Over | The job closes itself when more than 5 percent are free. A roboport job closes when no more wait than charge (one raised with no robot free also on free robots) |
+| Kept | On the board, by planet, with their tick: the last 24 readings of each network with the number waiting and the last 24 without it. A reading that says what the last one said within 30 s is not written |
+| Short | 3 readings over 3 minutes or more with 0 free and none over 5 percent between them (10 minutes for a network under 20 robots), or over 3 minutes with 10 or more waiting and more than are charging |
+| Job | Only when the team knows of parts, in chests looked into within 30 min: a finished logistic robot, or a flying robot frame and advanced circuits; for roboports a finished roboport or 45 advanced circuits. One for a network in 20 minutes, 2 hours after a job that failed. Given out like a job of carrying (below) |
+| What it asks | A queue: roboports beside the 3 with the longest queue, at most as many as the parts give. Else: as many robots again, at most 250 and no more than the parts give, with the chests known to hold them |
+| Over | The job closes itself when more than 5 percent are free. A roboport job closes when fewer than 10 wait or no more wait than charge (one raised with no robot free also on free robots) |
 | Says | `look_robots` adds `robot_shortage`, one line for each network that is short |
 
 Who never looks at robots and keeps no bag requests notes nothing, so a team doing
