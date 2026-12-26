@@ -80,7 +80,7 @@ async function setup(): Promise<void> {
 type Answer = { ok: boolean; reason?: string; from_map?: true; not_from_map?: string; [k: string]: unknown };
 /** What is wrong (empty: right), and what is worth a line. */
 type Verdict = { bad?: string; note?: string };
-type Case = { name: string; tool: string; input: Record<string, unknown>; /** Stop the call so long after its window opened. */ stopMs?: number; before?: () => Promise<unknown>; check: (r: Answer) => Promise<Verdict> };
+type Case = { name: string; tool: string; input: Record<string, unknown>; /** Stop the call so long after its window opened. */ stopMs?: number; before?: () => Promise<unknown>; check: (r: Answer) => Promise<Verdict>; /** The tool may walk here, when it says why the map did not do. */ mayWalk?: boolean };
 type Row = { case: string; result: string; ok: boolean; from_map: boolean; seconds: number; map: string; window: string; hand: string; moved: number; note: string };
 const rows: Row[] = [];
 
@@ -120,7 +120,7 @@ async function run(c: Case): Promise<void> {
     if (row.map !== 'closed') bad.push('the map is open');
     if (row.window !== 'none') bad.push('a window is open');
     if (row.hand !== 'empty') bad.push('the hand is not empty');
-    if (row.moved > 0.1) bad.push('the character moved');
+    if (row.moved > 0.1 && !(c.mayWalk && r.not_from_map)) bad.push('the character moved');
     if (!stop.stopped()) row.note = `the call ended before the stop; ${row.note}`;
   } catch (e) { bad.push((e as Error).message); }
   if (bad.length) row.note = [...bad, row.note].filter(Boolean).join('; '); else row.result = 'ok';
@@ -176,10 +176,10 @@ const CASES: Case[] = [
     check: async (r) => { const got = (r.silo as { parts?: number } | undefined)?.parts, n = await truth(`${ON} return ${ref('rocket-silo', 'silo')}.rocket_parts`); return !r.from_map ? { bad: `not from the map: ${r.not_from_map ?? r.reason}` } : got === n ? { note: `${n} parts` } : { bad: `says ${got} parts, the server has ${n}` }; } },
   // Too far to walk there: so the answer alone says why the map did not do, and nobody moves.
   { name: 'unseen place', tool: 'limit_chest', input: { name: 'steel-chest', ...AT.unseen, slots: '9' }, check: async (r) => (!r.ok && /no radar, roboport or teammate sees the place/.test(r.not_from_map ?? '') ? { note: r.not_from_map } : { bad: `expected a refusal that says nobody sees it: ${r.not_from_map ?? r.reason}` }) },
-  { name: 'a ghost on top', tool: 'set_recipe', input: { name: 'assembling-machine-2', ...AT.ghosted, recipe: 'pipe' },
+  { name: 'a ghost on top', mayWalk: true, tool: 'set_recipe', input: { name: 'assembling-machine-2', ...AT.ghosted, recipe: 'pipe' },
     before: async () => { was = await truth(`${ON} local ok, g = pcall(s.create_entity, {name = 'entity-ghost', inner_name = 'iron-chest', position = {${AT.ghosted.x}, ${AT.ghosted.y}}, force = P.force}) return ok and g ~= nil`); },
-    // Refused is fine when it says what lies there.
-    check: async (r) => { const n = await recipe('ghosted'), note = was ? 'a ghost chest lies on the machine' : 'NOT TESTED: the game took no ghost there'; return r.ok ? { ...made(r, n === 'pipe', n), note } : n === 'none' && r.not_from_map ? { note: `${note}; refused: ${r.not_from_map}` } : { bad: `${r.reason}; the server has ${n}`, note }; } },
+    // Refused, or walked there and set by hand: both are fine when the answer says why the map did not do.
+    check: async (r) => { const n = await recipe('ghosted'), note = was ? 'a ghost chest lies on the machine' : 'NOT TESTED: the game took no ghost there'; return r.ok ? (n !== 'pipe' ? { bad: `says done, the server has ${n}`, note } : { note: r.from_map ? note : `${note}; walked: ${r.not_from_map}` }) : n === 'none' && r.not_from_map ? { note: `${note}; refused: ${r.not_from_map}` } : { bad: `${r.reason}; the server has ${n}`, note }; } },
   limited('an item in the hand', {
     before: async () => { await limitTo(5); await truth("P.cursor_stack.set_stack{name = 'inserter', count = 5} return true"); assert.ok((await p.until(() => p.self(), (s) => s.cursor?.name === 'inserter', 3000)).held, 'the hand did not get the inserters'); was = await loose(); },
     check: async (r) => { const n = await limit(), now = await loose(); return JSON.stringify(now) === JSON.stringify(was) ? { ...made(r, n === 9, n), note: 'nothing placed, nothing lost' } : { bad: `inserters ${JSON.stringify(was)} -> ${JSON.stringify(now)}` }; } }),
