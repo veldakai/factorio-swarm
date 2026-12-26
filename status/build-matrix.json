@@ -3037,7 +3037,7 @@
         {
           "id": "goal-line-1",
           "title": "Science line from the running research, stock named in requests, blocked orders rest",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "second review of goal-line-2 40602dbf",
           "loadable": true,
@@ -3061,9 +3061,42 @@
         {
           "id": "mine-pole-choice-1",
           "title": "build_mine takes medium poles where no small ones are",
+          "state": "done",
+          "changed": "2026-12-26",
+          "note": "review of 3bc340fd",
+          "loadable": true,
+          "loadableAt": "693870de61054253a5ec2e50b39505c85b69905e"
+        },
+        {
+          "id": "craft-says-possible-1",
+          "title": "Craft says how many can be made now; blocked only after own machines were read",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "review of 3bc340fd"
+          "note": "second review of fixes c5d8665d..274593cb",
+          "loadable": true,
+          "loadableAt": "693870de61054253a5ec2e50b39505c85b69905e"
+        },
+        {
+          "id": "science-line-2",
+          "title": "Science line follows the running research and warns of packs from other planets",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "third review of science-line-4 at 3a00d048"
+        },
+        {
+          "id": "notice-again-1",
+          "title": "An accepted notice comes back until somebody was there; jammed ore lines are named with their slow belt",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "fixing review findings: notice retake rule, job claim release, slow-belt cap and box"
+        },
+        {
+          "id": "recycler-front-1",
+          "title": "build_layout turns recyclers",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "loadable": true,
+          "loadableAt": "693870de61054253a5ec2e50b39505c85b69905e"
         }
       ]
     },

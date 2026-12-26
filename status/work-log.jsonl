@@ -1965,3 +1965,17 @@
 {"at":"2026-12-26T20:31:39.505Z","item":"goal-line-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of goal-line-2 40602dbf"}
 {"at":"2026-12-26T20:39:28.361Z","item":"mine-pole-choice-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"build_mine: medium poles where no small ones"}
 {"at":"2026-12-26T20:42:14.636Z","item":"mine-pole-choice-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 3bc340fd"}
+{"at":"2026-12-26T21:00:14.776Z","item":"craft-says-possible-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"craft refusal text, scrap hint, blocked refusal for unread machines"}
+{"at":"2026-12-26T21:00:15.080Z","item":"science-line-2","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"stale running research and pack warnings"}
+{"at":"2026-12-26T21:00:15.357Z","item":"notice-again-1","phase":"build","agent":"builder","model":"claude-opus-5-6","note":"finding how notices are made, offered and accepted"}
+{"at":"2026-12-26T21:05:51.077Z","item":"craft-says-possible-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of c5d8665d"}
+{"at":"2026-12-26T21:06:00.181Z","item":"science-line-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review d0228c30: science line"}
+{"at":"2026-12-26T21:09:43.698Z","item":"science-line-2","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"repair review findings: pack warnings only when really running out, once"}
+{"at":"2026-12-26T21:11:19.735Z","item":"craft-says-possible-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: short list only uncovered ingredients, partial text at 0, limit blocked-task chests"}
+{"at":"2026-12-26T21:11:33.690Z","item":"science-line-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of science-line-3 c1b535a3"}
+{"at":"2026-12-26T21:13:48.137Z","item":"craft-says-possible-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of fixes c5d8665d..274593cb"}
+{"at":"2026-12-26T21:15:08.404Z","item":"notice-again-1","phase":"build","agent":"builder","model":"claude-opus-5-6","note":"done, waits for review: 2 commits on the branch, the new read is not yet run on a copy of the save"}
+{"at":"2026-12-26T21:15:29.660Z","item":"notice-again-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing notice-again-1"}
+{"at":"2026-12-26T21:15:57.422Z","item":"science-line-2","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"unread store never counts as stock; run.test isolation"}
+{"at":"2026-12-26T21:21:30.713Z","item":"notice-again-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"fixing review findings: notice retake rule, job claim release, slow-belt cap and box"}
+{"at":"2026-12-26T21:22:07.880Z","item":"science-line-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"third review of science-line-4 at 3a00d048"}
