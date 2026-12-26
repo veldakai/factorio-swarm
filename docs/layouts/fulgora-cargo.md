@@ -34,7 +34,7 @@ the south shore was destroyed.
 
 | Item | Count | kg | For |
 |---|---|---|---|
-| accumulator | 20 | 400 | with the rods: 2 drills and 2 recyclers day and night (0.96 MW, reckoned; with 4 recyclers, 1.3 MW, they were empty after 67 of 98 s) |
+| accumulator | 20 | 400 | with the rods: 2 drills and 2 recyclers: dark about half the time without modules, never after the first night with 12 efficiency modules |
 | big-mining-drill | 2 | 100 | made on Vulcanus only |
 | substation | 3 | 60 | |
 | steel-plate | 40 | 100 | five rods, 8 each |
@@ -42,7 +42,7 @@ the south shore was destroyed.
 | stone-brick | 20 | 40 | 4 each |
 | processing-unit | 12 | 40 | 2 recyclers, 6 each |
 | concrete | 10 | 100 | reserve, a recycler takes 20 |
-| electronic-circuit | 60 | 30 | inserters |
+| electronic-circuit | 60 | 30 | the first 12 efficiency modules, 5 each |
 | iron-plate | 60 | 60 | belts, inserters |
 | iron-gear-wheel | 20 | 20 | |
 | steel-chest | 1 | 20 | |
@@ -63,23 +63,28 @@ recycled by hand (`craft` scrap-recycling, 156 s) gave 161 gears, 42 concrete, 3
 All else is made there: roboports, chests, belts, inserters, chemical plants, accumulators, substations, modules.
 The parts of all three layouts take, reckoned, 960 steel, 1,220 gears, 280 processing units, 210 red circuits, 600
 batteries, 600 holmium plates and about half an hour of hand crafting; the silo 1,000 steel, 1,000 concrete and 200
-processing units more. Two recyclers give a quarter of what eight give (about 48 steel, 240 gears, 72 concrete, 36 red
-circuits, 24 processing units a minute, reckoned): make more recyclers first.
+processing units more. Two recyclers alone would need about an hour for the processing units (table below), so make more
+recyclers first: each takes 20 steel, 40 gears, 6 processing units, 20 concrete.
 
 ## The base, measured
 
 | Run (lab, game 2.1.28) | Result |
 |---|---|
-| Built by the tools with a real client, 101 to 107 accumulators, 78 efficiency modules, 12 minutes over four nights | 9.6 packs a minute, 900 scrap a minute, never dark, lowest charge 202 of 535 MJ, nothing lost |
+| Built by the tools with a real client, 107 accumulators, 78 efficiency modules, 12 minutes over four nights | 9.6 packs a minute, 900 scrap a minute, never dark, lowest charge 202 of 535 MJ, nothing lost |
 | Built by script, 119 accumulators, 78 efficiency modules, 10 minutes from empty accumulators | 12.7 packs a minute; never dark after the first night |
 | The same without modules, 198 accumulators | 11.4 packs a minute, load about 10 MW, dark for a part of each day |
+| Start layout, 2 drills and 2 recyclers from empty accumulators, 12 minutes, by script | 375 gears, 73 steel, 110 concrete, 48 red circuits, 35 processing units; dark about half the time |
+| The same with 12 efficiency modules, 10.6 minutes | 551 gears, 104 steel, 150 concrete, 71 red circuits, 50 processing units; dark only before the first storm |
 | All sort chests full | goes on: the surplus is recycled to nothing |
 | Rocket from local parts | ready 23 minutes after the silo stood, science going on |
 
-Holmium ore (1 % of the scrap) sets the pace, and it comes by chance. In the run with the tools the landing, the walk,
-`fulgora-start`, the vault, the recyclers and every setting were done by tool calls; what trips 2 and 3 bring and
-most parts of the two robot layouts were given by script. **Not measured:** the time an agent needs to craft those
-parts from two recyclers, the orbital drop over Fulgora, and the ride home.
+Holmium ore (1 % of the scrap) sets the pace, and it comes by chance. In the run with the tools the walk, the rods,
+first power, the vault, the first recycler and the settings were done by tool calls. The second recycler, seven
+substations, what trips 2 and 3 bring, the parts of the two robot layouts and the 78 modules were given by script.
+Afterwards six accumulators and some pipes were moved to make room for the mall cells and the way through; the
+base ran on with 101. **Not measured:** the time an agent needs to craft those
+parts from two recyclers, the landing and the orbital drop over Fulgora,
+and the ride home.
 
 ## Technologies
 

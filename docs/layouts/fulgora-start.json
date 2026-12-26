@@ -37,7 +37,7 @@
    {"name":"accumulator","x":-91,"y":54},
    {"name":"accumulator","x":-93,"y":66}
   ]},
-  {"name": "first drill and recycler", "note": "place a steel-chest at -75.5, 52.5 by hand: both recyclers drop into it. Pick it up before the mine belt is built", "entities": [
+  {"name": "first drill and recycler", "note": "place a steel-chest by hand at -75.5, 51.5 and one at -75.5, 52.5: each recycler drops into its own. Pick both up before the mine belt is built", "entities": [
    {"name":"big-mining-drill","x":-82.5,"y":52.5,"direction":"east"},
    {"name":"recycler","x":-78,"y":52,"direction":"east"}
   ]},
