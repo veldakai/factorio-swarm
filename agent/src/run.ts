@@ -24,7 +24,7 @@ import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool
 import { lookAtAttack, type AttackLookHands } from '../../rig/src/attack-look.ts';
 import { lossTracker } from './losses.ts';
 import { dropGunGhosts, planLasers } from './losses-lasers.ts';
-import { lineMender, type LineMender } from './losses-line.ts';
+import { lineAlarm, lineMender, type LineMender } from './losses-line.ts';
 import { cutHandsOf, cutLook, namesCuts } from './line-cuts.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
@@ -332,15 +332,15 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   };
   // The attack notice asks the board, so the alarm does not wait for it: a slow answer is taken at a later poll.
   let waking: Promise<void> | undefined, wokenAt = -Infinity, wokenFar = false;
-  const guard = defence && { ...defence, words: () => mender?.calledFor(), alarm: async () => {
+  const guard = defence && { ...defence, ...lineAlarm(async () => {
     if (await defence.alarm()) return true;
     waking ??= attack?.wake().then((w) => { if (w) { wokenAt = Date.now(); wokenFar = !!attack.far?.(); } }).catch(() => {}).finally(() => { waking = undefined; });
     if (waking) await Promise.race([waking, new Promise((r) => setTimeout(r, ALARM_WAIT_MS))]);
     const woke = Date.now() - wokenAt < NOTE_POSITION_MS;
     wokenAt = -Infinity;
     if (woke) return wokenFar ? 'far' as const : true;
-    return !!mender?.called() && 'far' as const;
-  } };
+    return false;
+  }, () => mender) };
   const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
   if (conn.memory) (hands as PlacedHands).places = ownPlaces({ agent: a.agent, memory: conn.memory, ...(conn.tick ? { tick: conn.tick } : {}), ...(d.board && a.team ? { board: d.board } : {}), ...(own ? { own } : {}) });
@@ -434,7 +434,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE), gameId), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t, gameId); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(d.board && a.team ? { words: new OwnerWords({ board: d.board, me: a.agent, team: teamNames }) } : {}), ...(d.strongReflexes ? { strong: d.strongReflexes } : {}), ...(conn.tick ? { now: conn.chatTick ?? conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ...(d.board ? { asked: async () => d.board!.lastRequest(a.agent) } : {}), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   // What biters broke of a line that others depend on: the agent called for it goes at once, also in the middle of an order (losses-line.ts).
-  if (conn.losses && conn.memory && board && a.stay) mender = lineMender({ board, agent: a.agent, hands, fresh: async () => { await losses?.fresh(); }, say: (t) => hands.chat(t), barred: (to) => trips.barred(to, false),
+  if (conn.losses && conn.memory && board && a.stay) mender = lineMender({ board, agent: a.agent, hands, fresh: async () => { await losses?.fresh(); }, say: (t) => hands.chat(t), barred: (to, seen) => trips.barred(to, false, seen),
     stop: async () => ((await defence?.alarm()) ? 'alarm' : (await orders?.().catch(() => undefined))?.some((t) => urgentOrder(t) && !!ordersTold && !ordersTold.has(t)) ? 'takeover' : undefined),
     defend: async () => { await defence?.defend(); },
     done: (r) => { tracer.startSpan('line_mended', { attributes: { 'swarm.agent': a.agent, 'swarm.line_what': r.what, 'swarm.line_ok': r.ok, 'swarm.line_seconds': r.seconds, 'swarm.line_result': r.result.slice(0, 600) } }).end(); } });

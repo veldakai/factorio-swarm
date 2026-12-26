@@ -165,8 +165,9 @@ export class Trips {
     }
     return this.board;
   }
-  private async look(): Promise<{ c?: Combat; attacks: Seen[]; turrets: Pos[] }> {
-    const c = await this.o.read?.().catch(() => undefined);
+  /** seen: a combat read the caller has at hand; none is made then. */
+  private async look(seen?: Combat): Promise<{ c?: Combat; attacks: Seen[]; turrets: Pos[] }> {
+    const c = seen ?? await this.o.read?.().catch(() => undefined);
     if (c) this.note(c);
     const { attacks, turrets } = await this.team(), now = this.now();
     return { ...(c ? { c } : {}), attacks: [...this.seen, ...attacks].filter((s) => now - s.at <= CALM_MS), turrets };
@@ -196,9 +197,9 @@ export class Trips {
   delivers(n: number): void { const t = this.here.getStore(); if (t) t.delivers = n; }
 
   /** Why no coded walk goes to that place now; undefined: it may. A walk that leads away from the attack, or back towards the turrets, may always. */
-  async barred(to: Pos, look = true): Promise<string | undefined> {
+  async barred(to: Pos, look = true, seen?: Combat): Promise<string | undefined> {
     if (this.o.held?.()) return undefined;
-    const { c, attacks, turrets } = await this.look(), me = c?.position;
+    const { c, attacks, turrets } = await this.look(seen), me = c?.position;
     const near = (s: Pos) => (me ? offWay(me, to, s) : dist(s, to));
     const hot = attacks.find((s) => near(s) <= ATTACK_TILES && !(me && dist(me, s) < dist(to, s) && near(s) >= dist(me, s) - AWAY));
     if (hot) return `not walked to ${at(to)}: an attack ${dist(hot, to) <= ATTACK_TILES ? `${Math.round(dist(hot, to))} tiles from it` : `${Math.round(near(hot))} tiles from the way there`}, at ${at(hot)}, ${Math.round((this.now() - hot.at) / 1000)} s ago`;

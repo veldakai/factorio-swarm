@@ -15,7 +15,7 @@ import { executeRun } from '../../src/run.ts';
 import { fakeHands } from './helpers.ts';
 import { callTool } from '../../src/loop.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
-import { callFor, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
+import { callFor, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
 
 const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'small-electric-pole': 'electric-pole', pumpjack: 'mining-drill', 'stone-wall': 'wall' };
 const lost = (name: string, x: number, y: number, at: number, more: Partial<Loss> = {}): Loss => ({ name, kind: KIND[name] ?? name, x, y, tick: 1, at, direction: 0, near: true, ...more });
@@ -168,7 +168,7 @@ test('without the parts nobody walks: what is missing and the nearest chest are 
   await s.lose(lost('pipe', 100.5, 0.5, 0));
   await s.board.losses('lead', (b) => { b.list[0]!.at = b.now - CALL_QUIET_MS; });
   await s.board.chests('lead', () => [{ name: 'iron-chest', x: -80.5, y: 0.5, items: { pipe: 40 }, tick: 9000 }, { name: 'iron-chest', x: 300.5, y: 0.5, items: { pipe: 900 }, tick: 9000 }]);
-  const h = hands({ x: 0, y: 0 }, {}, false), k = mender(s, 'kit', h);
+  const h = hands({ x: 0, y: 0 }, {}, false), k = mender(s, 'kit', h, { now: () => s.clock.t });
   await s.stand('kit', { x: 0, y: 0 });
   await s.stand('mira', { x: -200, y: 0 });
   const line = await k.turn();
@@ -185,7 +185,7 @@ test('without the parts nobody walks: what is missing and the nearest chest are 
   for (let i = 0; i < 400; i++) { // over an hour of the same: the loss leaves the list after one
     s.clock.t += 5000;
     await s.stand('kit', { x: 0, y: 0 });
-    if (await k.turn()) calls++;
+    if ((await k.turn())?.includes('You were called')) calls++; // the other lines name a place left to the rebuild job
   }
   assert.equal(calls, CALL_RESTS_MS.length + 1);
   s.end();
@@ -376,7 +376,7 @@ test('the chat line on a broken line of another planet names the planet', async 
 });
 
 /** A run whose model calls one tool that walks: the belts break meanwhile. The walk ends at a release, or by itself after ms. */
-async function cutRun(tool: string, input: Record<string, unknown>, ms = 60_000): Promise<{ walks: number[]; heard: string }> {
+async function cutRun(tool: string, input: Record<string, unknown>, ms = 60_000, more = 0): Promise<{ walks: number[]; heard: string }> {
   const s = setup(Date.now()), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'line-run-'));
   s.clock.t = Date.now();
   const board = new Board(s.dir);
@@ -388,13 +388,13 @@ async function cutRun(tool: string, input: Record<string, unknown>, ms = 60_000)
     self: async () => ({ position: { x: 0, y: 0 }, crafting: [], tick: 100, inventory: [{ name: 'transport-belt', count: 1 }], reach: { build: 10, reach: 10 }, opened: 'none', cursor: null }),
     releaseAll: async () => { end(); }, nearby: async (_r: number, q?: { names?: string[] }) => (q?.names?.includes('rocket-silo') ? [{ name: 'rocket-silo', type: 'rocket-silo', position: { x: 200, y: 0 }, reachable: false }] : []),
     // the first walk is the model's; the second is the coded one
-    walkTo: async (p: Pos) => { walks.push(p); if (walks.length > 1) return { ok: false, reason: 'no path' }; await breaks(); let timer; const why = await Promise.race([new Promise<string>((r) => { end = () => r('released'); }), new Promise<string>((r) => { timer = setTimeout(r, ms, 'a cliff'); })]); clearTimeout(timer); return { ok: false, reason: why }; },
+    walkTo: async (p: Pos) => { walks.push(p); if (more && walks.length > 1 && p.x === input.x) { await new Promise((r) => setTimeout(r, 800)); return { ok: false, reason: 'ran to its end' }; } if (walks.length > 1) return { ok: false, reason: 'no path' }; await breaks(); let timer; const why = await Promise.race([new Promise<string>((r) => { end = () => r('released'); }), new Promise<string>((r) => { timer = setTimeout(r, ms, 'a cliff'); })]); clearTimeout(timer); return { ok: false, reason: why }; },
   });
   const combat = async () => ({ tick: 100, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 50, loadedSlot: 1, selectedSlot: 1, spare: 50, armour: null, alerts: [], turrets: [], enemies: [] });
   Object.assign(h.looks as object, { combat }); // the call looks for biters
   const heard: string[] = [];
   const last = async (m: { messages: { content: unknown }[] }) => { heard.push(JSON.stringify(m.messages)); return say('done'); };
-  const model = new ScriptedModel([calls([[tool, input]]), last as never]);
+  const model = new ScriptedModel([calls(Array.from({ length: 1 + more }, () => [tool, input] as [string, Record<string, unknown>])), last as never]);
   await executeRun({ agent: 'kit', goal: 'g', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 3, stay: true } as never, {
     model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 's.json'), lockFile: path.join(dir, 'l.lock'), board, lossEveryMs: 50,
     connect: async () => ({ hands: h as never, close: () => {}, memory: new Memory(), tick: async () => 100, combat: combat as never, losses: async () => ({ tick: 100, position: { x: 0, y: 0 }, lost: [], hot: [], places: [] }) }) });
@@ -408,6 +408,36 @@ test('a run in the middle of a long tool: the tool ends, the call goes out befor
   assert.deepEqual(walks, [200, 100.5]);
   assert.match(heard, /stopped: a broken line at 101, 1 calls you/);
   assert.match(heard, /Biters had broken 1 transport-belt round 101, 1, .*still open.*could not walk there: no path.*Then your order or goal goes on/);
+});
+
+test('three calls in one model step: the mender cuts one, the others run, and it goes out before the next step', async () => {
+  const { walks, heard } = await cutRun('walk_to', { x: 200, y: 0 }, 60_000, 2);
+  assert.deepEqual(walks, [200, 200, 200, 100.5]);
+  assert.equal(heard.match(/stopped: a broken line/g)!.length, 1);
+  assert.equal(heard.match(/ran to its end/g)!.length, 2);
+});
+
+test('a cut by an attack takes neither the mender\'s one cut nor its words', async () => {
+  const s = setup();
+  await s.lose(lost('pipe', 0.5, 0.5, s.clock.t - CALL_QUIET_MS));
+  await s.stand('kit', { x: 5, y: 0 });
+  const k = mender(s, 'kit', carrying({ x: 0, y: 0 }, { pipe: 1 }));
+  await look(s, 'kit', k.m);
+  let rung: boolean | 'far' = 'far';
+  const g = lineAlarm(async () => rung, () => k.m);
+  for (rung of ['far', true] as const) {
+    assert.equal(await g.alarm(), rung);
+    assert.equal(g.words(), undefined);
+    assert.equal(k.m.due(), true);
+  }
+  rung = false;
+  assert.equal(await g.alarm(), 'far');
+  assert.equal(g.words(), 'a broken line at 1, 1 calls you');
+  assert.equal(await g.alarm(), false, 'one cut');
+  assert.equal(k.m.called(), true);
+  await k.m.step();
+  assert.equal(k.m.due(), false);
+  s.end();
 });
 
 test('a run in the middle of launch_rocket: the call does not end it', async () => {
@@ -519,4 +549,49 @@ test('a tool cut by the mender says why', async () => {
   const defence = { alarm: async () => 'far' as const, words: () => 'a broken line at 3, 4 calls you', defend: async () => {}, whileIdle: () => async () => {}, lines: () => undefined };
   const c = await callTool(slow, {} as never, {}, { limitMs: 5000, defence });
   assert.match((c.result as { reason: string }).reason, /^stopped: a broken line at 3, 4 calls you \(ended\)/);
+});
+
+test('a pole carried and a belt missing: the agent is called, the pole can be built', async () => {
+  const s = setup(), t0 = s.clock.t;
+  await s.lose(lost('small-electric-pole', 30.5, 0.5, t0 - CALL_QUIET_MS), lost('transport-belt', 31.5, 0.5, t0 - CALL_QUIET_MS));
+  const k = mender(s, 'kit', carrying({ x: 0, y: 0 }, { 'small-electric-pole': 1 }), { now: () => s.clock.t });
+  await s.stand('kit', { x: 0, y: 0 });
+  await look(s, 'kit', k.m);
+  assert.equal(k.m.called(), true);
+  s.end();
+});
+
+test('a survey of 100 places reads the client once, and nothing more for SURVEY_MS; a place new in between is judged by that look', async () => {
+  const s = setup(), t0 = s.clock.t;
+  await s.lose(...Array.from({ length: 100 }, (_, i) => lost('pipe', 100.5 + i * 40, 0.5, t0 - CALL_QUIET_MS)));
+  const h = carrying({ x: 0, y: 0 }, { pipe: 200 }), reads = { self: 0, combat: 0, barred: 0 };
+  const self = h.self, combat = h.looks.combat;
+  h.self = async () => { reads.self++; return self(); };
+  h.looks.combat = async () => { reads.combat++; return combat(); };
+  const k = mender(s, 'kit', h, { now: () => s.clock.t, barred: async (_to, seen) => { assert.ok(seen, 'the one look is handed on'); reads.barred++; return undefined; } });
+  await k.m.survey();
+  assert.deepEqual(reads, { self: 1, combat: 1, barred: 100 });
+  s.clock.t += SURVEY_MS - 1;
+  await k.m.survey();
+  assert.deepEqual(reads, { self: 1, combat: 1, barred: 100 });
+  await s.lose(lost('gun-turret', 9000, 900, s.clock.t - CALL_QUIET_MS), lost('pipe', 9000, 0.5, s.clock.t - CALL_QUIET_MS), lost('transport-belt', 9500, 0.5, s.clock.t - CALL_QUIET_MS));
+  await k.m.survey();
+  assert.deepEqual(reads, { self: 1, combat: 1, barred: 101 });
+  assert.match((await s.open()).find((l) => l.name === 'transport-belt')!.fits!.kit!.no!, /1 transport-belt/);
+  s.clock.t += 1;
+  await k.m.survey();
+  assert.deepEqual([reads.self, reads.combat], [2, 2]);
+  s.end();
+});
+
+test('when every agent was called out CALLS_MAX times the place is named to a model, once in LEFT_SAY_MS', async () => {
+  const s = setup(), t0 = s.clock.t;
+  await s.lose(...Array.from({ length: CALLS_MAX + 1 }, (_, i) => lost('pipe', 0.5 + i * 40, 0.5, t0)));
+  const h = carrying({ x: 0, y: 0 }, { pipe: 20 }), k = mender(s, 'kit', h, { now: () => s.clock.t });
+  const lines: string[] = [];
+  const turn = async () => { await s.stand('kit', h.me); await look(s, 'kit', k.m); lines.push((await k.m.step()) ?? ''); };
+  s.clock.t = t0 + CALL_QUIET_MS;
+  for (let i = 0; i < CALLS_MAX + 4; i++, s.clock.t += 1000) await turn();
+  assert.equal(lines.join(' ').match(/left to the rebuild job[^.]*called out 3 times/g)?.length, 1, lines.join('\n'));
+  s.end();
 });

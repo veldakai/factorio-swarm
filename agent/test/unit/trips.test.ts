@@ -336,3 +336,11 @@ test('the line of the turrets: tiles beyond it, none with two turrets, and the p
   assert.equal(behindLine({ x: 60, y: 50 }, square, 40), undefined, 'inside: gone to as it is');
   assert.equal(behindLine({ x: 200, y: 0 }, square, 40), undefined, 'no turret near it');
 });
+
+test('barred with a combat read at hand makes none of its own', async () => {
+  let reads = 0;
+  const w = world({ read: async () => { reads++; return undefined as never; } });
+  w.st.c.alerts = [alarm(100, 50)];
+  assert.match(String(await w.trips.barred({ x: 100, y: 50 }, false, w.st.c)), /an attack/);
+  assert.equal(reads, 0);
+});
