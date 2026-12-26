@@ -102,7 +102,7 @@ test('the read of the networks never asks get_supply_counts, which drops the cli
 });
 
 /** A game with a roboport at 0, 0, whose robots build a ghost some reads after it was drawn. The map's middle is the plan's. */
-function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown[]; health?: number; fails?: string } ) {
+function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown[]; nets?: Reach['nets']; chests?: object[]; health?: number; fails?: string } ) {
   const state = { mode: 1, ghost: null as string | null, handDir: o.dir ?? 0, sent: [] as string[] };
   let at = { x: 0, y: 0 }, middle = { x: 0, y: 0 };
   const things: { name: string; x: number; y: number; dir: number; ghost: boolean; age: number }[] = [];
@@ -112,8 +112,11 @@ function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown
     if (code.includes('collision_box') && code.includes('fluidbox_prototypes')) return Object.fromEntries(Object.values(PROTOS).map((p) => [p.name, { item: p.item, supports_direction: p.supportsDirection, box: p.box, tile_width: p.tileWidth, tile_height: p.tileHeight, fluidboxes: [], supply_area: p.supplyArea, wire: p.wireReach }]));
     if (code.includes('A.label')) return { names: [o.hand], tab: 0, first: true };
     if (code.includes('cursor_ghost')) return { surface: 'nauvis', mode: state.mode, zoom: 1, opened: 0, ghost: state.ghost, tick: 1 };
-    if (code.includes('max_ports')) return { ports: [], chests: [], networks: [] };
-    if (code.includes('A.foes')) return { ...reach(a.list!.map((l) => part(l.name, l.x, l.y))), ...(o.ports ? { ports: o.ports } : {}), spots: a.list!.map((l) => ({ electric: false, kind: 'x', charted: true, ghost: things.find((t) => t.ghost && t.x === l.x && t.y === l.y) && { name: l.name, dir: 0, same: true } })) };
+    if (code.includes('max_ports')) { // keeps to the cap it is asked for, as the Lua does
+      const max = (argsOf(code) as { max_chests: number }).max_chests, all = o.chests ?? [];
+      return { ports: [], chests: all.slice(0, max), networks: [], omitted: { ports: 0, chests: Math.max(0, all.length - max) } };
+    }
+    if (code.includes('A.foes')) return { ...reach(a.list!.map((l) => part(l.name, l.x, l.y))), ...(o.ports ? { ports: o.ports } : {}), ...(o.nets ? { nets: o.nets } : {}), spots: a.list!.map((l) => ({ electric: false, kind: 'x', charted: true, ghost: things.find((t) => t.ghost && t.x === l.x && t.y === l.y) && { name: l.name, dir: 0, same: true } })) };
     if (code.includes('ghost = ghost, dir')) return a.list!.map((l) => { const t = things.find((x) => x.name === l.name && x.x === l.x && x.y === l.y); if (t && o.builds !== false && ++t.age > 6) t.ghost = false; return t ? { name: t.name, ghost: t.ghost, dir: t.dir } : false; });
     if (code.includes('o.hits[#o.hits+1]')) return a.list!.map((l) => { const b = l as unknown as { name: string; position: { x: number; y: number } }, t = things.find((x) => !x.ghost && x.x === b.position.x && x.y === b.position.y); return { type: 'x', hits: [], water: false, ...(t ? { there: { name: t.name, direction: t.dir } } : {}) }; });
     return [];
@@ -174,4 +177,12 @@ test('a dry run, a place out of reach, an unknown name and a failing read draw n
   assert.match((await run({ ports: [{ ...PORT, x: 200 }] })).reason!, /nothing was drawn: 3 of 3 places lie outside/);
   assert.match((await run({}, [{ name: 'nothing', x: 0, y: 0, direction: 'east' }])).reason!, /no entity of that name/);
   assert.match((await run({ fails: 'A.foes' })).reason!, /broke off: lost/);
+});
+
+test('a missing part names the chest that takes it, also when 100 other chests come first', async () => {
+  const chest = (mode: string, x: number) => ({ name: `${mode}-chest`, position: { x, y: 3 }, mode, network: 1 });
+  const chests = [...Array.from({ length: 100 }, (_, i) => chest('requester', i)), chest('passive-provider', -7)];
+  const f = fake({ hand: 'transport-belt', chests, nets: [{ id: 1, free: 5, all: 20, supply: {} }] });
+  const r = await robotBuild(f.h, { entities: BELTS, dryRun: true });
+  assert.deepEqual(r.bring, ['3 transport-belt: put them into the passive-provider-chest at -7, 3']);
 });

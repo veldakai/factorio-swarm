@@ -529,6 +529,13 @@ test('take_back finds a storage-chest that comes after hundreds of other chests,
   assert.doesNotMatch(cut, /has no storage-chest/);
 });
 
+test('a strike that lacks lasers names the chest to bring them to, also when 100 other chests come first', async () => {
+  const chests = [...chestsOf(100, 'requester'), { name: 'passive-provider-chest', position: { x: -45, y: 3 }, mode: 'passive-provider', network: 1 }];
+  const f = fake({ ...READY, nets: [{ id: 1, free: 100, all: 100, supply: { ...supply, 'laser-turret': 0 } }] }, { reply: (code) => (code.includes('logistic_mode') ? chestRead(code, chests) : undefined) });
+  const r = await laserStrike(f.h, { x: 0, y: 0, action: 'strike', dryRun: true });
+  assert.match(JSON.stringify(r), /the passive-provider-chest at -45, 3/);
+});
+
 test('a strike and a creep say in the dry run that robots cannot put lasers back without a storage-chest', async () => {
   for (const action of ['strike', 'creep'] as const) {
     const go = async (chests: object[]) => (await ready({ reply: (code) => (code.includes('logistic_mode') ? chestRead(code, chests) : undefined) }, { action })).r;
