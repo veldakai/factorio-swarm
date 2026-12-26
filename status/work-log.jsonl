@@ -1983,3 +1983,5 @@
 {"at":"2026-12-26T21:29:47.325Z","item":"upgrade-whole-line-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"upgrade takes undergrounds and splitters of the line"}
 {"at":"2026-12-26T21:35:27.424Z","item":"upgrade-whole-line-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing upgrade whole line"}
 {"at":"2026-12-26T21:37:32.649Z","item":"notice-again-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 531eb4ba: pan stops on trouble"}
+{"at":"2026-12-26T21:40:22.979Z","item":"upgrade-whole-line-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: walk from upgraded pieces, unlooked line, braided pairs, lab script"}
+{"at":"2026-12-26T21:44:19.508Z","item":"layout-finds-own-parts-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"base_layout names build layouts; build_layout reports standing parts; bottleneck playbook line"}
