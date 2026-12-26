@@ -2107,7 +2107,9 @@ With `start` true the answer lists what the hub holds (`hub_cargo`, without the 
 up to this platform from the planet where it is, in the last 20 minutes of game time, and of which the hub holds less than was sent,
 hold the start once: `reason` names them (`1000 of 2000 plastic-bar`), and the same call again within 2 minutes starts. The launches are noted in
 `launches.jsonl` beside the team board. Not said: what the ship uses up itself (ammunition, fuel, repair packs, iron-plate on a ship
-that makes magazines from it), nor what others launched. Not verified live.
+that makes magazines from it), space-platform-foundation (the ship lays it itself), nor what others launched. A start by
+`platform_go` ends the search for everything launched for that ship before it; any call that sees the ship elsewhere ends it for
+what was launched over other planets. A ship that leaves and returns by its own plan, unseen, is not noticed. Not verified live.
 
 ### Round trips
 

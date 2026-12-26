@@ -128,7 +128,7 @@ export function notAboard(launched: Launched[], platform: string, at: string, ti
     if (l.platform !== platform || l.over !== at || l.tick > tick || tick - l.tick > LAUNCHED_TICKS) continue; // a later tick: another game
     for (const [n, k] of Object.entries(l.items)) sent[n] = (sent[n] ?? 0) + k;
   }
-  return Object.entries(sent).filter(([n, k]) => !USED_UP.test(n) && !(plates && n === PLATE) && (stock[n] ?? 0) < k).map(([n, k]) => `${stock[n] ?? 0} of ${k} ${n}`);
+  return Object.entries(sent).filter(([n, k]) => !USED_UP.test(n) && n !== FOUNDATION && !(plates && n === PLATE) && (stock[n] ?? 0) < k).map(([n, k]) => `${stock[n] ?? 0} of ${k} ${n}`);
 }
 export type GoResult = ViewResult & {
   line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean;

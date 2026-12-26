@@ -1800,6 +1800,11 @@ test('cargo launched and there, or launched long ago, to another ship, elsewhere
   assert.deepEqual(notAboard([sent({ tick: 90_000 - LAUNCHED_TICKS })], 'Pelican', 'nauvis', 90_000, {}), ['0 of 2000 plastic-bar']);
 });
 
+test('foundation the ship lays itself is not looked for', () => {
+  const launched = [{ tick: 100, platform: 'Pelican', over: 'nauvis', items: { 'space-platform-foundation': 200, pipe: 5 } }];
+  assert.deepEqual(notAboard(launched, 'Pelican', 'nauvis', 100, {}), ['0 of 5 pipe']);
+});
+
 test('half of the launched cargo gone is named; ammunition, fuel, repair packs and the plates of a magazine maker are not', () => {
   const launched = [{ tick: 100, platform: 'Pelican', over: 'nauvis', items: { 'plastic-bar': 2000, 'iron-plate': 100, [MAG]: 500, 'uranium-fuel-cell': 10, rocket: 50, 'repair-pack': 20 } }];
   const held = { 'plastic-bar': 1000, 'iron-plate': 40 };

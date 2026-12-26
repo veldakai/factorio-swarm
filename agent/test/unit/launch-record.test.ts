@@ -36,3 +36,34 @@ test('a lift-off not seen to the end is noted too, with the planet of the platfo
   await goTool(undefined, (async (_h: unknown, o: { launched?: unknown }) => { got.push(o); return { ok: true }; }) as never).run(h, { stops: [], start: true });
   assert.deepEqual(got[0].launched, [{ tick: 5000, platform: 'Pelican', over: 'nauvis', items: { pipe: 5 } }]);
 });
+
+test('a start, and a ship seen elsewhere, are done with what was launched before; a look at the launch planet, a refusal and a later launch are not', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'launches-'));
+  const memory = { invalidate: () => {} };
+  useNests(memory as never, { dir } as never, 'a');
+  const h = { bridge, looks: { changed: () => {}, memory } } as never;
+  let answer: object = {};
+  const got: ({ items: object }[] | undefined)[] = [];
+  const go = goTool(undefined, (async (_h: unknown, o: { launched?: { items: object }[] }) => { got.push(o.launched); return answer; }) as never);
+  const send = () => rocketTool(() => async () => undefined, launch).run(h, CALL);
+  /** How many launches a start would still look for, after a call that ended so. */
+  const left = async (result: object, input: object): Promise<number> => {
+    answer = { platform: 'Pelican', ...result };
+    await go.run(h, { stops: [], ...input });
+    answer = { ok: false };
+    await go.run(h, { stops: [], start: true });
+    return got.at(-1)?.length ?? 0;
+  };
+  await send();
+  assert.equal(await left({ ok: true, state: 'paused', at: 'nauvis', started: false }, { start: false }), 1);
+  assert.equal(await left({ ok: false, state: 'waiting at station', at: 'nauvis', started: true }, { start: true }), 1);
+  assert.equal(await left({ ok: true, state: 'waiting at station', at: 'nauvis', started: true }, { start: true, dry_run: true }), 1);
+  assert.equal(await left({ ok: true, state: 'waiting at station', at: 'nauvis', started: true }, { start: true }), 0);
+  await send();
+  assert.equal(await left({ ok: true, state: 'waiting at station', at: 'vulcanus' }, { dry_run: true }), 0);
+  await send();
+  assert.equal(await left({ ok: true, state: 'on the path' }, { dry_run: true }), 0);
+  await send();
+  assert.equal(await left({ ok: false }, { start: false }), 1, 'a ship not seen is not marked');
+  fs.rmSync(dir, { recursive: true });
+});
