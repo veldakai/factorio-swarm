@@ -51,6 +51,8 @@ export const STAGE_BOUND_MS = 6 * 60_000;
 
 /** A stand-by model call at least this often (stay mode). */
 export const STAND_BY_MS = 5 * 60_000;
+/** The same while an order rests after a block, and for free play then: so an hour with such an order holds hardly more idle time than when it was tried again and again, for no more model calls. */
+const REST_STAND_BY_MS = 3 * 60_000, REST_PLAY_MS = 75_000;
 /** Stay mode: a blocked goal is tried again this many game ticks after its last failure (2, 5, then every 10 minutes), and after a quarter of that when something relevant changed. Never given up. */
 export const RETRY_TICKS = [2, 5, 10].map((min) => min * 3600);
 /** A goal whose fresh looks could not tell it when its task ended (Verdict.untold) is not handed out again for this many game ticks (30 minutes): more looks do not tell more. Kept for this process only. */
@@ -583,7 +585,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       return;
     }
     if (!out && !attacked && !ordered && await carryTurn()) return;
-    if (!out && (chat || attacked || ordered || fp.ready(o.stay?.helpEveryMs))) {
+    if (!out && (chat || attacked || ordered || restBegan() || fp.ready(everyMs()))) {
       const free = { state: waits.length ? 'blocked' : 'after_done', changed: news, streak: fp.streak };
       fp.begin(); news = false;
       const reasons = waits.flatMap((x) => [...x.goals].map(([id, f]) => ({ line: `- ${titleOf(id)}: ${f.at(-1)}`, away: notHere(f.at(-1)!) })));
@@ -594,7 +596,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     }
     const spent = fp.exhausted() ? `; free-play turns exhausted (${fp.streak} in a row changed nothing); one slow turn every ${FREE_PLAY_SLOW_MS / 60_000} min` : '';
     await rest(`${waits.length ? `waiting, nothing else to do:${waitNote().slice(1)}` : awaiting ?? 'all goals done'}${spent}`, {
-      due: () => !out && fp.ready(o.stay?.helpEveryMs), ...(awaiting ? { wakeOn: ['chat'] } : {}), ...(waits.length ? { blocked: waits.flatMap((x) => [...x.goals.keys()]) } : {}) });
+      due: () => !out && (restBegan() || fp.ready(everyMs())), ...(awaiting ? { wakeOn: ['chat'] } : {}), ...(waits.length ? { blocked: waits.flatMap((x) => [...x.goals.keys()]) } : {}) });
   };
   /** Stay mode, every goal holds: the agent plays on. Returns when a final goal stops holding (the run takes it up) or the run is killed. */
   const standBy = async (): Promise<void> => {
@@ -899,7 +901,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return !pace.resting(order) && (tellsToTravel(text) || (!!ship && names(text, [JSON.parse(ship) as string])));
   };
   const doubted = new Map<string, string>(); // order text -> what its next task is told, because it was reported done aboard; once per order and process
-  const wakeDue = (): boolean => !!o.stay && Date.now() - turns.lastAt >= (o.stay.helpEveryMs ?? STAND_BY_MS);
+  let restFrom: number | undefined; // the turns there were when an order began to rest: until there is one more, other work comes at once, not at the stand-by pace
+  const restBegan = (): boolean => restFrom === turns.tasks;
+  /** The times between two turns without an order, shorter while one rests: what its tasks took before goes to other work. */
+  const everyMs = (): number | undefined => o.stay?.helpEveryMs ?? (pace.anyBlocked() ? REST_PLAY_MS : undefined), standByMs = (): number => o.stay?.helpEveryMs ?? (pace.anyBlocked() ? REST_STAND_BY_MS : STAND_BY_MS);
+  const wakeDue = (): boolean => !!o.stay && (restBegan() || Date.now() - turns.lastAt >= standByMs());
   const wakeTurn = async (where: string): Promise<boolean> => {
     const chat = o.stay && await chatWaiting?.().catch(() => false);
     const out = await dropped();
@@ -1017,6 +1023,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const places = placesIn(`${text} ${claim?.reason ?? ''} ${claim?.waits_for ?? ''}`), had = rests && want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined, there = had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
     const blocked = rests && !(there && !fetched.has(key));
     if (there) fetched.add(key);
+    if (blocked) restFrom = turns.tasks;
     if (blocked) blockOf.set(text, { tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim.reason} ${claim.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) });
     pace.ended(text, { start, tick: over, did, blocked, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;

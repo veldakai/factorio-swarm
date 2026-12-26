@@ -428,7 +428,8 @@ test('an hour with a blocked order that can never be met: at most 6 blocks, and 
       act: (order) => (order ? UNITS : { s: 60, steps: 4 }) });
     t.diagnostic(`${r.of('p1').length} blocks, ${r.calls} model calls, ${r.tasks.length - r.of('p1').length} other tasks`);
     assert.ok(r.of('p1').length <= 6, `${r.of('p1').length} blocks`);
-    assert.ok(r.tasks.length > r.of('p1').length, 'other work meanwhile');
+    const idle = 60 - r.tasks.reduce((n, x) => n + Math.min(60, x.to) - x.from, 0);
+    assert.ok(idle <= 40, `idle ${idle} minutes; 40 when it was tried again after 1, 2 and 5 minutes`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

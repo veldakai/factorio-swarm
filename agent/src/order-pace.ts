@@ -54,6 +54,8 @@ export class OrderPace {
   resting(x: string): boolean { return this.of.get(x)?.until !== undefined; }
   /** It rests because its last task ended as blocked. */
   blocked(x: string): boolean { return this.resting(x) && !!this.of.get(x)!.blocked; }
+  /** Some order rests after a block. */
+  anyBlocked(): boolean { return [...this.of.keys()].some((x) => this.blocked(x)); }
   forget(x: string): void { this.of.delete(x); }
   /** It does not rest after its block any more: from now on it waits like one whose task got nothing done. */
   unrest(x: string): void { const t = this.of.get(x); if (t?.blocked) t.until = undefined; }
