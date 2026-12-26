@@ -286,6 +286,23 @@ hours of four agents; not yet played.
 | Who | An agent without an open order and not in the combat role. A review comes first, then one upgrade batch an hour, then the jobs of the section above, then further batches. Turret jobs and a stopped science line come before all of them |
 | Planets | Each planet has its own list, counts and upgrade job, for the agents that stand on it. Gear is reviewed on Nauvis only. Not aboard a platform |
 
+## Robots short
+
+The team notices that no logistic robot is free, or that robots queue for charging, and one
+agent gets the job (`agent/src/robot-duty.ts`). Unit tested only.
+
+| What | Rule |
+|---|---|
+| Reads | Those made anyway: `look_robots`, the reads before robots build for you, the bag requests (free and all only). Charging and waiting come from roboports in sight. A tool that only says "no robot free" (`look_at`) has no numbers and counts for nothing |
+| Kept | The last 12 readings of each network on the board, by planet, with their tick |
+| Short | 3 readings over 3 minutes or more with 0 free and none over 5 percent between them, or as long with more waiting than charging |
+| Job | One for a network in 20 minutes, given out like a job of carrying (below). More waiting than charging: roboports beside the 3 with the longest queue. Else: as many robots again, at most 250, with the chests known to hold robots, frames and circuits |
+| Over | The job closes itself when more than 5 percent are free. A roboport job closes when no more wait than charge (one raised with no robot free also on free robots) |
+| Says | `look_robots` adds `robot_shortage`, one line for each network that is short |
+
+Who never looks at robots and keeps no bag requests notes nothing, so a team doing
+neither gets no job.
+
 ## Drills on mined-out ground
 
 A drill whose ground is empty stands still for good, and what lives on its belt runs dry. The team notices it on every planet

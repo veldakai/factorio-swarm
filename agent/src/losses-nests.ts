@@ -532,7 +532,7 @@ export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: N
 // ----- ghosts -----
 
 /** The team an agent's tools ask about ghosts: set where the tools get their hands (run.ts). */
-type TeamBoard = Pick<Board, 'dir' | 'losses'> & Partial<Pick<Board, 'turretLooks' | 'laserLooks' | 'strikes' | 'list' | 'closedTo' | 'message' | 'ghostsRemoved' | 'plans'>> & { surface?: string };
+type TeamBoard = Pick<Board, 'dir' | 'losses'> & Partial<Pick<Board, 'turretLooks' | 'laserLooks' | 'strikes' | 'list' | 'closedTo' | 'message' | 'ghostsRemoved' | 'plans' | 'robotsRead'>> & { surface?: string };
 const teams = new WeakMap<Memory, { board: TeamBoard; agent: string }>();
 export const useNests = (memory: Memory, board: TeamBoard, agent: string): void => { teams.set(memory, { board, agent }); };
 export const nestTeam = (memory: Memory) => teams.get(memory);

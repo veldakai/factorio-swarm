@@ -2,6 +2,8 @@
 import { fewRobotsText, readMakers, readRobots, shortOfRobots, type Chest, type RobotView } from '../../rig/src/robots.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import type { Tool, ToolResult } from './tools.ts';
+import type { Memory } from '../../rig/src/memory.ts';
+import { chestsOf, noteRobots, readingsOf } from './robot-duty.ts';
 
 const at = (p: { x: number; y: number }) => `${p.x}, ${p.y}`;
 const counts = (l: { name: string; count: number }[], max = 15) => {
@@ -51,7 +53,9 @@ export const robotsTool = (read: typeof readRobots = readRobots, makers: typeof 
     const o = await h.openMap();
     if (!o.ok) return o;
     try {
-      const v = await read(eyes.bridge, eyes.name), out = robotsOut(v);
+      const v = await read(eyes.bridge, eyes.name), seen = robotsOut(v);
+      const short = await noteRobots((h.looks as { memory?: Memory }).memory, readingsOf(v), async () => (await h.self()).tick, { chests: chestsOf(v) });
+      const out = short.length ? { robot_shortage: short.join('. '), ...seen } as ToolResult : seen;
       if (!shortOfRobots(v)) return out;
       const few = await makers(eyes.bridge, eyes.name).then((r) => fewRobotsText(v, r), (e: Error) => `construction robots are few; what makes them could not be read: ${e.message.slice(0, 100)}`);
       return few ? { few_robots: few, ...out } as ToolResult : out;

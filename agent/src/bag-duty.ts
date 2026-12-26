@@ -9,6 +9,7 @@ import { loadGameData, type GameData } from '../../rig/src/gamedata.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Player } from '../../rig/src/player.ts';
 import { lackingIn } from './chest-hint.ts';
+import { noteRobots } from './robot-duty.ts';
 import { powerHands } from './hands-guard.ts';
 import { recentTrouble } from './self-defence.ts';
 import { ToolRegistry, type Hands, type ToolResult } from './tools.ts';
@@ -126,6 +127,7 @@ export function bagDuty(o: BagDutyOptions): (signal?: AbortSignal) => Promise<Up
       const lacked = o.memory.keys('baglack'); // looked for again at each turn: the network may have it by now
       const b = await read(o.hands, [...names, ...lacked]);
       if (!b?.unlocked || !b.net?.all) return undefined;
+      await noteRobots(o.memory, [{ id: b.net.id, free: b.net.free, all: b.net.all }], o.tick, { passive: true });
       const tick = await o.tick(), now = requestsOf(b);
       const steady = b.net.id === last, ended = (i: string) => !!get(o.memory, 'bag', `ended:${i}`);
       last = b.net.id;

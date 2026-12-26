@@ -7,6 +7,8 @@ import { takeLock } from '../../rig/src/lock.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { surfaceFile } from '../../rig/src/place.ts';
 import { nestTeam } from './losses-nests.ts';
+import { chestsOf, noteRobots, readingsOf } from './robot-duty.ts';
+import { tick as gameTick } from '../../rig/src/senses.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import { buildable, chestToFill, itemOf, networksAt, readRobots, spotKey, type RobotView, type Spot } from '../../rig/src/robots.ts';
 
@@ -57,7 +59,7 @@ export function robotsHave(looks: object, spots: Spot[], now: number = Date.now(
   if (!state) states.set(looks, state = { seen: {} });
   const s = state;
   for (const v of [s.view, s.quiet]) if (v && now - v.at <= READ_MS) return new Set(buildable(v.view, spots));
-  s.reading ??= read(eyes.bridge, eyes.name).then((view) => { s.quiet = { at: Date.now(), view }; }, () => {}).finally(() => { s.reading = undefined; });
+  s.reading ??= read(eyes.bridge, eyes.name).then(async (view) => { s.quiet = { at: Date.now(), view }; await note(looks, eyes.bridge!, view); }, () => {}).finally(() => { s.reading = undefined; });
   return undefined;
 }
 
@@ -92,6 +94,9 @@ export function lacksLine(view: RobotView, spots: Spot[]): string | undefined {
   return `robots reach this place and build it once their network holds the parts. Instead of building by hand you can put ${each.join(', ')}`;
 }
 
+/** A read made here says how busy the logistic robots are too: kept for the team (robot-duty.ts). */
+const note = (looks: object, bridge: Bridge, view: RobotView) => noteRobots((looks as { memory?: Memory }).memory, readingsOf(view), () => gameTick(bridge), { chests: chestsOf(view), passive: true });
+
 export type Left = { left: Set<string>; seconds: number; note?: string };
 
 export type Read = (bridge: Bridge, player: string) => Promise<RobotView>;
@@ -111,6 +116,7 @@ export async function leftToRobots(h: RobotHands, spots: Spot[], now: number = D
         try { view = await read(eyes.bridge, eyes.name); } finally { await h.closeMap?.(); }
       }
       state.view = { at: now, view };
+      await note(h.looks, eyes.bridge, view);
     }
   } catch (e) {
     return { ...none, note: `the robot networks could not be read (${(e as Error).message.slice(0, 80)}): built by hand` };
