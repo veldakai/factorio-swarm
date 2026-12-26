@@ -4,7 +4,9 @@
 // in one batch (commit), so a viewer never sees a half-built layout.
 import type { ObsWs, BatchRequest } from './obsws.ts';
 import { CODE } from './code.ts';
-import { frameOf, framesOf, hasOverlay, SCENE_OVERLAYS, tilesFor, type Canvas, type Feed, type Layout, type Rect } from './layout.ts';
+import { GRAFANA } from './grafana.ts';
+import { CARD_NOTES } from './overlay.ts';
+import { DESK_SCENES, frameOf, framesOf, isDesk, pageOf, pagesFor, SCENE_OVERLAYS, tilesFor, type Canvas, type Feed, type Layout, type Rect } from './layout.ts';
 
 /** The overlay page of one scene. It always draws that scene, so the picture and its overlay change in the same cut. It is seen in its own scene only; in our other
  *  scenes it is an item too, parked just outside the canvas: OBS stops painting a page that is in no scene on air and shows its last painting, or nothing, in the first frames after the cut. */
@@ -18,6 +20,10 @@ export const CARD_START = 'swarm-card-start';
 export const CARD_BRB = 'swarm-card-brb';
 /** Lies under the VS Code capture in the Code scene: what a viewer sees the moment that capture is hidden. */
 export const CARD_CODE = 'swarm-card-code';
+/** The same in the Grafana scene. Its page holds one frame per text (CARD_NOTES) and OBS shows one, so another text is another crop, in the batch that shows or hides the window.
+ *  It is the whole picture while the window opens, so it is an item in all our scenes, outside the canvas in the others: painted before the cut, like the board. */
+export const CARD_GRAFANA = 'swarm-card-grafana';
+const DESK_CARDS: Record<string, string> = { [CODE]: CARD_CODE, [GRAFANA]: CARD_GRAFANA };
 /** The input of a feed. A game capture is bound to one window for life and its name carries that window (and a generation when it had
  *  to be replaced): a new window gets a new input and the old one is removed. Measured 2026-12-20 against OBS 32.1.2: a fresh input on
  *  a window shows moving frames within a second, while pointing an existing input at another window left it black or frozen, and
@@ -38,8 +44,8 @@ export type Observed = { scenes: Record<string, ObsItem[]>; inputs: Record<strin
 export type Plan = { prepare: BatchRequest[]; commit: BatchRequest[]; needsRefresh: boolean };
 
 export type Env = {
-  layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window. Code: the VS Code window, given only while it may be seen */ windows: Record<string, number>;
-  /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** changes when the control server restarts: added to the overlay addresses */ rev?: string; /** the overlay pages of the scenes have not all loaded yet: the old shared one stays under them, if OBS has it */ holdOld?: boolean; /** title bar share of a window capture */ titleCrop: number; /** how many times a feed's capture of its current window was replaced */ gens?: Record<string, number>;
+  layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window. Code, Grafana: the desktop window of that scene, given only while it may be seen */ windows: Record<string, number>;
+  /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** changes when the control server restarts: added to the overlay addresses */ rev?: string; /** the overlay pages of the scenes have not all loaded yet: the old shared one stays under them, if OBS has it */ holdOld?: boolean; /** title bar share of a window capture */ titleCrop: number; /** how many times a feed's capture of its current window was replaced */ gens?: Record<string, number>; /** which text the card of the Grafana scene shows (CARD_NOTES) */ note?: number;
 };
 
 export function desiredState(e: Env): Desired {
@@ -53,37 +59,35 @@ export function desiredState(e: Env): Desired {
   const inputs: DesiredInput[] = [
     ...feeds.filter(bound).map((f) => (f.kind === 'browser' ? page(src(f), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: src(f), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name], show_cursor: false, show_hidden_windows: true } })),
     { name: WINDOWS, kind: 'screen_capture', settings: { type: 1, window: 0, show_cursor: false, show_hidden_windows: true } }, // hidden windows shown: a window on another Space is not an on-screen window and is lost without it
-    ...layout.scenes.filter(hasOverlay).map((n) => page(overlayInput(n), `${e.control}/overlay?scene=${encodeURIComponent(n)}${e.rev ? '&v=' + e.rev : ''}`, c.w, c.h * framesOf(n))), page(BOARD, layout.board.url || `${e.control}/board${e.rev ? '?v=' + e.rev : ''}`), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'), page(CARD_CODE, e.control + '/card/code'),
+    ...pagesFor(layout.scenes).map((n) => page(overlayInput(n), `${e.control}/overlay?scene=${encodeURIComponent(n)}${e.rev ? '&v=' + e.rev : ''}`, c.w, c.h * framesOf(n))), page(BOARD, layout.board.url || `${e.control}/board${e.rev ? '?v=' + e.rev : ''}`), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'), page(CARD_CODE, e.control + '/card/code'), page(CARD_GRAFANA, e.control + '/card/grafana', c.w, c.h * CARD_NOTES.length),
   ];
   const has = (n: string) => layout.scenes.includes(n);
-  const codeSrc = has(CODE) && e.windows[CODE] ? feedInput(CODE, e.windows[CODE], e.gens?.[CODE] ?? 0) : '';
-  if (codeSrc) inputs.push({ name: codeSrc, kind: 'screen_capture', settings: { type: 1, window: e.windows[CODE], show_cursor: true, show_hidden_windows: true } });
+  const deskSrc = (n: string): string => (has(n) && e.windows[n] ? feedInput(n, e.windows[n], e.gens?.[n] ?? 0) : '');
+  for (const n of Object.keys(DESK_SCENES)) if (deskSrc(n)) inputs.push({ name: deskSrc(n), kind: 'screen_capture', settings: { type: 1, window: e.windows[n], show_cursor: true, show_hidden_windows: true } });
   const audio = (e.audio ?? []).map((source) => ({ source, rect: full, audio: true as const }));
   // The owner's game sound comes with its window capture (the macOS Screen Capture source carries the sound of that window's application).
   // A source is heard only while it is enabled in the scene on air, so where his tile is hidden it is parked just outside the canvas, still enabled.
   // The cards leave it out: silent there.
   const parked: Rect = { x: c.w, y: 0, w: 16, h: 9 };
-  const paged = layout.scenes.filter(hasOverlay);
-  const frame = (scene: string): { cut?: DesiredItem['cut'] } => { // the part of the page that belongs to the game in focus
-    const n = framesOf(scene), i = frameOf(feeds, layout.focus);
-    return n > 1 ? { cut: { top: i * c.h, bottom: (n - 1 - i) * c.h } } : {};
-  };
-  const overlays = (scene: string): DesiredItem[] => [...(has('Board') && scene !== 'Board' ? [{ source: BOARD, rect: parked }] : []), ...paged.filter((n) => n !== scene).map((n) => ({ source: overlayInput(n), rect: parked })), ...(paged.includes(scene) ? [{ source: overlayInput(scene), rect: full, ...frame(scene) }] : [])];
+  const paged = pagesFor(layout.scenes);
+  const frameAt = (i: number, n: number): { cut?: DesiredItem['cut'] } => (n > 1 ? { cut: { top: i * c.h, bottom: (n - 1 - i) * c.h } } : {});
+  const frame = (scene: string) => frameAt(frameOf(scene, feeds, layout.focus), framesOf(scene)); // the part of the page that belongs to the scene, or to the game in focus
+  const overlays = (scene: string): DesiredItem[] => [...(has('Board') && scene !== 'Board' ? [{ source: BOARD, rect: parked }] : []), ...(has(GRAFANA) && scene !== GRAFANA ? [{ source: CARD_GRAFANA, rect: parked }] : []), ...paged.filter((n) => n !== pageOf(scene)).map((n) => ({ source: overlayInput(n), rect: parked })), ...(paged.includes(pageOf(scene)) ? [{ source: overlayInput(pageOf(scene)), rect: full, ...frame(scene) }] : [])];
   const heard = (rect: Rect | null, kind: string | undefined) => (rect === null && kind === 'owner' ? parked : rect);
   const scenes = layout.scenes.map((name) => {
     if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }, ...overlays(name), ...audio] };
     if (name === 'Be right back') return { name, items: [{ source: CARD_BRB, rect: full }, ...overlays(name), ...audio] };
-    const tiles = tilesFor(name, feeds, c, { focus: layout.focus, strip: layout.strip }).filter((t) => t.feed !== CODE);
-    const bottom: DesiredItem[] = name === 'Board' ? [{ source: BOARD, rect: full }] : name === CODE ? [{ source: CARD_CODE, rect: full }, ...(codeSrc ? [{ source: codeSrc, rect: full, mute: true }] : [])] : [];
+    const tiles = tilesFor(name, feeds, c, { focus: layout.focus, strip: layout.strip }).filter((t) => !isDesk(t.feed));
+    const bottom: DesiredItem[] = name === 'Board' ? [{ source: BOARD, rect: full }] : isDesk(name) ? [{ source: DESK_CARDS[name], rect: full, ...(name === GRAFANA ? frameAt(e.note ?? 0, CARD_NOTES.length) : {}) }, ...(deskSrc(name) ? [{ source: deskSrc(name), rect: full, mute: true }] : [])] : [];
     // Layer order, bottom to top: the board page, then the feeds from the largest rectangle to the smallest (the focused or main feed under
     // the strip tiles; hidden feeds lowest), then the overlay, then audio. OBS draws item index 0 at the bottom. A stable sort keeps feed order among equals.
     const area = (r: Rect | null) => (r ? r.w * r.h : 0);
     const layered = tiles.map((t) => ({ ...t, rect: heard(t.rect, feeds.find((f) => f.name === t.feed)?.kind) }));
-    if (name !== CODE) layered.sort((a, b) => area(b.rect) - area(a.rect)); // in Code the window lies below them all already
+    if (!isDesk(name)) layered.sort((a, b) => area(b.rect) - area(a.rect)); // in Code and Grafana the window lies below them all already
     return { name, items: [...bottom, ...layered.filter((t) => bound(byName(t.feed))).map((t) => ({ source: src(byName(t.feed)), rect: t.rect, crop: byName(t.feed).kind === 'browser' ? 0 : e.titleCrop })), { source: WINDOWS, rect: null }, ...overlays(name), ...audio] };
   });
   const kept = (e.audio ?? []).map((name) => ({ name, kind: '', settings: {}, keep: true }));
-  return { scenes, inputs: [...kept, ...inputs.filter((i) => (i.name !== BOARD || has('Board')) && (i.name !== CARD_START || has('Starting soon')) && (i.name !== CARD_BRB || has('Be right back')) && (i.name !== CARD_CODE || has(CODE)))], ...(e.holdOld ? { hold: [OLD_OVERLAY] } : {}) };
+  return { scenes, inputs: [...kept, ...inputs.filter((i) => (i.name !== BOARD || has('Board')) && (i.name !== CARD_START || has('Starting soon')) && (i.name !== CARD_BRB || has('Be right back')) && (i.name !== CARD_CODE || has(CODE)) && (i.name !== CARD_GRAFANA || has(GRAFANA)))], ...(e.holdOld ? { hold: [OLD_OVERLAY] } : {}) };
 }
 
 const transformFor = (r: Rect, cropTop: number, cropBottom = 0) => ({ positionX: r.x, positionY: r.y, rotation: 0, scaleX: 1, scaleY: 1, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: r.w, boundsHeight: r.h, cropTop, cropBottom, cropLeft: 0, cropRight: 0 });
@@ -113,11 +117,11 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
   }
   if (prepare.length) return { prepare, commit: [], needsRefresh: true };
 
-  // The old VS Code window goes before anything else: a later request loads the page that covers it again (its address changes with every server).
+  // An old VS Code or Grafana window goes before anything else: a later request loads the page that covers it again (its address changes with every server).
   const wantInputs = new Set(want.inputs.map((i) => i.name));
-  const oldCode = (name: string) => name.startsWith(feedInput(CODE) + '@') && !wantInputs.has(name) && !held.has(name);
-  for (const s of want.scenes) for (const h of have.scenes[s.name] ?? []) if (oldCode(h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
-  for (const name of Object.keys(have.inputs)) if (oldCode(name)) commit.push(req('RemoveInput', { inputName: name }));
+  const oldDesk = (name: string) => Object.keys(DESK_SCENES).some((n) => name.startsWith(feedInput(n) + '@')) && !wantInputs.has(name) && !held.has(name);
+  for (const s of want.scenes) for (const h of have.scenes[s.name] ?? []) if (oldDesk(h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
+  for (const name of Object.keys(have.inputs)) if (oldDesk(name)) commit.push(req('RemoveInput', { inputName: name }));
   for (const i of want.inputs) {
     const h = have.inputs[i.name];
     if (!h || !i.kind) continue;
@@ -139,13 +143,13 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
       if (on && !h.enabled && it.mute) commit.push(req('SetInputMute', { inputName: it.source, inputMuted: true })); // again at every showing: a window capture carries its application's sound
       if (h.enabled !== on) commit.push(req('SetSceneItemEnabled', { sceneName: s.name, sceneItemId: h.id, sceneItemEnabled: on }));
     }
-    for (const h of items) if (isOwned(h.source) && !oldCode(h.source) && !held.has(h.source) && !s.items.some((x) => x.source === h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
+    for (const h of items) if (isOwned(h.source) && !oldDesk(h.source) && !held.has(h.source) && !s.items.some((x) => x.source === h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
     // order: our items bottom to top as wanted
     const ours = s.items.map((it) => items.find((x) => x.source === it.source)).filter((x): x is ObsItem => !!x);
     const slots = ours.map((x) => x.index).sort((a, b) => a - b);
     if (ours.some((x, i) => x.index !== slots[i])) ours.forEach((x, i) => commit.push(req('SetSceneItemIndex', { sceneName: s.name, sceneItemId: x.id, sceneItemIndex: slots[i] })));
   }
-  for (const name of Object.keys(have.inputs)) if (isOwned(name) && !oldCode(name) && !wantInputs.has(name) && !held.has(name)) commit.push(req('RemoveInput', { inputName: name }));
+  for (const name of Object.keys(have.inputs)) if (isOwned(name) && !oldDesk(name) && !wantInputs.has(name) && !held.has(name)) commit.push(req('RemoveInput', { inputName: name }));
   const wantScenes = new Set(want.scenes.map((s) => s.name));
   for (const name of Object.keys(have.scenes)) if (!wantScenes.has(name) && OUR_SCENES.includes(name) && name !== current) commit.push(req('RemoveScene', { sceneName: name }));
   return { prepare, commit, needsRefresh: false };

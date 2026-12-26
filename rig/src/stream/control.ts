@@ -2,15 +2,15 @@
 // It accepts only the fixed commands below (never free text, never a shell), checks the Host header and a custom request
 // header (so a web page cannot post to it), and serves the pages OBS shows (labels and cards) plus a live state stream.
 import http from 'node:http';
-import { hasOverlay, NAME_RE, SCENE_OVERLAYS } from './layout.ts';
+import { hasOverlay, NAME_RE, pageOf, SCENE_OVERLAYS, scenesOn } from './layout.ts';
 import { boardPage, TILE_SERVER } from './board-page.ts';
-import { BEAT_MS, cardPage, codeCardPage, overlayPage } from './overlay.ts';
+import { BEAT_MS, CARD_NOTES, cardPage, deskCardPage, overlayPage } from './overlay.ts';
 
 export const DEFAULT_PORT = 4470;
 export type ArgKind = 'none' | 'onoff' | 'focus' | 'name';
 /** Every command the server will run, and the kind of argument it takes. */
 export const COMMANDS: Record<string, ArgKind> = {
-  status: 'none', check: 'none', apply: 'none', overview: 'none', grid: 'none', board: 'none', code: 'none', starting: 'none', brb: 'none',
+  status: 'none', check: 'none', apply: 'none', overview: 'none', grid: 'none', board: 'none', code: 'none', grafana: 'none', starting: 'none', brb: 'none',
   focus: 'focus', add: 'name', remove: 'name', rebind: 'name', strip: 'onoff', labels: 'onoff',
 };
 export type Command = { cmd: string; arg?: string };
@@ -40,9 +40,14 @@ export interface Engine {
 export type Control = { port: number; close: () => Promise<void> };
 
 export function startControl(engine: Engine, port = DEFAULT_PORT): Promise<Control> {
-  /** Open event streams. scene: an overlay page, which gets only its own scene's part, and only when that changed; empty: the whole state (Stream Deck). */
+  /** Open event streams. scene: an overlay page, which gets only the part of its own scene (below: of the scenes that share the page), and only when that changed; empty: the whole state (Stream Deck). */
   const sse = new Map<http.ServerResponse, { scene: string; last: string }>();
-  const textFor = (scene: string, s: unknown): string => JSON.stringify(scene ? { overlay: (s as { overlays?: Record<string, unknown> }).overlays?.[scene] ?? null } : s);
+  const textFor = (scene: string, s: unknown): string => {
+    if (!scene) return JSON.stringify(s);
+    const part = (n: string): unknown => (s as { overlays?: Record<string, unknown> }).overlays?.[n] ?? null;
+    const below = scenesOn(scene).slice(1).map(part);
+    return JSON.stringify({ overlay: part(scene), ...(below.length ? { below } : {}) });
+  };
   const event = (text: string): string => `data: ${text}\n\n`;
   const server = http.createServer((req, res) => void handle(req, res));
   server.requestTimeout = 15_000;
@@ -60,13 +65,14 @@ export function startControl(engine: Engine, port = DEFAULT_PORT): Promise<Contr
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (req.method === 'GET') {
         const scene = url.searchParams.get('scene') ?? '';
-        if (scene && !hasOverlay(scene)) return send(res, 404, { ok: false, message: 'no such scene' });
+        if (scene && (!hasOverlay(scene) || pageOf(scene) !== scene)) return send(res, 404, { ok: false, message: 'no such scene' });
         if (url.pathname === '/state') return send(res, 200, textFor(scene, engine.state()));
         if (url.pathname === '/overlay') return send(res, 200, overlayPage(scene), 'text/html');
         if (url.pathname === '/board') return send(res, 200, boardPage(TILE_SERVER), 'text/html');
         if (url.pathname === '/card/starting') return send(res, 200, cardPage('Starting soon'), 'text/html');
         if (url.pathname === '/card/brb') return send(res, 200, cardPage('Be right back'), 'text/html');
-        if (url.pathname === '/card/code') return send(res, 200, codeCardPage(), 'text/html');
+        if (url.pathname === '/card/code') return send(res, 200, deskCardPage('Code'), 'text/html');
+        if (url.pathname === '/card/grafana') return send(res, 200, deskCardPage('Grafana', CARD_NOTES), 'text/html');
         if (url.pathname === '/events') {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
           const last = textFor(scene, engine.state());

@@ -5,6 +5,7 @@ import { flag, parseArgs } from '../proc.ts';
 import { allClientWindows, controlFile, ensureDir, goalOf, whereNow, whyNow, layoutFile, playAgents, psList, streamDir } from './feeds.ts';
 import { DEFAULT_PORT, parseCommand, startControl, type CommandResult } from './control.ts';
 import { StreamEngine } from './engine.ts';
+import { grafanaHands } from './grafana.ts';
 import { DEFAULT_LAYOUT, layoutText, parseLayout } from './layout.ts';
 import { ObsWs, obsConnection } from './obsws.ts';
 import { obsRunning, startObs } from './launch.ts';
@@ -12,7 +13,8 @@ import { RESOLUTIONS, audioCheck, copyAudio, ensureCollection, ensureProfile, la
 
 export const USAGE = `usage: swarm stream serve [--follow SESSION | --no-follow] [--port N]   run the control server (OBS must be running; it reconnects)
        swarm stream status | check | apply                     what OBS holds, what is live or black, make OBS match the layout
-       swarm stream overview | grid | board | code | starting | brb   put a scene on air (code: the VS Code window with this repository)
+       swarm stream overview | grid | board | code | grafana | starting | brb   put a scene on air (code: the VS Code window with this repository;
+                                                               grafana: our own Grafana window, opened when it is not there)
        swarm stream focus NAME|owner|next|prev                 one game full screen
        swarm stream add NAME | remove NAME                     show or hide an agent
        swarm stream rebind NAME                                recreate one game capture (the picture stays black)
@@ -63,7 +65,7 @@ export async function startStream(o: { port?: number; follow?: string | null } =
   if (await serving(p)) return { port: p, reused: true, stop: async () => {} };
   ensureDir(streamDir());
   const engine = new StreamEngine({
-    layoutPath: layoutFile(), connect: () => ObsWs.connect(obsConnection(), 3000), clients: allClientWindows, ps: psList, play: playAgents, goal: goalOf, where: (a) => whereNow(a), why: (a) => whyNow(a), audioCheck: () => audioCheck(obsConnection(), 2000), profileComplete: () => profileComplete(),
+    layoutPath: layoutFile(), connect: () => ObsWs.connect(obsConnection(), 3000), clients: allClientWindows, ps: psList, play: playAgents, goal: goalOf, where: (a) => whereNow(a), why: (a) => whyNow(a), audioCheck: () => audioCheck(obsConnection(), 2000), profileComplete: () => profileComplete(), grafana: grafanaHands(),
     control: `http://127.0.0.1:${p}`,
   });
   const ctl = await startControl(engine, p);

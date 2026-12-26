@@ -20,12 +20,16 @@
     "folder": "factorio-swarm",
     "hide": []
   },
+  "grafana": {
+    "url": "http://127.0.0.1:3030/"
+  },
   "scenes": [
     "Overview",
     "Focus",
     "Grid",
     "Board",
     "Code",
+    "Grafana",
     "Starting soon",
     "Be right back"
   ]

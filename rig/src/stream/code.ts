@@ -10,7 +10,8 @@ const APP = '[Code] ';
 export const SECRET_WORDS = ['.env', 'credential', '.pem', '.key', '.p12', 'id_rsa', 'id_ed25519', 'secret', 'token'] as const;
 
 export type CodeRule = { folder: string; hide: string[] };
-export type CodeVerdict = { /** the bound window, 0: none */ window: number; /** its title allows showing it now */ ok: boolean; /** why it is not shown; never a title */ why: string; /** how many windows show the folder */ matches: number };
+/** What is known of the one desktop window a scene shows (Code, Grafana). */
+export type WindowVerdict = { /** the bound window, 0: none */ window: number; /** its title allows showing it now */ ok: boolean; /** why it is not shown; never a title */ why: string; /** how many windows would do */ matches: number };
 
 /** True when a VS Code title (file — folder, folder alone, or with a profile name last) names this folder as its folder; a file of that name in another folder does not count. */
 export function showsFolder(title: string, folder: string): boolean {
@@ -25,7 +26,7 @@ export function secretWord(title: string, extra: string[]): string | undefined {
 }
 
 /** The window to bind and whether it may be shown. items null: OBS did not answer, so the titles are unknown. A bound window is kept while its title names the folder, else the first that does. */
-export function judgeCode(items: WindowItem[] | null, rule: CodeRule, bound: number): CodeVerdict {
+export function judgeCode(items: WindowItem[] | null, rule: CodeRule, bound: number): WindowVerdict {
   if (!items) return { window: bound, ok: false, why: 'OBS did not list the windows, so the title is unknown', matches: 0 };
   const match = items.filter((i) => i.value > 0 && i.name.startsWith(APP) && showsFolder(i.name.slice(APP.length), rule.folder));
   const w = match.find((i) => i.value === bound) ?? match[0];

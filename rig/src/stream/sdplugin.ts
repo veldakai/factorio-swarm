@@ -44,7 +44,7 @@ export function iconPng(size: number, bg: [number, number, number, number], fg: 
 /** The key layout of the generated profile on a Stream Deck XL (8 columns, 4 rows): "column,row" -> role. */
 export const PROFILE_KEYS: Record<string, string> = {
   '0,0': 'overview', '1,0': 'grid', '2,0': 'board', '3,0': 'starting', '4,0': 'brb', '5,0': 'code', '6,0': 'strip', '7,0': 'labels',
-  '0,1': 'focus-owner', '1,1': 'focus-1', '2,1': 'focus-2', '3,1': 'focus-3', '4,1': 'focus-4', '6,1': 'prev', '7,1': 'next',
+  '0,1': 'focus-owner', '1,1': 'focus-1', '2,1': 'focus-2', '3,1': 'focus-3', '4,1': 'focus-4', '5,1': 'grafana', '6,1': 'prev', '7,1': 'next',
 };
 export const XL_MODEL = '20GAT9902';
 
@@ -52,7 +52,7 @@ export function profileFiles(): { root: string; files: Record<string, string> } 
   const id = randomUUID().toUpperCase();
   const page = randomUUID().toUpperCase();
   const actions = Object.fromEntries(Object.entries(PROFILE_KEYS).map(([pos, role]) => [pos, {
-    ActionID: randomUUID(), LinkedTitle: true, Name: 'Stream key', Plugin: { Name: 'Factorio Swarm Stream', UUID: PLUGIN_ID, Version: '0.2.0.0' }, Resources: null,
+    ActionID: randomUUID(), LinkedTitle: true, Name: 'Stream key', Plugin: { Name: 'Factorio Swarm Stream', UUID: PLUGIN_ID, Version: '0.3.0.0' }, Resources: null,
     Settings: { role }, State: 0, States: [{ FontFamily: '', FontSize: 12, FontStyle: '', FontUnderline: false, OutlineThickness: 2, ShowTitle: false, TitleAlignment: 'bottom', TitleColor: '#ffffff' }], UUID: ACTION_ID,
   }]));
   return {
