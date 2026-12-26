@@ -34,7 +34,7 @@ copy of a board with four processes.
 | --- | --- |
 | Requests | One hour after they were made, met or not (prompts show open ones for 10 minutes) |
 | Tasks "recheck UNIT #window" | One hour after they were done. Units, reviews and failed tasks stay |
-| Projects | A day after they were done, 30 a surface at most |
+| Projects | A day after they were done, the latest 40 of a surface at most |
 | Losses | One hour after the thing fell, beside a nest too once it is done; 600 at most |
 | Messages, removals, turrets, lasers, chests | By number, oldest first |
 
