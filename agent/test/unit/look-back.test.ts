@@ -132,17 +132,17 @@ test('a nest of another surface is not named, and the memory of the team replace
 
 test('the number of an order: an item with a rate, from the agent\'s own looks in the same window', () => {
   const r = emptyRecords();
-  order(r, 'p1', 'NOW ada: ada, make 40 chemical science a minute at 3, 4.', t(100));
+  order(r, 'p1', 'NOW ada: ada, make 40 chemical science a minute.', t(100));
   order(r, 'p2', 'bo: not yours', t(90));
   const number = () => facts(r, ['ada'], AT).hour[0]!.number;
   takeResult(r, 'bo', t(30), production({ 'chemical-science-pack': 99 }));
   assert.equal(number(), undefined, 'what a teammate saw is not its own look');
   takeResult(r, 'ada', t(70), production({ 'chemical-science-pack': 12 }));
   takeResult(r, 'ada', t(65), production({ 'chemical-science-pack': 50 }, '1m'));
-  assert.deepEqual(number(), { order: 'p1', what: 'chemical-science-pack made per minute (window 1m)', then: '50 (10:55)' });
+  assert.deepEqual(number(), { order: 'p1', what: 'chemical-science-pack made per minute on nauvis (window 1m)', then: '50 (10:55)' });
   takeResult(r, 'ada', t(5), production({ 'chemical-science-pack': 31.5 }));
   takeResult(r, 'ada', t(4), production({ coal: 1 })); // cut from the list: not zero
-  assert.deepEqual(number(), { order: 'p1', what: 'chemical-science-pack made per minute (window 10m)', then: '12 (10:50)', now: '31.5 (11:55)' });
+  assert.deepEqual(number(), { order: 'p1', what: 'chemical-science-pack made per minute on nauvis (window 10m)', then: '12 (10:50)', now: '31.5 (11:55)' });
   const text = agentLines(facts(r, ['ada'], AT)).join('\n');
   assert.match(text, /order p1, given 02\. 10:20, still stands, 0 min of finished work in this hour: make 40 chemical science/);
   assert.doesNotMatch(text, /p2/);
@@ -152,13 +152,108 @@ test('the number of an order: a nest, then and gone; an order without a number s
   const r = emptyRecords();
   order(r, 'p1', 'ada: clear the nest at 160,-40 with lasers', t(100));
   takeResult(r, 'ada', t(80), threats([EAST]));
-  assert.deepEqual(facts(r, ['ada'], AT).hour[0]!.number, { order: 'p1', what: 'nest near 160,-40', then: '6 spawners, 15 worms (10:40)' });
-  takeGone(r, 'nauvis', Array.from({ length: 21 }, () => ({ x: 164, y: -35, t: t(10) })));
+  assert.deepEqual(facts(r, ['ada'], AT).hour[0]!.number, { order: 'p1', what: 'nest near 160,-40 on nauvis', then: '6 spawners, 15 worms (10:40)' });
+  takeGone(r, 'nauvis', Array.from({ length: 20 }, () => ({ x: 164, y: -35, t: t(10) })));
+  assert.equal(facts(r, ['ada'], AT).hour[0]!.number!.now, '20 of its 21 buildings gone (11:50)');
+  takeGone(r, 'nauvis', [{ x: 164, y: -35, t: t(10) }]);
   assert.equal(facts(r, ['ada'], AT).hour[0]!.number!.now, 'gone (11:50)');
   const s = emptyRecords();
   order(s, 'p1', 'ada: put the lamps in a row', t(100));
   takeResult(s, 'ada', t(10), production({ coal: 5 }));
   assert.equal(facts(s, ['ada'], AT).hour[0]!.number, undefined);
+});
+
+/** Real orders of the board log, word for word (a human's name left out). */
+const REAL = {
+  p7881: 'mira, new facts, new goal: PRODUCTION SCIENCE FROM VULCANUS. 360 finished production-science-pack lie in the buffer-chest 77.5,113.5 beside your silo, and logistics-3 waits for them. 1) the ship: ship_request processing-unit from nauvis 200 with smallest_load 100 (its rocket is ready), when they are aboard, or after 2 minutes without them, platform_go to vulcanus, min_magazines 400 (it has 659). 2) load production-science-pack 360, stone 500, calcite 1000 and 400 magazines there, two rockets are ready, and home. 3) meanwhile the pack line at 63..80,60 stands only for want of advanced-circuit: machine 34.5,55.5 lacks copper-cable, 6400 electronic-circuits lie in store. Goal: 60 red circuits a minute, then the line runs by itself. You decide the steps, I will not interrupt you.',
+  p5923: 'NOW mira: TheDonAbriano leaves for your planet in a minute and is there about 3 minutes later. Stand at the silo 70.5,110.5 with your 1000 plastic-bar, put them into the finished rocket and launch to it the moment it is in orbit, before anything else, it stays only a few minutes. Then the acid and the rocket-fuel: the next load needs it. Then the big drills: 92.5,40.5 is full of electric-engine-unit, a requester-chest at the foundry 47.5,127.5 or your bag brings 10 there. Done = 1000 plastic aboard.',
+  p8361: 'mira, you were right, no production line stands on Vulcanus; the owner wants those packs made on Nauvis, where two pack machines wait at -94.5,148.5 and 6.5,111.5. Your goal: THE FINISHED PACKS HOME, THEN YOU TOO. I counted in the chests on Vulcanus: 988 production-science-pack, 763 military-science-pack. All 29 labs on Nauvis stand still without them. Production packs fly first, then the military ones. Limits: the ship leaves with at least 250 magazines (over 1000 now) and waits for its cargo, not for a time. Then ride home yourself with the ship: on Nauvis your next goal is 10 production packs a minute without a hand. Before you leave, see that everything on Vulcanus runs on without you. How you do it is yours.',
+  p6715: 'NOW otto, no crafting of drills, 26 finished ones lie in your old body at -328,-6. And 32 laser-turret are ready: 1) bag_request laser-turret 32 (chests -95.5,183.5 and -88.5,171.5; take_from works too) and steel-plate 50; 100 copper from the provider chest 36.5,144.5 or -13.5,141.5 for heavy-armor: put it on. submachine-gun, 100 piercing rounds. 2) along the coal belt: at -328,-6 take the 26 electric-mining-drill, at -389,-46 the 8 small poles, at -597.5,-110.5 the 4 substation. 3) all into the storage-chest -670.5,-248.5; stand inside the ring at -671,-256. 4) robot_build the guard first: 8 lasers with one tile between them round the roboport -721,-212, one substation at -718,-212 before them. 5) when they are charged: laser_strike creep on -763,-190. Look only by look_map and look_robots. Done = nest -763,-179 gone.',
+};
+/** The number of one order for an agent that is on a planet and saw these rates 70 and 5 minutes ago. */
+function numberFor(text: string, seen: object, on = 'nauvis', posted = on) {
+  const r = emptyRecords(), touch = (surface: string, min: number) => takeEvent(r, { kind: 'touch', agent: 'ada', surface, at: t(min) });
+  touch(posted, 110); touch(posted, 95); touch(on, 80); touch(on, 1);
+  order(r, 'p1', `NOW ada: ${text}`, t(100));
+  for (const min of [70, 5]) takeResult(r, 'ada', t(min), production(seen));
+  return facts(r, ['ada'], AT).hour[0]!.number;
+}
+
+test('the number of a real order: the item of its goal on its planet, never another item or another planet', () => {
+  const seen = { 'copper-cable': 504, 'advanced-circuit': 15, 'plastic-bar': 67.8, 'production-science-pack': 11.7 };
+  assert.deepEqual(numberFor(REAL.p7881, seen, 'vulcanus'), { order: 'p1', what: 'advanced-circuit made per minute on vulcanus (window 10m)', then: '15 (10:50)', now: '15 (11:55)' });
+  assert.equal(numberFor(REAL.p7881, { 'copper-cable': 504 }, 'vulcanus'), undefined, 'no look at the item');
+  assert.equal(numberFor(REAL.p5923, seen, 'vulcanus'), undefined, '"leaves in a minute" is no rate');
+  assert.equal(numberFor(REAL.p8361, seen, 'vulcanus'), undefined, 'a goal on Nauvis, seen on Vulcanus');
+  assert.equal(numberFor(REAL.p8361, seen, 'nauvis', 'vulcanus')!.what, 'production-science-pack made per minute on nauvis (window 10m)');
+});
+
+test('the goal of an order in its usual words; unclear, partial or several: unknown', () => {
+  const seen = { coal: 900, 'plastic-bar': 90, 'military-science-pack': 12, 'processing-unit': 5, stone: 170, 'solid-fuel': 30, 'electronic-circuit': 150, 'utility-science-pack': 9, 'chemical-science-pack': 3 };
+  const item = (text: string) => numberFor(text, seen)?.what.split(' ')[0];
+  for (const [text, want] of [
+    ['Your goal until it is reached: COAL IN THE BASE ON NAUVIS FROM 900 TO 1500 A MINUTE, so that a night never puts the lights out again.', 'coal'],
+    ['Your goal until it is reached: MILITARY PACKS MADE ON NAUVIS, 20 A MINUTE, all the way into the labs without a hand.', 'military-science-pack'],
+    ['chemical science from 0 to 64 a minute, goal reached, thank you! Then next goal, you decide the steps: PROCESSORS FROM 8 TO 20 A MINUTE (machines -111.5,146.5 and -107.5,146.5)', 'processing-unit'],
+    ['After the coal trunk your second goal is CHEMICAL SCIENCE from 30 to 60 packs a minute in the main base on Nauvis: its brakes are advanced-circuit and engine-unit.', 'chemical-science-pack'],
+    ['two small builds bring 200. Done = look_production shows 150 plastic a minute.', 'plastic-bar'],
+    ['Done = labs work, military packs 15 per minute.', 'military-science-pack'],
+    // from here on nothing is certain
+    ['Your goal until it is reached: STONE FOR NAUVIS, 400 A MINUTE from the field at -243,-452 (1.5 million) on a belt into the base.', undefined],
+    ['Goal: 150 solid-fuel a minute from the light oil of that block (10 light oil make one)', undefined],
+    ['Done = coal over 600 a minute, all three refineries working, plastic over 100 a minute over 10 minutes.', undefined],
+    ['Done = 20 military packs a minute reach the labs.', undefined],
+    ['Done = 300 more electronic-circuit a minute.', undefined],
+    ['Your goal: THE REFINERY BLOCK, 284 plastic a minute.', undefined],
+    ['Your goal stays the same: 1500 a minute, held for 10 minutes. Coal is short.', undefined],
+    ['well done, 90 plastic a minute, superb.', undefined],
+    ['the block will take 142 coal a minute more, and coal is short already (656 a minute).', undefined],
+    ['the ship is over Vulcanus. Done = 150 electronic-circuit a minute.', undefined], // which planet?
+  ] as const) assert.equal(item(text), want, text);
+});
+
+test('a look on the way between two planets, or long after the last record, belongs to no planet', () => {
+  const r = emptyRecords(), touch = (surface: string, min: number) => takeEvent(r, { kind: 'touch', agent: 'ada', surface, at: t(min) });
+  order(r, 'p1', 'ada: goal: 60 coal a minute on Nauvis', t(100));
+  touch('nauvis', 110); touch('nauvis', 50); touch('vulcanus', 30);
+  takeResult(r, 'ada', t(40), production({ coal: 5 })); // on the ship, or already there
+  assert.equal(facts(r, ['ada'], AT).hour[0]!.number, undefined);
+  touch('nauvis', 21);
+  takeResult(r, 'ada', t(11), production({ coal: 7 })); // exactly 10 minutes after the last record
+  assert.equal(facts(r, ['ada'], AT).hour[0]!.number!.last, '7 (11:49)');
+  takeResult(r, 'ada', t(10.9), production({ coal: 8 }));
+  assert.equal(facts(r, ['ada'], AT).hour[0]!.number!.last, '7 (11:49)');
+});
+
+test('a nest seen more than 10 minutes ago is "last seen" with its time; a nest that is only mentioned is no goal', () => {
+  const at = (min: number) => { // the look is so many minutes old
+    const r = emptyRecords();
+    order(r, 'p1', `NOW ada: ${REAL.p6715}`, t(43));
+    takeResult(r, 'ada', t(100), threats(['Nest at -763, -179, west, 90 tiles from your machines: 10 spawners, 9 worms; no pollution near it.']));
+    takeResult(r, 'ada', t(min), threats(['Nest at -763, -181, west, 90 tiles from your machines: 10 spawners, 8 worms; no pollution near it.']));
+    return agentLines(facts(r, ['ada'], AT)).join('\n');
+  };
+  assert.match(at(37), /nest near -763,-179 on nauvis \(order p1\): then 10 spawners, 9 worms \(10:20\), last seen 10 spawners, 8 worms \(11:23\)/);
+  assert.match(at(11), /last seen/);
+  assert.match(at(10), /, now 10 spawners, 8 worms \(11:50\)/);
+  for (const text of ['Report crude per minute. Go by car, a nest lies south at 164,-35: stay north of y 315.', 'the nest at 164,-35 is gone, all 7 spawners.', 'supply the lasers against the nest 164,-35.',
+    'Next nest on the way: about 164,-35. Then clear the nest at 300,-35.']) {
+    const r = emptyRecords();
+    order(r, 'p1', `ada: ${text}`, t(100));
+    takeResult(r, 'ada', t(5), threats([EAST]));
+    assert.equal(facts(r, ['ada'], AT).hour[0]!.number, undefined, text);
+  }
+});
+
+test('a death counts once, for the kind of work with the most minutes at its place', () => {
+  const r = emptyRecords();
+  for (const min of [200, 100]) {
+    takeSpan(r, 'ada', tool('rebuild_losses', t(min), { x: 5, y: 5 }, {}, 240));
+    takeSpan(r, 'ada', tool('place', t(min - 10), { item: 'pipe', x: 5, y: 5 }, {}, 30));
+  }
+  takeSpan(r, 'ada', span('death', t(50), 0, { 'swarm.death_x': 6, 'swarm.death_y': 6 }));
+  const repeats = facts(r, ['ada'], AT).repeats, most = repeats.reduce((a, b) => (b.minutes > a.minutes ? b : a));
+  assert.deepEqual([repeats.length, repeats.reduce((s, g) => s + g.deaths, 0), most.deaths], [2, 1, 1]);
 });
 
 test('orders: the time worked on them, and how they ended; one that was over before the hour is left out', () => {
@@ -221,7 +316,7 @@ function runtime(ctx: { after(f: () => void): void }): string {
   const model = (at: number, id: string, content: string) => ({ traceId: 'x', at: new Date(at).toISOString(), request: { messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }] }, response: {} });
   put('games/g/events.jsonl', [
     { kind: 'plan_posted', agent: 'human:lead', plan: 'p1', text: 'ada: raise coal to 100 a minute', at: t(120) },
-    { kind: 'touch', agent: 'bo', x: 1, y: 1, at: t(110) },
+    { kind: 'touch', agent: 'bo', x: 1, y: 1, at: t(110) }, { kind: 'task_posted', agent: 'team', at: t(105) },
     ...[50, 20].map((min) => ({ kind: 'attack_answer', agent: 'ada', x: 104, y: -55, at: t(min) })),
     { kind: 'message', agent: 'bo', to: 'all', text: 'hello', tick: 100_000, at: t(10) }, '{"kind":"attack_ans']);
   put('games/g/nests.json', [{ tick: 100_000, nests: [...[160, 168].map((x) => ({ x, y: -35, last: 100_000 - 3600 })), { x: 164, y: -30, worm: true, last: 96_400 }], gone: [], goneAt: { '40,-55': 90_000 } }]);
@@ -244,7 +339,7 @@ test('reader: only the wanted hours of the files, the agents of the game, broken
   assert.equal(records.calls.get('ada')!.length, 369, 'six hours and the ten minutes before them');
   assert.ok(stats.bytes < 1_600_000, `${stats.bytes} bytes read of the 2 MB`);
   const lines = await lookBack({ agent: 'ada', runtime: dir, now: AT }), text = lines.join('\n');
-  assert.match(text, /its number: coal made per minute \(window 10m\) \(order p1\): then 60 \(10:30\), now 80 \(11:55\)/);
+  assert.match(text, /its number: coal made per minute on nauvis \(window 10m\) \(order p1\): then 60 \(10:30\), now 80 \(11:55\)/);
   assert.match(text, /1\. keeping alive at 104,-55 .*3 times \(ada 2, bo 1\)/);
   assert.match(text, /nests the agents know: 164,-33, 64 tiles east, 2 spawners, 1 worm, seen 11 min ago$/m);
   assert.deepEqual(tree(dir), before);
@@ -253,6 +348,15 @@ test('reader: only the wanted hours of the files, the agents of the game, broken
 test('reader: an older hour takes the nests from the looks recorded until then, not from the memory of now', async (ctx) => {
   const text = (await lookBack({ team: true, at: '11:45', runtime: runtime(ctx), now: AT })).join('\n');
   assert.match(text, /nests the agents know: 164,-35, 63 tiles east, 6 spawners, 15 worms, seen 3 hours ago by bo/);
+});
+
+test('reader: the sheet of the team now has the numbers from the looks of all agents', async (ctx) => {
+  const text = (await lookBack({ team: true, runtime: runtime(ctx), now: AT })).join('\n');
+  assert.match(text, /- ada: order p1: raise coal to 100 a minute; its number: coal made per minute on nauvis \(window 10m\) \(order p1\): then 60 \(10:30\), now 80 \(11:55\)/);
+});
+
+test('reader: an agent that is not in the log of the game is an error that names the known ones', async (ctx) => {
+  await assert.rejects(lookBack({ agent: 'zed', runtime: runtime(ctx), now: AT }), /no agent zed in the log of game g .*known: ada, bo$/);
 });
 
 test('reader: a file that cannot be read is named', async (ctx) => {

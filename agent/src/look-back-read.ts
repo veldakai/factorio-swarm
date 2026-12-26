@@ -12,8 +12,10 @@ const EVENT_HOURS = 24;
 /** The nests as remembered now stand for a look-back that ends this close to now; an older one is told by the looks recorded until then. */
 const NOW_MS = 10 * 60_000;
 const PIECE = 256 * 1024;
+/** Names the board log uses for lines that no one agent wrote. */
+const NOBODY = ['board', 'team'];
 
-export type ReadOpts = { gameDir: string; tracesDir: string; at: number; now: number; /** Whose own looks are wanted for the number of the goal: nothing else needs the large model files, unless the hour is an older one. */ agents?: string[] };
+export type ReadOpts = { gameDir: string; tracesDir: string; at: number; now: number; /** Whose own looks are wanted for the number of the goal, absent: everybody's. Nothing else needs the large model files, unless the hour is an older one. */ agents?: string[] };
 /** unread: files that are there and could not be read. */
 export type ReadStats = { files: number; bytes: number; unread: string[] };
 
@@ -109,7 +111,7 @@ async function readNests(r: Records, dir: string, at: number, live: boolean, clo
 }
 
 /** All records the facts of the hour that ends at o.at need. */
-export async function readRecords(o: ReadOpts): Promise<{ records: Records; stats: ReadStats }> {
+export async function readRecords(o: ReadOpts): Promise<{ records: Records; stats: ReadStats; /** The agents of the game's log in the day before. */ team: string[] }> {
   const r = emptyRecords(), stats: ReadStats = { files: 0, bytes: 0, unread: [] }, since = o.at - REPEAT_HOURS * HOUR - HOLE;
   let clock: { tick: number; at: number } | undefined;
   const team = new Set<string>();
@@ -117,7 +119,7 @@ export async function readRecords(o: ReadOpts): Promise<{ records: Records; stat
     const e = JSON.parse(l) as Record<string, unknown>;
     takeEvent(r, e);
     if (typeof e.tick === 'number') clock = { tick: e.tick, at: Number(e.at) };
-    if (typeof e.agent === 'string' && !e.agent.startsWith('human')) team.add(e.agent); // agents of other games have traces beside them
+    if (typeof e.agent === 'string' && !e.agent.startsWith('human') && !NOBODY.includes(e.agent)) team.add(e.agent); // agents of other games have traces beside them
   });
   const live = Math.abs(o.now - o.at) <= NOW_MS;
   await readNests(r, o.gameDir, o.at, live, clock, stats);
@@ -126,11 +128,11 @@ export async function readRecords(o: ReadOpts): Promise<{ records: Records; stat
   for (const { n } of runs) for (const agent of team) {
     const file = path.join(o.tracesDir, n, `${agent}.jsonl`), model = path.join(o.tracesDir, n, `${agent}.model.jsonl`);
     if (await written(file)) await eachLine(file, since, o.at, spanTime, stats, (l) => { if (SPANS.test(l)) takeSpan(r, agent, JSON.parse(l)); });
-    if (live && !(o.agents ?? []).includes(agent)) continue;
+    if (live && o.agents && !o.agents.includes(agent)) continue;
     const done = new Set<string>();
     if (await written(model)) await eachLine(model, live ? o.at - 2 * HOUR : since, o.at, modelTime, stats, (l) => { if (/produced_per_minute|Nest at /.test(l)) takeModel(r, agent, l, done); });
   }
-  return { records: r, stats };
+  return { records: r, stats, team: [...team].sort() };
 }
 
 /** TIME of --at: a full date and time with its zone (2026-12-26T05:00Z), or HH:MM in UTC, the last one before now. */
@@ -155,7 +157,8 @@ export async function lookBack(o: { agent?: string; team?: boolean; at?: string;
   const now = o.now ?? Date.now(), at = parseAt(o.at, now), games = path.join(o.runtime, 'games'), game = o.name ?? newestGame(games), gameDir = path.join(games, game);
   if (!fs.existsSync(path.join(gameDir, 'events.jsonl'))) throw new Error(`no board log of a game ${game}`);
   const opts = { gameDir, tracesDir: path.join(o.runtime, 'traces'), at, now };
-  const { records, stats } = await readRecords({ ...opts, ...(o.agent ? { agents: [o.agent] } : {}) });
+  const { records, stats, team } = await readRecords({ ...opts, ...(o.agent ? { agents: [o.agent] } : {}) });
+  if (o.agent && !team.includes(o.agent)) throw new Error(`no agent ${o.agent} in the log of game ${game} in the ${EVENT_HOURS} hours before that time; known: ${team.join(', ') || 'none'}`);
   const lines = o.agent ? agentLines(facts(records, [o.agent], at)) : teamLines(facts(records, [...records.calls.keys()].sort(), at));
   return stats.unread.length ? [...lines, `- could not be read: ${stats.unread.join(', ')}`] : lines;
 }
