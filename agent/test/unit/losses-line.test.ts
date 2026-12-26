@@ -14,8 +14,10 @@ import { calls, say, ScriptedModel } from '../../src/model.ts';
 import { executeRun } from '../../src/run.ts';
 import { fakeHands } from './helpers.ts';
 import { callTool } from '../../src/loop.ts';
+import { createTracer } from '../../src/trace.ts';
+import { Trips } from '../../src/trips.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
-import { callFor, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
+import { callFor, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, PRESS_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
 
 const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'small-electric-pole': 'electric-pole', pumpjack: 'mining-drill', 'stone-wall': 'wall' };
 const lost = (name: string, x: number, y: number, at: number, more: Partial<Loss> = {}): Loss => ({ name, kind: KIND[name] ?? name, x, y, tick: 1, at, direction: 0, near: true, ...more });
@@ -655,5 +657,90 @@ test('a place that every agent failed at rests longer each time and after CALL_R
   assert.equal(at.length, 4, String(at));
   assert.equal(at[0], 0);
   assert.ok(at[3]! - at[2]! >= 300_000, String(at));
+  s.end();
+});
+
+/** A cut belt at 0.5, 0.5 that stops machines; each of these agents stands that many tiles off under an urgent order of its own. */
+async function cutAndOrders(at: Record<string, number>, stops = true) {
+  const s = setup(), t0 = s.clock.t;
+  const cut = { id: 'c1', x: 0.5, y: 0.5, line: 'belt' as const, gone: { 'fast-transport-belt': 1 }, behind: { 'steel-furnace': 34 }, spots: [], since: t0 };
+  await s.lose(lost('fast-transport-belt', 0.5, 0.5, t0, stops ? { kind: 'transport-belt', cut } : { kind: 'transport-belt' }));
+  for (const n of Object.keys(at)) assert.ok((await s.board.postHuman('human:lead', n, ['URGENT, build the mall.'])).ok);
+  /** Who of them gets the call ms after the loss. The farther ones ask first. */
+  const after = async (ms: number, more: Record<string, { busy?: boolean; fighting?: boolean }> = {}) => {
+    s.clock.t = t0 + ms;
+    for (const [n, x] of Object.entries(at)) await s.stand(n, { x, y: 0.5 }, more[n]);
+    const got: string[] = [];
+    for (const n of Object.keys(at).reverse()) if (await s.call(n)) got.push(n);
+    return got;
+  };
+  return { ...s, t0, after };
+}
+const FOUR = { kit: 300, mira: 310, juno: 320, otto: 330 };
+
+test('all agents under urgent orders: a cut that stops machines calls the nearest, and only it, after PRESS_MS; a line that stops nothing calls nobody', async () => {
+  const s = await cutAndOrders(FOUR);
+  assert.deepEqual(await s.after(PRESS_MS - 1), []);
+  assert.deepEqual(await s.after(PRESS_MS), ['kit']);
+  assert.deepEqual(await s.after(PRESS_MS + 60_000), ['kit'], 'it stays its own');
+  const idle = await cutAndOrders(FOUR, false);
+  assert.deepEqual(await idle.after(PRESS_MS), []);
+  assert.deepEqual(await idle.after(STANDS_MS * 2), []);
+  s.end(); idle.end();
+});
+
+test('the pressing call skips an agent at laser_strike or fighting: the next nearest goes', async () => {
+  for (const more of [{ busy: true }, { fighting: true }]) {
+    const s = await cutAndOrders(FOUR);
+    assert.deepEqual(await s.after(PRESS_MS, { kit: more }), ['mira']);
+    s.end();
+  }
+});
+
+test('a free agent has its turn first; when it takes no notice the nearest held one goes', async () => {
+  const s = await cutAndOrders({ kit: 300, mira: 310 });
+  s.clock.t = s.t0 + PRESS_MS;
+  const stand = async () => { await s.stand('kit', { x: 300, y: 0.5 }); await s.stand('mira', { x: 310, y: 0.5 }); await s.stand('zoe', { x: 500, y: 0.5 }); };
+  await stand();
+  assert.equal(await s.call('mira'), undefined);
+  assert.deepEqual(await s.call('kit'), ['fast-transport-belt'], 'zoe has had its turn');
+  s.end();
+});
+
+test('the walk limits and the order do not stop the pressing call: by car first, then the walk', async () => {
+  const s = await cutAndOrders({ kit: 300 });
+  s.clock.t = s.t0 + PRESS_MS;
+  await s.stand('kit', { x: 300, y: 0.5 });
+  const h = hands({ x: 300, y: 0.5 }, { 'fast-transport-belt': 1 }), drove: Pos[] = [];
+  const trips = new Trips({ agent: 'kit', tracer: createTracer({ sink: () => {} }), hands: {}, now: () => s.clock.t,
+    read: async () => ({ tick: 0, position: { ...h.me }, health: 250, enemies: [], alerts: [], turrets: [] }) as never,
+    orders: async () => ['p1: go to 310, 0'] });
+  trips.guard(h);
+  const k = mender(s, 'kit', h, { now: () => s.clock.t, drive: async (to) => { drove.push({ x: to.x, y: to.y }); } });
+  const r = await trips.run('line mender', () => k.turn());
+  assert.match(r.value!, /have just mended it/);
+  assert.deepEqual(drove, [{ x: 0.5, y: 0.5 }]);
+  assert.ok(h.did.includes('walk 0.5,0.5'), String(h.did));
+  s.end();
+});
+
+test('a place given back as under attack is called at most five times in an hour', async () => {
+  const s = setup(), names = ['juno', 'kit', 'mira'];
+  await s.lose(lost('pipe', 100.5, 0.5, s.clock.t - CALL_QUIET_MS));
+  const biters = { tick: 0, enemies: [{ name: 'small-biter', kind: 'unit', count: 20, distance: 14, nearest: { x: 114, y: 0 } }], alerts: [] };
+  const all = names.map((n) => {
+    const h = hands({ x: 0, y: 0 }, { pipe: 5 });
+    h.looks.combat = async () => biters as never;
+    return mender(s, n, h, { now: () => s.clock.t });
+  });
+  const t0 = s.clock.t, at: number[] = [];
+  for (; s.clock.t < t0 + 60 * 60_000; s.clock.t += 5000) {
+    for (const [i, a] of all.entries()) {
+      await s.stand(names[i]!, { x: 0, y: 0 });
+      if ((await a.turn())?.includes('still under attack')) at.push(s.clock.t - t0);
+    }
+  }
+  assert.equal(at.length, 5, String(at));
+  assert.ok(at[4]! - at[3]! >= 15 * 60_000, String(at));
   s.end();
 });

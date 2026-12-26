@@ -42,6 +42,9 @@ export const BEYOND_TILES = 60, FAR_SAY_MS = 3600_000;
 const FAR_OFF = /: no coded trip goes there, /;
 /** A coded trip ends at most LEASH_TILES from where the body stood when it began, and this far while an open order names a nearer place. */
 export const LEASH_TILES = 150, LEASH_ORDER_TILES = 60;
+const anyFar = new AsyncLocalStorage<true>();
+/** Runs walks that the distance limits do not refuse: the mender's to a cut line that stops machines (losses-line.ts). Nests and attacks count as ever. */
+export const anyDistance = <T>(work: () => Promise<T>): Promise<T> => anyFar.run(true, work);
 /** A trip to within this of a place an open order names is the owner's call: no distance limit. */
 export const CALLED_TILES = 30;
 const ORDER_PLACE = /(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g;
@@ -263,7 +266,7 @@ export class Trips {
     const passed = nestInWay(f.me, to, f.nests);
     if (passed) return `${no}no way there keeps clear of the nest at ${at(passed)}`;
     const most = this.o.leash ?? LEASH_TILES, far = dist(t.origin!, to), limit = limitTo(t.origin!, to, placesOf(f.orders), most);
-    if (t.long || far <= limit || (await this.overdue(f, to))) return undefined;
+    if (t.long || anyFar.getStore() || far <= limit || (await this.overdue(f, to))) return undefined;
     const mate = t.long === false || (await this.o.mates?.().catch(() => undefined))?.some((p) => !nestInWay(p, to, f.nests) && dist(p, to) <= limitTo(p, to, placesOf(p.orders ?? []), most));
     return `not walked to ${at(to)}: ${mate ? 'left to a nearer teammate, ' : 'no coded trip goes there, '}it lies ${Math.round(far)} tiles off (${limit} at most)`;
   }
