@@ -202,12 +202,12 @@ export function planOverlaps(boxes: Box[]): Map<number, number> {
 
 const isInserter = (name: string) => /inserter$/.test(name);
 
-/** Machines without a front: R does not turn them (measured on assembling-machine-1), so a direction asked for them is ignored. One with fluid boxes has a front (Site.front). */
+/** Machines without a front: R does not turn them (measured on assembling-machine-1), so a direction asked for them is ignored. One with fluid boxes has a front (Site.front), and so has one that is not square: a recycler is a furnace of 2 x 4 tiles. */
 const NO_FRONT = new Set(['assembling-machine', 'furnace', 'lab', 'container', 'logistic-container', 'electric-pole', 'beacon', 'radar', 'lamp']);
 
 /** Settles whether an entry turns, from what its place shows. */
 export function settleFront(i: Item, s: Site): void {
-  if (!NO_FRONT.has(s.type)) return;
+  if (!NO_FRONT.has(s.type) || i.proto.tileWidth !== i.proto.tileHeight) return;
   if (!s.front) i.turns = false;
   i.late = s.front === 'late' && !!i.direction;
 }

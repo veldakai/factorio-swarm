@@ -321,7 +321,7 @@ Unit tested only; not yet run live.
 
 `x` and `y` are centres. An even side of an entity sits on a whole number and an odd side on .5 (the prototype's tile size,
 swapped when turned); a position off that grid is moved and listed in `moved` (at most 12). `direction` means what it means for `place`; it is ignored for
-machines without a front (assembling machines that take no fluid, furnaces). A chemical plant is placed as asked; a machine that has a
+machines without a front (assembling machines that take no fluid, square furnaces; a recycler has one). A chemical plant is placed as asked; a machine that has a
 front only with a fluid recipe (foundry, `assembling-machine-2`) gets the recipe first and is turned then. An underground belt needs `underground`: input or output. The call stops
 after 5 failures in a row and when its time is up (30 s plus 2 s an entry and 4 s a recipe, at most 210 s). Inside another
 agent's claim each entry is judged on its own by the help rules.

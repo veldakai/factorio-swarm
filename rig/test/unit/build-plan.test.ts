@@ -2,7 +2,7 @@
 // builds what place is asked for, so what counts is what stands afterwards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestStand, buildPlan, IDLE_MS, poleGaps, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, workOrder, type PlanEntry, type PlanHands } from '../../src/routines/build-plan.ts';
+import { bestStand, buildPlan, IDLE_MS, poleGaps, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, mismatch, settleFront, workOrder, type Item, type PlanEntry, type PlanHands, type Site } from '../../src/routines/build-plan.ts';
 import { boxAt, DIR_NUM, snap, type Dir, type Proto } from '../../src/build.ts';
 import { clickable, clickBox } from '../../src/player.ts';
 import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
@@ -424,4 +424,13 @@ test('a map that opens over the work is closed and the same entry built again', 
   }; } });
   const r = await buildPlan(w.h, { entities: belts(3), anchor: P(0, 0) });
   assert.deepEqual([r.ok, r.placed.length, closed], [true, 3, 1]);
+});
+
+test('a recycler is a furnace that turns: 2 x 4 tiles have a front, a square furnace has none', () => {
+  const entry = (name: string, w: number, l: number) => ({ index: 0, name, x: 0, y: 0, direction: 'east', turns: true, position: P(0, 0), box: { left_top: P(-w / 2, -l / 2), right_bottom: P(w / 2, l / 2) }, proto: { name, item: name, supportsDirection: true, tileWidth: w, tileHeight: l, fluidboxes: [] } }) as unknown as Item;
+  const site = { type: 'furnace' } as unknown as Site, north = (name: string) => ({ name, direction: DIR_NUM.north });
+  const recycler = entry('recycler', 2, 4), furnace = entry('stone-furnace', 2, 2);
+  for (const i of [recycler, furnace]) settleFront(i, site);
+  assert.deepEqual([recycler.turns, mismatch(recycler, north('recycler'))], [true, 'turn']);
+  assert.deepEqual([furnace.turns, mismatch(furnace, north('stone-furnace'))], [false, null]);
 });
