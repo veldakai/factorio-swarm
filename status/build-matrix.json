@@ -3136,9 +3136,11 @@
         {
           "id": "now-order-strong-1",
           "title": "orders that interrupt get the stronger model, as first jobs do",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "reviewing NOW orders get the stronger model"
+          "note": "reviewing NOW orders get the stronger model",
+          "loadable": true,
+          "loadableAt": "d601bb92c74befbd7109ebdce05be0d84546e9cd"
         }
       ]
     },
