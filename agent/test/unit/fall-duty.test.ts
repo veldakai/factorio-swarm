@@ -29,10 +29,10 @@ function rig() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fall-duty-'));
   let at = 100_000_000;
   const board = new Board(dir, { now: () => at });
-  const world = { flows: { coal: fell(4), calcite: steady(130) } as Flows | undefined, fields: [look('dry')] as FieldLook[], why: {} as Record<string, Why>, brake: undefined as Brake | Error | undefined, braked: [] as string[], failed: [] as unknown[], asked: [] as string[], wanted: true, saidOf: [] as string[], mines: { fell: [], runs: [], dark: false } as Awaited<ReturnType<FallHands['mines']>>, looks: 0, maps: [] as string[], trouble: false, enemies: [] as object[], hot: [] as { x: number; y: number; at: number }[], during: undefined as (() => void) | undefined };
+  const world = { flows: { coal: fell(4), calcite: steady(130) } as Flows | undefined, fields: [look('dry')] as FieldLook[], why: {} as Record<string, Why>, brake: undefined as Brake | Error | undefined, braked: [] as string[], failed: [] as unknown[], asked: [] as string[], wanted: true, saidOf: [] as string[], mines: { fell: [], runs: [], dark: false } as Awaited<ReturnType<FallHands['mines']>>, looks: 0, maps: [] as string[], trouble: false, enemies: [] as object[], hot: [] as { x: number; y: number; at: number }[], during: undefined as (() => void) | undefined, panned: undefined as ((stop: () => Promise<boolean>) => Promise<void>) | undefined };
   const view = Object.assign(Object.create(board), { stocks: async (_: string, f: (b: object) => unknown) => f({ list: [], hot: world.hot }) }) as Board;
   const agent = (name: string, x = -58) => fallDuty({ agent: name, board: view, now: () => at, trouble: () => world.trouble, tick: async () => 1, failed: (e) => { world.failed.push(e); },
-    hands: { flows: async () => { world.looks++; world.during?.(); return world.flows; }, fields: (g, gate, only) => gate(`${g} ${only?.[0]?.x}`, async () => { world.maps.push(g); return world.fields; }), why: (g, _, gate) => gate(`why ${g}`, async () => { world.asked.push(g); return world.why[g]; }), wanted: (g, gate) => gate(`users ${g}`, async () => world.wanted), brake: (g, at, gate) => gate(`brake ${g}`, async () => { world.braked.push(`${g} ${at.x},${at.y}`); if (world.brake instanceof Error) throw world.brake; return world.brake; }), said: async (f) => { world.saidOf.push(f.good); }, mines: async () => world.mines, packs: () => ['chemical-science-pack'], self: async () => ({ position: { x, y: 46.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: world.enemies, alerts: [] }) as never } });
+    hands: { flows: async () => { world.looks++; world.during?.(); return world.flows; }, fields: (g, gate, only) => gate(`${g} ${only?.[0]?.x}`, async () => { world.maps.push(g); return world.fields; }), why: (g, _, gate) => gate(`why ${g}`, async () => { world.asked.push(g); return world.why[g]; }), wanted: (g, gate) => gate(`users ${g}`, async () => world.wanted), brake: (g, at, gate, stop) => gate(`brake ${g}`, async () => { world.braked.push(`${g} ${at.x},${at.y}`); await world.panned?.(stop); if (world.brake instanceof Error) throw world.brake; return world.brake; }), said: async (f) => { world.saidOf.push(f.good); }, mines: async () => world.mines, packs: () => ['chemical-science-pack'], self: async () => ({ position: { x, y: 46.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: world.enemies, alerts: [] }) as never } });
   return { board, world, agent, now: () => at, texts: () => board.events('message').map((m) => String(m.text)), pass: (ms: number) => { at += ms; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -668,6 +668,19 @@ test('steel falls for want of ore while the ore line is jammed: the line names t
   assert.match(job.text, /\nThe belt holds it up, not the ore: get fast-transport-belt from the store into your bag, 230 for all of it, and call upgrade with fast-transport-belt, name transport-belt and an area round -120\.5, 130\.5, /);
   await job.done(); // 84 tiles from the belt
   assert.ok(!r.texts().some((t) => / is there\.$/.test(t)));
+  r.end();
+});
+
+test('the look for a brake is told of trouble as the duty sees it: the trouble signal, or an attack', async () => {
+  const r = rig(), seen: boolean[] = [];
+  r.world.flows = { coal: runs, 'steel-plate': steelFell() }; r.world.why = { 'steel-plate': STEEL };
+  r.world.panned = async (stop) => {
+    seen.push(await stop());
+    r.world.trouble = true; seen.push(await stop());
+    r.world.trouble = false; r.world.enemies = [{ kind: 'unit', name: 'small-biter', distance: 5, count: 1 }]; seen.push(await stop());
+  };
+  await r.agent('a1').job();
+  assert.deepEqual(seen, [false, true, true]);
   r.end();
 });
 

@@ -1,6 +1,6 @@
 // The brake of an ore line: drills that wait with a full output, furnaces without ore, and the slowest piece of belt between them. The belts are
 // followed from the full drills down to the furnaces, at most BELTS pieces. Read-only, with the map open on the field. Only belts inside a shown box are
-// read: where the line leaves them the map is panned on, at most LOOKS boxes in all. How a drill or furnace stands is read only where the player sees now. For the line about a fall (agent/src/fall-duty.ts).
+// read: where the line leaves them the map is panned on, at most LOOKS boxes in all. How a drill or furnace stands is read only where the player sees now. In trouble the map is not panned on. For the line about a fall (agent/src/fall-duty.ts).
 import { openGate, type FieldHands, type Gate } from './ore-falls.ts';
 import { CHARTED, query, type Pos } from './senses.ts';
 
@@ -88,8 +88,9 @@ export async function readSlowBelt(p: Pick<FieldHands, 'bridge' | 'name'>, good:
 
 /** The slow belt, and the fastest kind for it that lies in store. */
 export type Brake = SlowBelt & { item: string; stored: number };
-/** Opens the map at the field and says what brakes its line, when a faster belt lies in store. The map is closed again. */
-export async function lookAtBrake(h: FieldHands, good: string, at: Pos, stored: (item: string, at: Pos) => Promise<number | undefined>, gate: Gate = openGate): Promise<Brake | undefined> {
+/** Opens the map at the field and says what brakes its line, when a faster belt lies in store. The map is closed again. trouble is asked before each
+ *  further pan: with trouble the read ends there, as cut. */
+export async function lookAtBrake(h: FieldHands, good: string, at: Pos, stored: (item: string, at: Pos) => Promise<number | undefined>, gate: Gate = openGate, trouble: () => boolean | Promise<boolean> = () => false): Promise<Brake | undefined> {
   return gate(`brake of ${good} ${at.x},${at.y}`, async () => {
     let got: BeltRead | undefined;
     const boxes = [at];
@@ -98,7 +99,7 @@ export async function lookAtBrake(h: FieldHands, good: string, at: Pos, stored: 
         const b = boxes.at(-1)!, m = await h.looks.map({ left_top: { x: b.x - FIELD, y: b.y - FIELD }, right_bottom: { x: b.x + FIELD, y: b.y + FIELD } }, { refresh: true, keepOpen: true });
         if (!m.ok) break; // what was read so far stands, as cut
         got = await readSlowBelt(h, good, at, boxes);
-        if (!got.beyond || boxes.length >= LOOKS) break;
+        if (!got.beyond || boxes.length >= LOOKS || await trouble()) break; // beyond has marked it as cut
         boxes.push(got.beyond);
       }
     } finally { await h.closeMap(); }

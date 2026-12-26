@@ -59,7 +59,7 @@ export type FallHands = {
   /** Whether a machine in sight stands for want of the good. */
   wanted(good: string, gate: Gate): Promise<boolean>;
   /** What brakes the line of an ore from the field there to its furnaces: a slow piece of belt, when a faster kind lies in store. */
-  brake?(good: string, at: Pos, gate: Gate): Promise<Brake | undefined>;
+  brake?(good: string, at: Pos, gate: Gate, trouble: () => Promise<boolean>): Promise<Brake | undefined>;
   /** The fields that stopped, and those seen to deliver. */
   mines(): Promise<{ fell: FieldFall[]; runs: (Pos & { good: string })[]; dark: boolean }>;
   /** The team knows of this field now. */
@@ -70,7 +70,7 @@ export type FallHands = {
   combat(): Promise<Combat>;
 };
 export const fallHandsOf = (p: FieldHands & Pick<Player, 'self'>, flows: FallHands['flows'], memory?: Memory, packs: () => string[] = () => [], stored?: (item: string, at: Pos) => Promise<number | undefined>): FallHands => ({
-  flows, packs, ...(stored ? { brake: (good: string, at: Pos, gate: Gate) => lookAtBrake(p, good, at, stored, gate) } : {}), fields: (good, gate, only) => lookAtFields(p, good, memory, only ? { only } : {}, gate), why: (good, steps, gate) => whyFell(p, good, steps, memory, gate), wanted: (good, gate) => isWanted(p, good, gate), self: () => p.self(), combat: () => readCombat(p.bridge, p.name),
+  flows, packs, ...(stored ? { brake: (good: string, at: Pos, gate: Gate, trouble: () => Promise<boolean>) => lookAtBrake(p, good, at, stored, gate, trouble) } : {}), fields: (good, gate, only) => lookAtFields(p, good, memory, only ? { only } : {}, gate), why: (good, steps, gate) => whyFell(p, good, steps, memory, gate), wanted: (good, gate) => isWanted(p, good, gate), self: () => p.self(), combat: () => readCombat(p.bridge, p.name),
   mines: async () => {
     const r = memory && await readMines(p);
     return memory && r?.surface === memory.surface ? fieldFalls(r, memory, Date.now()) : { fell: [], runs: [], dark: false };
@@ -195,11 +195,12 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
   type Task = { at: number; trip: number; graph: Flows; products: string[]; mines: Awaited<ReturnType<FallHands['mines']>>; steps: Steps; seen: Map<string, unknown> };
   let task: Task | undefined;
   const LATER = new Error('the rest before the next step');
+  const inTrouble = async () => trouble() || !!underAttack(await o.hands.combat());
   const gateOf = (t: Task): Gate => {
     let looks = 0;
     return async <T>(what: string, look: () => Promise<T>): Promise<T> => {
       if (t.seen.has(what)) return t.seen.get(what) as T;
-      if (looks >= STEP_LOOKS || (looks > 0 && (trouble() || underAttack(await o.hands.combat())))) throw LATER;
+      if (looks >= STEP_LOOKS || (looks > 0 && await inTrouble())) throw LATER;
       looks++;
       const got = await look();
       t.seen.set(what, got);
@@ -315,7 +316,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
   const named = (cause: string, at: Pos, tiles: number, state: string) => [...stories(o.board).values()].some((s) => running(s) && s.report!.cause === cause && s.report!.field && ['dry', state].includes(s.report!.field.state) && Math.hypot(s.report!.field.at.x - at.x, s.report!.field.at.y - at.y) <= tiles);
 
   const brake = async (good: string, at: Pos, gate: Gate): Promise<Brake | undefined> => {
-    try { return GOODS.items.includes(good) ? await o.hands.brake?.(good, at, gate) : undefined; } catch (e) { if (e === LATER) throw e; o.failed?.(e); return undefined; }
+    try { return GOODS.items.includes(good) ? await o.hands.brake?.(good, at, gate, inTrouble) : undefined; } catch (e) { if (e === LATER) throw e; o.failed?.(e); return undefined; }
   };
   /** The board line of a fall; undefined: it is none, empty: nothing to say this time. later: another good fell before it. cut: the power is or was down. */
   async function cause(f: Fall, looks: FieldLook[], later: boolean, cut: boolean, gate: Gate): Promise<string | undefined> {

@@ -115,3 +115,15 @@ test('the brake is told with the fastest kind in store, the map closed again; wi
   for (const n of [0, undefined]) assert.equal(await lookAtBrake(h(), 'iron-ore', { x: 0, y: 0 }, async () => n), undefined);
   assert.equal(await lookAtBrake(h(false), 'iron-ore', { x: 0, y: 0 }, async () => 7), undefined);
 });
+
+test('trouble after the first pan: no further pan, the map is closed, the brake is told as cut; without trouble the read goes on', async () => {
+  const slow = { drills: 53, full: 22, furnaces: 29, name: YELLOW, x: -12.5, y: 130.5, count: 230, better: [RED] };
+  for (const [troubled, maps, cut] of [[true, 1, true], [false, 2, undefined]] as const) {
+    const log: string[] = [];
+    let reads = 0;
+    const h = { name: 'a1', bridge: { raw: async () => ({ ok: true, result: JSON.stringify(reads++ ? slow : { ...slow, beyond: [60.5, 0.5] }) }) }, closeMap: async () => { log.push('close'); }, looks: { map: async () => { log.push('map'); return { ok: true, value: {} }; } } } as never;
+    const got = (await lookAtBrake(h, 'iron-ore', { x: 0, y: 0 }, async () => 7, undefined, () => troubled && log.includes('map')))!;
+    assert.deepEqual(log, [...n(maps, 'map'), 'close']);
+    assert.equal(got.cut, cut);
+  }
+});
