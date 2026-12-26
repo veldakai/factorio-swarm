@@ -1942,3 +1942,6 @@
 {"at":"2026-12-26T17:47:43.116Z","item":"stuck-blueprint-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review fixes: tooltips in the guard, one refused drop, note after a drop, merge main, lab with a full bag"}
 {"at":"2026-12-26T17:57:25.822Z","item":"nauvis-foundry-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"reading the iron smelters on a copy of the newest save"}
 {"at":"2026-12-26T18:19:58.489Z","item":"stuck-blueprint-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing fixes 70d8199e 2aecbfc4 and the rebase"}
+{"at":"2026-12-26T18:38:27.930Z","item":"fulgora-flight-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review: cargo-ship flight to Fulgora, hold and leave time"}
+{"at":"2026-12-26T18:41:10.644Z","item":"fulgora-flight-1","phase":"fix","agent":"ts-builder","model":"claude-opus-5-6","note":"Fulgora stop always ends: 900 s, 440 magazines or fewer, or cargo aboard; texts and tests"}
+{"at":"2026-12-26T19:04:12.133Z","item":"red-circuit-belt-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of roboport cap and red circuit belt layout"}

@@ -2796,7 +2796,7 @@
         {
           "id": "red-circuit-block-1",
           "title": "Red-circuit block: exact layout for 150 a minute, measured on a copy",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "measuring a red circuit block on a lab copy"
         },
@@ -2878,9 +2878,11 @@
         {
           "id": "remote-hands-1",
           "title": "Settings, requests, filters, recipes and ghosts from the map instead of walking there",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "live proof on lab rh: remote-hands whole 19/19, repeats 10/10 (recorded after the run)"
+          "note": "live proof on lab rh: remote-hands whole 19/19, repeats 10/10 (recorded after the run)",
+          "loadable": true,
+          "loadableAt": "93332a7eb9eccb1f042316e09c6811c2b8e45187"
         },
         {
           "id": "artillery-protected-1",
@@ -2906,9 +2908,11 @@
         {
           "id": "wire-tool-1",
           "title": "wire: lay or take away a red, green or copper wire between two things, set or read the condition of an inserter, machine or lamp, by hand or from the map (owner 26 Dec: Juno could not wire the concrete cell)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "live proof on lab rh: wire cases passed, sense smoke 175 ok (recorded after the run)"
+          "note": "live proof on lab rh: wire cases passed, sense smoke 175 ok (recorded after the run)",
+          "loadable": true,
+          "loadableAt": "93332a7eb9eccb1f042316e09c6811c2b8e45187"
         },
         {
           "id": "mall-cell-fluid-1",
@@ -2937,9 +2941,11 @@
         {
           "id": "border-guard-1",
           "title": "Fighter role: keeps the border. No nest in the pollution cloud or within 100 tiles of its edge, by covered artillery guns placed ahead of the cloud; report, next gun place and role text (owner 26 Dec)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "short review of f50db0f1: the four fixes"
+          "note": "short review of f50db0f1: the four fixes",
+          "loadable": true,
+          "loadableAt": "93332a7eb9eccb1f042316e09c6811c2b8e45187"
         },
         {
           "id": "ship-pad-same-item-1",
@@ -2962,23 +2968,27 @@
         {
           "id": "stuck-blueprint-1",
           "title": "A tool never clicks the world with a leftover blueprint in the hand",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "reviewing fixes 70d8199e 2aecbfc4 and the rebase"
+          "note": "reviewing fixes 70d8199e 2aecbfc4 and the rebase",
+          "loadable": true,
+          "loadableAt": "93332a7eb9eccb1f042316e09c6811c2b8e45187"
         },
         {
           "id": "red-circuit-belt-1",
           "title": "Red circuits: belt-fed block with productivity modules and beacons, measured",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "belt-fed advanced circuit block: calculation, layout, lab measurement"
+          "note": "review of roboport cap and red circuit belt layout"
         },
         {
           "id": "right-form-1",
           "title": "mall_cell says when belt-fed rows are the right form; productivity before speed; reviews ask for the form",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "review fixes: belt-row advice conditions and wording"
+          "note": "review fixes: belt-row advice conditions and wording",
+          "loadable": true,
+          "loadableAt": "93332a7eb9eccb1f042316e09c6811c2b8e45187"
         },
         {
           "id": "walk-wedged-gap-1",
@@ -2991,7 +3001,7 @@
           "title": "Fulgora: the ship flies there and back safely, measured on a copy",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "measure ship flights to Fulgora in lab ful1"
+          "note": "Fulgora stop always ends: 900 s, 440 magazines or fewer, or cargo aboard; texts and tests"
         },
         {
           "id": "fulgora-base-1",
