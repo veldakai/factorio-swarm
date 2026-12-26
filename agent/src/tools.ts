@@ -1725,6 +1725,7 @@ export const upgradeTool = (interrupted?: () => Promise<boolean>): Tool => chang
   name: 'upgrade',
   description:
     'Swap standing machines, belts, furnaces or inserters for a better kind where they stand, as a player does by clicking the better one on the old: recipe, direction, contents and connections stay, the old ones come back to your bag. ' +
+    'A faster transport-belt (name transport-belt or empty) takes the undergrounds and splitters of the line with it, each from your bag; slower_left names what slower pieces still stand in the line, and ok is false when undergrounds or splitters were short. ' +
     'Much faster than taking down and building again, and it gives more on the same ground (assembling-machine-2 over -1, steel-furnace over stone-furnace, fast belts, underground and splitter, fast-inserter). ' +
     `Name the places with at, or an area; walks along and checks each one. Up to ${MAX_UPGRADES} a call. Returns swapped, not (each with why) and missing (need and have in your bag; it swaps as many as you carry). Stopped by a chat line, or by an attack that is over: call it again for the rest.`,
   input_schema: schema({
@@ -1766,6 +1767,7 @@ export const upgradeTool = (interrupted?: () => Promise<boolean>): Tool => chang
       ok: r.ok, ...(r.reason ? { reason: r.reason } : {}), swapped: r.swapped.length, ...(count.size ? { what: Object.fromEntries(count) } : {}),
       ...(r.already ? { already_new: r.already } : {}), ...(r.not.length ? { not: r.not.slice(0, 10), not_count: r.not.length } : {}),
       ...(r.would ? { would_swap: r.would.length, places: r.would.slice(0, 20) } : {}), ...(r.missing ? { missing: r.missing } : {}),
+      ...(r.also_missing ? { also_missing: r.also_missing } : {}), ...(r.slower ? { slower_left_count: r.slower.count, slower_left: r.slower.named } : {}),
     } as ToolResult;
   },
 }, ['inventory', 'around', 'at']);

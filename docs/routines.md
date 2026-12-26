@@ -273,6 +273,8 @@ things for a better kind: it takes the item into the hand, turns it as the old o
 
 | What | Rule |
 |---|---|
+| A belt line | A faster `transport-belt` with `name` `transport-belt` or empty also swaps the undergrounds and splitters of that tier, each from the bag (the robots' store is not looked at) |
+| Slower left | After a run with a faster belt piece, `slower` (tool: `slower_left`) names up to 8 slower pieces in the area and on the same line up to 12 tiles past it. Short of undergrounds or splitters: `ok` false, the reason starts with them, their rate and the recipes. Unit tested only |
 | Which swaps | What the game swaps by hand: same type, same `fast_replaceable_group`, same collision box (read from the prototypes) |
 | Kept | Direction, recipe, contents, items on belts, connections; the old one goes into the bag |
 | Refused | A lower tier (`next_upgrade` leads from the new one to the old one), and electric turned into burner; burner to electric is fine |

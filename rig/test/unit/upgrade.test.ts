@@ -69,3 +69,99 @@ test('upgrade: room for the old one exactly at the need swaps, one short stops b
     if (!clicks) assert.match(r.reason!, /no room for the old assembling-machine-1/);
   }
 });
+
+// ---------- a belt line ----------
+type Kind = 'transport-belt' | 'underground-belt' | 'splitter';
+const east = (name: string, x: number, extra: Partial<Found> = {}): Found => ({ name, position: { x, y: 0.5 }, direction: 4, ok: true, already: false, back: name, room: 50, ...extra });
+/** A line running east, answered as the read does: for each item only its own kind, inside the area or at the points. */
+function lineFake(bag: Record<string, number>, world: Found[]) {
+  const clicked: string[] = [];
+  const h = {
+    name: 'a1',
+    self: async () => ({ position: { x: 0, y: 0 }, inventory: Object.entries(bag).map(([name, count]) => ({ name, count })), cursor: null }),
+    replaceEntity: async (e: { position: { x: number } }, item: string) => {
+      clicked.push(`${item}@${e.position.x}`);
+      const w = world.find((f) => f.position.x === e.position.x)!;
+      w.name = item;
+      return { ok: true, entity: w };
+    },
+    clearCursor: async () => ({ ok: true }),
+    releaseAll: async () => {},
+    bridge: { raw: async (req: { code: string }) => {
+      const a = JSON.parse(req.code.split(']==]')[0]!.split('[==[')[1]!);
+      const part = (/(transport-belt|underground-belt|splitter)$/.exec(a.item)![1]) as Kind;
+      const of = (f: Found) => ({ ...f, ok: f.name === part, already: f.name === a.item });
+      const list = a.area
+        ? world.filter((f) => f.name.endsWith(part) && f.position.x >= a.area.x1 && f.position.x <= a.area.x2 && (!a.name || f.name === a.name || f.name === a.item)).map(of)
+        : (a.points as { x: number }[]).flatMap((p, k) => world.filter((f) => f.position.x === p.x).map((f) => ({ ...of(f), k: k + 1 })));
+      return { ok: true, result: JSON.stringify({ to: a.item, list }) };
+    } },
+  } as unknown as UpgradeHands;
+  return { h, clicked, world };
+}
+const line = () => [
+  east('transport-belt', 0.5),
+  east('underground-belt', 1.5, { end: 'input', pair: { x: 6.5, y: 0.5 } }),
+  east('underground-belt', 6.5, { end: 'output', pair: { x: 1.5, y: 0.5 } }),
+  east('splitter', 7.5),
+  east('transport-belt', 8.5),
+];
+const fast = 'fast-transport-belt';
+const span = { x1: 0, y1: 0, x2: 9, y2: 1 };
+
+for (const name of ['transport-belt', '']) {
+  test(`upgrade line (name "${name}"): belts, both underground ends and the splitter, each with its own item`, async () => {
+    const { h, clicked } = lineFake({ [fast]: 2, 'fast-underground-belt': 2, 'fast-splitter': 1 }, line());
+    const r = await upgrade(h, { item: fast, name, area: span });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.swapped.length, 5);
+    assert.deepEqual(clicked.sort(), ['fast-splitter@7.5', 'fast-transport-belt@0.5', 'fast-transport-belt@8.5', 'fast-underground-belt@1.5', 'fast-underground-belt@6.5']);
+    assert.equal(r.slower, undefined);
+    assert.equal(r.missing, undefined);
+  });
+}
+
+test('upgrade line: the other end of a pair outside the area goes along', async () => {
+  const { h, clicked } = lineFake({ 'fast-underground-belt': 2, [fast]: 1 }, line());
+  await upgrade(h, { item: fast, name: 'transport-belt', area: { x1: 0, y1: 0, x2: 2, y2: 1 } });
+  assert.ok(clicked.includes('fast-underground-belt@6.5'), clicked.join());
+});
+
+test('upgrade line: short of undergrounds and splitter, the belts are done and the rest is said first, ok false', async () => {
+  const { h, clicked } = lineFake({ [fast]: 2 }, line());
+  const r = await upgrade(h, { item: fast, name: 'transport-belt', area: span });
+  assert.equal(r.ok, false);
+  assert.equal(clicked.length, 2);
+  assert.match(r.reason!, /^3 slower pieces are left in this line, they hold it at 900 a minute: /);
+  assert.match(r.reason!, /underground-belt at 1.5, 0.5/);
+  assert.match(r.reason!, /splitter at 7.5, 0.5/);
+  assert.match(r.reason!, /2 fast-underground-belt \(.*underground-belt.*\); 1 fast-splitter \(.*splitter/);
+  assert.equal(r.slower?.count, 3);
+});
+
+test('upgrade line: nothing to swap them with and no plain belt left still says the line', async () => {
+  const world = line();
+  for (const f of world) if (f.name === 'transport-belt') f.name = fast;
+  const { h, clicked } = lineFake({}, world);
+  const r = await upgrade(h, { item: fast, area: span });
+  assert.equal(r.ok, false);
+  assert.deepEqual(clicked, []);
+  assert.match(r.reason!, /^3 slower pieces are left.*no fast-underground-belt in your bag: 2 needed/);
+});
+
+test('upgrade line: slower pieces before and after the area are named, at most 8; a belt beside the line is not', async () => {
+  const world = [...Array.from({ length: 14 }, (_, x) => east('transport-belt', x + 0.5)), { ...east('transport-belt', 11.5), position: { x: 11.5, y: 3.5 } }];
+  const { h } = lineFake({ [fast]: 2 }, world);
+  const r = await upgrade(h, { item: fast, area: { x1: 3, y1: 0, x2: 5, y2: 1 } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.swapped.length, 2);
+  assert.equal(r.slower?.count, 12);
+  assert.equal(r.slower?.named.length, 8);
+  assert.ok(!r.slower?.named.some((n) => n.endsWith(', 3.5')));
+});
+
+test('upgrade line: at places, an underground there is taken with its tier', async () => {
+  const { h, clicked } = lineFake({ 'fast-underground-belt': 2 }, line());
+  const r = await upgrade(h, { item: fast, name: 'transport-belt', points: [{ x: 1.5, y: 0.5 }] });
+  assert.deepEqual(clicked, ['fast-underground-belt@1.5', 'fast-underground-belt@6.5'], JSON.stringify(r));
+});
