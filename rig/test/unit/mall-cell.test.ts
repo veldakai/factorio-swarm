@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cellOf, cellBlueprint, cellFaults, CELL, decodeBlueprint, PARTS, type Blueprint, type CellState } from '../../src/blueprint.ts';
 import { HAND } from '../../src/routines/import-string.ts';
-import { BARE, CELL_READ, mallCell, mallPlan, RING, ROOM, SITE, type MallHands, type MallOptions, type Site } from '../../src/routines/mall-cell.ts';
+import { BARE, CELL_READ, mallCell, mallPlan, RING, ROOM, SITE, WALK, type MallHands, type MallOptions, type Site } from '../../src/routines/mall-cell.ts';
 import { openTo, type Pole, type Ring, type Standing } from '../../src/routines/mall-more.ts';
 import { useKnown, type Known } from '../../src/threats.ts';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { stoppable } from '../../src/cancel.ts';
 
 const ITEM = 'laser-turret', AT = { x: 20.5, y: 10.5 }, ME = { x: 20.5, y: 18 };
@@ -18,7 +19,7 @@ type Set = {
   /** Changes the blueprint the game understood, or what comes down at the click. */
   held?: (b: Blueprint) => void; down?: (b: Blueprint) => void; shift?: number; noUndo?: boolean;
   /** Cells that stand; places the ground is free at, besides none; the poles of the network. */
-  stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; /** Spots with a pipe on the pipe's tile. */ laid?: (p: { x: number; y: number }) => boolean; poles?: Pole[]; /** Turrets and machines round the place. */ ring?: Ring | 'fails';
+  stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; /** Spots with a pipe on the pipe's tile. */ laid?: (p: { x: number; y: number }) => boolean; /** Spots whose pipe run was not fully read. */ cut?: (p: { x: number; y: number }) => boolean; poles?: Pole[]; /** Turrets and machines round the place. */ ring?: Ring | 'fails';
   /** Runs before every input op. */
   input?: (what: string) => void;
 };
@@ -60,7 +61,7 @@ function game(o: Set = {}) {
   });
   const lua = (code: string): unknown => {
     const A = JSON.parse(/\[==\[(.*?)\]==\]/s.exec(code)?.[1] ?? '{}');
-    if (code.endsWith(ROOM)) return { free: A.spots.map(o.free ?? (() => false)), piped: A.spots.map(o.laid ?? (() => false)), poles: o.poles ?? [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }], kinds: { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1, known: true }, substation: { half: 9, wire: 18, width: 2, known: true } } };
+    if (code.endsWith(ROOM)) return { free: A.spots.map(o.free ?? (() => false)), piped: A.spots.map(o.laid ?? (() => false)), unchecked: A.spots.map(o.cut ?? (() => false)), poles: o.poles ?? [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }], kinds: { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1, known: true }, substation: { half: 9, wire: 18, width: 2, known: true } } };
     if (code.endsWith(RING)) { if (o.ring === 'fails') throw new Error('the look broke off'); return o.ring ?? {}; }
     if (code.endsWith(BARE)) return A.boxes.map(() => true);
     if (code.endsWith(HAND)) return s.hand ? { name: 'blueprint', temporary: true, entities: s.hand.entities.map((e) => ({ ...e, wires: s.hand!.wires.filter((w) => w[0] === e.entity_number) })) } : {};
@@ -655,13 +656,14 @@ test('one fluid: the reads pass over a pipe on the pipe tile that may bring the 
     assert.match(read, /\(t ~= 'pipe' and t ~= 'pipe-to-ground'\) or \(t == 'pipe-to-ground' and e\.direction ~= open\) then return false/);
     assert.match(read, /local open = port\.y < -1 and 8 or port\.x > 1 and 12 or 4/);
     assert.match(read, /if e\.name ~= 'entity-ghost' then/);
-    assert.match(read, /local x, other = alien\(e, 1, fluid\)/);
-    assert.match(read, /local _, other = alien\(e, i, fluid\)/);
+    assert.match(read, /local x, other, cut = alien\(e, 1, fluid\)/);
+    assert.match(read, /local _, other, cut = alien\(e, i, fluid\)/);
     assert.match(read, /todo\[#todo\+1\] = \{t, c\.target_fluidbox_index\}/);
     assert.match(read, /g\.foreign\[#g\.foreign\+1\] = \{name = x\.name/);
   }
   assert.match(SITE, /ground\(tilebox\(A\.x \+ pipe\.x, A\.y \+ pipe\.y\), o, piped\(pipe, /);
-  assert.match(ROOM, /clear\(tilebox\(x, y\), piped\(A\.port, A\.port\.fluid, g\), g\) and #other == 0 and not g\.wrong/);
+  assert.match(ROOM, /clear\(tilebox\(x, y\), piped\(A\.port, A\.port\.fluid, g\), g\) and not g\.wrong/);
+  assert.match(ROOM, /o\.free\[i\] = #other == 0/);
 });
 
 test('one fluid: with a pipe there already, route_pipe is not named', async () => {
@@ -720,4 +722,77 @@ test('one fluid: a standing dry cell with something else on its pipe tile says w
     assert.match(r.next!, /^take up what is at 20\.5, 8\.5.*, then route_pipe water to the tile 20\.5, 8\.5$/);
   }
   assert.match(SITE, /q\.wrong = \{fluid = other\.fluid\}/);
+});
+
+test('one fluid: a run that was not fully checked is said so, in the dry run, the placed answer and at a cell that stands', async () => {
+  const said = /the pipe run at 20\.5, 8\.5 was not fully checked for another fluid \(too long, or partly out of sight\)/;
+  for (const dryRun of [true, false]) {
+    const g = game({ site: { recipe: WET, piped: true, unchecked: true } });
+    const r = await run(g, { dryRun });
+    assert.equal(r.ok, true, r.reason);
+    assert.match(r.line!, said);
+    const whole = await run(game({ site: { recipe: WET, piped: true } }), { dryRun });
+    assert.doesNotMatch(`${whole.line} ${whole.notes}`, /not fully checked/);
+  }
+  const b = cellBlueprint({ item: ITEM, recipe: ITEM, machine: 'assembling-machine-2', target: 50, full: 2400, requests: mallPlan((await dry()).site, ITEM, AT, 0).spec!.requests, fluid: { name: 'water', direction: 0, pipe: { x: 0, y: -2 } } }, '2.1.28');
+  const here = await run(game({ stand: [{ name: 'assembling-machine-2', x: AT.x, y: AT.y, ghost: false }], site: { recipe: WET, unchecked: true, cell: cellOf(b.entities, b.wires).cell } }), { dryRun: true });
+  assert.match(here.notes!.join(), said);
+  // a row: the other places are known from the search for room
+  const g = game({ site: { recipe: WET }, free: (p) => p.y === AT.y, cut: (p) => p.x !== AT.x });
+  const r = await run(g, { cells: 3, dryRun: true });
+  assert.match(r.line!, /the pipe run at [\d.]+, 8\.5 and [\d.]+, 8\.5 was not fully checked/);
+  assert.doesNotMatch(r.line!.split('not fully checked')[0]!.split('the pipe run at')[1]!, /^ 20\.5,/);
+});
+
+/** The walk of the reads, run by a real Lua on made-up pipes: a chain from the pipe tile at 0, 0 northward. */
+const LUA = spawnSync('lua', ['-v']).status === 0;
+const walkLua = (lua: string, body: string): string[] => {
+  const code = lua.slice(lua.indexOf('local runs, left'), lua.indexOf("-- A pipe on the pipe's tile"));
+  return execFileSync('lua', ['-'], { encoding: 'utf8', timeout: 10_000, input: `local WALK = ${WALK}
+local force = {name = 'player'}
+local hidden, reads = {}, 0
+function force.is_chunk_visible(_, c) return not hidden[c[2]] end
+function force.is_chunk_charted() return true end
+local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
+local things, surf = {}, {}
+function surf.find_entities_filtered() return {things[1]} end
+${code}
+local units = 0
+-- n pipes from the tile northward; the last one feeds a machine that holds what
+local function run(n, what)
+  units = units + 1000000
+  local l = {}
+  for k = 1, n + 1 do
+    local e = {unit_number = units + k, type = k > n and 'assembling-machine' or 'pipe', name = 'x', force = force, fluids_count = 1, position = {x = 0.5, y = 0.5 - k}}
+    e.get_fluid = function() reads = reads + 1 end
+    e.get_fluid_filter = function() if k > n and what then return {name = what} end end
+    e.get_fluid_box_pipe_connections = function()
+      local c = {{target = l[k + 1], target_fluidbox_index = 1, target_position = {x = 0.5, y = 0.5 - k - 1}, connection_type = 'normal'}}
+      if k == 1 then c[2] = {target_position = {x = 0.5, y = 0.5}, connection_type = 'normal'} else c[2] = {target = l[k - 1], target_fluidbox_index = 1, target_position = {x = 0.5, y = 0.5 - k + 1}, connection_type = 'normal'} end
+      return c
+    end
+    l[k] = e
+  end
+  things[1] = l[1]
+  return l
+end
+local function ask(y) local out = {} local cut = foreign(0.5, y or 0.5, 'water', out) print((out[1] and out[1].fluid or '-') .. ' ' .. tostring(cut)) end
+${body}
+` }).trim().split('\n');
+};
+
+test('one fluid: the walk says when it did not read the whole run, at the limit and at pipes out of sight', { skip: !LUA && 'no lua here' }, () => {
+  for (const lua of [SITE, ROOM]) {
+    // the limit: the box asked about is free of it; exactly WALK boxes past it are read
+    assert.deepEqual(walkLua(lua, `run(${WALK}, 'crude-oil') ask()`), ['crude-oil false']);
+    assert.deepEqual(walkLua(lua, `run(${WALK + 1}, 'crude-oil') ask()`), ['- true']);
+    // out of sight: the chunk north of the tile's
+    assert.deepEqual(walkLua(lua, `hidden[-2] = true run(40, 'crude-oil') ask()`), ['- true']);
+    assert.deepEqual(walkLua(lua, `run(40, 'crude-oil') ask() run(40) ask()`), ['crude-oil false', '- false']);
+    // a run is walked once, and one limit holds for the whole query; the box beside the tile is still read
+    assert.deepEqual(walkLua(lua, `run(50) ask() local n = reads ask() print(reads - n)`), ['- false', '- false', '0']);
+    assert.deepEqual(walkLua(lua, `run(${WALK + 50}) ask() run(5, 'crude-oil') ask() run(0, 'crude-oil') ask()`), ['- true', '- true', 'crude-oil false']);
+    // a box that does not lead onto the tile is not walked
+    assert.deepEqual(walkLua(lua, `run(50) ask(7.5) print(reads)`), ['- false', '0']);
+  }
 });

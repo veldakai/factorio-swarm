@@ -34,6 +34,8 @@ const SHOWN = 32;
 const PANNED = 3;
 /** Cells of one item a call may ask for. */
 export const MAX_CELLS = 10;
+/** Fluid boxes that one query reads along pipe runs, beside those asked about: the read stays short on a large base. */
+export const WALK = 600;
 const CLOSE_MS = 4000;
 /** The same for a stopped call: what import-string.ts leaves of the time a stop gives. */
 const STOPPED_MS = 500;
@@ -56,6 +58,7 @@ export type Site = {
   blocks: Thing[]; ores: Thing[]; ghosts: Thing[]; near: Thing[]; water: number;
   /** A pipe that may bring the fluid is on the pipe's tile already, built or a ghost. */ piped?: boolean;
   /** Fluid boxes with another fluid that a pipe on the pipe's tile would join. */ foreign?: (Thing & { fluid: string })[];
+  /** A pipe run at the pipe's tile was not fully read (the limit, or out of sight): another fluid may be on it. */ unchecked?: boolean;
   /** The network whose logistic square holds both chests. */
   network?: { id: number; free: number; all: number };
   /** Parts outside the construction squares of that network. */
@@ -79,7 +82,8 @@ export type MallResult = {
   /** New cells whose machine or inserters have no power yet, each with the pole they wait for. */ unfinished?: string[];
 };
 
-const CELL_LUA = SLOTS_LUA + `local P = game.get_player(A.player)
+const CELL_LUA = SLOTS_LUA + `local WALK = ${WALK}
+local P = game.get_player(A.player)
 local surf, force = P.surface, P.force
 local unread = {}
 local function try(what, f) local ok, v = pcall(f) if ok then return v end unread[#unread+1] = what .. ': ' .. tostring(v):sub(1, 120) end
@@ -156,40 +160,63 @@ local function tilebox(x, y) return {{x - 0.45, y - 0.45}, {x + 0.45, y + 0.45}}
 local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
 -- The box with another fluid that a fluid box belongs to: what it, and what is joined to it by pipes and tanks, holds or is set to.
 -- A machine's input is no part of the pipes' segment (the segment has no filter from it), so the run is walked, where it is in sight.
+-- One limit for the whole query (the box asked about is always read), and each run is walked once. The third answer: not all of the
+-- run was read, the limit was reached or a part of it is out of sight.
+local runs, left = {}, WALK
 local function alien(entity, index, fluid)
-  local todo, seen, n = {{entity, index}}, {[entity.unit_number .. ':' .. index] = true}, 0
-  while todo[1] and n < 200 do
+  local first = entity.unit_number .. ':' .. index .. ':' .. fluid
+  local known = runs[first]
+  if known then return known.e, known.name, known.short end
+  local todo, seen, mine, found, n = {{entity, index}}, {[first] = true}, {first}, {}, 0
+  while todo[1] do
+    if n > 0 then
+      if left <= 0 then found.short = true break end
+      left = left - 1
+    end
     local b = table.remove(todo)
     local e, i = b[1], b[2]
     n = n + 1
     local f = e.get_fluid(i) or e.get_fluid_filter(i)
-    if f and f.name ~= fluid then return e, f.name end
+    if f and f.name ~= fluid then found = {e = e, name = f.name} break end
     if e.type == 'pipe' or e.type == 'pipe-to-ground' or e.type == 'storage-tank' then
       for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
         local t = c.target
-        if t and force.is_chunk_visible(surf, chunk(t.position.x, t.position.y)) then
-          local k = t.unit_number .. ':' .. c.target_fluidbox_index
-          if not seen[k] then seen[k] = true todo[#todo+1] = {t, c.target_fluidbox_index} end
+        if t then
+          if force.is_chunk_visible(surf, chunk(t.position.x, t.position.y)) then
+            local k = t.unit_number .. ':' .. c.target_fluidbox_index .. ':' .. fluid
+            if not seen[k] then
+              seen[k] = true
+              todo[#todo+1] = {t, c.target_fluidbox_index}
+              -- what is joined by pipes and tanks has one answer; a machine's box has its own
+              if t.type == 'pipe' or t.type == 'pipe-to-ground' or t.type == 'storage-tank' then mine[#mine+1] = k end
+            end
+          else found.short = true end
         end
       end
     end
   end
+  for _, k in ipairs(mine) do runs[k] = found end
+  return found.e, found.name, found.short
 end
--- fluid boxes beside a tile whose connection leads onto it and that hold another fluid: a pipe there would join them
+-- fluid boxes beside a tile whose connection leads onto it and that hold another fluid: a pipe there would join them. Only what
+-- the map shows: own and neutral on charted land, another force's where seen now. True: a run was not fully read.
 local function foreign(x, y, fluid, out)
+  local short = false
   for _, e in ipairs(surf.find_entities_filtered{area = {{x - 1.4, y - 1.4}, {x + 1.4, y + 1.4}}}) do
-    if e.type ~= 'character' and e.type ~= 'entity-ghost' and e.fluids_count > 0 then
+    if e.type ~= 'character' and e.type ~= 'entity-ghost' and e.fluids_count > 0 and force.is_chunk_charted(surf, chunk(e.position.x, e.position.y))
+      and (e.force == force or e.force.name == 'neutral' or force.is_chunk_visible(surf, chunk(e.position.x, e.position.y))) then
       for i = 1, e.fluids_count do
-        local _, other = alien(e, i, fluid)
-        if other then
-          for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
-            local t = c.target_position
-            if c.connection_type ~= 'underground' and math.floor(t.x) == math.floor(x) and math.floor(t.y) == math.floor(y) then out[#out+1] = {name = e.name, x = e.position.x, y = e.position.y, fluid = other} end
+        for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
+          local t = c.target_position
+          if c.connection_type ~= 'underground' and math.floor(t.x) == math.floor(x) and math.floor(t.y) == math.floor(y) then
+            local _, other, cut = alien(e, i, fluid)
+            if other then out[#out+1] = {name = e.name, x = e.position.x, y = e.position.y, fluid = other} elseif cut then short = true end
           end
         end
       end
     end
   end
+  return short
 end
 -- A pipe on the pipe's tile is no obstacle: it was laid first, or a row of cells shares it. It may be a ghost; an underground one opens
 -- toward the machine; a built one and what it is joined to hold nothing or this fluid. Another fluid goes to foreign, to be named.
@@ -200,7 +227,8 @@ local function piped(port, fluid, g)
     if (t ~= 'pipe' and t ~= 'pipe-to-ground') or (t == 'pipe-to-ground' and e.direction ~= open) then return false end
     return try('the pipe at ' .. e.position.x .. ', ' .. e.position.y, function()
       if e.name ~= 'entity-ghost' then
-        local x, other = alien(e, 1, fluid)
+        local x, other, cut = alien(e, 1, fluid)
+        if cut and not other then g.unchecked = true end
         if other then
           if g.foreign then g.foreign[#g.foreign+1] = {name = x.name, x = x.position.x, y = x.position.y, fluid = other} end
           g.wrong = true
@@ -291,7 +319,7 @@ if pipe then
   o.foreign = {}
   if force.is_chunk_visible(surf, chunk(A.x + pipe.x, A.y + pipe.y)) then
     ground(tilebox(A.x + pipe.x, A.y + pipe.y), o, piped(pipe, o.recipe.fluids[1].name, o))
-    foreign(A.x + pipe.x, A.y + pipe.y, o.recipe.fluids[1].name, o.foreign)
+    if foreign(A.x + pipe.x, A.y + pipe.y, o.recipe.fluids[1].name, o.foreign) then o.unchecked = true end
   else o.visible = false return helpers.table_to_json(o) end
 end
 
@@ -404,7 +432,7 @@ return helpers.table_to_json(o)`;
 
 /** Which of these places on the map are free for a cell and in the logistic square of one network, and the poles and pole kinds there are. */
 export const ROOM = CELL_LUA + `local G = A.ground
-local o = {free = {}, piped = {}, poles = {}, kinds = {}, stock = {}}
+local o = {free = {}, piped = {}, unchecked = {}, poles = {}, kinds = {}, stock = {}}
 local function clear(area, skip, g) g = g or {} g.blocks, g.ores, g.ghosts = {}, {}, {} ground(area, g, skip) return #g.blocks + #g.ores + #g.ghosts + g.water == 0 end
 for i, c in ipairs(A.spots) do
   local a, b = A.parts.requester, A.parts.buffer
@@ -413,11 +441,16 @@ for i, c in ipairs(A.spots) do
   o.free[i] = m ~= nil and m.network_id == n.network_id and (not A.net or n.network_id == A.net)
     and force.is_chunk_visible(surf, chunk(c.x + G.x1, c.y + G.y1)) and force.is_chunk_visible(surf, chunk(c.x + G.x2, c.y + G.y2))
     and clear{{c.x + G.x1 + 0.05, c.y + G.y1 + 0.05}, {c.x + G.x2 - 0.05, c.y + G.y2 - 0.05}}
-  if o.free[i] and A.port then
+  if A.port then
+    -- both lists are full: a list with holes does not arrive as a list
+    o.piped[i], o.unchecked[i] = false, false
     local x, y, other, g = c.x + A.port.x, c.y + A.port.y, {}, {}
-    foreign(x, y, A.port.fluid, other)
-    o.free[i] = force.is_chunk_visible(surf, chunk(x, y)) and clear(tilebox(x, y), piped(A.port, A.port.fluid, g), g) and #other == 0 and not g.wrong
-    o.piped[i] = g.piped == true
+    if o.free[i] then o.free[i] = force.is_chunk_visible(surf, chunk(x, y)) and clear(tilebox(x, y), piped(A.port, A.port.fluid, g), g) and not g.wrong end
+    if o.free[i] then
+      local cut = foreign(x, y, A.port.fluid, other)
+      o.free[i] = #other == 0
+      o.piped[i], o.unchecked[i] = g.piped == true, g.unchecked == true or cut
+    end
   end
 end
 -- the line that feeds the nearest roboport is the network's; poles that are only drawn yet will join it
@@ -479,11 +512,11 @@ export async function readMallSite(h: Eyes, item: string, at: Pos): Promise<Site
   };
 }
 
-export type Room = { free: boolean[]; /** By spot: a suitable pipe is on the pipe's tile. */ piped: boolean[]; poles: Pole[]; kinds: Record<string, PoleKind> };
+export type Room = { free: boolean[]; /** By spot: a suitable pipe is on the pipe's tile. */ piped: boolean[]; /** By spot: a pipe run there was not fully read. */ unchecked: boolean[]; poles: Pole[]; kinds: Record<string, PoleKind> };
 /** at: the middle of what the map shows. net: only places in this network. */
 export async function readMallRoom(h: Eyes, at: Pos, list: Pos[], net?: number, /** Of a fluid cell: the pipe's tile from the middle, to be free too. */ port?: { x: number; y: number; fluid: string }): Promise<Room> {
   const r = await query(h.bridge, ROOM, { ...args(h, at), ground: GROUND, spots: list, shown: SHOWN, kinds: POLES, ...(net === undefined ? {} : { net }), ...(port ? { port } : {}) });
-  return { free: arr(r.free), piped: arr(r.piped), poles: arr(r.poles), kinds: table(r.kinds) };
+  return { free: arr(r.free), piped: arr(r.piped), unchecked: arr(r.unchecked), poles: arr(r.poles), kinds: table(r.kinds) };
 }
 export async function readRing(h: Eyes, at: Pos): Promise<Ring> {
   const r = await query(h.bridge, RING, { player: h.name, x: at.x, y: at.y, shown: SHOWN });
@@ -503,13 +536,14 @@ const askedOf = (p: Pos, f?: CellFluid): Box => {
   return { left_top: { x: Math.min(g.left_top.x, t.left_top.x), y: Math.min(g.left_top.y, t.left_top.y) }, right_bottom: { x: Math.max(g.right_bottom.x, t.right_bottom.x), y: Math.max(g.right_bottom.y, t.right_bottom.y) } };
 };
 /** The pipe tile of one cell, and whether a pipe is there. */
-type Feed = { at: Pos; piped: boolean };
+type Feed = { at: Pos; piped: boolean; unchecked?: boolean };
 const tilesOf = (l: Feed[], f: CellFluid) => `the tile${l.length > 1 ? 's' : ''} ${l.map((q) => spotOf(pipeAt(q.at, f))).join(' and ')}`;
+const uncheckedText = (l: Pos[]) => `the pipe run at ${l.map(spotOf).join(' and ')} was not fully checked for another fluid (too long, or partly out of sight): look along it before you join it`;
 /** What the answer says of the fluid: where the pipe joins, and which tool lays it where none is. */
 const pipeText = (l: Feed[], f: CellFluid): string => {
-  const side = f.pipe.y < 0 ? 'north' : f.pipe.x > 0 ? 'east' : 'west', bare = l.filter((q) => !q.piped);
+  const side = f.pipe.y < 0 ? 'north' : f.pipe.x > 0 ? 'east' : 'west', bare = l.filter((q) => !q.piped), short = l.filter((q) => q.unchecked);
   const there = !bare.length ? '; a pipe is there already' : `; none is there${bare.length < l.length ? ` at ${bare.map((q) => spotOf(pipeAt(q.at, f))).join(' and ')}` : ''} yet: route_pipe`;
-  return `${f.name} comes by pipe to ${tilesOf(l, f)}, ${side} of the machine: a pipe must bring it there${there}`;
+  return `${f.name} comes by pipe to ${tilesOf(l, f)}, ${side} of the machine: a pipe must bring it there${there}${short.length ? `; ${uncheckedText(short.map((q) => pipeAt(q.at, f)))}` : ''}`;
 };
 /** The pipe's part of the next step, for all these cells. */
 const pipeNext = (l: Feed[], f: CellFluid): string[] => {
@@ -559,6 +593,7 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
   }
   if (!s.network) place.push(`the two chests are not inside one roboport's logistic square${s.port ? ` (the nearest roboport, at ${s.port.x}, ${s.port.y}, carries ${s.port.half} tiles to each side)` : ': you have no roboport here'}`);
   if (here && s.unpowered.length && !s.cells.some((c) => far(c, at) < 0.1 && c.dark?.length)) notes.push(`no power at the ${s.unpowered.map((k) => ({ machine: 'machine', feeder: 'inserter to the machine', taker: 'inserter to the buffer chest' } as Record<string, string>)[k]).join(', ')}: fix_power`);
+  if (here && fluid && s.unchecked) notes.push(uncheckedText([pipeAt(at, fluid)]));
   const absent = s.network ? r.ingredients.map((i) => i.name).filter((n) => !s.supply[n]) : [];
   if (absent.length) notes.push(`no provider, storage or buffer chest of the network holds ${absent.join(', ')}: the cell stands still until one does`);
   const need = partsNeeded(machine, here ? s.cell : {}), missing: Record<string, number> = {};
@@ -661,13 +696,14 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
         blind = `not read whether turrets stand between the place and the nests: ${(e as Error).message}`;
       }
       const laid = new Set<string>(places.length && s.piped ? [spotOf(places[0]!)] : []);
+      const short = new Set<string>(places.length && s.unchecked ? [spotOf(places[0]!)] : []);
       const claimed = (q: Pos) => bad(askedOf(q, f), [{ name: machine, position: q }]);
       for (const spotsOf of [() => gridSpots([...s.cells, ...places], { at: from, tiles: SEARCH }), () => allSpots(from, SEARCH, [...s.cells, ...places])]) {
         if (places.length >= need) break;
         const list = spotsOf();
         if (!list.length) continue;
         room = await readMallRoom(h, from, list, net, feed);
-        list.forEach((q, i) => { if (room.piped[i]) laid.add(spotOf(q)); });
+        list.forEach((q, i) => { if (room.piped[i]) laid.add(spotOf(q)); if (room.unchecked[i]) short.add(spotOf(q)); });
         const c = await choose(list.filter((_, i) => room.free[i]), need - places.length, [...s.cells, ...places], from, (q) => isLit(q, room.poles), claimed, (q) => !!openTo(q, nests, ring));
         places.push(...c.places);
         kept ??= c.kept;
@@ -684,10 +720,11 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
         s = { ...await readMallSite(h, item, first), cells: s.cells }; // judged above
         p = mallPlan(s, item, first, o.target ?? 0, o.cells);
         p.notes.push(...differs);
+        short[s.unchecked ? 'add' : 'delete'](spotOf(first)); // the read of the one place had the limit for itself
       }
       const open = places.flatMap((q) => { const n = openTo(q, nests, ring); return n ? [openText(q, n)] : []; })[0];
       if (open ?? blind) p.notes.push(open ?? blind);
-      return { s, p, places, feed: places.map((q) => ({ at: q, piped: laid.has(spotOf(q)) })), poles: power.poles, ...(power.why ? { dark: power.why } : {}), ...(instead ? { instead } : {}) };
+      return { s, p, places, feed: places.map((q) => ({ at: q, piped: laid.has(spotOf(q)), unchecked: short.has(spotOf(q)) })), poles: power.poles, ...(power.why ? { dark: power.why } : {}), ...(instead ? { instead } : {}) };
     } finally { await cleanup(() => h.closeMap(), closing()); } // also after a failed look: keepOpen leaves it open
   };
 
@@ -808,7 +845,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       }
       clicked = false;
       res.placed = [...(res.placed ?? []), ...PARTS.map((q) => `${is.cell[q]!.name} ${at.x + CELL[q].x}, ${at.y + CELL[q].y}`)];
-      fed.push({ at, piped: !!now.piped });
+      fed.push({ at, piped: !!now.piped, unchecked: !!now.unchecked });
       report(res, is.cell, at, s, p, fed);
       stands.push(...res.stands!); waits.push(...res.waits!);
       if (now.unpowered.length) {

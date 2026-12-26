@@ -177,6 +177,8 @@ export const READS: SenseRead[] = [
     const at = { x: Math.floor(s.pos.x) + 0.5, y: Math.floor(s.pos.y) + 0.5 }, list = [-15, -8, 0, 8, 15].flatMap((x) => [-15, -8, 0, 8, 15].map((y) => ({ x: at.x + x, y: at.y + y })));
     const r = await readMallRoom(hands(s), at, list);
     if (r.free.length !== list.length) throw new Error(`readMallRoom answered ${r.free.length} of ${list.length} places`);
+    const wet = await readMallRoom(hands(s), at, list, undefined, { x: 0, y: -2, fluid: 'water' });
+    if ([wet.free, wet.piped, wet.unchecked].some((l) => l.length !== list.length)) throw new Error(`readMallRoom with a water port answered ${wet.free.length}, ${wet.piped.length} and ${wet.unchecked.length} of ${list.length} places`);
     return r;
   }, () => 'roboports and poles that exist'),
   read('routines/mall-cell.ts', 'readRing', (s) => readRing(hands(s), s.pos), () => 'turrets and machines that stand near'),

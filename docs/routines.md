@@ -3309,7 +3309,7 @@ A recipe with one fluid ingredient (concrete) gets the same cell; the pipe is no
 | Question | Answer |
 | --- | --- |
 | Which way the machine faces | from the prototype's fluid box: the first of north, east, west whose input is not at the south, where the chests are. For `assembling-machine-2` and 3 the input is north when facing north |
-| The pipe's tile | the one that input joins on, for those machines 2 tiles north of the middle. It must be free or hold a suitable pipe, is looked for with the place and kept clear of new poles; a fluid box beside it that leads there with another fluid rules the place out. An empty pipe run counts for the fluid of anything it is joined to, however far along |
+| The pipe's tile | the one that input joins on, for those machines 2 tiles north of the middle. It must be free or hold a suitable pipe, is looked for with the place and kept clear of new poles; a fluid box beside it that leads there with another fluid rules the place out. An empty pipe run counts for the fluid of anything it is joined to, followed along the pipes in sight, up to 600 pipes and tanks in one read; where that did not reach the end, the answer says the run was not fully checked. Only what the map shows is looked at |
 | A suitable pipe there | a pipe or underground pipe, built or a ghost, laid first or shared by a row of cells. An underground one opens toward the machine; a built one and what it is joined to are empty or hold the recipe's fluid |
 | Not covered | the pipe tile of a standing dry cell of another item is not read, so a new cell may be put on it |
 | What is asked for | only the solid ingredients |
