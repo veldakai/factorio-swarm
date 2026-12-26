@@ -78,7 +78,8 @@ for _, e in ipairs(surf.find_entities_filtered{area = {{box.left_top.x, box.left
     local n = #parts + 1
     ids[e.unit_number] = n
     ents[n] = e
-    parts[n] = {id = n, name = e.name, type = t, x = p.x, y = p.y}
+    parts[n] = {type = t, x = p.x, y = p.y} -- short: thousands of belts; readByHand adds the id, and a belt's name says no more than its type
+    if not BELT[t] then parts[n].name = e.name end
   end
 end
 local function item(n)
@@ -135,9 +136,12 @@ local function feedersOf(b, p, t)
     if looked >= A.walk_feeders then unread = 'too many drills and inserters stand along the belts outside the area to look at them all' end
     for _, e in ipairs(found) do
       local d = e.drop_position
-      local k = tile(d.x, d.y)
-      feeders[k] = feeders[k] or {}
-      feeders[k][e.unit_number] = e
+      local x, y = d.x - cx * 32, d.y - cy * 32
+      if x >= -1 and x < 33 and y >= -1 and y < 33 then -- what drops farther off is found from its own chunk; a splitter reaches one tile over
+        local k = tile(d.x, d.y)
+        feeders[k] = feeders[k] or {}
+        table.insert(feeders[k], e)
+      end
     end
   end
   if t ~= 'splitter' then return {feeders[tile(p.x, p.y)]} end
@@ -305,7 +309,7 @@ return helpers.table_to_json({parts = parts, fuels = keys(fuels) or {}, ammo = k
 export async function readByHand(b: Bridge, player: string, box: Box): Promise<HandRead> {
   const r = await query(b, HAND, { player, box, max: MAX_PARTS, pack_stock: PACK_STOCK, walk: WALK, walk_all: WALK_ALL, walk_feeders: WALK_FEEDERS });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
-  return { parts: list(r.parts), fuels: list(r.fuels), ammo: list(r.ammo), packs: list(r.packs), sides: list(r.sides), ...(r.cut ? { cut: true } : {}), ...(typeof r.unread === 'string' ? { unread: r.unread } : {}) };
+  return { parts: list<Part>(r.parts).map((p, i) => ({ ...p, id: i + 1, name: p.name ?? p.type })), fuels: list(r.fuels), ammo: list(r.ammo), packs: list(r.packs), sides: list(r.sides), ...(r.cut ? { cut: true } : {}), ...(typeof r.unread === 'string' ? { unread: r.unread } : {}) };
 }
 
 // ---------- what arrives by itself ----------
