@@ -129,3 +129,68 @@ x -98..-51, y 36..90, in this order: rods, first power and two drills by hand; s
 robots; holmium, electromagnetic science (about 10 a minute) and the silo. Built with `build_layout` in a
 lab copy, not yet in a play session. Steps: `playbooks/fulgora-base.md`. Place, cargo, measurements and
 what is set by hand: `fulgora-cargo.md`.
+
+`foundry-iron-nauvis.json`: 2 melting foundries, 2 for steel and 4 for iron plates at x -170..-146,
+y 76..101 on Nauvis, on the ore line of the old furnaces at y 97..107. The ore belt runs past the
+block and back into its old belt: the foundries take what they need, the furnaces get the rest.
+Plates go by a dead belt line into the furnace plate belt at y 102.5, steel into two
+passive-provider-chests. Built in the lab by `build_layout` (6 calls, 5 minutes) on a copy of the
+live save (game 2.1.28); the script then turned the two north foundries from iron to steel and set
+their chests. Not built in a play session.
+
+Measured on that copy, no modules, agents not playing:
+
+| A minute | before (5 min) | with the block (10 min) |
+|---|---|---|
+| steel made | 324, of it 104 by the old foundry | 424: block 240, old foundry 72, electric furnaces 112 |
+| steel from the 48 stone furnaces | 105 | 0, they stand full |
+| iron plates made | 1763 | 1834: block 862, furnaces 972 |
+| iron ore used | 1903 | 1772, the block 713 |
+| electronic circuits made | 312 | 620 |
+| calcite, the block | 0 | 14 |
+| power of the whole base | 119 MW | 150 MW, part of it day and night |
+
+In this save the 24 furnaces at y 116 were out of fuel (75 plates a minute before, 0 after; about 500
+in a save an hour older): the belt at y 118.5 carried only ore. The base used 208 steel a minute and
+the stock in the robot network grew from 8077 to 10248 in the 10 minutes. The script had put into the
+lab what the network lacked: 9 foundries, inserters and 600 calcite. `build_layout` has not built
+the two steel inserters and chests of the present file; the script placed them.
+
+An earlier form with 7 foundries for iron plates and none for steel, on an older copy: iron plates
+1905 to 2660, block 1434 from 660 ore. A shell machine stands on its ground now.
+
+- Order. `build_layout` does only step 3:
+  1. Take up the fast-transport-belt at -78.5,113.5.
+  2. Have in the bag what is laid by hand: 2 pipe-to-ground, 8 fast-underground-belt, 10 fast-transport-belt,
+     and 25 fast-transport-belt for step 4.
+  3. `build_layout`, all groups from "power" on. Check that the two foundries at y 79.5 cast steel and
+     the other four iron.
+  4. `upgrade` the belts at x -68.9..-44.1, y 102.5 to fast-transport-belt.
+  5. `chest_request` calcite 100 at -164.5,83.5 and at -164.5,98.5. Wait until both hold it.
+  6. Last: turn the belt at -169.5,101.5 from east to north. Nothing old is cut before that; turning
+     it east again undoes it.
+- **Group 1 needs no new foundry**, and is only for a base whose steel lies in the robots' store while
+  its steel belt is short. The old foundry at -146.5,108.5 made 104 steel a minute, then stood behind
+  4800. The group brings steel to the steel belt (request 300 steel-plate in both chests, and check
+  that both inserters have power: the layout brings no pole there); after 25 minutes the stone furnaces had fallen from
+  105 to 28 a minute. That frees about 5 plates for each steel.
+- 1000 calcite last the block 70 minutes: about 850 an hour. Without calcite it stops and the ore
+  goes on to the furnaces.
+- The furnaces at y 99..105 (40) still make 185 plates from what is left: take them up last.
+
+What one foundry is worth, computed from the recipes (its own 50 %; steel 10 % more from research).
+A melting foundry makes 5625 molten metal a minute from 375 ore and 7.5 calcite.
+
+| One foundry makes | a minute | molten metal | stands for plates | the base uses |
+|---|---|---|---|---|
+| steel | 120 | 2250 iron | 545 iron | 179 to 211 |
+| gears | 360 | 2400 iron | 720 iron | 54 to 147 |
+| copper cable | 720 | 1200 copper | 360 copper | 1290 to 2750 |
+| iron plates | 225 | 1500 iron | 225 iron | all |
+
+Copper: no second block needed now. Up to two of the four casting foundries at y 163.5 stand still
+behind 9600 plates in their chests: they lack a way out, not ore. A place, checked only for free
+ground on the map of 18:53, 26 December: melting foundry -155.5,68.5 (north), casting foundries
+-165.5, -160.5 and -155.5 at y 62.5 (north), pipes y 65.5 from x -166.5 to -153.5, ore by inserters
+at -156.5 and -155.5, y 71.5 from the copper ore belt y 72.5, plates on a belt at y 58.5,
+substations -160,57 and -159,71.
