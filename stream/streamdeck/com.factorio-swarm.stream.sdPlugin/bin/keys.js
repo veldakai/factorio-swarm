@@ -1,9 +1,9 @@
 // What each Stream Deck key is: its role, the command it sends, and the face it shows for the current state.
 // Pure functions of the control server's state, so they can be tested without a Stream Deck.
-export const ROLES = ['overview', 'grid', 'board', 'starting', 'brb', 'code', 'focus-owner', 'focus-1', 'focus-2', 'focus-3', 'focus-4', 'next', 'prev', 'strip', 'labels']         ;
+export const ROLES = ['overview', 'grid', 'board', 'starting', 'brb', 'code', 'grafana', 'focus-owner', 'focus-1', 'focus-2', 'focus-3', 'focus-4', 'next', 'prev', 'strip', 'labels']         ;
                                           
 export const ROLE_NAMES                       = {
-  overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back', code: 'Code', 'focus-owner': 'Focus owner',
+  overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back', code: 'Code', grafana: 'Grafana', 'focus-owner': 'Focus owner',
   'focus-1': 'Focus slot 1', 'focus-2': 'Focus slot 2', 'focus-3': 'Focus slot 3', 'focus-4': 'Focus slot 4', next: 'Next', prev: 'Previous', strip: 'Strip', labels: 'Labels',
 };
 export const isRole = (v         )            => typeof v === 'string' && (ROLES                     ).includes(v);
@@ -14,8 +14,14 @@ export const isRole = (v         )            => typeof v === 'string' && (ROLES
                             
                                             
                            
+                              
   
-const SCENE                                = { overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back', code: 'Code' };
+const SCENE                                = { overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back', code: 'Code', grafana: 'Grafana' };
+/** The red mark: a press shows the card, not the window. No Grafana window is not one of these: the press opens it. */
+const CARD_WORDS                                                = {
+  code: { missing: 'no window', hidden: 'hidden', black: '' },
+  grafana: { down: 'not running', hidden: 'hidden', black: '' },
+};
 
 /** The command a key press sends; null when the key has nothing to do (an empty slot). */
 export function commandFor(role      , s       )                                       {
@@ -36,8 +42,9 @@ export function faceFor(role      , s       )       {
   const f = { title: ROLE_NAMES[role], sub: '', on: false, dim: false, red: false };
   if (SCENE[role]) {
     f.on = air === SCENE[role];
-    // the red mark: a press shows the card, not the editor (no window with the repository, or hidden because of its title)
-    if (role === 'code') { const st = s.code?.state; f.red = st === 'missing' || st === 'hidden' || st === 'black'; f.sub = st === 'missing' ? 'no window' : st === 'hidden' ? 'hidden' : ''; }
+    const st = role === 'code' ? s.code?.state : role === 'grafana' ? s.grafana?.state : undefined, word = CARD_WORDS[role]?.[st ?? ''];
+    f.red = word !== undefined;
+    f.sub = word ?? (st === 'opening' ? 'starting' : '');
   }
   else if (role === 'focus-owner') { f.title = 'Owner'; f.dim = s.layout?.owner === false; f.on = focusOn && s.layout?.focus === 'owner'; f.red = s.feeds?.find((x) => x.name === 'owner')?.state === 'black'; }
   else if (role === 'next') f.title = 'Next >';

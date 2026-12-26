@@ -63,7 +63,7 @@ test('http: state, the overlay and the cards are served; the event stream starts
 });
 
 test('http: a page gets its own scene only, and only when that changed; the Code page hears a beat; no state, no beat; an unknown scene is refused', async () => {
-  let s: any = { obs: { onAir: 'Grid' }, overlays: { Grid: { v: 1 }, Code: { v: 1 } } }, broken = false, push = (_: unknown) => {};
+  let s: any = { obs: { onAir: 'Grid' }, overlays: { Grid: { v: 1 }, Code: { v: 1 }, Grafana: { v: 5 } } }, broken = false, push = (_: unknown) => {};
   const seen: string[] = [];
   const c = await startControl({ run: async () => ({ ok: true, message: '' }), state: () => { if (broken) throw new Error('broken'); return s; }, onState: (f) => { push = f; return () => {}; }, pageSeen: (n) => seen.push(n) }, 0);
   const open = (path: string) => { const got: string[] = []; const r = http.get({ host: '127.0.0.1', port: c.port, path, headers: { host: `127.0.0.1:${c.port}` } }, (res) => res.on('data', (d) => got.push(...String(d).split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6))))); r.on('error', () => {}); return got; };
@@ -71,7 +71,7 @@ test('http: a page gets its own scene only, and only when that changed; the Code
   try {
     const grid = open('/events?scene=Grid'), code = open('/events?scene=Code'), deck = open('/events');
     await wait(150);
-    assert.deepEqual([grid, code, seen.sort()], [['{"overlay":{"v":1}}'], ['{"overlay":{"v":1}}'], ['Code', 'Grid']]);
+    assert.deepEqual([grid, code, seen.sort()], [['{"overlay":{"v":1}}'], ['{"overlay":{"v":1},"below":[{"v":5}]}'], ['Code', 'Grid']]);
     s = { ...s, obs: { onAir: 'Code' } }; push(s);
     s = { ...s, overlays: { ...s.overlays, Grid: { v: 2 } } }; push(s);
     await wait(100);
@@ -88,7 +88,7 @@ test('http: a page gets its own scene only, and only when that changed; the Code
     broken = false;
     assert.equal((await call(c.port, { method: 'GET', path: '/state?scene=Grid' })).body, '{"overlay":{"v":2}}');
     assert.equal((await call(c.port, { method: 'GET', path: '/state?scene=Focus' })).body, '{"overlay":null}');
-    for (const p of ['/overlay', '/state', '/events']) for (const bad of ['Nope', '__proto__', 'Starting%20soon']) assert.equal((await call(c.port, { method: 'GET', path: `${p}?scene=${bad}` })).code, 404, p + bad);
+    for (const p of ['/overlay', '/state', '/events']) for (const bad of ['Nope', '__proto__', 'Starting%20soon', 'Grafana']) assert.equal((await call(c.port, { method: 'GET', path: `${p}?scene=${bad}` })).code, 404, p + bad);
   } finally { await c.close(); }
 });
 

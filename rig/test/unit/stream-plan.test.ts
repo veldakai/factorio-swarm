@@ -24,13 +24,13 @@ test('an empty OBS: everything is made hidden first, nothing visible changes in 
   const p = planFor({ scenes: {}, inputs: {} }, desiredState(env()));
   assert.equal(p.needsRefresh, true);
   assert.deepEqual(p.commit, []);
-  assert.equal(types(p.prepare).filter((t) => t === 'CreateScene').length, 7);
+  assert.equal(types(p.prepare).filter((t) => t === 'CreateScene').length, 8);
   assert.ok(p.prepare.filter((r) => r.requestType !== 'CreateScene' && r.requestType !== 'SetInputAudioMonitorType').every((r) => r.requestData!.sceneItemEnabled === false));
   const inputs = p.prepare.filter((r) => r.requestType === 'CreateInput').map((r) => r.requestData!.inputName);
-  assert.deepEqual(inputs.sort(), ['feed:kit@13', 'feed:mira@12', 'feed:owner@11', 'swarm-board', 'swarm-card-brb', 'swarm-card-code', 'swarm-card-start', 'swarm-overlay-Board', 'swarm-overlay-Code', 'swarm-overlay-Focus', 'swarm-overlay-Grid', 'swarm-overlay-Overview', 'swarm-windows']);
+  assert.deepEqual(inputs.sort(), ['feed:kit@13', 'feed:mira@12', 'feed:owner@11', 'swarm-board', 'swarm-card-brb', 'swarm-card-code', 'swarm-card-grafana', 'swarm-card-start', 'swarm-overlay-Board', 'swarm-overlay-Code', 'swarm-overlay-Focus', 'swarm-overlay-Grid', 'swarm-overlay-Overview', 'swarm-windows']);
   // a shared source is created once and then added to the other scenes
   assert.equal(p.prepare.filter((r) => r.requestType === 'CreateInput' && r.requestData!.inputName === 'feed:mira@12').length, 1);
-  assert.equal(p.prepare.filter((r) => r.requestType === 'CreateSceneItem' && r.requestData!.sourceName === 'feed:mira@12').length, 4);
+  assert.equal(p.prepare.filter((r) => r.requestType === 'CreateSceneItem' && r.requestData!.sourceName === 'feed:mira@12').length, 5);
 });
 
 test('nothing changed: an empty plan, at both canvas sizes', () => {
@@ -96,9 +96,9 @@ test('the title bar crop follows the bound window size: none while unbound, then
 test('strip off hides the strip tiles by disabling them; a hidden agent is removed from every scene and its input', () => {
   const d0 = desiredState(env());
   const off = planFor(observedFrom(d0), desiredState(env({ strip: false })));
-  assert.deepEqual(types(off.commit), Array(4).fill('SetSceneItemEnabled'), 'two tiles in Focus and two in Code');
+  assert.deepEqual(types(off.commit), Array(6).fill('SetSceneItemEnabled'), 'two tiles in Focus, two in Code and two in Grafana');
   const gone = planFor(observedFrom(d0), desiredState(env({ agents: { follow: 'play', names: [], hidden: ['kit'] } }, ['mira', 'kit'])));
-  assert.equal(types(gone.commit).filter((t) => t === 'RemoveSceneItem').length, 5);
+  assert.equal(types(gone.commit).filter((t) => t === 'RemoveSceneItem').length, 6);
   assert.equal(types(gone.commit).filter((t) => t === 'RemoveInput').length, 1);
   assert.deepEqual(gone.prepare, []);
 });
@@ -114,8 +114,8 @@ test('only our own sources are removed: the owner\'s own items in the collection
 test('a scene left out of the layout is removed unless it is on air; the overlay stays on top (order fixed)', () => {
   const d = desiredState(env({ scenes: ['Overview', 'Focus'] }));
   const have = observedFrom(desiredState(env()));
-  assert.equal(types(planFor(have, d, 'Grid').commit).filter((t) => t === 'RemoveScene').length, 4);
-  assert.equal(planFor(have, d, 'Board').commit.filter((r) => r.requestType === 'RemoveScene').length, 4);
+  assert.equal(types(planFor(have, d, 'Grid').commit).filter((t) => t === 'RemoveScene').length, 5);
+  assert.equal(planFor(have, d, 'Board').commit.filter((r) => r.requestType === 'RemoveScene').length, 5);
   const noBoard = planFor(have, d, 'Board').commit.filter((r) => r.requestType === 'RemoveScene').map((r) => r.requestData!.sceneName);
   assert.ok(!noBoard.includes('Board'));
   const d2 = desiredState(env());
@@ -265,11 +265,12 @@ const PAGED = ['Overview', 'Focus', 'Grid', 'Board', 'Code'];
 test('overlay pages: each scene shows its own on top; the others are kept running outside the canvas, in the plain cards too; none for a scene left out', () => {
   const d = desiredState({ ...env(), audio: ['swarm-mic'] });
   for (const s of d.scenes) {
+    const page = s.name === 'Grafana' ? 'Code' : s.name; // these two share one
     const o = s.items.filter((i) => i.source.startsWith('swarm-overlay'));
     assert.deepEqual(o.map((i) => i.source).sort(), PAGED.map((n) => 'swarm-overlay-' + n).sort(), s.name);
     const seen = o.filter((i) => i.rect!.x < 1920);
-    assert.deepEqual(seen.map((i) => [i.source, i.rect]), PAGED.includes(s.name) ? [['swarm-overlay-' + s.name, { x: 0, y: 0, w: 1920, h: 1080 }]] : [], s.name);
-    if (seen.length) assert.deepEqual(s.items.slice(-2).map((i) => i.source), ['swarm-overlay-' + s.name, 'swarm-mic']);
+    assert.deepEqual(seen.map((i) => [i.source, i.rect]), PAGED.includes(page) ? [['swarm-overlay-' + page, { x: 0, y: 0, w: 1920, h: 1080 }]] : [], s.name);
+    if (seen.length) assert.deepEqual(s.items.slice(-2).map((i) => i.source), ['swarm-overlay-' + page, 'swarm-mic']);
   }
   assert.deepEqual(desiredState(env({ scenes: ['Grid', 'Be right back'] })).inputs.filter((i) => i.name.startsWith('swarm-overlay')).map((i) => i.name), ['swarm-overlay-Grid']);
   assert.ok(!desiredState(env({ scenes: ['Be right back'] })).inputs.some((i) => i.name.startsWith('swarm-overlay')));
@@ -280,7 +281,7 @@ test('Focus: its page is as high as one canvas per game that can be in focus; OB
   for (const canvas of [{ w: 1920, h: 1080 }, { w: 2560, h: 1440 }]) {
     const at = (over: Partial<Layout>) => desiredState(env(over, agents, windows, canvas));
     const cut = (d: Desired) => d.scenes.find((s) => s.name === 'Focus')!.items.find((i) => i.source === 'swarm-overlay-Focus')!.cut!;
-    for (const i of at({}).inputs.filter((x) => x.name.startsWith('swarm-overlay-'))) assert.equal(i.settings.height, i.name.endsWith('Focus') ? canvas.h * 5 : canvas.h, i.name);
+    for (const i of at({}).inputs.filter((x) => x.name.startsWith('swarm-overlay-'))) assert.equal(i.settings.height, canvas.h * (i.name.endsWith('Focus') ? 5 : i.name.endsWith('Code') ? 2 : 1), i.name);
     ['owner', ...agents].forEach((focus, k) => { const c = cut(at({ focus })); assert.deepEqual(c, { top: k * canvas.h, bottom: (4 - k) * canvas.h }, focus); });
     assert.equal(cut(at({ focus: 'bo', owner: { enabled: false, label: 'You' } })).top, 3 * canvas.h, 'no owner: the first agent has the first frame');
     assert.equal(cut(at({ focus: 'gone' })).top, 0, 'an unknown focus is the first feed, as in the picture');

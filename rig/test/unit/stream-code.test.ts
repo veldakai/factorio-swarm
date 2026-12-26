@@ -52,7 +52,7 @@ test('judge: only an allowed VS Code window; unknown, empty or another applicati
 test('layout: code defaults, a file from before the Code scene gets it, bad values are named', () => {
   assert.deepEqual(parseLayout('{}').code, RULE);
   assert.ok(parseLayout('{"scenes":["Overview"]}').scenes.includes('Code'));
-  assert.deepEqual(parseLayout('{"scenes":["Overview"],"code":{}}').scenes, ['Overview'], 'left out on purpose');
+  assert.deepEqual(parseLayout('{"scenes":["Overview"],"code":{},"grafana":{}}').scenes, ['Overview'], 'left out on purpose');
   assert.deepEqual(parseLayout('{"code":{"folder":"x","hide":["diary"]}}').code, { folder: 'x', hide: ['diary'] });
   assert.throws(() => parseLayout('{"code":{"folder":" "}}'), /code\.folder/);
   assert.throws(() => parseLayout('{"code":{"hide":["ok",""]}}'), /code\.hide/);

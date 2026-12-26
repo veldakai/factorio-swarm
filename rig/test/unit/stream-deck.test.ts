@@ -15,7 +15,7 @@ const S: State = { obs: { connected: true, onAir: 'Focus' }, layout: { focus: 'k
 
 test('keys: every role sends the right command', () => {
   assert.deepEqual(ROLES.map((r) => commandFor(r, S)), [
-    { cmd: 'overview' }, { cmd: 'grid' }, { cmd: 'board' }, { cmd: 'starting' }, { cmd: 'brb' }, { cmd: 'code' }, { cmd: 'focus', arg: 'owner' },
+    { cmd: 'overview' }, { cmd: 'grid' }, { cmd: 'board' }, { cmd: 'starting' }, { cmd: 'brb' }, { cmd: 'code' }, { cmd: 'grafana' }, { cmd: 'focus', arg: 'owner' },
     { cmd: 'focus', arg: 'mira' }, { cmd: 'focus', arg: 'kit' }, null, null, { cmd: 'focus', arg: 'next' }, { cmd: 'focus', arg: 'prev' }, { cmd: 'strip', arg: 'toggle' }, { cmd: 'labels', arg: 'toggle' },
   ]);
 });
@@ -44,6 +44,17 @@ test('keys: Code is green on air, marked red without a window or when hidden for
   assert.deepEqual(at('Code', 'hidden'), { title: 'Code', sub: 'hidden', on: true, dim: false, red: true });
   assert.equal(at('Code').red, false);
   assert.equal(faceFor('code', { obs: { connected: false } }).sub, 'OBS off');
+});
+
+test('keys: Grafana is green on air, says hidden, starting or not running, and has no red mark without a window: the press opens it', () => {
+  const at = (onAir: string, state?: string) => { const f = faceFor('grafana', { ...S, obs: { connected: true, onAir }, ...(state ? { grafana: { state } } : {}) }); return [f.title, f.sub, f.on, f.red]; };
+  assert.deepEqual(at('Grafana', 'live'), ['Grafana', '', true, false]);
+  assert.deepEqual(at('Focus', 'ready'), ['Grafana', '', false, false]);
+  assert.deepEqual(at('Focus', 'missing'), ['Grafana', '', false, false]);
+  assert.deepEqual(at('Grafana', 'opening'), ['Grafana', 'starting', true, false]);
+  assert.deepEqual(at('Grafana', 'hidden'), ['Grafana', 'hidden', true, true]);
+  assert.deepEqual(at('Focus', 'down'), ['Grafana', 'not running', false, true]);
+  assert.deepEqual(at('Focus'), ['Grafana', '', false, false], 'an older server');
 });
 
 /** A bare WebSocket server for the plugin to register with, like the Stream Deck app. */

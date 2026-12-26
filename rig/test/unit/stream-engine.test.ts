@@ -68,7 +68,7 @@ test('engine: builds the scenes for two agents and a missing owner game, then st
 test('engine: every command works and returns fast', async () => {
   const r = await rig({ windows: () => ({ mira: 12, kit: 13, juno: 14 }) });
   try {
-    await until('built', () => r.m.scenes.get('Grid')?.length === 9);
+    await until('built', () => r.m.scenes.get('Grid')?.length === 10);
     const timed = async (cmd: string, arg?: string) => { const t = Date.now(); const res = await r.engine.run({ cmd, ...(arg ? { arg } : {}) }); assert.ok(res.ok, `${cmd}: ${res.message}`); assert.ok(Date.now() - t < 1000, `${cmd} took ${Date.now() - t} ms`); return res; };
     for (const [c, scene] of [['overview', 'Overview'], ['grid', 'Grid'], ['board', 'Board'], ['starting', 'Starting soon'], ['brb', 'Be right back']]) { await timed(c); assert.equal(r.program(), scene); }
     await timed('focus', 'kit');
@@ -125,7 +125,7 @@ test('engine: add and remove follow the play session with no command; a restarte
 test('engine: an edit of the layout file is followed; a bad edit is reported and ignored', async () => {
   const r = await rig({ layout: {} });
   try {
-    await until('built', () => r.m.scenes.get('Grid')?.length === 9);
+    await until('built', () => r.m.scenes.get('Grid')?.length === 10);
     fs.writeFileSync(r.layoutPath, layoutText({ ...DEFAULT_LAYOUT, owner: { enabled: false, label: 'x' } }));
     await until('owner gone', () => !r.engine.state().feeds.some((f) => f.name === 'owner'));
     fs.writeFileSync(r.layoutPath, '{"strip": "maybe"}');
@@ -318,7 +318,7 @@ test('engine: the state carries labelScale and labelOpacity from the layout file
 });
 
 // ----- one overlay per scene -----
-const GAMES = ['Overview', 'Focus', 'Grid', 'Board', 'Code'];
+const GAMES = ['Overview', 'Focus', 'Grid', 'Board', 'Code', 'Grafana'];
 
 test('engine: the overlay of every scene is the same whatever is on air', async () => {
   const r = await rig();
@@ -330,20 +330,21 @@ test('engine: the overlay of every scene is the same whatever is on air', async 
     const was = e.onAir, before = JSON.stringify(r.engine.state().overlays);
     assert.deepEqual(Object.keys(JSON.parse(before)), GAMES);
     for (const codeUp of [false, true]) for (const fine of [false, true]) {
-      Object.assign(e, { codeUp, code: { window: 70, ok: fine, why: '', matches: 1 }, codeGood: fine ? 2 : 0 });
+      for (const d of e.desks) Object.assign(d, { up: codeUp, seen: { window: 70, ok: fine, why: '', matches: 1 }, good: fine ? 2 : 0 });
       const all = ['', 'Starting soon', 'Be right back', 'A scene of the owner', ...GAMES].map((s) => { e.onAir = s; return JSON.stringify(r.engine.state().overlays); });
       assert.equal(new Set(all).size, 1, `codeUp ${codeUp}, title fine ${fine}`);
-      assert.equal(JSON.parse(all[0]).Code.cover, codeUp && !fine, 'the cover is decided off air as well');
+      for (const s of ['Code', 'Grafana']) assert.equal(JSON.parse(all[0])[s].cover, codeUp && !fine, 'the cover is decided off air as well');
       assert.ok(GAMES.slice(0, 4).every((s) => JSON.parse(all[0])[s].cover === false));
     }
-    Object.assign(e, { onAir: was, codeUp: false });
+    e.onAir = was;
+    for (const d of e.desks) d.up = false;
   } finally { await r.stop(); }
 });
 
 test('engine: a scene switch alone is one request to OBS and changes no scene item; a switch by hand in OBS is none', async () => {
   const r = await rig();
   try {
-    await until('built', () => r.m.scenes.get('Grid')?.length === 9);
+    await until('built', () => r.m.scenes.get('Grid')?.length === 10);
     await new Promise((x) => setTimeout(x, 500));
     const items = () => JSON.stringify([[...r.m.scenes], [...r.m.inputs]]);
     const held = items();
@@ -377,7 +378,7 @@ test('engine: labels, cards and placeholders of each scene', async () => {
         ['owner', 'human-wellczech', 'down', 'none', ''], ['mira', 'computer-mira', 'live', 'large', 'Mine iron', ''], kit,
         ['owner', 'human-wellczech', 'down', 'none', ''], mira, ['kit', 'computer-kit', 'down', 'large', 'Mine iron', 'Nauvis · fighter']],
       Grid: [['mira', 'computer-mira', 'live', 'card', 'Mine iron', ''], ['kit', 'computer-kit', 'down', 'card', 'Mine iron', 'Nauvis · fighter']],
-      Board: [owner], Code: [['Code', 'VS Code', 'down', 'label', ''], mira, kit],
+      Board: [owner], Code: [['Code', 'VS Code', 'down', 'label', ''], mira, kit], Grafana: [['Grafana', '', 'down', 'none', ''], mira, kit],
     });
   } finally { await r.stop(); }
 });
@@ -385,7 +386,7 @@ test('engine: labels, cards and placeholders of each scene', async () => {
 test('engine: the page of Focus is the same whatever the focus, so a new focus is only OBS moving picture and card in one batch', async () => {
   const r = await rig({ windows: () => ({ mira: 12, kit: 13 }), engine: { where: () => 'Nauvis · fighter', why: (a: string) => (a === 'kit' ? 'The nest is in the smoke' : '') } });
   try {
-    await until('built', () => r.m.scenes.get('Focus')?.length === 9);
+    await until('built', () => r.m.scenes.get('Focus')?.length === 10);
     await until('texts', () => r.engine.state().overlays.Focus.tiles.some((t) => t.why));
     assert.ok((await r.engine.run({ cmd: 'focus', arg: 'mira' })).ok);
     await new Promise((x) => setTimeout(x, 300));
@@ -409,7 +410,7 @@ test('engine: the page of Focus is the same whatever the focus, so a new focus i
 test('engine: the shared overlay of an earlier version stays until every new page has run for a second, then it goes', async () => {
   const r = await rig();
   try {
-    await until('built', () => r.m.scenes.get('Grid')?.length === 9);
+    await until('built', () => r.m.scenes.get('Grid')?.length === 10);
     r.m.handler('CreateInput', { sceneName: 'Grid', inputName: 'swarm-overlay', inputKind: 'browser_source', inputSettings: { url: 'http://127.0.0.1:4470/overlay?v=old' }, sceneItemEnabled: true });
     assert.ok((await r.engine.run({ cmd: 'apply' })).ok);
     assert.ok(r.m.inputs.has('swarm-overlay'), 'no page has asked for its state');
@@ -420,6 +421,6 @@ test('engine: the shared overlay of an earlier version stays until every new pag
     r.engine.pageSeen('Code');
     await until('removed', () => !r.m.inputs.has('swarm-overlay'));
     assert.ok(Date.now() - t >= 950, `after ${Date.now() - t} ms`);
-    assert.equal(r.m.scenes.get('Grid')!.length, 9);
+    assert.equal(r.m.scenes.get('Grid')!.length, 10);
   } finally { await r.stop(); }
 });

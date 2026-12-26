@@ -4,7 +4,7 @@ You, plus up to four AI agents, each in its own game window, shown by OBS. You s
 or the `swarm stream` commands, while the stream runs. Nothing here starts or stops a stream, a recording, the virtual camera or the
 replay buffer: those stay yours (the Elgato OBS plugin keys). The tool has no code that calls them.
 
-Status: layout, scenes (Code included), commands, labels, placeholders, mic copy, profile copy, resolution switch and Stream Deck plugin are built and
+Status: layout, scenes (Code and Grafana included), commands, labels, placeholders, mic copy, profile copy, resolution switch and Stream Deck plugin are built and
 tested (unit tests with a fake OBS; live against OBS 32.1.2). Agent windows are captured live on and off the active macOS Space, and
 your own Steam game is captured (see Capture). Nothing captures the whole desktop, picture or sound (see Audio). Not verified: importing the Stream
 Deck profile, a full session with a live stream, and that your game's sound reaches the meter (your game was muted when tried).
@@ -68,9 +68,10 @@ Status: unit tests with fakes (`stream-play.test.ts`). Not verified: `--stream` 
 | Grid | The agents as equal tiles, without your game (its sound stays on) and without pages |
 | Board | [The team board](#the-team-board) full screen with the focused game as an inset |
 | Code | The VS Code window that has this repository open, full screen (bars at the sides when its shape differs), the agents as a small strip along the bottom (`strip off` hides it). See [VS Code on stream](#vs-code-on-stream-what-is-shown-and-what-is-not) |
+| Grafana | Our own Grafana window, full screen, to click through live; the agents as the same strip. See [Grafana on stream](#grafana-on-stream) |
 | Starting soon, Be right back | Plain cards |
 
-Layer order in every scene, bottom to top: the board page (Code: its card, then the VS Code window), feeds from the largest rectangle to the smallest (so the full-canvas focused feed is under the strip tiles), the overlay, audio. The plan sets the order in the same batch as the transforms, only when it differs.
+Layer order in every scene, bottom to top: the board page (Code and Grafana: the card, then the window), feeds from the largest rectangle to the smallest (so the full-canvas focused feed is under the strip tiles), the overlay, audio. The plan sets the order in the same batch as the transforms, only when it differs.
 
 In Grid every agent has a card at the bottom left of its picture: name, place and role, and what it is doing (the first rows of the strip in Overview).
 In Focus the agent that fills the canvas has the same card with a smaller line for why, at the top left: the bottom edge belongs to the strip, the
@@ -90,7 +91,7 @@ scene, whatever is on air. A scene switch is one OBS request, and picture and la
 | Focus moves to another game | The page of Focus is five canvases high and holds one frame per game, each with its own card. OBS shows one frame (a crop), and moves it in the batch that moves the pictures. The page draws nothing then. Seen with a fake OBS and in headless Chrome only |
 | State | Pushed (`/events?scene=SCENE`): a page hears only changes of its own scene. While the stream is broken it asks `/state?scene=SCENE` every 0.7 s |
 | Coming from the one shared overlay | The old input `swarm-overlay` stays under the new pages until each of them has run for a second, then it is removed |
-| Limit | A browser opens at most six connections to one address, and the five pages hold five. A sixth scene with a page needs another way (one connection for several pages) |
+| Limit | A browser opens at most six connections to one address, and the five pages hold five. So Grafana has no page of its own: the page of Code is two canvases high and holds a frame for each, covered one by one (`page` in the table `SCENE_OVERLAYS`) |
 
 ## Commands
 
@@ -102,9 +103,10 @@ All return in well under a second (3 to 70 ms measured) and are safe while live.
 | `swarm stream check` | The same, plus which agent clients are in a capturable profile, the profile (and whether it is incomplete), the page of the Board scene (`drawn`; `NO NEWS`: drawn, but the tile server does not give our page its content; `BLANK`; or `not known` while a scene of your own is on air) and the microphone: present, muted or not, level seen within 2 s. No level: check the macOS microphone permission for OBS and the device's own mute |
 | `swarm stream overview \| grid \| board \| starting \| brb` | Put that scene on air |
 | `swarm stream code` | Put the Code scene on air (about 0.5 s: the window's title is read twice first) and say whether the window or its card is shown. `status` and `check` have a `code` line: `ready`, `live`, `black`, `missing` or `HIDDEN`, why, and whether several windows match |
+| `swarm stream grafana` | The same as the Grafana key: put the Grafana scene on air and bring its window to the front, or open the window when there is none. `status` and `check` have a `grafana` line: `ready`, `live`, `black`, `missing`, `opening`, `HIDDEN` or `DOWN`, and why |
 | `swarm stream focus NAME\|owner\|next\|prev` | Focus scene with that game full screen |
 | `swarm stream add NAME \| remove NAME` | Show or hide an agent (at most four) |
-| `swarm stream rebind NAME` | Replace one game feed's capture with a fresh input (when its picture stays black); `rebind code` for the VS Code window |
+| `swarm stream rebind NAME` | Replace one game feed's capture with a fresh input (when its picture stays black); `rebind code` and `rebind grafana` for those windows |
 | `swarm stream strip on\|off`, `labels on\|off` | The Focus strip, the name labels |
 | `swarm stream apply` | Make OBS match the layout now (also switches to the collection when nothing is live) |
 | `swarm stream obs` | Start OBS in the background in our profile and collection (see setup) |
@@ -129,7 +131,8 @@ A mistake is reported in `status` and the last good layout stays. The commands a
 | `labelScale`, `labelOpacity` | Label size (default 0.75, 0.4 to 1.5) and opacity of the whole label (default 0.8, 0.3 to 1); followed live within seconds; a bad value is clamped or replaced by the default and `check` says so |
 | `code.folder` | The folder name the VS Code title must show (default `factorio-swarm`) |
 | `code.hide` | Words that hide the VS Code window while its title contains one (any case), added to the built-in list, for example `["diary", "invoice"]` |
-| `scenes` | Which of the seven scenes exist. A file from before the Code scene (no `code` key) gets it without a change |
+| `grafana.url` | The page the Grafana window opens with (default `http://127.0.0.1:3030/`, the Home dashboard); only this Grafana is accepted |
+| `scenes` | Which of the eight scenes exist. A file from before the Code or the Grafana scene (no `code` or `grafana` key) gets it without a change |
 
 The live dashboard in a tile: `"pages":[{"name":"dash","label":"Live","url":"http://127.0.0.1:3030/d/swarm-stream-team/x?orgId=1&kiosk&_dash.hideTimePicker=true&_dash.hideVariables=true&_dash.hideLinks=true","w":640,"h":360}]`
 (readable at 640 x 360 in a Grid tile: checked on a screenshot of the scene). The existing wide pages are made for 1920 x 300 and 640 x 1080 ([observability.md](observability.md#stream)).
@@ -228,17 +231,47 @@ what was sent is sent.
 | On another Space, or behind a full-screen app | Not tested. Expect the picture to freeze while the title goes on changing, so an old picture could stay on air under a harmless title: keep VS Code on the Space you work in |
 | Minimised | Not tested |
 
+## Grafana on stream
+
+The Grafana key (or `swarm stream grafana`) shows a real Grafana window in which you click with the mouse. Status: unit tests with a fake OBS; titles
+and the block on other addresses tried in headless Chrome 159 with Grafana 13.4. Not verified: the window itself, its capture in OBS, and coming to the front.
+
+| At a press | What happens |
+| --- | --- |
+| No window yet | The scene goes on air with a card, *Grafana is starting*, and the window opens in front of you. The picture follows by itself, about 5 s later (expected, not measured) |
+| The window is there | The scene goes on air with it (about half a second), and the window comes to the front. If macOS refuses that, the command says so: click the second Chrome icon in the Dock |
+| Grafana does not run | The card says *Grafana is not running* and the key has a red mark. Nothing is started: `swarm obs up` does it |
+
+The window is opened or raised by a press only, never by the server on its own or by a scene chosen in OBS.
+
+| Part | How |
+| --- | --- |
+| The window | Google Chrome as an application window: no tabs, no address bar, no bookmarks. It has its own data folder, `runtime/stream/grafana-browser`, so nothing of your everyday Chrome is in it. 1440 x 810 points with its title bar (16:9, no bars); another size gets bars at the sides |
+| Signed in | No: an anonymous viewer. Do not sign in there: it is on stream. The login page itself is hidden |
+| Other sites | Cannot be opened: the window reaches `127.0.0.1:3030` only (every other address goes to a proxy that does not exist). A link elsewhere shows an error page, which is hidden too |
+| Which window may be shown | One of the application Google Chrome, of the process with our data folder, with a title that ends in ` - Grafana`, while Grafana answers. Your own Chrome is never captured, not even with Grafana open |
+| Anything else or unknown | The card, *Grafana, back in a moment*. The rules and times are those of [Code](#vs-code-on-stream-what-is-shown-and-what-is-not): titles read every 250 ms on air, a new capture at each showing, hidden when the server stops, covered when it is silent |
+| A click to another dashboard | Stays on air: the title ends in ` - Grafana` all the time. A reload of the page (cmd-R) is hidden for a moment |
+| Grafana stops while on air | Hidden after two refused requests, 2 to 4 s |
+| Mouse and sound | The pointer is in the picture; the sound is muted |
+| Close it | Close the window as any other. The control server leaves it open when it stops |
+
+**Full screen and Spaces** (what macOS does by its own rules, not tested here). A new window opens on the Space you are on. From a full-screen game macOS takes you to a
+desktop Space, and to the Space of the window when it exists already; your own game's tile stands still until you go back ([Known limits](#known-limits)).
+The Grafana window made full screen has the shape of your display, so it gets bars.
+
 ## Stream Deck keys (Stream Deck XL, 8 x 4)
 
 | Row | Keys left to right |
 | --- | --- |
 | 1 | Overview, Grid, Board, Starting soon, Be right back, Code, Strip, Labels |
-| 2 | Focus owner, Focus slot 1, 2, 3, 4, (empty), Previous, Next |
+| 2 | Focus owner, Focus slot 1, 2, 3, 4, Grafana (below Code), Previous, Next |
 | 3 and 4 | Free: put your Elgato OBS start and stop keys here |
 
 A key shows its state, pushed from the control server: green when its scene is on air or its game is focused, the agent's name on a slot key, a dimmed key for
 an empty slot, a red mark when that feed is black, "OBS off" when OBS is not connected. Code has a red mark and the words
-"no window" or "hidden" when a press would show the card instead of VS Code.
+"no window" or "hidden" when a press would show the card instead of VS Code. Grafana has the red mark with "not running" or "hidden", and says "starting" while its window opens;
+without a window it has no mark, since the press opens one.
 
 To add a key to a profile you already use: drag *Stream key* onto a free slot and choose its role. Importing the profile file again makes a second profile, it does not change
 the first. A new plugin version is picked up when you double-click the plugin file again, or when the Stream Deck app starts. A key press that cannot run shows the alert icon.
@@ -252,8 +285,8 @@ Agent game clients start with `--disable-audio` and are silent.
 | Source | Carries | Heard in |
 | --- | --- | --- |
 | `swarm-mic` (microphone, copied from your collection with device, volume, balance, monitoring, sync and filters) | Your voice | Every scene |
-| `feed:Code@WINDOW` (VS Code) | Muted | Never |
-| `feed:owner@WINDOW` (window capture of your Steam game) | The sound of that window's application only, from the same capture that gives the picture | Overview, Focus, Grid, Board, Code, also where your tile is hidden (kept enabled just outside the canvas, because a source is heard only while enabled in the scene on air). Not in Starting soon and Be right back |
+| `feed:Code@WINDOW` (VS Code), `feed:Grafana@WINDOW` | Muted | Never |
+| `feed:owner@WINDOW` (window capture of your Steam game) | The sound of that window's application only, from the same capture that gives the picture | Overview, Focus, Grid, Board, Code, Grafana, also where your tile is hidden (kept enabled just outside the canvas, because a source is heard only while enabled in the scene on air). Not in Starting soon and Be right back |
 | `feed:NAME@WINDOW` (agent windows) | Nothing (clients have no audio) | Where the agent is shown |
 | Page sources (labels, board, dashboard, cards) | Nothing | |
 
