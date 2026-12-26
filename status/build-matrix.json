@@ -3008,7 +3008,7 @@
           "title": "Fulgora: first base with exact places, layouts, cargo lists and playbook",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "review of playbook and layouts"
+          "note": "the build line before this should have been fix; the four playbook gaps are closed on branch fulgora-base-2, ready for review"
         },
         {
           "id": "nauvis-foundry-1",
