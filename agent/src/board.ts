@@ -322,10 +322,13 @@ const NOT_DONE = /\b(not (yet|all|every)|not (been )?(started|done|finished|buil
 /** Said of the goal or its number, not of anything else in the report: it is wrong, or cannot be reached. */
 const SUBJECT = '(?:goal|number|target|rate|order)', CANNOT = "can(?:not| not|['’]t)";
 const BAD = '(?:wrong|mistaken|too high|impossible|not possible|unreachable|not reachable|out of reach|no longer (?:needed|wanted))';
-const NO_GOAL = new RegExp(`\\b${SUBJECT}\\b(?: (?:of|for|on|in) [^.;,:]{1,40}?)? (?:(?:(?:is|are|was|seems|looks) (?:(?:simply|far|clearly|just|still|really|way) )*${BAD}|makes no sense)\\b|${CANNOT} (?:be )?(?:reached|met|held)\\b)`
-  + `|\\b(?:wrong|impossible|unreachable) ${SUBJECT}\\b|\\b${CANNOT} (?:reach|meet|hold) (?:the|this|that|its|a) (?:[\\w-]+ )?${SUBJECT}\\b`, 'i');
+/** "order" takes no "of ...": "the order of the drills is wrong" and "in the wrong order" are about something else. */
+const OF = '(?: (?:for|on|in) [^.;,:]{1,40}?| of [^.;,:]{1,40}?)?', NAMED = `(?:(?:goal|target|rate)\\b${OF}|number(?: of (?:the|this|that) (?:goal|order))?|order)`;
+const UNREACHABLE = '(?:impossible|not possible|unreachable|not reachable|out of reach)', NOT_MET = `${CANNOT} (?:be )?(?:reached|met|held)`;
+const NO_GOAL = new RegExp(`\\b${NAMED}(?: (?:(?:(?:is|are|was|seems|looks) (?:(?:simply|far|clearly|just|still|really|way) )*${BAD}|${UNREACHABLE}|makes no sense)\\b|${NOT_MET}\\b))`
+  + `|\\b(?:it|a minute) ${NOT_MET}\\b|\\b(?:wrong|impossible|unreachable) (?:goal|number|target|rate)\\b|\\b${CANNOT} (?:reach|meet|hold) (?:the|this|that|its|a) (?:[\\w-]+ )?${SUBJECT}\\b`, 'i');
 /** First in the note of a report that was not taken, so that the cut of a note in a prompt leaves it. */
-const HOW_OUT = 'If the goal is wrong or cannot be reached, report done again and say so.';
+const HOW_OUT = 'If the goal is wrong or cannot be reached, report done again and say "the goal cannot be reached", and why.';
 const MAX_NOTES = 3;
 const needOf = (p: Plan, agent: string): Need | undefined => (p.notes?.length ? p.needs?.[agent] : undefined);
 /** A plan as a human reads it, with the agents' reports on it. */
@@ -3182,7 +3185,7 @@ export class Board {
         said = `${HOW_OUT} [still open: ${check.said}] ${said}`.slice(0, NOTE_CHARS);
         p.notes = [...(p.notes ?? []), { by: agent, at: this.now(), line: said }].slice(-MAX_NOTES);
         emit({ kind: 'order_noted', agent, plan: id, text: said, short: true, ...numbers });
-        return { ok: false, reason: `${id} stays open: ${check.said}, so the goal is not reached yet. Your words are kept as a note. What holds it back now is your next work. Only if the goal is wrong or cannot be reached: board_done again and say why.` };
+        return { ok: false, reason: `${id} stays open: ${check.said}, so the goal is not reached yet. Your words are kept as a note. What holds it back now is your next work. ${HOW_OUT}` };
       }
       if (check) said = add(check.state === 'reached' ? check.said : `not checked: ${check.said}`);
       (p.reports ??= []).push({ by: agent, at: this.now(), state, line: said });

@@ -71,6 +71,7 @@ test("another goal is not the order's own: recorded orders of the first game", (
   ] as const) assert.deepEqual(goalRates(text), plan === 'p7874' ? undefined : [], plan);
   const items = (text: string) => goalRates(text)?.map((r) => r.item);
   assert.deepEqual(items('1) lay the belt. 2) set the drills. Your goal: 20 coal a minute.'), ['coal'], 'its own, though after the jobs');
+  for (const own of ['Goal: 20 coal a minute.', 'Done = 20 coal a minute.']) assert.deepEqual(goalRates(`1) lay the belt. 2) set the drills. ${own}`)?.map((r) => [r.perMinute, r.item]), [[20, 'coal']], own);
   assert.deepEqual(items('Your goal: 20 coal a minute. Then your next goal is 5 stone a minute.'), ['coal']);
 });
 
@@ -83,19 +84,24 @@ test('the escape is about the goal or its number, on both paths', async (t) => {
   };
   const open = async (id: string) => (await b.orders('ada')).some((p) => p.id === id);
   for (const [path, say] of Object.entries(paths)) {
-    for (const other of ['Rate is up, I removed the wrong inserter', 'flying out was not possible']) {
+    for (const other of ['Rate is up, I removed the wrong inserter', 'flying out was not possible', 'the order of the drills is wrong', 'the drills stand in the wrong order']) {
       const id = await post();
       await say(id, 'it is built'); await say(id, other); await say(id, other);
       assert.ok(await open(id), `${path}: ${other}`);
     }
-    for (const why of ['The goal cannot be reached', 'the number of the goal is far too high', 'we cannot reach that rate: no stone']) {
+    for (const why of ['The goal cannot be reached', 'the number of the goal is far too high', 'we cannot reach that rate: no stone', 'it cannot be reached', '20 a minute cannot be reached', 'Goal not reachable: no stone']) {
       const id = await post();
       await say(id, why);
       assert.ok(await open(id), `${path}, the first word: ${why}`);
-      assert.match((await b.orders('ada')).find((p) => p.id === id)!.notes!.at(-1)!.line, /^If the goal is wrong or cannot be reached, report done again and say so\./);
+      assert.match((await b.orders('ada')).find((p) => p.id === id)!.notes!.at(-1)!.line, /^If the goal is wrong or cannot be reached, report done again and say "the goal cannot be reached", and why\./);
       await say(id, why);
       assert.ok(!await open(id), `${path}, the second: ${why}`);
     }
+    // The sentence the note quotes is taken, word for word.
+    const id = await post();
+    await say(id, 'it is built');
+    await say(id, /say "([^"]+)"/.exec((await b.orders('ada')).find((p) => p.id === id)!.notes!.at(-1)!.line)![1]!);
+    assert.ok(!await open(id), `${path}: the quoted sentence`);
   }
 });
 
@@ -119,7 +125,7 @@ test('board_done below the number: the order stays open with the words as a note
   assert.equal(first.ok, false);
   assert.match(first.reason!, /stays open: 14\.1 of 20 production-science-pack a minute used on nauvis.*What holds it back now is your next work/);
   assert.doesNotMatch(first.reason!, /\n/);
-  assert.equal((await b.orders('ada'))[0]!.notes!.at(-1)!.line, 'If the goal is wrong or cannot be reached, report done again and say so. [still open: 14.1 of 20 production-science-pack a minute used on nauvis (10m window)] rails 137 a minute, 200 not yet reached');
+  assert.equal((await b.orders('ada'))[0]!.notes!.at(-1)!.line, 'If the goal is wrong or cannot be reached, report done again and say "the goal cannot be reached", and why. [still open: 14.1 of 20 production-science-pack a minute used on nauvis (10m window)] rails 137 a minute, 200 not yet reached');
   assert.equal((await report(id, 'all machines stand, it is done now')).ok, false, 'the same word again is no reason');
   assert.equal((await report(id, 'the wrong inserter is gone, done')).ok, false, 'wrong, but not the goal');
   used = 20;
@@ -150,7 +156,7 @@ test('a long reason leaves room for the number, and an order with a new text beg
   const id = r.posted[0]!.id, seen = { state: 'short' as const, said: '14 of 20 packs' };
   await b.report(id, 'ada', 'done', 'x'.repeat(900), undefined, seen);
   const line = (await b.orders('ada'))[0]!.notes![0]!.line;
-  assert.ok(line.length <= 600 && line.startsWith('If the goal is wrong or cannot be reached, report done again and say so. [still open: 14 of 20 packs] xxx'), line);
+  assert.ok(line.length <= 600 && line.startsWith('If the goal is wrong or cannot be reached, report done again and say "the goal cannot be reached", and why. [still open: 14 of 20 packs] xxx'), line);
   await b.editPlan('human:lead', id, 'NOW ada: Goal: 5 coal a minute.');
   assert.equal((await b.report(id, 'ada', 'done', 'the goal is wrong', undefined, seen)).ok, false);
 });
