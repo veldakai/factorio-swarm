@@ -7,7 +7,8 @@ export type End = { x: number; y: number; type: string; wires: { red: string[]; 
 export type WireState = {
   from?: End; to?: End;
   wired: boolean; reach: boolean; distance: number; longest: number;
-  condition?: { on: boolean; item?: string; comparator: string; count: number };
+  condition?: { on: boolean; item?: string; comparator: string; count: number; /** The second signal, when it compares with one instead of the number. */ second?: string };
+  /** Whether from has an enable/disable condition at all (a chest has none). */ switchable?: boolean;
   /** The value of the condition's signal on the wires of from. */ signal?: number;
   status?: string; /** Whether the far thing puts its contents on the wire; absent when it cannot be told. */ sends?: boolean;
   hand: string;
@@ -16,6 +17,11 @@ export type WireState = {
 const LUA = `local P = game.get_player(A.player)
 local surf, D = P.surface, defines
 local ids = {red = D.wire_connector_id.circuit_red, green = D.wire_connector_id.circuit_green}
+-- The things whose window has "enable/disable"; chests, walls, speakers and rail signals have none.
+local SWITCH = {inserter=true, ['assembling-machine']=true, furnace=true, lamp=true, ['transport-belt']=true, ['mining-drill']=true, pump=true, ['offshore-pump']=true,
+  ['ammo-turret']=true, ['electric-turret']=true, ['fluid-turret']=true, ['artillery-turret']=true, turret=true, ['train-stop']=true, boiler=true, loader=true,
+  ['loader-1x1']=true, ['land-mine']=true, ['asteroid-collector']=true, ['agricultural-tower']=true}
+local function signal(s) if s and s.name then return (s.type or 'item') == 'item' and s.name or s.type .. ':' .. s.name end end
 local function find(t)
   local q = {name = t.name, position = {t.x, t.y}, force = P.force, limit = 1}
   local e = surf.find_entities_filtered(q)[1]
@@ -39,12 +45,14 @@ local a, b = find(A.from), A.to and find(A.to)
 if a then
   o.from = end_(a)
   for k, v in pairs(D.entity_status) do if v == a.status then o.status = k end end
+  o.switchable = SWITCH[a.type] == true
   local cb = a.get_control_behavior()
   if cb then
-    local ok, w = pcall(function() return cb.circuit_condition end)
+    -- A behaviour without enable/disable (a logistic chest) raises on the read.
+    local ok, on, w = pcall(function() return cb.circuit_enable_disable, cb.circuit_condition end)
     if ok and w then
       local s = w.first_signal
-      o.condition = {on = cb.circuit_enable_disable, item = s and ((s.type or 'item') == 'item' and s.name or s.type .. ':' .. s.name) or nil, comparator = w.comparator, count = w.constant or 0}
+      o.condition = {on = on, item = signal(s), second = signal(w.second_signal), comparator = w.comparator, count = w.constant or 0}
       if s then o.signal = a.get_signal(s, ids.red, ids.green) end
     end
   end

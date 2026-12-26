@@ -20,7 +20,7 @@ export type WireOptions = { from: Thing; to: Thing; color?: Color; remove?: bool
 export type WireResult = {
   ok: boolean; reason?: string; next?: string;
   wire?: 'added' | 'was there' | 'removed' | 'was not there' | 'there' | 'not there';
-  condition?: string; signal?: number; works?: string; distance?: number; reach?: number; wires?: unknown; note?: string;
+  condition?: string; /** The condition that stood there before the call. */ was?: string; signal?: number; works?: string; distance?: number; reach?: number; wires?: unknown; note?: string;
 };
 export type WireHands = GroundHands & Pick<Player, 'bridge' | 'name' | 'window' | 'view' | 'toScreen' | 'moveMouse' | 'click' | 'tap' | 'seq' | 'type' | 'until' | 'openEntity' | 'closeGui' | 'clearCursor'>;
 
@@ -96,13 +96,13 @@ export const dropRows = (t: Tree): Widget[] | null => {
 /** An expected problem with the wire or the window: its message is the answer. */
 class No extends Error {}
 const no = (why: string): never => { throw new No(why); };
-const HAND = `local P = game.get_player(A.player)
+export const WIRE_HAND = `local P = game.get_player(A.player)
 local c, e = P.cursor_stack, P.selected
 return helpers.table_to_json{hand = c and c.valid_for_read and c.name or '', x = e and e.position.x or 0, y = e and e.position.y or 0, alt = P.game_view_settings.show_entity_info}`;
 
 /** A click on each end with the wire in the hand: draws the wire, or takes the one away that is there. Nothing stays in the hand. */
 async function touch(h: WireHands, ends: Pos[], color: Color): Promise<void> {
-  const hand = (): Promise<{ hand: string; x: number; y: number; alt: boolean }> => query(h.bridge, HAND, { player: h.name });
+  const hand = (): Promise<{ hand: string; x: number; y: number; alt: boolean }> => query(h.bridge, WIRE_HAND, { player: h.name });
   const held = `${color}-wire`, { alt } = await hand();
   try {
     await takeWire(h, color);
@@ -126,9 +126,20 @@ async function touch(h: WireHands, ends: Pos[], color: Color): Promise<void> {
   }
 }
 
-const words = (c: NonNullable<WireState['condition']>): string => `${c.on ? 'works while' : 'off:'} ${c.item ?? '(no signal)'} ${SHOWN[c.comparator as Comparator] ?? c.comparator} ${c.count}`;
-const has = (s: WireState, c: Condition): boolean => !!s.condition?.on && s.condition.item === c.item && (s.condition.comparator === SHOWN[c.comparator] || s.condition.comparator === c.comparator) && s.condition.count === c.count;
+const words = (c: NonNullable<WireState['condition']>): string => `${c.on ? 'works while' : 'off:'} ${c.item ?? '(no signal)'} ${SHOWN[c.comparator as Comparator] ?? c.comparator} ${c.second ?? c.count}`;
+const has = (s: WireState, c: Condition): boolean => !!s.condition?.on && !s.condition.second && s.condition.item === c.item && (s.condition.comparator === SHOWN[c.comparator] || s.condition.comparator === c.comparator) && s.condition.count === c.count;
 const wiredAtAll = (s: WireState): boolean => !!(s.from?.wires.red.length || s.from?.wires.green.length);
+/** A condition somebody set (the game's empty default is none). */
+const stands = (s: WireState): string | undefined => (s.condition && (s.condition.on || s.condition.item || s.condition.second) ? words(s.condition) : undefined);
+/** What a condition that is on does when no wire is left: every signal reads 0. Unknown without a signal. */
+function alone(c: NonNullable<WireState['condition']>): string {
+  if (!c.item) return '';
+  const all: Record<string, boolean> = { 'virtual:signal-everything': true, 'virtual:signal-anything': false };
+  const n = c.second ? 0 : c.count;
+  const holds: Record<string, boolean> = { '<': 0 < n, '>': 0 > n, '=': n === 0, '≥': 0 >= n, '>=': 0 >= n, '≤': 0 <= n, '<=': 0 <= n, '≠': n !== 0, '!=': n !== 0 };
+  return (all[c.item] ?? holds[c.comparator]) ? 'now runs without limit' : 'now never runs';
+}
+const tankAndHub = (a: string, b: string): boolean => [a, b].sort().join() === 'space-platform-hub,storage-tank';
 
 function report(s: WireState, to: Thing, wire: NonNullable<WireResult['wire']>): WireResult {
   return {
@@ -137,7 +148,7 @@ function report(s: WireState, to: Thing, wire: NonNullable<WireResult['wire']>):
     works: s.status === 'disabled_by_control_behavior' ? 'waits: its condition does not hold' : s.status,
     distance: s.distance, reach: s.longest,
     ...(s.sends === false && s.wired ? { note: `${to.name} does not send its contents to the wire: tick that in its window` }
-      : s.condition?.on && !wiredAtAll(s) ? { note: 'the condition is still on with no wire: it reads 0' } : {}),
+      : s.condition?.on && !wiredAtAll(s) ? { note: `the condition is still on with no wire, it reads 0${alone(s.condition) ? `: the thing ${alone(s.condition)}` : ''}` } : {}),
   };
 }
 
@@ -168,7 +179,8 @@ async function setCondition(h: WireHands, from: Thing, to: Thing, color: Color, 
     await h.click(centre(rows[COMPARE.indexOf(c.comparator)].rect));
     await takes((s) => s.condition?.comparator === SHOWN[c.comparator] || s.condition?.comparator === c.comparator, 'the comparison');
   }
-  if ((await read()).condition?.count !== c.count) {
+  const last = (await read()).condition!;
+  if (last.second || last.count !== c.count) {
     await h.click(centre((await part()).number.rect));
     const box = await open(scheduleNumber, 'the number box');
     await h.click(centre(box.field), MOUSE.right); // empties it
@@ -195,7 +207,16 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
   const read = () => readWire(h, o.from, o.to, color);
   let s = await read();
   if (!s.from || !s.to) return { ok: false, reason: `there is no own ${!s.from ? o.from.name : o.to.name} at the place given` };
-  if (o.dryRun) return { ...report(s, o.to, s.wired ? 'there' : 'not there'), ...(s.condition ? { condition: words(s.condition) } : {}), wires: { from: s.from.wires, to: s.to.wires } };
+  const was = stands(s), differs = !!was && !!o.condition && !has(s, o.condition);
+  const bare = o.condition && !s.switchable ? `${o.from.name} has no enable/disable condition (a chest sends its contents by itself): give item "" and count 0, or set the condition on an inserter or machine` : undefined;
+  /** The answer with the condition that stood before, and word of it when this call changes it. */
+  const told = (r: WireResult, word?: string): WireResult => ({ ...r, ...(was ? { was } : {}), ...(word ? { note: r.note ? `${word}; ${r.note}` : word } : {}) });
+  if (o.dryRun) {
+    const word = bare ?? (differs ? `a condition stands already: ${was}; the call without dry_run replaces it` : undefined);
+    return told({ ...report(s, o.to, s.wired ? 'there' : 'not there'), ...(s.condition ? { condition: words(s.condition) } : {}), wires: { from: s.from.wires, to: s.to.wires } }, word);
+  }
+  if (bare) return { ok: false, reason: bare };
+  if (o.remove && s.wired && tankAndHub(s.from.type, s.to.type)) return { ok: false, reason: 'this wire joins a tank to the hub: platform_go needs it, so it is not taken away' };
   const want = !o.remove, ends = [{ x: s.from.x, y: s.from.y }, { x: s.to.x, y: s.to.y }];
   const change = s.wired !== want;
   if (change && want && !s.reach) return { ok: false, reason: `out of wire reach: ${s.distance} tiles apart, a wire spans ${s.longest}` };
@@ -214,7 +235,7 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
     }
     await wait(150); // the status follows a few ticks later
     s = await read();
-    return report(s, o.to, change ? (want ? 'added' : 'removed') : want ? 'was there' : 'was not there');
+    return told(report(s, o.to, change ? (want ? 'added' : 'removed') : want ? 'was there' : 'was not there'), differs ? `replaced the condition that stood there: ${was}` : undefined);
   } catch (e) {
     failed = e;
     let left = '';
@@ -225,9 +246,10 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
       if (added && end.wired) left = '; the wire of this call is still there';
       else if (added) left = '; no wire was left';
       if (end.condition?.on) left += `; ${o.from.name} now: ${words(end.condition)}`;
+      if (was) left += `; before the call it was: ${was}`;
     }, 6000);
     if (!(failed instanceof No)) { if (left) (failed as Error).message += left; throw failed; }
-    return { ok: false, reason: `${(failed as Error).message}${left}` };
+    return told({ ok: false, reason: `${(failed as Error).message}${left}` });
   }
 }
 

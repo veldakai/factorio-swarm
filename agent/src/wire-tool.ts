@@ -7,19 +7,19 @@ import type { Tool, ToolResult } from './tools.ts';
 
 export const wireTool: Tool = {
   name: 'wire',
-  description: 'Lay or remove a circuit wire between two things of ours, and set "works only while ITEM < N" on the first (an inserter; a chest sends its contents by itself). Never toggles.',
+  description: 'Lay or remove a circuit wire between two things of ours, and set "works only while ITEM < N" on the first (an inserter or machine; a chest has no condition and sends its contents by itself). item "" with count 0: no condition. Never toggles; says what condition stood before.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['name', 'x', 'y', 'to', 'to_x', 'to_y', 'reason'],
+    type: 'object', additionalProperties: false, required: ['name', 'x', 'y', 'to', 'to_x', 'to_y', 'color', 'remove', 'item', 'comparator', 'count', 'dry_run', 'reason'],
     properties: {
       name: { type: 'string', description: 'From: takes the condition.' }, x: { type: 'number', description: 'From x.' }, y: { type: 'number', description: 'From y.' },
       to: { type: 'string', description: 'Other end.' }, to_x: { type: 'number', description: 'Other x.' }, to_y: { type: 'number', description: 'Other y.' },
-      color: { type: 'string', description: 'Default red.', enum: ['red', 'green'] },
-      remove: { type: 'boolean', description: 'Take this wire away.' },
-      item: { type: 'string', description: 'Condition: item.' },
-      comparator: { type: 'string', description: 'Default <.', enum: ['<', '>', '=', '>=', '<=', '!='] },
-      count: { type: 'number', description: 'Condition: number.' },
-      dry_run: { type: 'boolean', description: 'Only say what stands.' },
-      reason: { type: 'string', description: 'Why, if not yours.' },
+      color: { type: 'string', description: 'Wire colour.', enum: ['red', 'green'] },
+      remove: { type: 'boolean', description: 'true: take this wire away.' },
+      item: { type: 'string', description: 'Condition: item; "" for none.' },
+      comparator: { type: 'string', description: 'Condition: comparison.', enum: ['<', '>', '=', '>=', '<=', '!='] },
+      count: { type: 'number', description: 'Condition: number; 0 with item "".' },
+      dry_run: { type: 'boolean', description: 'true: only say what stands.' },
+      reason: { type: 'string', description: 'Why, if not yours; else "".' },
     },
   },
   effect: { at: 'xy' },

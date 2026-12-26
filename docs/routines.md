@@ -1904,16 +1904,24 @@ machine to a buffer chest, by hand and from the map.
 | `to`, `to_x`, `to_y` | the other end |
 | `color` | `red` (default) or `green` |
 | `remove` | takes this wire away; without it a wire that stands is left and the answer says `was there` |
-| `item`, `comparator`, `count` | condition of from: works only while the signal compares so (`<` by default) |
+| `item`, `comparator`, `count` | condition of from: works only while the signal compares so; `item` "" with `count` 0: none |
 | `dry_run` | only what stands: wires, condition, distance and reach |
 
 Both windows are opened first (reach, and the look behind the answer). The wire is drawn with the
 shortcut (Alt+R, Alt+G), a click on each end; the condition is set in the window of from. The
 answer is read back: wire, condition, signal, whether it works or waits, distance and reach. A
 chest sends its contents by itself; when it does not, `note` says so. A call that fails or is
-stopped takes its own wire away again; a condition it had already set stays and is named. A removed
-wire leaves the condition on, which then reads 0 (`note`). Items only, no virtual signals. Not
-tried live: lamp, transport belt, alarm in the middle (a chat stop was).
+stopped takes its own wire away again; a condition it had already set stays and is named.
+
+| Case | What the tool does |
+|---|---|
+| a condition stood before | the answer has `was`, also after a failure; a different one is replaced and `note` says so, a dry run says it beforehand |
+| condition asked on a chest, wall or other thing without enable/disable | refused before any wire is laid |
+| last wire removed, condition still on | it reads 0: `note` says `now runs without limit` or `now never runs` |
+| removing the wire between a tank and a platform hub | refused: `platform_go` needs it |
+
+Items only, no virtual signals. Not tried live: lamp, transport belt, tank and hub (unit test only),
+alarm in the middle (a chat stop was).
 
 ## pad_request
 

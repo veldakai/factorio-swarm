@@ -66,7 +66,6 @@ const FUEL = 'thruster-fuel', OXIDIZER = 'thruster-oxidizer', THRUSTER = 'thrust
 const CONDITION_ROWS = { requests: 0, circuit: 3, item: 6, time: 11, all: 12 } as const, COMPARE = { '=': 2, '≥': 3, '≤': 4, all: 6 } as const;
 /** The window is drawn anew within this time after the plan changed. */
 const DRAWN_MS = 120;
-/** Selections tried for one item before giving up. */
 /** A tip of the game fades after about ten seconds. */
 const TIP_MS = 12_000;
 /** The most notches of the wheel for one button: a plan of MAX_STOPS stops has fewer rows. */

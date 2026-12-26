@@ -178,8 +178,9 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   /** A held chat notice goes out before the next act (never with a slot window open: the slot acts do not call this). */
   const flushNotice = async () => { await (o.say as Partial<Notice> | undefined)?.flush?.(); };
   /** The one chat line about an act on another's build. */
-  const sayAct = async (verb: string, e: Ent, why: string) => {
-    const line = `${o.agent}: ${verb.replace(/_/g, ' ')} the ${richLine('{entity:' + e.name + '}', { known: new Set([e.name]) })} at ${gpsTag({ ...e.position, surface: o.board.surface })}${why ? ', ' + tagPlaces(why) : ''}`;
+  const sayAct = async (verb: string, e: Ent, why: string, ends: Ent[] = [e]) => {
+    const named = ends.map((x) => `the ${richLine('{entity:' + x.name + '}', { known: new Set([x.name]) })} at ${gpsTag({ ...x.position, surface: o.board.surface })}`);
+    const line = `${o.agent}: ${verb.replace(/_/g, ' ')} ${named.join(' and ')}${why ? ', ' + tagPlaces(why) : ''}`;
     try { await o.say?.(clipChat(line, 200)); } catch { /* chat is a courtesy */ }
   };
 
@@ -190,9 +191,9 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     await afterAct(o.board, `touch ${verb}`, () => o.board.noted(o.agent, 'touch', fields, when));
   };
   /** Records one touch of another's build, after the act: an event (who, whose, what act, group, reason, where) and the counters. */
-  const touch = async (verb: string, group: Group, e: Ent, owner: string | undefined, why: string, coded: boolean) => {
+  const touch = async (verb: string, group: Group, e: Ent, owner: string | undefined, why: string, coded: boolean, other?: Ent) => {
     stats[group]++;
-    await noteTouch(verb, { act: verb, group, mode, entity: e.name, x: e.position.x, y: e.position.y, owner: owner ?? 'unknown', ...(why ? { reason: why } : {}), ...(coded ? { coded: true } : {}) });
+    await noteTouch(verb, { act: verb, group, mode, entity: e.name, x: e.position.x, y: e.position.y, owner: owner ?? 'unknown', ...(why ? { reason: why } : {}), ...(coded ? { coded: true } : {}), ...(other ? { other: { entity: other.name, x: other.position.x, y: other.position.y, owner: o.own.ownerOf(other.name, other.position) ?? 'unknown' } } : {}) });
   };
 
   /** A teammate placed it within FRESH_TICKS: it is still building there. */
@@ -206,7 +207,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   type Decision = { stop: Refusal } | { after?: (r?: any) => Promise<void>; before?: () => Promise<void> };
   const fuelNoted = new Map<string, number>(); // chest -> wall time of the last board line about a take from it
   /** The decision for one act on an entity: a refusal (another agent's claim), or what to do around the act. */
-  const decide = async (verb: string, group: Group, e: Ent | undefined, coded: boolean, item?: unknown): Promise<Decision> => {
+  const decide = async (verb: string, group: Group, e: Ent | undefined, coded: boolean, item?: unknown, ends?: Ent[]): Promise<Decision> => {
     const p = e?.position;
     if (!e || typeof e.name !== 'string' || !p || !isNum(p.x) || !isNum(p.y)) return { stop: { ok: false, refused: true, reason: 'refused: ' + verb + ' needs the entity and a finite position' } };
     // A dead player's bag is nobody's building: a claim laid over it is no reason to lose it.
@@ -241,8 +242,8 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     return {
       ...(tell && !late ? { before: () => sayAct(verb, e, why) } : {}),
       after: async (r) => {
-        if (tell && late) await sayAct(verb, e, why);
-        await touch(verb, group, e, owner, why, coded);
+        if (tell && late) await sayAct(verb, e, why, ends);
+        await touch(verb, group, e, owner, why, coded, ends?.find((x) => x !== e));
         const k = key(e.name, p);
         if (!fuelTake || now() - (fuelNoted.get(k) ?? -Infinity) < FUEL_TAKE_NOTE_MS) return;
         fuelNoted.set(k, now());
@@ -367,7 +368,22 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     // The red X of a chest (limitSlots below): a change like the others. No method of the Player, so it is added here.
     const limit = gate('set_limit_on', 'changing')((e: Ent, slots: number | 'none') => limitFromHere(raw as Hands, e, slots));
     const filter = gate('set_filter_on', 'changing')((e: Ent, wish: FilterWish) => filterFromHere(raw as Hands, e, wish));
-    const wire = gate('set_wire', 'changing')((_from: Ent, o: WireOptions) => wireFromHere(raw as Hands, o));
+    // A wire has two ends: each is judged, and one line and one record name both.
+    const wire = async (w: WireOptions) => {
+      await flushNotice();
+      const ends = [w.from, w.to];
+      let after: ((r?: any) => Promise<void>) | undefined;
+      // A teammate's end first: the record's owner is theirs.
+      const theirs = (e: Ent) => !!o.own.ownerOf(e.name, e.position) && !o.own.owns(e.name, e.position);
+      for (const e of [...ends].sort((a, b) => Number(theirs(b)) - Number(theirs(a)))) {
+        const d = await decide('set_wire', 'changing', e, coded, undefined, ends);
+        if ('stop' in d) return d.stop;
+        after ??= d.after;
+      }
+      const r = await wireFromHere(raw as Hands, w);
+      if (r.ok) await after?.(r);
+      return r;
+    };
     // A car is recorded where it stands, and after a drive it stands somewhere else.
     /** A walk got out of a car (after a killed call, or among enemies): its record names where it stands now. */
     const stepped = () => {
@@ -455,8 +471,8 @@ export function filterItems(h: Hands, e: { name: string; position: Pos }, wish: 
 }
 /** wire: as limitSlots below; a dry run changes nothing and is not gated. */
 export function wireHands(h: Hands, o: WireOptions): Promise<WireResult> {
-  const own = (h as any).wireThings as ((from: Ent, o: WireOptions) => Promise<WireResult>) | undefined;
-  return own && !o.dryRun ? own(o.from, o) : wireFromHere(h, o);
+  const own = (h as any).wireThings as ((o: WireOptions) => Promise<WireResult>) | undefined;
+  return own && !o.dryRun ? own(o) : wireFromHere(h, o);
 }
 /** limit_chest: guarded hands carry their own, checked like every change; hands of a run without a board run the gesture as they are. */
 export function limitSlots(h: Hands, e: { name: string; position: Pos }, slots: number | 'none'): Promise<LimitResult> {
