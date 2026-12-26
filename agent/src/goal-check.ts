@@ -49,6 +49,6 @@ export const productionOf = (h: Pick<Hands, 'self' | 'looks'>): ShowProduction =
 
 /** The number of one order of the board, for its report. */
 export async function checkOrder(board: Pick<Board, 'read'>, id: string, show: ShowProduction): Promise<NumberCheck | undefined> {
-  const p = board.read().find((x) => x.id === id);
+  const p = board.read().find((x) => x.id === id && x.closedAt === undefined);
   return p && checkGoal(p.text, p.surface ?? HOME, show);
 }
