@@ -400,7 +400,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const recipes = loadGameData().recipes;
     science = scienceDuty({ agent: a.agent, board: d.board, memory: conn.memory, tick: conn.tick, look: () => coldLook(['10m']),
       ingredients: (item) => (recipes[item]?.ingredients ?? []).map((i) => i.name),
-      team: { record: (f) => d.board!.researchRecord(f), packs: (tech) => { const l = loadGameData().techs[tech]?.packs; return l?.length ? Object.fromEntries(l) : undefined; },
+      team: { record: (f) => d.board!.researchRecord(f), current: async () => (await researchGlance(powerHands(hands) as unknown as Player)).current, packs: (tech) => { const l = loadGameData().techs[tech]?.packs; return l?.length ? Object.fromEntries(l) : undefined; },
         stock: async (items) => {
           const v = await networksOf(hands), fluids = new Set(Object.values(recipes).flatMap((r) => r.ingredients.filter((i) => i.fluid).map((i) => i.name)));
           if (!v?.networks.length) return undefined;
@@ -639,7 +639,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         const call = await attack?.line(), fresh = await newOrders(), order = hooks?.ordered ? undefined : fresh, board = await wired?.beforeStep(), heard = await ears?.poll();
         if (call) await mender?.drop(); // an attack goes first (as does an urgent order, which the board knows): the next nearest mends the line
         const mended = await mendLine(signal);
-        return [where.news(), cleared, call, mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await research?.job(), call || !where.home || await fighter?.drops() ? undefined : await jamLine?.().catch(() => undefined), call || where.aboard || await fighter?.drops() ? undefined : await drillLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [where.news(), cleared, call, await science?.notice(), mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await research?.job(), call || !where.home || await fighter?.drops() ? undefined : await jamLine?.().catch(() => undefined), call || where.aboard || await fighter?.drops() ? undefined : await drillLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one

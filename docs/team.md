@@ -248,6 +248,9 @@ and the job say to look into a lab first. A line from the own looks is at most 1
 | Part | Behaviour |
 |---|---|
 | Line | In the first lines of each team prompt, the same for every agent on every planet: `science: for mining-productivity-3 the labs lack most production-science-pack (23 made, 26 used a minute, 12 in stock); behind it electric-furnace (4.3 made, 8.7 used a minute, 3 in stock). ...` |
+| Running research | As any agent last saw it; a note older than a minute is read again from the box at the top right of the screen |
+| First to run out | The pack of it that robots' store and labs (as last seen inside) hold the fewest minutes of, at the use a minute less what is made |
+| Notice | Once per pack until it has lasted 40 minutes again. None left anywhere: the first agent on Nauvis is told to change the queue. A pack of another planet with under 20 minutes: the agent there is told how many lie in its store, to send them or to change the queue |
 | Pack | Of the packs the running technology takes, the one that lasts the labs the shortest: made in 10 minutes plus the stock. The stock is the robots' store and plain chests, not what lies in the labs. With all of them in store for 30 minutes the line says that |
 | Behind it | The part of that pack, at any depth, with the lowest share of made to used in the last 10 minutes. A part in store for 30 minutes of its gap is left out |
 | Source | The newest production look of any agent on Nauvis, kept for the team in `research.json` for 20 game minutes (also over a restart). Without one: the agent's own looks, as above |

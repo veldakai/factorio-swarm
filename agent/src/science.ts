@@ -7,8 +7,9 @@ import type { ProductionRow, ProductionView } from '../../rig/src/production.ts'
 import type { ResearchView } from '../../rig/src/research.ts';
 import type { Board } from './board.ts';
 import { madeOn, type Planets } from './planets.ts';
-import type { SwitchRecord } from './research-duty.ts';
-import { FLOW_TICKS, flowOf, partsOf, runsOutNext, teamScience } from './science-team.ts';
+import { CHEST_TICKS } from './chests.ts';
+import type { Switch, SwitchRecord } from './research-duty.ts';
+import { FLOW_TICKS, flowOf, partsOf, runsOutNext, teamScience, type TeamFlow } from './science-team.ts';
 import { HOME } from '../../rig/src/place.ts';
 
 /** Ingredient names of each item's recipe. */
@@ -130,9 +131,35 @@ export function machineFacts(memory: Memory, tick: number): Hovered[] {
 }
 
 /** What the line of the whole team is made with: its record, the packs a technology takes, and how many of these items lie in store on Nauvis (undefined: not to be read now). */
-export type TeamLook = { record: SwitchRecord; packs: (tech: string) => Record<string, number> | undefined; stock: (items: string[]) => Promise<Record<string, number> | undefined> };
+export type TeamLook = { record: SwitchRecord; /** The research box at the top right of the screen; null: none runs; undefined: not to be read now. */ current?: () => Promise<{ name: string } | null | undefined>; packs: (tech: string) => Record<string, number> | undefined; stock: (items: string[]) => Promise<Record<string, number> | undefined> };
 export type ScienceJob = { text: string; done: () => Promise<void> };
-export type ScienceDuty = { line: () => Promise<string | undefined>; /** What is used up next on this planet, in words. */ runsOut: () => Promise<string | undefined>; job: () => Promise<ScienceJob | undefined> };
+export type ScienceDuty = { line: () => Promise<string | undefined>; /** A pack of the running research is about to end: said once, to the agent who can act. */ notice: () => Promise<string | undefined>; /** What is used up next on this planet, in words. */ runsOut: () => Promise<string | undefined>; job: () => Promise<ScienceJob | undefined> };
+
+/** A record of the running research older than this is read again from the screen. */
+export const RUN_TICKS = 60 * 60;
+/** A pack from another planet that lasts less than this is worth a notice there. */
+export const WARN_MIN = 20;
+/** A notice may come again only after the pack lasted this long in between. */
+const CLEAR_MIN = 2 * WARN_MIN;
+const NOTICE_TICKS = 60 * 60;
+/** Where a planet's pack comes from when no look at a line there says so (a line that is backed up shows nothing made). */
+const HOME_OF: Record<string, string> = { 'metallurgic-science-pack': 'vulcanus', 'electromagnetic-science-pack': 'fulgora', 'agricultural-science-pack': 'gleba', 'cryogenic-science-pack': 'aquilo' };
+
+/** left: in store and labs; min: until it is used up (undefined: it does not run out); none: nothing is left and nothing is made here. */
+export type PackEnd = { pack: string; left: number; used: number; min?: number; none: boolean };
+/** The packs of the running research, the one that ends first in front. One whose stock was never read is left out. */
+export function packEnds(packs: string[], flow: TeamFlow, labs: Switch['labs'], tick: number): PackEnd[] {
+  const inLabs = (pack: string) => Object.values(labs ?? {}).reduce((n, l) => n + (l.tick <= tick && tick - l.tick <= CHEST_TICKS ? l.items[pack] ?? 0 : 0), 0);
+  return packs.flatMap((pack): PackEnd[] => {
+    const stock = flow.stock[pack];
+    if (stock === undefined) return [];
+    const [made, used] = flow.rows[pack] ?? [0, 0], left = stock + inLabs(pack), none = left < 1 && made < 1;
+    const min = none ? 0 : used > made ? Math.max(0, left / (used - made) - (tick - flow.tick) / 3600) : undefined;
+    return [{ pack, left, used, ...(min === undefined ? {} : { min }), none }];
+  }).sort((a, b) => (a.min ?? Infinity) - (b.min ?? Infinity));
+}
+const endsSaid = (e: PackEnd | undefined): string => (e?.min === undefined ? '' : e.none ? `. Used up: ${e.pack}, none in store or labs`
+  : `. First to run out: ${e.pack}, in ${Math.floor(e.min)} min (${Math.round(e.left)} in store and labs, ${Math.round(e.used * 10) / 10} used a minute)`);
 
 export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold' | 'planets'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void>; /** The line all agents share. Absent: each has its own looks only. */ team?: TeamLook }): ScienceDuty {
   const home = (): boolean => (o.memory.surface ?? HOME) === HOME;
@@ -142,11 +169,16 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     if (!t) return undefined;
     const tick = await o.tick(), hud = o.memory.recall<{ name: string } | null>('research', 'me', { tick, wall: 0 }), p = home() ? o.memory.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 }) : undefined;
     const planets: Planets | undefined = await o.board.planets?.(() => {}).catch(() => undefined), from = (item: string) => madeOn(planets, HOME, item)?.surface;
+    // The team's own look at the running research: without it the record only moves when a model asks, and names a finished one.
+    const fresh = (at: number) => at <= tick && tick - at < RUN_TICKS;
+    const old = !(hud && !hud.invalid && fresh(hud.tick)) && await t.record((r) => !r.run || !fresh(r.run.tick));
+    const seen = old ? await t.current?.().catch(() => undefined) : undefined;
     const had = await t.record((r) => {
       if (r.flow && r.flow.tick > tick) delete r.flow; // of a later save
       if (r.run && r.run.tick > tick) delete r.run;
       if (hud && (!r.run || hud.tick > r.run.tick)) r.run = { ...(hud.value ? { name: hud.value.name } : {}), tick: hud.tick };
-      return { flow: r.flow, run: r.run };
+      if (seen !== undefined && (!r.run || tick > r.run.tick)) r.run = { ...(seen ? { name: seen.name } : {}), tick };
+      return { flow: r.flow, run: r.run, labs: r.labs };
     });
     let flow = had.flow;
     const packs = had.run?.name ? t.packs(had.run.name) : undefined;
@@ -155,11 +187,46 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
       const mine = flowOf(p.tick, p.value.rows, stock ?? flow?.stock ?? {}); // the store could not be read: what was seen last
       flow = await t.record((r) => (r.flow && r.flow.tick >= mine.tick ? r.flow : (r.flow = mine)));
     }
-    return { flow: flow && tick - flow.tick <= FLOW_TICKS ? flow : undefined, tech: had.run?.name, packs, from };
+    return { flow: flow && tick - flow.tick <= FLOW_TICKS ? flow : undefined, tech: had.run?.name, packs, from, tick, labs: had.labs };
   };
   const teamLine = async () => {
     const s = await shared().catch(() => undefined); // the record is busy: the own looks serve
-    return s?.flow && s.tech && s.packs ? teamScience({ tech: s.tech, packs: s.packs, flow: s.flow, ingredients: o.ingredients, from: s.from }) : undefined;
+    const said = s?.flow && s.tech && s.packs ? teamScience({ tech: s.tech, packs: s.packs, flow: s.flow, ingredients: o.ingredients, from: s.from }) : undefined;
+    return said && { ...said, line: said.line + endsSaid(packEnds(Object.keys(s!.packs!), s!.flow!, s!.labs, s!.tick)[0]) };
+  };
+  let noticedAt = -Infinity;
+  /** To whoever may change research when a pack is used up, and to the agent on the planet that makes a pack which soon is. */
+  const notice = async (): Promise<string | undefined> => {
+    const t = o.team, now = await o.tick();
+    if (!t || (now >= noticedAt && now - noticedAt < NOTICE_TICKS)) return undefined;
+    noticedAt = now;
+    const s = await shared();
+    if (!s?.flow || !s.tech || !s.packs) return undefined;
+    const { tech, tick, from } = s, ends = packEnds(Object.keys(s.packs), s.flow, s.labs, tick);
+    const planet = (pack: string) => from(pack) ?? HOME_OF[pack], here = o.memory.surface ?? HOME;
+    type Warned = Switch & { warned?: Record<string, number> };
+    const said = await t.record((r: Warned) => {
+      for (const [k, at] of Object.entries(r.warned ?? {})) {
+        const pack = k.split(':')[1]!, e = ends.find((x) => x.pack === pack);
+        if (at > tick || !s.packs![pack] || (e && (e.min === undefined || e.min >= CLEAR_MIN))) delete r.warned![k];
+      }
+      return { ...r.warned };
+    });
+    const first = async (key: string): Promise<boolean> => t.record((r: Warned) => (r.warned?.[key] === undefined ? ((r.warned ??= {})[key] = tick, true) : false));
+    const out: string[] = [];
+    for (const e of ends) {
+      const on = planet(e.pack);
+      if (home() && e.none && said[`stand:${e.pack}`] === undefined && await first(`stand:${e.pack}`)) {
+        out.push(`Science, first of all: the labs stand for want of ${e.pack}, none is left in store or labs, and ${tech} needs it. Change the research queue to one without that pack${on ? `, or get it from ${on}` : ', or make it'}.`);
+      }
+      if (on === here && e.min !== undefined && e.min < WARN_MIN && said[`send:${e.pack}`] === undefined) {
+        const lies = (await t.stock([e.pack]).catch(() => undefined))?.[e.pack];
+        if (lies !== undefined && await first(`send:${e.pack}`)) {
+          out.push(`Science: the labs on ${HOME} ${e.none ? 'have no' : `have ${Math.floor(e.min)} min of`} ${e.pack} left, and ${tech} needs it. ${lies} are known to lie here on ${here}: send it by rocket to ${HOME}, or change the research queue to one without that pack.`);
+        }
+      }
+    }
+    return out.join('\n') || undefined;
   };
   const now = async () => {
     const tick = await o.tick();
@@ -180,6 +247,7 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     return own?.step === 'power' || facts.held ? own : (await teamLine()) ?? own;
   };
   return {
+    notice: () => notice().catch(() => undefined), // the record is busy: the next step asks again
     line: async () => (await say(await now()))?.line,
     runsOut: async () => {
       if (home()) { const s = await shared().catch(() => undefined); if (s?.flow) return runsOutNext(s.flow); }

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { flowOf, FLOW_TICKS, partsOf, runsOutNext, teamScience, type TeamFlow } from '../../src/science-team.ts';
-import { scienceDuty, type TeamLook } from '../../src/science.ts';
+import { scienceDuty, WARN_MIN, type TeamLook } from '../../src/science.ts';
 import type { Switch } from '../../src/research-duty.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { ProductionRow } from '../../../rig/src/production.ts';
@@ -130,4 +130,69 @@ test('a look counts for twenty minutes; one of a later save is dropped; a busy r
   memory.remember('at', '1,1', { name: 'lab', type: 'lab', position: { x: 1, y: 1 }, status: 'missing_science_packs' }, { tick: 150, wall: 0 });
   const busy = scienceDuty({ agent: 'ada', memory, tick: async () => 200, ingredients, team: { record: async () => { throw new Error('busy'); }, packs: () => PACKS, stock: async () => STOCK }, board: {} as never });
   assert.match((await busy.line())!, /^science: labs hold it back/);
+});
+
+const HOUR = 3600 * 60;
+/** The duty of one agent with a screen of its own; store: what its planet's robots hold. */
+function watcher(record: Switch, o: { surface?: string; tick?: () => number; screen?: () => string | null; store?: number } = {}) {
+  let looks = 0;
+  const memory = new Memory();
+  if (o.surface) memory.moveTo(o.surface);
+  const look: TeamLook = {
+    record: async (f) => f(record), packs: () => ({ 'automation-science-pack': 1, 'metallurgic-science-pack': 1 }),
+    current: async () => { looks++; const n = o.screen ? o.screen() : 'artillery-shell-speed-1'; return n === null ? null : { name: n }; },
+    stock: async (items) => Object.fromEntries(items.map((i) => [i, o.store ?? 0])),
+  };
+  const duty = scienceDuty({ agent: 'ada', memory, tick: async () => o.tick?.() ?? HOUR, ingredients, team: look, board: {} as never });
+  return { duty, memory, looks: () => looks };
+}
+const METAL = 'metallurgic-science-pack';
+const labsNow = (stock: number, used = 18): TeamFlow => flowOf(HOUR, rows({ 'automation-science-pack': [30, 18], [METAL]: [0, used] }), { 'automation-science-pack': 9000, [METAL]: stock });
+
+test('a finished research does not stay on the line: nobody asked a model to look, also after a reload', async () => {
+  const record: Switch = { run: { name: 'mining-productivity-3', tick: HOUR / 2 }, flow: labsNow(9000) };
+  const { duty, memory, looks } = watcher(record);
+  memory.remember('research', 'me', { name: 'mining-productivity-3', progress: 0.9 }, { tick: HOUR / 2, wall: 0 }); // restored by the resume
+  assert.match((await duty.line())!, /for artillery-shell-speed-1/);
+  assert.equal(record.run?.name, 'artillery-shell-speed-1');
+  await duty.line();
+  assert.equal(looks(), 1, 'a note younger than a minute is not read again');
+});
+
+test('the line says which pack ends first and when, counting the labs', async () => {
+  const record: Switch = { flow: labsNow(90), labs: { '1,1': { tick: HOUR, items: { [METAL]: 18 } } } };
+  assert.match((await watcher(record).duty.line())!, /First to run out: metallurgic-science-pack, in 6 min \(108 in store and labs, 18 used a minute\)/);
+});
+
+test('one notice to the agent on the planet that makes the pack, under twenty minutes, with what lies there', async () => {
+  const at = async (stock: number) => {
+    const w = watcher({ flow: labsNow(stock) }, { surface: 'vulcanus', store: 688 });
+    return { w, text: await w.duty.notice() };
+  };
+  assert.equal((await at(18 * WARN_MIN)).text, undefined);
+  const { text } = await at(18 * WARN_MIN - 1);
+  assert.match(text!, /have 19 min of metallurgic-science-pack left.*688 are known to lie here on vulcanus: send it by rocket to nauvis, or change the research queue/);
+  const record: Switch = { flow: labsNow(108) };
+  let now = HOUR;
+  const w = watcher(record, { surface: 'vulcanus', store: 688, tick: () => now });
+  assert.ok(await w.duty.notice());
+  now += 2 * 3600;
+  assert.equal(await w.duty.notice(), undefined, 'said once');
+  assert.equal(await watcher(record, { surface: 'vulcanus', tick: () => now }).duty.notice(), undefined, 'also after a restart');
+  assert.equal(await watcher({ flow: labsNow(108) }).duty.notice(), undefined, 'not to an agent elsewhere while the labs still have some');
+});
+
+test('labs that stand: whoever may change research is told first, once, and again only after the pack was back', async () => {
+  const record: Switch = { flow: labsNow(0, 0) };
+  let now = HOUR;
+  const w = watcher(record, { tick: () => now });
+  assert.match((await w.duty.notice())!, /^Science, first of all: the labs stand for want of metallurgic-science-pack.*Change the research queue.*from vulcanus/);
+  now += 3600;
+  assert.equal(await w.duty.notice(), undefined);
+  record.flow = { ...labsNow(18 * (2 * WARN_MIN + 1)), tick: now }; // a minute old at the next look: 40 minutes left
+  now += 3600;
+  assert.equal(await w.duty.notice(), undefined);
+  record.flow = { ...labsNow(0, 0), tick: now };
+  now += 3600;
+  assert.match((await w.duty.notice())!, /stand for want of/);
 });
