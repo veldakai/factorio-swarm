@@ -33,7 +33,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `silo_auto` | 1 | working: the silo's box for automatic requests (live tested, 2.1.28); see [silo_auto](#silo_auto) |
 | `chest_request` | 2 | working (live tested, 2.1.28) for requester chests: a request with the tick for buffer chests, and the tick alone on all chests round a place. Buffer chests and the filter of a storage chest: unit tested; see [Robots](#robots) |
 | `bag_request` | 1 | working: personal logistic requests of the own character, a coded set for every agent, tools that let robots bring what they lack (live tested, 2.1.28); see [bag_request](#bag_request) |
-| `mall_cell` | 3 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles. Recipes with one fluid: unit tested only; see [mall_cell](#mall_cell) |
+| `mall_cell` | 3 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles. Recipes with one fluid: live checked in a lab (`agent/test/live/mall-fluid.test.ts`); see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 2 | a nest beside a roboport falls block by block to lasers that robots place. Version 1 (strike, take_back) was live tested on 2.1.28; power first, creep and outpost are proven against a fake map only; see [laser_strike](#laser_strike) |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
@@ -3304,7 +3304,7 @@ robot-fed mall as ghosts, with every setting. The pattern and its reasons are in
 | a cell that stands has no power, no material in the network, or has reached its target: more machines do not help | |
 
 A recipe with one fluid ingredient (concrete) gets the same cell; the pipe is not part of it
-(not yet tried in a client):
+(live checked in a lab: `agent/test/live/mall-fluid.test.ts`):
 
 | Question | Answer |
 | --- | --- |
