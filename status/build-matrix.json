@@ -3028,21 +3028,23 @@
           "title": "build_layout sets the filters, requests, chest limits and modules its rows carry",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "reviewing build_layout settings: filters, limits, requests, modules"
+          "note": "second review of layout-settings-2",
+          "loadable": true,
+          "loadableAt": "042228fadac7f522898083ecd7af3650cf06aa30"
         },
         {
           "id": "goal-line-1",
           "title": "Science line from the running research, stock named in requests, blocked orders rest",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "science line from running research, stock in answers, blocked orders rest (the line before named a wrong agent type)"
+          "note": "review of goal-line-1"
         },
         {
           "id": "stops-seen-1",
           "title": "look_by_hand names the cause of a standing group",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "name the cause of a standing group in look_by_hand (the line before named a wrong agent type)"
+          "note": "reviewing 90a58599 against main"
         }
       ]
     },
