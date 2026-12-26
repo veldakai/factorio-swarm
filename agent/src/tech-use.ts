@@ -1,15 +1,15 @@
 // A technology that was researched is put to use (docs/team.md, New technology is used). What it gives to build, wear, slot or throw is
 // reviewed by one agent of the team, unlocks of one kind together: where does it help the factory that stands? The decision stays on the
-// board. USE becomes the team's one upgrade job, worked in batches until none of the old are left; NOT NOW comes back when its condition holds.
+// board. USE becomes a project (projects.ts), worked in batches until none of the old are left; NOT NOW comes back when its condition holds.
 // What is a better one of what is told by the game's own prototypes (GameData.tiers), never by a list of names.
-// Here are the rules and the words; board.ts keeps the book under its lock, one for each planet, and gives the jobs out as it does those of carry.ts.
+// Here are the rules and the words; board.ts keeps the book under its lock, one for each planet, and gives the reviews and the projects out.
 import type { GameData, Tier } from '../../rig/src/gamedata.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 
 export type Data = Pick<GameData, 'techs' | 'tiers' | 'recipes' | 'machines' | 'drills'>;
 export type Amount = { item: string; count: number };
-/** A decision to use something. left: old ones still standing at the last word; failed: batches in a row that moved nothing; rest: not before, unless the chests hold wake. */
+/** A decision to use something. left: old ones still standing at the last word; why: what stopped it last. failed, rest and wake are of a version without projects, which goes by them: rest is set while the project is given up. */
 export type TechUse = { tech: string; text: string; /** The item it uses. */ item?: string; /** What was reviewed with it. */ with?: string[]; left?: number; failed?: number; why?: string; rest?: number; wake?: Amount };
 /** A decision, in the words of the agent that made it, and when it is asked again: from again on, or when until holds. */
 export type Said = { text: string; again: number; until?: Amount | { tool: string } };
@@ -17,7 +17,7 @@ export type TechBook = {
   /** Researched when the team first looked: what is researched later comes before these. */ first: string[];
   said: Record<string, Said>;
   /** When the last review was posted. */ at: number;
-  /** The open review, and the open upgrade job: board tasks. */ review?: { task: string; techs: string[] }; job?: { task: string; tech: string };
+  /** The open review, and the upgrade job of a version without projects: board tasks. */ review?: { task: string; techs: string[] }; job?: { task: string; tech: string };
   /** Decided and not finished, the oldest first. */ uses: TechUse[];
   /** When an agent was last given an upgrade batch. */ turn?: number;
 };
@@ -56,14 +56,10 @@ export const BATCH = 20;
 const NEW_ONES = 4;
 /** An older kind counts as standing in numbers from this many on. */
 export const MANY = 5;
-/** Batches in a row that moved nothing, though nothing was short: after these the use is given up for AGAIN_MS. Each rests the job for USE_REST_MS. */
-export const USE_TRIES = 3;
-export const USE_REST_MS = 2 * 3600_000;
 const TEXT = 400, LINES = 8;
 
 export const REVIEW = 'Review the new technology ', USE = 'Upgrade job for the factory, ';
-export const isTechGoal = (goal: string): boolean => goal.startsWith(REVIEW) || goal.startsWith(USE);
-/** The key of its note in the book of build jobs (carry.ts). */
+/** The key of a review's note in the book of jobs (carry.ts). */
 export const techKey = (tech: string): string => `tech>${tech}@`;
 
 /** Whether b is a better one of a, and whether the game swaps them where they stand. */
@@ -305,7 +301,7 @@ export function readBatch(reason: string, item: string | undefined, d: Data): { 
   return { ...(left === undefined ? {} : { left }), none, waits: /\bwait(s|ing)?\b/i.test(text) };
 }
 
-/** Notes what became of the open jobs. A review that ended is decided, whatever its words; one gone from the board is not. ctx: asked only when one ended. */
+/** Notes what became of the open review. One that ended is decided, whatever its words; one gone from the board is not. ctx: asked only when it ended. */
 export function settleTech(book: TechBook, tasks: { id: string; state: string; reason: string }[], now: number, ctx: () => { d: Data; facts: Facts }): void {
   const ended = (id: string) => { const t = tasks.find((x) => x.id === id); return !t ? 'gone' : t.state === 'done' || t.state === 'failed' ? t : undefined; };
   const r = book.review && ended(book.review.task);
@@ -323,31 +319,29 @@ export function settleTech(book: TechBook, tasks: { id: string; state: string; r
       }
     }
   }
-  const j = book.job && ended(book.job.task);
-  if (!j) return;
-  const u = book.uses.find((x) => x.tech === book.job!.tech);
-  delete book.job;
-  if (!u || j === 'gone') return;
-  const { d, facts } = ctx(), b = readBatch(j.reason, u.item, d), done = j.state === 'done';
-  /** It is over; what was reviewed with it is asked for next. */
-  const over = (text: string) => { book.uses = book.uses.filter((x) => x !== u); book.said[u.tech] = { text: text.slice(0, TEXT), again: now + AGAIN_MS }; for (const t of u.with ?? []) book.said[t] = { text: book.said[t]?.text ?? text.slice(0, TEXT), again: now }; };
-  if (done && b.left === 0) { over(`${u.text} | done`); return; }
-  const moved = done && !b.none && b.left !== undefined && (u.left === undefined || b.left < u.left);
-  if (b.left !== undefined && (moved || u.left === undefined) && b.left > 0) u.left = b.left;
-  delete u.wake;
-  if (moved) { delete u.failed; delete u.why; delete u.rest; }
-  if (moved && !b.waits) return;
-  u.why = j.reason.slice(0, 200); u.rest = now + USE_REST_MS;
-  if (b.waits) { // no try: it goes on when the chests hold it, else after the rest
-    const need = u.item && b.short ? shortFor(u.item, Math.min(BATCH, u.left ?? BATCH), facts, d).find((x) => x.item === b.short) : undefined;
-    if (need) u.wake = need;
-  } else if ((u.failed = (u.failed ?? 0) + 1) >= USE_TRIES) over(`${u.text} | given up: ${u.why}`);
 }
 
-/** The upgrade job that is due: the one begun first, then by rankOf. */
-export function nextUse(book: TechBook, now: number, f: Facts, d: () => Data): TechUse | undefined {
-  if (book.job) return undefined;
-  const open = book.uses.filter((u) => now >= (u.rest ?? 0) || (u.wake && holds(u.wake, f)));
+/** The upgrade is over, with this text; what was reviewed with it is asked for next. */
+export function useOver(book: TechBook, u: TechUse, text: string, now: number): void {
+  book.uses = book.uses.filter((x) => x !== u);
+  book.said[u.tech] = { text: text.slice(0, TEXT), again: now + AGAIN_MS };
+  for (const t of u.with ?? []) book.said[t] = { text: book.said[t]?.text ?? text.slice(0, TEXT), again: now };
+}
+
+/** What an agent's word on an upgrade comes to, noted in the use. got: fewer old ones are left. short: what the next batch lacks. */
+export function useWord(u: TechUse, status: 'done' | 'blocked' | 'goes_on', reason: string, f: Facts, d: Data): { over: boolean; got: boolean; short?: Amount } {
+  const b = readBatch(reason, u.item, d);
+  if (status === 'done' && b.left === 0) return { over: true, got: true };
+  const got = status !== 'blocked' && !b.none && b.left !== undefined && (u.left === undefined || b.left < u.left);
+  if (b.left !== undefined && (got || u.left === undefined) && b.left > 0) u.left = b.left;
+  if (got && !b.waits) delete u.why; else u.why = reason.slice(0, 200);
+  const n = Math.min(BATCH, u.left ?? BATCH), part = u.item && b.waits && b.short ? parts(u.item, d).find((p) => p.name === b.short) : undefined;
+  return { over: false, got, ...(b.waits && b.short ? { short: { item: b.short, count: part && !part.fluid ? Math.ceil(part.count * Math.max(1, n - (f.stock.get(u.item!) ?? 0))) : 1 } } : {}) };
+}
+
+/** The upgrade to open a project for: the one begun first, then by rankOf. has: there is one for it. */
+export function nextUse(book: TechBook, f: Facts, d: () => Data, has: (tech: string) => boolean): TechUse | undefined {
+  const open = book.uses.filter((u) => !has(u.tech));
   const rank = (u: TechUse) => (u.left !== undefined ? -1 : u.item && own(d().tiers, u.item) ? chance(u.item, u.tech, f, d()).rank : 2);
   return open.length < 2 ? open[0] : open.map((u) => ({ u, r: rank(u) })).sort((a, b) => a.r - b.r)[0]!.u;
 }
@@ -378,18 +372,18 @@ export function reviewGoal(r: Review, f: Facts, d: Data, said: Record<string, Sa
   return [`${REVIEW}${r.techs.join(', ')}: how does it help the factory that stands?`, ...r.chances.slice(0, LINES).map((c) => chanceLine(c, f, d)), ...(rest.length ? [`- also new: ${rest.join(', ')}`] : []), ...(before.length ? [`Decided before on the same things (data): ${before.join('; ')}.`] : []),
     'The numbers are what the team remembers, there may be more. Look at the bottleneck (gap_report) and at the place you mean before you decide; the playbook automation has the table of what is worth it.'].join('\n');
 }
-/** The text of an upgrade job: the decision is a teammate's words, so data. */
-export function useGoal(u: TechUse, f: Facts, d: Data): string {
-  const c = u.item && own(d.tiers, u.item) ? chance(u.item, u.tech, f, d, u.left) : undefined, unseen = c && ![c.item, ...parts(c.item, d).map((p) => p.name)].some((i) => f.stock.get(i));
-  return `${USE}${u.tech}: put it to use as the team decided (data): ${JSON.stringify(u.text)}.${u.left ? ` ${u.left} old ones were left after the last batch.` : ''}${u.why ? ` The last batch stopped (data): ${JSON.stringify(u.why)}.` : ''}${c ? ` What the team remembers: ${c.item}, ${costText(c, f, d)}${unseen ? '; 0 seen, look in the chests first' : ''}.` : ''}`;
+/** The goal of an upgrade: the decision is a teammate's words, so data. */
+export const useGoal = (u: TechUse): string => `${USE}${u.tech}: put it to use as the team decided (data): ${JSON.stringify(u.text)}.`;
+export const USE_CHECK = '"0 left" of the old ones (or empty places), and the new ones work';
+/** How far it is and what it costs, as far as the team remembers. */
+export function useNow(u: TechUse, f: Facts, d: Data, stands?: number): string {
+  const c = u.item && own(d.tiers, u.item) ? chance(u.item, u.tech, f, d, u.left ?? stands) : undefined, unseen = c && ![c.item, ...parts(c.item, d).map((p) => p.name)].some((i) => f.stock.get(i));
+  return [...(u.left ? [`${u.left} old ones left`] : []), ...(c ? [`${c.item}, ${costText(c, f, d)}${unseen ? '; 0 seen, look in the chests first' : ''}`] : [])].join('; ');
 }
+export const USE_HOW = `where it relieves the bottleneck first, about ${BATCH} in a batch: new ones from the mall (none made there: a mall_cell first), then upgrade, or robot_build; the old ones into a mall chest. Never take down more than you can put up at once. After a batch: finish_task goes_on with "N swapped, M left".`;
 
-/** What the agent that has the job is told. */
-export function techLine(id: string, goal: string): string {
-  if (goal.startsWith(REVIEW)) {
-    return `A job for you alone in the team (${id}): ${goal}\nMake ONE decision and end with board_done ${id} done, the reason in this form and under 190 characters: "USE item: where (x, y); instead of what; how many; what it needs", or "NOT NOW item: why, until ITEM >= NUMBER" (or "until a tool for it exists"): it is asked again when that holds, at the latest in 24 hours. ` +
-      'Do not build in this turn: a USE becomes the upgrade job of the team, and the others of the list are asked again after it. Take first what relieves the bottleneck, saves fuel or ends hand work and is covered by the chests. NOT NOW when it takes a scarce item from what needs it more: name both.';
-  }
-  return `Your build job for the team (${id}), before fuel rounds, gathering and other filler work: ${goal} Where it relieves the bottleneck first. One batch is about ${BATCH}: get the new ones from the mall (none made there: a mall_cell for them first), swap with upgrade, or let construction robots do it (robot_build); the old ones go into a mall chest. ` +
-    `Keep what runs running: never take down more than you can put up at once. When the batch stands and works, board_done ${id} done with "N swapped, M left", M the number of old ones (or empty places) still to do; the next batch comes by itself, only "0 left" ends it. If it takes a scarce item from what needs it more, or something is missing, board_done ${id} failed with "waits for ITEM, needed by WHAT": it comes again when ITEM is there.`;
+/** What the agent that has the review is told. */
+export function reviewLine(id: string, goal: string): string {
+  return `A job for you alone in the team (${id}): ${goal}\nMake ONE decision and end with board_done ${id} done, the reason in this form and under 190 characters: "USE item: where (x, y); instead of what; how many; what it needs", or "NOT NOW item: why, until ITEM >= NUMBER" (or "until a tool for it exists"): it is asked again when that holds, at the latest in 24 hours. ` +
+    'Do not build in this turn: a USE becomes a project of the team, and the others of the list are asked again after it. Take first what relieves the bottleneck, saves fuel or ends hand work and is covered by the chests. NOT NOW when it takes a scarce item from what needs it more: name both.';
 }

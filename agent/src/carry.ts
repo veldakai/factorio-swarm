@@ -1,10 +1,8 @@
-// The ledger of what is carried by hand again and again, and the one build job that ends it (docs/team.md, Carried again and again).
+// The ledger of what is carried by hand again and again, and the words of the project that ends it (docs/team.md, Carried again and again).
 // Every load that went into a machine by hand is kept on the board: by insert_into, feed_lab, refuel_round and the coded trips for
-// ammunition and fuel. The third load of one item into one kind of machine in one cell of CELL_TILES within an hour posts a job for the
-// team, unless it costs less by hand than a build would. Loads in an attack and the first load of a new machine do not count.
+// ammunition and fuel. The third load of one item into one kind of machine in one cell of CELL_TILES within an hour opens a project
+// (projects.ts), unless it costs less by hand than a build would. Loads in an attack and the first load of a new machine do not count.
 // Here are the rules and the words; board.ts keeps the book under its lock and writes it at most once per CARRY_WRITE_MS for the team.
-
-import { isTechGoal, techLine } from './tech-use.ts';
 
 export type Pos = { x: number; y: number };
 /** One load by hand: at is its end, seconds what it cost with the way there. spots: the machines, when it filled several. */
@@ -12,25 +10,23 @@ export type CarryLoad = Pos & { item: string; to: string; count: number; seconds
 export type NewMachine = Pos & { name: string; at: number };
 /** The loads of one item into one kind of machine in one cell; x, y: the last one. rows: [when the first of it was, loads, items, seconds], one per ROW_MS. */
 export type CarryCell = Pos & { key: string; item: string; to: string; rows: [number, number, number, number][] };
-/** What was posted: the board task, how many turns it had, and how it ended. */
+/** A review that was posted (tech-use.ts), or a build job of a version without projects: the board task, how many turns it had, and how it ended. */
 export type CarryNote = { task: string; key: string; /** When it was posted. */ posted: number; tries?: number; ended?: number; done?: boolean; reason?: string };
 export type CarryBook = { /** The last write of loads. */ at: number; cells: CarryCell[]; /** Machines placed lately; had: the items they got their first load of. */ young: (NewMachine & { had?: string[] })[]; jobs: CarryNote[] };
 
 export const CELL_TILES = 40;
 export const CARRY_WRITE_MS = 60_000;
 export const CARRY_WINDOW_MS = 3600_000;
-/** This many loads in the window post a job, when they cost at least CARRY_MIN_SECONDS together: under that the hand is cheaper than the build. */
+/** This many loads in the window open a project, when they cost at least CARRY_MIN_SECONDS together: under that the hand is cheaper than the build. */
 export const CARRY_LOADS = 3;
 export const CARRY_MIN_SECONDS = 60;
 /** The first load of a machine placed less than this ago is part of its build. */
 export const NEW_MACHINE_MS = 10 * 60_000;
 /** Machines placed are kept for this long: a load made in time is often written later (CARRY_WRITE_MS, and a teammate may write first). */
 const KEEP_YOUNG_MS = 20 * 60_000;
-/** A job nobody has taken for this long goes to an agent that has work of its own. */
+/** A project nobody has taken for this long goes to an agent that has work of its own. */
 export const CARRY_OPEN_MS = 5 * 60_000;
-/** After a job was given up none comes for the same item and kind of machine for this long. */
-export const CARRY_REST_MS = 2 * 3600_000;
-/** Turns one job gets before it counts as given up; it survives a restart. */
+/** Turns a review gets before it counts as given up; it survives a restart. */
 export const CARRY_TRIES = 4;
 const ROW_MS = 5 * 60_000, MAX_CELLS = 60, MAX_YOUNG = 100, NOTE_MS = 24 * 3600_000, MAX_NOTES = 40;
 /** Loads kept in the process until they are written. */
@@ -40,7 +36,7 @@ export const emptyBook = (): CarryBook => ({ at: 0, cells: [], young: [], jobs: 
 const cell = (n: number) => Math.floor(n / CELL_TILES);
 export const keyOf = (l: Pos & { item: string; to: string }): string => `${l.item}>${l.to}@${cell(l.x)},${cell(l.y)}`;
 /** The item and the kind of machine of a key, without the cell. */
-const pairOf = (key: string): string => key.slice(0, key.lastIndexOf('@'));
+export const pairOf = (key: string): string => key.slice(0, key.lastIndexOf('@'));
 /** Stores and vehicles are no machines: what goes in there is put away, not fed. */
 export const isMachine = (name: string): boolean => !/chest|^car$|^tank$|spidertron|wagon|locomotive|character|landing-pad/.test(name);
 /** What is placed by the dozen and never loaded by hand. */
@@ -86,14 +82,13 @@ export function addLoads(book: CarryBook, loads: CarryLoad[], placed: NewMachine
   book.young = book.young.filter((y) => now - y.at < KEEP_YOUNG_MS).slice(-MAX_YOUNG);
 }
 
-/** Notes which jobs ended on the board; what was carried before a job was done does not call for the next one. */
+/** Notes which jobs ended on the board. */
 export function settle(book: CarryBook, tasks: { id: string; state: string; reason: string }[], now: number): void {
   for (const j of book.jobs) {
     if (j.ended !== undefined) continue;
     const t = tasks.find((x) => x.id === j.task);
     if (t && t.state !== 'done' && t.state !== 'failed') continue;
     j.ended = now; j.done = t?.state === 'done'; j.reason = (t?.reason ?? 'gone from the board').slice(0, 200);
-    if (j.done) book.cells = book.cells.filter((c) => c.key !== j.key);
   }
   book.jobs = book.jobs.filter((j) => j.ended === undefined || now - j.ended < NOTE_MS).slice(-MAX_NOTES);
 }
@@ -101,21 +96,17 @@ export function settle(book: CarryBook, tasks: { id: string; state: string; reas
 export type Sum = { loads: number; items: number; seconds: number };
 export const sumOf = (c: CarryCell): Sum => c.rows.reduce((s, r) => ({ loads: s.loads + r[1], items: s.items + r[2], seconds: s.seconds + r[3] }), { loads: 0, items: 0, seconds: 0 });
 
-/**
- * The cells that call for a job now, after settle: for each item and kind of machine at most one, the cell that costs the most seconds, and none
- * while a job for that pair is open or rests. before: why the last one was given up.
- */
-export function due(book: CarryBook, now: number): { cell: CarryCell; sum: Sum; before?: string }[] {
+/** The usual time between two loads of the last hour (ms). */
+export const gapOf = (s: Sum): number => CARRY_WINDOW_MS / Math.max(1, s.loads);
+
+/** The cells that call for a project now: for each item and kind of machine at most one, the cell that costs the most seconds, and none while there is a project for that pair (has). */
+export function due(book: CarryBook, has: (pair: string) => boolean): { cell: CarryCell; sum: Sum }[] {
   const most = new Map<string, { cell: CarryCell; sum: Sum }>();
   for (const c of book.cells) {
     const sum = sumOf(c), pair = pairOf(c.key);
     if (sum.loads >= CARRY_LOADS && sum.seconds >= CARRY_MIN_SECONDS && sum.seconds > (most.get(pair)?.sum.seconds ?? 0)) most.set(pair, { cell: c, sum });
   }
-  return [...most].flatMap(([pair, d]) => {
-    const last = book.jobs.filter((j) => pairOf(j.key) === pair).at(-1);
-    if (last && (last.ended === undefined || (!last.done && now - last.ended < CARRY_REST_MS))) return [];
-    return [{ ...d, ...(last?.reason && !last.done ? { before: last.reason } : {}) }];
-  });
+  return [...most].filter(([pair]) => !has(pair)).map(([, d]) => d);
 }
 
 const ELECTRIC: Record<string, string> = { 'burner-mining-drill': 'electric-mining-drill', 'stone-furnace': 'electric-furnace', 'steel-furnace': 'electric-furnace', 'burner-inserter': 'inserter' };
@@ -133,20 +124,14 @@ export function ways(item: string, to: string): string[] {
   return [...(need ? [need] : []), `a belt that brings ${item} past them, with an inserter into each`, `a chest beside them that a machine or belt fills, with an inserter`, 'logistic robots with a requester chest and an inserter (playbook robots)'];
 }
 
-/** The text of the board task: its first words say what and where, as lists of tasks cut it. */
-export function goalOf(c: CarryCell, s: Sum, before?: string): string {
-  return `End the carrying of ${c.item} to ${c.to} at [gps=${c.x},${c.y}]: ${s.loads} loads by hand in the last hour, ${s.items} items, ${Math.round(s.seconds)} s. Build what makes it needless, the best that can be built now: ${ways(c.item, c.to).map((w, i) => `${i + 1}. ${w}`).join('; ')}.${before ? ` Given up before (data): ${JSON.stringify(before)}` : ''}`;
-}
+export const carryGoal = (c: CarryCell, s: Sum): string => `End the carrying of ${c.item} to ${c.to} at [gps=${c.x},${c.y}]: ${s.loads} loads by hand in the last hour, ${s.items} items, ${Math.round(s.seconds)} s.`;
+/** laser: laser turrets are researched. */
+export const carryHow = (item: string, to: string, laser: boolean): string => `build what makes it needless, the best that can be built now: ${ways(item, to).map((w, i) => `${i + 1}. ${w}`).join('; ')}.${laser && to === 'gun-turret' ? ' Laser turrets are researched: take them.' : ''}`;
 
-/** The job for items agents ask robots for and the network never has: the key of its note names them. One such job is open at a time. */
+/** The key of a job for items agents ask robots for and the network never has, on a board of a version without projects. */
 const MALL = 'mall>';
 export const mallKey = (items: string[]): string => `${MALL}${items.join('+')}@`;
 /** The items of a mall job's key; none for a carry job. */
 export const mallItems = (key: string): string[] => (key.startsWith(MALL) ? key.slice(MALL.length, -1).split('+') : []);
-export const mallGoal = (items: string[]): string => `The mall lacks: ${items.join(', ')}. Agents ask robots for them and the network has none or too few to share: build a cell for each with mall_cell, inside the network.`;
-
-/** What the agent that has the job is told. laser: its research screen showed laser turrets researched. */
-export function jobLine(id: string, goal: string, laser: boolean): string {
-  if (isTechGoal(goal)) return techLine(id, goal);
-  return `Your build job for the team (${id}), before fuel rounds, gathering and other filler work: ${goal}${laser && goal.includes(LASER) ? ' Laser turrets are researched: take them.' : ''} It is done when it runs and nobody carries: look that it does, then board_done ${id} done. If it cannot be built, board_done ${id} failed with what is missing. If it only needs more time, call finish_task and it goes on in your next turn.`;
-}
+export const mallGoal = (items: string[]): string => `The mall lacks: ${items.join(', ')}. Agents ask robots for them and the network has none or too few to share.`;
+export const MALL_HOW = 'build a cell for each with mall_cell, inside the network.';

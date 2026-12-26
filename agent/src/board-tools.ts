@@ -5,7 +5,8 @@ import type { Bridge } from '../../rig/src/bridge.ts';
 import { AREAS_BUILD_MS, areaWords, demolisherAreas, inAreas } from '../../rig/src/demolishers.ts';
 import { ToolRegistry, loose, withReason, type Effect, type Hands, type Tool, type ToolResult, type Schema, type ToolContext } from './tools.ts';
 import { listView } from './board-view.ts';
-import { Board, rectOf, type BoardEvent, type Claim, type Msg, type Rect, type TurretFact } from './board.ts';
+import { needIn } from './needs.ts';
+import { Board, PROJECT_ID, rectOf, type BoardEvent, type Claim, type Msg, type Rect, type TurretFact } from './board.ts';
 import type { Tracer } from './trace.ts';
 import { tagPlaces } from '../../rig/src/chat-text.ts';
 import { TEAMMATE_NORM } from './prompt.ts';
@@ -361,6 +362,11 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       async run(_h, i) {
         const id = String(i.id), state = i.status as 'done' | 'failed';
         if (/^p\d+$/.test(id)) { const r = await board.report(id, agent, state, String(i.reason)); return r.ok ? { ok: true, reported: id } : r; }
+        if (PROJECT_ID.test(id)) {
+          const reason = String(i.reason), want = state === 'failed' ? needIn({ status: 'blocked', reason }) : undefined;
+          const r = await board.projectWord(agent, id, { status: state === 'done' ? 'done' : 'blocked', reason, ...(want ? { want } : {}) });
+          return r.ok ? { ok: true, project: `${id} is ${r.project.state}` } : r;
+        }
         const r = await board.complete(id, agent, state, String(i.reason));
         return r.ok ? { ok: true, task: r.task } : r;
       },

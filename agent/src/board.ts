@@ -21,7 +21,8 @@ import { covered, TURRET_TILES } from '../../rig/src/safe-route.ts';
 import type { Stock } from './stocks.ts';
 import type { DeadBody } from './bodies.ts';
 import { CHEST_TICKS, type Chest } from './chests.ts';
-import type { Planets } from './planets.ts';
+import { madeOn, type Planets } from './planets.ts';
+import { BACK_MS, howToEnd, inNoChest, isLive, MAX_OPEN, needWords, Projects, projectText, PROVE_MS, type Opening, type Project, type TurnEnd, type Wanted } from './projects.ts';
 import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
 import { HOME } from '../../rig/src/place.ts';
@@ -32,9 +33,9 @@ import { BAIT_CALL_TILES, countBait, covers, living, LOST_TOLD_MS, MEND_TICKS, r
 import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import type { LongWay } from './long-ways.ts';
-import { addLoads, CARRY_OPEN_MS, CARRY_REST_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, goalOf, mallGoal, mallItems, mallKey, MAX_PENDING, settle, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
-import { addReading, cured, JOB_EVERY_TICKS, jobGoal, partsGive, queueUnread, REST_MS, shortage, stockOf, type NetReading, type PartChest, type RobotBook } from './robot-duty.ts';
-import { COUNT_EVERY_MS, isTechGoal, limitsOf, nextReview, nextUse, readBook, REVIEW, REVIEW_EVERY_MS, reviewGoal, settleTech, techKey, UPGRADE_TURN_MS, useGoal, type Data, type Facts, type Making, type TechBook } from './tech-use.ts';
+import { addLoads, carryGoal, carryHow, CARRY_OPEN_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, gapOf, keyOf, mallGoal, MALL_HOW, mallItems, MAX_PENDING, LASER, pairOf, settle, sumOf, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
+import { addReading, cured, JOB_EVERY_TICKS, jobGoal, partsGive, queueUnread, shortage, stockOf, type NetReading, type PartChest, type RobotBook } from './robot-duty.ts';
+import { chance, COUNT_EVERY_MS, limitsOf, nextReview, nextUse, readBook, REVIEW, REVIEW_EVERY_MS, reviewGoal, reviewLine, settleTech, techKey, UPGRADE_TURN_MS, USE_CHECK, useGoal, USE_HOW, useNow, useOver, useWord, type Data, type Facts, type Making, type TechBook, type TechUse } from './tech-use.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { divide, placesOfTurrets, widthOf, WIDE_TILES, zoneText, type Zone } from './zones.ts';
 
@@ -387,7 +388,7 @@ const dropWork = (works: Record<string, number> | undefined, at: Pos, until = In
 type Damage = Pos & { from: number; last: number; held?: boolean };
 /** n: how often damage began after a pause of HELD_PAUSE_MS; times: the last MAX_RAID_TIMES of them. */
 type RaidPlace = Pos & { n: number; times?: number[] };
-type State = Surfaces & { /** Long belts: who lays them, which tiles are theirs (long-ways.ts). */ longWays?: LongWay[]; /** Far work that waits for a coded trip (tripWait). */ waits?: (Pos & { since: number; last: number; by: Record<string, Pos & { at: number }> })[]; /** The combat role: one for the game, whatever surface. */ combat?: CombatRole; /** Where gun turrets were destroyed or seen gone, and the game tick of it. */ fallen?: (Pos & { tick: number })[]; /** Turrets that need power (laserLooks). */ lasers?: LaserNote[]; /** Turrets of any kind destroyed in the last GUARD_FALL_MS. */ felled?: (Pos & { tick: number; at: number })[]; sentBack?: SentBack[]; /** Where damage was lately: since when without a long pause, the last, and whether a turret block held there since. */ damage?: Damage[]; /** The order (plan id) each agent's running task is for. */ orderNow?: Record<string, string>; /** When each agent's latest order was posted (orderedLately). */ orderedAt?: Record<string, number>; /** "name@x,y" of working things any agent reported: when last (ms, board clock). */ works?: Record<string, number>; where?: Record<string, Standing & { at: number; fightingAt?: number; /** where that was */ fought?: Pos; fightFrom?: number; /** last time it said that it lives */ aliveAt?: number; /** where it mostly is: a slow mean of its notes, some minutes long */ usual?: Pos; /** when it came back from its last death */ backAt?: number; /** when it was last noted busy (see BUSY_KEPT_MS) */ busyAt?: number }>; /** Who looks after which area: set by the owner, computed for the agents of roster. */ zones?: { /** The owner switched them on; without it none of the rest counts. */ on?: boolean; set?: Zone[]; auto?: Zone[]; roster?: string; at?: number; checked?: number; /** The agents are others than roster, since when. */ other?: { roster: string; since: number } }; /** How often places were attacked. */ raids?: RaidPlace[]; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; /** Laser strikes that draw, or were stopped and left ghosts (strike-note.ts). */ strikes?: StrikeNote[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** With zones: the agents that load the turrets of their own. */ zoneTurretJobs?: string[]; /** Places already said to be written off; bare: nothing there works. */ writtenOff?: (Pos & { bare?: boolean })[]; /** When a place was last said to be written off (ms, board clock). */ said?: (Pos & { at: number })[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** What an owner said in chat (owner-words.ts). */ words?: OwnerWord[]; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The bodies of dead players on every surface (bodies.ts). */ bodies?: DeadBody[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number; rose?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet>; /** What is carried by hand again and again, and the jobs that end it (carry.ts). */ carry?: CarryBook; /** The last readings of each robot network (robot-duty.ts). */ robots?: RobotBook; /** What was decided on each researched technology, and the jobs from it (tech-use.ts). */ techs?: TechBook; /** What is made on which planet, and the goals that rest at a place (planets.ts). */ planets?: Planets };
+type State = Surfaces & { /** Causes to remove and needs to meet, of every surface (projects.ts); not in PLACED: an older version puts the pages away by its own list of fields. */ projects?: Project[]; /** Long belts: who lays them, which tiles are theirs (long-ways.ts). */ longWays?: LongWay[]; /** Far work that waits for a coded trip (tripWait). */ waits?: (Pos & { since: number; last: number; by: Record<string, Pos & { at: number }> })[]; /** The combat role: one for the game, whatever surface. */ combat?: CombatRole; /** Where gun turrets were destroyed or seen gone, and the game tick of it. */ fallen?: (Pos & { tick: number })[]; /** Turrets that need power (laserLooks). */ lasers?: LaserNote[]; /** Turrets of any kind destroyed in the last GUARD_FALL_MS. */ felled?: (Pos & { tick: number; at: number })[]; sentBack?: SentBack[]; /** Where damage was lately: since when without a long pause, the last, and whether a turret block held there since. */ damage?: Damage[]; /** The order (plan id) each agent's running task is for. */ orderNow?: Record<string, string>; /** When each agent's latest order was posted (orderedLately). */ orderedAt?: Record<string, number>; /** "name@x,y" of working things any agent reported: when last (ms, board clock). */ works?: Record<string, number>; where?: Record<string, Standing & { at: number; fightingAt?: number; /** where that was */ fought?: Pos; fightFrom?: number; /** last time it said that it lives */ aliveAt?: number; /** where it mostly is: a slow mean of its notes, some minutes long */ usual?: Pos; /** when it came back from its last death */ backAt?: number; /** when it was last noted busy (see BUSY_KEPT_MS) */ busyAt?: number }>; /** Who looks after which area: set by the owner, computed for the agents of roster. */ zones?: { /** The owner switched them on; without it none of the rest counts. */ on?: boolean; set?: Zone[]; auto?: Zone[]; roster?: string; at?: number; checked?: number; /** The agents are others than roster, since when. */ other?: { roster: string; since: number } }; /** How often places were attacked. */ raids?: RaidPlace[]; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; /** Laser strikes that draw, or were stopped and left ghosts (strike-note.ts). */ strikes?: StrikeNote[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** With zones: the agents that load the turrets of their own. */ zoneTurretJobs?: string[]; /** Places already said to be written off; bare: nothing there works. */ writtenOff?: (Pos & { bare?: boolean })[]; /** When a place was last said to be written off (ms, board clock). */ said?: (Pos & { at: number })[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** What an owner said in chat (owner-words.ts). */ words?: OwnerWord[]; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The bodies of dead players on every surface (bodies.ts). */ bodies?: DeadBody[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number; rose?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet>; /** What is carried by hand again and again, and the jobs that end it (carry.ts). */ carry?: CarryBook; /** The last readings of each robot network (robot-duty.ts). */ robots?: RobotBook; /** What was decided on each researched technology, and the jobs from it (tech-use.ts). */ techs?: TechBook; /** What is made on which planet, and the goals that rest at a place (planets.ts). */ planets?: Planets };
 /** What the team said of the pack research waits for counts this long: the research duty looks again every 5 minutes. */
 const PACK_HOLD_MS = 11 * 60_000;
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
@@ -455,6 +456,11 @@ export const REQUEST_TTL_MS = 10 * 60_000;
 export const REQUEST_KEEP_MS = 60 * 60_000;
 /** A re-check of a unit ("recheck UNIT #window") that is done leaves the file after this long: its window is over, and no other one asks for it. */
 export const TASK_KEEP_MS = 60 * 60_000;
+/** The id of a project; a task begins with t. */
+export const PROJECT_ID = /^j\d+$/;
+/** An upgrade somebody can work at or has just finished: no other one is opened beside it. */
+const isWorked = (p: Project): boolean => !!p.tech && (p.state === 'open' || p.state === 'held' || p.state === 'proving');
+const useOpening = (u: TechUse): Opening => ({ key: `use>${u.tech}`, tech: u.tech, source: 'use', title: `the upgrade to ${u.item ?? u.tech}`, goal: useGoal(u), check: USE_CHECK });
 const RECHECKED = /^recheck \S+ #\d+$/;
 /** What an act inside a teammate's claim may count as: additive help, gathering a natural thing by hand, or a thing the holder asked for (item). */
 export type Help = { additive?: boolean; natural?: boolean; item?: string };
@@ -682,7 +688,7 @@ export class Board {
     return out;
   }
 
-  /** This board's agent is on its surface now (Board.surface): it lets go of all it held on the others, the carry jobs too, and of the work at home when it left. */
+  /** This board's agent is on its surface now (Board.surface): it lets go of all it held on the others, the reviews too, and of the work at home when it left. Its projects there are free too: Projects.tidy sees that it is gone. */
   async moved(agent: string): Promise<void> {
     const here = this.surface;
     const pages = await this.withLock((s, emit) => {
@@ -2352,7 +2358,7 @@ export class Board {
 
   /**
    * Loads by hand and machines placed by this agent. They are kept in the process and written with the next call after CARRY_WRITE_MS, counted
-   * for the whole team, so many loads make few writes; a process that ends loses at most what it had not written. A write may post a job.
+   * for the whole team, so many loads make few writes; a process that ends loses at most what it had not written. A write may open a project.
    */
   async carried(agent: string, loads: CarryLoad[], placed: NewMachine[] = []): Promise<void> {
     const key = `${this.surface} ${agent}`, had = this.pending.get(key), all = { loads: [...had?.loads ?? [], ...loads].slice(-MAX_PENDING), placed: [...had?.placed ?? [], ...placed].slice(-MAX_PENDING) };
@@ -2368,49 +2374,36 @@ export class Board {
         this.touch(s, agent);
         const now = this.now(), book = s.carry ??= emptyBook();
         book.at = now;
-        settle(book, s.tasks, now);
-        addLoads(book, all.loads, all.placed, (l) => this.attackedThen(s, l), now);
-        for (const { cell, sum, before } of due(book, now)) {
-          const t: Task = { id: 't' + ++s.seq, goal: goalOf(cell, sum, before), state: 'open', reason: '', by: 'team' };
-          s.tasks.push(t);
-          book.jobs.push({ task: t.id, key: cell.key, posted: now });
-          emit({ kind: 'task_posted', task: t.id, goal: t.goal, agent: 'team' });
-        }
+        this.onProjects(s, emit, agent, (ps) => {
+          const proven = ps.here().filter((p) => p.state === 'proving' && p.cell); // what was carried before it was done says nothing
+          addLoads(book, all.loads.filter((l) => !proven.some((p) => p.cell === keyOf(l) && l.at <= p.since)), all.placed, (l) => this.attackedThen(s, l), now);
+          for (const p of proven) { const c = book.cells.find((x) => x.key === p.cell); if (c) ps.disprove(p, `${c.item} was carried to ${c.to} by hand again`); }
+          for (const { cell, sum } of due(book, (pair) => !!ps.find(`carry>${pair}`))) ps.open({ key: `carry>${pairOf(cell.key)}`, source: 'carry', cell: cell.key, title: `the end of carrying ${cell.item} to ${cell.to}`, goal: carryGoal(cell, sum), check: 'it runs and nobody carries', prove: Math.max(PROVE_MS, 2 * gapOf(sum)) });
+        });
         return true;
       });
       if (!written) back();
     } catch (e) { back(); throw e; }
   }
 
-  /**
-   * Items agents ask robots for and the network never has: one line for the whole team, given out like a carry job. An open line nobody has
-   * taken yet gets the new items too; after its end its items rest for CARRY_REST_MS.
-   */
+  /** Items agents ask robots for and the network never has: one project, which new ones join while nobody has it. */
   async mallLacks(agent: string, items: string[]): Promise<void> {
     await this.withLock((s, emit) => {
       this.touch(s, agent);
-      const now = this.now(), book = s.carry ??= emptyBook();
-      settle(book, s.tasks, now);
-      const notes = book.jobs.filter((j) => mallItems(j.key).length), open = notes.find((j) => j.ended === undefined);
-      const rests = new Set(notes.filter((j) => j === open || now - j.ended! < CARRY_REST_MS).flatMap((j) => mallItems(j.key)));
-      const more = items.filter((i) => !rests.has(i));
-      if (!more.length) return;
-      if (open) {
-        const t = s.tasks.find((x) => x.id === open.task);
-        if (t?.state !== 'open') return; // somebody builds: the next line has them
-        const all = [...mallItems(open.key), ...more];
-        open.key = mallKey(all); t.goal = mallGoal(all);
-        return;
-      }
-      const t: Task = { id: 't' + ++s.seq, goal: mallGoal(more), state: 'open', reason: '', by: 'team' };
-      s.tasks.push(t);
-      book.jobs.push({ task: t.id, key: mallKey(more), posted: now });
-      emit({ kind: 'task_posted', task: t.id, goal: t.goal, agent: 'team' });
+      this.onProjects(s, emit, agent, (ps) => {
+        const now = this.now(), mall = ps.here().find((p) => p.source === 'mall' && isLive(p));
+        const again = mall?.state === 'proving' ? items.filter((i) => mall.items?.includes(i)) : [];
+        if (again.length) mall!.against = { at: now, why: `the network still has no ${again.join(', ')}` };
+        const more = items.filter((i) => !ps.bringing(i));
+        if (!more.length || (mall && (mall.state !== 'open' || mall.owner))) return; // somebody builds: the next one has them
+        const all = [...mall?.items ?? [], ...more], text = { key: `mall>${all.join('+')}`, items: all, title: 'the mall', goal: mallGoal(all) };
+        if (mall) Object.assign(mall, text); else ps.open({ ...text, source: 'mall', check: 'a cell for each runs and the network has them' });
+      });
     });
   }
 
   /**
-   * Keeps what a look read of the robot networks; a lasting shortage is one job for the team, given out like a carry job and closed by a later
+   * Keeps what a look read of the robot networks; a lasting shortage is one project, done when a later
    * reading that shows it over (robot-duty.ts). Returns one line for each network read that is short now.
    */
   async robotsRead(agent: string, readings: NetReading[], tick: number, seen: PartChest[] = []): Promise<string[]> {
@@ -2418,37 +2411,104 @@ export class Board {
       this.touch(s, agent);
       const fresh = (s.chests ?? []).filter((c) => c.tick <= tick && tick - c.tick <= CHEST_TICKS);
       const books = s.robots ??= {}, chests = [...new Map([...fresh, ...seen].map((c) => [`${c.x},${c.y}`, c])).values()], lines: string[] = [];
-      for (const r of readings) {
-        const net = addReading(books, r, tick), short = shortage(net);
-        let job = s.tasks.find((t) => t.id === net.task && (t.state === 'open' || t.state === 'claimed'));
-        const over = job && cured(net);
-        if (job && over) {
-          job.state = 'done'; job.reason = over;
-          emit({ kind: 'task_done', task: job.id, agent: 'team', reason: over });
-          this.settleJobs(s);
-          continue;
-        }
-        if (!short) continue;
-        const key = `robots>${r.id}@`, give = partsGive(short.kind, chests, stockOf(net, tick));
-        // after a queue, robots are asked for only once a fresh reading shows the roboports again
-        if (!job && give > 0 && !(short.kind === 'robots' && queueUnread(net, tick)) && (net.posted === undefined || tick - net.posted >= JOB_EVERY_TICKS)) {
-          this.settleJobs(s);
-          const last = s.carry?.jobs.findLast((j) => j.key === key);
-          if (!(last?.ended !== undefined && !last.done && this.now() - last.ended < REST_MS)) {
-            job = { id: 't' + ++s.seq, goal: jobGoal(String(r.id), net, short, chests, give), state: 'open', reason: '', by: 'team' };
-            s.tasks.push(job);
-            (s.carry ??= emptyBook()).jobs.push({ task: job.id, key, posted: this.now() });
-            Object.assign(net, { posted: tick, task: job.id, kind: short.kind, dry: short.dry });
-            emit({ kind: 'task_posted', task: job.id, goal: job.goal, agent: 'team' });
+      this.onProjects(s, emit, agent, (ps) => {
+        for (const r of readings) {
+          const net = addReading(books, r, tick), short = shortage(net), key = `robots>${r.id}`, had = ps.find(key);
+          let job = had && isLive(had) ? had : undefined;
+          const over = job && cured(net);
+          if (job && over) { ps.finish(job, over); continue; }
+          if (!short) continue;
+          if (job?.state === 'proving') job.against = { at: this.now(), why: `robots short for ${short.minutes} min` };
+          const give = partsGive(short.kind, chests, stockOf(net, tick));
+          // after a queue, robots are asked for only once a fresh reading shows the roboports again
+          if (!had && give > 0 && !(short.kind === 'robots' && queueUnread(net, tick)) && (net.posted === undefined || tick - net.posted >= JOB_EVERY_TICKS)) {
+            const p = ps.open({ key, source: 'robots', title: `robots for network ${r.id}`, goal: jobGoal(String(r.id), net, short, chests, give), check: short.kind === 'ports' ? 'few robots wait at the roboports' : 'more than 5% of the robots are free' });
+            if ('id' in p) { job = p; Object.assign(net, { posted: tick, task: p.id, kind: short.kind, dry: short.dry }); }
           }
+          lines.push(`robots short in network ${r.id}: ${short.kind === 'ports' ? 'they queue for charging' : 'none free'} for ${short.minutes} min${job ? `; project ${job.id} on the board${job.owner ? ` is ${job.owner}'s` : ''}` : ''}`);
         }
-        lines.push(`robots short in network ${r.id}: ${short.kind === 'ports' ? 'they queue for charging' : 'none free'} for ${short.minutes} min${job ? `; job ${job.id} on the board${job.agent ? ` is ${job.agent}'s` : ''}` : ''}`);
-      }
+      });
       return lines;
     });
   }
 
-  /** What became of the build jobs of either book. */
+  // ----- projects (projects.ts) -----
+
+  /** The projects of every surface, as last written. Without the lock. */
+  projects(): Project[] { return structuredClone(this.peeking().projects ?? []); }
+
+  /** Opens a project for a cause found outside the board's own sources. key: a kind of cause and an item, or a place as "KIND@X,Y": one project for each. check: what is true when it is done. */
+  async openProject(agent: string, o: { key: string; title: string; goal: string; check: string; source: string; for?: string; prove?: number }): Promise<Res<{ project: Project }>> {
+    if (![o.key, o.title, o.goal, o.check].every((x) => x.trim())) return { ok: false, reason: 'a project needs a key, a title, a goal and a check' };
+    return this.withLock((s, emit) => {
+      this.touch(s, agent);
+      return this.onProjects(s, emit, agent, (ps): Res<{ project: Project }> => {
+        const p = ps.open({ key: o.key.trim().slice(0, 120), title: o.title, goal: o.goal, check: o.check.slice(0, 200), source: o.source, ...(o.for ? { for: o.for } : {}), ...(o.prove ? { prove: Math.max(PROVE_MS, o.prove) } : {}) });
+        return 'id' in p ? { ok: true, project: p } : { ok: false, reason: p.refused, ...(p.same ? { project: p.same.id } : {}) };
+      });
+    });
+  }
+
+  /** The rules over the projects of this surface; list: the state's own, or a copy to try them on. */
+  private rules(s: State, list: Project[], researched?: string[]): Projects {
+    const chests = (s.chests ?? []).filter((c) => !c.feeds);
+    return new Projects(list, { now: this.now(), surface: this.surface, ...(researched ? { researched } : {}), stock: (item) => chests.reduce((n, c) => n + (c.items[item] ?? 0), 0),
+      seen: (a) => s.seen?.[a], gone: (a) => (s.away?.[a] ?? HOME) !== this.surface || this.aside(s, a), newId: () => 'j' + ++s.seq });
+  }
+
+  /** One operation on the projects of this surface under the lock: jobs of an older version are taken over, what time and facts change is noted, then f; every move goes into the log. */
+  private onProjects<T>(s: State, emit: (e: Omit<BoardEvent, 'at'>) => void, agent: string, f: (ps: Projects) => T, researched?: string[]): T {
+    this.settleJobs(s);
+    const list = s.projects ?? [], ps = this.rules(s, list, researched);
+    this.takeOverJobs(s, emit, ps);
+    ps.tidy();
+    const out = f(ps);
+    if (list.length || s.projects) s.projects = list;
+    for (const { p, from, to, why, agent: of } of ps.moves) {
+      emit({ kind: 'project', project: p.id, key: p.key, title: p.title, source: p.source, ...(from ? { from } : {}), to, reason: why, tries: p.tries, ...(p.for ? { for: p.for } : {}), ...(p.needs && to === 'waits' ? { waits_for: needWords(p.needs) } : {}), ...(of ? { agent: of } : {}) });
+      if (to === 'proving' && p.cell && s.carry) s.carry.cells = s.carry.cells.filter((c) => c.key !== p.cell); // only new loads count
+      const u = p.tech ? s.techs?.uses.find((x) => x.tech === p.tech) : undefined;
+      if (u && to === 'done') useOver(s.techs!, u, `${u.text} | done`, this.now());
+      if (u && to === 'given_up') Object.assign(u, { why, rest: p.until?.at ?? this.now() + BACK_MS });
+      if (u && from === 'given_up') delete u.rest;
+    }
+    for (const line of ps.tells) this.putMessage(s, emit, agent, 'all', line, null, true);
+    return out;
+  }
+
+  /** The build jobs a version without projects posted: each becomes a project, and its task is closed. Its ledger stays, so that version posts them again. */
+  private takeOverJobs(s: State, emit: (e: Omit<BoardEvent, 'at'>) => void, ps: Projects): void {
+    for (const j of s.carry?.jobs ?? []) {
+      const t = j.ended === undefined ? s.tasks.find((x) => x.id === j.task) : undefined;
+      if (!t || t.goal.startsWith(REVIEW)) continue;
+      const items = mallItems(j.key), cell = s.carry!.cells.find((c) => c.key === j.key), pair = pairOf(j.key), use = s.techs?.uses.find((u) => techKey(u.tech) === j.key);
+      const o: Opening | undefined = items.length ? { key: `mall>${items.join('+')}`, items, source: 'mall', title: 'the mall', goal: mallGoal(items), check: 'a cell for each runs and the network has them' }
+        : use ? useOpening(use) : j.key.startsWith('tech>') ? undefined
+        : pair.startsWith('robots>') ? { key: pair, source: 'robots', title: `robots for network ${pair.slice(7)}`, goal: t.goal, check: 'more than 5% of the robots are free, and few wait at the roboports' }
+        : { key: `carry>${pair}`, source: 'carry', cell: j.key, title: `the end of carrying ${pair.replace('>', ' to ')}`, goal: cell ? carryGoal(cell, sumOf(cell)) : t.goal.split(' Build what')[0]!, check: 'it runs and nobody carries', prove: Math.max(PROVE_MS, cell ? 2 * gapOf(sumOf(cell)) : 0) };
+      const p = o && ps.open(o), is = p && ('id' in p ? p : p.same);
+      if (p && 'id' in p) { p.opened = j.posted; if (t.state === 'claimed' && t.agent) ps.take(p, t.agent); }
+      t.state = 'done'; t.reason = is ? `now project ${is.id}` : 'comes as a project when it is due again'; delete t.agent; delete t.since;
+      emit({ kind: 'task_closed', task: t.id, agent: 'team', reason: t.reason });
+      s.carry!.jobs = s.carry!.jobs.filter((x) => x !== j);
+    }
+    if (s.techs?.job) delete s.techs.job;
+  }
+
+  /** What its owner is told: the project, what the board knows of its cause now, and how. */
+  private projectLine(s: State, p: Project, researched: string[] = []): string {
+    const chests = (s.chests ?? []).filter((c) => !c.feeds), f = this.techFacts(s), d = p.tech ? this.gameData ??= loadGameData() : undefined, u = p.tech ? s.techs?.uses.find((x) => x.tech === p.tech) : undefined;
+    const holds = (w: Wanted) => f.stock.get(w.what) ?? 0;
+    const lies = (w: Wanted) => chests.filter((c) => c.items[w.what]).sort((a, b) => b.items[w.what]! - a.items[w.what]!).slice(0, 3).map((c) => `${c.items[w.what]} in the ${c.name} at ${c.x}, ${c.y}`).join('; ');
+    const w = p.brings, made = w?.kind === 'item' ? madeOn(s.planets, this.surface, w.what) : undefined;
+    const now = w?.kind === 'item' && !inNoChest(w) ? `${holds(w)}${w.count ? ` of ${w.count}` : ''} in the chests` : u && d ? useNow(u, f, d, p.stands) : '';
+    const how = w ? howToEnd(w) ?? (made ? `ask with board_request to have it sent from ${made.surface}, where ${made.n} a minute are made.` : 'mend, feed or enlarge what makes it, or build that where nothing does. Put it into a chest of the team.')
+      : p.cell ? carryHow(...pairOf(p.cell).split('>') as [string, string], researched.includes(LASER)) : p.source === 'mall' ? MALL_HOW : u ? USE_HOW : '';
+    const first = p.needs?.kind === 'item' && holds(p.needs) ? `FIRST fetch ${needWords(p.needs)}: ${lies(p.needs)}. Then ` : '';
+    return projectText(p, (s.projects ?? []).filter((q) => (q.surface ?? HOME) === this.surface), { ...(now ? { now } : {}), ...(first || how ? { how: first + (how || 'go on with it.') } : {}) });
+  }
+
+  /** What became of the reviews. */
   private settleJobs(s: State): void {
     if (s.carry) settle(s.carry, s.tasks, this.now());
     if (s.techs !== undefined && !(s.techs = readBook(s.techs))) delete s.techs;
@@ -2470,8 +2530,8 @@ export class Board {
   }
 
   /**
-   * What the technology screen showed as researched, as this agent last saw it: posts the review that is due, or the next batch of the upgrade
-   * decided on (tech-use.ts), for the planet this agent is on. Given out like a carry job. No lock and no write while nothing is due: a teammate
+   * What the technology screen showed as researched, as this agent last saw it: posts the review that is due, or opens a project for the upgrade
+   * decided on (tech-use.ts), for the planet this agent is on. No lock and no write while nothing is due: a teammate
    * with an older list writes nothing either, so it holds up no newer unlock. look: how many of each thing the team remembers, asked for only then.
    */
   async newTech(agent: string, researched: string[], look: () => { stands: Map<string, number>; making?: Making }, data: () => Data): Promise<void> {
@@ -2488,27 +2548,33 @@ export class Board {
         if (!review) this.noReview = { key, at: now };
       }
     }
-    const use = !!was?.uses.length && !was.job && !!nextUse(was, now, this.techFacts(page), () => d);
-    if (was && !review && !use && !gone(was.review) && !gone(was.job)) return;
+    const mine = (root.projects ?? []).filter((p) => (p.surface ?? HOME) === this.surface && p.state !== 'done');
+    const use = !!was?.uses.some((u) => !mine.some((p) => p.tech === u.tech)) && !mine.some(isWorked) && mine.filter(isLive).length < MAX_OPEN;
+    if (was && !review && !use && !gone(was.review)) return;
     facts();
     await this.withLock((s, emit) => {
       this.touch(s, agent);
       this.settleJobs(s);
       const book = s.techs ??= { first: [...researched], said: {}, at: -REVIEW_EVERY_MS, uses: [] };
       const carry = s.carry ??= emptyBook(), f = this.techFacts(s, seen);
-      const post = (goal: string, tech: string, posted: number) => {
+      const post = (goal: string, tech: string) => {
         const t: Task = { id: 't' + ++s.seq, goal, state: 'open', reason: '', by: 'team' };
         s.tasks.push(t);
-        carry.jobs.push({ task: t.id, key: techKey(tech), posted });
+        carry.jobs.push({ task: t.id, key: techKey(tech), posted: now });
         emit({ kind: 'task_posted', task: t.id, goal: t.goal, agent: 'team' });
         return t.id;
       };
-      const due = nextUse(book, now, f, () => d);
-      if (due) book.job = { task: post(useGoal(due, f, d), due.tech, due.left === undefined ? now : now - CARRY_OPEN_MS), tech: due.tech }; // the next batch goes on at once
+      this.onProjects(s, emit, agent, (ps) => {
+        const due = ps.here().some(isWorked) ? undefined : nextUse(book, f, () => d, (tech) => !!ps.find(`use>${tech}`)), p = due && ps.open({ ...useOpening(due), ...(due.item && d.tiers[due.item] ? { stands: chance(due.item, due.tech, f, d).old } : {}) });
+        if (!due || !p || !('id' in p)) return;
+        delete due.rest; delete due.wake; delete due.failed;
+        const short = due.why ? useWord(due, 'blocked', due.why, f, d).short : undefined; // what stopped it before there were projects
+        if (short) ps.need(p, { kind: 'item', what: short.item, count: short.count }, due.why!);
+      }, researched);
       const next = book.review ? undefined : nextReview(book, researched, f, d, now);
       if (!next || !(next.fresh || paced(book))) return;
       book.at = now;
-      book.review = { task: post(reviewGoal(next, f, d, book.said), next.techs[0]!, now), techs: next.techs };
+      book.review = { task: post(reviewGoal(next, f, d, book.said), next.techs[0]!), techs: next.techs };
     });
   }
 
@@ -2520,48 +2586,90 @@ export class Board {
   }
 
   /**
-   * The build job this agent has, or takes now: one agent at a time has it. free: it has no order and nothing of its own to do; false: it lets go
-   * of the one it has, for a teammate; 'unit': it has a part of its own, so it takes one only CARRY_OPEN_MS after the posting (a review at once) and while
-   * no teammate has one of that kind on this surface. A holder silent for ABSENT_MS loses it. No lock and no write while there is no open job.
+   * The review or project this agent has, or takes now, with what it is told: one agent at a time has it. free: it has no order and nothing of its own
+   * to do; false: something else goes first, so it lets go of a review, and of its projects after BEHIND_MS; 'unit': it has a part of its own, so it takes a
+   * project only CARRY_OPEN_MS after the opening (its own and a review at once) and while no teammate has one of that kind on this surface. A holder of a review silent for
+   * ABSENT_MS loses it. researched: as it last saw it. No lock and no write while there is nothing for it.
    */
-  async carryJob(agent: string, free: boolean | 'unit'): Promise<{ id: string; goal: string } | undefined> {
-    const open = new Set((this.carryPage()?.jobs ?? []).filter((j) => j.ended === undefined).map((j) => j.task));
-    if (!open.size) return undefined;
-    if (!free && !this.peeking().tasks?.some((t) => open.has(t.id) && t.state === 'claimed' && t.agent === agent)) return undefined;
+  async carryJob(agent: string, free: boolean | 'unit', researched?: string[]): Promise<{ id: string; goal: string; text: string } | undefined> {
+    if (this.glance((s) => ({ none: !this.hasJob(s, agent, free, researched) }))?.out.none) return undefined;
     return this.withLock((s, emit) => {
       this.touch(s, agent);
-      if (!s.carry) return undefined;
-      this.settleJobs(s);
-      const jobs = s.carry.jobs.filter((j) => j.ended === undefined).flatMap((j) => s.tasks.find((t) => t.id === j.task) ?? []);
-      const mine = jobs.filter((t) => t.state === 'claimed' && t.agent === agent);
-      if (!free) {
-        for (const t of mine) { t.state = 'open'; t.reason = `${agent} has something else to do`; delete t.agent; delete t.since; emit({ kind: 'task_reopened', task: t.id, agent, reason: t.reason }); }
-        return undefined;
-      }
-      const held = (x: Task) => x.state === 'claimed' && !isAbsent(s.seen?.[x.agent ?? ''], this.now());
-      const old = (x: Task) => this.now() - s.carry!.jobs.find((j) => j.task === x.id)!.posted >= CARRY_OPEN_MS;
-      // A review is one short turn and comes first. An upgrade goes on for hours: one batch in UPGRADE_TURN_MS goes before what is carried by hand, the others after it. None holds up another kind.
-      const kind = (x: Task) => (!isTechGoal(x.goal) ? 'carry' : x.goal.startsWith(REVIEW) ? 'review' : 'upgrade'), turn = this.now() - (s.techs?.turn ?? -Infinity) >= UPGRADE_TURN_MS;
-      const place = (x: Task) => ({ review: 0, upgrade: turn ? 1 : 3, carry: 2 })[kind(x)];
-      const t = mine[0] ?? jobs.sort((a, b) => place(a) - place(b)).find((x) => !held(x) && (free === true || ((old(x) || kind(x) === 'review') && !jobs.some((y) => kind(y) === kind(x) && held(y)))));
-      if (!t) return undefined;
-      if (t !== mine[0] && kind(t) === 'upgrade' && s.techs) s.techs.turn = this.now();
-      if (t !== mine[0]) { t.state = 'claimed'; t.agent = agent; t.since = this.now(); emit({ kind: 'task_claimed', task: t.id, agent }); }
-      return { id: t.id, goal: t.goal };
+      return this.onProjects(s, emit, agent, (ps) => {
+        const reviews = this.reviews(s), mine = reviews.filter((t) => t.state === 'claimed' && t.agent === agent);
+        if (!free) {
+          for (const t of mine) { t.state = 'open'; t.reason = `${agent} has something else to do`; delete t.agent; delete t.since; emit({ kind: 'task_reopened', task: t.id, agent, reason: t.reason }); }
+          ps.behind(agent);
+          return undefined;
+        }
+        ps.free(agent);
+        // a review is one short turn: it comes before a new project
+        const held = ps.heldBy(agent), t = mine[0] ?? (held ? undefined : reviews.find((x) => !this.reviewed(s, x) && (free === true || !reviews.some((y) => this.reviewed(s, y)))));
+        if (t) {
+          if (t !== mine[0]) { t.state = 'claimed'; t.agent = agent; t.since = this.now(); emit({ kind: 'task_claimed', task: t.id, agent }); }
+          return { id: t.id, goal: t.goal, text: reviewLine(t.id, t.goal) };
+        }
+        const p = held ?? this.nextProject(s, ps, agent, free);
+        if (!p) return undefined;
+        if (p !== held) { if (p.tech && s.techs) s.techs.turn = this.now(); ps.take(p, agent); }
+        return { id: p.id, goal: p.goal, text: this.projectLine(s, p, researched) };
+      }, researched);
     });
   }
 
-  /** A turn on this job ended with the job still open: after CARRY_TRIES of them it counts as given up, with the last word of the agent as the reason. */
-  async carryTried(agent: string, id: string, reason: string): Promise<void> {
+  private reviews(s: State): Task[] { return (s.carry?.jobs ?? []).filter((j) => j.ended === undefined).flatMap((j) => s.tasks.find((t) => t.id === j.task && t.goal.startsWith(REVIEW) && (t.state === 'open' || t.state === 'claimed')) ?? []); }
+  private reviewed(s: State, t: Task): boolean { return t.state === 'claimed' && !isAbsent(s.seen?.[t.agent ?? ''], this.now()); }
+
+  /** An upgrade goes on for hours: one in UPGRADE_TURN_MS is taken before the others, the rest after them. */
+  private nextProject(s: State, ps: Projects, agent: string, free: true | 'unit'): Project | undefined {
+    const turn = this.now() - (s.techs?.turn ?? -Infinity) >= UPGRADE_TURN_MS, held = ps.here().filter((p) => p.state === 'held');
+    return ps.next(agent, (p) => (p.tech && !turn ? 1 : p.tech ? -1 : 0), (p) => free === true || (this.now() - p.opened >= CARRY_OPEN_MS && !held.some((q) => !q.tech === !p.tech)));
+  }
+
+  /** Whether carryJob has something to give or to write; it changes nothing. */
+  private hasJob(s: State, agent: string, free: boolean | 'unit', researched?: string[]): boolean {
+    const jobs = (s.carry?.jobs ?? []).filter((j) => j.ended === undefined), reviews = jobs.length ? this.reviews(s) : [];
+    if (reviews.length < jobs.length || (free ? reviews.length : reviews.some((t) => t.agent === agent))) return true;
+    if (!s.projects?.length) return false;
+    const seq = s.seq, ps = this.rules(s, structuredClone(s.projects), researched);
+    ps.tidy();
+    const out = ps.moves.length > 0 || (free ? !!ps.heldBy(agent) || !!this.nextProject(s, ps, agent, free) : ps.behind(agent));
+    s.seq = seq;
+    return out;
+  }
+
+  /** A turn on a review or project ended. A review still open after CARRY_TRIES of them counts as given up, with the last word as the reason. */
+  async carryTried(agent: string, id: string, end: TurnEnd): Promise<void> {
+    if (PROJECT_ID.test(id)) { await this.projectWord(agent, id, end, true); return; }
     await this.withLock((s, emit) => {
       this.touch(s, agent);
       const j = s.carry?.jobs.find((x) => x.task === id && x.ended === undefined), t = s.tasks.find((x) => x.id === id);
       if (!j || t?.state !== 'claimed' || t.agent !== agent) return;
       j.tries = (j.tries ?? 0) + 1;
       if (j.tries < CARRY_TRIES) return;
-      t.state = 'failed'; t.reason = `not built in ${j.tries} turns: ${reason}`.slice(0, 200);
+      t.state = 'failed'; t.reason = `not decided in ${j.tries} turns: ${end.reason}`.slice(0, 200);
       emit({ kind: 'task_failed', task: id, agent, reason: t.reason });
       this.settleJobs(s);
+    });
+  }
+
+  /** The word of its owner on a project: in the middle of a turn (board_done), which then counts for that turn, or at the end of one (turn). */
+  async projectWord(agent: string, id: string, end: TurnEnd, turn = false): Promise<Res<{ project: Project }>> {
+    return this.withLock((s, emit) => {
+      this.touch(s, agent);
+      return this.onProjects(s, emit, agent, (ps): Res<{ project: Project }> => {
+        const p = ps.get(id);
+        if (turn && p?.said && p.owner === agent) { delete p.said; p.worked += end.ms ?? 0; return { ok: true, project: p }; }
+        if (!p || p.state !== 'held' || p.owner !== agent) return { ok: false, reason: p ? `project ${id} is not in your hands (${p.state}${p.owner ? `, ${p.owner}` : ''})` : `no project ${id}` };
+        const u = p.tech && end.status ? s.techs?.uses.find((x) => x.tech === p.tech) : undefined;
+        if (u) {
+          const w = useWord(u, end.status!, end.reason, this.techFacts(s), this.gameData ??= loadGameData());
+          end = { ...end, status: w.over ? 'done' : w.short || end.status === 'blocked' ? 'blocked' : 'goes_on', got: w.got, ...(w.short && (!end.want || end.want.what === w.short.item) ? { want: { kind: 'item', what: w.short.item, count: end.want?.count ?? w.short.count } } : {}) };
+        }
+        ps.ended(p, end);
+        if (!turn && p.owner === agent) p.said = true;
+        return { ok: true, project: p };
+      });
     });
   }
 
@@ -3511,5 +3619,5 @@ if (import.meta.main) {
   else if (cmd === 'plan-edit') console.log(JSON.stringify(await b.editPlan(HUMAN_PREFIX + (rest[0] ?? 'lead'), rest[1] ?? '', rest[2] ?? '')));
   else if (cmd === 'plan-remove') console.log(JSON.stringify(await b.removePlan(HUMAN_PREFIX + (rest[0] ?? 'lead'), rest[1] ?? '')));
   else if (cmd === 'post') console.log(JSON.stringify(await b.post(rest.join(' '))));
-  else console.log(JSON.stringify({ ...await b.list('operator'), plans: (await b.plans()).map(planText) }, null, 1));
+  else console.log(JSON.stringify({ ...await b.list('operator'), plans: (await b.plans()).map(planText), projects: b.projects().filter((p) => p.state !== 'done') }, null, 1));
 }

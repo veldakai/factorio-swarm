@@ -23,7 +23,7 @@ import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
 import { goOnText, gotSomethingDone, OrderPace, placesOf, refuseBlocked, sameReason, type Seen } from './order-pace.ts';
-import { FIRST, isMet, needLine, needRule, type Known, type Need, type NeedRule } from './needs.ts';
+import { FIRST, isMet, needIn, needLine, needRule, type Known, type Need, type NeedRule } from './needs.ts';
 import { headline, type Msg } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { stillAboard, type Away } from './whereabouts.ts';
@@ -972,7 +972,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       ...(job.free ? { free: { state: kind === 'help' ? 'idle' : 'waiting', ...job.free } } : {}) });
     const died = r.kind === 'died' && job.job === 'carry'; // a try of that job, which would else come back for ever
     const cut = job.job === 'carry' && !!o.stay?.stopped?.(); // the owner's stop ended it: no try
-    if (!cut && (ranItsCourse(r) || died)) try { await job.done?.({ messages: r.messages, ...(died ? { died: r.why } : {}) }); } catch { /* the mark lapses by itself */ }
+    const claim = r.kind === 'claim' ? r.claim : undefined, want = claim?.status === 'blocked' ? needIn(claim) : undefined;
+    if (!cut && (ranItsCourse(r) || died)) try { await job.done?.({ messages: r.messages, ...(died ? { died: r.why } : {}), ...(claim ? { claim, ...(want ? { want } : {}) } : {}) }); } catch { /* the mark lapses by itself */ }
     if (!killed) await check();
     return r;
   };

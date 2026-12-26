@@ -8,7 +8,10 @@ import type { Pos } from '../../rig/src/senses.ts';
 import { CHEST_TICKS, namedItems, type Chest } from './chests.ts';
 import type { FinishClaim } from './loop.ts';
 import { causesOf, LACKS, missingIn, RAW, sameReason, sameThing } from './order-pace.ts';
+import { howToEnd, inNoChest, needWords, SAME_PLACE_TILES, type Wanted } from './projects.ts';
 import { ago } from './seen-lying.ts';
+
+export { needWords, SAME_PLACE_TILES };
 
 /** So many tasks of an order that named a need nobody was told of, and nothing got on: the lead and the team are told, once. */
 export const NAMED_ENOUGH = 3;
@@ -18,12 +21,8 @@ export const TRY_AGAIN_MS = 30 * 60_000;
 export const DRIVE_TILES = 250;
 /** So many chests at most are named to make a count together, and so many other needs of an order are kept. */
 const TOGETHER = 3, MAX_OTHERS = 4;
-/** Two places to be cleared this near each other, in tiles, are one. */
-export const SAME_PLACE_TILES = 40;
 const TEXT_CHARS = 160, WHY_CHARS = 200;
 
-/** item: also a machine. other: a text nothing could be read from. */
-type Wanted = { kind: 'item' | 'technology' | 'place' | 'other'; /** Its name in the game, "X, Y", or the text. */ what: string; count?: number };
 export type Need = Wanted & {
   /** The reason of the task that named it last. */
   why: string;
@@ -46,13 +45,6 @@ const plain = (text: string): string => ` ${text.toLowerCase().replace(/[^a-z0-9
 const spaced = (item: string): string => item.replace(/-/g, ' ');
 /** The technologies' names in the game; none when there is no game data. */
 const techNames = (): string[] => { try { return Object.keys(loadGameData().techs); } catch { return []; } };
-let piped: Set<string> | undefined;
-/** What comes by pipe: no bag and no chest holds it. */
-function isFluid(what: string): boolean {
-  if (!piped) try { piped = new Set(['water', 'steam', 'crude-oil', ...Object.values(loadGameData().recipes).flatMap((r) => [...r.ingredients, ...r.results].filter((p) => p.fluid).map((p) => p.name))]); } catch { return /^(?:water|steam|.*-(?:oil|gas))$/.test(what); }
-  return piped.has(what);
-}
-const inNoChest = (n: Wanted): boolean => n.kind === 'item' && (n.what === 'power' || isFluid(n.what));
 const PLACE = /(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/;
 
 /** What waits_for names: a technology, a place, or the first item with the number beside it. Undefined when it is empty. */
@@ -93,9 +85,6 @@ export function sameNeed(a: Wanted, b: Wanted): boolean {
   const [ax, ay] = a.what.split(',').map(Number), [bx, by] = b.what.split(',').map(Number);
   return Math.hypot(ax! - bx!, ay! - by!) <= SAME_PLACE_TILES;
 }
-
-/** The need in words: "400 stone-brick", "the technology foundry". */
-export const needWords = (n: Wanted): string => (n.kind === 'item' ? `${n.count && !inNoChest(n) ? `${n.count} ` : ''}${n.what}` : n.kind === 'technology' ? `the technology ${n.what}` : n.kind === 'place' ? `the place at ${n.what} to be cleared` : JSON.stringify(n.what));
 
 /** What the agent knows: items in its bag, what the team's chests hold, the technologies it saw researched, and the time (ms, board clock). */
 export type Known = { bag: ReadonlyMap<string, number>; chests: Chest[]; researched: string[]; now: number; /** It holds the combat role, whose playbook is on nests. */ fights?: boolean; /** The other planet whose line makes an item, and how many a minute (planets.ts madeOn). */ madeOn?: (item: string) => { surface: string; n: number } | undefined };
@@ -151,11 +140,6 @@ function whereItIs(n: Need, k: Known, from: Pos | undefined, tick: number): { ki
   return { kind: sum >= lacks ? 'together' : 'part', text: text(few) };
 }
 
-const NESTS = /\b(?:nests?|biters?|spitters?|spawners?|worms?|demolishers?|enem(?:y|ies))\b/i;
-/** Nests are for the combat role (docs/team.md): only its holder has the playbook. */
-const nestText = (fights?: boolean): string => (fights ? 'Nests there: clear them as playbook combat says, the dry run first.'
-  : 'Nests and biters there are for the agent with the combat role: ask it with board_request (the lead gives the role when nobody has it), and do not go near them yourself.');
-
 /** A line that begins so gives the task its first goal; one that begins with ASIDE tells it to leave the need alone. */
 export const FIRST = ' FIRST get', ASIDE = ' It waits for';
 /** What the next task of the order is told of it; after the notes. */
@@ -164,14 +148,10 @@ export function needLine(n: Need, k: Known, from: Pos | undefined, tick: number,
   const chests = whereItIs(n, k, from, tick), all = chests && chests.kind !== 'part';
   if (n.told !== undefined && k.now - (n.tried ?? (all ? -Infinity : n.told)) < TRY_AGAIN_MS) return `${ASIDE} ${needWords(n)}: ${n.times} task${n.times === 1 ? '' : 's'} named that, and the lead and the team know. Do not try for it again now: work another part of the order that does not need it. If nothing else of it can be done, call finish_task with status blocked and the same waits_for.`;
   const made = n.kind === 'item' ? k.madeOn?.(n.what) : undefined, part = chests && !all ? `A part of it is there: ${chests.text}. For the rest ` : '';
-  const how = n.kind === 'technology' ? 'Put it first in the research queue and see that the labs get its packs.'
-    : n.kind === 'place' ? `${nestText(k.fights)} Trees, rocks and what else stands there take away yourself, once no enemy is near.`
-    : n.kind === 'other' ? (NESTS.test(n.what) ? nestText(k.fights) : 'Do what ends that.')
-    : n.what === 'power' ? 'No chest holds that. Do what ends the lack of it: fuel or water for the generators, a pole missing in the line, or more generators.'
-    : isFluid(n.what) ? 'It comes by pipe, not from a chest. Do what ends the lack of it: the pump or machine it comes from, the power of that, or a pipe missing between.'
-    : all ? `Fetch it${chests.kind === 'together' ? ' from these together' : ''}: ${chests.text}.`
+  const how = howToEnd(n, k.fights)
+    ?? (all ? `Fetch it${chests.kind === 'together' ? ' from these together' : ''}: ${chests.text}.`
     : made ? `${part || 'No chest known here holds it. '}${part ? 'ask' : 'Ask'} with board_request to have it sent from ${made.surface}, where ${made.n} a minute are made.`
-    : `${part ? `${part}make it` : 'No chest known holds it: ask with board_request whether a teammate has it, else make it'}, or build what makes it when it will be needed again.`;
+    : `${part ? `${part}make it` : 'No chest known holds it: ask with board_request whether a teammate has it, else make it'}, or build what makes it when it will be needed again.`);
   const why = n.why && lastNote?.slice(0, WHY_CHARS) !== n.why ? ` (why, data: ${JSON.stringify(n.why)})` : '';
   return `${FIRST} what it waits for: ${needWords(n)}${why}. ${how} Do not try before that what needs it. When you have it, or it is not lacking any more, go on with the order.`;
 }

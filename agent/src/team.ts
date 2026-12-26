@@ -27,11 +27,13 @@
 //  10. The holder of the combat role (swarm play role) takes no unit and no turret job, gives back the units it holds, and shared units and
 //      stage ends do not wait for it. Not when it is the only one playing.
 import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, REQUEST_TTL_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task, type TurretFact } from './board.ts';
-import { jobLine, KEEP_GUNS, LASER, LASER_PARTS } from './carry.ts';
+import { KEEP_GUNS, LASER, LASER_PARTS } from './carry.ts';
 import { REVIEW, standing, type Data, type Making } from './tech-use.ts';
 import { Details } from './details.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
+import type { FinishClaim } from './loop.ts';
 import type { Message } from './model.ts';
+import type { Wanted } from './projects.ts';
 import { RequestPace } from './order-pace.ts';
 import { contradictsWord } from './beliefs.ts';
 import { brokenIn, entityNames, tasksOf, unknownIn, type Goal, type Charter, type Results, type Verdict } from './goals.ts';
@@ -498,7 +500,7 @@ export class Team {
     return !!this.memory?.recall<{ researched?: string[] }>('technologies', 'me', ZERO)?.value.researched?.includes(LASER);
   }
 
-  /** Something was researched, or a decision on it waits to be carried out: the board posts the job that is due (tech-use.ts). Goes by the last look at the technology screen. */
+  /** Something was researched, or a decision on it waits to be carried out: the board posts the review or opens the project that is due (tech-use.ts). Goes by the last look at the technology screen. */
   private async newTech(): Promise<void> {
     const m = this.memory, done = m?.recall<{ researched?: string[] }>('technologies', 'me', ZERO)?.value?.researched;
     if (!m || !done) return;
@@ -509,7 +511,7 @@ export class Team {
   }
 
   /**
-   * The build job that ends a repeated carry (carry.ts), as one line: this agent has it, or takes it now (Board.carryJob says when).
+   * The project (projects.ts) or review (tech-use.ts) this agent has, or takes now, with its text (Board.carryJob says when).
    * free: false with an open order, 'unit' with a part of its own. The holder of the combat role takes none. Stay mode only.
    */
   async carryJob(free: boolean | 'unit'): Promise<{ id: string; line: string } | undefined> {
@@ -518,16 +520,17 @@ export class Team {
       const why = `new technology could not be judged: ${(e as Error).message}`;
       if (why !== this.techFault) this.pending.push(this.techFault = why);
     }
-    const job = await this.board.carryJob(this.agent, this.board.combatAside(this.agent) ? false : free);
-    return job && { id: job.id, line: jobLine(job.id, job.goal, this.laser()) };
+    const job = await this.board.carryJob(this.agent, this.board.combatAside(this.agent) ? false : free, this.memory?.recall<{ researched?: string[] }>('technologies', 'me', ZERO)?.value?.researched);
+    return job && { id: job.id, line: job.text };
   }
 
-  /** A turn on that job. unit: the agent has a part of its own, which waits for this one turn. A turn that ends with the job open, or in a death, counts as a try. */
+  /** A turn on that job. unit: the agent has a part of its own, which waits for this one turn. How it ended, also in a death, goes to the board (projects.ts, ended). */
   async carryTurn(job: { id: string; line: string }, unit: boolean): Promise<Extract<HelpTurn, { kind: 'model' }>> {
-    return { kind: 'model', job: 'carry', text: [await this.identityLine(), `${unit ? 'Your own part stays yours and goes on in your next turn; this turn is for the job below, which is yours alone.' : 'You have no part of your own to take now: the job below is yours alone.'} ${job.line.includes(REVIEW) ? 'Look, decide, and say in chat in one short plain line what you decided.' : "Claim the area you build in, take the parts from the team's chests or make them, build it, and say in chat in one short line what you build."}`, job.line].join('\n'),
+    const begun = this.board.time();
+    return { kind: 'model', job: 'carry', text: [await this.identityLine(), `${unit ? 'Your own part stays yours and goes on in your next turn; this turn is for the job below, which is yours alone.' : 'You have no part of your own to take now: the job below is yours alone.'} ${job.line.includes(REVIEW) ? 'Look, decide, and say in chat in one short plain line what you decided.' : "Claim the area you build in, take the parts from the team's chests or make them, and say in chat in one short plain line what you build."}`, job.line].join('\n'),
       done: async (r) => {
-        const last = toolCalls(r?.messages ?? []).filter((c) => c.name === 'finish_task').at(-1);
-        await this.board.carryTried(this.agent, job.id, r?.died ?? String(last?.input.reason ?? 'no word of it'));
+        const place = r?.died === undefined ? undefined : /(-?\d+(?:\.\d+)?), ?(-?\d+(?:\.\d+)?)/.exec(r.died), claim = r?.claim;
+        await this.board.carryTried(this.agent, job.id, { reason: r?.died ?? claim?.reason ?? 'no word of it', ms: this.board.time() - begun, ...(r?.died === undefined ? {} : { died: place ? `${place[1]}, ${place[2]}` : '' }), ...(claim ? { status: claim.status } : {}), ...(r?.want ? { want: r.want } : {}) });
       } };
   }
 
@@ -1051,7 +1054,7 @@ export function toolCalls(messages: Message[]): ToolCall[] {
   return all;
 }
 /** reason: why the agent stands by (it goes on the wait span). done gets the model turn's messages. */
-export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic' | 'turrets' | 'carry'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[]; /** The turn ended in this death: told for a carry job only. */ died?: string }) => Promise<void> } | { kind: 'idle'; reason?: string };
+export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic' | 'turrets' | 'carry'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[]; /** The turn ended in this death: told for a carry job only. */ died?: string; /** What finish_task said, and what the job waits for by it. */ claim?: FinishClaim; want?: Wanted }) => Promise<void> } | { kind: 'idle'; reason?: string };
 const laterGoals = (gs: Goal[]): Goal[] => gs.flatMap((g) => (g.later ? tasksOf(g) : g.children ? laterGoals(g.children) : []));
 
 /** Whether an entity at this place is one this agent placed. */
