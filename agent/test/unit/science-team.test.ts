@@ -5,6 +5,8 @@ import { flowOf, FLOW_TICKS, partsOf, runsOutNext, teamScience, type TeamFlow } 
 import { scienceDuty, WARN_MIN, type TeamLook } from '../../src/science.ts';
 import type { Switch } from '../../src/research-duty.ts';
 import { Memory } from '../../../rig/src/memory.ts';
+import { storeEyes, type StoreHands } from '../../src/store.ts';
+import type { RobotView } from '../../../rig/src/robots.ts';
 import type { ProductionRow } from '../../../rig/src/production.ts';
 
 const PARTS: Record<string, string[]> = {
@@ -195,4 +197,78 @@ test('labs that stand: whoever may change research is told first, once, and agai
   record.flow = { ...labsNow(0, 0), tick: now };
   now += 3600;
   assert.match((await w.duty.notice())!, /stand for want of/);
+});
+
+test('a pack made where the labs are is never ending or gone by the store: it lies on belts', async () => {
+  const belts = 'automation-science-pack';
+  const fed: TeamFlow = flowOf(HOUR, rows({ [belts]: [25, 69], [METAL]: [30, 18] }), { [belts]: 0, [METAL]: 9000 });
+  const w = watcher({ flow: fed });
+  assert.doesNotMatch((await w.duty.line())!, /First to run out|Used up/);
+  assert.equal(await w.duty.notice(), undefined);
+  const stands: TeamFlow = flowOf(HOUR, rows({ [belts]: [0, 0], [METAL]: [0, 0] }), { [belts]: 0, [METAL]: 0 });
+  const said = await watcher({ flow: stands }).duty.notice();
+  assert.match(said!, /stand for want of metallurgic-science-pack/);
+  assert.doesNotMatch(said!, /automation/);
+});
+
+test('another research in between does not make the notice new', async () => {
+  const record: Switch = { flow: labsNow(108) };
+  let now = HOUR, name = 'artillery-shell-speed-1';
+  const memory = new Memory();
+  memory.moveTo('vulcanus');
+  const duty = scienceDuty({ agent: 'ada', memory, tick: async () => now, ingredients, board: {} as never, team: {
+    record: async (f) => f(record), current: async () => ({ name }), stock: async () => ({ [METAL]: 688 }),
+    packs: (t): Record<string, number> => (t === 'artillery-shell-speed-1' ? { [METAL]: 1 } : { 'automation-science-pack': 1 }),
+  } });
+  assert.ok(await duty.notice());
+  now += 2 * 3600; name = 'other';
+  assert.equal(await duty.notice(), undefined);
+  assert.equal(record.run?.name, 'other');
+  now += 2 * 3600; name = 'artillery-shell-speed-1';
+  record.flow = { ...labsNow(108), tick: now };
+  assert.equal(await duty.notice(), undefined);
+});
+
+test('nothing lies on the planet that makes the pack: no order to send, and the notice is kept for later', async () => {
+  const record: Switch = { flow: labsNow(108) };
+  let now = HOUR;
+  assert.equal(await watcher(record, { surface: 'vulcanus', store: 0, tick: () => now }).duty.notice(), undefined);
+  now += 3600;
+  assert.match((await watcher(record, { surface: 'vulcanus', store: 688, tick: () => now }).duty.notice())!, /688 are known to lie here/);
+});
+
+test('the store eyes as the stock of the team: the map is opened for the read and the numbers are kept', async () => {
+  const memory = new Memory();
+  memory.moveTo('vulcanus');
+  const gestures: string[] = [];
+  const hands = { looks: { p: { bridge: {}, name: 'ada' }, memory }, openMap: async () => { gestures.push('open'); return { ok: true }; }, closeMap: async () => { gestures.push('close'); } } as unknown as StoreHands;
+  const view = { networks: [{ id: 1, items: [{ name: METAL, count: 688 }] }], ports: [] } as unknown as RobotView;
+  const eyes = storeEyes({ hands, memory, tick: async () => HOUR, quiet: (look) => look() }, async () => view);
+  const record: Switch = { flow: labsNow(108) };
+  const duty = scienceDuty({ agent: 'ada', memory, tick: async () => HOUR, ingredients, board: {} as never, team: {
+    record: async (f) => f(record), current: async () => ({ name: 'x' }), packs: () => ({ [METAL]: 1 }),
+    stock: async () => { const v = await eyes(); return v && { [METAL]: v.networks[0]!.items[0]!.count }; },
+  } });
+  assert.match((await duty.notice())!, /688 are known/);
+  await eyes();
+  assert.deepEqual(gestures, ['open', 'close']);
+});
+
+test('the look is over and the labs stand: one is made when the duty may, and only on the planet of the labs', async () => {
+  const make = (surface?: string) => {
+    const memory = new Memory();
+    if (surface) memory.moveTo(surface);
+    let looks = 0;
+    const record: Switch = { flow: { ...labsNow(0, 0), tick: HOUR - FLOW_TICKS - 1 } };
+    const duty = scienceDuty({ agent: 'ada', memory, tick: async () => HOUR, ingredients, board: {} as never,
+      look: async () => { looks++; memory.remember('production_10m', 'me', { frame: '10m', rows: rows({ [METAL]: [0, 0] }) }, { tick: HOUR, wall: 0 }); },
+      team: { record: async (f) => f(record), current: async () => ({ name: 'x' }), packs: () => ({ [METAL]: 1 }), stock: async () => ({ [METAL]: 0 }) } });
+    return { duty, looks: () => looks };
+  };
+  const at = make();
+  assert.match((await at.duty.notice())!, /stand for want of metallurgic/);
+  assert.equal(at.looks(), 1);
+  const away = make('vulcanus');
+  assert.equal(await away.duty.notice(), undefined);
+  assert.equal(away.looks(), 0);
 });

@@ -147,7 +147,8 @@ const HOME_OF: Record<string, string> = { 'metallurgic-science-pack': 'vulcanus'
 
 /** left: in store and labs; min: until it is used up (undefined: it does not run out); none: nothing is left and nothing is made here. */
 export type PackEnd = { pack: string; left: number; used: number; min?: number; none: boolean };
-/** The packs of the running research, the one that ends first in front. One whose stock was never read is left out. */
+/** The packs of the running research, the one that ends first in front. One whose stock was never read is left out. Only for packs of
+ * another planet: one made where the labs are lies on belts, so what is in store says nothing about it. */
 export function packEnds(packs: string[], flow: TeamFlow, labs: Switch['labs'], tick: number): PackEnd[] {
   const inLabs = (pack: string) => Object.values(labs ?? {}).reduce((n, l) => n + (l.tick <= tick && tick - l.tick <= CHEST_TICKS ? l.items[pack] ?? 0 : 0), 0);
   return packs.flatMap((pack): PackEnd[] => {
@@ -189,10 +190,11 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     }
     return { flow: flow && tick - flow.tick <= FLOW_TICKS ? flow : undefined, tech: had.run?.name, packs, from, tick, labs: had.labs };
   };
+  const planetOf = (pack: string, from: (item: string) => string | undefined) => from(pack) ?? HOME_OF[pack];
   const teamLine = async () => {
     const s = await shared().catch(() => undefined); // the record is busy: the own looks serve
     const said = s?.flow && s.tech && s.packs ? teamScience({ tech: s.tech, packs: s.packs, flow: s.flow, ingredients: o.ingredients, from: s.from }) : undefined;
-    return said && { ...said, line: said.line + endsSaid(packEnds(Object.keys(s!.packs!), s!.flow!, s!.labs, s!.tick)[0]) };
+    return said && { ...said, line: said.line + endsSaid(packEnds(Object.keys(s!.packs!).filter((p) => planetOf(p, s!.from)), s!.flow!, s!.labs, s!.tick)[0]) };
   };
   let noticedAt = -Infinity;
   /** To whoever may change research when a pack is used up, and to the agent on the planet that makes a pack which soon is. */
@@ -200,28 +202,30 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     const t = o.team, now = await o.tick();
     if (!t || (now >= noticedAt && now - noticedAt < NOTICE_TICKS)) return undefined;
     noticedAt = now;
-    const s = await shared();
+    let s = await shared();
+    // The team's look is over: nobody else brings a new one while the labs stand. look() does nothing unless hands and screen are free.
+    if (s?.tech && s.packs && !s.flow && home() && o.look) { await o.look(); s = await shared(); }
     if (!s?.flow || !s.tech || !s.packs) return undefined;
-    const { tech, tick, from } = s, ends = packEnds(Object.keys(s.packs), s.flow, s.labs, tick);
-    const planet = (pack: string) => from(pack) ?? HOME_OF[pack], here = o.memory.surface ?? HOME;
+    const { tech, tick, from } = s, here = o.memory.surface ?? HOME;
+    const ends = packEnds(Object.keys(s.packs).filter((p) => planetOf(p, from)), s.flow, s.labs, tick);
     type Warned = Switch & { warned?: Record<string, number> };
     const said = await t.record((r: Warned) => {
       for (const [k, at] of Object.entries(r.warned ?? {})) {
         const pack = k.split(':')[1]!, e = ends.find((x) => x.pack === pack);
-        if (at > tick || !s.packs![pack] || (e && (e.min === undefined || e.min >= CLEAR_MIN))) delete r.warned![k];
+        if (at > tick || (e && (e.min === undefined || e.min >= CLEAR_MIN))) delete r.warned![k];
       }
       return { ...r.warned };
     });
     const first = async (key: string): Promise<boolean> => t.record((r: Warned) => (r.warned?.[key] === undefined ? ((r.warned ??= {})[key] = tick, true) : false));
     const out: string[] = [];
     for (const e of ends) {
-      const on = planet(e.pack);
+      const on = planetOf(e.pack, from);
       if (home() && e.none && said[`stand:${e.pack}`] === undefined && await first(`stand:${e.pack}`)) {
-        out.push(`Science, first of all: the labs stand for want of ${e.pack}, none is left in store or labs, and ${tech} needs it. Change the research queue to one without that pack${on ? `, or get it from ${on}` : ', or make it'}.`);
+        out.push(`Science, first of all: the labs stand for want of ${e.pack}, none is left in store or labs, and ${tech} needs it. Change the research queue to one without that pack${on ? `, or get it from ${on}` : ''}.`);
       }
       if (on === here && e.min !== undefined && e.min < WARN_MIN && said[`send:${e.pack}`] === undefined) {
         const lies = (await t.stock([e.pack]).catch(() => undefined))?.[e.pack];
-        if (lies !== undefined && await first(`send:${e.pack}`)) {
+        if (lies !== undefined && lies >= 1 && await first(`send:${e.pack}`)) {
           out.push(`Science: the labs on ${HOME} ${e.none ? 'have no' : `have ${Math.floor(e.min)} min of`} ${e.pack} left, and ${tech} needs it. ${lies} are known to lie here on ${here}: send it by rocket to ${HOME}, or change the research queue to one without that pack.`);
         }
       }
