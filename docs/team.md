@@ -333,7 +333,7 @@ each other, is `unknown`. What is reckoned says `calculated, not seen`.
 | Brake unknown | All else. The pack that is reckoned to be the least is not named: on recorded play that was the wrong one |
 | Running technology | Seen at most 5 minutes ago. Unknown when the packs used since are not its packs, or when it can be finished by now. The packs used in the last minute tell it when only one technology of the queue takes just these |
 | Reckoned with | Production 10 min, a network's list 15 min, chests 1 h. Older looks are printed as last seen, with their age |
-| Runs out | Store seen, less what was used beyond what was made since the look, at the newest rate. At zero it says so and asks for a look |
+| Runs out | Store seen, less what was used beyond what was made since the look, at the newest rate. At zero it says so and asks for a look. No forecast when 300 or more of the known packs were seen too long ago |
 | Unknown store | Counts as nothing. A pack left out of a cut network list: at most the least amount listed |
 | Printed no more | Machines after 3 h, all else after 24 h |
 | Looks missing | At most five gestures, tool and place, that would make the answer sure |
