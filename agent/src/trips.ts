@@ -121,6 +121,15 @@ const limitTo = (from: Pos, to: Pos, places: Pos[], most: number): number => {
   if (places.some((p) => dist(p, to) <= CALLED_TILES)) return Infinity;
   return places.some((p) => dist(from, p) < dist(from, to)) ? Math.min(most, LEASH_ORDER_TILES) : most;
 };
+/** How far off a coded walk to a place may end for a body standing at from, with these places ordered (losses-line.ts asks before it calls). */
+export const tripLimit = (from: Pos, to: Pos, places: Pos[]): number => limitTo(from, to, places, LEASH_TILES);
+/** Why the nests bar a coded walk; covered: a place in a nest's reach that is ours. */
+export function nestBar(from: Pos, to: Pos, nests: Facts['nests'], covered: boolean): string | undefined {
+  const no = `not walked to ${at(to)}: no coded trip goes there, `, near = nestNear(to, nests);
+  if (near && !covered) return `${no}a ${label(near)} at ${at(near)} is ${Math.round(dist(near, to))} tiles from it`;
+  const passed = nestInWay(from, to, nests);
+  return passed ? `${no}no way there keeps clear of the nest at ${at(passed)}` : undefined;
+}
 /** What one judgement of far places goes by. waits: what was answered for places near each other. */
 type Facts = { me: Pos; nests: (Pos & { worm: boolean; name?: string })[]; orders: string[]; waits: (Pos & { mine: boolean })[] };
 const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
@@ -260,11 +269,10 @@ export class Trips {
   }
   /** Why this trip never goes there: into or past a nest, or too far. Unlike an attack nothing overrides it. */
   private async leash(t: Trip, f: Facts, to: Pos): Promise<string | undefined> {
-    const no = `not walked to ${at(to)}: no coded trip goes there, `, near = nestNear(to, f.nests);
     // under own loaded turrets a place in a nest's reach is ours (walk-nests.ts, atNest); the way there still keeps clear
-    if (near && !this.o.onRole?.() && !(await this.team()).turrets.some((p) => dist(p, to) <= COVER_TILES)) return `${no}a ${label(near)} at ${at(near)} is ${Math.round(dist(near, to))} tiles from it`;
-    const passed = nestInWay(f.me, to, f.nests);
-    if (passed) return `${no}no way there keeps clear of the nest at ${at(passed)}`;
+    const covered = !!nestNear(to, f.nests) && (!!this.o.onRole?.() || (await this.team()).turrets.some((p) => dist(p, to) <= COVER_TILES));
+    const nest = nestBar(f.me, to, f.nests, covered);
+    if (nest) return nest;
     const most = this.o.leash ?? LEASH_TILES, far = dist(t.origin!, to), limit = limitTo(t.origin!, to, placesOf(f.orders), most);
     if (t.long || anyFar.getStore() || far <= limit || (await this.overdue(f, to))) return undefined;
     const mate = t.long === false || (await this.o.mates?.().catch(() => undefined))?.some((p) => !nestInWay(p, to, f.nests) && dist(p, to) <= limitTo(p, to, placesOf(p.orders ?? []), most));

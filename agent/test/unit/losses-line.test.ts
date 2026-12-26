@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board, type LossBook } from '../../src/board.ts';
+import { Board, ORDER_HELD_MS, REPORT_KEEP_MS, type LossBook } from '../../src/board.ts';
+import { TeamNests } from '../../src/losses-nests.ts';
 import { claimGroup, QUIET_MS, type Crew, type Loss } from '../../src/losses.ts';
 import { ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
 import { calls, say, ScriptedModel } from '../../src/model.ts';
@@ -15,9 +16,9 @@ import { executeRun } from '../../src/run.ts';
 import { fakeHands } from './helpers.ts';
 import { callTool } from '../../src/loop.ts';
 import { createTracer } from '../../src/trace.ts';
-import { Trips } from '../../src/trips.ts';
+import { LEASH_TILES, Trips } from '../../src/trips.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
-import { callFor, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, PRESS_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, NEARER_TILES, CALLS_ON_MAX, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
+import { callFor, KEEP_NEAR_MS, KEEP_NEAR_TILES, NO_WAY_MS, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, PRESS_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, NEARER_TILES, CALLS_ON_MAX, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
 
 const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'small-electric-pole': 'electric-pole', pumpjack: 'mining-drill', 'stone-wall': 'wall' };
 const lost = (name: string, x: number, y: number, at: number, more: Partial<Loss> = {}): Loss => ({ name, kind: KIND[name] ?? name, x, y, tick: 1, at, direction: 0, near: true, ...more });
@@ -63,7 +64,7 @@ function mender(s: ReturnType<typeof setup>, agent: string, h: ReturnType<typeof
 
 const at = (mmss: string) => { const [m, s] = mmss.split(':').map(Number) as [number, number]; return 10_000_000 + (m * 60 + s) * 1000; };
 
-test('20:21 replayed: the belts of the copper ore go to mira as she passes, the crude pipe to the nearest of the others, turrets wait', async () => {
+test('20:21 replayed: the belts of the copper ore go to mira as she passes, the crude pipe calls nobody from past what a coded walk goes, turrets wait', async () => {
   const s = setup(at('21:01'));
   const turrets = [124, 126, 128].map((y) => ({ x: -145, y, ammo: 10, tick: 1, at: s.clock.t }));
   const setTurrets = () => s.board.losses('lead', (b) => { b.turrets.push(...turrets); });
@@ -92,8 +93,9 @@ test('20:21 replayed: the belts of the copper ore go to mira as she passes, the 
       await s.board.losses(a, (b) => { for (const l of b.list) if (l.by === a && l.call) { l.done = true; delete l.by; } });
     }
   }
-  assert.deepEqual(log, ['21:16 mira: transport-belt, transport-belt', '21:50 juno: pipe, pipe-to-ground, pipe, pipe, pipe']);
-  assert.deepEqual((await s.open()).map((l) => l.name), ['gun-turret']);
+  assert.deepEqual(log, ['21:16 mira: transport-belt, transport-belt']);
+  // juno, the nearest of the others, stands over 200 tiles off: its walk would be refused at once
+  assert.equal((await s.open()).filter((l) => l.name === 'gun-turret' || l.name.startsWith('pipe')).length, 6);
   s.end();
 });
 
@@ -127,21 +129,21 @@ test('one agent goes: the nearest that is not fighting, dead or under an urgent 
   const s = setup(), t0 = s.clock.t;
   await s.lose(lost('small-electric-pole', 0.5, 0.5, t0 - CALL_QUIET_MS));
   assert.ok((await s.board.postHuman('human:lead', 'mira', ['URGENT, look at the reactor at 900,900.'])).ok);
-  await s.stand('kit', { x: 80, y: 0 });
+  await s.stand('kit', { x: 90, y: 0 });
   await s.stand('zoe', { x: 120, y: 0 });
-  assert.ok((await s.board.postHuman('human:lead', 'kit', ['URGENT, put the pole back at 0.5, 0.5.'])).ok);
-  assert.equal(await s.call('zoe'), undefined, 'kit is sent to this very pole');
-  assert.ok((await s.board.postHuman('human:lead', 'kit', ['Build the mall.'])).ok);
+  const sent = await poleAndOrder('URGENT, put the pole back at 0.5, 0.5.', { kit: 90, zoe: 120 });
+  assert.equal(await sent.call('zoe'), undefined, 'kit is sent to this very pole');
+  sent.end();
   await s.stand('mira', { x: 200, y: 0 });
-  await s.stand('juno', { x: 10, y: 0 }, { fighting: true });
+  await s.stand('juno', { x: 85, y: 0 }, { fighting: true });
   await s.stand('otto', { x: 12, y: 0 }, { alive: false });
-  await s.stand('kit', { x: 80, y: 0 });
+  await s.stand('kit', { x: 90, y: 0 });
   for (const a of ['mira', 'juno', 'otto', 'zoe']) assert.equal(await s.call(a), undefined, a);
   s.clock.t = t0 + NEXT_AGENT_MS - 1;
-  await s.stand('juno', { x: 10, y: 0 }, { fighting: true });
+  await s.stand('juno', { x: 85, y: 0 }, { fighting: true });
   assert.equal(await s.call('zoe'), undefined, 'kit still has its time');
   s.clock.t = t0 + NEXT_AGENT_MS;
-  await s.stand('juno', { x: 10, y: 0 }, { fighting: true });
+  await s.stand('juno', { x: 85, y: 0 }, { fighting: true });
   assert.deepEqual(await s.call('zoe'), ['small-electric-pole']);
   assert.equal(await s.call('kit'), undefined, 'zoe has it');
   // held up on the way: the call is free again
@@ -172,14 +174,14 @@ test('without the parts nobody walks: what is missing and the nearest chest are 
   await s.board.chests('lead', () => [{ name: 'iron-chest', x: -80.5, y: 0.5, items: { pipe: 40 }, tick: 9000 }, { name: 'iron-chest', x: 300.5, y: 0.5, items: { pipe: 900 }, tick: 9000 }]);
   const h = hands({ x: 0, y: 0 }, {}, false), k = mender(s, 'kit', h, { now: () => s.clock.t });
   await s.stand('kit', { x: 0, y: 0 });
-  await s.stand('mira', { x: -200, y: 0 });
+  await s.stand('mira', { x: -30, y: 0 });
   const line = await k.turn();
   assert.match(line!, /still open: 1 pipe round 101, 1 \(the parts are missing; missing 1 pipe: missing 1 iron plate; nearest: 40 pipe in the iron-chest at -80\.5, 0\.5/);
   assert.match(line!, /call rebuild_losses with x 101, y 1, radius \d+; it takes a minute\. Then your order or goal goes on\.$/);
   assert.deepEqual(h.did, ['craft 1 pipe']);
   s.clock.t += CALL_RESTS_MS[0]!;
   await s.stand('kit', { x: 0, y: 0 });
-  await s.stand('mira', { x: -200, y: 0 });
+  await s.stand('mira', { x: -30, y: 0 });
   assert.equal(await s.call('kit'), undefined, 'it failed: mira is asked first');
   assert.deepEqual(await s.call('mira'), ['pipe']);
   await s.board.losses('mira', (b) => { for (const l of b.list) { delete l.by; delete l.call; } });
@@ -271,7 +273,7 @@ test('a read during the call does not cut the tool after it', async () => {
 test('nobody is called out of a launch or a platform job, nor between the dry run and the launch: another agent goes, and when all are so busy it waits', async () => {
   const s = setup();
   await s.lose(lost('pipe', 0.5, 0.5, s.clock.t - CALL_QUIET_MS));
-  await s.stand('kit', { x: 5, y: 0 }, { busy: true });
+  await s.stand('kit', { x: 100, y: 0 }, { busy: true });
   await s.stand('mira', { x: 90, y: 0 }, { busy: true });
   await s.stand('zoe', { x: 300, y: 0 }, { busy: true });
   for (const a of ['kit', 'mira', 'zoe']) assert.equal(await s.call(a), undefined, a);
@@ -609,7 +611,7 @@ async function poleAndOrder(order: string | undefined, at: Record<string, number
 }
 
 test('an open urgent order holds its agent from a far line until it is reported, also after its first task; a free one goes', async () => {
-  const s = await poleAndOrder('URGENT, build the mall.', { kit: 400, zoe: 420 });
+  const s = await poleAndOrder('URGENT, build the mall.', { kit: 100, zoe: 120 });
   const id = (await s.board.orders('kit'))[0]!.id;
   await s.board.orderRunning('kit', id); // its first task on it has ended since
   await s.board.orderRunning('kit');
@@ -637,7 +639,7 @@ test('an order that names the place: its agent is on the way by itself, and is c
 });
 
 test('an order that names a nearer place keeps a far line from its agent: the walk there would be refused', async () => {
-  const s = await poleAndOrder('Fetch gears at 390, 0.', { kit: 400, zoe: 420 });
+  const s = await poleAndOrder('Fetch gears at 90, 0.', { kit: 100, zoe: 120 });
   assert.equal(await s.call('kit'), undefined);
   assert.deepEqual(await s.call('zoe'), ['small-electric-pole']);
   s.end();
@@ -816,4 +818,71 @@ test('way points round a nest farther off than a coded trip goes are walked on t
   assert.match(r.value!, /have just mended it/, String(h.did));
   assert.ok(h.did.filter((d) => d.startsWith('walk')).length > 1, `way points: ${h.did}`);
   s.end();
+});
+
+test('no call for a walk that would be refused: past what a coded trip goes, or into the reach of a nest; a cut that stops machines still calls from far off', async () => {
+  const far = await poleAndOrder(undefined, { kit: LEASH_TILES + 1 });
+  assert.equal(await far.call('kit'), undefined);
+  far.end();
+  const edge = await poleAndOrder(undefined, { kit: LEASH_TILES });
+  assert.deepEqual(await edge.call('kit'), ['small-electric-pole']);
+  edge.end();
+  const s = setup(), t0 = s.clock.t;
+  new TeamNests(s.board.dir, s.board.surface).saw([{ name: 'biter-spawner', x: 100, y: 3, worm: false }], 1);
+  await s.lose(lost('pipe', 100.5, 0.5, t0 - CALL_QUIET_MS));
+  const k = mender(s, 'kit', carrying({ x: 0, y: 0 }, { pipe: 1 }), { now: () => s.clock.t });
+  await s.stand('kit', { x: 0, y: 0 });
+  await look(s, 'kit', k.m);
+  assert.equal(k.m.called(), false);
+  s.end();
+});
+
+test('a walk stopped by a nest or for want of a way closes the place for every agent for NO_WAY_MS, and the board hears it once', async () => {
+  const s = setup(), t0 = s.clock.t;
+  await s.lose(lost('pipe', 100.5, 0.5, t0 - CALL_QUIET_MS));
+  const h = hands({ x: 0, y: 0 }, { pipe: 5 }), walk = h.walkTo;
+  h.walkTo = async () => ({ ok: false, reason: 'no way round the nest at 50,0 was found' }) as never;
+  const k = mender(s, 'kit', h, { now: () => s.clock.t });
+  await s.stand('kit', { x: 0, y: 0 });
+  assert.match((await k.turn())!, /could not walk there/);
+  h.walkTo = walk;
+  for (const ms of [CALL_RESTS_MS[0]!, NO_WAY_MS - 1]) {
+    s.clock.t = t0 + ms;
+    for (const a of ['kit', 'mira']) { await s.stand(a, { x: 0, y: 0 }); assert.equal(await s.call(a), undefined, `${a} ${ms}`); }
+  }
+  const said = (await s.board.list('mira')).messages.map((m) => m.text);
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, /^Nobody is called for the broken line at 101, 1 for 30 minutes: could not walk there: no way round the nest/);
+  s.clock.t = t0 + NO_WAY_MS;
+  await s.stand('mira', { x: 0, y: 0 });
+  assert.deepEqual(await s.call('mira'), ['pipe']);
+  s.end();
+});
+
+test('a connected agent within 80 tiles of the cut keeps it for 5 minutes', async () => {
+  for (const [x, ms, goes] of [[KEEP_NEAR_TILES, KEEP_NEAR_MS - 1, false], [KEEP_NEAR_TILES, KEEP_NEAR_MS, true], [KEEP_NEAR_TILES + 1, KEEP_NEAR_MS - 1, true]] as const) {
+    const s = setup(), t0 = s.clock.t;
+    await s.lose(lost('pipe', 0.5, 0.5, t0));
+    s.clock.t = t0 + ms;
+    await s.stand('kit', { x: x + 0.5, y: 0.5 }, { busy: true });
+    await s.stand('mira', { x: 120, y: 0.5 });
+    assert.deepEqual(await s.call('mira'), goes ? ['pipe'] : undefined, `${x} ${ms}`);
+    s.end();
+  }
+});
+
+test('an order under an hour old holds its agent from a far line also after it was reported', async () => {
+  for (const [ms, x, goes] of [[ORDER_HELD_MS - 1, 61, false], [ORDER_HELD_MS - 1, 60, true], [ORDER_HELD_MS, 61, true]] as const) {
+    const s = await poleAndOrder('Build the mall.', { kit: x + 0.5 });
+    const id = (await s.board.orders('kit'))[0]!.id;
+    assert.ok((await s.board.report(id, 'kit', 'done', 'The mall is built.')).ok);
+    await s.stand();
+    assert.equal(await s.call('kit') !== undefined, x <= 60, 'at once'); // the board still shows the order
+    s.clock.t += REPORT_KEEP_MS; // it is gone from the board, the hold is not
+    await s.board.losses('kit', (b) => { for (const l of b.list) { delete l.by; delete l.call; } });
+    s.clock.t += ms - REPORT_KEEP_MS;
+    await s.stand();
+    assert.equal(await s.call('kit') !== undefined, goes, `${ms} ${x}`);
+    s.end();
+  }
 });

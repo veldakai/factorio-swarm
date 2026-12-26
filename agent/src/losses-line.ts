@@ -14,13 +14,13 @@ import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { CHEST_TICKS, teamChests, type Chest } from './chests.ts';
 import { cutLine } from './cut-line.ts';
-import { goClear, TeamNests } from './losses-nests.ts';
+import { COVER_TILES, goClear, TeamNests } from './losses-nests.ts';
 import { byRobots, dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank, lossLines, ofLine, planOf, release, type Crew, type Loss, type Worker } from './losses.ts';
 import { buildBack, underAttack, type BuildBack } from './rebuild.ts';
 import { ToolRegistry, type Hands, type Tool } from './tools.ts';
 import { ROBOT_WAIT_MS, robotsHave } from './robots-wait.ts';
 import { driveTool } from './drive-tool.ts';
-import { anyDistance, LEASH_ORDER_TILES, LEASH_TILES } from './trips.ts';
+import { anyDistance, LEASH_ORDER_TILES, LEASH_TILES, nestBar, tripLimit } from './trips.ts';
 import { TURRETS_HOLD, TURRET_TILES } from './under-fire.ts';
 
 /** The attack counts as over this long after the last loss, hit or biter seen near the place. */
@@ -50,6 +50,11 @@ export const STANDS_MS = 3 * 60_000;
 const SAID_PLACES = 3;
 /** A far call that ran out before the line stood, but got this much nearer, keeps its hold: the same agent goes on, so often per cut. */
 export const NEARER_TILES = 100, CALLS_ON_MAX = 4;
+/** A connected agent within this of a cut keeps it for KEEP_NEAR_MS: nobody farther off is called in that time. */
+export const KEEP_NEAR_TILES = 80, KEEP_NEAR_MS = 5 * 60_000;
+/** A walk that ends at a nest or finds no way closes the place for every agent this long. */
+export const NO_WAY_MS = 30 * 60_000;
+const NO_WAY = /^could not walk there: .*(nest|worm|no way|no path|walled in|enclosed|stuck)/i;
 /** A coded call: inside the loop's own limit for what runs before a model step (90 s). */
 export const MEND_MS = 75_000;
 const NEAR_TILES = 6;
@@ -64,6 +69,8 @@ export const ON_WAY_TILES = 15;
 const CHEST_TRIES = 2;
 
 type Book = LossBook & Crew;
+/** Until when a place is closed for want of a way, kept beside callRest. */
+type Shut = Loss & { shut?: number };
 const open = (book: Book, l: Loss): boolean => isListed(l) && ofLine(l) && !isHeldBack(l, book.now);
 const away = (g: Loss[], p: Pos): number => Math.min(...g.map((l) => dist(l, p)));
 
@@ -78,12 +85,15 @@ export function readyAt(book: Book, g: Loss[]): number {
 }
 
 /**
- * Whether its orders let it go there: always to a line within LEASH_ORDER_TILES and to one an order names. Farther off not with an urgent
- * order open (until it is reported), nor when an order names a nearer place: the coded walk would refuse the way (trips.ts).
+ * Whether its orders let it go there: always to a line within LEASH_ORDER_TILES and to one an order names. Farther off not when its orders
+ * hold it (an urgent one until reported, any one of the lead or owner for an hour), nor when an order names a nearer place, nor past
+ * what a coded trip goes (trips.ts). The last two do not hold back a pressing call, which has no distance limit.
  */
-const reach = (book: Book, w: Worker, g: Loss[]): boolean => {
+const reach = (book: Book, w: Worker, g: Loss[], press = false): boolean => {
   const far = away(g, w);
-  return far <= LEASH_ORDER_TILES || g.some((l) => book.ordered?.(w.name, l)) || (!w.holds && !w.named?.some((p) => dist(w, p) < far));
+  if (far <= LEASH_ORDER_TILES || g.some((l) => book.ordered?.(w.name, l))) return true;
+  if (w.holds || w.named?.some((p) => dist(w, p) < far)) return false;
+  return press || g.some((l) => far <= tripLimit(w, l, w.named ?? []));
 };
 
 const pressing = (book: Book, g: Loss[]): boolean => Math.min(...g.map(lineRank)) < 0 && book.now - Math.min(...g.map((l) => l.at)) >= PRESS_MS;
@@ -102,7 +112,7 @@ export function callFor(book: Book, agent: string): Loss[] | undefined {
   const mine = book.list.filter((l) => l.by === agent && l.call && !l.done);
   if (mine.length) {
     const me = book.who?.find((w) => w.name === agent);
-    if (mine.some((l) => l.running) || (me && !me.fighting && !me.busy && !me.role && (reach(book, me, mine) || pressing(book, mine)) && !unfit(book, mine, agent))) return mine;
+    if (mine.some((l) => l.running) || (me && !me.fighting && !me.busy && !me.role && (pressing(book, mine) || reach(book, me, mine)) && !unfit(book, mine, agent))) return mine;
     mine.forEach(release); // held up: the next one goes
     return undefined;
   }
@@ -118,11 +128,13 @@ export function callFor(book: Book, agent: string): Loss[] | undefined {
     if (book.now - from < STANDS_MS && book.who?.some((w) => w.urgent && g.some((l) => book.ordered?.(w.name, l)))) continue;
     const failed = (w: Worker) => Number(g.some((l) => l.callFailed?.includes(w.name)));
     const elsewhere = (w: Worker) => Number(w.attacks.some((a) => away(g, a) > HOT_TILES)); // called to an attack at another place
-    const able = (book.who ?? []).filter((w) => fit(book, w) && !taken.has(w.name) && !unfit(book, g, w.name))
+    const close = (w: Worker) => away(g, w) <= KEEP_NEAR_TILES;
+    const kept = book.now - Math.min(...g.map((l) => l.at)) < KEEP_NEAR_MS && !!book.who?.some(close);
+    const able = (book.who ?? []).filter((w) => (!kept || close(w)) && fit(book, w) && !taken.has(w.name) && !unfit(book, g, w.name))
       .sort((a, b) => failed(a) - failed(b) || elsewhere(a) - elsewhere(b) || away(g, a) - away(g, b) || a.name.localeCompare(b.name));
-    const order = able.filter((w) => reach(book, w, g));
-    // the free ones have their turns first; then the nearest of those held elsewhere, and no other
-    if (pressing(book, g)) order.push(...able.filter((w) => !order.includes(w)).slice(0, 1));
+    const press = pressing(book, g), order = able.filter((w) => reach(book, w, g, press));
+    // the free ones have their turns first; then the nearest of those held elsewhere, an unheld one before a held one, and no other
+    if (press) order.push(...able.filter((w) => !order.includes(w)).sort((a, b) => Number(!!a.holds) - Number(!!b.holds)).slice(0, 1));
     const turn = order.findIndex((w) => w.name === agent), since = book.now - Math.max(from, ...g.map((l) => Math.max(l.callRest ?? 0, l.robots?.fell === l.at ? l.robots.until : 0)));
     if (turn >= 0 && since >= turn * NEXT_AGENT_MS) {
       for (const l of book.list) if (l.by === agent) release(l); // a rebuild job of its own waits: anybody may take it
@@ -327,6 +339,8 @@ export function lineMender(o: LineMenderOptions) {
       }
       if (!seen) return; // the last look failed: the next one is due in SURVEY_MS
       const { me, chests, bag, combat } = seen;
+      const nests = new TeamNests(board.dir, board.surface).list().map((n) => ({ ...n, worm: !!n.worm }));
+      const turrets = await board.losses(agent, (book) => book.turrets.filter((t) => !t.dead && t.ammo > 0), { read: true });
       const found: { g: Loss[]; no?: string; missing?: string }[] = [];
       for (const g of due) {
         const centre = { x: g.reduce((s, l) => s + l.x, 0) / g.length, y: g.reduce((s, l) => s + l.y, 0) / g.length };
@@ -340,6 +354,7 @@ export function lineMender(o: LineMenderOptions) {
           if (chestsNo.length && chestsNo.every(Boolean)) no = chestsNo[0];
           no ??= await o.barred(near, combat);
         }
+        if (!no && away(g, me.position) > NEAR_TILES * 2) no = nestBar(me.position, near, nests, turrets.some((t) => dist(t, near) <= COVER_TILES));
         found.push({ g, ...(no ? { no } : {}), ...(missing ? { missing } : {}) });
       }
       await board.losses(agent, (book) => {
@@ -418,12 +433,13 @@ export function lineMender(o: LineMenderOptions) {
       const after = before === undefined ? undefined : await off();
       const key = g.find((l) => l.cut)?.cut!.id ?? `${g[0]!.x},${g[0]!.y},${g[0]!.at}`;
       const nearer = after !== undefined && before! - after >= NEARER_TILES && (wentOn.get(key) ?? 0) < CALLS_ON_MAX;
-      let goesOn = false;
+      let goesOn = false, shut = false;
+      const noWay = !st.hot && !!r && !r.ok && NO_WAY.test(r.reason);
       const still = await board.losses(agent, (book) => {
         // the list may have been replaced by a newer read: the losses are known by name and place
         const here = book.list.filter((l) => !l.done && g.some((x) => x.name === l.name && dist(x, l) < 0.5));
         const better = here.length < g.length;
-        goesOn = nearer && !better && !st.hot && here.every((l) => !l.by || l.by === agent);
+        goesOn = !noWay && nearer && !better && !st.hot && here.every((l) => !l.by || l.by === agent);
         for (const l of here) {
           if (goesOn) { // the way was too long for one call: it stays this agent's, and nothing counts against it
             hold(l, agent, book.now);
@@ -440,10 +456,18 @@ export function lineMender(o: LineMenderOptions) {
           l.callRest = book.now + CALL_RESTS_MS[Math.min(l.calls, CALL_RESTS_MS.length) - 1]!;
           if (!better && !l.callFailed?.includes(agent)) l.callFailed = [...l.callFailed ?? [], agent];
         }
+        if (noWay && here.length) { // the way is no better for anybody else
+          shut = !here.some((l) => ((l as Shut).shut ?? 0) > book.now);
+          for (const l of here) { l.callRest = (l as Shut).shut = book.now + NO_WAY_MS; }
+        }
         return here;
       }).catch(() => g);
       if (goesOn && still.length) wentOn.set(key, (wentOn.get(key) ?? 0) + 1);
       called = false; // a read during the call saw it running: the next tool is not cut for it
+      if (shut) {
+        const p = still[0] ?? g[0]!;
+        await board.message(agent, 'all', `Nobody is called for the broken line at ${Math.round(p.x)}, ${Math.round(p.y)} for ${NO_WAY_MS / 60_000} minutes: ${(r as { reason: string }).reason}`, null, true).catch(() => {});
+      }
       if (c.why === 'alarm') await o.defend?.();
       const why = st.hot ? st.hot : c.why === 'alarm' ? 'biters came at you' : c.why === 'takeover' ? 'an urgent order came in' : c.why ? 'it took too long' : r ? (r.ok ? '' : r.reason) : String((c.error as Error | undefined)?.message ?? 'it did not work').slice(0, 200);
       o.done?.({ what, ok: !still.length, seconds: Math.round((Date.now() - from) / 1000), result: still.length ? why || 'part of it' : 'mended' });
