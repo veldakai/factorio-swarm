@@ -8,7 +8,7 @@ import { readStrikeDim } from '../in-sight.ts';import { canPlace, protos } from 
 import { readCombat } from '../combat.ts';
 import { readReach, robotBuild, ROBOT_BUILD_SECONDS, type RobotBuildHands, type RobotBuildResult } from './robot-build.ts';
 import { CLEAR, platformView, wait, type ViewResult } from './platform-view.ts';
-import { chestToFill, readRobots, type Spot } from '../robots.ts';
+import { ALL_CHESTS, chestToFill, readRobots, type Spot } from '../robots.ts';
 import { ghostHands, removeText } from './remove-ghosts.ts';
 import { knownTo, seenSoFar } from '../threats.ts';
 import { blockAt, blockOf, carried, CREEP, creepFront, creepPlaces, creepWay, dimChunks, ENOUGH, groupsClearOf, joined, lacking, fireWatts, BURST_SECONDS, lowestSolar, SOLAR_SECONDS, sunFor, nearerPorts, PORT_GAIN, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, robotsFor, MOST_DIM, MOST_TREES, NEST_TILES, nestAt, nextPorts, outranged, places, portSpots, reachOf, shotAt, SPARE_LASERS, SPARE_POLES, stepLasers, strengthFor, wave, waysBack,
@@ -618,7 +618,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const less = creeping ? wanted : Math.max(leastOf(wanted), carried(wanted, parts(plan!), plan!.trees, have(plan!)));
     if (less < wanted) { await showMap(around(aim, 45)); plan = (await best(less)) ?? plan; }
     if (plan!.alone) res.rule = `a block on its own of ${plan!.lasers.length} lasers, a step forward out of every worm's reach: the lasers in front cannot cover a next one`;
-    const p = plan!, view = await readRobots(h.bridge, h.name), chest = chestToFill(view.chests, [net!.id], LASER, homeOf(ports));
+    const p = plan!, view = await readRobots(h.bridge, h.name, ALL_CHESTS), chest = chestToFill(view.chests, [net!.id], LASER, homeOf(ports));
     main = { grid, net: net!.id };
     const missing: string[] = w!.satisfaction < 0.99 ? [`power: the network is short already (${Math.round(w!.satisfaction * 100)} % of what is asked): mend that first`] : [];
     const g = unguarded = await guardAt(homeOf(ports) as PortRead, net!), supplied: string[] = [];
@@ -696,6 +696,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     if (dist(p.joins[0]!, p.joins[1]!) < 0.1) notes.push('both pole lines end at the same standing pole: a second one there makes it safer');
     if (p.trees) notes.push(`robots first clear trees or rocks at ${p.trees} places`);
     if (r.units) notes.push(`${r.units} biters are in sight near the nest`);
+    if (!view.omitted.chests && !view.chests.some((c) => c.mode === 'storage' && c.network === net!.id)) notes.push('the network has no storage-chest, and without one robots cannot put lasers back: build one inside the logistic square of the roboport');
     notes.push(`for the whole nest${way ? ', as far as the roboport reaches' : ''}: ${whole.lasers} ${LASER}, ${whole.poles} ${p.kind.name}${creeping ? '' : `, ${whole.packs} ${PACK}`}`);
     if (notes.length) res.notes = notes;
     // Bait stays while the network can mend it; only when that runs out it goes back.
@@ -1071,7 +1072,10 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const port = (t: Pos) => r.ports.find((q) => q.on && r.nets.some((n) => n.id === q.net && n.all > 0) && Math.abs(q.x - t.x) <= q.half && Math.abs(q.y - t.y) <= q.half);
     const out = list.filter((t) => !port(t));
     if (out.length) refuse(`no working roboport with construction robots reaches ${out.length} of ${list.length} lasers, the first at ${round(out[0]!)}. Next: pick_up_entity them by hand`);
-    if (!(await readRobots(h.bridge, h.name)).chests.some((c) => c.mode === 'storage' && list.some((t) => port(t)!.net === c.network))) refuse('the network has no storage-chest: the robots would not know where to put the lasers. Next: build one inside the logistic square of the roboport');
+    const view = await readRobots(h.bridge, h.name, ALL_CHESTS);
+    if (!view.chests.some((c) => c.mode === 'storage' && list.some((t) => port(t)!.net === c.network))) refuse(view.omitted.chests
+      ? `no storage-chest of the network is among the ${view.chests.length} logistic chests that were read, and ${view.omitted.chests} more were not read: whether it has one is unknown, so nothing is taken back. Next: pick_up_entity the lasers by hand`
+      : 'the network has no storage-chest: the robots would not know where to put the lasers. Next: build one inside the logistic square of the roboport');
     const alive = r.foes.filter((f) => list.some((t) => dist(t, f) <= (f.worm ? reachOf(f) : LASER_RANGE)));
     if (alive.length) (res.notes ??= []).push(`${said(alive)} still live near: without the lasers their biters are free to come`);
     if (whole.length < all.length) (res.notes ??= []).push(`${all.length - whole.length} more lasers within ${BACK_TILES} tiles are of another block and stay, the first at ${round(all.find((t) => !whole.includes(t))!)}`);

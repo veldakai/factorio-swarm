@@ -8,7 +8,7 @@ import { planOverlaps, poleGaps, readSite, MAX_ENTRIES, type Item, type PlanHand
 import { DIRECTIONS, face, ghostHand } from './ghost-hand.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import { readLocked } from './platform-look.ts';
-import { chestToFill, itemOf, readRobots, type RobotView, type Spot } from '../robots.ts';
+import { ALL_CHESTS, chestToFill, itemOf, readRobots, type RobotView, type Spot } from '../robots.ts';
 import { MOUSE } from '../keys.ts';
 import type { Looks } from '../looks.ts';
 import type { Player } from '../player.ts';
@@ -262,7 +262,7 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
     const reach = () => readReach(h, parts);
     let r = await reach();
     if (r.platform) refuse('nothing was drawn: this is a space platform. Next: platform_build');
-    const view = await readRobots(h.bridge, h.name);
+    const view = await readRobots(h.bridge, h.name, ALL_CHESTS);
     const c = check(parts, await readSite(h as unknown as PlanHands, parts), r, view, await guardedPlaces(h.bridge, h.name, parts), await readLocked(h, [...new Set(parts.flatMap((p) => [p.item, ...(p.recipe ? [p.recipe] : [])]))]));
     if (c.notes.length) res.notes = c.notes;
     const bring = bringLines(c.lack, r, view, me);

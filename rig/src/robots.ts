@@ -9,6 +9,8 @@ import { query, type Pos } from './senses.ts';
 /** The most roboports and chests a read returns; more are counted in omitted. */
 export const MAX_PORTS = 60;
 export const MAX_CHESTS = 60;
+/** For code that looks for one chest among all: a player owns hundreds, and the game's order puts any of them past MAX_CHESTS. */
+export const ALL_CHESTS = 2000;
 
 export type Count = { name: string; count: number };
 export type Robots = { free: number; all: number };

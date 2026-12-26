@@ -508,6 +508,37 @@ test('take_back leaves the guard of a roboport that stands and names it', async 
   assert.match((await go(-35, READY.ports)).line!, /^6 laser turrets would be taken back/);
 });
 
+/** A robots read that keeps to the cap it is asked for, as the Lua does. */
+const chestRead = (code: string, chests: object[]) => {
+  const max = (JSON.parse(code.match(/\[==\[(.*)\]==\]/)![1]!) as { max_chests: number }).max_chests;
+  return { chests: chests.slice(0, max), networks: [], ports: [], omitted: { ports: 0, chests: Math.max(0, chests.length - max) } };
+};
+const chestsOf = (n: number, mode: string) => Array.from({ length: n }, (_, i) => ({ name: `${mode}-chest`, position: { x: i, y: 40 }, mode, network: 1 }));
+
+test('take_back finds a storage-chest that comes after hundreds of other chests, and says so when not all were read', async () => {
+  const block = [0, 3, 6].map((y) => ({ name: 'laser-turret', x: -20, y, marked: false }));
+  const go = async (chests: object[]) => {
+    const f = fake({ ...READY, lasers: block }, { reply: (code) => (code.includes('want[n] = true') ? block : code.includes('logistic_mode') ? chestRead(code, chests) : undefined) });
+    return laserStrike(f.h, { x: -20, y: 3, action: 'take_back', dryRun: true });
+  };
+  const found = await go([...chestsOf(400, 'requester'), ...chestsOf(1, 'storage')]);
+  assert.equal(found.ok, true, found.reason);
+  assert.match((await go(chestsOf(400, 'requester'))).reason!, /^the network has no storage-chest/);
+  const cut = (await go([...chestsOf(2000, 'requester'), ...chestsOf(1, 'storage')])).reason!;
+  assert.match(cut, /among the 2000 logistic chests that were read, and 1 more were not read: whether it has one is unknown/);
+  assert.doesNotMatch(cut, /has no storage-chest/);
+});
+
+test('a strike and a creep say in the dry run that robots cannot put lasers back without a storage-chest', async () => {
+  for (const action of ['strike', 'creep'] as const) {
+    const go = async (chests: object[]) => (await ready({ reply: (code) => (code.includes('logistic_mode') ? chestRead(code, chests) : undefined) }, { action })).r;
+    const none = await go(chestsOf(2, 'passive-provider'));
+    assert.equal(none.ok, true, none.reason);
+    assert.match(none.notes!.join(), /the network has no storage-chest, and without one robots cannot put lasers back: build one inside the logistic square of the roboport/);
+    for (const chests of [[...chestsOf(100, 'requester'), ...chestsOf(1, 'storage')], chestsOf(2001, 'requester')]) assert.doesNotMatch((await go(chests)).notes?.join() ?? '', /storage-chest, and without/, action);
+  }
+});
+
 const corners = (x: number) => [[2.5, 2.5], [-2.5, -2.5], [-2.5, 2.5], [2.5, -2.5]].map(([dx, dy]) => ({ name: 'medium-electric-pole', x: x + dx!, y: dy!, wire: 9, grid: 1 }));
 const dryAt = (site: Site, x = 0) => laserStrike(fake({ ...READY, ...site }).h, { x, y: 0, action: 'strike', dryRun: true });
 test('a raided guard: the poles that stand cover its spots, only the missing lasers are drawn', async () => {
