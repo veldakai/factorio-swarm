@@ -191,12 +191,22 @@ const at = (p: Pos) => `${p.x},${p.y}`;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const no = (f: { position: Pos }, reason: string): NotSwapped => ({ x: f.position.x, y: f.position.y, reason });
 
-/** An underground of the target tier, facing the same way, between the two ends of a pair: with one tier the ends would connect to it. */
-async function inTheWay(h: UpgradeHands, item: string, end: Found, other: Pos): Promise<Found | undefined> {
-  const n = Math.round(dist(end.position, other));
-  if (n < 2) return undefined;
-  const points = Array.from({ length: n - 1 }, (_, i) => ({ x: end.position.x + (other.x - end.position.x) * (i + 1) / n, y: end.position.y + (other.y - end.position.y) * (i + 1) / n }));
-  return (await lookUpgrade(h, { item, points })).list.find((q) => q.already && piece(q.name)?.part === 'underground-belt' && q.direction === end.direction);
+/** The longest underground of any tier (turbo): entrance and exit lie at most this many tiles apart. */
+const REACH = 11;
+
+/** Why an underground (a pair, or a lone end) must stay as it is: with the target tier it would take over or cut a pair of that tier facing the same way. */
+async function inTheWay(h: UpgradeHands, item: string, end: Found, other?: Pos): Promise<string | undefined> {
+  const [dx, dy] = STEP[end.direction] ?? [0, 0];
+  const along = (p: Pos) => p.x * dx + p.y * dy;
+  const near = other && along(other) < along(end.position) ? other : end.position;
+  const far = near === end.position ? other ?? end.position : end.position;
+  const look = async (n: number, sx: number, sy: number) => n < 1 ? [] : (await lookUpgrade(h, { item, points: Array.from({ length: n }, (_, i) => ({ x: near.x + sx * (i + 1), y: near.y + sy * (i + 1) })) }))
+    .list.filter((q) => q.already && piece(q.name)?.part === 'underground-belt' && q.direction === end.direction);
+  const span = Math.round(dist(near, far));
+  const [between] = await look(span - 1, dx, dy);
+  if (between) return `a ${between.name} at ${between.position.x}, ${between.position.y} faces the same way between the two ends: with one tier they would connect to it instead`;
+  const outer = (await look(REACH - span - 1, -dx, -dy)).find((q) => q.end === 'input' && q.pair && along(q.pair) > along(far));
+  return outer && `the ${outer.name} pair from ${outer.position.x}, ${outer.position.y} to ${outer.pair!.x}, ${outer.pair!.y} runs around it the same way: with one tier it would cut that belt`;
 }
 
 /** What the swap should have kept and did not. */
@@ -275,9 +285,9 @@ async function swap(h: UpgradeHands, o: UpgradeOptions): Promise<UpgradeResult> 
       const pair = mate && !mate.already ? mate : undefined;
       const n = pair ? 2 : 1;
       const drop = () => { const j = pair ? todo.findIndex((t) => at(t.position) === at(pair.position)) : -1; return j < 0 ? undefined : todo.splice(j, 1)[0]; };
-      const block = pair ? await inTheWay(h, f.item, now, pair.position) : undefined;
+      const block = piece(now.name)?.part === 'underground-belt' ? await inTheWay(h, f.item, now, pair?.position) : undefined;
       if (block) {
-        for (const e of [f, drop()]) if (e) res.not.push(no(e, `a ${block.name} at ${block.position.x}, ${block.position.y} faces the same way between the two ends: with one tier they would connect to it instead, so neither end swapped`));
+        for (const e of [f, drop()]) if (e) res.not.push(no(e, `${block}, so ${pair ? 'neither end' : 'it is not'} swapped`));
         continue;
       }
       if (have < n || limit - res.swapped.length < n) {

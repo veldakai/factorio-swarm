@@ -199,3 +199,32 @@ test('upgrade line: a braided pair with the target tier between its ends is left
   assert.deepEqual(r.not.map((n) => n.x).sort(), [1.5, 5.5]);
   assert.match(r.not[0]!.reason, /a fast-underground-belt at 3\.5, 0\.5 faces the same way between the two ends/);
 });
+
+/** A fast pair around what lies between 3.5 and 5.5, or around a lone end. */
+const around = (inner: Found[]) => [
+  east('fast-underground-belt', 1.5, { end: 'input', pair: { x: 7.5, y: 0.5 } }),
+  ...inner,
+  east('fast-underground-belt', 7.5, { end: 'output', pair: { x: 1.5, y: 0.5 } }),
+];
+
+test('upgrade line: a pair nested in a pair of the target tier is left and the outer pair named', async () => {
+  const { h, clicked } = lineFake({ 'fast-underground-belt': 2 }, around([
+    east('underground-belt', 3.5, { end: 'input', pair: { x: 5.5, y: 0.5 } }),
+    east('underground-belt', 5.5, { end: 'output', pair: { x: 3.5, y: 0.5 } }),
+  ]));
+  const r = await upgrade(h, { item: fast, area: { x1: 3, y1: 0, x2: 6, y2: 1 } });
+  assert.deepEqual(clicked, [], JSON.stringify(r));
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.not.map((n) => n.x).sort(), [3.5, 5.5]);
+  assert.match(r.not[0]!.reason, /fast-underground-belt pair from 1\.5, 0\.5 to 7\.5, 0\.5 runs around it.*neither end swapped/);
+});
+
+test('upgrade line: a lone underground end inside a pair of the target tier is left and the outer pair named', async () => {
+  for (const end of ['input', 'output']) {
+    const { h, clicked } = lineFake({ 'fast-underground-belt': 2 }, around([east('underground-belt', 4.5, { end })]));
+    const r = await upgrade(h, { item: fast, area: { x1: 4, y1: 0, x2: 5, y2: 1 } });
+    assert.deepEqual(clicked, [], JSON.stringify(r));
+    assert.equal(r.ok, false);
+    assert.match(r.not[0]!.reason, /pair from 1\.5, 0\.5 to 7\.5, 0\.5 runs around it.*it is not swapped/);
+  }
+});
