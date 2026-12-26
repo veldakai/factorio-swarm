@@ -1,6 +1,7 @@
 // The remote view on an own space platform, for the routines that work there from the ground (platform_build, orbital_drop): opens it
 // with the camera on the hub, watches the character on the ground meanwhile, and leaves it with closed windows and empty hands
-// however a call ends. Only mouse and keyboard. Measured on 2.1.28 (docs/routines.md, platform_build).
+// however a call ends. Only mouse and keyboard. Measured on 2.1.28 (docs/routines.md, platform_build). ground-view.ts opens the
+// windows of own things on the ground through the same view.
 import * as look from './platform-look.ts';
 import { centre, readTree, type Tree } from '../layout.ts';
 import { readPlatforms, type Platform } from './launch-rocket.ts';
@@ -94,12 +95,17 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     for (const end = Date.now() + 1200; Date.now() < end;) { await rest(60); if ((await screen()).opened === 0) return; }
   };
 
+  /** Closes the windows and leaves the view as it is; whether none is open. For a cleanup too: no wait in it that a stopped call skips. */
+  const shut = async (): Promise<boolean> => {
+    for (let i = 0; i < 4 && (await screen()).opened !== 0; i++) { await h.tap('toggle-menu'); await gone(sleep); }
+    return (await screen()).opened === 0;
+  };
   /** Windows closed, the ghost cursor emptied, the remote view left. Sends input even when the call was stopped. */
   const leave = () => cleanup(async () => {
     // A step that fails must not keep the view from being closed.
     try {
       await h.releaseAll();
-      for (let i = 0; i < 4 && (await screen()).opened !== 0; i++) { await h.tap('toggle-menu'); await gone(sleep); }
+      await shut();
       if ((await screen()).ghost) { await h.tap('clear-cursor'); await sleep(120); }
     } catch { /* the close below still runs */ }
     const closed = await h.closeMap();
@@ -205,5 +211,5 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
   }
   try { await leave(); } catch (e) { res.ok = false; res.next = `the remote view may still be open (${(e as Error).message}): call close_map before anything else`; }
   };
-  return { refuse, screen, tree, guard, until, closeWindows, emptyHand, pointOf, enter, run };
+  return { refuse, screen, tree, guard, until, closeWindows, shut, emptyHand, pointOf, enter, run };
 }
