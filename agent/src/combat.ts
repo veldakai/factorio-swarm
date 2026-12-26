@@ -1,6 +1,7 @@
 // The standing combat role: the agent that holds it attacks the nests in and beside the pollution cloud by itself. Code ranks
 // the targets, asks tank_nest (dry run) what is lacking, and starts the attack; the model only gets the kit together and does
-// what code cannot. Pure logic: the board, the map, the tool and the chat are passed in.
+// what code cannot. With lasers, robots and artillery researched its standing duty is the border instead (border.ts): code watches the map, the
+// model builds the guns. Pure logic: the board, the map, the tool and the chat are passed in.
 import type { Pos } from '../../rig/src/senses.ts';
 import { assess, type ThreatRead } from '../../rig/src/threats.ts';
 import { linkedBase, type Nest } from '../../rig/src/routines/clear-nest.ts';
@@ -10,6 +11,7 @@ import { FUELS } from '../../rig/src/routines/drive-to.ts';
 import { PACK } from '../../rig/src/routines/repair-area.ts';
 import { MAGAZINE, SHELL } from '../../rig/src/tank.ts';
 import type { CombatRole } from './board.ts';
+import { BORDER_GOAL, borderCount, borderOf, borderText, type Border, type BorderRead } from './border.ts';
 
 /** The list of targets is looked at again after this long, and after every attack. */
 export const SCOUT_MS = 10 * 60_000;
@@ -111,12 +113,16 @@ export type CombatDeps = {
   note(patch: { phase?: CombatRole['phase']; target?: Pos | null; left?: Pos | null; free?: boolean; rest?: { x: number; y: number; ms: number; why: string } }): Promise<unknown>;
   /** No other agent is in the game: nobody else would do the duties. */
   alone(): Promise<boolean>;
-  /** The map window over the base and the cloud; undefined: it could not be looked at. */
-  look(): Promise<Scouted | undefined>;
+  /** The map window over the base and the cloud; undefined: it could not be looked at. border: roboports and guns too. */
+  look(border?: boolean): Promise<(Scouted & Partial<BorderRead>) | undefined>;
   /** What the bag holds, as one comparable string. */
   bag?(): Promise<string>;
   /** Laser turrets and construction robots are researched: nests are for laser_strike, no tank attack starts. */
   lasers?(): boolean;
+  /** Artillery is researched: with lasers() the border is the holder's standing duty. */
+  artillery?(): boolean;
+  /** It has an open order: no turn for the border now. */
+  ordered?(): Promise<boolean>;
   /** tank_nest, through the normal tool path. */
   tank(input: { x: number; y: number; dry_run: boolean }, ordered?: Ordered): Promise<Record<string, unknown>>;
   /** Walks to the own tank, through the normal tool path. */
@@ -143,6 +149,9 @@ export class CombatLoop {
   private notBefore = 0;
   private saidTooBig = false;
   private toLasers = false;
+  /** The border is the duty; at: the last try to look, seen: the last look that brought something. */
+  private guards = false;
+  private border: { at: number; seen?: number; is?: Border } | undefined;
   /** A place tank_nest says has to go first. */
   private first: Pos | undefined;
   private readonly failures = new Map<string, number>();
@@ -182,6 +191,7 @@ export class CombatLoop {
   besides(): string | undefined {
     if (this.held() && this.toLasers) {
       const left = this.d.role()!.left;
+      if (this.guards) return `${this.guarding()}${left ? ` Turrets of an earlier attack still stand at ${at(left)}: pick them up when nothing is near.` : ''}`;
       return `You hold the combat role. Laser turrets and construction robots are researched, so no tank attack starts: the nests are left to laser_strike (playbook defence). Do this work meanwhile.${left ? ` Turrets of an earlier attack still stand at ${at(left)}: pick them up when nothing is near.` : ''}`;
     }
     if (!this.held() || !this.d.role()!.free || !this.need) return undefined;
@@ -222,7 +232,8 @@ export class CombatLoop {
     if (this.toLasers) {
       if (!role.free || role.phase !== 'scout') await this.d.note({ phase: 'scout', target: null, free: true });
       this.aloneSeen = this.need = undefined;
-      return 'idle';
+      this.guards = !!this.d.artillery?.();
+      return this.guards ? this.guard() : 'idle';
     }
     // Turrets of an earlier attack still stand out there: that place comes next, unless it rests.
     const kept = role.left && !resting({ at: role.left } as Target, role.rests, this.d.now()) ? role.left : undefined;
@@ -295,6 +306,31 @@ export class CombatLoop {
     return 'idle';
   }
 
+  /** The role in other work: the border and its two numbers. */
+  private guarding(): string {
+    const b = this.border, minutes = Math.round((this.d.now() - (b?.seen ?? 0)) / 60_000);
+    return `You hold the combat role, and with it the border: ${BORDER_GOAL} (playbook combat, The border). ${b?.is ? `${borderCount(b.is)} (${minutes ? `looked at ${minutes} min ago` : 'just looked at'}).` : 'It was not looked at yet.'} ` +
+      'laser_strike is for a nest no gun can reach. The border gets turns of its own; do this work meanwhile.';
+  }
+
+  /** The standing duty: the map every SCOUT_MS, also while there is nothing to do; a turn while spawners are in or near the cloud. */
+  private async guard(): Promise<'idle' | CombatJob> {
+    const now = this.d.now();
+    if (!this.border || now - this.border.at >= SCOUT_MS) {
+      this.border = { ...this.border, at: now }; // before the look: one that fails is not repeated sooner either
+      const read = await this.d.look(true);
+      if (!read) { await this.d.event('border', { failed: true }); return 'idle'; }
+      const is = borderOf(read);
+      this.border = { at: now, seen: now, is };
+      await this.d.event('border', { in_cloud: is.inCloud, near: is.near, covered: is.covered });
+    }
+    const is = this.border.is, size = is ? is.inCloud + is.near : 0;
+    if (!size) { if (is) this.gap = undefined; return 'idle'; }
+    if (await this.d.ordered?.()) return 'idle';
+    const gap = this.due('border', size);
+    return gap ? this.turnOf(gap, borderText(is!)) : 'idle';
+  }
+
   private async rest(p: Pos, ms: number, why: string): Promise<void> { await this.d.note({ rest: { x: p.x, y: p.y, ms, why } }); }
 
   private orStalled(r: 'idle' | CombatJob): 'idle' | CombatJob | Promise<'idle'> { return r === 'idle' ? this.stalled() : r; }
@@ -344,8 +380,8 @@ export class CombatLoop {
     return { text: job.text, done: (steps) => { this.tries.set(key, (this.tries.get(key) ?? 0) + 1); job.done(steps); } };
   }
 
-  /** A model turn, unless one was made lately and the gap has not got smaller since. */
-  private async job(target: Target, key: string, size: number, todo: string, whole?: string): Promise<'idle' | CombatJob> {
+  /** Whether a model turn is due: not when one was made lately and the gap has not got smaller since. */
+  private due(key: string, size: number): NonNullable<CombatLoop['gap']> | undefined {
     const now = this.d.now();
     if (this.gap?.key !== key) this.gap = { key, best: Infinity, idle: this.gap?.idle ?? 0, last: this.gap?.last ?? -Infinity };
     const gap = this.gap, smaller = size < gap.best && gap.best !== Infinity;
@@ -353,14 +389,22 @@ export class CombatLoop {
     gap.best = Math.min(gap.best, size);
     const wait = gap.idle === 0 ? CHECK_MS : Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (gap.idle - 1));
     this.calls = this.calls.filter((c) => now - c.at < HOUR);
-    if (now - gap.last < wait || this.calls.reduce((n, c) => n + c.n, 0) >= CALLS_AN_HOUR) return 'idle';
-    await this.d.note({ phase: 'prepare', target: target.at });
+    if (now - gap.last < wait || this.calls.reduce((n, c) => n + c.n, 0) >= CALLS_AN_HOUR) return undefined;
+    return gap;
+  }
+
+  private turnOf(gap: NonNullable<CombatLoop['gap']>, text: string): CombatJob {
     this.turn = true;
-    return {
-      text: whole ?? `Combat role, yours alone: you attack the biter nests for the team (playbook combat). The next target is at ${at(target.at)} (${target.nests.length ? `${counted(target.spawners, 'spawner')}, ${counted(target.worms, 'worm')}` : 'your turrets still stand there'}).\n${todo}\n` +
-        'The attack starts by itself when all is there. Then call finish_task with status done, or blocked and what is missing.',
-      done: (steps) => { this.turn = false; gap.last = this.d.now(); gap.idle++; this.calls.push({ at: this.d.now(), n: steps }); this.notBefore = this.d.now(); },
-    };
+    return { text, done: (steps) => { this.turn = false; gap.last = this.d.now(); gap.idle++; this.calls.push({ at: this.d.now(), n: steps }); this.notBefore = this.d.now(); } };
+  }
+
+  /** A model turn for the kit or the way, when one is due. */
+  private async job(target: Target, key: string, size: number, todo: string, whole?: string): Promise<'idle' | CombatJob> {
+    const gap = this.due(key, size);
+    if (!gap) return 'idle';
+    await this.d.note({ phase: 'prepare', target: target.at });
+    return this.turnOf(gap, whole ?? `Combat role, yours alone: you attack the biter nests for the team (playbook combat). The next target is at ${at(target.at)} (${target.nests.length ? `${counted(target.spawners, 'spawner')}, ${counted(target.worms, 'worm')}` : 'your turrets still stand there'}).\n${todo}\n` +
+        'The attack starts by itself when all is there. Then call finish_task with status done, or blocked and what is missing.');
   }
 
   private async attack(target: Target, place: Pos, ordered?: Ordered): Promise<'idle' | 'acted' | CombatJob> {

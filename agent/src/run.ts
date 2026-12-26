@@ -39,7 +39,7 @@ import { CombatLoop, endsAssault, LONGEST_WAIT_S } from './combat.ts';
 import { kitPlaces } from './kit-places.ts';
 import { kitNow } from './own-tank.ts';
 import { Details } from './details.ts';
-import { hasLasers, lookTargets } from './threats-tool.ts';
+import { hasArtillery, hasLasers, lookTargets } from './threats-tool.ts';
 import { readVehicle } from '../../rig/src/drive.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
@@ -571,8 +571,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         alone: async () => !team_.combatAside(a.agent), // only a playing teammate on the same planet takes the duties
         bag: () => kitNow(hands, memory),
         lasers: () => hasLasers(memory),
-        look: async () => {
-          const read = await coded(async () => lookTargets(hands, baseAt ?? (await hands.self()).position));
+        artillery: () => hasArtillery(memory),
+        ordered: async () => (await team_.orders(a.agent)).length > 0,
+        look: async (border) => {
+          const read = await coded(async () => lookTargets(hands, baseAt ?? (await hands.self()).position, border));
           if (read) baseAt = assess(read, read.from).base;
           return read;
         },

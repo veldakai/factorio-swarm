@@ -3,7 +3,7 @@
 import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { rememberedBurners } from '../../rig/src/routines/refuel.ts';
-import { tick } from '../../rig/src/senses.ts';
+import { nearby, tick } from '../../rig/src/senses.ts';
 import { placeNow } from '../../rig/src/place.ts';
 import { seenKinds } from '../../rig/src/refuge.ts';
 import { mediumSeen, tooStrong, tooStrongKinds, MEDIUM_PIERCING, PIERCING } from '../../rig/src/routines/clear-nest.ts';
@@ -14,6 +14,7 @@ import { assess, direction, forgetNests, knownTo, MAX_NESTS, readThreats, seedNe
 import { MOST } from '../../rig/src/routines/tank-nest.ts';
 import type { Hands, Tool } from './tools.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
+import type { BorderRead } from './border.ts';
 
 /** How long an answer is given again without opening the map (game ticks: 5 minutes). */
 export const REMEMBER_TICKS = 18000;
@@ -94,6 +95,10 @@ export const hasLasers = (memory: Memory): boolean => {
   return done.includes('laser-turret') && done.includes('construction-robotics');
 };
 
+/** The same for artillery. */
+export const hasArtillery = (memory: Memory): boolean =>
+  !!memory.recall<{ researched?: string[] }>('technologies', 'me', { tick: 0, wall: 0 })?.value.researched?.includes('artillery');
+
 const spotOf = (line: string) => { const [, x, y] = /at (-?\d+), (-?\d+)/.exec(line)!; return { x: Number(x), y: Number(y) }; };
 
 /** last: the game tick of the look that had the nest, for one the newest look did not reach. */
@@ -118,8 +123,21 @@ export function dropNests(looks: unknown, gone: (n: { x: number; y: number }) =>
   l!.memory!.invalidate('threats', 'me'); // its lines still name them
 }
 
-/** For the combat role: the map opened over the base and the cloud (around `from`), and what it shows, the team's nests among them. */
-export async function lookTargets(h: Pick<Hands, 'looks' | 'closeMap'>, from: { x: number; y: number }): Promise<(ThreatRead & { from: { x: number; y: number } }) | undefined> {
+/** More of ours than this on one map is not expected; the nearest to its middle are kept. */
+const MOST_OWN = 2000;
+/** Our roboports and artillery turrets on the map that is open on this box. */
+async function ownGuns(p: Looks['p'], box: NonNullable<BorderRead['box']>): Promise<Pick<BorderRead, 'ports' | 'guns' | 'unread'>> {
+  const { left_top: a, right_bottom: z } = box;
+  try {
+    const list = (await nearby(p.bridge, p.name, Math.hypot(z.x - a.x, z.y - a.y) / 2, { center: { x: (a.x + z.x) / 2, y: (a.y + z.y) / 2 }, names: ['roboport', 'artillery-turret'], resources: false, limit: MOST_OWN }))
+      .filter(({ position: q }) => q.x >= a.x && q.x < z.x && q.y >= a.y && q.y < z.y);
+    const of = (name: string) => list.filter((e) => e.name === name).map((e) => ({ x: e.position.x, y: e.position.y }));
+    return { ports: of('roboport'), guns: of('artillery-turret') };
+  } catch (e) { return { unread: `our roboports and guns could not be read: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}` }; }
+}
+
+/** For the combat role: the map opened over the base and the cloud (around `from`), and what it shows, the team's nests among them; for the border our roboports and guns too. */
+export async function lookTargets(h: Pick<Hands, 'looks' | 'closeMap'>, from: { x: number; y: number }, border = false): Promise<BorderRead | undefined> {
   const looks = h.looks as unknown as Looks;
   recallNests(looks);
   for (const radius of RADII) {
@@ -127,7 +145,8 @@ export async function lookTargets(h: Pick<Hands, 'looks' | 'closeMap'>, from: { 
       const shown = await looks.map({ left_top: { x: from.x - radius, y: from.y - radius }, right_bottom: { x: from.x + radius, y: from.y + radius } }, { refresh: true, keepOpen: true });
       if (!shown.ok) { if (/fit/.test(shown.reason)) continue; return undefined; }
       const told = ((await knownTo(looks.p.bridge)?.dangers().catch(() => [])) ?? []).filter((n) => !n.died);
-      return { ...await readThreats(looks.p.bridge, looks.p.name, shown.value.rect, told), from };
+      const box = shown.value.rect;
+      return { ...await readThreats(looks.p.bridge, looks.p.name, box, told), from, ...(border ? { box, ...await ownGuns(looks.p, box) } : {}) };
     } finally {
       await h.closeMap().catch(() => {});
     }
