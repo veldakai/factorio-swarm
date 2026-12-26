@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { Player } from '../../src/player.ts';
 import { MOUSE } from '../../src/keys.ts';
 
-type World = { hand?: string; count?: number; full?: boolean; map?: boolean; window?: boolean; /** Under the mouse stands something, wherever it is. */ crowded?: boolean; /** The gui op fails. */ blind?: boolean };
+type World = { hand?: string; count?: number; full?: boolean; map?: boolean; window?: boolean; /** Something stands within 20 tiles on every side. */ crowded?: boolean; /** Things on the ground round the body, by box. */ things?: [number, number, number, number][]; /** Z does nothing. */ noDrop?: boolean; /** The gui op fails. */ blind?: boolean };
 /** The client: Q needs room in the bag for what is no throw-away, Z drops, a left click on the world stamps what the hand holds. */
 function game(o: World = {}) {
-  const s = { hand: o.hand, full: !!o.full, map: !!o.map, window: !!o.window, mouse: { x: 640, y: 360 }, stamps: [] as { x: number; y: number }[], clicks: [] as { x: number; y: number }[], keys: [] as string[], ground: [] as string[], reads: [] as string[] };
+  const s = { hand: o.hand, full: !!o.full, map: !!o.map, window: !!o.window, mouse: { x: 640, y: 360 }, stamps: [] as { x: number; y: number }[], clicks: [] as { x: number; y: number }[], keys: [] as string[], ground: [] as string[], droppedAt: [] as { x: number; y: number }[], reads: [] as string[] };
   const onWindow = () => s.window && s.mouse.x >= 400 && s.mouse.x <= 800 && s.mouse.y >= 100 && s.mouse.y <= 400;
   const onBar = () => s.mouse.y > 680 && s.mouse.x > 400 && s.mouse.x < 440;
   const act = (q: Record<string, any>) => {
@@ -19,17 +19,18 @@ function game(o: World = {}) {
     if (q.op !== 'key' || !q.down) return;
     s.keys.push(q.key);
     if (q.key === 'Q' && !s.full) s.hand = undefined;
-    if (q.key === 'Z' && s.hand && !s.map) { s.ground.push(s.hand); s.hand = undefined; }
+    if (q.key === 'Z' && s.hand && !s.map && !o.noDrop) { s.ground.push(s.hand); s.droppedAt.push({ x: (s.mouse.x - 640) / 32, y: (s.mouse.y - 360) / 32 }); s.hand = undefined; }
     if (q.key === 'M') s.map = !s.map;
     if (q.key === 'Escape') s.window = false;
   };
   const lua = (code: string): unknown => {
     if (s.map && code.includes('get_main_inventory()') && !code.includes('crafting_queue_progress')) throw new Error('attempt to get length of a nil value'); // as in the client: no bag in the remote view
-    if (code.includes('crafting_queue_progress')) { s.reads.push('self'); return { position: { x: 0, y: 0 }, render_mode: s.map ? 'chart' : 'game', opened: s.window ? 'controller' : 'none', cursor: s.hand ? { name: s.hand, count: o.count ?? 1 } : null, selected: o.crowded ? { name: 'transport-belt', type: 'transport-belt', position: { x: 0, y: 0 } } : null, inventory: [], walking: { walking: false }, crafting: [] }; }
+    if (code.includes('crafting_queue_progress')) { s.reads.push('self'); return { position: { x: 0, y: 0 }, render_mode: s.map ? 'chart' : 'game', opened: s.window ? 'controller' : 'none', cursor: s.hand ? { name: s.hand, count: o.count ?? 1 } : null, selected: null /* as read in a client with a blueprint in the hand */, inventory: [], walking: { walking: false }, crafting: [] }; }
     if (code.includes('ticks_to_respawn')) { s.reads.push('life'); return { alive: true, tick: 1, position: { x: 0, y: 0 }, hand: s.hand ?? '\0' }; }
     if (code.includes('physical_surface.name')) { s.reads.push('view'); return { position: { x: 0, y: 0 }, zoom: 1, density: 1, render_mode: s.map ? 'chart' : 'game' }; }
     if (code.includes('return tostring(#game')) { s.reads.push('size'); return 3; }
     if (code.includes('get_main_inventory()')) { s.reads.push('slots'); return s.full ? [[1, 'coal', 50], [2, 'coal', 50], [3, 'coal', 50]] : []; }
+    if (code.includes('math.sqrt(out[i][2])')) { s.reads.push('nearby'); return (o.crowded ? [[-20, -20, 20, 20]] : o.things ?? []).map(([x, y, a, b]) => ({ name: 'transport-belt', type: 'transport-belt', position: { x: (x! + a!) / 2, y: (y! + b!) / 2 }, box: { left_top: { x, y }, right_bottom: { x: a, y: b } } })); }
     s.reads.push('other'); return {};
   };
   const gui = () => {
@@ -76,12 +77,29 @@ test('the click a tool means to stamp with goes without a look; the next one of 
   assert.equal(q.s.stamps.length, 0, 'a mark for a blueprint does not pass a planner');
 });
 
-test('a full bag: the blueprint is dropped on free ground, the click goes where it was meant', async () => {
-  const { p, s } = game({ hand: 'blueprint', full: true });
+test('a press without a move: the hand is emptied and the mouse is where it was', async () => {
+  const { p, s } = game({ hand: 'blueprint' });
   await p.seq([{ op: 'mouse_move', ...GROUND }]);
   await p.seq([{ op: 'mouse_button', button: MOUSE.left, down: true }]);
   await p.releaseAll();
-  assert.deepEqual([s.stamps, s.ground, s.clicks], [[], ['blueprint'], [GROUND]], 'the mouse went back before a press without a move');
+  assert.deepEqual([s.stamps, s.clicks], [[], [GROUND]]);
+});
+
+test('a full bag: the blueprint is dropped on free ground, the click is refused and says so; called again it goes', async () => {
+  const { p, s } = game({ hand: 'blueprint', full: true, things: [[-3, -3, 1.6, 3]] }); // belts and chests all round but to the right
+  await assert.rejects(p.click(GROUND), /nothing was clicked: your hand held a blueprint\. It is free now \(the bag was full: the blueprint was dropped on the ground\): call again/);
+  assert.deepEqual([s.stamps, s.clicks, s.ground], [[], [], ['blueprint']]);
+  assert.ok(s.droppedAt[0]!.x >= 2, JSON.stringify(s.droppedAt));
+  await p.click(GROUND);
+  assert.deepEqual([s.stamps, s.clicks], [[], [GROUND]]);
+});
+
+test('a drop the game refuses: one Z, under 3 s', async () => {
+  const { p, s } = game({ hand: 'blueprint', full: true, noDrop: true }), t0 = Date.now();
+  await assert.rejects(p.click(GROUND), /nothing was clicked: your hand holds a blueprint.*it could not be dropped here: put something from the bag into a chest/);
+  assert.equal(s.keys.filter((k) => k === 'Z').length, 1);
+  assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+  assert.deepEqual(s.clicks, []);
 });
 
 test('nowhere to drop it: no click, and the reason names the thing and what frees it', async () => {

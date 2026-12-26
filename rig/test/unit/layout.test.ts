@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readTree, noteFallback, onFallback, fallbacks, lastTreeError, coveringWindows, productionWindow, parseTree, demangle, entitySlot, entitySlots, picker, recipeButton, researchScreen, queueCrossOf, choose, windows, centre } from '../../src/layout.ts';
+import { readTree, noteFallback, onFallback, fallbacks, lastTreeError, coveringWindows, productionWindow, parseTree, demangle, entitySlot, entitySlots, picker, recipeButton, researchScreen, queueCrossOf, choose, windows, centre, onGui } from '../../src/layout.ts';
 
 // Real widget trees read from a client (2.1.25, 1280x720, 2 pixels per point, scale 1.25, nothing researched).
 const fx = JSON.parse(readFileSync(new URL('./fixtures/gui-2.1.25-1280x720.json', import.meta.url), 'utf8'));
@@ -24,6 +24,15 @@ test('parseTree: points, parents and clipping to a scrolled list', () => {
   assert.deepEqual(t.widgets[0].rect, { x: 0, y: 0, w: 1280, h: 720 });
   assert.ok(windows(t).some((w) => w.cls === 'TechnologyGui'));
   for (const w of t.widgets.slice(1)) assert.ok(w.parent >= 0 && w.parent < w.i);
+});
+
+test('onGui: a window takes the click, a tooltip and what is drawn in it does not', () => {
+  const t = tree('lab');
+  assert.equal(onGui(t, { x: 640, y: 330 }), true, 'the window of the lab');
+  assert.equal(onGui(t, { x: 980, y: 440 }), false, 'the item tooltip, beside the window');
+  assert.equal(onGui(tree('wooden-chest'), { x: 1040, y: 400 }), false, 'a plain tooltip');
+  const slot = parseTree({ widgets: [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['11ElemToolTipI19IDWithQualityFilterI2IDI13ItemPrototypetEE9ItemStackE', 100, 100, 200, 200, 1, 0, 0], ['8ItemSlot', 110, 110, 40, 40, 2, 0, 1]] }, 1);
+  assert.equal(onGui(slot, { x: 120, y: 120 }), false, 'an ingredient shown in a tooltip');
 });
 
 test('entity slots: burner mining drill fuel and the inventory beside it', () => {

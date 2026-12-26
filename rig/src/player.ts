@@ -212,8 +212,8 @@ const GUN_RESERVE = 10; // magazines the slot of the gun in hand keeps, always, 
 const SELECT_OFFSETS: [number, number][] = [[0, -0.6], [0, -1.2], [-0.4, -0.6], [0.4, -0.6], [0, -1.8], [-0.4, 0], [0.4, 0], [-0.4, -1.2], [0.4, -1.2]];
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Free ground is looked for here, in tiles from the body, to drop a blueprint. */
-const DROP_SPOTS: [number, number][] = [[1.5, 0.5], [-1.5, 0.5], [0, 2], [0, -2], [2.5, -1.5], [-2.5, -1.5], [2.5, 2.5], [-2.5, 2.5]];
+/** Free ground is looked for here, in tiles from the body, to drop a blueprint: the nearest first. */
+const DROP_SPOTS = Array.from({ length: 121 }, (_, i) => ({ x: (i % 11) - 5, y: Math.floor(i / 11) - 5 })).filter((p) => Math.hypot(p.x, p.y) >= 1.5).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
 /** The name of what builds or marks at every click, else undefined. */
 const planIn = (name?: string | null): string | undefined => (name && /^(blueprint|blueprint-book|deconstruction-planner|upgrade-planner)$/.test(name) ? name : undefined);
 const flat = (s: Step): Step[] => (s.op === 'seq' ? ((s.steps ?? []) as Step[]).flatMap(flat) : [s]);
@@ -470,7 +470,7 @@ export class Player {
     if (t && stray.every((c) => c.at && onGui(t, c.at))) return;
     const c = await this.clearCursor();
     if (!c.ok) throw new Error(`nothing was clicked: your hand holds a ${plan}, and a click would build or mark with it. ${c.reason}`);
-    if (c.closed) throw new Error(`nothing was clicked: your hand held a ${plan}. It is free now (${c.note}): call again`);
+    if (c.note) throw new Error(`nothing was clicked: your hand held a ${plan}. It is free now (${c.note}): call again`);
     if (alone && before) await this.moveMouse(before);
     this.pointer = after;
   }
@@ -1450,41 +1450,43 @@ export class Player {
 
   /**
    * Puts the cursor back into the inventory (Q). A full bag takes nothing: a blueprint or planner is then dropped on the ground
-   * (note says so; closed: the map or a window was closed for it), anything else stays in the hand.
+   * (note says so, or that the map was closed for it), anything else stays in the hand.
    */
-  async clearCursor(): Promise<Result<{ note?: string; closed?: boolean }>> {
+  async clearCursor(): Promise<Result<{ note?: string }>> {
     const held = (await this.self()).cursor;
     if (!held) return { ok: true };
     let full = false, closed = false;
     for (let i = 0; i < 2 && !full; i++) {
       await this.tap('clear-cursor');
-      if ((await this.until(() => this.self(), (s) => !s.cursor, 1000)).held) return { ok: true, ...(closed ? { closed, note: 'the map was closed for it' } : {}) };
+      if ((await this.until(() => this.self(), (s) => !s.cursor, 1000)).held) return { ok: true, ...(closed ? { note: 'the map was closed for it' } : {}) };
       const free = await this.freeSlots().catch(() => undefined);
       full = free === 0;
-      if (full && planIn(held.name)) return this.dropPlan(held.name, closed);
+      if (full && planIn(held.name)) return this.dropPlan(held.name);
       if (free === undefined && planIn(held.name) && (await this.self()).render_mode !== 'game') { closed = (await this.closeMap()).ok; continue; } // the bag cannot be read, nor a thing dropped, with the map open
       await this.closeMenu(); // the key did nothing: the game menu may have it
     }
     return { ok: false, reason: full ? `cursor not cleared: your hand holds ${held.count} ${held.name} and ${BAG_FULL}` : 'cursor not cleared' };
   }
 
-  /** Drops the blueprint or planner in the hand on free ground beside the body (Z): over a belt or a chest it would go in there. */
-  private async dropPlan(name: string, shut = false): Promise<Result<{ note: string; closed?: boolean }>> {
+  /** Drops the blueprint or planner in the hand on the nearest free ground (Z): over a belt or a chest it would go in there. One try. */
+  private async dropPlan(name: string): Promise<Result<{ note: string }>> {
     const fail = (why: string) => ({ ok: false as const, reason: `cursor not cleared: the bag is full, so Q cannot put the ${name} away, and ${why}: put something from the bag into a chest` });
     let s = await this.self();
-    const open = s.render_mode !== 'game' || s.opened !== 'none', closed = open || shut;
+    const open = s.render_mode !== 'game' || s.opened !== 'none';
     if (s.render_mode !== 'game' && !(await this.closeMap()).ok) return fail('the map did not close');
     if (open && !(await this.closeGui()).ok) return fail('a window did not close');
-    const v = await this.view();
-    for (const [x, y] of DROP_SPOTS) {
-      await this.moveMouse(this.toScreen({ x: v.position.x + x, y: v.position.y + y }, v));
-      await new Promise((r) => setTimeout(r, 150)); // the hover follows a few frames later
-      s = await this.self();
-      if (s.cursor?.name !== name) return s.cursor ? fail(`the hand holds ${s.cursor.name} now`) : { ok: true, note: `the ${name} is gone from the hand`, ...(closed ? { closed } : {}) };
-      if (s.selected) continue; // something stands there
-      await this.tap('drop-cursor');
-      if ((await this.until(() => this.self(), (n) => !n.cursor, 1000)).held) return { ok: true, note: `the bag was full: the ${name} was dropped on the ground`, ...(closed ? { closed } : {}) };
-    }
+    const v = await this.view(), me = v.position;
+    const things = (await this.nearby(8, { resources: false })).filter((e) => e.name !== 'item-on-ground'), { water } = await senses.obstacles(this.bridge, this.name, me, 8);
+    const free = (p: Pos) => !things.some(({ box: b }) => b && p.x > b.left_top.x - 0.5 && p.x < b.right_bottom.x + 0.5 && p.y > b.left_top.y - 0.5 && p.y < b.right_bottom.y + 0.5)
+      && !water.some(([x, y]) => p.x > x! - 0.5 && p.x < x! + 1.5 && p.y > y! - 0.5 && p.y < y! + 1.5);
+    const spot = DROP_SPOTS.map((d) => ({ x: me.x + d.x, y: me.y + d.y })).find((p) => Math.abs(p.y - me.y) * this.ptsPerTile(v) < this.window.h / 3 && free(p));
+    if (!spot) return fail('no free ground is near to drop it');
+    await this.moveMouse(this.toScreen(spot, v));
+    await new Promise((r) => setTimeout(r, 150)); // the hover follows a few frames later
+    s = await this.self();
+    if (s.cursor?.name !== name) return s.cursor ? fail(`the hand holds ${s.cursor.name} now`) : { ok: true, note: `the ${name} is gone from the hand` };
+    await this.tap('drop-cursor');
+    if ((await this.until(() => this.self(), (n) => !n.cursor, 1000)).held) return { ok: true, note: `the bag was full: the ${name} was dropped on the ground` };
     return fail('it could not be dropped here');
   }
 
