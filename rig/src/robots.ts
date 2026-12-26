@@ -114,9 +114,9 @@ return helpers.table_to_json{makers = l, ghosts = surf.count_entities_filtered{t
 
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
-/** maxChests: for code, which then also gets every roboport; what a model reads keeps to MAX_PORTS and MAX_CHESTS. */
-export async function readRobots(b: Bridge, player: string, maxChests = MAX_CHESTS): Promise<RobotView> {
-  const r = await query(b, ROBOTS, { player, max_ports: maxChests === MAX_CHESTS ? MAX_PORTS : ALL_PORTS, max_chests: maxChests });
+/** maxChests: for a look that must find one certain chest. Code gets every roboport; what a model reads (look_robots) keeps to MAX_PORTS and MAX_CHESTS. */
+export async function readRobots(b: Bridge, player: string, maxChests = MAX_CHESTS, maxPorts = ALL_PORTS): Promise<RobotView> {
+  const r = await query(b, ROBOTS, { player, max_ports: maxPorts, max_chests: maxChests });
   return {
     ports: arr<Port>(r.ports),
     chests: arr<Chest>(r.chests).map((c) => ({ ...c, ...(c.items ? { items: arr<Count>(c.items) } : {}), ...(c.requests ? { requests: arr<Count>(c.requests) } : {}) })),

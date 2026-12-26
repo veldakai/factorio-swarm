@@ -1,5 +1,5 @@
 // The look_robots tool: the robot networks, read with the map open (rig/src/robots.ts).
-import { fewRobotsText, readMakers, readRobots, shortOfRobots, type Chest, type RobotView } from '../../rig/src/robots.ts';
+import { MAX_CHESTS, MAX_PORTS, fewRobotsText, readMakers, readRobots, shortOfRobots, type Chest, type RobotView } from '../../rig/src/robots.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import type { Tool, ToolResult } from './tools.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -42,7 +42,7 @@ export function robotsOut(v: RobotView): ToolResult {
   };
 }
 
-export const robotsTool = (read: typeof readRobots = readRobots, makers: typeof readMakers = readMakers): Tool => ({
+export const robotsTool = (read: typeof readRobots = (b, name) => readRobots(b, name, MAX_CHESTS, MAX_PORTS), makers: typeof readMakers = readMakers): Tool => ({
   name: 'look_robots',
   description:
     'Open the map and read your robot networks: each roboport with its construction and logistic square, the robots free in each network and what its chests hold, and every logistic chest with its requests or filter. ' +

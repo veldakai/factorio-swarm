@@ -1,7 +1,7 @@
 // The robot networks: the read's lists, what the construction robots build on their own, and the Lua's promise to write nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildable, networksAt, readRobots, ROBOTS, type RobotView } from '../../src/robots.ts';
+import { MAX_CHESTS, MAX_PORTS, buildable, networksAt, readRobots, ROBOTS, type RobotView } from '../../src/robots.ts';
 import type { Bridge } from '../../src/bridge.ts';
 
 const net = (id: number, free: number, items: Record<string, number>) => ({ id, construction: { free, all: 10 }, logistic: { free: 0, all: 0 }, items: Object.entries(items).map(([name, count]) => ({ name, count })) });
@@ -26,11 +26,12 @@ test('each item of the stock is given out once, and a rail is built from rail', 
   assert.deepEqual(buildable(v, [spot(1, 1), spot(2, 1), spot(3, 1), spot(4, 1, 'straight-rail')]), [spot(1, 1), spot(2, 1), spot(4, 1, 'straight-rail')]);
 });
 
-test('a read lists 60 chests at most unless the caller asks for more', async () => {
+test('a read lists every roboport and 60 chests at most; look_robots asks for 60 of both', async () => {
   const asked: string[] = [], b = { raw: async ({ code }: { code: string }) => { asked.push(code); return { ok: true, result: '{}' }; } } as unknown as Bridge;
   await readRobots(b, 'a');
   await readRobots(b, 'a', 300);
-  assert.deepEqual(asked.map((c) => /"max_ports":(\d+),"max_chests":(\d+)/.exec(c)!.slice(1)), [['60', '60'], ['1000', '300']]);
+  await readRobots(b, 'a', MAX_CHESTS, MAX_PORTS);
+  assert.deepEqual(asked.map((c) => /"max_ports":(\d+),"max_chests":(\d+)/.exec(c)!.slice(1)), [['1000', '60'], ['1000', '300'], ['60', '60']]);
 });
 
 test('empty Lua tables come back as lists; the read writes nothing to the game', async () => {
