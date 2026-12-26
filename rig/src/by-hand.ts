@@ -31,6 +31,8 @@ export type Part = {
   /** Of maybe: what lies in buffer chests of the network only, while the requester chest has not the tick to take from those. */ untick?: string[]; /** Then: the item robots would carry round with that tick. */ circle?: string;
   /** Modules in its slots. */
   modules?: number;
+  /** The fluid it needs and has none of: a boiler or heat exchanger the game calls working, a turbine or engine, a machine whose recipe waits for a fluid. */
+  dry?: string;
 };
 export const BEYOND = -1;
 export type HandRead = { parts: Part[]; fuels: string[]; ammo: string[]; packs: string[]; cut?: boolean; /** Belts that meet an underground from the side, with what their lanes carry. */ sides?: SideFeed[]; /** Why Part.brings or modules could not be read somewhere. */ unread?: string };
@@ -41,21 +43,42 @@ export const MAX_PARTS = 6000;
 export const PACK_STOCK = 1000;
 /** Outside the area the read follows a belt for at most so many pieces, all belts together for so many, and looks at so many drills and inserters. */
 export const WALK = 1000, WALK_ALL = 3000, WALK_FEEDERS = 4000;
-const TYPES = "{'assembling-machine','rocket-silo','lab','furnace','boiler','mining-drill','inserter','ammo-turret','container','logistic-container','cargo-landing-pad','transport-belt','underground-belt','splitter'}";
+const TYPES = "{'assembling-machine','rocket-silo','lab','furnace','boiler','mining-drill','inserter','ammo-turret','container','logistic-container','cargo-landing-pad','transport-belt','underground-belt','splitter','generator'}";
 
 const HAND = `local P = game.get_player(A.player)
 ` + CHARTED + SIDE_FEED + `
 local surf, f, box = P.surface, P.force, A.box
+-- charted, asked once for each chunk
+local onMap = {}
+local function mapped(p)
+  local k = math.floor(p.x / 32) * 100000 + math.floor(p.y / 32)
+  if onMap[k] == nil then onMap[k] = charted(p.x, p.y) end
+  return onMap[k]
+end
 local TYPES = ${TYPES}
 local parts, ids, ents, fuels, ammo, packs, cut = {}, {}, {}, {}, {}, {}, false
+local BELT = {['transport-belt'] = true, ['underground-belt'] = true, splitter = true}
+local ES = defines.entity_status
+-- the game calls a heat exchanger without water working, so what is in it is looked at (its first fluid box is what goes in)
+local function dryOf(e, t, st)
+  if t == 'generator' or t == 'boiler' and st and st == ES.working then
+    local g = e.get_fluid(1)
+    if g and g.amount >= 1 then return nil end -- a pipe that runs dry leaves a last drop
+    local w = e.get_fluid_filter(1)
+    return w and (type(w.name) == 'string' and w.name or w.name.name) or t == 'generator' and 'steam' or 'water'
+  elseif st and st == ES.fluid_ingredient_shortage and t == 'assembling-machine' then
+    local r = e.get_recipe()
+    for _, i in ipairs(r and r.ingredients or {}) do if i.type == 'fluid' and e.get_fluid_count(i.name) < i.amount then return i.name end end
+  end
+end
 for _, e in ipairs(surf.find_entities_filtered{area = {{box.left_top.x, box.left_top.y}, {box.right_bottom.x, box.right_bottom.y}}, force = f, type = TYPES}) do
-  local p = e.position
-  if charted(p.x, p.y) then
+  local p, t = e.position, e.type
+  if mapped(p) and (t ~= 'generator' or dryOf(e, t, e.status)) then
     if #parts >= A.max then cut = true break end
     local n = #parts + 1
     ids[e.unit_number] = n
     ents[n] = e
-    parts[n] = {id = n, name = e.name, type = e.type, x = p.x, y = p.y}
+    parts[n] = {id = n, name = e.name, type = t, x = p.x, y = p.y}
   end
 end
 local function item(n)
@@ -69,9 +92,17 @@ local function idOf(e) return e and (ids[e.unit_number] or -1) end
 local function at(pos, self)
   for _, t in ipairs(surf.find_entities_filtered{position = pos, force = f, type = TYPES}) do if t ~= self then return t end end
 end
-local sides = {}
-for _, e in ipairs(ents) do
-  if e.type == 'transport-belt' or e.type == 'underground-belt' then sides[#sides + 1] = sideFeed(surf, e) end
+-- only a belt whose next tile holds an underground, or lies outside the area, can run into the side of one
+local sides, under = {}, {}
+for _, o in ipairs(parts) do if o.type == 'underground-belt' then under[math.floor(o.x) .. ',' .. math.floor(o.y)] = true end end
+local AHEAD = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
+for n, e in ipairs(ents) do
+  local o = parts[n]
+  if o.type == 'transport-belt' or o.type == 'underground-belt' then
+    local d = AHEAD[e.direction]
+    local x, y = o.x + (d and d[1] or 0), o.y + (d and d[2] or 0)
+    if under[math.floor(x) .. ',' .. math.floor(y)] or cut or x < box.left_top.x or x > box.right_bottom.x or y < box.left_top.y or y > box.right_bottom.y then sides[#sides + 1] = sideFeed(surf, e) end
+  end
 end
 local function iname(v) if type(v) == 'string' or v == nil then return v end local n = v.name if type(n) == 'string' or n == nil then return n end return n.name end
 local unread
@@ -93,8 +124,7 @@ end
 -- drills and inserters by the tile they put on, read one chunk at a time as a walk gets there
 local feeders, chunks, looked, walked = {}, {}, 0, 0
 local function tile(x, y) return math.floor(x) .. ',' .. math.floor(y) end
-local function feedersOf(b)
-  local p = b.position
+local function feedersOf(b, p, t)
   local cx, cy = math.floor(p.x / 32), math.floor(p.y / 32)
   if not chunks[cx .. ',' .. cy] then
     if looked >= A.walk_feeders then return {} end
@@ -109,37 +139,52 @@ local function feedersOf(b)
       feeders[k][e.unit_number] = e
     end
   end
-  if b.type ~= 'splitter' then return {feeders[tile(p.x, p.y)]} end
+  if t ~= 'splitter' then return {feeders[tile(p.x, p.y)]} end
   local dx, dy = 0.5, 0
   if b.direction % 8 ~= 0 then dx, dy = 0, 0.5 end
   local out = {}
   for _, s in ipairs({-1, 1}) do out[#out + 1] = feeders[tile(p.x + s * dx, p.y + s * dy)] end
   return out
 end
+-- a belt piece outside the area, asked once: several lines may run over it. from: what runs into it, by: what puts on it
+local nodes = {}
+local function node(b, id)
+  local n = nodes[id]
+  if n then return n end
+  n = {from = {}}
+  nodes[id] = n
+  local p, t = b.position, b.type
+  if not mapped(p) or b.force ~= f then return n end
+  n.by = feedersOf(b, p, t)
+  for _, x in ipairs(b.belt_neighbours.inputs) do n.from[#n.from + 1] = {x, x.unit_number} end
+  if t == 'underground-belt' and b.belt_to_ground_type == 'output' then local x = b.underground_belt_neighbour if x then n.from[#n.from + 1] = {x, x.unit_number} end end
+  return n
+end
 -- which of the items seen on the edge piece e a drill, or an inserter out of a machine, puts on its line outside the area
 local function upstream(e, o, seen)
   local out, open, todo, met = {}, 0, {}, {[e.unit_number] = true}
   for _ in pairs(seen) do open = open + 1 end
-  local function add(b)
-    if met[b.unit_number] then return end
-    met[b.unit_number] = true
-    local id = ids[b.unit_number]
+  local function add(b, unit)
+    if met[unit] then return end
+    met[unit] = true
+    local id = ids[unit]
     if id then -- the line comes from inside the area: judged there
       o.inputs = o.inputs or {}
       o.inputs[#o.inputs + 1] = id
-    else todo[#todo + 1] = b end
+    else todo[#todo + 1] = {b, unit} end
   end
   local function made(products)
     for _, i in ipairs(products) do if i.type == 'item' and seen[i.name] and not out[i.name] then out[i.name], open = true, open - 1 end end
   end
-  before(e, function(b) if not ids[b.unit_number] then add(b) end end)
+  before(e, function(b) local unit = b.unit_number if not ids[unit] then add(b, unit) end end)
   for i = 1, A.walk do
     local b = todo[i]
     if open == 0 or not b then break end
     if walked >= A.walk_all then unread = 'too many belts run in from outside the area to follow them all' break end
     walked = walked + 1
-    if b.force == f and charted(b.position.x, b.position.y) then
-      for _, set in pairs(feedersOf(b)) do for _, x in pairs(set) do
+    local at_ = node(b[1], b[2])
+    if at_.by then
+      for _, set in pairs(at_.by) do for _, x in pairs(set) do
         if x.type == 'mining-drill' then made(minedBy(x))
         else
           local m = x.pickup_target or at(x.pickup_position, x)
@@ -147,7 +192,7 @@ local function upstream(e, o, seen)
           if r then made(r.products) end
         end
       end end
-      before(b, add)
+      for _, x in ipairs(at_.from) do add(x[1], x[2]) end
     end
   end
   return out
@@ -212,9 +257,14 @@ for k, v in pairs(defines.entity_status) do status[v] = k end
 local research = f.current_research
 if research then for _, i in ipairs(research.research_unit_ingredients) do packs[#packs + 1] = i.name end end
 for n, e in ipairs(ents) do
-  local o, t = parts[n], e.type
-  o.status = e.status and status[e.status] or nil
-  if e.burner then o.burner = true end
+  local o = parts[n]
+  local t = o.type
+  if not BELT[t] then
+    local st = e.status
+    o.status = st and status[st] or nil
+    if e.burner then o.burner = true end
+    o.dry = dryOf(e, t, st)
+  end
   local makes, needs = {}, {}
   if t == 'assembling-machine' or t == 'furnace' or t == 'rocket-silo' then
     local r = recipeOf(e)
@@ -271,6 +321,10 @@ export type MachineState = {
   missing: string[];
   /** Where the missing links are. */
   breaks?: string[];
+  /** Where what supplies it leaves the area looked at: nothing is broken there. */
+  edges?: string[];
+  /** The fluid it needs and has none of; status then says so too. */
+  dry?: string;
   /** Set when none of the missing inputs can be told from what was read: it is not known to be fed by hand. */
   unknown?: boolean;
   /** Modules in its slots. */
@@ -283,14 +337,14 @@ const BELTS = ['transport-belt', 'underground-belt', 'splitter'];
 const CHESTS = ['container', 'logistic-container', 'cargo-landing-pad'];
 /** These pass items on: what arrives in them is what an inserter can take out. */
 const PASS = [...CHESTS, 'lab', 'ammo-turret'];
-const LISTED = ['assembling-machine', 'rocket-silo', 'furnace', 'lab', 'boiler', 'mining-drill', 'inserter', 'ammo-turret'];
+const LISTED = ['assembling-machine', 'rocket-silo', 'furnace', 'lab', 'boiler', 'mining-drill', 'inserter', 'ammo-turret', 'generator'];
 const a = (name: string) => `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
 const HAND_ONLY = 'no inserter puts it in, only hands bring it';
 const NOTHING = 'nothing that arrives by itself carries it';
 
 type Need = { label: string; wanted: (item: string) => boolean };
 /** Why an input does not arrive. unknown: it may, from where the read does not reach. */
-type End = { why: string; at?: Part; unknown?: boolean };
+type End = { why: string; at?: Part; unknown?: boolean; /** at is only the edge of the area. */ edge?: boolean };
 const at = (p: { x: number; y: number }) => `${p.x},${p.y}`;
 
 export function assess(r: HandRead): MachineState[] {
@@ -368,7 +422,7 @@ export function assess(r: HandRead): MachineState[] {
       const { p, feeder } = queue[n];
       if (feeder && p.type === 'inserter') {
         if (p !== m && !works.has(p.id)) ends.push({ why: `${a(p.name)} that does not get fuel by itself`, at: p });
-        if (p.pick === BEYOND) ends.push({ why: 'an inserter takes from outside the area looked at (look with a larger radius)', at: p, unknown: true });
+        if (p.pick === BEYOND) ends.push({ why: 'an inserter takes from outside the area looked at (look with a larger radius)', at: p, unknown: true, edge: true });
         const s = p.pick === undefined || p.pick === BEYOND ? undefined : byId.get(p.pick);
         if (!s) { if (p.pick !== BEYOND) ends.push({ why: 'an inserter that takes from an empty tile', at: p }); continue; }
         if (!seen.has(s.id)) { seen.add(s.id); queue.push({ p: s, feeder: false }); }
@@ -378,7 +432,7 @@ export function assess(r: HandRead): MachineState[] {
           for (const i of line[k].inputs ?? []) { const up = byId.get(i); if (up && !seen.has(i)) { seen.add(i); line.push(up); } }
         }
         const out = line.find((b) => b.more);
-        if (out) ends.push({ why: 'a belt runs in from outside the area looked at (look with a larger radius)', at: out, unknown: true });
+        if (out) ends.push({ why: 'a belt runs in from outside the area looked at (look with a larger radius)', at: out, unknown: true, edge: true });
         const from = line.flatMap((b) => into.get(b.id) ?? []);
         const maybe = p.maybe?.some(need.wanted);
         if (maybe) ends.push({ why: p.type === 'cargo-landing-pad' ? 'a landing pad that asks for it and holds none, or holds it without a request' : p.untick?.some(need.wanted) ? `a requester chest that asks for it and does not take from buffer chests, where it lies: ${tickAdvice(p.circle)}` : 'a chest that asks robots for it, but their network has no robots or holds none', at: p, unknown: true });
@@ -401,15 +455,16 @@ export function assess(r: HandRead): MachineState[] {
 
   const out: MachineState[] = [];
   for (const m of r.parts) {
-    if (!LISTED.includes(m.type) || (m.type === 'inserter' && !m.burner)) continue;
+    if (!LISTED.includes(m.type) || (m.type === 'inserter' && !m.burner) || (m.type === 'generator' && !m.dry)) continue;
     if ((m.type === 'assembling-machine' && !m.needs && !m.makes) || (m.type === 'rocket-silo' && !m.needs)) continue; // no recipe set
-    const missing: string[] = [], breaks: string[] = [];
+    const missing: string[] = [], breaks: string[] = [], edges: string[] = [];
     let hands = 0;
     for (const need of lacks(m)) {
       const e = broken(m, need);
       const lead = e.unknown ? 'unknown, ' : e.why === HAND_ONLY || e.why === NOTHING ? '' : 'comes from ';
       missing.push(`${need.label}: ${lead}${e.why}`);
-      if (e.at && !breaks.includes(at(e.at))) breaks.push(at(e.at));
+      const to = e.edge ? edges : breaks;
+      if (e.at && !to.includes(at(e.at))) to.push(at(e.at));
       if (!e.unknown) hands++;
     }
     let output: string | undefined;
@@ -418,25 +473,25 @@ export function assess(r: HandRead): MachineState[] {
     }
     if (m.type === 'mining-drill' && m.status === 'no_minable_resources') output = 'mines nothing: no ore left under it';
     else if (m.type === 'mining-drill' && m.drop === undefined && m.makes && !m.fluid) output = 'output: drops on the ground, nothing takes it away';
-    out.push({ name: m.name, x: m.x, y: m.y, ...(m.status ? { status: m.status } : {}), makes: m.makes ?? [], inputs: needsOf(m).length, missing,
-      ...(breaks.length ? { breaks } : {}), ...(missing.length && !hands ? { unknown: true } : {}), ...(m.modules ? { modules: m.modules } : {}), ...(output ? { output } : {}) });
+    out.push({ name: m.name, x: m.x, y: m.y, ...(m.dry ? { status: 'fluid_ingredient_shortage', dry: m.dry } : m.status ? { status: m.status } : {}), makes: m.makes ?? [], inputs: needsOf(m).length, missing,
+      ...(breaks.length ? { breaks } : {}), ...(edges.length ? { edges } : {}), ...(missing.length && !hands ? { unknown: true } : {}), ...(m.modules ? { modules: m.modules } : {}), ...(output ? { output } : {}) });
   }
   return out;
 }
 
 /** Statuses that mean the machine stands still now for want of something or for a full output. */
-const STANDING = new Set(['no_fuel', 'no_ingredients', 'item_ingredient_shortage', 'no_ammo', 'missing_science_packs', 'full_output', 'full_burnt_result_output', 'waiting_for_space_in_destination', 'no_minable_resources']);
+const STANDING = new Set(['no_fuel', 'no_ingredients', 'item_ingredient_shortage', 'no_ammo', 'missing_science_packs', 'full_output', 'full_burnt_result_output', 'waiting_for_space_in_destination', 'no_minable_resources', 'fluid_ingredient_shortage']);
 const MAX_ROWS = 12;
 const MAX_PLACES = 3;
 
 /** The answer: one total and grouped rows, worst first by how many stand still now, then by how many there are. */
-export function report(machines: MachineState[], cut = false, /** HandRead.sides: said first, they starve whole lines. */ sides?: SideFeed[]): { total: string; rows: string[] } {
+export function report(machines: MachineState[], cut = false, /** HandRead.sides: said first, they starve whole lines. */ sides?: SideFeed[], /** Machines ("x,y") whose cause is said already: a group of them alone that is only not known to be supplied gets no row. */ said?: Set<string>): { total: string; rows: string[] } {
   const counted = machines.filter((m) => m.inputs > 0);
   const byItself = counted.filter((m) => !m.missing.length).length;
   const unknown = counted.filter((m) => m.unknown).length, byHand = counted.length - byItself - unknown;
   const groups = new Map<string, { name: string; why: string; all: MachineState[]; standing: MachineState[] }>();
   for (const m of machines) {
-    const why = [...m.missing, ...(m.output ? [m.output] : [])].join('; ');
+    const why = [...(m.dry ? [`no ${m.dry} in it: follow its pipe back`] : []), ...m.missing, ...(m.output ? [m.output] : [])].join('; ');
     if (!why) continue;
     const key = `${m.name}|${why}`;
     const g = groups.get(key) ?? { name: m.name, why, all: [], standing: [] };
@@ -445,12 +500,14 @@ export function report(machines: MachineState[], cut = false, /** HandRead.sides
     if (m.status && STANDING.has(m.status)) g.standing.push(m);
   }
   const some = (all: string[]) => all.slice(0, MAX_PLACES).join(' ') + (all.length > MAX_PLACES ? ' and more' : '');
-  const sorted = [...groups.values()].sort((a, b) => b.standing.length - a.standing.length || b.all.length - a.all.length);
+  const told = (g: { name: string; all: MachineState[] }) => !!said && !/lab$/.test(g.name) && g.all.every((m) => m.unknown && !m.output && !m.dry && said.has(at(m))); // rows of labs are read by science-gap.ts
+  const sorted = [...groups.values()].filter((g) => !told(g)).sort((a, b) => b.standing.length - a.standing.length || b.all.length - a.all.length);
   const rows = sorted.slice(0, MAX_ROWS).map((g) => {
     const places = some([...g.standing, ...g.all.filter((m) => !g.standing.includes(m))].map(at));
-    const stand = g.standing.length ? `, ${g.standing.length} standing now (${[...new Set(g.standing.map((m) => m.status))].join(', ')})` : '';
+    const stand = g.standing.length ? `, ${g.standing.length} standing now (${[...new Set(g.standing.map((m) => (m.dry ? `without ${m.dry}` : m.status)))].join(', ')})` : '';
     const links = [...new Set(g.all.flatMap((m) => m.breaks ?? []))];
-    return `${g.all.length} ${g.name} at ${places}${stand}. ${g.why}${links.length ? `. Broken at ${some(links)}` : ''}`;
+    const edges = [...new Set(g.all.flatMap((m) => m.edges ?? []))];
+    return `${g.all.length} ${g.name} at ${places}${stand}. ${g.why}${links.length ? `. Broken at ${some(links)}` : ''}${edges.length ? `. Leaves the looked-at area at ${some(edges)}: no break` : ''}`;
   });
   if (sorted.length > MAX_ROWS) rows.push(`${sorted.length - MAX_ROWS} more groups: look with a smaller radius`);
   const total = `${byItself} of ${counted.length} machines run by themselves${unknown ? `, ${byHand} depend on hands, ${unknown} cannot be told (that is not by hand: the rows say what could not be followed)` : ''}` +

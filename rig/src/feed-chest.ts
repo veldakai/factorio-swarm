@@ -12,7 +12,8 @@ type Named = Pos & { name: string };
 /** One look follows a line for at most so many things; the diagnosis looks at so many machines and, all lines together, so many belts. */
 export const MAX_LINE = 200, MAX_MACHINES = 120, MAX_BELTS = 1500;
 
-const LINE = `local P = game.get_player(A.player)
+/** Lua: the player, the box, and helpers to follow belts and inserters; stops.ts uses it too. */
+export const LINE = `local P = game.get_player(A.player)
 ${CHARTED}local s, f = P.surface, P.force
 local BELT = {['transport-belt'] = true, ['underground-belt'] = true, splitter = true, loader = true, ['loader-1x1'] = true}
 local L, T, R, D
