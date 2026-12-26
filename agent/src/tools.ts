@@ -96,6 +96,7 @@ import { chestTool } from './chest-tool.ts';
 import { bagTool } from './bag-tool.ts';
 import { mallTool } from './mall-tool.ts';
 import { robotBuildTool } from './robot-build-tool.ts';
+import { guardArtillery } from './artillery-cover.ts';
 import { laserStrikeTool } from './laser-strike-tool.ts';
 import { removeGhostsTool } from './remove-ghosts-tool.ts';
 import { heldUp, mixedFeed } from './feed-tool.ts';
@@ -2652,5 +2653,5 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), shipRequestTool(), keepingOtherLooks(walkingFirst(siloAutoTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), bagTool(), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)), laserStrikeTool(chatOrDeath()), removeGhostsTool(chatOrDeath()), // chat does not cut a strike: it ends by itself within minutes
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
-  ].map(nearTarget).map(told));
+  ].map(nearTarget).map((t) => guardArtillery(t)).map(told));
 }

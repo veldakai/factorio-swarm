@@ -1,6 +1,6 @@
 ---
 name: combat
-version: 3
+version: 4
 description: Load when you hold the combat role or are to clear a biter nest (tank_nest, clear_nest, artillery).
 applies: starter-base-60, builder
 ---
@@ -13,13 +13,16 @@ Once construction robots and laser-turret are there, use `laser_strike` (creep f
 For you this playbook replaces the section "Clearing a small nest" of playbook defence.
 
 ## Artillery (needs research artillery)
+**Protection on every side first** (owner): a poked nest sends a huge wave. 8 working turrets within 30 tiles on each side with a nest
+in 224 (strongest), 4 on each other. Power (substation first), then lasers, repair-pack in the robot network, by day; shells last.
+
 Better than lasers or walking when many nests or big worms stand around ground you hold, and shells arrive: one gun kills
 nests and worms (not biters) within 224 tiles with nobody there. For one near nest without shells, `laser_strike`.
-- Where: inside standing roboports, lasers and power, behind the front line, not on it; as many nests as possible in range.
+- Where: inside standing roboports, behind the front line, not on it; as many nests as possible in range.
   Turret (60 tungsten-plate, 60 refined-concrete, 10 processing-unit, 40 iron-gear-wheel), 3x3: `place` or `robot_build`.
-- Nests that are hit send their biters: lasers full and power sure before the first shell, and start by day.
 - Feed it without a hand: requester chest and inserter into the gun. Shells stack to 1: `chest_request` a few (5), no more.
   `insert_into` with artillery-shell and a count loads the first ones.
+- A chest of your own keeps the gun firing when the protection falls: then take the inserter's power or the shells away.
 - Working: `look_threats` shows fewer nests, but only nests in sight (radar), and the makers of shells keep refilling the chest.
   A gun firing nothing has no nest left in range, or no shell.
 - Then queue artillery-shell-range-1 and artillery-shell-speed-1 with spare science packs, or move or add a gun toward the next nests.
