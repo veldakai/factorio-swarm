@@ -658,13 +658,29 @@
       }
     },
     {
+      "id": 21,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 2
+      },
+      "options": {
+        "mode": "html",
+        "content": "<a href=\"/d/swarm-agents/game-agents?orgId=1&${__url_time_range}\" style=\"font-size:18px;font-weight:600\">LLM context of each game agent: size, share of the model window and what fills it (Context row on the Agents page)</a>"
+      }
+    },
+    {
       "id": 11,
       "type": "table",
       "title": "Current stage",
       "description": "The first stage that is not fully done, with its goal.",
       "gridPos": {
         "x": 0,
-        "y": 10,
+        "y": 12,
         "w": 24,
         "h": 4
       },
@@ -788,7 +804,7 @@
       "description": "What swarm status shows, read by the loader every 15 s (read-only: a pid check and a bridge ping, with a time limit). seen_s_ago is the age of the reading; red above 60 s means the loader is not running. profile, cpu_pct, memory_mb and fps are read from each running client. load: active when an agent run of that name took a step in the last 3 minutes, else idle. budget (resource-review skill, background clients only): over 2.0 GB, or over 15 percent of a core while idle, or over 25 percent while active, turns red; other profiles are not judged. Running rows come first.",
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 16,
         "w": 16,
         "h": 9
       },
@@ -1029,7 +1045,7 @@
       "description": "Blocked items with their note.",
       "gridPos": {
         "x": 16,
-        "y": 14,
+        "y": 16,
         "w": 8,
         "h": 9
       },
@@ -1137,7 +1153,7 @@
       "title": "Latest events",
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 33,
         "w": 24,
         "h": 7
       },
@@ -1176,7 +1192,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 23,
+        "y": 25,
         "w": 24,
         "h": 1
       },
@@ -1188,7 +1204,7 @@
       "title": "Memory per client",
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 26,
         "w": 9,
         "h": 7
       },
@@ -1261,7 +1277,7 @@
       "title": "CPU per client",
       "gridPos": {
         "x": 9,
-        "y": 24,
+        "y": 26,
         "w": 9,
         "h": 7
       },
@@ -1338,7 +1354,7 @@
       "title": "Memory of clients and servers",
       "gridPos": {
         "x": 18,
-        "y": 24,
+        "y": 26,
         "w": 3,
         "h": 7
       },
@@ -1398,7 +1414,7 @@
       "title": "Free memory of the machine",
       "gridPos": {
         "x": 21,
-        "y": 24,
+        "y": 26,
         "w": 3,
         "h": 7
       },

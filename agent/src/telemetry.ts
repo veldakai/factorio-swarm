@@ -3,6 +3,7 @@
 // Nothing here is awaited on the action path: records are queued in memory, flushed on a timer and at the end of the run,
 // and a failed or slow send is counted and dropped.
 import { attrList, type Attrs as OtlpAttrs } from '../../obs/otlp.ts';
+import { PART_NAMES, PARTS, partAttr, splitTokens, windowOf, type Chars } from './context.ts';
 import { JOB_WORDS, jobOf, orderIn, orderPhrase } from '../../obs/tile-jobs.ts';
 import type { Model, ModelRequest, ModelResponse } from './model.ts';
 import { textOf } from './model.ts';
@@ -31,6 +32,10 @@ export type TelemetryOptions = {
 /** Board events that become a log line (the stream tile's footer); the rest stay spans. */
 const BOARD_NOTABLE = new Set(['request_met', 'touch', 'violation_refused']);
 
+/** Upper bounds of the context size histogram, in tokens. */
+export const CONTEXT_BUCKETS = [20_000, 40_000, 60_000, 80_000, 100_000, 120_000, 140_000, 160_000, 200_000, 250_000, 300_000, 400_000, 600_000, 800_000, 1_000_000];
+type Hist = { attrs: OtlpAttrs; counts: number[]; count: number; sum: number };
+
 export type TelemetryStats = { sent: number; dropped: number };
 
 type LogLine = { atMs: number; severity: string; body: string; traceId: string; spanId: string; attrs: OtlpAttrs };
@@ -51,6 +56,7 @@ export class Telemetry {
   private logs: LogLine[] = [];
   private counters = new Map<string, Point & { name: string }>();
   private gauges = new Map<string, Point & { name: string }>();
+  private contexts = new Map<string, Hist>();
   private goalStates = new Map<string, string>();
   private pendingText = '';
   private timer?: ReturnType<typeof setInterval>;
@@ -113,6 +119,28 @@ export class Telemetry {
     this.gauges.set(name + JSON.stringify(attrs), { name, value, attrs });
   }
 
+  /**
+   * The context size of one operator call: the latest as gauges (only the latest model's series is sent) and every call into a histogram.
+   * Only a call that carries its parts counts, so the planner, reflexes and chat follow-ups never overwrite the operator's value.
+   */
+  private context(a: SpanRecord['attributes'], model: string, rung: string, total: number): void {
+    if (rung !== 'operator' || !total || a[partAttr('system')] === undefined) return;
+    const agent = this.o.agent, labels = { agent, model, rung };
+    for (const [k, p] of this.gauges) if (p.name.startsWith('swarm.agent.context_')) this.gauges.delete(k);
+    this.gauge('swarm.agent.context_tokens', labels, total);
+    const window = windowOf(model);
+    if (window) this.gauge('swarm.agent.context_window_ratio', labels, total / window);
+    const chars = Object.fromEntries(PARTS.map((p) => [p, num(a[partAttr(p)])])) as Chars;
+    for (const [p, n] of Object.entries(splitTokens(chars, total))) this.gauge('swarm.agent.context_part_tokens', { agent, part: PART_NAMES[p as keyof Chars] }, n);
+    const key = JSON.stringify(labels);
+    const h = this.contexts.get(key) ?? { attrs: labels, counts: new Array<number>(CONTEXT_BUCKETS.length + 1).fill(0), count: 0, sum: 0 };
+    const at = CONTEXT_BUCKETS.findIndex((b) => total <= b);
+    h.counts[at < 0 ? CONTEXT_BUCKETS.length : at]++;
+    h.count++;
+    h.sum += total;
+    this.contexts.set(key, h);
+  }
+
   private log(r: SpanRecord, severity: string, body: string, attrs: OtlpAttrs = {}): void {
     this.queue(this.logs, { atMs: Number(BigInt(r.endTimeUnixNano) / 1_000_000n), severity, body, traceId: r.traceId, spanId: r.spanId, attrs: { 'swarm.agent': this.o.agent, 'swarm.run': this.o.run, ...attrs } });
   }
@@ -130,6 +158,7 @@ export class Telemetry {
       const tokens: [string, number][] = [['input', num(a['gen_ai.usage.input_tokens'])], ['output', num(a['gen_ai.usage.output_tokens'])],
         ['cache_read', num(a['gen_ai.usage.cache_read.input_tokens'])], ['cache_write', num(a['gen_ai.usage.cache_creation.input_tokens'])]];
       for (const [kind, n] of tokens) if (n) this.count('swarm.agent.tokens', { agent, model, rung, kind }, n);
+      this.context(a, model, rung, tokens[0][1] + tokens[2][1] + tokens[3][1]);
       const usd = num(a['swarm.cost_usd']);
       if (usd) this.count('swarm.agent.cost_usd', { agent, model, rung }, usd);
       const stop = str(a['swarm.stop_reason']);
@@ -252,6 +281,8 @@ export class Telemetry {
       const metrics = [
         ...group(this.counters).map(({ name, ps }) => ({ name, unit: '', sum: { dataPoints: dp(ps), aggregationTemporality: 2, isMonotonic: true } })),
         ...group(this.gauges).map(({ name, ps }) => ({ name, unit: '', gauge: { dataPoints: dp(ps) } })),
+        ...(this.contexts.size ? [{ name: 'swarm.agent.context_size_tokens', unit: '', histogram: { aggregationTemporality: 2, dataPoints: [...this.contexts.values()].map((h) => (
+          { timeUnixNano: t, count: h.count, sum: h.sum, bucketCounts: h.counts, explicitBounds: CONTEXT_BUCKETS, attributes: attrList(h.attrs) })) } }] : []),
         { name: 'swarm.agent.telemetry_dropped', unit: '', sum: { dataPoints: [{ timeUnixNano: t, asDouble: this.stats.dropped, attributes: attrList({ agent: this.o.agent }) }], aggregationTemporality: 2, isMonotonic: true } },
       ];
       out.push({ path: '/v1/metrics', items: 0, body: { resourceMetrics: [{ resource, scopeMetrics: [{ scope, metrics }] }] } });

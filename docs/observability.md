@@ -78,8 +78,19 @@ answers.
 | Store | What | Labels |
 | --- | --- | --- |
 | Tempo | the span tree: task, step, chat, tool (charter, evaluate) | trace id |
-| Prometheus | `swarm_agent_model_calls`, `_tokens` (kind), `_cost_usd`, `_tool_calls` (ok), `_steps`, `_tasks` (outcome), `_budget_pauses`, `_gui_layout_fallbacks` (what: slot, picker, research, modal), `_goals` (gauge by state), `_telemetry_dropped` | agent, model, rung, tool, ok, kind, charter, state, what |
+| Prometheus | `swarm_agent_model_calls`, `_tokens` (kind), `_cost_usd`, `_tool_calls` (ok), `_steps`, `_tasks` (outcome), `_budget_pauses`, `_gui_layout_fallbacks` (what: slot, picker, research, modal), `_goals` (gauge by state), `_telemetry_dropped`, and the context metrics below | agent, model, rung, tool, ok, kind, charter, state, what, part |
 | Loki | one line per tool call, model call, task start (goal and check), goal change, claim, task and charter outcome, chat heard, rule added, and the model's own words (`says: ...`) | `service_name`, structured metadata `trace_id`, `swarm_kind`, `swarm_agent`, `swarm_run` |
+
+**Context size.** The context of a call is its input, cache read and cache write tokens.
+Only operator calls count: the planner, reflexes and chat-only steps do not change it.
+The Context row of Game agents (linked from Home) shows these. Not yet seen live.
+
+| Metric | What | Labels |
+| --- | --- | --- |
+| `swarm_agent_context_tokens` | size of the latest operator call | agent, model, rung |
+| `swarm_agent_context_window_ratio` | that size over the model's window (`agent/src/context.ts`); absent for an unlisted model | agent, model, rung |
+| `swarm_agent_context_part_tokens` | estimate: the total split by characters into system text, playbooks, tool descriptions, task message, history | agent, part |
+| `swarm_agent_context_size_tokens` | histogram of every operator call, for the median and 95th percentile | agent, model, rung |
 
 Sending never waits for the stack: queues are in memory and bounded (2000 spans, 2000 lines;
 the oldest are dropped), flushed every 2 s and once at the end (1.5 s request limit). A failed
@@ -198,7 +209,7 @@ page and sit after the variables. To add a dashboard, add it to `TABS` and run
 | Build matrix | /d/swarm-matrix | 15 s | every track by stage with done/total, blocked items with notes, every item of the current stage, all items with state, phase and note |
 | Development flow | /d/swarm-flow | 15 s | done by stage and track, items being worked on (brief, build, review, fix, blocked: title, agent, model, time in phase, time left, cost, note), phase timeline (items active in the range, newest first, at most 30, coloured by phase name), rounds, events, commits |
 | Cost | /d/swarm-cost | 30 s | session, today and total cost, lead share, cost per accepted item and per commit (with and without the lead), running totals by role, model and kind, per item, per session |
-| Game agents | /d/swarm-agents | 30 s | servers and agent clients, the Machine row, runs (model, steps, cost, outcome, tool failure share, link to the trace in Tempo), cost by model, tool failure rate by tool and by reason, model calls, goal results, GUI layout fallbacks (zero is good), idle share and longest stall by agent, filler by agent, the Jev shadow (agreement rate, median latency of both sides; "no data" until an agent ran with `--shadow-jev`) |
+| Game agents | /d/swarm-agents | 30 s | servers and agent clients, the Machine row, runs (model, steps, cost, outcome, tool failure share, link to the trace in Tempo), cost by model, tool failure rate by tool and by reason, model calls, goal results, the Context row (size now and share of the window, trend, median and 95th percentile, parts), GUI layout fallbacks (zero is good), idle share and longest stall by agent, filler by agent, the Jev shadow (agreement rate, median latency of both sides; "no data" until an agent ran with `--shadow-jev`) |
 | Evaluation | /d/swarm-eval | 30 s | filters Map and Seed set (default: default settings, newest seed-set version; "all" shows everything); pass rate by level over time and by commit, latest verdict per case and seed, flaky list, wall time and ticks per case with trend, cost and model calls, held-out gate runs and gate uses per seed set, final agreement, false done and time to know per case, per episode commit, cost, idle share and longest stall, the stage 1 gate rows with measured value or "no data" (idle share: median of the latest run per case and seed at most 25 percent, labelled provisional) |
 | Item | /d/swarm-item?var-item=ID | 30 s | one item: phases, runs, commits, events (linked from tables) |
 

@@ -2,6 +2,7 @@
 // Every model call is preceded by a budget check and every wait has a timeout. The result is a structured
 // outcome, never a silent stop.
 import { costUsd, type Budget } from './budget.ts';
+import { contextMeter } from './context.ts';
 import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelErrorKind, type ModelResponse, type ToolUseBlock } from './model.ts';
 import { FINISH_TOOL, validateInput, type CostedHands, type Hands, type Tool, type ToolRegistry, type ToolResult } from './tools.ts';
 import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable, type EndWish, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
@@ -50,6 +51,8 @@ export type RunTaskOptions = {
   resume?: Message[];
   /** Playbooks in the system prompt, as name@version#hash; recorded on the task span. */
   playbooks?: string[];
+  /** Characters of those playbooks inside the system prompt, for the context estimate (context.ts). */
+  playbookChars?: number;
   /** Asked before every step and while a tool runs (agent/src/order-watch.ts): a line means the task ends, with that line as its detail. */
   ordered?: (inFight?: boolean, idle?: boolean) => Promise<string | undefined>;
   /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
@@ -166,6 +169,8 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
   const rung = o.rung ?? 'operator';
   const messages: Message[] = o.resume ? [...o.resume] : [{ role: 'user', content: o.goal }];
   const specs = o.tools.specs().filter((s) => !o.only || o.only.includes(s.name));
+  // Not for a chat-only follow-up (o.only): its small context is not the agent's working context.
+  const meter = o.only ? undefined : contextMeter({ system: o.system, tools: specs, ...(o.playbookChars ? { playbookChars: o.playbookChars } : {}) });
   let cost = 0;
   let steps = 0;
   let recorded = 0; // messages already in the sidecar
@@ -217,6 +222,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
       parent: step, kind: 'CLIENT',
       attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.system': 'anthropic', 'gen_ai.request.model': o.model.id, 'swarm.rung': rung },
     });
+    if (meter) span.setAttributes(meter(messages));
     const ctl = new AbortController();
     const note = (extra: { response: ModelResponse }) => {
       if (!o.tracer.record) return;

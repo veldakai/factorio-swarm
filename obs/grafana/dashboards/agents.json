@@ -415,7 +415,7 @@
       "title": "Game-agent runs",
       "gridPos": {
         "x": 0,
-        "y": 17,
+        "y": 35,
         "w": 6,
         "h": 4
       },
@@ -472,7 +472,7 @@
       "title": "Steps",
       "gridPos": {
         "x": 6,
-        "y": 17,
+        "y": 35,
         "w": 6,
         "h": 4
       },
@@ -529,7 +529,7 @@
       "title": "Game-agent cost",
       "gridPos": {
         "x": 12,
-        "y": 17,
+        "y": 35,
         "w": 6,
         "h": 4
       },
@@ -588,7 +588,7 @@
       "title": "Tool success rate",
       "gridPos": {
         "x": 18,
-        "y": 17,
+        "y": 35,
         "w": 6,
         "h": 4
       },
@@ -657,7 +657,7 @@
       "title": "Runs",
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 39,
         "w": 24,
         "h": 8
       },
@@ -814,7 +814,7 @@
       "title": "Tool calls by tool",
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 55,
         "w": 10,
         "h": 8
       },
@@ -929,7 +929,7 @@
       "title": "Model calls by model and rung",
       "gridPos": {
         "x": 10,
-        "y": 37,
+        "y": 55,
         "w": 14,
         "h": 8
       },
@@ -985,7 +985,7 @@
       "title": "Goal results per charter",
       "gridPos": {
         "x": 0,
-        "y": 45,
+        "y": 63,
         "w": 24,
         "h": 6
       },
@@ -1060,13 +1060,444 @@
       }
     },
     {
+      "id": 80,
+      "type": "row",
+      "title": "Context",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 81,
+      "type": "bargauge",
+      "title": "Context size now, by agent (tokens)",
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Tokens sent with the latest operator call: new input plus cache read plus cache write. A stopped agent keeps its last value.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (agent) (last_over_time(swarm_agent_context_tokens[$__range]) and topk by (agent) (1, max_over_time(timestamp(swarm_agent_context_tokens)[$__range:1m])))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{agent}}"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "text",
+        "namePlacement": "left",
+        "text": {
+          "titleSize": 20,
+          "valueSize": 28
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "no model call in this time range",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "max": 250000,
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 82,
+      "type": "bargauge",
+      "title": "Share of the model window in use, by agent",
+      "gridPos": {
+        "x": 8,
+        "y": 10,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Latest operator call divided by the context window of its model. A model without a known window shows nothing.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (agent) (last_over_time(swarm_agent_context_window_ratio[$__range]) and topk by (agent) (1, max_over_time(timestamp(swarm_agent_context_window_ratio)[$__range:1m])))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{agent}}"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "text",
+        "namePlacement": "left",
+        "text": {
+          "titleSize": 20,
+          "valueSize": 28
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "noValue": "no model call in this time range",
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1,
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.5,
+                "color": "orange"
+              },
+              {
+                "value": 0.75,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 83,
+      "type": "bargauge",
+      "title": "Typical and large context size (median and 95th percentile)",
+      "gridPos": {
+        "x": 16,
+        "y": 10,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Operator calls in the chosen time range. Half of the calls are smaller than the median; 95 of 100 are smaller than the 95th percentile. Read from histogram buckets, so approximate.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (agent, le) (increase(swarm_agent_context_size_tokens_bucket[$__range])))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{agent}} median"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (agent, le) (increase(swarm_agent_context_size_tokens_bucket[$__range])))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{agent}} 95th"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "text",
+        "namePlacement": "left",
+        "text": {
+          "titleSize": 20,
+          "valueSize": 28
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "no model call in this time range",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "max": 250000,
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 84,
+      "type": "timeseries",
+      "title": "Context size over time, by agent (tokens)",
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Size of the latest operator call. A drop is a new task with an empty history.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (agent) (swarm_agent_context_tokens)",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{agent}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 85,
+      "type": "barchart",
+      "title": "What fills the context, by agent (estimate, tokens)",
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Estimate: the model reports only the total of the latest operator call. It is split here by the number of characters of each part.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (agent, part) (last_over_time(swarm_agent_context_part_tokens[$__range]))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "rowField": "agent",
+            "columnField": "part",
+            "valueField": "Value"
+          }
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "stacking": "normal",
+        "xField": "agent\\part",
+        "showValue": "never",
+        "barWidth": 0.7,
+        "groupWidth": 0.8,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 100,
+            "lineWidth": 1
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "System text"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Playbooks"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tool descriptions"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Task message"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "History of this task"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": 20,
       "type": "row",
       "title": "Machine",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 27,
         "w": 24,
         "h": 1
       },
@@ -1078,7 +1509,7 @@
       "title": "Memory per client",
       "gridPos": {
         "x": 0,
-        "y": 10,
+        "y": 28,
         "w": 9,
         "h": 7
       },
@@ -1151,7 +1582,7 @@
       "title": "CPU per client",
       "gridPos": {
         "x": 9,
-        "y": 10,
+        "y": 28,
         "w": 9,
         "h": 7
       },
@@ -1228,7 +1659,7 @@
       "title": "Memory of clients and servers",
       "gridPos": {
         "x": 18,
-        "y": 10,
+        "y": 28,
         "w": 3,
         "h": 7
       },
@@ -1288,7 +1719,7 @@
       "title": "Free memory of the machine",
       "gridPos": {
         "x": 21,
-        "y": 10,
+        "y": 28,
         "w": 3,
         "h": 7
       },
@@ -1356,7 +1787,7 @@
       "title": "Cost by model",
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 47,
         "w": 5,
         "h": 8
       },
@@ -1407,7 +1838,7 @@
       "title": "Tool failure rate by tool",
       "gridPos": {
         "x": 5,
-        "y": 29,
+        "y": 47,
         "w": 7,
         "h": 8
       },
@@ -1475,7 +1906,7 @@
       "title": "Failures by tool and reason",
       "gridPos": {
         "x": 12,
-        "y": 29,
+        "y": 47,
         "w": 12,
         "h": 8
       },
@@ -1557,7 +1988,7 @@
       "description": "Times the hands used the measured pixel tables instead of reading the GUI layout (swarm_agent_gui_layout_fallbacks, over the selected range). Zero is good. Any value means a game update or a missing layout read; see docs/bridge.md. By kind: slot, picker, research, production, modal.",
       "gridPos": {
         "x": 0,
-        "y": 51,
+        "y": 69,
         "w": 12,
         "h": 5
       },
@@ -1634,7 +2065,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 56,
+        "y": 74,
         "w": 24,
         "h": 1
       },
@@ -1646,7 +2077,7 @@
       "title": "Idle share by agent, latest run",
       "gridPos": {
         "x": 0,
-        "y": 57,
+        "y": 75,
         "w": 5,
         "h": 7
       },
@@ -1726,7 +2157,7 @@
       "title": "Longest stall by agent, latest run (s)",
       "gridPos": {
         "x": 5,
-        "y": 57,
+        "y": 75,
         "w": 5,
         "h": 7
       },
@@ -1802,7 +2233,7 @@
       "title": "Filler by agent",
       "gridPos": {
         "x": 10,
-        "y": 57,
+        "y": 75,
         "w": 6,
         "h": 7
       },
@@ -1879,7 +2310,7 @@
       "title": "Jev shadow: agreement",
       "gridPos": {
         "x": 16,
-        "y": 57,
+        "y": 75,
         "w": 4,
         "h": 7
       },
@@ -1951,7 +2382,7 @@
       "title": "Jev shadow: median latency",
       "gridPos": {
         "x": 20,
-        "y": 57,
+        "y": 75,
         "w": 4,
         "h": 7
       },

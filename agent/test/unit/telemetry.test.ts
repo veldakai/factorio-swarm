@@ -111,8 +111,23 @@ test('metrics: model calls, tokens by kind, dollars, tool calls by ok, steps, wi
     assert.deepEqual(byName('swarm.agent.tokens').map((p: any) => attr(p.attributes, 'kind')).sort().filter((k: string, i: number, a: string[]) => a.indexOf(k) === i), ['input', 'output']);
     const tools = byName('swarm.agent.tool_calls');
     assert.deepEqual(tools.map((p: any) => [attr(p.attributes, 'tool'), attr(p.attributes, 'ok')]).sort(), [['glance', true], ['nope', false]]);
-    const labels = new Set(ms.flatMap((m) => (m.sum ?? m.gauge).dataPoints.flatMap((p: any) => p.attributes.map((a: any) => a.key))));
-    assert.deepEqual([...labels].sort(), ['agent', 'kind', 'model', 'ok', 'outcome', 'rung', 'tool']);
+    const labels = new Set(ms.flatMap((m) => (m.sum ?? m.gauge ?? m.histogram).dataPoints.flatMap((p: any) => p.attributes.map((a: any) => a.key))));
+    assert.deepEqual([...labels].sort(), ['agent', 'kind', 'model', 'ok', 'outcome', 'part', 'rung', 'tool']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the run tells the context estimate how much of the system prompt is playbooks', async () => {
+  const dir = tmp();
+  try {
+    const f = fakeFetch();
+    await executeRun({ agent: 'a1', goal: 'g', model: 'claude-sonnet-5-6', capUsdPerHour: 1, maxSteps: 5, playbooks: ['combat'] }, {
+      model: new ScriptedModel([say('all done')]) as any, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 's.json'), lockFile: path.join(dir, 'l.lock'),
+      connect: async () => ({ hands: fakeHands().hands, close: () => {} }), telemetry: new Telemetry({ agent: 'a1', run: 'r1', fetch: f.fetch, flushMs: 0 }),
+    });
+    const parts = metricsOf(f.sent).filter((m) => m.name === 'swarm.agent.context_part_tokens').flatMap((m) => m.gauge.dataPoints);
+    assert.ok(parts.find((p: any) => attr(p.attributes, 'part') === 'Playbooks').asDouble > 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
