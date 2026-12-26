@@ -358,11 +358,12 @@ about 7 minutes of tool time; 85 entities by hand, 259 by robots. Not yet used i
 | Every call | A dry run of each group first; standing entries are skipped. A look that fails twice: the group is `not_seen` and left alone |
 | Robot group | Every entry in the square of a powered roboport whose network has construction robots: drawn as ghosts with direction and recipe, several groups in one `robot_build` call. The answer says `drawn`, `waits` and `network` (what the chests lack) |
 | By hand | First the group with the roboport, then groups out of reach, and in robot groups every underground, splitter and boiler. All of it before the first ghost |
+| Teammate's claim | A robot group with any entity on claimed ground is left alone, looked at again right before each draw: no ghosts, no hand parts. The answer lists `claimed` with group and owner. Hand groups are judged act by act by the guarded hands |
 | `from` empty | Starts at the first group not standing; `groups` 0: at most 6 groups wholly by hand, every robot group |
 | A hand group fails | The call stops and names group, entries and reasons; call again. In a robot group the other groups go on |
 | `dry_run` | Two lists: `parts` the bag is short of (hand) and `network` (robots). Before the power stands everything may count for the bag |
 | Priming pipe | With `from` empty, left out (`left_out`) when both refineries stand and work |
-| Splitter into a standing belt | The belt is taken up, the splitter set at once; on failure, stop or new order the belt is laid again. No splitter in the bag: the belt stays |
+| Splitter into a standing belt | The belt is taken up, the splitter set at once; on failure, stop or new order the belt is laid again. No splitter in the bag, or no free bag slot: the belt stays |
 | About 7 minutes used | Nothing further is started: call again |
 | Unknown name | Lists the layouts |
 

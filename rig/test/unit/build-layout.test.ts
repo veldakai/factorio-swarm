@@ -1,8 +1,8 @@
 // build_layout: the real plan file loads, standing entries are skipped, a failure stops the call, the next call goes on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLayout, layoutLine, loadLayout, parseLayout, ranges, type LayoutOptions } from '../../src/routines/build-layout.ts';
-import type { PlanEntry, PlanHands, PlanResult } from '../../src/routines/build-plan.ts';
+import { buildLayout, layoutLine, loadLayout, parseLayout, ranges, type LayoutHands, type LayoutOptions } from '../../src/routines/build-layout.ts';
+import type { PlanEntry, PlanResult } from '../../src/routines/build-plan.ts';
 import { endingSoon, endWanted } from '../../src/cancel.ts';
 
 const NAME = 'liquefaction-nauvis';
@@ -10,16 +10,16 @@ const layout = loadLayout(NAME)!;
 const key = (e: PlanEntry) => `${e.name}@${e.x},${e.y}`;
 
 /** A stand-in for build_plan and the body: what stands is a set; an entry named in refuse is not built. */
-function world(o: { bag?: Record<string, number>; standing?: PlanEntry[]; belts?: { x: number; y: number }[] } = {}) {
+function world(o: { free?: number; bag?: Record<string, number>; standing?: PlanEntry[]; belts?: { x: number; y: number }[] } = {}) {
   const stands = new Set((o.standing ?? []).map(key));
   const bag = { ...o.bag };
   const refuse = new Set<string>();
   const log: string[] = [];
   let belts = (o.belts ?? []).map((p) => ({ name: 'transport-belt', position: p, direction: 8 }));
   const h = {
-    name: 'a1', self: async () => ({ surface: 'nauvis', inventory: Object.entries(bag).map(([name, count]) => ({ name, count })) }),
+    name: 'a1', freeSlots: async () => o.free ?? 5, self: async () => ({ surface: 'nauvis', inventory: Object.entries(bag).map(([name, count]) => ({ name, count })) }),
     closeMap: async () => ({ ok: true }), mine: async (t: any) => { log.push(`mine ${t.position.x},${t.position.y}`); belts = belts.filter((b) => b.position !== t.position); return { ok: true }; },
-  } as unknown as PlanHands;
+  } as unknown as LayoutHands;
   const build = (async (_h: unknown, p: { entities: PlanEntry[]; dryRun?: boolean }) => {
     const res = { placed: [] as any[], already: [] as any[], rotated: [], failed: [] as any[], left: 0, missing: {}, clear: {}, started: !p.dryRun, seconds: 0 };
     p.entities.forEach((e, index) => {
@@ -117,6 +117,13 @@ test('with no splitter in the bag the belt is not touched; a splitter that is re
   assert.deepEqual(w.log, ['mine -150.5,66.5', 'build transport-belt@-150.5,66.5']);
 });
 
+test('with a full bag the belt under the splitter is not touched', async () => {
+  const w = world({ standing: before, free: 0, bag: { 'fast-splitter': 1 }, belts: [{ x: -150.5, y: 66.5 }] });
+  const r = await w.run({ groups: 1 });
+  assert.deepEqual([r.ok, w.log], [false, []], JSON.stringify(r));
+  assert.match(r.reason!, /bag is full/);
+});
+
 /** A roboport's square over the whole plan (or up to east of it), with robots and the stock given. */
 const view = (items: Record<string, number> = {}, east = 1000) => ({
   ports: [{ name: 'roboport', position: { x: -188, y: 80 }, construction: 0, logistic: 25, network: 1, on: true }].map((p) => ({ ...p, construction: east })),
@@ -197,6 +204,41 @@ test('the priming groups are left out when both refineries work, and built when 
   assert.deepEqual([out.left_out, out.open, w.log.length], ['23-24', 'none', 0]);
   const off = await world({ standing: rest }).run({ working: async () => false });
   assert.equal(off.standing, '1-29');
+});
+
+test('a robot group with a claimed entity is not drawn and is named with the owner; the others are drawn', async () => {
+  const w = world();
+  const r = robots(w, true);
+  const k = layout.groups.findIndex((g) => g.entities.some((e) => e.recipe === 'coal-liquefaction'));
+  const mine = key(layout.groups[k]!.entities[0]!);
+  const out = await w.run({ robots: async () => view(), draw: r.draw, claimed: async (list) => (list.some((e) => key(e) === mine) ? { owner: 'a2' } : undefined) });
+  assert.deepEqual([out.ok, out.claimed], [true, [{ group: k + 1, name: layout.groups[k]!.name, owner: 'a2' }]], JSON.stringify(out));
+  assert.match(out.reason!, /claimed groups were not drawn/);
+  const theirs = new Set(layout.groups[k]!.entities.map(key));
+  assert.ok(r.calls.length > 0 && r.calls.flat().every((e) => !theirs.has(key(e))));
+  assert.equal(out.open, String(k + 1));
+  assert.ok(!w.log.some((l) => l.startsWith('build') && theirs.has(l.slice(6))));
+});
+
+test('a claim that appears while the hand parts are built still stops the ghosts', async () => {
+  const w = world();
+  const r = robots(w, true);
+  let taken = false;
+  const out = await w.run({ robots: async () => view(), draw: r.draw, claimed: async () => {
+    const now = taken || w.log.some((l) => l.startsWith('build oil') || l.startsWith('build pipe-to-ground'));
+    taken ||= now;
+    return now ? { owner: 'a2' } : undefined;
+  } });
+  assert.ok(out.claimed!.length > 1, JSON.stringify(out));
+  const named = new Set(out.claimed!.flatMap((c) => layout.groups[c.group - 1]!.entities.map(key)));
+  assert.ok(r.calls.flat().every((e) => !named.has(key(e))));
+});
+
+test('claims that lie elsewhere change nothing', async () => {
+  const a = world(), ra = robots(a, true), b = world(), rb = robots(b, true);
+  const one = await a.run({ robots: async () => view(), draw: ra.draw });
+  const two = await b.run({ robots: async () => view(), draw: rb.draw, claimed: async () => undefined });
+  assert.deepEqual([two, b.log], [one, a.log]);
 });
 
 test('ranges', () => assert.equal(ranges([1, 2, 3, 5, 7, 8]), '1-3, 5, 7-8'));

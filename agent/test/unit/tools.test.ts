@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { callTool } from '../../src/loop.ts';
-import { defaultTools, hasDied, ToolRegistry, validateInput, walkTo, type Tool } from '../../src/tools.ts';
+import { buildLayoutTool, defaultTools, hasDied, ToolRegistry, validateInput, walkTo, type Tool } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 import { gatherTool, placeMakingRoom, type Hands } from '../../src/tools.ts';
 import { seenLying } from '../../src/seen-lying.ts';
@@ -844,4 +844,17 @@ test('look_at a waiting silo names each part the next rocket part lacks and wher
   assert.doesNotMatch((await run('look_at', at({ name: 'rocket-silo', type: 'rocket-silo', rocket: { stage: 'building_rocket' } }), { x: 3, y: 3 })).rocket, /waits for/);
   const hand = await run('look_at', at({ name: 'inserter', type: 'inserter', status: 'working', stands: { k: 'sink', sink: 'requester-chest' } }), { x: 3, y: 3 });
   assert.deepEqual([hand.stands, hand.wrong_chest], [undefined, 'robots do not take from the requester-chest it puts into, and nothing else does: use a passive-provider-chest there']);
+});
+
+test('build_layout asks for the claim on the ground of every entity, as the guard does for robot_build', async () => {
+  const asked: unknown[] = [];
+  let got: unknown;
+  const tool = buildLayoutTool(undefined, (async (_h: unknown, o: any) => {
+    got = await o.claimed([{ name: 'oil-refinery', x: 10, y: 20 }, { name: 'pipe', x: 0.5, y: 1.5 }]);
+    return { ok: true };
+  }) as never);
+  const { hands } = fakeHands();
+  await tool.run(Object.assign(hands, { claimOn: async (rects: unknown) => { asked.push(rects); return { owner: 'a2', reason: 'claimed' }; } }), { name: 'liquefaction-nauvis' });
+  assert.deepEqual(asked, [[{ x1: 8, y1: 18, x2: 12, y2: 22 }, { x1: -0.5, y1: 0.5, x2: 1.5, y2: 2.5 }]]);
+  assert.deepEqual(got, { owner: 'a2', reason: 'claimed' });
 });

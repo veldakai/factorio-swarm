@@ -41,7 +41,7 @@ import { MAGAZINES } from '../../rig/src/routines/arm.ts';
 import { gearUp, gearHandsOf, CRAFT_WAIT_MS, DEAR } from '../../rig/src/routines/gear-up.ts';
 import { queuedNote, readyIn } from '../../rig/src/craft-queue.ts';
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
-import { buildLayout, BUILD_LAYOUT, DEFAULT_GROUPS, LAYOUT_SECONDS, loadLayout } from '../../rig/src/routines/build-layout.ts';
+import { buildLayout, BUILD_LAYOUT, DEFAULT_GROUPS, LAYOUT_SECONDS, loadLayout, type LayoutHands } from '../../rig/src/routines/build-layout.ts';
 import { drawnForRobots } from './robots-wait.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { BACK_SECONDS, layLongBelt, LEAST_MAGAZINES, LONG_BELT, LONG_MAX, LONG_SECONDS } from '../../rig/src/routines/long-belt.ts';
@@ -1288,7 +1288,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
 }, ['inventory', 'around', 'at']); // builds, turns and sets recipes; ore and map facts are unchanged
 
 /** The build_layout tool: a ready-made plan of docs/layouts, group by group (rig/src/routines/build-layout.ts). */
-export const buildLayoutTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+export const buildLayoutTool = (interrupted?: () => Promise<boolean>, build: typeof buildLayout = buildLayout): Tool => changing({
   name: 'build_layout',
   description:
     'Build a large ready-made plan (a file of docs/layouts): use it instead of build_plan when an order names a layout. ' +
@@ -1310,7 +1310,10 @@ export const buildLayoutTool = (interrupted?: () => Promise<boolean>): Tool => c
   }) },
   watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
-    const r = await buildLayout(planHands(h), { name: String(i.name ?? ''), from: String(i.from ?? ''), groups: Number(i.groups) || 0, dryRun: i.dry_run === true, drawing: (ghosts) => drawnForRobots(h.looks, ghosts), ...ctx });
+    const { claimOn } = h as Partial<GuardedHands>; // a run without a board has none
+    const r = await build(planHands(h) as LayoutHands, { name: String(i.name ?? ''), from: String(i.from ?? ''), groups: Number(i.groups) || 0, dryRun: i.dry_run === true, drawing: (ghosts) => drawnForRobots(h.looks, ghosts), ...ctx,
+      // the ghost clicks are not gated: the ground of each entity is asked for here, as the guard does for robot_build
+      ...(claimOn ? { claimed: (list: PlanEntry[]) => claimOn(list.map((e) => { const half = sizeOf(e.name) / 2 + 0.5; return { x1: e.x - half, y1: e.y - half, x2: e.x + half, y2: e.y + half }; })) } : {}) });
     const { failed, ...rest } = r;
     return { ...rest, ...failedOut(failed ?? []), ...(i.dry_run === true ? { dry_run: true } : {}) } as ToolResult;
   },

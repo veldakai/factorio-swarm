@@ -12,6 +12,7 @@ import { robotBuild, type RobotBuildHands, type RobotBuildOptions, type RobotBui
 import { itemOf, networksAt, readRobots, type RobotView } from '../robots.ts';
 import type { Looks } from '../looks.ts';
 import { dirOf, type Dir } from '../build.ts';
+import type { Player } from '../player.ts';
 
 export const BUILD_LAYOUT = { name: 'build_layout', version: 2 } as const;
 export const DEFAULT_GROUPS = 6;
@@ -77,6 +78,7 @@ export function layoutLine(l: Layout): string {
   return `${l.name}: on ${l.surface}, ${makes.length ? `runs ${makes.join(', ')}` : 'no recipes'} (${all.length} entities in ${l.groups.length} groups)`;
 }
 
+export type LayoutHands = PlanHands & Pick<Player, 'freeSlots'>;
 export type LayoutOptions = {
   name: string; from?: string; groups?: number; dryRun?: boolean; signal?: AbortSignal;
   now?: () => number; build?: typeof buildPlan;
@@ -85,6 +87,8 @@ export type LayoutOptions = {
   /** The robot networks (the look_robots read), the map having been looked at on the site. */
   robots?: (site: Box) => Promise<RobotView>;
   draw?: typeof robotBuild;
+  /** Whether a teammate's claim lies on one of these, and whose: such a robot group gets no ghosts. */
+  claimed?: (entities: PlanEntry[]) => Promise<{ owner?: string } | undefined>;
   /** As robot_build's: told of the ghosts before they are drawn. */
   drawing?: RobotBuildOptions['drawing'];
   /** Whether that machine of the plan works, as its hover panel says; undefined: could not be read. */
@@ -95,6 +99,7 @@ export type Part = { item: string; count: number; have: number };
 export type LayoutResult = {
   ok: boolean; reason?: string; layouts?: string[];
   /** Group numbers, as "1-4, 7". drawn: ghosts for the robots, not all standing yet. */ standing?: string; open?: string; drawn?: string;
+  /** Groups for the robots left alone for a teammate's claim. */ claimed?: { group: number; name: string; owner?: string }[];
   /** Priming groups that are not built because both refineries work. */ left_out?: string;
   /** Groups two looks could not read; nothing was done there. */ not_seen?: string;
   /** What drawn ghosts wait for, as robot_build says it. */ waits?: string[]; notes?: string[];
@@ -120,7 +125,7 @@ const tally = (names: string[], into: Record<string, number> = {}) => { for (con
 const tilesOf = (e: PlanEntry): Pos[] => (e.direction === 'east' || e.direction === 'west'
   ? [{ x: e.x, y: e.y - 0.5 }, { x: e.x, y: e.y + 0.5 }] : [{ x: e.x - 0.5, y: e.y }, { x: e.x + 0.5, y: e.y }]);
 
-export async function buildLayout(h: PlanHands, o: LayoutOptions): Promise<LayoutResult> {
+export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<LayoutResult> {
   const layout = loadLayout(o.name);
   if (!layout) return { ok: false, reason: `there is no layout "${o.name}"`, layouts: layoutNames().map((n) => layoutLine(loadLayout(n)!)) };
   const { groups } = layout;
@@ -154,11 +159,18 @@ export async function buildLayout(h: PlanHands, o: LayoutOptions): Promise<Layou
   const all = groups.map((_, k) => k);
   const said = (set: Iterable<number>) => ranges([...set].sort((a, b) => a - b).map((k) => k + 1));
   let network: Part[] = [];
+  const held = new Map<number, NonNullable<LayoutResult['claimed']>[number]>();
+  const claimedNow = async (k: number) => {
+    const c = await o.claimed?.(groups[k]!.entities);
+    if (c) held.set(k, { group: k + 1, name: groups[k]!.name, ...(c.owner ? { owner: c.owner } : {}) });
+    else held.delete(k);
+    return !!c;
+  };
   const result = (more: Partial<LayoutResult>): LayoutResult => {
     const open = all.filter((k) => !standing.has(k) && !leftOut.has(k)), ghosts = [...drawn].filter((k) => !standing.has(k));
     return { ok: true, standing: said(standing), open: said(open),
       ...(ghosts.length ? { drawn: said(ghosts) } : {}), ...(leftOut.size ? { left_out: said(leftOut) } : {}), ...(unseen.size ? { not_seen: said(unseen) } : {}),
-      ...(waits.length ? { waits: waits.slice(0, LIST) } : {}), ...(network.length ? { network } : {}), ...(notes.length ? { notes } : {}),
+      ...(waits.length ? { waits: waits.slice(0, LIST) } : {}), ...(network.length ? { network } : {}), ...(held.size ? { claimed: [...held.values()] } : {}), ...(notes.length ? { notes } : {}),
       ...(placed.length ? { placed: tally(placed) } : {}), ...(open.length ? { next: info(open.find((k) => k >= start) ?? open[0]!) } : {}), ...more };
   };
   /** The entries of a group that do not stand. */
@@ -248,6 +260,7 @@ export async function buildLayout(h: PlanHands, o: LayoutOptions): Promise<Layou
       const g = groups[k]!, robot = reached(k);
       if (asked && handled >= asked) break;
       if (!robot && !asked && byHand >= DEFAULT_GROUPS) continue;
+      if (robot && await claimedNow(k)) continue;
       const hand = robot ? missingOf(k).filter((e) => byHandOnly(e.name)) : g.entities;
       if (handled && hand.length && late(planSeconds(hand))) { reason = 'time for one call is used up: call again'; break; }
       handled++;
@@ -265,6 +278,7 @@ export async function buildLayout(h: PlanHands, o: LayoutOptions): Promise<Layou
         if (!under.length) continue;
         const refuse = (reason: string) => result({ ok: false, reason, at_group: info(k), failed: [{ index: i, name: e.name, position: { x: e.x, y: e.y }, reason }] });
         if (!(await h.self()).inventory.some((s) => s.name === e.name && s.count > 0)) return refuse(`no ${e.name} in the bag: the belt under it was not touched`);
+        if (!(await h.freeSlots())) return refuse('your bag is full, no room for the belt under the splitter: it was not touched');
         const back: PlanEntry[] = [];
         let why = '', set = false, relaid = '';
         try {
@@ -319,7 +333,10 @@ export async function buildLayout(h: PlanHands, o: LayoutOptions): Promise<Layou
     lackInNetwork();
     let interrupted: LayoutResult['interrupted'];
     for (let b = 0; b < batches.length; b++) {
-      const batch = batches[b]!, list = batch.flatMap(spots);
+      const batch: number[] = [];
+      for (const k of batches[b]!) if (!await claimedNow(k)) batch.push(k); // looked at right before the draw
+      if (!batch.length) continue;
+      const list = batch.flatMap(spots);
       if (late(15 + 1.5 * list.length)) { reason ||= 'time for one call is used up: call again'; break; }
       const r: RobotBuildResult = await draw(h as unknown as RobotBuildHands, {
         entities: list.map(({ name, x, y, direction, recipe }) => ({ name, x, y, ...(direction ? { direction } : {}), ...(recipe ? { recipe } : {}) })),
@@ -344,7 +361,8 @@ export async function buildLayout(h: PlanHands, o: LayoutOptions): Promise<Layou
     return result({
       ...(failedAt !== undefined || interrupted ? { ok: !!interrupted, at_group: failedAt === undefined ? undefined : info(failedAt) } : {}),
       ...(failures.length ? { failed: failures } : {}), ...(interrupted ? { interrupted } : {}),
-      ...(reason || pending ? { reason: reason || 'the robots are building the drawn groups: call again later to see what stands' } : {}),
+      ...(reason || pending || held.size ? { reason: reason || (pending ? 'the robots are building the drawn groups: call again later to see what stands'
+        : 'the claimed groups were not drawn: ask their owner on the board') } : {}),
     });
   } catch (e) {
     return result({ ok: false, reason: `error: ${e instanceof Error ? e.message : String(e)}` });
