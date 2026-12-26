@@ -4,8 +4,10 @@ import { SAFE_NEST_TILES } from '../../rig/src/routines/drive-to.ts';
 import { PRICES } from './budget.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { facts, gauge, numberLine, openOrders, pointsIn, repeatLines, short, TITLE, type AgentHour, type Gauge, type Records, type Repeat } from './look-back.ts';
-import { NESTS, nestText } from './needs.ts';
+import { nestText } from './projects.ts';
 
+/** As in projects.ts, which keeps its own. */
+const NESTS = /\b(?:nests?|biters?|spitters?|spawners?|worms?|demolishers?|enem(?:y|ies))\b/i;
 const MIN = 60_000, HOUR = 60 * MIN, TICKS_A_MINUTE = 3600;
 export const DECISIONS = ['CONTINUE', 'CHANGE APPROACH', 'REMOVE CAUSE', 'GIVE UP', 'ASK FOR HELP'] as const;
 export type Word = typeof DECISIONS[number];
