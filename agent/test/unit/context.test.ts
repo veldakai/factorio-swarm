@@ -53,8 +53,8 @@ test('metrics: the latest operator call as gauges with its parts, every call in 
   t.onSpan(chat('claude-haiku-5-5', 'reflex', [200, 0, 0], false));
   const ms = metricsOf(t);
   const now = named(ms, 'swarm.agent.context_tokens').gauge.dataPoints;
-  assert.deepEqual(now.map((p: any) => [attr(p.attributes, 'model'), attr(p.attributes, 'rung'), p.asDouble]), [['claude-sonnet-5-6', 'operator', 150_000]]);
-  assert.equal(named(ms, 'swarm.agent.context_window_ratio').gauge.dataPoints[0].asDouble, 0.15);
+  assert.deepEqual(now.map((p: any) => [p.attributes.map((x: any) => x.key), p.asDouble]), [[['agent'], 150_000]]);
+  assert.equal(named(ms, 'swarm.agent.context_window_tokens').gauge.dataPoints[0].asDouble, 1_000_000);
   const parts = named(ms, 'swarm.agent.context_part_tokens').gauge.dataPoints;
   assert.deepEqual(parts.map((p: any) => [attr(p.attributes, 'part'), p.asDouble]), [['System text', 15_000], ['Playbooks', 30_000], ['Tool descriptions', 45_000], ['Task message', 15_000], ['History of this task', 45_000]]);
   const hist = named(ms, 'swarm.agent.context_size_tokens').histogram;
@@ -62,13 +62,41 @@ test('metrics: the latest operator call as gauges with its parts, every call in 
   assert.deepEqual(hist.dataPoints.map((p: any) => [p.count, p.sum, p.bucketCounts.length - p.explicitBounds.length, p.bucketCounts[p.explicitBounds.indexOf(100_000)], p.bucketCounts[p.explicitBounds.indexOf(160_000)]]), [[1, 100_000, 1, 1, 0], [1, 150_000, 1, 0, 1]]);
 });
 
-test('an unknown model gives a size and no share, and takes the old share away', () => {
+test('after a model change the agent has one current value', () => {
+  const t = tele();
+  t.onSpan(chat('claude-haiku-5-5', 'operator', [150_000, 0, 0]));
+  t.onSpan(chat('claude-sonnet-5-6', 'operator', [90_000, 0, 0]));
+  const points = named(metricsOf(t), 'swarm.agent.context_tokens').gauge.dataPoints;
+  assert.deepEqual(points.map((p: any) => [attr(p.attributes, 'agent'), p.attributes.length, p.asDouble]), [['a1', 1, 90_000]]);
+});
+
+test('an unknown model gives a size and window 0, so the old share does not stay', () => {
   const t = tele();
   t.onSpan(chat('claude-haiku-5-5', 'operator', [100_000, 0, 0]));
   t.onSpan(chat('claude-new-9', 'operator', [120_000, 0, 0]));
   const ms = metricsOf(t);
   assert.equal(named(ms, 'swarm.agent.context_tokens').gauge.dataPoints[0].asDouble, 120_000);
-  assert.equal(named(ms, 'swarm.agent.context_window_ratio'), undefined);
+  assert.deepEqual(named(ms, 'swarm.agent.context_window_tokens').gauge.dataPoints.map((p: any) => p.asDouble), [0]);
+});
+
+test('a meter that throws, at the start or on a call, does not stop the task', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-ctx-'));
+  const throwsIn = (fn: string, value: string) => () => { if (new Error().stack!.includes(fn)) throw new Error('meter broke'); return value; };
+  try {
+    for (const where of ['contextMeter', 'messageChars']) {
+      const tools = defaultTools(), specs = tools.specs.bind(tools);
+      if (where === 'contextMeter') tools.specs = () => specs().map((s) => Object.defineProperty({ ...s }, 'description', { enumerable: true, get: throwsIn(where, s.description) }));
+      const block = Object.defineProperty({ type: 'text' }, 'text', { enumerable: true, get: where === 'messageChars' ? throwsIn(where, 'goal') : () => 'goal' });
+      const spans: SpanRecord[] = [];
+      const { tracer } = fileTracer(dir, where, 'a1', (s) => spans.push(s));
+      const out = await runTask({ agent: 'a1', goal: 'goal', system: 'SYSTEM', resume: [{ role: 'user', content: [block as never] }], model: new ScriptedModel([calls([['glance', {}]]), say('done')]), tools,
+        hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer, maxSteps: 5, timeoutMs: 5000 });
+      assert.deepEqual([out.kind, out.steps], ['done', 2], where);
+      assert.deepEqual(spans.filter((s) => s.name.startsWith('chat ')).map((s) => s.attributes[partAttr('system')]), [undefined, undefined], where);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the loop puts the parts on each operator call span; a chat-only step has none', async () => {

@@ -1094,7 +1094,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (agent) (last_over_time(swarm_agent_context_tokens[$__range]) and topk by (agent) (1, max_over_time(timestamp(swarm_agent_context_tokens)[$__range:1m])))",
+          "expr": "max by (agent) (last_over_time(swarm_agent_context_tokens[$__range]))",
           "instant": true,
           "range": false,
           "legendFormat": "{{agent}}"
@@ -1158,7 +1158,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (agent) (last_over_time(swarm_agent_context_window_ratio[$__range]) and topk by (agent) (1, max_over_time(timestamp(swarm_agent_context_window_ratio)[$__range:1m])))",
+          "expr": "max by (agent) (last_over_time(swarm_agent_context_tokens[$__range]) / (last_over_time(swarm_agent_context_window_tokens[$__range]) > 0))",
           "instant": true,
           "range": false,
           "legendFormat": "{{agent}}"

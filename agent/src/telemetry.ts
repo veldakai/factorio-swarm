@@ -120,16 +120,15 @@ export class Telemetry {
   }
 
   /**
-   * The context size of one operator call: the latest as gauges (only the latest model's series is sent) and every call into a histogram.
+   * The context size of one operator call: the latest as gauges and every call into a histogram. The gauges carry no model label,
+   * so an agent has one current value across model changes. A model without a known window gives window 0: no share.
    * Only a call that carries its parts counts, so the planner, reflexes and chat follow-ups never overwrite the operator's value.
    */
   private context(a: SpanRecord['attributes'], model: string, rung: string, total: number): void {
     if (rung !== 'operator' || !total || a[partAttr('system')] === undefined) return;
     const agent = this.o.agent, labels = { agent, model, rung };
-    for (const [k, p] of this.gauges) if (p.name.startsWith('swarm.agent.context_')) this.gauges.delete(k);
-    this.gauge('swarm.agent.context_tokens', labels, total);
-    const window = windowOf(model);
-    if (window) this.gauge('swarm.agent.context_window_ratio', labels, total / window);
+    this.gauge('swarm.agent.context_tokens', { agent }, total);
+    this.gauge('swarm.agent.context_window_tokens', { agent }, windowOf(model) ?? 0);
     const chars = Object.fromEntries(PARTS.map((p) => [p, num(a[partAttr(p)])])) as Chars;
     for (const [p, n] of Object.entries(splitTokens(chars, total))) this.gauge('swarm.agent.context_part_tokens', { agent, part: PART_NAMES[p as keyof Chars] }, n);
     const key = JSON.stringify(labels);

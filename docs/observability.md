@@ -87,8 +87,8 @@ The Context row of Game agents (linked from Home) shows these. Not yet seen live
 
 | Metric | What | Labels |
 | --- | --- | --- |
-| `swarm_agent_context_tokens` | size of the latest operator call | agent, model, rung |
-| `swarm_agent_context_window_ratio` | that size over the model's window (`agent/src/context.ts`); absent for an unlisted model | agent, model, rung |
+| `swarm_agent_context_tokens` | size of the latest operator call | agent |
+| `swarm_agent_context_window_tokens` | window of that call's model (`agent/src/context.ts`), 0 for an unlisted one; the dashboard divides the size by it for the share | agent |
 | `swarm_agent_context_part_tokens` | estimate: the total split by characters into system text, playbooks, tool descriptions, task message, history | agent, part |
 | `swarm_agent_context_size_tokens` | histogram of every operator call, for the median and 95th percentile | agent, model, rung |
 

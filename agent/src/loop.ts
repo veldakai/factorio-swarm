@@ -170,7 +170,11 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
   const messages: Message[] = o.resume ? [...o.resume] : [{ role: 'user', content: o.goal }];
   const specs = o.tools.specs().filter((s) => !o.only || o.only.includes(s.name));
   // Not for a chat-only follow-up (o.only): its small context is not the agent's working context.
-  const meter = o.only ? undefined : contextMeter({ system: o.system, tools: specs, ...(o.playbookChars ? { playbookChars: o.playbookChars } : {}) });
+  // It is only an estimate for the dashboard: if it throws, it is dropped and the task goes on.
+  let meter: ReturnType<typeof contextMeter> | undefined;
+  try {
+    if (!o.only) meter = contextMeter({ system: o.system, tools: specs, ...(o.playbookChars ? { playbookChars: o.playbookChars } : {}) });
+  } catch { /* no estimate for this task */ }
   let cost = 0;
   let steps = 0;
   let recorded = 0; // messages already in the sidecar
@@ -222,7 +226,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
       parent: step, kind: 'CLIENT',
       attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.system': 'anthropic', 'gen_ai.request.model': o.model.id, 'swarm.rung': rung },
     });
-    if (meter) span.setAttributes(meter(messages));
+    if (meter) try { span.setAttributes(meter(messages)); } catch { meter = undefined; }
     const ctl = new AbortController();
     const note = (extra: { response: ModelResponse }) => {
       if (!o.tracer.record) return;
