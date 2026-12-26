@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
+import { QUIET_MS } from '../../src/self-defence.ts';
 import { executeRun, failedRun, rateReadable, guardRejections } from '../../src/run.ts';
 import { Player, neutralState } from '../../../rig/src/player.ts';
 import { KEYS } from '../../../rig/src/keys.ts';
@@ -280,7 +281,9 @@ test('guardRejections: an unhandled rejection after the signal is ignored; befor
   off();
 });
 
-test('the run wires the science line of the team, with the stock of the robots\' store, and refuses once to end a task for want of what lies there', async () => {
+test('the run wires the science line of the team, with the stock of the robots\' store, and refuses once to end a task for want of what lies there', async (t2) => {
+  const real = Date.now;
+  t2.mock.method(Date, 'now', () => real() + QUIET_MS); // the attack of the test above is over: with trouble the store is not looked at
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
   try {
     fs.mkdirSync(path.join(dir, 'charters'));

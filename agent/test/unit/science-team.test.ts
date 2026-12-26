@@ -272,3 +272,44 @@ test('the look is over and the labs stand: one is made when the duty may, and on
   assert.equal(await away.duty.notice(), undefined);
   assert.equal(away.looks(), 0);
 });
+
+/** An old look with this much of the metallurgic pack, a new production window at which the store cannot be read, and labs that stand. */
+function unreadStore(old: number) {
+  const still = { 'automation-science-pack': [0, 0], [METAL]: [0, 0] } as Record<string, [number, number]>;
+  const record: Switch = { run: { name: 'artillery-shell-speed-1', tick: HOUR }, flow: { ...labsNow(old, 0), tick: HOUR - 600 } };
+  let now = HOUR, stock: number | undefined, looked = 0;
+  const memory = new Memory();
+  memory.remember('production_10m', 'me', { frame: '10m', rows: rows(still) }, { tick: HOUR, wall: 0 });
+  const team: TeamLook = {
+    record: async (f) => f(record), packs: () => ({ 'automation-science-pack': 1, [METAL]: 1 }),
+    stock: async (items) => (stock === undefined ? undefined : Object.fromEntries(items.map((i) => [i, i === METAL ? stock! : 9000]))),
+  };
+  const duty = scienceDuty({ agent: 'ada', memory, tick: async () => now, ingredients, team, look: async () => { looked++; }, board: {} as never });
+  return { duty, record, memory, later: () => { now += 3600; }, read: (n: number) => { stock = n; }, looked: () => looked };
+}
+
+test('a store that could not be read is no stock: packs that were there and are gone are told once it is read', async () => {
+  const w = unreadStore(1000);
+  assert.equal(await w.duty.notice(), undefined);
+  assert.deepEqual([w.record.flow!.stock, w.record.flow!.unread, w.record.flow!.tick], [{}, true, HOUR]);
+  w.read(0);
+  w.later();
+  assert.match((await w.duty.notice())!, /stand for want of metallurgic-science-pack/);
+  assert.deepEqual([w.record.flow!.stock[METAL], w.record.flow!.unread, w.record.flow!.tick], [0, undefined, HOUR], 'the same look, with the store read');
+  assert.equal(w.looked(), 0, 'the production window is not opened again');
+});
+
+test('a store that could not be read is no stock: packs that are back give no alarm from the old count', async () => {
+  const w = unreadStore(0);
+  assert.equal(await w.duty.notice(), undefined);
+  w.memory.moveTo('vulcanus');
+  w.read(5);
+  w.later();
+  await w.duty.notice();
+  assert.deepEqual(w.record.flow!.stock, {}, 'the store of another planet is not the one by the labs');
+  w.memory.moveTo('nauvis');
+  w.read(900);
+  w.later();
+  assert.equal(await w.duty.notice(), undefined);
+  assert.equal(w.record.flow!.stock[METAL], 900);
+});

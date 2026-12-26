@@ -4,7 +4,7 @@
 import type { ProductionRow } from '../../rig/src/production.ts';
 
 /** Made and used a minute, over ten minutes, by item. stock: the robots' store and the plain chests, only of what was asked; an item not in it is not known. */
-export type TeamFlow = { tick: number; rows: Record<string, [number, number]>; stock: Record<string, number> };
+export type TeamFlow = { tick: number; rows: Record<string, [number, number]>; stock: Record<string, number>; /** The store could not be read for this look: stock is empty until a later read. */ unread?: true };
 /** The research that runs, by the newest look of anybody; no name: none. */
 export type Running = { name?: string; tick: number };
 export type TeamScience = { packs: Record<string, number>; tech: string; flow: TeamFlow; /** Ingredients without fluids. */ ingredients: (item: string) => string[]; /** The other planet an item is made on. */ from?: (item: string) => string | undefined };

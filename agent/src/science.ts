@@ -164,6 +164,11 @@ const endsSaid = (e: PackEnd | undefined): string => (e?.min === undefined ? '' 
 
 export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold' | 'planets'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void>; /** The line all agents share. Absent: each has its own looks only. */ team?: TeamLook }): ScienceDuty {
   const home = (): boolean => (o.memory.surface ?? HOME) === HOME;
+  /** The packs and their parts in this planet's store; undefined: not to be read now. */
+  const storeStock = (packs: Record<string, number>, from: (item: string) => string | undefined) => {
+    const names = Object.keys(packs);
+    return o.team!.stock([...names, ...partsOf(names, o.ingredients, from)]).catch(() => undefined);
+  };
   /** The team's record, with what this agent saw later than it. */
   const shared = async () => {
     const t = o.team;
@@ -184,9 +189,14 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     let flow = had.flow;
     const packs = had.run?.name ? t.packs(had.run.name) : undefined;
     if (p && packs && tick - p.tick <= FLOW_TICKS && p.tick > (flow?.tick ?? -Infinity)) {
-      const names = Object.keys(packs), stock = await t.stock([...names, ...partsOf(names, o.ingredients, from)]).catch(() => undefined);
-      const mine = flowOf(p.tick, p.value.rows, stock ?? flow?.stock ?? {}); // the store could not be read: what was seen last
+      const stock = await storeStock(packs, from);
+      // never the stock of an older look: it may be long gone, or back
+      const mine: TeamFlow = { ...flowOf(p.tick, p.value.rows, stock ?? {}), ...(stock ? {} : { unread: true }) };
       flow = await t.record((r) => (r.flow && r.flow.tick >= mine.tick ? r.flow : (r.flow = mine)));
+    } else if (flow && packs && home() && tick - flow.tick <= FLOW_TICKS && Object.keys(packs).some((n) => flow!.stock[n] === undefined)) {
+      // the same look of the production window: only the store is read again, and only where the labs are
+      const stock = await storeStock(packs, from), at = flow.tick;
+      if (stock) flow = await t.record((r) => { if (r.flow?.tick === at) { r.flow.stock = stock; delete r.flow.unread; } return r.flow; });
     }
     return { flow: flow && tick - flow.tick <= FLOW_TICKS ? flow : undefined, tech: had.run?.name, packs, from, tick, labs: had.labs };
   };
