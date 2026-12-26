@@ -96,6 +96,23 @@ function waitsFor(text: string): { waits: string[]; feed?: string } {
   return { waits: m ? m[1]!.split(', ').filter(Boolean) : [], ...(m?.[2] ? { feed: m[2] } : {}) };
 }
 
+/** The rows of look_by_hand: groups of labs ("20 lab at ..., 18 standing now (...). ..."; the list can be cut) and who waits for what ("29 labs (...) wait for ...").
+ *  A lab is in one group, but once for each feed that stands in the rows that wait: so the longest of those counts, not their sum. */
+function takeRows(r: GapRecords, look: Look, rows: string[]): void {
+  const states: Amounts = {}, wait = rows.filter((x) => /^(\d+|the) (?:bio)?labs? .*waits? for /.test(x)).map((x) => ({ ...waitsFor(x), n: Number(/^\d+/.exec(x)?.[0] ?? 1) })).filter((w) => w.waits.length), waiting = Math.max(0, ...wait.map((w) => w.n));
+  let listed = 0, stand = 0;
+  for (const x of rows) {
+    const g = /^(\d+) (?:bio)?lab at /.exec(x), s = /, (\d+) standing now \(([^)]*)\)/.exec(x);
+    if (g) listed += Number(g[1]);
+    if (g && s) { states[s[2]!] = (states[s[2]!] ?? 0) + Number(s[1]); stand += Number(s[1]); }
+  }
+  if (!stand && !waiting) return; // rows without "standing now" do not say what the labs do
+  // more wait than are listed: their groups were cut from the list, or no group was told
+  if (waiting > listed || !stand) { states.missing_science_packs = (states.missing_science_packs ?? 0) + waiting - stand; stand = waiting; }
+  const n = Math.max(listed, stand), rest = n - stand;
+  r.labs.push({ ...look, n, states: { ...states, ...(rest ? { 'working or on low power': rest } : {}) }, waits: [...new Set(wait.flatMap((w) => w.waits))], ...(wait[0]?.feed ? { feed: wait[0].feed } : {}), waiting });
+}
+
 /** What a tool answered to an agent. t: when the look was made; a remembered look is as old as it says. */
 export function takeAnswer(r: GapRecords, look: Look, tool: string, args: Record<string, any>, v: Record<string, any>): void {
   const at: Look = { ...look, t: look.t - (Number(v.age_ticks) || 0) / 60 * 1000 };
@@ -110,10 +127,8 @@ export function takeAnswer(r: GapRecords, look: Look, tool: string, args: Record
   else if (tool === 'look_at') takeEntity(r, at, v);
   else if (tool === 'open_entity') takeEntity(r, at, obj(v.opened));
   else if (tool === 'look_around') { for (const e of list(v.entities)) if (LAB.test(String(e?.name))) sight(r, { ...at, name: e.name, x: e.position?.x, y: e.position?.y, type: 'lab' }); }
-  else if (tool === 'look_by_hand') {
-    const rows = list(v.rows).map(String), n = rows.map((x) => /^(\d+) (?:bio)?labs? at .*?, (\d+) standing now \(([^)]*)\)/.exec(x)).find(Boolean), w = rows.filter((x) => /^(\d+|the) (?:bio)?labs? .*waits? for /.test(x)).map((x) => ({ ...waitsFor(x), n: Number(/^\d+/.exec(x)?.[0] ?? 1) })), waiting = w.reduce((a, x) => a + x.n, 0);
-    if (n) r.labs.push({ ...at, n: Number(n[1]), states: { [n[3]!]: Number(n[2]), 'working or on low power': Number(n[1]) - Number(n[2]) }, waits: [...new Set(w.flatMap((x) => x.waits))], ...(w[0]?.feed ? { feed: w[0].feed } : {}), waiting });
-  } else if (tool === 'look_robots') { for (const n of list(v.networks)) r.nets.push({ ...at, id: String(n.id), items: noLess(amounts(obj(n.items)), 'more_kinds'), all: !obj(n.items).more_kinds }); }
+  else if (tool === 'look_by_hand') takeRows(r, at, list(v.rows).map(String));
+  else if (tool === 'look_robots') { for (const n of list(v.networks)) r.nets.push({ ...at, id: String(n.id), items: noLess(amounts(obj(n.items)), 'more_kinds'), all: !obj(n.items).more_kinds }); }
   else if (tool === 'bag_request') { const l = list(v.requests).filter((q) => Number.isFinite(q.in_network)); if (l.length) r.nets.push({ ...at, id: 'bag', items: noLess(Object.fromEntries(l.map((q) => [q.item, q.in_network]))), all: false }); }
   else if ((tool === 'orbital_drop' || tool === 'ship_request') && v.hub) r.ships.push({ t: at.t, by: at.by, name: String(v.platform), ...(v.planet ? { over: String(v.planet) } : {}), items: amounts(v.hub) });
   else if (tool === 'launch_rocket' && v.launched === true) r.ships.push({ t: at.t, by: at.by, name: String(obj(v.platform).name ?? args.target), ...(obj(v.platform).location ? { over: String(v.platform.location) } : {}), items: amounts(v.on_board), sent: true });
@@ -300,8 +315,9 @@ export function gapFacts(records: GapRecords, at: number, data: Data, o: { targe
     });
     const home = by.find((p) => p.planet === planet), net = planet ? netOf(planet, pack) : undefined, out: Pack = { pack, planets: by.filter((p) => p.planet === planet || p.made?.v || p.used?.v || p.plain?.n || (p.robots?.n && !p.robots.atMost)) };
     if (net === undefined || !home?.made) return out;
-    const stock = left([home.plain, home.robots], net);
-    if (net >= 1 && stock.n) ends.push({ item: pack, planet: planet!, minutes: stock.now / net, n: stock.n, t: stock.t, net, robots: !!home.robots?.counted });
+    // no forecast from a part of the store: what was seen too long ago may still be there
+    const stock = left([home.plain, home.robots], net), old = [home.plain, home.robots].reduce((a, x) => a + (x && !x.atMost ? x.n - x.counted : 0), 0);
+    if (net >= 1 && stock.n && old < OLD_MATTERS) ends.push({ item: pack, planet: planet!, minutes: stock.now / net, n: stock.n, t: stock.t, net, robots: !!home.robots?.counted });
     return { ...out, can: home.made.v + stock.now / 60, ...(stock.n ? {} : { dark: true }) };
   });
   // the brake: only what the labs were seen to wait for
@@ -353,9 +369,9 @@ export function gapFacts(records: GapRecords, at: number, data: Data, o: { targe
 function missingLooks(f: GapFacts, r: GapRecords, labs: Sight[][]): string[] {
   const out: string[] = [], old = (t: number | undefined, max: number) => t === undefined || f.at - t > max, here = f.planet ?? 'the planet with the labs';
   const spot = labs.find((l) => l[0]!.planet === f.planet)?.[0], known = (p: string) => `on ${p}`;
+  if (!f.brake && !f.unclear?.startsWith('none') && !f.unclear?.startsWith('unknown which')) out.push(`look_by_hand round the labs${spot ? ` at ${spot.x},${spot.y}` : ''} ${known(here)}, radius 40: which labs stand and which pack they wait for`);
   if (!f.current) out.push('look_technologies: what runs now, the queue and its packs');
   if (old(newest(r.flows.filter((x) => x.planet === f.planet && x.frame !== '1h'))?.t, FLOW_NOW)) out.push(`look_production 10m ${known(here)}: use of the labs, made and used packs`);
-  if (!f.brake && !f.unclear?.startsWith('none') && !f.unclear?.startsWith('unknown which')) out.push(`look_by_hand round the labs${spot ? ` at ${spot.x},${spot.y}` : ''} ${known(here)}, radius 40: which labs stand and which pack they wait for`);
   const home = (p: Pack) => p.planets.find((x) => x.planet === f.planet), unseen = f.packs.filter((p) => !home(p)?.robots?.counted && !home(p)?.plain?.counted).map((p) => short(p.pack)), gone = f.ends.filter((e) => !e.minutes), over = gone.filter((e) => e.robots);
   for (const e of gone.filter((e) => !e.robots)) {
     const c = [...r.sights.values()].filter((l) => l[0]!.planet === e.planet && CHEST.test(l.find((s) => s.type)?.type ?? '')).map(inside).filter((s): s is Sight => !!s?.items?.[e.item]).sort((a, b) => b.items![e.item]! - a.items![e.item]!)[0];
@@ -414,8 +430,8 @@ export function gapLines(f: GapFacts): string[] {
   labs.push(`- running: ${f.current ? `${f.current.name} (${f.current.calculated ? `calculated from the packs used ${ageOf(f.at, f.current.t)}, not seen` : `seen ${ageOf(f.at, f.current.t)}`})` : `unknown${f.notCurrent ? `: ${f.notCurrent}` : ''}`}; full use a minute, calculated, not seen: ` + ([...groups].map(([s, names]) => `${round(f.full.find((x) => x.seconds === s)!.perMinute)} for ${s} s (${cut(names.join(', '), 90)})`).join('; ') || 'unknown'));
   labs.push(`- use a minute: ${f.use.map(said).join('; ') || 'unknown'}`, `- last ${HISTORY_HOURS} hours: ${f.past ? `${round(f.past.v)} a minute in the ${Math.round(f.past.minutes)} minutes the looks cover, calculated` : 'unknown'}`);
   labs.push(`- target ${f.target} a minute, held for an hour: ${!judged ? 'unknown' : judged.v >= f.target ? `reached over ${judged.frame}` : `missed by ${round(f.target - judged.v)} over ${judged.frame}`}` + (judged && fullNow ? `; lab time lost if ${f.current!.name} ran all of it: ${Math.max(0, Math.round((1 - judged.v / fullNow) * 100))} %, calculated, not seen` : ''));
-  const looks: LabLook[] = [];
-  for (const l of f.states) { const same = looks.find((x) => Math.abs(x.t - l.t) < 5 * MIN); if (!same) looks.push(l); else if (l.n > same.n) looks[looks.indexOf(same)] = { ...l, waits: l.waits.length ? l.waits : same.waits }; }
+  const looks: LabLook[] = []; // looks close together are one line, the one with most labs; one look is told twice, by the memory and by the answer, and only that one says who waits for what
+  for (const l of f.states) { const same = looks.find((x) => Math.abs(x.t - l.t) < 5 * MIN); if (!same) looks.push(l); else if (l.n > same.n) looks[looks.indexOf(same)] = { ...l, waits: l.waits.length || l.by !== same.by || Math.abs(same.t - l.t) > MIN / 6 ? l.waits : same.waits }; }
   labs.push(`- lost to what: ${looks.slice(0, 3).map((l) => `${hm(l.t)} ${l.by} saw ${Object.entries(l.states).filter(([, n]) => n).map(([s, n]) => `${n} ${s.replace(/_/g, ' ')}`).join(', ')}${l.waits.length ? ` (${l.waits.map(short).join(', ')})` : ''}`).join('; ') || `unknown, no agent looked at a lab in ${HISTORY_HOURS} hours`}`);
   const brake = [f.brake ? `- ${f.brake.pack}: ${cut(f.brake.why, 260)}` : `- ${f.unclear ?? 'unknown'}`];
   const away = [...f.packs].sort((a, b) => Number(b.pack === f.brake?.pack) - Number(a.pack === f.brake?.pack)).flatMap((p) => p.planets.filter((x) => x.planet !== f.planet).flatMap((x) => { const n = (x.plain?.n ?? 0) + (x.robots && !x.robots.atMost ? x.robots.n : 0); return n ? [`${round(n)} ${short(p.pack)} on ${x.planet} (seen ${ageOf(f.at, Math.min(x.plain?.from ?? Infinity, x.robots?.from ?? Infinity))})`] : []; }));

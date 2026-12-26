@@ -35,6 +35,7 @@ test('no look at all: everything is unknown, no number is made up, and the looks
   assert.match(s, /BRAKE\n- unknown/);
   assert.match(s, /QUEUE[^\n]*\n- unknown\nRESEARCHED, NOT USED\n- unknown/);
   assert.match(s, /- look_production 10m on the planet with the labs/);
+  assert.match(s, /LOOKS MISSING[^\n]*\n- look_by_hand round the labs/, 'with the brake unknown the labs come first');
   assert.doesNotMatch(s.split('\n').slice(1).join('\n').replace(/last 6 hours|in 6 hours|last 10 min|target 20|10m|radius 40/g, ''), /\d/);
 });
 
@@ -129,6 +130,19 @@ test('no forecast from a store or a flow seen too long ago: exactly the limit st
     assert.equal(facts(r).ends.length, known ? 1 : 0);
     assert.equal(facts(r).packs.find((p) => p.pack === RED)!.can === undefined, !known);
     assert.match(text(r), new RegExp(`used 10 \\(10m, ${min} min ago\\)`));
+  }
+});
+
+test('no forecast from a part of the store: from 300 packs on that were seen too long ago; the look at that chest is asked for', () => {
+  for (const [old, lines] of [[7600, 0], [300, 0], [299, 1]] as const) {
+    const r = emptyGap();
+    labs(r, 5, 1, () => 'working');
+    screen(r, 5, ['research-speed-6']);
+    flow(r, 2, { [GREEN]: 4 }, { [GREEN]: 6 });
+    takeChest(r, on(44), { name: 'iron-chest', x: 1, y: 1, items: { [GREEN]: 198 } });
+    takeChest(r, on(62), { name: 'iron-chest', x: 9, y: 1, items: { [GREEN]: old } });
+    assert.equal(facts(r).ends.length, lines, String(old));
+    assert.equal(facts(r).missing.some((m) => m.startsWith('look_at the iron-chest at 9,1 on nauvis')), !lines);
   }
 });
 
@@ -280,6 +294,31 @@ test('two of ten labs without a pack are not the brake of all', () => {
   assert.equal(facts(r).brake, undefined);
 });
 
+test('a look by hand that says only who waits names the brake; exactly half of the labs is most of them, one less is not', () => {
+  const only = (n: number, packs: string) => ({ ok: true, rows: [`${n} labs (22.5,110.5 22.5,114.5 and more) wait for ${packs}; the long-handed-inserter 22.5,107.5 that feeds them stands: nothing stands where it takes from`, '8 steel-furnaces (-44,122 -42,122 and more) wait for copper-ore; 2 plastic-bar lie on -22.5,119.5', '17 more groups: look with a smaller radius'] });
+  const UTILITY = 'utility-science-pack', r = emptyGap();
+  takeAnswer(r, on(6), 'look_by_hand', {}, only(29, UTILITY));
+  assert.deepEqual([facts(r).labs!.n, facts(r).brake!.pack], [29, UTILITY]);
+  assert.match(text(r), /- lost to what: 11:54 ada saw 29 missing science packs \(utility\)/);
+  assert.match(text(r), /BRAKE\n- utility-science-pack: 29 labs looked at 6 min ago by ada waited for utility; the long-handed-inserter/);
+  for (const [n, brake] of [[10, UTILITY], [9, undefined]] as const) {
+    const h = emptyGap();
+    labs(h, 40, 20, () => 'working');
+    takeAnswer(h, on(6), 'look_by_hand', {}, only(n, UTILITY));
+    assert.equal(facts(h).brake?.pack, brake, String(n));
+  }
+  const two = emptyGap(); // the same labs behind two feeds that stand
+  takeAnswer(two, on(6), 'look_by_hand', {}, { ok: true, rows: [...only(29, UTILITY).rows, ...only(29, UTILITY).rows] });
+  assert.equal(facts(two).labs!.n, 29);
+});
+
+test('a look by hand with the labs in several groups counts them all; groups cut from the list count as those that wait', () => {
+  const state = (...rows: string[]) => { const r = emptyGap(); takeAnswer(r, on(3), 'look_by_hand', {}, { ok: true, rows }); return r.labs.map((l) => [l.n, l.states]); };
+  assert.deepEqual(state('20 lab at 1,1 5,1 9,1 and more, 20 standing now (missing_science_packs). a: b', '7 lab at 3,1 7,1 8,1 and more, 6 standing now (missing_science_packs). a: c', '1 lab at 9,9. a: d'), [[28, { missing_science_packs: 26, 'working or on low power': 2 }]]);
+  assert.deepEqual(state(`11 labs (1,1 5,1 and more) wait for ${RED}; the inserter`, '7 lab at 1,1 5,1 9,1 and more, 2 standing now (missing_science_packs). a: b', '17 more groups: look with a smaller radius'), [[11, { missing_science_packs: 11 }]]);
+  assert.deepEqual(state('8 lab at 1,1 5,1 9,1 and more. a: b'), [], 'nothing is said of what they do');
+});
+
 test('behind the brake: the machines that make the pack on both planets, followed back', () => {
   const r = emptyGap();
   takeAnswer(r, on(2), 'look_by_hand', {}, waitRow(2, 2, PURPLE));
@@ -321,6 +360,15 @@ test('lab time lost: the states of the last looks at labs, newest first', () => 
   labs(r, 90, 5, (i) => (i < 3 ? 'low_power' : 'missing_science_packs'));
   takeAnswer(r, on(20, 'nauvis', 'bo'), 'look_by_hand', {}, waitRow(5, 4, `${RED}, ${PURPLE}`));
   assert.match(text(r), /- lost to what: 11:40 bo saw 4 missing science packs, 1 working or on low power \(automation, production\); 10:30 ada saw 3 low power, 2 missing science packs/);
+});
+
+test('lab time lost: what a later look saw labs wait for is not put to an earlier look', () => {
+  for (const [later, waits] of [[19.95, true], [19, false]] as const) {
+    const r = emptyGap();
+    labs(r, 20, 5, () => 'missing_science_packs');
+    takeAnswer(r, on(later), 'look_by_hand', {}, waitRow(2, 2, RED));
+    assert.match(text(r), waits ? /11:40 ada saw 5 missing science packs \(automation\)/ : /11:40 ada saw 5 missing science packs\n/);
+  }
 });
 
 test('ships: what the hub held, what was sent up after it, and where the ship was', () => {
