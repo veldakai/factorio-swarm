@@ -89,7 +89,7 @@ const plain = (s: string) => s.replace(/[-_]/g, ' ');
 /** What the line says of a field, by its state; a state that is not here is said by its own name and is no job. */
 const SAYS: Record<string, string> = { dry: 'show no ore left', power: 'have low or no power', full: 'wait with a full output, and its users go short', unseen: 'out of sight', input: 'wait for', fuel: 'have no fuel' };
 const fieldLine = (l: FieldLook) => `Field at ${place(l.at)}: ${l.count} of ${l.of} ${l.name} ${SAYS[l.state] ?? (l.state === 'working' ? 'in sight work' : `show ${plain(l.state)}`)}${l.guess ? ' (nobody knows what they dug)' : ''}.`;
-const brakeLine = (b: Brake) => `Brake: ${b.full} of ${b.drills} drills wait with a full output, ${b.furnaces} furnace${b.furnaces === 1 ? ' has' : 's have'} no ore; the slowest belt between them is ${b.name} at ${place(b)} (${b.count} of it), ${b.stored} ${b.item} lie in store.`;
+const brakeLine = (b: Brake) => `Brake: ${b.full} of ${b.drills} drills wait with a full output, ${b.furnaces} furnace${b.furnaces === 1 ? ' has' : 's have'} no ore; the slowest belt between them is ${b.name} at ${place(b)} (${b.count} of it), ${b.stored} ${b.item} lie in store.${b.cut ? ' Not all of the line was read.' : ''}`;
 const BRAKE = /the slowest belt between them is ([a-z-]+) at (-?[\d.]+), (-?[\d.]+) \((\d+) of it\), \d+ ([a-z-]+) lie in store/;
 /** The board line of a product: how it hangs on the step that is short, and how that step stands. With a sentence more (on the fuel, or the brake), which
  *  comes last, as few links of the chain are kept as it takes for the line to stay under room characters: the board cuts a long one. */

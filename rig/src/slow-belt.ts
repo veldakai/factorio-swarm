@@ -1,21 +1,28 @@
 // The brake of an ore line: drills that wait with a full output, furnaces without ore, and the slowest piece of belt between them. The belts are
-// followed from the full drills down to the furnaces, at most BELTS pieces. Read-only, with the map open on the field; belts are followed past its edge as
-// a player pans along them. How a drill or furnace stands is read only where the player sees now. For the line about a fall (agent/src/fall-duty.ts).
+// followed from the full drills down to the furnaces, at most BELTS pieces. Read-only, with the map open on the field. Only belts inside a shown box are
+// read: where the line leaves them the map is panned on, at most LOOKS boxes in all. How a drill or furnace stands is read only where the player sees now. For the line about a fall (agent/src/fall-duty.ts).
 import { openGate, type FieldHands, type Gate } from './ore-falls.ts';
 import { CHARTED, query, type Pos } from './senses.ts';
 
 /** So many pieces of belt and so many furnaces without ore are asked in one read: this bounds its time. */
 export const BELTS = 3000, FURNACES = 200;
-/** Drills this near to the place are of the field. */
+/** Drills this near to the place are of the field. It is also half the side of a box that the map shows. */
 const FIELD = 60;
+/** So many boxes of the map are shown along one line, the field's included. */
+export const LOOKS = 6;
 
 export const SLOW_BELT = `local P = game.get_player(A.player)
 ${CHARTED}local s, f, status = P.surface, P.force, defines.entity_status
 local function sees(e) return f.is_chunk_visible(s, chunk(e.position.x, e.position.y)) end
-local nodes, list, cut = {}, {}, false
+local nodes, list, cut, beyond = {}, {}, false, nil
+local function inshown(p)
+  for _, b in ipairs(A.boxes) do if math.abs(p.x - b[1]) <= A.field and math.abs(p.y - b[2]) <= A.field then return true end end
+  return false
+end
 -- a piece of belt with the slowest stretch on the way from the drills to it, the last of several: where that begins, and how long it is
 local function add(e, from)
   if nodes[e.unit_number] or e.type == 'entity-ghost' or e.force ~= f or not charted(e.position.x, e.position.y) then return end
+  if not inshown(e.position) then beyond = beyond or {e.position.x, e.position.y} return end
   if #list >= A.belts then cut = true return end
   local v = e.prototype.belt_speed
   local n = {piece = e, speed = v, min = v, count = 0, hungry = 0}
@@ -47,7 +54,7 @@ while list[k] do
 end
 local asked, worst = 0, nil
 for _, e in ipairs(s.find_entities_filtered{type = 'furnace', force = f, area = {{x1 - 4, y1 - 4}, {x2 + 4, y2 + 4}}}) do
-  if e.status == status.no_ingredients and sees(e) then
+  if e.status == status.no_ingredients and inshown(e.position) and sees(e) then
     asked = asked + 1
     if asked > A.furnaces then cut = true break end
     local b = e.bounding_box
@@ -61,18 +68,22 @@ for _, e in ipairs(s.find_entities_filtered{type = 'furnace', force = f, area = 
     end
   end
 end
-if not worst then return '{}' end
+if not worst then return helpers.table_to_json{cut = cut or nil, beyond = beyond} end
 local e, better = worst.piece, {}
 local q = e.prototype.next_upgrade
 while q and f.recipes[q.name] and f.recipes[q.name].enabled do better[#better + 1] = q.name q = q.next_upgrade end
-return helpers.table_to_json{drills = drills, full = full, furnaces = worst.hungry, name = e.name, x = e.position.x, y = e.position.y, count = worst.count, better = better, cut = cut or nil}`;
+return helpers.table_to_json{drills = drills, full = full, furnaces = worst.hungry, name = e.name, x = e.position.x, y = e.position.y, count = worst.count, better = better, cut = cut or nil, beyond = beyond}`;
 
-/** full of drills wait with a full output, furnaces have no ore; name, x, y: the first of the count slowest pieces between them (of several stretches the last). better: the faster kinds
- *  the team can make, the next one first. cut: not every belt or furnace was asked. */
+/** full of drills wait with a full output, furnaces have no ore; name, x, y: the first of the count slowest pieces between them (of several stretches the
+ *  last). better: the faster kinds the team can make, the next one first. cut: not every belt or furnace was asked. */
 export type SlowBelt = Pos & { drills: number; full: number; furnaces: number; name: string; count: number; better: string[]; cut?: true };
-export async function readSlowBelt(p: Pick<FieldHands, 'bridge' | 'name'>, good: string, at: Pos): Promise<SlowBelt | undefined> {
-  const r = await query(p.bridge, SLOW_BELT, { player: p.name, good, x: at.x, y: at.y, field: FIELD, belts: BELTS, furnaces: FURNACES });
-  return r.name ? { ...r, better: Array.isArray(r.better) ? r.better : [] } as SlowBelt : undefined; // an empty Lua table arrives as {}
+/** beyond: a piece of the line outside every box, where the map has to be shown next. Without a name nothing was found, which says little when cut. */
+export type BeltRead = (SlowBelt | { name?: undefined; cut?: true }) & { beyond?: Pos };
+/** boxes: the middles of the boxes of the map that were shown, the field's first. */
+export async function readSlowBelt(p: Pick<FieldHands, 'bridge' | 'name'>, good: string, at: Pos, boxes: Pos[] = [at]): Promise<BeltRead> {
+  const { beyond, ...r } = await query(p.bridge, SLOW_BELT, { player: p.name, good, x: at.x, y: at.y, boxes: boxes.map((b) => [b.x, b.y]), field: FIELD, belts: BELTS, furnaces: FURNACES });
+  return { ...r, ...(r.name ? { better: Array.isArray(r.better) ? r.better : [] } : {}), // an empty Lua table arrives as {}
+    ...(beyond ? { beyond: { x: beyond[0], y: beyond[1] }, cut: true } : {}) };
 }
 
 /** The slow belt, and the fastest kind for it that lies in store. */
@@ -80,11 +91,18 @@ export type Brake = SlowBelt & { item: string; stored: number };
 /** Opens the map at the field and says what brakes its line, when a faster belt lies in store. The map is closed again. */
 export async function lookAtBrake(h: FieldHands, good: string, at: Pos, stored: (item: string, at: Pos) => Promise<number | undefined>, gate: Gate = openGate): Promise<Brake | undefined> {
   return gate(`brake of ${good} ${at.x},${at.y}`, async () => {
-    let slow: SlowBelt | undefined;
+    let got: BeltRead | undefined;
+    const boxes = [at];
     try {
-      const m = await h.looks.map({ left_top: { x: at.x - FIELD, y: at.y - FIELD }, right_bottom: { x: at.x + FIELD, y: at.y + FIELD } }, { refresh: true, keepOpen: true });
-      slow = m.ok ? await readSlowBelt(h, good, at) : undefined;
+      for (;;) {
+        const b = boxes.at(-1)!, m = await h.looks.map({ left_top: { x: b.x - FIELD, y: b.y - FIELD }, right_bottom: { x: b.x + FIELD, y: b.y + FIELD } }, { refresh: true, keepOpen: true });
+        if (!m.ok) break; // what was read so far stands, as cut
+        got = await readSlowBelt(h, good, at, boxes);
+        if (!got.beyond || boxes.length >= LOOKS) break;
+        boxes.push(got.beyond);
+      }
     } finally { await h.closeMap(); }
+    const { beyond: _, ...rest } = got ?? {}, slow = got?.name ? rest as SlowBelt : undefined;
     for (const item of slow?.better.toReversed() ?? []) { const n = await stored(item, slow!) ?? 0; if (n > 0) return { ...slow!, item, stored: n }; }
     return undefined;
   });

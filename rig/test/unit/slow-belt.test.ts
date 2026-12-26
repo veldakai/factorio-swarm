@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { lookAtBrake, readSlowBelt, type SlowBelt } from '../../src/slow-belt.ts';
+import { LOOKS, lookAtBrake, readSlowBelt, type SlowBelt } from '../../src/slow-belt.ts';
 
 const skip = spawnSync('lua', ['-v']).status === 0 ? false : 'no lua on this machine';
 /** One line of belt to the east at y 0, by its pieces from x 0 on; drills above it that put onto its first tiles, furnaces below its end. */
@@ -49,12 +49,12 @@ helpers = {table_to_json = json}
 const bridge = (l: Line) => ({ raw: async (r: { code: string }) => {
   const args = JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]!), chunk = r.code.slice(r.code.indexOf('\n') + 1);
   if (l.belts_max) args.belts = l.belts_max;
-  const a = `local A = {${Object.entries(args).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')}}`;
+  const a = `local A = {${Object.entries(args).map(([k, v]) => `${k} = ${lua(v)}`).join(', ')}}`;
   const run = spawnSync('lua', ['-'], { encoding: 'utf8', timeout: 20_000, input: [`local BELTS, DRILLS, FURNACES, KNOWN, UNSEEN = ${lua(l.belts)}, ${lua(l.drills)}, ${lua(l.furnaces)}, ${lua(l.known ?? ['fast-transport-belt'])}, ${l.unseen ?? 1000}`, WORLD, a, 'io.write((function()', chunk, 'end)())'].join('\n') });
   assert.equal(run.status, 0, run.stderr);
   return { ok: true, result: run.stdout };
 } });
-const read = (l: Line) => readSlowBelt({ bridge: bridge(l), name: 'a1' } as never, 'iron-ore', { x: 0, y: 0 });
+const read = (l: Line) => readSlowBelt({ bridge: bridge(l), name: 'a1' } as never, 'iron-ore', { x: 0, y: 0 }) as Promise<SlowBelt & { beyond?: { x: number; y: number } }>;
 const n = (count: number, v: string) => Array.from({ length: count }, () => v);
 const FULL = 'waiting_for_space_in_destination', RED = 'fast-transport-belt', YELLOW = 'transport-belt';
 const LINE: Line = { belts: [...n(20, RED), ...n(30, YELLOW)], drills: [FULL, 'working', FULL], furnaces: ['no_ingredients', 'no_ingredients', 'working'] };
@@ -74,10 +74,35 @@ test('red again behind the yellow is as slow; of two slow stretches the last cou
 });
 
 test('nothing: no drill is full, no furnace lacks ore, the furnaces are out of sight, or the belts asked end before them', { skip }, async () => {
-  assert.equal(await read({ ...LINE, drills: n(3, 'working') }), undefined);
-  assert.equal(await read({ ...LINE, furnaces: n(3, 'working') }), undefined);
-  assert.equal(await read({ ...LINE, unseen: 1 }), undefined);
-  assert.equal(await read({ ...LINE, belts_max: 40 }), undefined);
+  assert.deepEqual(await read({ ...LINE, drills: n(3, 'working') }), {});
+  assert.deepEqual(await read({ ...LINE, furnaces: n(3, 'working') }), {});
+  assert.deepEqual(await read({ ...LINE, unseen: 1 }), {});
+  assert.deepEqual(await read({ ...LINE, belts_max: 40 }), { cut: true }, 'cut at its cap, and said');
+});
+
+const LONG: Line = { ...LINE, belts: [...n(100, RED), ...n(100, YELLOW)] };
+/** A map that notes what it showed, over the made-up field; it fails from the showing numbered fails on. */
+const shown = (l: Line, fails = 99) => {
+  const boxes: number[] = [];
+  const h = { name: 'a1', bridge: bridge(l), closeMap: async () => {}, looks: { map: async (a: { left_top: { x: number }; right_bottom: { x: number } }) => { boxes.push((a.left_top.x + a.right_bottom.x) / 2); return boxes.length >= fails ? { ok: false, reason: 'x' } : { ok: true, value: {} }; } } } as never;
+  return { boxes, brake: () => lookAtBrake(h, 'iron-ore', { x: 0, y: 0 }, async () => 7) };
+};
+
+test('no belt is read outside the shown box; the map moves on along the line until it ends', { skip }, async () => {
+  assert.deepEqual(await read(LONG), { cut: true, beyond: { x: 60.5, y: 0.5 } });
+  const all = shown(LONG), got = (await all.brake())!;
+  assert.deepEqual(all.boxes, [0, 60.5, 121.5, 182.5]);
+  assert.deepEqual([got.name, got.x, got.count, got.cut], [YELLOW, 100.5, 100, undefined]);
+  assert.equal('beyond' in got, false);
+});
+
+test('a line longer than LOOKS boxes, or a map that fails on the way, is told as cut', { skip }, async () => {
+  const belts = [...n(5, RED), ...n(495, YELLOW)], far = shown({ ...LINE, belts, furnaces: [] });
+  assert.equal(await far.brake(), undefined, 'the furnaces were never shown');
+  assert.equal(far.boxes.length, LOOKS);
+  const near = shown({ ...LONG, belts: [...n(20, RED), ...n(300, YELLOW)], furnaces: ['no_ingredients'] }, 3);
+  assert.equal(await near.brake(), undefined);
+  assert.equal(near.boxes.length, 3);
 });
 
 test('the brake is told with the fastest kind in store, the map closed again; without one there is none', async () => {

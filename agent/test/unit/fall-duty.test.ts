@@ -671,6 +671,14 @@ test('steel falls for want of ore while the ore line is jammed: the line names t
   r.end();
 });
 
+test('a brake found on a line that was not read to its end says so', async () => {
+  const r = rig();
+  r.world.flows = { coal: runs, 'steel-plate': steelFell() }; r.world.why = { 'steel-plate': STEEL }; r.world.brake = { ...SLOW, cut: true };
+  await r.agent('a1').job();
+  assert.match(r.texts()[0]!, /lie in store\. Not all of the line was read\./);
+  r.end();
+});
+
 test('ore falls, less than half of the drills are full: with a brake that is said and is a job; without one the line is as before', async () => {
   for (const [brake, re, gets] of [[SLOW, /Field at -88\.5, 46\.5: 22 of 53 electric-mining-drill wait with a full output, and its users go short\. Brake: /, true], [undefined, /12 of 12 electric-mining-drill in sight work\.$/, false], [new Error('no read'), /in sight work\.$/, false]] as const) {
     const r = rig(), a = r.agent('a1');
