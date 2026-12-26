@@ -20,7 +20,9 @@ type Area = { left_top: Pos; right_bottom: Pos };
 /** What the map shows for the border. ports and guns undefined: they could not be read (unread says why). box: the part of the map looked at, all of it when not given. */
 export type BorderRead = ThreatRead & { from: Pos; ports?: Pos[]; guns?: Pos[]; unread?: string; box?: Area };
 /** All windows together. unseen: middles of the chunks to look at still. seen: when the oldest and the newest window were looked at (ms). */
-export type Surveyed = BorderRead & { unseen?: Pos[]; seen?: { oldest: number; newest: number } };
+export type Surveyed = BorderRead & { unseen?: Pos[]; seen?: { oldest: number; newest: number }; windows?: Shown[] };
+/** One window: the ground it showed and when (ms); of several the newest comes first. */
+type Shown = { at: number; box?: Area };
 export type Group = Pos & { spawners: number; inCloud: boolean; direction: string; distance: number; covered: boolean };
 export type Place = Pos & { reaches: number; nearest: number };
 export type Border = {
@@ -28,10 +30,12 @@ export type Border = {
   inCloud: number; near: number;
   /** Of both together: within range of a standing gun; and under fog, so known from before only. */
   covered: number; fogged: number;
+  /** Of both together: no gun seen so far reaches them, but ground in gun range of them was not looked at yet. No place and no roboport is proposed for these. */
+  unsure: number;
   /** The nearest to our machines first; the place is a spawner. */
   groups: Group[];
-  /** Guns of ours with such spawners in range, the most first. */
-  guns: (Pos & { spawners: number })[];
+  /** Guns of ours with such spawners in range, the most first. seen: when the part of its range looked at longest ago was (ms), -Infinity: some of it never. */
+  guns: (Pos & { spawners: number; seen?: number })[];
   places: Place[];
   /** No place: the nearest group no gun reaches, and the roboport nearest to it. */
   lacksPort?: { nest: Pos; port?: Pos & { distance: number } };
@@ -44,16 +48,18 @@ export type Border = {
 const dist = (a: Pos, b: Pos): number => Math.hypot(a.x - b.x, a.y - b.y);
 const nearestOf = (p: Pos, list: Pos[]): number => list.reduce((d, q) => Math.min(d, dist(p, q)), Infinity);
 
+/** Tiles from p to the nearest point of a chunk, 0 in it. */
+const toChunk = (p: Pos, cx: number, cy: number): number => Math.hypot(Math.max(cx * 32 - p.x, 0, p.x - (cx + 1) * 32), Math.max(cy * 32 - p.y, 0, p.y - (cy + 1) * 32));
 /** Tiles from p to the cloud, 0 in it. */
 export function toCloud(p: Pos, polluted: ThreatRead['polluted']): number {
   let best = Infinity;
-  for (const { cx, cy } of polluted) best = Math.min(best, Math.hypot(Math.max(cx * 32 - p.x, 0, p.x - (cx + 1) * 32), Math.max(cy * 32 - p.y, 0, p.y - (cy + 1) * 32)));
+  for (const { cx, cy } of polluted) best = Math.min(best, toChunk(p, cx, cy));
   return best;
 }
 
-/** Up to 3 roboports to put the next gun beside, by the spawners it would have in range that no gun has yet. */
-export function gunPlaces(ports: Pos[], nests: ThreatRead['nests'], guns: Pos[]): Place[] {
-  const open = nests.filter((n) => !n.worm && nearestOf(n, guns) > GUN_RANGE);
+/** Up to 3 roboports to put the next gun beside, by the spawners it would have in range that no gun has yet. unsure: spawners not to be counted, a gun nobody saw yet may have them. */
+export function gunPlaces(ports: Pos[], nests: ThreatRead['nests'], guns: Pos[], unsure: (n: Pos) => boolean = () => false): Place[] {
+  const open = nests.filter((n) => !n.worm && nearestOf(n, guns) > GUN_RANGE && !unsure(n));
   const all = ports.map((p): Place => ({ x: p.x, y: p.y, reaches: open.filter((n) => dist(n, p) <= PLACE_REACH).length, nearest: nearestOf(p, nests) }))
     .filter((p) => p.reaches && p.nearest >= PLACE_NEAR && p.nearest <= PLACE_FAR).sort((a, b) => b.reaches - a.reaches || b.nearest - a.nearest);
   const out: Place[] = [];
@@ -80,6 +86,14 @@ function unseenOf(r: BorderRead, boxes: (Area | undefined)[]): Pos[] {
     if (!boxes.some((b) => within(cx, cy, b))) out.push({ x: cx * CHUNK + CHUNK / 2, y: cy * CHUNK + CHUNK / 2 });
   }
   return out;
+}
+
+/** When the ground in range of a gun was looked at, by the part looked at longest ago; -Infinity: some of it never. */
+function rangeSeen(gun: Pos, windows: Shown[]): number {
+  let oldest = Infinity;
+  for (let cx = chunkOf(gun.x - GUN_RANGE); cx <= chunkOf(gun.x + GUN_RANGE); cx++) for (let cy = chunkOf(gun.y - GUN_RANGE); cy <= chunkOf(gun.y + GUN_RANGE); cy++)
+    if (toChunk(gun, cx, cy) <= GUN_RANGE) oldest = Math.min(oldest, windows.find((w) => within(cx, cy, w.box))?.at ?? -Infinity);
+  return oldest;
 }
 
 type Window = { aim: Pos; at: number; read: BorderRead };
@@ -133,7 +147,7 @@ export class Survey {
       polluted: of((w) => w.polluted, (c, b) => touches(c.cx, c.cy, b)),
       ...(known ? { ports: of((w) => w.ports, inside), guns: of((w) => w.guns, inside) } : {}), ...(unread ? { unread } : {}),
     };
-    return this.together = { ...r, unseen: unseenOf(r, boxes), seen: { oldest: Math.min(...this.windows.map((w) => w.at)), newest: this.windows[0]!.at } };
+    return this.together = { ...r, unseen: unseenOf(r, boxes), seen: { oldest: Math.min(...this.windows.map((w) => w.at)), newest: this.windows[0]!.at }, windows: this.windows.map((w) => ({ at: w.at, ...(w.read.box ? { box: w.read.box } : {}) })) };
   }
 }
 
@@ -142,16 +156,17 @@ export function borderOf(r: Surveyed): Border {
   const inCloud = spawners.filter((n) => toCloud(n, r.polluted) === 0);
   const near = spawners.filter((n) => { const d = toCloud(n, r.polluted); return d > 0 && d <= EDGE_TILES; });
   const both = [...inCloud, ...near], reached = (n: Pos): boolean => nearestOf(n, guns) <= GUN_RANGE, own = r.own.length ? r.own : [r.from];
+  const unsure = (n: Pos): boolean => !reached(n) && !!r.unseen?.some((p) => toChunk(n, chunkOf(p.x), chunkOf(p.y)) <= GUN_RANGE);
   const groups = basesOf(r.nests).flatMap((g): Group[] => {
     const mine = g.filter((n) => (both as Pos[]).includes(n)).sort((a, b) => nearestOf(a, own) - nearestOf(b, own));
     return mine.length ? [{ x: mine[0]!.x, y: mine[0]!.y, spawners: mine.length, inCloud: mine.some((n) => (inCloud as Pos[]).includes(n)), direction: direction(base, mine[0]!), distance: nearestOf(mine[0]!, own), covered: mine.every(reached) }] : [];
   }).sort((a, b) => a.distance - b.distance);
-  const places = r.ports ? gunPlaces(r.ports, r.nests, guns) : [], open = groups.find((g) => !g.covered);
+  const places = r.ports ? gunPlaces(r.ports, r.nests, guns, unsure) : [], open = groups.find((g) => !g.covered && !unsure(g));
   const port = open && [...r.ports ?? []].sort((a, b) => dist(a, open) - dist(b, open))[0];
   return {
-    inCloud: inCloud.length, near: near.length, covered: both.filter(reached).length, fogged: both.filter((n) => n.fogged).length,
+    inCloud: inCloud.length, near: near.length, covered: both.filter(reached).length, fogged: both.filter((n) => n.fogged).length, unsure: both.filter(unsure).length,
     groups,
-    guns: guns.map((g) => ({ x: g.x, y: g.y, spawners: both.filter((n) => dist(n, g) <= GUN_RANGE).length })).filter((g) => g.spawners).sort((a, b) => b.spawners - a.spawners),
+    guns: guns.map((g) => ({ x: g.x, y: g.y, spawners: both.filter((n) => dist(n, g) <= GUN_RANGE).length, ...(r.windows ? { seen: rangeSeen(g, r.windows) } : {}) })).filter((g) => g.spawners).sort((a, b) => b.spawners - a.spawners),
     places, ...(r.ports && !places.length && open ? { lacksPort: { nest: { x: open.x, y: open.y }, ...(port ? { port: { x: port.x, y: port.y, distance: dist(port, open) } } : {}) } } : {}),
     ...(r.unread ? { unread: r.unread } : {}),
     unseen: r.own.length ? COMPASS.filter((d) => r.unseen?.some((p) => direction(base, p) === d)) : ['the base itself'],
@@ -183,17 +198,19 @@ function firstStep(b: Border, spot: Spot | undefined): string {
   if (spot) return 'look_robots, whether a network with free construction robots and power is there; bring what lacks. Then the protection.';
   if (b.unread) return `look_robots, to find a roboport of ours ${PLACE_NEAR} to ${PLACE_FAR} tiles from the nearest nest.`;
   const p = b.lacksPort;
-  return `no roboport of ours stands ${PLACE_NEAR} to ${PLACE_FAR} tiles from the nearest nest and has spawners in range that no gun reaches${p?.port ? ` (the nearest to the nest at ${at(p.nest)} is at ${at(p.port)}, ${Math.round(p.port.distance)} tiles)` : ''}: build one with power about 100 tiles from that nest, on our side of it, linked to the network.`;
+  if (!p) return 'none for a new gun yet: the ground round these nests is still being looked at.';
+  return `no roboport of ours stands ${PLACE_NEAR} to ${PLACE_FAR} tiles from the nearest nest and has spawners in range that no gun reaches${p.port ? ` (the nearest to the nest at ${at(p.nest)} is at ${at(p.port)}, ${Math.round(p.port.distance)} tiles)` : ''}: build one with power about 100 tiles from that nest, on our side of it, linked to the network.`;
 }
 
-/** The turn for the model: numbers, place, rule, first step. */
-export function borderText(b: Border, now: number, spot = nextSpot(b, new Map())): string {
-  const g = b.groups[0];
+/** The turn for the model: numbers, place, rule, first step. before: the place for a gun given last, which may be half built. */
+export function borderText(b: Border, now: number, spot = nextSpot(b, new Map()), before?: Pos): string {
+  const g = b.groups[0], seen = spot?.gun?.seen;
   return [
     `Combat role, yours alone: the border (playbook combat, The border). Goal: ${BORDER_GOAL}.`,
-    `Now: ${borderCount(b, now)} ${b.unread ? `How many a gun of ours reaches is not known (${b.unread}).` : `In range of a gun of ours: ${b.covered}.`}${b.fogged ? ` Under fog, seen earlier, maybe dead: ${b.fogged}.` : ''}${g ? ` Nearest: ${at(g)} (${g.direction}).` : ''}`,
-    ...(spot?.gun ? [`Gun: ours at ${at(spot.gun)}, ${counted(spot.gun.spawners)} in its range ${spot.gun.spawners === 1 ? 'is' : 'are'} on the map still.`] : []),
+    `Now: ${borderCount(b, now)} ${b.unread ? `How many a gun of ours reaches is not known (${b.unread}).` : `In range of a gun of ours: ${b.covered}.${b.unsure ? ` Not known yet for ${b.unsure}: ground round them was not looked at.` : ''}`}${b.fogged ? ` Under fog, seen earlier, maybe dead: ${b.fogged}.` : ''}${g ? ` Nearest: ${at(g)} (${g.direction}).` : ''}`,
+    ...(spot?.gun ? [`Gun: ours at ${at(spot.gun)}, ${counted(spot.gun.spawners)} in its range ${spot.gun.spawners === 1 ? 'is' : 'are'} on the map still.${seen === undefined ? '' : seen === -Infinity ? ' Not all of its range was looked at.' : ` Its range was seen ${Math.round((now - seen) / 60_000)} min ago.`}`] : []),
     ...(spot?.place ? [`Next gun, a proposal: beside the roboport at ${at(spot.place)}, ${counted(spot.place.reaches)} in range that no gun has, nearest nest ${Math.round(spot.place.nearest)} tiles. The ground was not checked.`] : []),
+    ...(before && !(spot?.place && at(spot.place) === at(before)) ? [`The place given before: ${at(before)}. If its protection is begun and not whole, finish it first.`] : []),
     `Rule: before the first shell ${NEST_SIDE_TURRETS} working turrets with power within ${GUARD_TILES} tiles on each side with a nest in range, ${OTHER_SIDE_TURRETS} on each other.`,
     `First step: ${firstStep(b, spot)}`,
     'Then go on in the order of the playbook. End with finish_task: done, or blocked and what is missing.',

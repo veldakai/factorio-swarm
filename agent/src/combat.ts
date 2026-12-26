@@ -156,6 +156,8 @@ export class CombatLoop {
   /** The guns and places turns were given for, with the number of the turn; the last one. */
   private readonly given = new Map<string, number>();
   private last: Pos | undefined;
+  /** The last place for a new gun a turn was given for. */
+  private place: Pos | undefined;
   /** A place tank_nest says has to go first. */
   private first: Pos | undefined;
   private readonly failures = new Map<string, number>();
@@ -317,30 +319,48 @@ export class CombatLoop {
       'laser_strike is for a nest no gun can reach. The border gets turns of its own; do this work meanwhile.';
   }
 
+  /** One window of the map for the border; undefined: it could not be looked at. */
+  private async window(now: number, aim?: Pos): Promise<Border | undefined> {
+    this.border = { ...this.border, at: now, wait: SCOUT_MS }; // before the look: one that fails is not repeated sooner either
+    const read = await this.d.look(aim ? { at: aim } : {}).catch((e: unknown) => { this.survey.failed(aim); throw e; });
+    if (!read) { this.survey.failed(aim); await this.d.event('border', { failed: true }); return undefined; }
+    this.survey.add(now, read);
+    const is = borderOf(this.survey.all()!);
+    this.border = { at: now, wait: is.unseen.length ? UNSEEN_MS : SCOUT_MS, is };
+    await this.d.event('border', { in_cloud: is.inCloud, near: is.near, covered: is.covered, cover_unknown: is.unsure, unseen: is.unseen.join(', ') });
+    return is;
+  }
+
   /** The standing duty: a window of the map every SCOUT_MS, also while there is nothing to do, and every UNSEEN_MS until all sides were looked at; a turn
    *  while spawners are in or near the cloud. An order that rests or waits for something does not hold it back. */
   private async guard(orderDue?: () => Promise<boolean>): Promise<'idle' | CombatJob> {
     const now = this.d.now();
-    if (!this.border || now - this.border.at >= this.border.wait) {
-      const aim = this.survey.next(now, this.last);
-      this.border = { ...this.border, at: now, wait: SCOUT_MS }; // before the look: one that fails is not repeated sooner either
-      const read = await this.d.look(aim ? { at: aim } : {}).catch((e: unknown) => { this.survey.failed(aim); throw e; });
-      if (!read) { this.survey.failed(aim); await this.d.event('border', { failed: true }); return 'idle'; }
-      this.survey.add(now, read);
-      const is = borderOf(this.survey.all()!);
-      this.border = { at: now, wait: is.unseen.length ? UNSEEN_MS : SCOUT_MS, is };
-      await this.d.event('border', { in_cloud: is.inCloud, near: is.near, covered: is.covered, unseen: is.unseen.join(', ') });
-    }
-    const is = this.border.is, size = is ? is.inCloud + is.near : 0;
+    if ((!this.border || now - this.border.at >= this.border.wait) && !await this.window(now, this.survey.next(now, this.last))) return 'idle';
+    let is = this.border!.is;
+    const size = is ? is.inCloud + is.near : 0;
     if (!is || !size) { if (is && !is.unseen.length) this.gap = undefined; return 'idle'; }
-    if (this.gap?.key === 'border' && size > this.gap.best) this.gap.best = size; // more nests than before: fewer than now is progress
+    if (this.gap?.key === 'border' && size * 10 > this.gap.best * 11) this.gap.best = size; // clearly more nests than before: fewer than now is progress; one more or less is not
+    if (size <= is.unsure) return 'idle'; // what a gun reaches is not known for any: first the windows beside them
     if (await orderDue?.()) return 'idle';
+    let spot = nextSpot(is, this.given);
+    if (!spot && !is.lacksPort && !is.unread) return 'idle'; // nests known and not known side by side: the same
     const gap = this.due('border', size);
     if (!gap) return 'idle';
-    const spot = nextSpot(is, this.given), where = spot?.gun ?? spot?.place ?? is.groups[0];
     if (spot) this.given.set(spotKey(spot), Math.max(0, ...this.given.values()) + 1);
+    const gun = spot?.gun;
+    if (gun?.seen !== undefined && now - gun.seen >= SCOUT_MS) { // its nests may be dead by now: looked at before the turn
+      this.notBefore = now + SCOUT_MS; // a look that fails is not repeated sooner
+      const fresh = await this.window(now, { x: gun.x, y: gun.y });
+      if (!fresh) return 'idle';
+      const still = fresh.guns.find((g) => at(g) === at(gun));
+      this.notBefore = now + (still ? CHECK_MS : 0);
+      if (!still) return 'idle'; // the next step takes what is left
+      is = fresh; spot = { gun: still };
+    }
+    const where = spot?.gun ?? spot?.place ?? is.groups[0], before = this.place;
     this.last = where && { x: where.x, y: where.y };
-    return this.turnOf(gap, borderText(is, now, spot));
+    if (spot?.place) this.place = this.last;
+    return this.turnOf(gap, borderText(is, now, spot, before));
   }
 
   private async rest(p: Pos, ms: number, why: string): Promise<void> { await this.d.note({ rest: { x: p.x, y: p.y, ms, why } }); }
@@ -397,7 +417,7 @@ export class CombatLoop {
     const now = this.d.now();
     if (this.gap?.key !== key) this.gap = { key, best: Infinity, idle: this.gap?.idle ?? 0, last: this.gap?.last ?? -Infinity };
     const gap = this.gap, smaller = size < gap.best && gap.best !== Infinity;
-    if (smaller) { gap.idle = 0; this.calls = []; }
+    if (smaller) { gap.idle = 0; if (key !== 'border') this.calls = []; } // the border has no end: its calls of the hour count on
     gap.best = Math.min(gap.best, size);
     const wait = gap.idle === 0 ? CHECK_MS : Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (gap.idle - 1));
     this.calls = this.calls.filter((c) => now - c.at < HOUR);

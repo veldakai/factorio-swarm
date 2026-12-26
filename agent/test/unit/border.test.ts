@@ -131,14 +131,15 @@ test('nests under fog that were seen earlier are said', () => {
   assert.match(borderText(borderOf(read({ nests: [{ ...spawner(150), fogged: true }] })), 0), /Under fog, seen earlier, maybe dead: 1\./);
 });
 
-function world(first: Partial<BorderRead> = {}, o: { artillery?: boolean } = {}) {
+/** windows: a look shows 640 tiles round its aim only, else the whole map. */
+function world(first: Partial<BorderRead> = {}, o: { artillery?: boolean; windows?: boolean } = {}) {
   const role: CombatRole = { by: 'a1', phase: 'scout', since: 0, rests: [] };
   const w = { map: first as Partial<BorderRead> | undefined, looks: [] as ({ at?: { x: number; y: number } } | undefined)[], tank: 0, due: false, halted: false, ms: 0, events: [] as Record<string, unknown>[], phases: [] as string[] };
   const deps: CombatDeps = {
     agent: 'a1', role: () => role, now: () => w.ms, lasers: () => true, ...(o.artillery === false ? {} : { artillery: () => true }),
     note: async (p) => { if (p.phase) { role.phase = p.phase; w.phases.push(p.phase); } if (p.free === false) delete role.free; else if (p.free) role.free = true; },
     alone: async () => false, halted: async () => w.halted,
-    look: async (border) => { w.looks.push(border); return w.map && read(w.map); },
+    look: async (border) => { w.looks.push(border); return w.map && (o.windows ? windowOn(w.map, border?.at ?? { x: 0, y: 0 }) : read(w.map)); },
     tank: async () => { w.tank++; return { ok: true }; }, chests: async () => '', say: async () => {}, event: async (kind, f) => { w.events.push({ kind, ...f }); },
   };
   const loop = new CombatLoop(deps);
@@ -242,6 +243,129 @@ test('more nests than before, then fewer: 2, 40, 10 is progress at 10 and gets i
   assert.equal(await step(), 'idle'); // not looked at yet
   w.ms += CHECK_MS;
   assert.equal(typeof await step(), 'object');
+});
+
+test('a count that swings by up to 10 percent is no progress: 3 hours of 20 and 21, or 20 and 22, give at most 6 turns and 60 calls', async (t) => {
+  const run = async (one: number, two: number) => {
+    const { loop, w } = world(), some = (n: number) => ({ ...NESTS, nests: Array.from({ length: n }, (_, i) => spawner(100, i)) });
+    let turns = 0;
+    for (; w.ms < 180 * 60_000; w.ms += 5000) {
+      w.map = some(Math.floor(w.ms / SCOUT_MS) % 2 ? two : one);
+      const r = await loop.step();
+      if (typeof r === 'object') { turns++; w.ms += 120_000; (r as CombatJob).done(10); }
+    }
+    t.diagnostic(`${one} and ${two}: ${turns} turns`);
+    return turns;
+  };
+  for (const [one, two] of [[20, 21], [21, 20], [20, 22]] as const) { const n = await run(one, two); assert.ok(n >= 4 && n <= 6, `${one} ${two}: ${n}`); }
+});
+
+test('falls that are progress, one after another: the calls of the hour stay bounded', async () => {
+  const { step, w } = world();
+  let calls = 0;
+  for (let n = 60; w.ms < 60 * 60_000; w.ms += CHECK_MS) {
+    w.map = { ...NESTS, nests: Array.from({ length: n }, (_, i) => spawner(100, i)) };
+    const r = await step();
+    if (typeof r === 'object') { calls += 10; (r as CombatJob).done(10); n -= 10; }
+  }
+  assert.equal(calls, CALLS_AN_HOUR);
+});
+
+/** The cloud ends at x 256, the first window at 320: ground in gun range of the nest at 300 is not seen yet. */
+const CUT = { polluted: chunks(0, 0, 7, 0), nests: [spawner(300)] };
+test('a roboport beside the nest in the next window: none is called missing before that was seen, then it is the place', async () => {
+  const { step, loop, w } = world({ ...CUT, ports: [{ x: 390, y: 0 }] }, { windows: true });
+  assert.equal(await step(), 'idle');
+  assert.match(loop.besides()!, /0 spawners in the pollution cloud, 1 more/);
+  const s = new Survey(); s.add(0, windowOn(w.map!, { x: 0, y: 0 }));
+  const b = borderOf(s.all()!);
+  assert.deepEqual([b.near, b.covered, b.unsure, b.places, b.lacksPort], [1, 0, 1, [], undefined]);
+  assert.match(borderText(b, 0), /In range of a gun of ours: 0\. Not known yet for 1: ground round them was not looked at\./);
+  assert.doesNotMatch(borderText(b, 0), /no roboport of ours|build one|Next gun/);
+  w.ms += UNSEEN_MS - CHECK_MS; assert.equal(await step(), 'idle');
+  w.ms += CHECK_MS;
+  const job = await step() as CombatJob;
+  assert.equal(w.looks.length, 2);
+  assert.match(job.text, /Next gun, a proposal: beside the roboport at 390, 0, 1 spawner/);
+  assert.doesNotMatch(job.text, /Not known yet/);
+});
+
+test('a gun beside the nest in the next window: no second gun is proposed before that was seen, then the turn is about this gun', async () => {
+  const { step, w } = world({ ...CUT, guns: [{ x: 400, y: 0 }], ports: [{ x: 210, y: 0 }] }, { windows: true });
+  assert.equal(await step(), 'idle');
+  w.ms += UNSEEN_MS;
+  const job = await step() as CombatJob;
+  assert.match(job.text, /In range of a gun of ours: 1\./);
+  assert.match(job.text, /Gun: ours at 400, 0, 1 spawner in its range is on the map still\. Its range was seen 2 min ago\./);
+  assert.doesNotMatch(job.text, /Next gun/);
+});
+
+test('one nest with ground round it not seen and one with all of it seen: the turn is about the second', async () => {
+  const { step } = world({ ...CUT, nests: [spawner(300), spawner(50)], ports: [{ x: 150, y: 0 }] }, { windows: true });
+  assert.match((await step() as CombatJob).text, /beside the roboport at 150, 0, 1 spawner in range/); // 2 with the one at 300, which is not counted for it
+});
+
+/** A base with its gun far from the middle: its window comes only now and then. */
+const FAR_GUN = { polluted: chunks(-40, 0, 40, 0), nests: [spawner(1000), spawner(1010)], guns: [{ x: 1090, y: 0 }] };
+async function far(minutes: number, map: (gunTurns: number) => Partial<BorderRead>) {
+  const t = world(FAR_GUN, { windows: true }), texts: { ms: number; text: string }[] = [];
+  for (const end = minutes * 60_000; t.w.ms < end; t.w.ms += CHECK_MS) {
+    t.w.map = map(texts.length);
+    const r = await t.step();
+    if (typeof r === 'object') { texts.push({ ms: t.w.ms, text: (r as CombatJob).text }); (r as CombatJob).done(3); }
+  }
+  return { ...t, texts };
+}
+
+test('nests a gun killed: its range is looked at before its turn, so none tells of them; living ones are told with a fresh look', async () => {
+  const killed = await far(180, (n) => (n ? { ...FAR_GUN, nests: [] } : FAR_GUN));
+  assert.equal(killed.texts.length, 1, killed.texts.map((x) => x.text).join('\n'));
+  assert.match(killed.loop.besides()!, /0 spawners in the pollution cloud, 0 more/);
+  const alive = await far(180, () => FAR_GUN);
+  assert.ok(alive.texts.length >= 4, `${alive.texts.length}`);
+  for (const { text } of alive.texts) assert.ok(Number(/Its range was seen (\d+) min ago/.exec(text)?.[1]) < SCOUT_MS / 60_000, text);
+});
+
+test('the range of a gun is looked at again from exactly SCOUT_MS on; a look at it that fails comes once in SCOUT_MS and gives no turn', async () => {
+  const seenFor = async (ms: number) => { // an order holds the turns back until the range was seen so long ago
+    const t = world(FAR_GUN, { windows: true });
+    t.w.due = true;
+    while (!t.w.looks.some((l) => Math.abs((l?.at?.x ?? 0) - 1090) <= 96)) { t.w.ms += CHECK_MS; await t.step(); }
+    for (const end = t.w.ms + ms - CHECK_MS; t.w.ms < end;) { t.w.ms += CHECK_MS; await t.step(); }
+    t.w.due = false; t.w.ms += CHECK_MS;
+    return t;
+  };
+  const young = await seenFor(SCOUT_MS - CHECK_MS);
+  assert.match((await young.step() as CombatJob).text, /Its range was seen 9 min ago/);
+  assert.ok(!young.w.looks.some((l) => l?.at?.x === 1090));
+  const old = await seenFor(SCOUT_MS);
+  assert.match((await old.step() as CombatJob).text, /Its range was seen 0 min ago/);
+  assert.deepEqual(old.w.looks.at(-1), { at: { x: 1090, y: 0 } });
+
+  const bad = await seenFor(SCOUT_MS);
+  bad.w.due = true;
+  for (let n = bad.w.looks.length; bad.w.looks.length === n; bad.w.ms += CHECK_MS) await bad.step(); // a window of the round was just looked at
+  bad.w.due = false; bad.w.map = undefined;
+  const m = bad.w.looks.length;
+  assert.equal(await bad.step(), 'idle');
+  assert.deepEqual(bad.w.looks.slice(m), [{ at: { x: 1090, y: 0 } }]);
+  for (let i = 1; i < SCOUT_MS / CHECK_MS; i++) { bad.w.ms += CHECK_MS; assert.equal(await bad.step(), 'idle'); }
+  assert.equal(bad.w.looks.length, m + 1);
+});
+
+test('the second turn names the place of the first, to be finished first if its protection is begun; the same place again does not', async () => {
+  const two = { polluted: chunks(0, 0, 40, 0), nests: [spawner(0), spawner(1000)], ports: [{ x: 90, y: 0 }, { x: 1100, y: 0 }] };
+  const { step, w } = world(two), texts: string[] = [];
+  for (let i = 0; i < 2; i++) { const job = await step() as CombatJob; texts.push(job.text); job.done(3); w.ms += 60 * 60_000; }
+  const [first, second] = texts.map((x) => /beside the roboport at (\d+, 0)/.exec(x)![1]!);
+  assert.notEqual(first, second);
+  assert.doesNotMatch(texts[0]!, /place given before/);
+  assert.ok(texts[1]!.includes(`The place given before: ${first}. If its protection is begun and not whole, finish it first.`), texts[1]);
+  w.map = { ...two, guns: [{ x: 1080, y: 0 }], ports: [] }; // a turn about a gun names it too
+  assert.ok((await step() as CombatJob).text.includes(`The place given before: ${second}.`));
+  const one = world(NESTS);
+  (await one.step() as CombatJob).done(3); one.w.ms += 60 * 60_000;
+  assert.doesNotMatch((await one.step() as CombatJob).text, /place given before/);
 });
 
 test('two guns, both with dead nests that are still shown under fog: each gets its turn, then the place, then the first again', async () => {
