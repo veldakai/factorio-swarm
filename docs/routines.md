@@ -3172,7 +3172,7 @@ Old ghosts in the way go with [remove_ghosts](#remove_ghosts); its hands clear t
 It refuses with the whole list in `missing`, each line with number and next step. What has to be carried is one line with the chest:
 for lasers, poles (twice as many) and, for `strike` only, repair packs (one for each laser; packs in the network's roboports count) it names what is needed
 to start, what is there, what is missing and what the whole nest takes. `notes` names the whole nest in every such answer. Lasers that
-construction robots carry count as there. Then: idle robots, half as many as the parts of one stage and at least 10 (fewer only take longer), power to spare while all fire (read in the window of the pole it joins), more than 2
+construction robots carry count as there. Then: idle robots, half as many as the parts of one stage and at least 10 (fewer only take longer), power to spare while all fire (read in the window of a pole of its network, up to 4 poles tried), more than 2
 old ghosts of these parts in the network, somebody without armour within 40 tiles or in a worm's reach, more than a quarter
 of the chunks from which a worm could hit the block out of sight (up to a quarter is a note that names them). Also refused: no
 roboport in reach (`roboport_at` names a place), a pole line that cannot join, no free ground (up to 4 trees are cleared).

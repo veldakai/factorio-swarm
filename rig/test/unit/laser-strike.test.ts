@@ -819,3 +819,30 @@ test('creep: alerts of its own bait block end no call while the body is whole an
     ['an alert off the block', { at: [-500, -239] as [number, number] }], ['a block that is no bait', { from: { ...block, bait: false } }],
   ] as const) assert.equal((await run(c)).interrupted, 'alarm', what);
 });
+
+/** READY with a pole far off on its grid and one of another grid next to the block; the pole windows open from the given click on. */
+const poleWindows = async (opensAt: number) => {
+  const at = (x: number, y: number, grid: number) => ({ name: 'medium-electric-pole', x, y, wire: 9, grid });
+  const clicked: string[] = [], site = { ...READY, poles: [...(READY.poles as object[]), at(-42.5, 20.5, 1), at(-20.5, 0.5, 2)] };
+  const f = fake(site, { reply: (code) => (code.includes('flow_last_tick') && clicked.length < opensAt ? null : undefined) });
+  f.h.click = (async (p: { x: number; y: number }) => { clicked.push(`${(p.x - 640) / 4},${(p.y - 340) / 4}`); }) as StrikeHands['click'];
+  const r = await laserStrike(f.h, { x: 0, y: 0, action: 'strike', dryRun: true });
+  return { r, clicked, f };
+};
+
+test('the window of one pole does not open: the next try is a pole of the grid away from it, and the strike goes on', async () => {
+  const { r, clicked, f } = await poleWindows(2);
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(clicked.length, 2);
+  assert.equal(clicked[1], '-42.5,20.5');
+  assert.deepEqual([f.state.mode, f.state.sent], [1, ['toggle-menu']], 'no Escape where no window is open, one after the window that opened');
+});
+
+test('no pole window opens: four poles of the grid are tried, none of another grid, and the refusal says so', async () => {
+  const { r, clicked, f } = await poleWindows(99);
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /the window of 4 poles of the network did not open .* Next: walk 20 tiles and call again, or close_gui/);
+  assert.equal(new Set(clicked).size, 4);
+  assert.ok(!clicked.includes('-20.5,0.5'), String(clicked));
+  assert.deepEqual([f.state.mode, f.state.sent], [1, []]);
+});

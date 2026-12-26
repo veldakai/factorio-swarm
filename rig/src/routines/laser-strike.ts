@@ -41,6 +41,8 @@ export const LASER_CREEP_SECONDS = CREEP_SECONDS + LASER_STRIKE_SECONDS + MEND_S
 const MOST_WAITS = 4;
 /** Lasers that stay of a block as an outpost; the rest comes back. */
 export const OUTPOST = 6;
+/** So many poles of the network are clicked for its window, the later ones if possible this far from those that failed. */
+const POLE_TRIES = 4, POLE_APART = 8;
 const MEDIUM = 'medium-electric-pole', SUBSTATION = 'substation', PACK = 'repair-pack';
 /** Things of ours whose ghosts take the strike's parts. */
 const PARTS = [LASER, MEDIUM, SUBSTATION];
@@ -576,15 +578,25 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     if (stepping && !waves) { plan = undefined; return squareEnds(); }
 
     // ----- the stock and the power -----
-    const grid = ports.find((p) => dist(p, homeOf(ports)) < 0.1)!.grid!, pole = r.poles.filter((p) => p.grid === grid).sort((a, b) => dist(a, plan!.joins[0]!) - dist(b, plan!.joins[0]!))[0]!;
-    await showMap(around(pole, 20));
-    await h.click(await pointOf(pole));
-    let w = (await until(() => readStrikePower(h), (x) => x !== null, 1500)).value;
-    // Charging lasers make the demand jump: two readings in the same window, the lower demand counts.
-    if (w) { await wait(2000); const again = await readStrikePower(h); if (again) w = { ...w, demand: Math.min(w.demand, again.demand) }; }
-    // One Escape, then wait: a game that answers late takes a second one for the map itself, and every map key after it is out of step (measured).
-    if (w) { await h.tap('toggle-menu'); if (!(await until(own.screen, (s) => s.opened === 0, 4000)).held) await own.closeWindows(); }
-    if (!w) refuse(`the window of the pole at ${round(pole)} did not open: the power to spare is unknown. Next: call again`);
+    // All poles of a grid show the same network: where one window does not open, others are tried, nearest first.
+    const grid = ports.find((p) => dist(p, homeOf(ports)) < 0.1)!.grid!, gridPoles = r.poles.filter((p) => p.grid === grid).sort((a, b) => dist(a, plan!.joins[0]!) - dist(b, plan!.joins[0]!));
+    const tried: StandPole[] = [];
+    let w: Power | null = null;
+    while (!w && tried.length < POLE_TRIES) {
+      // Better one away from those that failed: what lies over one may lie over its neighbour too.
+      const left = gridPoles.filter((p) => !tried.includes(p)), pole = left.find((p) => tried.every((t) => dist(t, p) >= POLE_APART)) ?? left[0];
+      if (!pole) break;
+      tried.push(pole);
+      await showMap(around(pole, 20));
+      await h.click(await pointOf(pole));
+      w = (await until(() => readStrikePower(h), (x) => x !== null, 1500)).value;
+      // Charging lasers make the demand jump: two readings in the same window, the lower demand counts.
+      if (w) { await wait(2000); const again = await readStrikePower(h); if (again) w = { ...w, demand: Math.min(w.demand, again.demand) }; }
+      // One Escape, then wait: a game that answers late takes a second one for the map itself, and every map key after it is out of step (measured).
+      // Without the pole's window, one only when another window is open.
+      if (w || (await own.screen()).opened !== 0) { await h.tap('toggle-menu'); if (!(await until(own.screen, (s) => s.opened === 0, 4000)).held) await own.closeWindows(); }
+    }
+    if (!w) refuse(`the window of ${tried.length} ${tried.length === 1 ? 'pole' : 'poles'} of the network did not open (the last at ${round(tried.at(-1)!)}): the power to spare is unknown. Next: walk 20 tiles and call again, or close_gui first when a window is open`);
     // What fell of the blocks of this creep is their mending, not in the way.
     const ours = (g: Pos) => creeping && (front.some((l) => dist(l, g) <= BLOCK_TILES) || [...steps, ...(o.from ?? [])].some((b) => [...b.lasers, ...b.poles, ...b.ways].some((t) => dist(t, g) < 0.1)));
     const old = r.ghosts.filter((q) => q.net === net!.id && !ours(q) && !atGuardSpot(q, r.ports)), few = old.length <= FEW_GHOSTS ? old : [], owed = (name: string) => few.filter((g) => g.name === name).length;
