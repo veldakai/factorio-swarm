@@ -2599,9 +2599,19 @@
         {
           "id": "nests-gone-1",
           "title": "A nest that no longer stands blocks no belt, walk or trip",
+          "state": "done",
+          "changed": "2026-12-26",
+          "note": "review fixes: fogged nest revival, stale seeded tick, lagging client wipes list",
+          "loadable": true,
+          "loadableAt": "e03076a1a276bbd166e816786b0ad8291b2529ca"
+        },
+        {
+          "id": "mender-calls-1",
+          "title": "The line mender calls nobody for what cannot be mended now",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "review fixes: fogged nest revival, stale seeded tick, lagging client wipes list"
+          "note": "re-review of mender call fixes",
+          "loadable": false
         }
       ]
     },

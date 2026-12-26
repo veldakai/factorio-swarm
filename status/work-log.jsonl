@@ -1788,3 +1788,7 @@
 {"at":"2026-12-25T23:23:36.716Z","item":"nests-gone-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings on 97d3ef9e: revive on newer sighting, no map in watch, once per nest, 5 min cooldown, cut off reads"}
 {"at":"2026-12-25T23:23:55.584Z","item":"nests-gone-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 5d11bf05"}
 {"at":"2026-12-25T23:26:46.649Z","item":"nests-gone-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: fogged nest revival, stale seeded tick, lagging client wipes list"}
+{"at":"2026-12-25T23:49:40.918Z","item":"mender-calls-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"mender calls only agents that can mend now"}
+{"at":"2026-12-25T23:56:40.322Z","item":"mender-calls-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 9fce2ef7"}
+{"at":"2026-12-25T23:59:19.485Z","item":"mender-calls-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"fixing three review findings on the line mender"}
+{"at":"2026-12-26T00:03:02.140Z","item":"mender-calls-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of mender call fixes"}
