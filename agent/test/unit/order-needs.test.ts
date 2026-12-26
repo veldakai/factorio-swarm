@@ -155,6 +155,18 @@ test('told is not for ever: after TRY_AGAIN_MS one task is to get it, then once 
   }
 });
 
+test('told, and a full chest nobody gets to: fetched at once the first time, then once in every TRY_AGAIN_MS', async (t) => {
+  const dir = tmp();
+  try {
+    await orderOf(dir, 'mira', 'upgrade the furnaces');
+    const r = await play(t, dir, 'mira', { minutes: 150, chests: () => [chest({ 'stone-brick': 900 })], act: () => ({ s: 300, claim: blocked('no way to the bricks', 'stone-brick 400') }) });
+    const firsts = r.tasks.slice(3).filter((x) => /FIRST get/.test(x.prompt)).map((x) => x.from);
+    assert.ok(firsts.length >= 3 && firsts.length <= 6, firsts.join());
+    assert.ok(firsts.slice(1).every((x, i) => x - firsts[i]! >= 30), firsts.join());
+    assert.equal((await messages(dir)).length, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('450 in the bag and 400 more needed: it is not there, and the third task tells the lead', () => {
   const k = know({ 'stone-brick': 450 }), claim = blocked('400 more bricks needed', 'stone-brick 400');
   let n: Need | undefined, tells = 0;

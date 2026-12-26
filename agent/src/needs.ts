@@ -162,7 +162,7 @@ export const FIRST = ' FIRST get', ASIDE = ' It waits for';
 export function needLine(n: Need, k: Known, from: Pos | undefined, tick: number, lastNote?: string): string {
   if (isMet(n, k)) return ` What it waited for is there now: ${n.kind === 'item' ? `${k.bag.get(n.what)} ${n.what} in your bag` : needWords(n)}. Go on with the order itself.`;
   const chests = whereItIs(n, k, from, tick), all = chests && chests.kind !== 'part';
-  if (n.told !== undefined && !all && k.now - Math.max(n.told, n.tried ?? 0) < TRY_AGAIN_MS) return `${ASIDE} ${needWords(n)}: ${n.times} task${n.times === 1 ? '' : 's'} named that, and the lead and the team know. Do not try for it again now: work another part of the order that does not need it. If nothing else of it can be done, call finish_task with status blocked and the same waits_for.`;
+  if (n.told !== undefined && k.now - (n.tried ?? (all ? -Infinity : n.told)) < TRY_AGAIN_MS) return `${ASIDE} ${needWords(n)}: ${n.times} task${n.times === 1 ? '' : 's'} named that, and the lead and the team know. Do not try for it again now: work another part of the order that does not need it. If nothing else of it can be done, call finish_task with status blocked and the same waits_for.`;
   const made = n.kind === 'item' ? k.madeOn?.(n.what) : undefined, part = chests && !all ? `A part of it is there: ${chests.text}. For the rest ` : '';
   const how = n.kind === 'technology' ? 'Put it first in the research queue and see that the labs get its packs.'
     : n.kind === 'place' ? `${nestText(k.fights)} Trees, rocks and what else stands there take away yourself, once no enemy is near.`
