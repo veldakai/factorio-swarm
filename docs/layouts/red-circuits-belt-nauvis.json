@@ -1,16 +1,19 @@
 {
  "name": "red-circuits-belt-nauvis",
  "surface": "nauvis",
- "area": {"left_top":[-234,159],"right_bottom":[-130,214]},
+ "area": {"left_top":[-234,157],"right_bottom":[-130,214]},
  "conventions": "x,y = entity centre. direction of an inserter = side it picks from, of a belt = where it goes.",
- "parts": {"substation":4,"assembling-machine-2":35,"fast-inserter":82,"long-handed-inserter":28,"fast-underground-belt":20,"fast-transport-belt":390,"passive-provider-chest":3,"requester-chest":6},
+ "parts": {"substation":4,"assembling-machine-2":35,"fast-inserter":85,"long-handed-inserter":28,"fast-underground-belt":20,"fast-transport-belt":390,"passive-provider-chest":3,"requester-chest":9},
  "chest_requests": [
   {"x":-160.5,"y":187.5,"request":{"electronic-circuit":200}},
   {"x":-159.5,"y":187.5,"request":{"electronic-circuit":200}},
   {"x":-158.5,"y":187.5,"request":{"electronic-circuit":200}},
   {"x":-157.5,"y":187.5,"request":{"electronic-circuit":200}},
   {"x":-151.5,"y":191.5,"request":{"plastic-bar":200}},
-  {"x":-150.5,"y":191.5,"request":{"plastic-bar":200}}
+  {"x":-150.5,"y":191.5,"request":{"plastic-bar":200}},
+  {"x":-170.5,"y":157.5,"request":{"copper-plate":200}},
+  {"x":-169.5,"y":157.5,"request":{"copper-plate":200}},
+  {"x":-168.5,"y":157.5,"request":{"copper-plate":200}}
  ],
  "chest_limits": [
   {"x":-132.5,"y":211.5,"slots":2},
@@ -464,6 +467,14 @@
    {"name":"fast-inserter","x":-151.5,"y":190.5,"direction":"south"},
    {"name":"requester-chest","x":-150.5,"y":191.5},
    {"name":"fast-inserter","x":-150.5,"y":190.5,"direction":"south"}
+  ]},
+  {"name": "copper top-up", "note": "copper-plate requester chests on the south lane, for when the foundries lack calcite", "entities": [
+   {"name":"requester-chest","x":-170.5,"y":157.5},
+   {"name":"fast-inserter","x":-170.5,"y":158.5,"direction":"north"},
+   {"name":"requester-chest","x":-169.5,"y":157.5},
+   {"name":"fast-inserter","x":-169.5,"y":158.5,"direction":"north"},
+   {"name":"requester-chest","x":-168.5,"y":157.5},
+   {"name":"fast-inserter","x":-168.5,"y":158.5,"direction":"north"}
   ]},
   {"name": "copper line 1", "note": "from the two casting foundries that stand full", "entities": [
    {"name":"fast-inserter","x":-167.5,"y":160.5,"direction":"south"},
