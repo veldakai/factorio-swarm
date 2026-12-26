@@ -194,7 +194,7 @@ local function full(m)
   for _, p in ipairs(r and r.products or {}) do if p.type == 'item' then
     local v = {}
     for _, i in ipairs(arms(picks, m)) do taker(v, i, p.name, memo('down ' .. p.name), 0) end
-    if v.fault then return v.fault, p.name end
+    if v.fault and not v.taken then return v.fault, p.name end
     if v.off and not v.taken and not v.cut then v.off.k = 'off' return v.off, p.name end
   end end
 end
@@ -211,7 +211,7 @@ local function hungry(m)
       for _, c in pairs(pr and pr.fuel_categories or {}) do if burner.fuel_categories[c] then return true end end
       return false
     end
-    local v, ways, meant, own = {}, 0, not isFuel, false
+    local v, ways, meant, own, bare = {}, 0, not isFuel, false, false -- bare: a chest beside the machine should bring it and shows none
     for _, i in ipairs(arms(drops, m)) do if i.type == 'inserter' and clear(i) then
       local from, w = pickOf(i), whyOf(i)
       if w and not HARMLESS[w.k] then own = true end
@@ -219,11 +219,12 @@ local function hungry(m)
         ways = ways + 1
         if names(i, wanted) then meant = true end
         over(v, up(from, wanted, memo('up ' .. (isFuel and 'fuel ' .. table.concat(burns, ' ') or lack)), 1))
-      elseif from and clear(from) and not BELT[from.type] and (not CHEST[from.type] or stockHas(from, wanted)) then v.feeds = true end
+      elseif from and clear(from) and not BELT[from.type] and (not CHEST[from.type] or stockHas(from, wanted)) then v.feeds = true
+      elseif from and CHEST[from.type] and (names(i, wanted) or not i.use_filters) then bare = true end
     end end
     if not own and not v.has then
       if v.fault then return v.fault, lack end
-      if not v.feeds and not v.cut and ways == 1 and meant then
+      if not v.feeds and not v.cut and not bare and ways == 1 and meant then
         if v.weak and not v.any then return v.weak, lack end
         if v.dry and not v.weak then v.dry.k = 'dry' return v.dry, lack end
       end

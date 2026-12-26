@@ -406,6 +406,14 @@ test('a full group: a belt that ends in nothing, an inserter at its end without 
   assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), ...beyond.map((b, i) => (i > 30 ? { ...b, dark: true } : b))]), [], 'where the player does not see, nothing is claimed');
 });
 
+test('a full group: a full chest or a stopped inserter on the way is not blamed while something else takes from the belt', { skip }, async () => {
+  const works = last({ status: 'working', hand: undefined }), user = end({ full: false, bar: undefined });
+  const side = (over: Partial<E> = {}): E => ({ type: 'inserter', x: -55.5, y: 98.5, from: [-55.5, 97.5], to: [-55.5, 99.5], hand: ['steel-plate', 1], status: 'waiting_for_space_in_destination', ...over });
+  assert.match((await stops([...fullOnes(), ...run(STEEL), side(), end({ x: -55.5 })]))[0]!, /the iron-chest at -55\.5,99\.5/, 'alone it is the cause');
+  assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), side(), end({ x: -55.5 }), works, user]), []);
+  assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), side({ status: 'no_fuel', hand: undefined }), end({ x: -55.5, full: false }), works, user]), []);
+});
+
 test('a belt is followed for STOP_WALK pieces, and the read says when that was not enough', { skip }, async () => {
   const long = (n: number) => Array.from({ length: n }, (_, i) => belt(-72.5 + i, STEEL, 97.5, 4));
   const read = (n: number) => readStops(bridgeOf([...fullOnes(1), ...long(n)]), 'a1', WEST); // its inserter puts onto the third piece
@@ -431,6 +439,15 @@ test('a group without an ingredient: nothing puts it on their belt, a chest that
   const who = 'Stopped: 2 assembling-machine (-48,100 -46,100) without iron-plate. Cause: ';
   assert.deepEqual(await stops([...gears, ...run()]), [who + 'nothing puts iron-plate on their belt, which starts at -72.5,97.5']);
   assert.deepEqual(await stops([...gears, ...run(), { type: 'container', name: 'iron-chest', x: -72.5, y: 99.5, holds: {} }, burner()]), [who + 'the burner-inserter at -72.5,98.5 that feeds their belt stands: the chest it takes from is empty']);
+});
+
+test('a group without an ingredient that comes from a chest beside it, now empty: the belt with the other one is not blamed', { skip }, async () => {
+  const need: E[] = furnaces.map((p) => (p.type === 'furnace' ? { type: 'assembling-machine', x: p.x, y: p.y, size: 2, status: 'item_ingredient_shortage', needs: ['iron-plate', 'copper-plate'], makes: ['x'], holds: { 'iron-plate': 4 } } : p));
+  const chests = need.filter((p) => p.type === 'assembling-machine').flatMap((m): E[] => [
+    { type: 'inserter', x: m.x + 0.5, y: m.y + 1.5, from: [m.x + 0.5, m.y + 2.5], to: [m.x + 0.5, m.y + 0.5], status: 'waiting_for_source_items' },
+    { type: 'container', name: 'iron-chest', x: m.x + 0.5, y: m.y + 2.5, holds: {} }]);
+  assert.match((await stops([...need, ...run({ 'iron-plate': 4 })]))[0]!, /nothing puts copper-plate on their belt/, 'without the chests');
+  assert.deepEqual(await stops([...need, ...run({ 'iron-plate': 4 }), ...chests]), []);
 });
 
 test('at most three causes, the largest groups first', { skip }, async () => {
