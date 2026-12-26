@@ -13,7 +13,7 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 const LATER = 15 * 60_000;
 /** The board's book of new technology has no times: it stands for a sheet of about now. */
 const NOW_MS = 10 * 60_000;
-const TOOLS = new Set('look_production look_research look_technologies look_around look_at open_entity look_by_hand look_robots bag_request orbital_drop ship_request launch_rocket take_from insert_into feed_lab start_research'.split(' '));
+const TOOLS = new Set('look_production look_research look_technologies look_around look_at open_entity look_by_hand look_robots bag_request orbital_drop ship_request launch_rocket take_from insert_into feed_lab start_research mall_cell'.split(' '));
 const KINDS = /^(production_(1m|10m|1h)|research|technologies|at|lab|byhand)$/;
 
 type Call = { tool: string; args: Record<string, unknown>; end: number };
