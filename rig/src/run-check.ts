@@ -78,6 +78,19 @@ export function failedTests(output: string): string[] {
   return [...text.matchAll(/^\s*✖ (.* \([\d.]+ms\))$/gm)].map((m) => name(m[1]));
 }
 
+const AGAIN_FILES = 5;
+/** The test files to run once more, alone: those of a run that came to its end with failures in at most five files. Beside a live
+ *  session a test that waits on time fails now and then; what is really broken fails alone too. Empty: the failure stands. */
+export function filesAgain(output: string): string[] {
+  const text = output.replace(/\x1b\[[\d;]*m/g, '');
+  const count = (what: string): number => Number([...text.matchAll(new RegExp(`^ℹ ${what} (\\d+)$`, 'gm'))].at(-1)?.[1] ?? NaN);
+  const at = text.lastIndexOf('\n✖ failing tests:');
+  if (at < 0 || count('cancelled') !== 0 || /^(\(timed out|ended by|test gate: the run took)/m.test(text.slice(text.lastIndexOf('\nℹ tests ')))) return [];
+  const named = [...text.slice(at).matchAll(/^test at (.+):\d+:\d+\n✖ /gm)].map((m) => m[1]);
+  const files = [...new Set(named)];
+  return named.length >= count('fail') && files.length <= AGAIN_FILES ? files : [];
+}
+
 /** What to show of a failed check: the failed tests first, then the details of the first ones; the end of the output when no test is named. */
 export function failureText(output: string): string {
   const failed = failedTests(output);

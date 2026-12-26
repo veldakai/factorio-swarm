@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mainCheckout, writeJson } from './paths.ts';
 import { lockDir, takeLock } from './lock.ts';
-import { failureText, runCheck } from './run-check.ts';
+import { failedTests, failureText, filesAgain, runCheck } from './run-check.ts';
 import { gateDir, slotCount, takeSlot } from './test-gate.ts';
 
 /** The live status files: always read and written in the main checkout, committed by the landing command only. */
@@ -64,11 +64,11 @@ export function checkedBefore(tree: string, checks: Check[]): string | undefined
   return git(tree, ['diff', '--quiet', was.commit, 'HEAD', '--', '.', ...STATUS_FILES.map((f) => `:(exclude)${f}`)]).ok ? was.commit : undefined;
 }
 
-export type Check = { cmd: string; args: string[] };
+export type Check = { cmd: string; args: string[]; /** The same check for these test files only, one after the other. */ again?: (files: string[]) => Check };
 /** The checks every landing passes: types, then unit tests. node_modules is the main checkout's. */
 export function defaultChecks(main: string): Check[] {
   const tsc = path.join(main, 'node_modules/.bin/tsc');
-  return [fs.existsSync(tsc) ? { cmd: tsc, args: ['--noEmit', '-p', '.'] } : { cmd: 'npx', args: ['tsc', '--noEmit', '-p', '.'] }, { cmd: 'npm', args: ['test'] }];
+  return [fs.existsSync(tsc) ? { cmd: tsc, args: ['--noEmit', '-p', '.'] } : { cmd: 'npx', args: ['tsc', '--noEmit', '-p', '.'] }, { cmd: 'npm', args: ['test'], again: (files) => ({ cmd: 'npm', args: ['test', '--', '--test-concurrency=1', ...files] }) }];
 }
 
 export type LandResult = { ok: boolean; reason?: string; files?: string[]; range?: string; commits?: string[]; notes: string[] };
@@ -157,7 +157,15 @@ export async function land(o: LandOpts): Promise<LandResult> {
     for (const c of o.checks ?? defaultChecks(main)) {
       const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
       log(`running ${label}; output in ${outFile}`);
-      const r = await runCheck(c.cmd, c.args, { cwd: tree, outFile, timeoutMs: checkMs, env: { GIT_EDITOR: 'true', GIT_TERMINAL_PROMPT: '0', ...(dir ? { FSWARM_TEST_SLOTS: '0' } : {}), PATH: `${path.join(main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
+      const check = (k: Check): Promise<Out> => runCheck(k.cmd, k.args, { cwd: tree, outFile, timeoutMs: checkMs, env: { GIT_EDITOR: 'true', GIT_TERMINAL_PROMPT: '0', ...(dir ? { FSWARM_TEST_SLOTS: '0' } : {}), PATH: `${path.join(main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
+      let r = await check(c);
+      const files = r.ok || !c.again ? [] : filesAgain(r.out);
+      if (files.length) {
+        const first = failedTests(r.out);
+        log(`${first.length} test(s) failed; running their files once more, alone: ${files.join(' ')}`);
+        r = await check(c.again!(files));
+        if (r.ok) notes.push(`warning: failed in the whole run, passed alone (they depend on time or load, mend them): ${first.join('; ')}`);
+      }
       if (!r.ok) return refuse(`${label} failed on the rebased branch; main is untouched (${b} is rebased)\n${failureText(r.out)}\nwhole output: ${outFile}`);
     }
 

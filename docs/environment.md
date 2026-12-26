@@ -623,7 +623,7 @@ same way, before it takes the landing lock, and `swarm play candidate` before it
 | Limit | What happens |
 | --- | --- |
 | 40 min waiting for a slot | the run (or landing) fails and names the holders |
-| 20 min of one run | its process group is ended and the run fails |
+| 24 min of one run | its process group is ended and the run fails |
 | 30 min holding a slot | the slot is free again, as that of a dead process is at once |
 
 SIGINT, SIGTERM and SIGHUP end the whole process group of a run. A run that found no tests

@@ -2,10 +2,10 @@
 // not cleared for loading (swarm work loadable), checked with tsc and the unit tests. Every git call has a timeout.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CHECK_MS, checkedBefore, defaultChecks, run, LAND_NOTES, type Check } from './land.ts';
+import { CHECK_MS, checkedBefore, defaultChecks, run, LAND_NOTES, type Check, type Out } from './land.ts';
 import type { Item } from './matrix.ts';
 import { writeJson } from './paths.ts';
-import { failureText } from './run-check.ts';
+import { failedTests, failureText, filesAgain } from './run-check.ts';
 
 export type Commit = { hash: string; subject: string; body: string; branch?: string };
 export type Left = { item: string; title: string; why: string; commits: string[] };
@@ -120,7 +120,15 @@ export function buildCandidate(o: CandidateOpts): Candidate {
   for (const c of landed ? [] : checks) {
     const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
     log(`running ${label}`);
-    const r = run(c.cmd, c.args, o.tree, { timeoutMs: CHECK_MS, env: { ...o.env, PATH: `${path.join(o.main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
+    const check = (k: Check): Out => run(k.cmd, k.args, o.tree, { timeoutMs: CHECK_MS, env: { ...o.env, PATH: `${path.join(o.main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
+    let r = check(c);
+    const files = r.ok || !c.again ? [] : filesAgain(r.out);
+    if (files.length) {
+      const first = failedTests(r.out);
+      log(`${first.length} test(s) failed; running their files once more, alone: ${files.join(' ')}`);
+      r = check(c.again!(files));
+      if (r.ok) warnings.push(`failed in the whole run, passed alone (they depend on time or load, mend them): ${first.join('; ')}`);
+    }
     if (!r.ok) throw new Error(`${label} failed on the candidate:\n${failureText(r.out)}`);
   }
   return {

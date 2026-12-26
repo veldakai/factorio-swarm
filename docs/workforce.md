@@ -97,6 +97,8 @@ conflict it aborts and names the files), runs `tsc --noEmit` and `npm test` on t
 main without touching uncommitted files there (it refuses and names files the branch also changes),
 and commits the two status files.
 Each check has 25 minutes from its own start (waiting in a queue does not count); then its processes are stopped.
+When a whole run ends with failures in at most five test files, those files run once more, one after the other: what passes then
+does not block, and the landing names it as a test that depends on time or load. `swarm play candidate` does the same.
 The whole output is kept in `.git/fswarm-land/BRANCH.log` of the main checkout; a refusal names the failed tests first.
 
 | Shared by all trees (main checkout) | From the tree |

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ROOT } from '../../src/paths.ts';
-import { endFamily, failedTests, failureText, runCheck } from '../../src/run-check.ts';
+import { endFamily, failedTests, failureText, filesAgain, runCheck } from '../../src/run-check.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'run-check-'));
 const RUN_CHECK = path.join(ROOT, 'rig/src/run-check.ts'), GATE = path.join(ROOT, 'rig/src/test-gate.ts');
@@ -98,6 +98,19 @@ test('failed tests are named first with file and line, from what node really pri
   assert.match(names[0], /red\.test\.mjs:3  is red \(twice\)$/); assert.ok(names.some((n) => /red\.test\.mjs:4  inner red$/.test(n)), names.join('|'));
   const text = failureText('noise\n'.repeat(5000) + out).split('\n');
   assert.match(text[0], /^\d failed tests:$/); assert.match(text[1], /is red \(twice\)$/); assert.ok(text.length < 60); assert.ok(text.some((l) => l.includes('boom')));
+});
+
+test('run once more alone: only a run that came to its end, with every failure named, in at most five files', () => {
+  const out = (files: string[], o: { fail?: number; cancelled?: number; end?: string } = {}): string =>
+    `✖ x (1ms)\nℹ tests 900\nℹ fail ${o.fail ?? files.length}\nℹ cancelled ${o.cancelled ?? 0}\n\n✖ failing tests:\n\n${files.map((f, i) => `test at ${f}:${i + 1}:1\n✖ t${i} (1ms)\n  Error: no\n`).join('\n')}${o.end ?? ''}`;
+  assert.deepEqual(filesAgain(out(['a.test.ts', 'b.test.ts', 'a.test.ts'])), ['a.test.ts', 'b.test.ts']);
+  const six = Array.from({ length: 6 }, (_, i) => `f${i}.test.ts`);
+  assert.equal(filesAgain(out(six.slice(1))).length, 5);
+  assert.deepEqual(filesAgain(out(six)), []);
+  assert.deepEqual(filesAgain(out(['a.test.ts'], { fail: 2 })), []); // a failure without a name
+  assert.deepEqual(filesAgain(out(['a.test.ts'], { cancelled: 1 })), []);
+  for (const end of ['(timed out after 1500 s)', 'test gate: the run took more than 24 min, ending it', 'ended by SIGTERM']) assert.deepEqual(filesAgain(out(['a.test.ts'], { end })), []);
+  assert.deepEqual(filesAgain('x.ts(1,2): error TS1'), []);
 });
 
 test('a run that was stopped names what had failed so far; without any failed test the end of the output is shown; long lists are cut', () => {

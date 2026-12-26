@@ -154,6 +154,20 @@ test('a failing check blocks the landing', async () => {
   assert.ok(!fs.existsSync(path.join(r.main, 'c.txt')));
 });
 
+test('a test that fails in the whole run and passes alone does not block the landing and is named; one that fails again does', async () => {
+  const r = repo(); const w = r.wt('f1');
+  commit(w, 'c.txt', 'c\n');
+  const red = "printf 'ℹ tests 9\\nℹ fail 1\\nℹ cancelled 0\\n\\n✖ failing tests:\\n\\ntest at a.test.ts:3:1\\n✖ slow (1ms)\\n'; exit 1";
+  const asked: string[][] = [];
+  const checks = (again: string) => [{ cmd: 'sh', args: ['-c', red], again: (files: string[]) => { asked.push(files); return { cmd: again, args: [] }; } }];
+  const bad = await land({ cwd: w, checks: checks('false') });
+  assert.equal(bad.ok, false); assert.ok(!fs.existsSync(path.join(r.main, 'c.txt')));
+  const good = await land({ cwd: w, checks: checks('true') });
+  assert.equal(good.ok, true, good.reason);
+  assert.match(good.notes.join('\n'), /failed in the whole run, passed alone .*a\.test\.ts:3 {2}slow/);
+  assert.deepEqual(asked, [['a.test.ts'], ['a.test.ts']]);
+});
+
 test('waiting for a test slot takes nothing from the time limit of the checks', async () => {
   const r = repo(); const w = r.wt('f1');
   commit(w, 'c.txt', 'c\n');

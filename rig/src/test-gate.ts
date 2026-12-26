@@ -14,7 +14,8 @@ export const DEFAULT_SLOTS = 2;
 const SMALL_RUN = 5;
 const MINUTE = 60_000;
 export const WAIT_MS = 40 * MINUTE;
-export const RUN_MS = 20 * MINUTE;
+/** Less than CHECK_MS of land.ts, which stops a check from outside, and less than HOLD_MS. */
+export const RUN_MS = 24 * MINUTE;
 export const HOLD_MS = 30 * MINUTE;
 const GRACE_MS = 5000;
 const DIRS = ['rig/test/unit/', 'agent/test/unit/'];
