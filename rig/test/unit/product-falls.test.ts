@@ -55,11 +55,12 @@ test('how machines stand: waiting, full although they lack too, no fuel, no powe
 });
 
 /** A planet by hand: who makes what, the drills, and which makers and drills a machine's belts lead to. Who lacks a good uses it. */
-function planet(makers: Record<string, (Maker & { feeds?: true })[]>, diggers: Digger[] = []) {
+function planet(makers: Record<string, (Maker & { feeds?: true })[]>, diggers: Digger[] = [], fuel: object = {}) {
   const log: string[] = [];
   const h = { name: 'a1', closeMap: async () => { log.push('close'); }, looks: { map: async (box: any) => { log.push('map'); return { ok: true, value: { rect: box } }; } },
     bridge: { raw: async (r: { code: string }) => {
       const a = JSON.parse(/\[==\[(.*?)\]==\]/.exec(r.code)![1]!), inside = (d: { x: number }) => !a.box || (d.x >= a.box.left_top.x && d.x <= a.box.right_bottom.x);
+      if (r.code.includes('local STANDS')) return { ok: true, result: JSON.stringify(fuel) };
       if (!r.code.includes('makers = out')) return { ok: true, result: JSON.stringify({ diggers: diggers.filter(inside).map(({ status, ...d }) => ({ ...d, ...(a.box ? { status } : {}) })) }) };
       const all: (Maker & { feeds?: true })[] = a.users ? Object.entries(makers).flatMap(([uses, l]) => l.filter((m) => m.lacks?.includes(a.good)).map((m) => ({ ...m, uses, lacks: [a.good] }))) : makers[a.good] ?? [];
       return { ok: true, result: JSON.stringify({ makers: all.filter(inside).map(({ status, lacks, feeds, ...m }) => ({ ...m, ...(feeds && a.user ? { feeds } : {}), ...(a.box ? { status, lacks: lacks?.length ? lacks : {} } : {}) })) }) };
@@ -113,6 +114,14 @@ test('an input that is there and does not arrive; one that nothing makes; a circ
   const bare = (await why(planet({ z: [waits(-9, 'x')], x: [waits(0, 'y')] }).h, 'x'))!;
   assert.deepEqual([bare.goods, bare.end], [['z', 'x', 'y'], { good: 'y' }]);
   assert.equal((await why(planet({ x: [waits(0, 'y')], y: [waits(5, 'x')] }).h, 'x'))!.goods[0], 'y');
+});
+
+test('machines at the end of the walk that have no fuel: the walk says what keeps it from them', async () => {
+  const cold = (x: number) => ({ ...maker(x, 'no_fuel'), name: 'steel-furnace' });
+  const base = { z: [waits(-9, 'iron-plate')], 'iron-plate': [cold(0), cold(3)] };
+  const walk = (fuel?: object) => whyFell(planet(base, [], fuel).h, 'iron-plate', new Map(), undefined, undefined, now);
+  assert.equal((await walk({ k: 'belt', x: -72.5, y: 97.5 }))!.fuel, 'Fuel: none on the belt, which starts at -72.5, 97.5 with nothing putting on it.');
+  assert.equal((await walk())!.fuel, undefined, 'fuelled by hand');
 });
 
 test('of several groups that feed nobody known the nearest that is short counts, and the fall itself is judged over all its machines', async () => {

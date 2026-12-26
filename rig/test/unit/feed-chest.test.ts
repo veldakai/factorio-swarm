@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chestFeeds, chestNote, chestRefusal, mayGoIn, feedBack, heldUpLines, type HeldUp } from '../../src/feed-chest.ts';
+import { chestFeeds, chestNote, chestRefusal, mayGoIn, feedBack, fuelWay, heldUpLines, type HeldUp } from '../../src/feed-chest.ts';
 import { Player } from '../../src/player.ts';
 
 const skip = spawnSync('lua', ['-v'], { timeout: 5000 }).status === 0 ? false : 'no lua on this machine';
@@ -24,8 +24,8 @@ local HID = {} -- another force's: the player is shown nothing of it
 local all, grid = {}, {}
 local function k(x, y) return math.floor(x) .. ',' .. math.floor(y) end
 local V = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
-local MAYBE_NIL = {drop_target = 1, pickup_target = 1, previous_recipe = 1, underground_belt_neighbour = 1, loader_filter_mode = 1, inserter_filter_mode = 1, loader_container = 1}
-local STATUS = {'working', 'missing_science_packs', 'item_ingredient_shortage', 'waiting_for_space_in_destination', 'no_fuel'}
+local MAYBE_NIL = {drop_target = 1, pickup_target = 1, previous_recipe = 1, underground_belt_neighbour = 1, loader_filter_mode = 1, inserter_filter_mode = 1, loader_container = 1, mining_target = 1}
+local STATUS = {'working', 'missing_science_packs', 'item_ingredient_shortage', 'waiting_for_space_in_destination', 'no_fuel', 'waiting_for_source_items', 'no_minable_resources', 'no_power'}
 defines = {entity_status = {}, inventory = {chest = 1, lab_input = 2, crafter_input = 3}}
 for i, n in ipairs(STATUS) do defines.entity_status[n] = i end
 local function stock(holds, full)
@@ -42,13 +42,15 @@ for n, p in ipairs(PARTS) do
     e.get_max_transport_line_index = function() return 1 end
     e.get_transport_line = function() return stock(p.on) end
   end
-  if p.from then
+  if p.from and p.type ~= 'mining-drill' then
     e.pickup_position, e.drop_position = {x = p.from[1], y = p.from[2]}, {x = p.to[1], y = p.to[2]}
     e.held_stack = p.hand and {valid_for_read = true, name = p.hand[1], count = p.hand[2]} or {valid_for_read = false}
     e.use_filters = p.filter ~= nil
     e.filter_slot_count = 5
+    e.get_control_behavior = function() return nil end
     if p.filter then e.inserter_filter_mode = p.filter.mode e.get_filter = function(i) return p.filter.items[i] and {name = p.filter.items[i]} or nil end end
   end
+  if p.type == 'mining-drill' then e.drop_position = {x = p.to[1], y = p.to[2]} end
   if p.of then e.loader_type = 'output' e.loader_filter_mode = 'none' end
   e.of = p.of
   if p.type == 'container' or p.type == 'logistic-container' or p.type == 'lab' or p.needs then e.get_inventory = function() return stock(p.holds, p.full) end end
@@ -77,10 +79,11 @@ local surface = {find_entities_filtered = function(q)
   if q.position then local e = grid[k(q.position.x or q.position[1], q.position.y or q.position[2])] return {e and typed(e, q.type) and e or nil} end
   for _, e in ipairs(all) do
     local b = e.bounding_box
-    if b.right_bottom.x >= q.area[1][1] and b.left_top.x <= q.area[2][1] and b.right_bottom.y >= q.area[1][2] and b.left_top.y <= q.area[2][2] and typed(e, q.type) then out[#out + 1] = e end
+    if b.right_bottom.x >= q.area[1][1] and b.left_top.x <= q.area[2][1] and b.right_bottom.y >= q.area[1][2] and b.left_top.y <= q.area[2][2] and typed(e, q.type) and (not q.name or e.name == q.name) then out[#out + 1] = e end
   end
   return out
 end}
+for _, e in ipairs(all) do rawset(e, 'surface', surface) end
 prototypes = {recipe = {}, item = setmetatable({}, {__index = function(_, n) return {type = n:find('magazine') and 'ammo' or 'item', fuel_categories = n == 'coal' and {'chemical'} or nil} end})}
 game = {get_player = function() return {force = F, surface = surface, position = {x = ME[1], y = ME[2]}, zoom = 1, display_density_scale = 1,
   can_reach_entity = function(e) return math.abs(e.position.x - ME[1]) + math.abs(e.position.y - ME[2]) <= 10 end} end}
@@ -237,6 +240,38 @@ test('a machine that is not known or not seen says nothing, and 27 labs behind o
 
 test('a bare answer is an error, not a clean feed', async () => {
   await assert.rejects(feedBack({ raw: async () => ({ ok: true, result: '[]' }) } as any, 'a1', BOX), /gave nothing/);
+});
+
+// ---------- what keeps the fuel away ----------
+const WEST = { left_top: { x: -110, y: 40 }, right_bottom: { x: 10, y: 160 } };
+const way = (parts: E[]) => fuelWay(bridgeOf(parts), 'a1', 'steel-furnace', { x: -48, y: 100 }, WEST);
+const run = (on?: Record<string, number>): E[] => Array.from({ length: 27 }, (_, i) => belt(-72.5 + i, on, 97.5, 4));
+const furnaces: E[] = [-48, -46].flatMap((x): E[] => [{ type: 'furnace', name: 'steel-furnace', x, y: 100, size: 2, burner: true, status: 'no_fuel' },
+  { type: 'inserter', x: x - 0.5, y: 98.5, from: [x - 0.5, 97.5], to: [x - 0.5, 99.5], status: 'waiting_for_source_items' }]);
+const column = (on: Record<string, number>): E => belt(-72.5, on, 99.5, 12);
+const burner = (over: Partial<E> = {}): E => ({ type: 'inserter', name: 'burner-inserter', x: -72.5, y: 98.5, from: [-72.5, 99.5], to: [-72.5, 97.5], status: 'waiting_for_source_items', ...over });
+const SOLID: Filter = { mode: 'whitelist', items: ['solid-fuel'] };
+
+test('the case of 2026-12-26: the burner inserter at the start of the coal belt takes only solid fuel', { skip }, async (t) => {
+  assert.equal(await way([...furnaces, ...run(), column({ coal: 8 }), burner({ filter: SOLID })]),
+    'Fuel: burner-inserter -72.5, 98.5: its filter takes only solid-fuel, the belt carries coal.');
+  t.diagnostic('2 furnaces, 27 belts: ' + ms.toFixed(1) + ' ms in the test Lua');
+});
+
+test('a fuel belt with no source, one whose source is empty, a drill on it without ore', { skip }, async () => {
+  assert.equal(await way([...furnaces, ...run()]), 'Fuel: none on the belt, which starts at -72.5, 97.5 with nothing putting on it.');
+  assert.equal(await way([...furnaces, ...run(), column({}), burner()]), 'Fuel: burner-inserter -72.5, 98.5: the belt it takes from is empty.');
+  const drill: E = { type: 'mining-drill', name: 'burner-mining-drill', x: -73.5, y: 97.5, size: 2, to: [-72.5, 97.5], status: 'no_minable_resources' };
+  assert.equal(await way([...furnaces, ...run(), drill]), 'Fuel: burner-mining-drill -73.5, 97.5 stands: no ore is left under it.');
+});
+
+test('nothing to name: fuelled by hand, coal on its way, a belt that leaves the box', { skip }, async () => {
+  const bare = furnaces.filter((e) => e.type === 'furnace');
+  assert.equal(await way([...bare, ...run(), column({ coal: 8 })]), undefined, 'no inserter: by hand');
+  const ore: E = { type: 'mining-drill', x: -73.5, y: 97.5, size: 2, to: [-72.5, 97.5] };
+  assert.equal(await way([...furnaces, ...run({ 'iron-ore': 4 }), ore]), undefined, 'the belt of the ore, the coal by hand');
+  assert.equal(await way([...furnaces, ...run({ coal: 4 }), column({ coal: 8 }), burner({ filter: SOLID })]), undefined, 'coal lies at the furnaces');
+  assert.equal(await way([...furnaces, ...Array.from({ length: 80 }, (_, i) => belt(-125.5 + i, undefined, 97.5, 4))]), undefined);
 });
 
 // ---------- the real Player ----------

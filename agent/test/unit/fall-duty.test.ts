@@ -306,7 +306,9 @@ test('the last step without a field: an input that is there and does not arrive,
   const [bare, find] = await said({ chain: [RED, { good: 'plastic-bar' }] });
   assert.equal(bare, 'advanced circuit waits for plastic bar at 34.5, 55.5. Cause: plastic-bar. Machines at 34.5, 55.5: 1 of 1 assembling-machine-3 wait for plastic bar, and nothing in sight makes it.');
   assert.match(find!, /find where it came from/);
-  assert.match((await said({ chain: [RED, { good: 'plastic-bar', makers: machines('fuel', [1, 2], 'stone-furnace', [], 24, 48) }] }))[1]!, /^They have no fuel: refuel_round/);
+  const [cold, fuel] = await said({ chain: [RED, { good: 'plastic-bar', makers: machines('fuel', [1, 2], 'stone-furnace', [], 24, 48) }], fuel: 'Fuel: inserter 3.5, 4.5: it has no power.' });
+  assert.match(cold!, /24 of 48 stone-furnace have no fuel\. Fuel: inserter 3\.5, 4\.5: it has no power\.$/);
+  assert.match(fuel!, /^They have no fuel: refuel_round/);
 });
 
 test('a field under the fog: with users that are full it is no fall; with one that lacks the good somebody is sent to look, not to build', async () => {

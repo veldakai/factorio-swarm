@@ -2,6 +2,7 @@
 // recipes to the first step that is. The machines are looked at on the map, step by step; the last step is the field that feeds them (ore-falls.ts). Read only.
 import { traceShort } from './calc.ts';
 import { clusters, LINES } from './dry-drills.ts';
+import { fuelWay } from './feed-chest.ts';
 import type { Memory } from './memory.ts';
 import { GOODS, LEADS, lookAtFields, openGate, type Fall, type FieldHands, type FieldLook, type Gate } from './ore-falls.ts';
 import type { Player } from './player.ts';
@@ -122,8 +123,8 @@ export type Step = { good: string; makers?: MakerLook; field?: FieldLook };
 /** What was found up to now, by good; products that hang on the same input are not looked at twice, and a walk that was stopped goes on from here. */
 export type Steps = Map<string, Step>;
 /** chain: from a machine that lacks the product (good: what it makes) to the last step that is short. missing: what that one lacks, when it is made or
- *  dug here and does not get there; from: where, and whether there is enough of it. */
-export type Why = { chain: Step[]; missing?: string; from?: Pos & { full: boolean } };
+ *  dug here and does not get there; from: where, and whether there is enough of it. fuel: of machines that have none, what keeps it from them. */
+export type Why = { chain: Step[]; missing?: string; from?: Pos & { full: boolean }; fuel?: string };
 
 /** Machines of one step stand no farther apart than this; so many groups of them are looked at, and so many steps. */
 const GROUP = 40, GROUPS = 3, STEPS = 8;
@@ -178,10 +179,20 @@ async function lookAtMakers(h: FieldHands, good: string, user: Pos, wait: Wait, 
 const isRaw = (good: string) => GOODS.items.includes(good) || GOODS.fluids.includes(good);
 const isShort = (s: Step | undefined): boolean | undefined => s && (s.makers ? !['full', 'working'].includes(s.makers.state) : !['full', 'working'].includes(s.field?.state ?? ''));
 
+/** What keeps the fuel from the machines of a step that have none, with the map on them. */
+async function lookAtFuel(h: FieldHands, l: MakerLook, gate: Gate): Promise<string | undefined> {
+  const box = { left_top: { x: l.at.x - HALF, y: l.at.y - HALF }, right_bottom: { x: l.at.x + HALF, y: l.at.y + HALF } };
+  return gate(`fuel ${JSON.stringify(box)}`, async () => {
+    const m = await h.looks.map(box, { refresh: true, keepOpen: true }), shown = m.ok ? clipBox(box, m.value.rect) : null;
+    return shown ? fuelWay(h.bridge, h.name, l.name, l.at, shown) : undefined;
+  });
+}
+
 /** Why a product is short, with the map open at each step; undefined: no machine in sight stands for want of it. The map is closed again. */
 export async function whyFell(h: FieldHands, good: string, steps: Steps, memory?: Pick<Memory, 'recall'>, gate: Gate = openGate, wait: Wait = sleep): Promise<Why | undefined> {
   const user = `user of ${good}`; // its key: the machine that lacks the product may itself make one that is looked at
   const lacks = (item: string) => steps.get(item)?.makers?.lacks ?? [], short = (item: string) => isShort(steps.get(item));
+  let chain: Step[], fuel: string | undefined;
   try {
     if (!steps.has(user)) steps.set(user, await lookAtUsers(h, good, wait, gate) ?? { good });
     if (!steps.get(user)!.makers) return undefined;
@@ -192,12 +203,15 @@ export async function whyFell(h: FieldHands, good: string, steps: Steps, memory?
       const field = makers || !isRaw(next) ? undefined : (await lookAtFields(h, next, memory, { at: [at] }, gate)).sort((a, b) => rank(a) - rank(b))[0];
       steps.set(next, { good: next, ...(makers ? { makers } : {}), ...(field ? { field } : {}) });
     }
+    chain = way(user, traceShort([user], lacks, short).roots[0] ?? user, lacks, short).map((g) => steps.get(g)!);
+    const last = chain.at(-1)!.makers;
+    if (last?.state === 'fuel') fuel = await lookAtFuel(h, last, gate);
   } finally {
     await h.closeMap();
   }
-  const chain = way(user, traceShort([user], lacks, short).roots[0] ?? user, lacks, short).map((g) => steps.get(g)!), end = chain.at(-1)!.makers;
+  const end = chain.at(-1)!.makers;
   const missing = end?.state === 'input' ? end.lacks[0] : undefined, made = missing === undefined ? undefined : steps.get(missing)?.makers ?? steps.get(missing)?.field;
-  return { chain, ...(missing === undefined ? {} : { missing }), ...(made ? { from: { ...made.at, full: made.state === 'full' } } : {}) };
+  return { chain, ...(missing === undefined ? {} : { missing }), ...(made ? { from: { ...made.at, full: made.state === 'full' } } : {}), ...(fuel ? { fuel } : {}) };
 }
 /** Of several fields the one that says most: dry or without power, then unseen, then the rest. */
 const rank = (l: FieldLook) => (l.guess ? 4 : 0) + (['dry', 'power'].includes(l.state) ? 0 : l.state === 'unseen' ? 1 : 2);

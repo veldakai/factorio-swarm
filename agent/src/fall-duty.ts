@@ -86,7 +86,7 @@ function whyLine(w: Why): string {
   if (links.length > 4) links.splice(1, links.length - 4, '...'); // the board cuts a long line
   const end = w.chain.at(-1)!, user = w.chain.at(-2)?.makers, m = end.makers ?? user;
   const stands = end.field ? fieldLine(end.field) : !m ? '' : `Machines at ${place(m.at)}: ${m.count} of ${m.of} ${m.name} ${SAYS[m.state]}${m.state !== 'input' ? '' : end.makers ? ` ${plain(w.missing ?? 'an input')}${w.from ? `, ${w.from.full ? 'there is enough' : 'it is made'} at ${place(w.from)} and ${w.from.full ? 'it does not' : 'too little does'} arrive` : ''}` : ` ${plain(end.good)}, and nothing in sight makes it`}.`;
-  return `${links.length ? `${links.join(', ')}. ` : ''}Cause: ${end.good}. ${stands}`;
+  return `${links.length ? `${links.join(', ')}. ` : ''}Cause: ${end.good}. ${stands}${w.fuel ? ` ${w.fuel}` : ''}`;
 }
 
 /** cause: the good that is short in the end, itself for a raw one. text: of a product, how it hangs together. */

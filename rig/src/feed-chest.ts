@@ -299,6 +299,148 @@ export async function feedBack(b: Bridge, player: string, where: { at: Pos; scre
   };
 }
 
+// ---------- what keeps the fuel away ----------
+
+/** So many of the machines without fuel are followed back, and so many belts upstream, all of them together. */
+export const FUEL_MACHINES = 4, FUEL_BELTS = 600;
+
+// From a machine back: its inserters, the chest or belt they take from, up that belt to what puts onto it and to its start. The first thing
+// that stands on the way of the fuel, inside the box only. Fuel already at an inserter: only that inserter can be at fault.
+export const FUEL_WAY = LINE + `
+local STATUS = {} for k, v in pairs(defines.entity_status) do STATUS[v] = k end
+local STANDS = {no_fuel = true, no_power = true, no_minable_resources = true}
+local HARMLESS = {enough = true, full = true, limit = true, empty = true, sink = true}
+local burner
+local function fuel(item)
+  local p = prototypes.item[item]
+  for _, c in pairs(p and p.fuel_categories or {}) do if burner.fuel_categories[c] then return true end end
+  return false
+end
+local function holds(e)
+  if not e then return false end
+  local l = {}
+  if BELT[e.type] then for item in pairs(contents(e, {})) do l[#l + 1] = {name = item} end
+  else
+    local which = (e.type == 'container' or e.type == 'logistic-container') and defines.inventory.chest or (e.type == 'assembling-machine' or e.type == 'furnace') and defines.inventory.crafter_output
+    local inv = which and e.get_inventory(which)
+    l = inv and inv.get_contents() or l
+  end
+  for _, c in ipairs(l) do if fuel(c.name) then return true end end
+  return false
+end
+local function filtered(i)
+  if not i.use_filters or i.inserter_filter_mode ~= 'whitelist' then return false end
+  for n = 1, i.filter_slot_count do
+    local g = i.get_filter(n)
+    local item = g and g.name and (type(g.name) == 'string' and g.name or g.name.name)
+    if item and fuel(item) then return true end
+  end
+  return false
+end
+local function stands(i, why) return {k = 'inserter', name = i.name, x = i.position.x, y = i.position.y, why = why} end
+-- what puts something down, by the tile it drops on
+local drops = {}
+for _, e in ipairs(s.find_entities_filtered{type = {'inserter', 'mining-drill'}, force = f, area = {{L, T}, {R, D}}}) do
+  if seen(e) then local k = key(e.drop_position) drops[k] = drops[k] or {} table.insert(drops[k], e) end
+end
+local belts = 0
+-- up the belt that an inserter takes from
+local function upstream(first)
+  local way, got, k = {first}, {[first.unit_number] = true}, 1
+  local l = {near = false, any = false, lanes = {}, putters = {}, cut = false}
+  while way[k] do
+    local e = way[k]
+    if belts >= A.max_belts then l.cut = true break end
+    belts = belts + 1
+    for n = 1, e.get_max_transport_line_index() do
+      for _, c in ipairs(e.get_transport_line(n).get_contents()) do
+        l.lanes[(n - 1) % 2 + 1] = true
+        if fuel(c.name) then l.any = true if k <= 3 then l.near = true end end
+      end
+    end
+    for tile in pairs(tilesOf(e, {})) do for _, p in ipairs(drops[tile] or {}) do l.putters[#l.putters + 1] = p end end
+    local before = step(e, 'inputs')
+    if #before == 0 then l.start = e end
+    for _, n in ipairs(before) do
+      if not seen(n) then l.cut = true elseif not got[n.unit_number] then got[n.unit_number] = true way[#way + 1] = n end
+    end
+    k = k + 1
+  end
+  return l
+end
+local function judge(l)
+  if l.near then return nil end
+  for _, p in ipairs(l.putters) do
+    if p.type == 'inserter' then
+      local why = W.why(p)
+      if why and not HARMLESS[why.k] and (holds(pickOf(p)) or filtered(p)) then return stands(p, why) end
+    else
+      local st, ore = STATUS[p.status], p.mining_target
+      if STANDS[st] and (ore and fuel(ore.name) or st == 'no_minable_resources' and not l.any) then return {k = 'drill', name = p.name, x = p.position.x, y = p.position.y, status = st} end
+    end
+  end
+  if l.any or l.cut then return nil end
+  -- a lane that nothing is on, and an inserter at it that waits for something to take
+  if not (l.lanes[1] and l.lanes[2]) then
+    for _, p in ipairs(l.putters) do
+      if p.type == 'inserter' then
+        local why = W.why(p)
+        if why and why.k == 'empty' then return stands(p, why) end
+      end
+    end
+  end
+  if #l.putters == 0 and l.start then return {k = 'belt', x = l.start.position.x, y = l.start.position.y} end
+end
+local function back(m)
+  burner = m.prototype.burner_prototype
+  if not burner then return nil end
+  local on, ways, seenLine, arrives = tilesOf(m, {}), {}, {}, false
+  for _, i in ipairs(inserters({m})) do if seen(i) and on[key(i.drop_position)] then
+    local from = pickOf(i)
+    if from and seen(from) then
+      local why = W.why(i)
+      if holds(from) then
+        arrives = true
+        if why and not HARMLESS[why.k] then return stands(i, why) end
+      elseif BELT[from.type] then
+        if not seenLine[from.unit_number] then
+          seenLine[from.unit_number] = true
+          local l = upstream(from)
+          if l.near then arrives = true if why and not HARMLESS[why.k] then return stands(i, why) end end
+          ways[#ways + 1] = l
+        end
+      elseif why and filtered(i) then return stands(i, why) end
+    end
+  end end
+  if arrives then return nil end
+  -- with two belts into it and no fuel on either, only what stands names the one for the fuel
+  for _, l in ipairs(ways) do
+    local found = judge(l)
+    if found and (found.k ~= 'belt' or #ways == 1) then return found end
+  end
+end
+local todo = {}
+for _, m in ipairs(s.find_entities_filtered{name = A.name, force = f, area = {{L, T}, {R, D}}}) do
+  if STATUS[m.status] == 'no_fuel' and seen(m) then todo[#todo + 1] = {m, (m.position.x - A.x) ^ 2 + (m.position.y - A.y) ^ 2} end
+end
+table.sort(todo, function(a, b) return a[2] < b[2] end)
+for n = 1, math.min(#todo, A.max) do
+  local found = back(todo[n][1])
+  if found then return helpers.table_to_json(found) end
+end
+return '{}'`;
+
+const STOOD: Record<string, string> = { no_fuel: 'it has no fuel', no_power: 'it has no power', no_minable_resources: 'no ore is left under it' };
+
+/** One sentence on what keeps fuel from the machines of that name that have none, nearest to at, inside a box a map shows; undefined: nothing to name. */
+export async function fuelWay(b: Bridge, player: string, name: string, at: Pos, box: Box): Promise<string | undefined> {
+  const r = await query(b, FUEL_WAY, { player, name, x: at.x, y: at.y, box, max: FUEL_MACHINES, max_belts: FUEL_BELTS });
+  const place = () => `${r.x}, ${r.y}`;
+  if (r?.k === 'inserter') return `Fuel: ${r.name} ${place()}: ${whyText(r.why)}.`;
+  if (r?.k === 'drill') return `Fuel: ${r.name} ${place()} stands: ${STOOD[r.status] ?? r.status}.`;
+  return r?.k === 'belt' ? `Fuel: none on the belt, which starts at ${place()} with nothing putting on it.` : undefined;
+}
+
 /** 25.5..27.5,114.5 for a straight run, else its two ends. */
 function stretch(tiles: Pos[]): string {
   const xs = tiles.map((t) => t.x), ys = tiles.map((t) => t.y);

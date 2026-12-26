@@ -9,7 +9,7 @@ import { lookUpgrade } from './routines/upgrade.ts';
 import { REPLACEABLE } from './build.ts';
 import { beltLine, beltStakes } from './belt-line.ts';
 import { beltEnds } from './belt-junk.ts';
-import { chestFeeds, feedBack } from './feed-chest.ts';
+import { chestFeeds, feedBack, fuelWay } from './feed-chest.ts';
 import { ghostGaps } from './ghost-gaps.ts';
 import { readByHand } from './by-hand.ts';
 import { readCombat } from './combat.ts';
@@ -144,6 +144,7 @@ export const READS: SenseRead[] = [
     return (await chestFeeds(s.b, s.player, c?.position ?? s.pos, 'firearm-magazine', hands(s).window)) ?? 'nothing speaks against it';
   }, () => 'only beside a chest that holds things and that an inserter empties'),
   read('feed-chest.ts', 'feedBack', (s) => feedBack(s.b, s.player, { box: s.box }), () => 'the waiting machines near, if any'),
+  read('feed-chest.ts', 'fuelWay', (s) => fuelWay(s.b, s.player, 'stone-furnace', s.pos, s.box), () => 'only beside furnaces without fuel'),
   read('ghost-gaps.ts', 'ghostGaps', (s) => ghostGaps(s.b, s.player, s.box)),
   read('by-hand.ts', 'readByHand', (s) => readByHand(s.b, s.player, s.box)),
   read('combat.ts', 'readCombat', (s) => readCombat(s.b, s.player)),
