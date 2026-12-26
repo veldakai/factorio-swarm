@@ -12,7 +12,7 @@ export type NewMachine = Pos & { name: string; at: number };
 export type CarryCell = Pos & { key: string; item: string; to: string; rows: [number, number, number, number][] };
 /** A review that was posted (tech-use.ts), or a build job of a version without projects: the board task, how many turns it had, and how it ended. */
 export type CarryNote = { task: string; key: string; /** When it was posted. */ posted: number; tries?: number; ended?: number; done?: boolean; reason?: string };
-export type CarryBook = { /** The last write of loads. */ at: number; cells: CarryCell[]; /** Machines placed lately; had: the items they got their first load of. */ young: (NewMachine & { had?: string[] })[]; jobs: CarryNote[] };
+export type CarryBook = { /** The last write of loads. */ at: number; cells: CarryCell[]; /** Machines placed lately; had: the items they got their first load of. */ young: (NewMachine & { had?: string[] })[]; jobs: CarryNote[]; /** Mall items of a version without projects that wait for the next mall project. */ wishes?: string[] };
 
 export const CELL_TILES = 40;
 export const CARRY_WRITE_MS = 60_000;

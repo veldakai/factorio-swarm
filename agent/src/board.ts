@@ -22,7 +22,7 @@ import type { Stock } from './stocks.ts';
 import type { DeadBody } from './bodies.ts';
 import { CHEST_TICKS, type Chest } from './chests.ts';
 import { madeOn, type Planets } from './planets.ts';
-import { BACK_MS, howToEnd, inNoChest, isLive, MAX_OPEN, needWords, Projects, projectText, PROVE_MS, type Opening, type Project, type TurnEnd, type Wanted } from './projects.ts';
+import { BACK_MS, howToEnd, inNoChest, isLive, MAX_OPEN, MAX_TURNS, needWords, Projects, projectText, PROVE_MS, type Opening, type Project, type TurnEnd, type Wanted } from './projects.ts';
 import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
 import { HOME } from '../../rig/src/place.ts';
@@ -458,6 +458,9 @@ export const REQUEST_KEEP_MS = 60 * 60_000;
 export const TASK_KEEP_MS = 60 * 60_000;
 /** The id of a project; a task begins with t. */
 export const PROJECT_ID = /^j\d+$/;
+/** So long after a mall project was given up no other one opens. */
+const MALL_REST_MS = 2 * 3600_000;
+const mallText = (items: string[]) => ({ key: `mall>${items.join('+')}`, items, title: 'the mall', goal: mallGoal(items) });
 /** An upgrade somebody can work at or has just finished: no other one is opened beside it. */
 const isWorked = (p: Project): boolean => !!p.tech && (p.state === 'open' || p.state === 'held' || p.state === 'proving');
 const useOpening = (u: TechUse): Opening => ({ key: `use>${u.tech}`, tech: u.tech, source: 'use', title: `the upgrade to ${u.item ?? u.tech}`, goal: useGoal(u), check: USE_CHECK });
@@ -2378,7 +2381,10 @@ export class Board {
           const proven = ps.here().filter((p) => p.state === 'proving' && p.cell); // what was carried before it was done says nothing
           addLoads(book, all.loads.filter((l) => !proven.some((p) => p.cell === keyOf(l) && l.at <= p.since)), all.placed, (l) => this.attackedThen(s, l), now);
           for (const p of proven) { const c = book.cells.find((x) => x.key === p.cell); if (c) ps.disprove(p, `${c.item} was carried to ${c.to} by hand again`); }
-          for (const { cell, sum } of due(book, (pair) => !!ps.find(`carry>${pair}`))) ps.open({ key: `carry>${pairOf(cell.key)}`, source: 'carry', cell: cell.key, title: `the end of carrying ${cell.item} to ${cell.to}`, goal: carryGoal(cell, sum), check: 'it runs and nobody carries', prove: Math.max(PROVE_MS, 2 * gapOf(sum)) });
+          for (const { cell, sum } of due(book, (pair) => !!ps.find(`carry>${pair}`))) {
+            const tries = ps.triedBefore((p) => p.cell === cell.key);
+            if (tries < MAX_TURNS) ps.open({ key: `carry>${pairOf(cell.key)}`, source: 'carry', cell: cell.key, tries, title: `the end of carrying ${cell.item} to ${cell.to}`, goal: carryGoal(cell, sum), check: 'it runs and nobody carries', prove: Math.max(PROVE_MS, 2 * gapOf(sum)) });
+          }
         });
         return true;
       });
@@ -2396,10 +2402,10 @@ export class Board {
           const again = items.filter((i) => p.items?.includes(i));
           if (again.length) p.against = { at: now, why: `the network still has no ${again.join(', ')}` };
         }
-        const more = items.filter((i) => !ps.bringing(i));
-        if (!more.length || (mall && (mall.state !== 'open' || mall.owner))) return; // somebody builds: the next one has them
-        const all = [...mall?.items ?? [], ...more].slice(0, MALL_ITEMS), text = { key: `mall>${all.join('+')}`, items: all, title: 'the mall', goal: mallGoal(all) };
-        if (mall) Object.assign(mall, text); else ps.open({ ...text, source: 'mall', check: 'a cell for each runs and the network has them' });
+        const more = this.mallWanted(ps, items);
+        if (!more.length || (mall ? mall.state !== 'open' || !!mall.owner : this.mallRests(ps))) return; // somebody builds: the next one has them
+        const all = [...mall?.items ?? [], ...more].slice(0, MALL_ITEMS);
+        if (mall) Object.assign(mall, mallText(all)); else this.openMall(ps, all);
       });
     });
   }
@@ -2464,6 +2470,7 @@ export class Board {
     const list = s.projects ?? [], ps = this.rules(s, list, researched);
     this.takeOverJobs(s, emit, ps);
     ps.tidy();
+    this.nextMall(s, ps);
     const out = f(ps);
     if (list.length || s.projects) s.projects = list;
     for (const { p, from, to, why, agent: of } of ps.moves) {
@@ -2478,19 +2485,38 @@ export class Board {
     return out;
   }
 
+  /** What waits for a mall project (CarryBook.wishes) and may have one now: the first MALL_ITEMS. None while one is not done, but for the time it is proven. */
+  private mallDue(s: State, ps: Projects): string[] { return s.carry?.wishes?.length && !ps.full() && !this.mallRests(ps) && !ps.here().some((p) => p.source === 'mall' && isLive(p) && p.state !== 'proving') ? this.mallWanted(ps, s.carry.wishes).slice(0, MALL_ITEMS) : []; }
+  /** Without what a project brings, and without what was said to be built and lacked again for MAX_TURNS turns in a day. */
+  private mallWanted(ps: Projects, items: string[]): string[] { return items.filter((i) => !ps.bringing(i) && ps.triedBefore((p) => p.source === 'mall' && !!p.items?.includes(i)) < MAX_TURNS); }
+  /** After a mall project nobody could build the next one waits: it would fail for the same cause. */
+  private mallRests(ps: Projects): boolean { return ps.here().some((p) => p.source === 'mall' && p.state === 'given_up' && p.until?.at !== undefined && this.now() - p.since < MALL_REST_MS); }
+  private openMall(ps: Projects, items: string[]): Project | undefined {
+    const p = ps.open({ ...mallText(items), source: 'mall', check: 'a cell for each runs and the network has them', tries: ps.triedBefore((q) => q.source === 'mall' && !!q.items?.some((i) => items.includes(i))) });
+    return 'id' in p ? p : undefined;
+  }
+  /** Opens the next mall project for what waits. */
+  private nextMall(s: State, ps: Projects): Project | undefined {
+    const items = this.mallDue(s, ps), p = items.length ? this.openMall(ps, items) : undefined;
+    if (p) { s.carry!.wishes = this.mallWanted(ps, s.carry!.wishes!); if (!s.carry!.wishes.length) delete s.carry!.wishes; }
+    return p;
+  }
+
   /** The build jobs a version without projects posted: each becomes a project, and its task is closed. Its ledger stays, so that version posts them again. */
   private takeOverJobs(s: State, emit: (e: Omit<BoardEvent, 'at'>) => void, ps: Projects): void {
     for (const j of s.carry?.jobs ?? []) {
       const t = j.ended === undefined ? s.tasks.find((x) => x.id === j.task) : undefined;
       if (!t || t.goal.startsWith(REVIEW)) continue;
-      const items = mallItems(j.key).slice(0, MALL_ITEMS), cell = s.carry!.cells.find((c) => c.key === j.key), pair = pairOf(j.key), use = s.techs?.uses.find((u) => techKey(u.tech) === j.key);
-      const o: Opening | undefined = items.length ? { key: `mall>${items.join('+')}`, items, source: 'mall', title: 'the mall', goal: mallGoal(items), check: 'a cell for each runs and the network has them' }
+      const items = mallItems(j.key), cell = s.carry!.cells.find((c) => c.key === j.key), pair = pairOf(j.key), use = s.techs?.uses.find((u) => techKey(u.tech) === j.key);
+      const wait = [...new Set([...s.carry!.wishes ?? [], ...items.filter((i) => !ps.bringing(i))])];
+      if (items.length && wait.length) s.carry!.wishes = wait;
+      const o: Opening | undefined = items.length ? undefined
         : use ? useOpening(use) : j.key.startsWith('tech>') ? undefined
         : pair.startsWith('robots>') ? { key: pair, source: 'robots', title: `robots for network ${pair.slice(7)}`, goal: t.goal, check: 'more than 5% of the robots are free, and few wait at the roboports' }
         : { key: `carry>${pair}`, source: 'carry', cell: j.key, title: `the end of carrying ${pair.replace('>', ' to ')}`, goal: cell ? carryGoal(cell, sumOf(cell)) : t.goal.split(' Build what')[0]!, check: 'it runs and nobody carries', prove: Math.max(PROVE_MS, cell ? 2 * gapOf(sumOf(cell)) : 0) };
-      const p = o && ps.open(o), is = p && ('id' in p ? p : p.same);
+      const p = items.length ? this.nextMall(s, ps) ?? { refused: 'it waits', same: items.map((i) => ps.bringing(i)).find((x) => x) } : o && ps.open(o), is = p && ('id' in p ? p : p.same);
       if (p && 'id' in p) { p.opened = j.posted; if (t.state === 'claimed' && t.agent) ps.take(p, t.agent); }
-      t.state = 'done'; t.reason = is ? `now project ${is.id}` : 'comes as a project when it is due again'; delete t.agent; delete t.since;
+      t.state = 'done'; t.reason = is ? `now project ${is.id}${items.length > MALL_ITEMS ? ', the rest follows' : ''}` : 'comes as a project when it is due again'; delete t.agent; delete t.since;
       emit({ kind: 'task_closed', task: t.id, agent: 'team', reason: t.reason });
       s.carry!.jobs = s.carry!.jobs.filter((x) => x !== j);
     }
@@ -2502,12 +2528,12 @@ export class Board {
     const chests = (s.chests ?? []).filter((c) => !c.feeds), f = this.techFacts(s), d = p.tech ? this.gameData ??= loadGameData() : undefined, u = p.tech ? s.techs?.uses.find((x) => x.tech === p.tech) : undefined;
     const holds = (w: Wanted) => f.stock.get(w.what) ?? 0;
     const lies = (w: Wanted) => chests.filter((c) => c.items[w.what]).sort((a, b) => b.items[w.what]! - a.items[w.what]!).slice(0, 3).map((c) => `${c.items[w.what]} in the ${c.name} at ${c.x}, ${c.y}`).join('; ');
-    const w = p.brings, made = w?.kind === 'item' ? madeOn(s.planets, this.surface, w.what) : undefined;
+    const fights = !!p.owner && s.combat?.by === p.owner, w = p.brings, made = w?.kind === 'item' ? madeOn(s.planets, this.surface, w.what) : undefined;
     const now = w?.kind === 'item' && !inNoChest(w) ? `${holds(w)}${w.count ? ` of ${w.count}` : ''} in the chests` : u && d ? useNow(u, f, d, p.stands) : '';
-    const how = w ? howToEnd(w) ?? (made ? `ask with board_request to have it sent from ${made.surface}, where ${made.n} a minute are made.` : 'mend, feed or enlarge what makes it, or build that where nothing does. Put it into a chest of the team.')
+    const how = w ? howToEnd(w, fights) ?? (made ? `ask with board_request to have it sent from ${made.surface}, where ${made.n} a minute are made.` : 'mend, feed or enlarge what makes it, or build that where nothing does. Put it into a chest of the team.')
       : p.cell ? carryHow(...pairOf(p.cell).split('>') as [string, string], researched.includes(LASER)) : p.source === 'mall' ? MALL_HOW : u ? USE_HOW : '';
     const next = p.needs?.kind === 'item' && !p.needs.child && holds(p.needs) ? `Next step: fetch ${needWords(p.needs)}, they lie in chests: ${lies(p.needs)}.` : '';
-    return projectText(p, (s.projects ?? []).filter((q) => (q.surface ?? HOME) === this.surface), { ...(now ? { now } : {}), ...(how ? { how } : {}), ...(next ? { next } : {}) });
+    return projectText(p, (s.projects ?? []).filter((q) => (q.surface ?? HOME) === this.surface), { ...(now ? { now } : {}), ...(how ? { how } : {}), ...(next ? { next } : {}), fights });
   }
 
   /** What became of the reviews. */
@@ -2570,8 +2596,10 @@ export class Board {
         const due = ps.here().some(isWorked) ? undefined : nextUse(s.techs!, f, () => d, (tech) => !!ps.find(`use>${tech}`)), p = due && ps.open({ ...useOpening(due), ...(due.item && d.tiers[due.item] ? { stands: chance(due.item, due.tech, f, d).old } : {}) });
         if (!due || !p || !('id' in p)) return;
         delete due.rest; delete due.wake; delete due.failed;
-        const short = due.why ? useWord(due, 'blocked', due.why, f, d).short : undefined; // what stopped it before there were projects
-        if (short) ps.need(p, { kind: 'item', what: short.item, count: short.count }, due.why!);
+        if (!due.why) return; // what stopped it before there were projects
+        const why = due.why, short = useWord(due, 'blocked', why, f, d, p.stands).short;
+        if (short) ps.need(p, { kind: 'item', what: short.item, ...(short.count ? { count: short.count } : {}) }, why);
+        ps.heard(p, why);
       }, researched);
       const book = s.techs!, next = book.review ? undefined : nextReview(book, researched, f, d, now); // read here: onProjects puts a checked copy in its place
       if (!next || !(next.fresh || paced(book))) return;
@@ -2632,10 +2660,10 @@ export class Board {
   private hasJob(s: State, agent: string, free: boolean | 'unit', researched?: string[]): boolean {
     const jobs = (s.carry?.jobs ?? []).filter((j) => j.ended === undefined), reviews = jobs.length ? this.reviews(s) : [];
     if (reviews.length < jobs.length || (free ? reviews.length : reviews.some((t) => t.agent === agent))) return true;
-    if (!s.projects?.length) return false;
-    const seq = s.seq, ps = this.rules(s, structuredClone(s.projects), researched);
+    if (!s.projects?.length && !s.carry?.wishes?.length) return false;
+    const seq = s.seq, ps = this.rules(s, structuredClone(s.projects ?? []), researched);
     ps.tidy();
-    const out = ps.moves.length > 0 || (free ? !!ps.heldBy(agent) || !!this.nextProject(s, ps, agent, free) || ps.here().some((p) => p.owner === agent && p.behind !== undefined) : ps.behind(agent));
+    const out = ps.moves.length > 0 || this.mallDue(s, ps).length > 0 || (free ? !!ps.heldBy(agent) || !!this.nextProject(s, ps, agent, free) || ps.here().some((p) => p.owner === agent && p.behind !== undefined) : ps.behind(agent));
     s.seq = seq;
     return out;
   }
@@ -2665,8 +2693,9 @@ export class Board {
         if (!p || p.state !== 'held' || p.owner !== agent) return { ok: false, reason: p ? `project ${id} is not in your hands (${p.state}${p.owner ? `, ${p.owner}` : ''})` : `no project ${id}` };
         const u = p.tech && end.status ? s.techs?.uses.find((x) => x.tech === p.tech) : undefined;
         if (u) {
-          const w = useWord(u, end.status!, end.reason, this.techFacts(s), this.gameData ??= loadGameData());
-          end = { ...end, status: w.over ? 'done' : w.short || end.status === 'blocked' ? 'blocked' : 'goes_on', got: w.got, ...(w.short && (!end.want || end.want.what === w.short.item) ? { want: { kind: 'item', what: w.short.item, count: end.want?.count ?? w.short.count } } : {}) };
+          const w = useWord(u, end.status!, end.reason, this.techFacts(s), this.gameData ??= loadGameData(), p.stands);
+          const count = end.want?.count ?? w.short?.count;
+          end = { ...end, status: w.over ? 'done' : w.short || end.status === 'blocked' ? 'blocked' : 'goes_on', got: w.got, ...(w.short && (!end.want || end.want.what === w.short.item) ? { want: { kind: 'item', what: w.short.item, ...(count ? { count } : {}) } } : {}) };
         }
         ps.ended(p, end);
         if (!turn && p.owner === agent) p.said = true;

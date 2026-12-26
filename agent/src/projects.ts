@@ -40,8 +40,10 @@ export const inNoChest = (n: Wanted): boolean => n.kind === 'item' && (n.what ==
 export const needWords = (n: Wanted): string => (n.kind === 'item' ? `${n.count && !inNoChest(n) ? `${n.count} ` : ''}${n.what}` : n.kind === 'technology' ? `the technology ${n.what}` : n.kind === 'place' ? `the place at ${n.what} to be cleared` : JSON.stringify(n.what));
 
 const NESTS = /\b(?:nests?|biters?|spitters?|spawners?|worms?|demolishers?|enem(?:y|ies))\b/i;
+/** The words of a report around the enemies it names. */
+const nestsIn = (text: string): string | undefined => { const t = text.replace(/\s+/g, ' ').trim(), m = NESTS.exec(t); return m ? t.slice(Math.max(0, m.index - 120), m.index + 60) : undefined; };
 /** Nests are for the combat role (docs/team.md): only its holder has the playbook. */
-const nestText = (fights?: boolean): string => (fights ? 'Nests there: clear them as playbook combat says, the dry run first.'
+export const nestText = (fights?: boolean): string => (fights ? 'Nests there: clear them as playbook combat says, the dry run first.'
   : 'Nests and biters there are for the agent with the combat role: ask it with board_request (the lead gives the role when nobody has it), and do not go near them yourself.');
 /** How what no chest holds is come by; undefined for an item of a chest or bag. */
 export function howToEnd(n: Wanted, fights?: boolean): string | undefined {
@@ -66,7 +68,8 @@ export type Project = {
   /** What a child is to bring about: known by the chests and the research. */ brings?: Wanted;
   state: Life; since: number; opened: number;
   /** Turns, and the time they took (ms), since it was opened, came back or got on. */ tries: number; worked: number;
-  /** The last word on it. */ last?: string; deaths?: string[];
+  /** The last word on it. */ last?: string; deaths?: string[]; /** The last report that named enemies: said until its place is cleared. */ nests?: string;
+  /** Needs that were met, and when. The first time its turns count anew; given up for one of them again within BACK_MS, only the day brings it back. */ came?: (Wanted & { at: number })[];
   /** When an order or a job that comes first took its owner off it. */ behind?: number;
   prove?: number; /** While it is proven: the last sign that the cause is still there. */ against?: { at: number; why: string };
   /** Given up: it comes back when the need is met, or from at on. */ until?: { need?: Wanted; at?: number }; gaveUp?: number;
@@ -80,7 +83,7 @@ export type Facts = {
   now: number; surface: string; /** How many the team's chests hold. */ stock: (item: string) => number; researched?: string[];
   seen: (agent: string) => number | undefined; /** Not on this surface, or in the combat role. */ gone: (agent: string) => boolean; newId: () => string;
 };
-export type Opening = Pick<Project, 'key' | 'title' | 'goal' | 'check' | 'source'> & Partial<Pick<Project, 'owner' | 'for' | 'brings' | 'prove' | 'items' | 'cell' | 'tech' | 'stands'>>;
+export type Opening = Pick<Project, 'key' | 'title' | 'goal' | 'check' | 'source'> & Partial<Pick<Project, 'owner' | 'for' | 'brings' | 'prove' | 'items' | 'cell' | 'tech' | 'stands' | 'tries' | 'nests'>>;
 /** How a turn on it ended. want: what it waits for. got: it got on, so its turns count anew. */
 export type TurnEnd = { status?: 'done' | 'blocked' | 'goes_on'; reason: string; want?: Wanted; got?: boolean; /** Where the agent died in it. */ died?: string; ms?: number };
 
@@ -116,9 +119,12 @@ export class Projects {
 
   private set(p: Project, to: Life, why: string, agent = p.owner): void {
     const from = p.state;
-    p.state = to; p.since = this.f.now; p.last = cut(why, LAST_CHARS);
-    this.moves.push({ p, from, to, why: p.last, ...(agent ? { agent } : {}) });
+    p.state = to; p.since = this.f.now; this.heard(p, why);
+    this.moves.push({ p, from, to, why: p.last!, ...(agent ? { agent } : {}) });
   }
+
+  /** The turns of what was said to be done in the last day and whose cause shows again: it did not hold, so they count on. */
+  triedBefore(same: (p: Project) => boolean): number { return Math.max(0, ...this.here().filter((p) => p.state === 'done' && this.f.now - p.since < BACK_MS && same(p)).map((p) => p.tries)); }
 
   /** Opens a project. Refused, with the reason and the one there is, when its cause has one that is not done, or when there are MAX_OPEN. */
   open(o: Opening): Project | { refused: string; same?: Project } {
@@ -127,7 +133,7 @@ export class Projects {
     return o.source !== 'need' && this.full() ? { refused: `${MAX_OPEN} projects are open here already` } : this.add(o);
   }
   private add(o: Opening): Project {
-    const p: Project = { id: this.f.newId(), ...o, title: cut(o.title, 80), goal: cut(o.goal, GOAL_CHARS), ...(this.f.surface === HOME ? {} : { surface: this.f.surface }), state: 'open', since: this.f.now, opened: this.f.now, tries: 0, worked: 0 };
+    const p: Project = { id: this.f.newId(), ...o, title: cut(o.title, 80), goal: cut(o.goal, GOAL_CHARS), ...(this.f.surface === HOME ? {} : { surface: this.f.surface }), state: 'open', since: this.f.now, opened: this.f.now, tries: o.tries ?? 0, worked: 0 };
     this.all.push(p);
     this.moves.push({ p, to: 'open', why: p.goal, ...(p.owner ? { agent: p.owner } : {}) });
     return p;
@@ -156,33 +162,41 @@ export class Projects {
     if (p.state === 'held') { this.set(p, 'open', why, agent); if (last) p.last = last; } else this.moves.push({ p, from: p.state, to: p.state, why, ...(agent ? { agent } : {}) });
   }
 
+  /** An agent's word on it. */
+  heard(p: Project, why: string): void { p.last = cut(why, LAST_CHARS); p.nests = nestsIn(why) ?? p.nests; if (!p.nests) delete p.nests; }
+
   /** A turn on it ended, or its owner said what became of it. */
   ended(p: Project, e: TurnEnd): void {
     if (p.state !== 'held') return;
     if (e.got) { p.tries = 0; p.worked = 0; }
-    p.tries++; p.worked += e.ms ?? 0; p.last = cut(e.reason, LAST_CHARS);
+    p.tries++; p.worked += e.ms ?? 0; this.heard(p, e.reason);
     if (e.died !== undefined) {
       const there = p.deaths?.find((d) => near(d, e.died!));
       p.deaths = [...p.deaths ?? [], e.died];
       if (p.deaths.length >= MAX_DEATHS) return this.giveUp(p, `${p.deaths.length} deaths${there ? ` at ${e.died}` : ''}: ${e.reason}`, there ? { kind: 'place', what: e.died } : undefined);
     } else if (e.status === 'done') { delete p.needs; delete p.against; return this.set(p, 'proving', e.reason); }
-    else if (e.status === 'blocked' && e.want) this.need(p, e.want, e.reason);
-    if ((p.state as Life) === 'held' && (p.tries >= MAX_TURNS || p.worked >= MAX_WORK_MS)) this.giveUp(p, `not done in ${p.tries} turns: ${e.reason}`, p.needs && p.needs.kind !== 'other' ? p.needs : undefined);
+    else if (p.tries >= MAX_TURNS || p.worked >= MAX_WORK_MS) { // also when it only waits again and again
+      const need = e.status === 'blocked' && e.want ? e.want : p.needs;
+      return this.giveUp(p, `not done in ${p.tries} turns: ${e.reason}`, need && need.kind !== 'other' ? need : undefined);
+    } else if (e.status === 'blocked' && e.want) this.need(p, e.want, e.reason);
   }
 
-  private met(w: Wanted): boolean {
-    return w.kind === 'item' ? !inNoChest(w) && this.f.stock(w.what) >= (w.count ?? 1) : w.kind === 'technology' ? !!this.f.researched?.includes(w.what)
-      : w.kind === 'place' && this.here().some((p) => p.state === 'done' && sameKey(p.key, keyFor(w)));
+  /** since: a place counts as cleared only by what was done after that. */
+  private met(w: Wanted, since = this.f.now): boolean {
+    return w.kind === 'item' ? !inNoChest(w) && this.f.stock(w.what) >= (w.count ?? 1) : w.kind === 'technology' ? !!this.f.researched?.includes(w.what) || this.here().some((p) => p.state === 'done' && p.key === keyFor(w)) // not every agent has seen it
+      : w.kind === 'place' && this.here().some((p) => p.state === 'done' && p.since >= since && sameKey(p.key, keyFor(w)));
   }
 
   /** It lacks this: the next step is to fetch it when the chests hold it, else it waits for a project that brings it. */
   need(p: Project, want: Wanted, why: string): void {
     const w: Wanted = { kind: want.kind, what: want.what, ...(want.count ? { count: want.count } : {}) }, had = p.needs && sameWant(p.needs, w) ? p.needs.fetched ?? 0 : 0;
     p.needs = w;
+    p.nests = nestsIn(w.what) ?? nestsIn(why) ?? p.nests;
+    if (!p.nests) delete p.nests;
     if (w.kind === 'other') return;
     if (w.kind !== 'place' && this.met(w)) {
       p.needs.fetched = had + 1;
-      if (w.kind === 'item' && had >= FETCHES) this.giveUp(p, `the chests hold ${needWords(w)}, but not for this: ${why}`, { ...w, count: this.f.stock(w.what) + (w.count ?? 1) });
+      if (w.kind === 'item' && had >= FETCHES) this.giveUp(p, `the chests hold ${needWords(w)}, but not for this: ${why}`); // more of it says nothing: only the day counts
       return;
     }
     const child = this.childFor(p, w, why);
@@ -203,7 +217,7 @@ export class Projects {
       if (had.brings && (w.count ?? 0) > (had.brings.count ?? 0)) Object.assign(had, childText({ ...had.brings, ...(w.count ? { count: w.count } : {}) }));
       return had;
     }
-    return this.add({ key, source: 'need', for: p.id, ...(p.owner ? { owner: p.owner } : {}), ...childText(w) });
+    return this.add({ key, source: 'need', for: p.id, ...(p.owner ? { owner: p.owner } : {}), ...(p.nests ? { nests: p.nests } : {}), ...childText(w) });
   }
 
   /** The cause is gone: it is done now, and what waited for it goes on. */
@@ -211,23 +225,39 @@ export class Projects {
     const up = this.parents(p);
     this.set(p, 'done', why);
     delete p.needs; delete p.behind;
-    for (const q of up) if (q.state === 'waits' || q.state === 'given_up') this.wake(q, `${needWords(q.needs!)} is there: ${why}`);
+    for (const q of up) if (q.state === 'waits' || (q.state === 'given_up' && q.until?.need)) this.wake(q, `${needWords(q.needs!)} is there: ${why}`);
   }
   private wake(q: Project, why: string): void {
-    delete q.needs?.child; delete q.needs?.fetched;
-    if (q.state === 'given_up') this.fresh(q);
+    const need = q.needs;
+    if (need?.kind === 'place') delete q.nests; // cleared
+    delete need?.child; delete need?.fetched;
+    const { deaths } = q, first = !!need && need.kind !== 'other' && !this.cameFor(q, need);
+    if (q.state === 'given_up' || first) this.fresh(q, need); // a thing it got for the first time: it gets on
+    if (deaths && q.state === 'waits') q.deaths = deaths;
     this.set(q, 'open', why);
   }
-  private fresh(p: Project): void { p.tries = 0; p.worked = 0; delete p.until; delete p.deaths; }
+  private cameFor(p: Project, need: Wanted): boolean { return !!p.came?.some((w) => sameWant(w, need) && this.f.now - w.at < BACK_MS); }
+  /** need: what was met and lets it go on. */
+  private fresh(p: Project, need?: Wanted): void {
+    const came = (p.came ?? []).filter((w) => this.f.now - w.at < BACK_MS && !(need && sameWant(w, need)));
+    if (need) came.push({ kind: need.kind, what: need.what, at: this.f.now });
+    if (came.length) p.came = came; else delete p.came;
+    p.tries = 0; p.worked = 0; delete p.until; delete p.deaths; delete p.needs?.fetched;
+  }
 
   /** The cause showed again while the result was to hold. */
-  disprove(p: Project, why: string): void { if (p.state === 'proving') this.set(p, 'open', `it did not hold: ${why}`); }
+  disprove(p: Project, why: string): void {
+    if (p.state !== 'proving') return;
+    if (p.tries >= MAX_TURNS || p.worked >= MAX_WORK_MS) this.giveUp(p, `not done in ${p.tries} turns, the last time it did not hold: ${why}`);
+    else this.set(p, 'open', `it did not hold: ${why}`);
+  }
 
   /** linked: it comes back with the child it waits for. From the second time on the lead is told, once for all that wait for it. */
   giveUp(p: Project, why: string, need?: Wanted, linked = false): void {
     const agent = p.owner, up = this.parents(p);
-    if (need && this.met(need)) need = undefined; // it is there already and did not help: only the day counts
-    p.until = { ...(need ? { need: { kind: need.kind, what: need.what, ...(need.count ? { count: need.count } : {}) } } : {}), ...(linked ? {} : { at: this.f.now + BACK_MS }) };
+    // it is there already, or came in the last day, and did not help: only the day counts
+    if (need && (this.met(need) || this.cameFor(p, need))) need = undefined;
+    p.until = { ...(need ? { need: { kind: need.kind, what: need.what, ...(need.count ? { count: need.count } : {}) } } : {}), ...(linked && need ? {} : { at: this.f.now + BACK_MS }) };
     delete p.owner; delete p.behind; delete p.said;
     if (!linked) p.gaveUp = (p.gaveUp ?? 0) + 1;
     this.set(p, 'given_up', why, agent);
@@ -235,10 +265,11 @@ export class Projects {
     for (const q of up) if (q.state === 'waits') this.giveUp(q, `${needWords(q.needs!)} cannot be had now: ${p.last}`, q.needs, true);
   }
 
-  private back(p: Project, why: string): void {
-    this.fresh(p);
+  private back(p: Project, why: string, need?: Wanted): void {
+    this.fresh(p, need);
+    if (p.needs?.child && (this.get(p.needs.child)?.state ?? 'done') === 'done') delete p.needs.child;
     this.set(p, 'open', why);
-    for (const q of this.parents(p)) if (q.state === 'given_up') { this.fresh(q); this.set(q, 'waits', `${p.id} is tried again`); }
+    for (const q of this.parents(p)) if (q.state === 'given_up' && q.until?.need) { this.fresh(q); this.set(q, 'waits', `${p.id} is tried again`); }
   }
 
   /** What time and the facts change: owners that are gone, needs that are met, results that held, what comes back. */
@@ -250,15 +281,15 @@ export class Projects {
       else if (at !== undefined && now - at >= SILENT_MS) this.release(p, `no sign of ${p.owner} for ${SILENT_MS / 60_000} min`);
       else if (p.behind !== undefined && now - p.behind >= BEHIND_MS) this.release(p, `${p.owner} has had something else to do for ${BEHIND_MS / 60_000} min`);
     }
-    for (const p of this.here()) if (p.state !== 'done' && p.brings && this.met(p.brings)) this.finish(p, p.brings.kind === 'item' ? `the chests hold ${this.f.stock(p.brings.what)} ${p.brings.what}` : `${p.brings.what} is researched`);
+    for (const p of this.here()) if (p.state !== 'done' && p.brings && this.met(p.brings, p.opened)) this.finish(p, p.brings.kind === 'item' ? `the chests hold ${this.f.stock(p.brings.what)} ${p.brings.what}` : `${p.brings.what} is researched`);
     for (const p of this.here()) {
       if (p.state === 'proving' && now - p.since >= (p.prove ?? PROVE_MS)) {
         if (p.against && now - p.against.at <= (p.prove ?? PROVE_MS) / 2) this.disprove(p, p.against.why);
         else this.finish(p, p.last ?? 'it held');
-      } else if (p.state === 'waits' && p.needs && this.met(p.needs)) this.wake(p, `${needWords(p.needs)} is there`);
+      } else if (p.state === 'waits' && p.needs && this.met(p.needs, p.since)) this.wake(p, `${needWords(p.needs)} is there`);
       else if (p.state === 'given_up' && !(p.source === 'need' && !this.parents(p).length)) {
         const waiting = 1 + this.parents(p).length, room = this.here().filter(isLive).length + waiting <= Math.max(MAX_OPEN, waiting);
-        if (room && p.until?.need && this.met(p.until.need)) { delete p.needs?.child; this.back(p, `${needWords(p.until.need)} is there`); }
+        if (room && p.until?.need && this.met(p.until.need, p.since)) { delete p.needs?.child; this.back(p, `${needWords(p.until.need)} is there`, p.until.need); }
         else if (room && p.until?.at !== undefined && now >= p.until.at) this.back(p, 'a day is over');
       }
     }
@@ -279,11 +310,14 @@ function childText(w: Wanted): Pick<Project, 'title' | 'goal' | 'check' | 'bring
 }
 
 /** What its owner is told, in the turn text only. now, how: what the board knows of its cause. */
-export function projectText(p: Project, list: Project[], o: { now?: string; how?: string; /** The next step, when the board knows it. */ next?: string } = {}): string {
+export function projectText(p: Project, list: Project[], o: { now?: string; how?: string; /** The next step, when the board knows it. */ next?: string; /** The reader holds the combat role. */ fights?: boolean } = {}): string {
   const up = list.filter((q) => q.needs?.child === p.id && q.state === 'waits'), others = list.filter((q) => q !== p && q.state === 'held' && !up.includes(q)).slice(0, 3);
+  // beside a nest only the combat role goes: said for its need, its last words and its deaths, and for the words of a teammate in its goal
+  const nests = p.nests ?? nestsIn(`${p.needs?.what ?? ''} ${p.goal}`), told = (text?: string): boolean => !!text && text.replace(/\.\.\.$/, '').includes(nests!.trim());
+  const care = nests && !o.how?.includes(nestText(o.fights)) ? [`CARE: ${nestText(o.fights)}${told(p.last) || told(p.goal) ? '' : ` Reported (data): ${JSON.stringify(nests)}.`}`] : [];
   const lines = [`Project ${p.id}, yours. GOAL: ${p.goal}`,
     `${up.length ? `WHY: ${up.map((q) => `${q.title} (${q.id})`).join(', ')} wait${up.length > 1 ? '' : 's'} for it. ` : ''}DONE WHEN: ${p.check}.${o.now ? ` NOW: ${o.now}.` : ''}`,
-    ...(p.last ? [`LAST (data): ${JSON.stringify(cut(p.last, 160))}.`] : []), ...(o.how ? [`HOW: ${o.how}`] : []),
+    ...(p.last ? [`LAST (data): ${JSON.stringify(p.last)}.`] : []), ...(o.how ? [`HOW: ${o.how}`] : []), ...care,
     `${o.next ?? 'Do the next step.'} Stopped? finish_task blocked with waits_for: ITEM COUNT, a technology or a place. Not finished: goes_on. Finished and seen working: done.`];
   const rest = [...up.map((q) => `${q.id} waits for this`), ...others.map((q) => `${q.id} ${q.owner}`)];
   return [...lines, ...(rest.length ? [`Others: ${rest.join('; ')}.`] : [])].join('\n');

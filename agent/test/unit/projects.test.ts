@@ -12,7 +12,7 @@ import { Board, type BoardEvent } from '../../src/board.ts';
 import { CARRY_OPEN_MS, CARRY_WINDOW_MS, CARRY_WRITE_MS } from '../../src/carry.ts';
 import { runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
-import { BACK_MS, BEHIND_MS, FETCHES, MAX_OPEN, MAX_TURNS, MAX_WORK_MS, Projects, projectText, PROVE_MS, sameKey, SAME_PLACE_TILES, SILENT_MS, type Project, type TurnEnd, type Wanted } from '../../src/projects.ts';
+import { BACK_MS, BEHIND_MS, FETCHES, MAX_OPEN, MAX_TURNS, MAX_WORK_MS, Projects, nestText, projectText, PROVE_MS, sameKey, SAME_PLACE_TILES, SILENT_MS, type Project, type TurnEnd, type Wanted } from '../../src/projects.ts';
 import { Team } from '../../src/team.ts';
 import { ToolRegistry, type Hands } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -60,13 +60,83 @@ test('a missing thing becomes a child of the same owner; done, it wakes its pare
   assert.deepEqual([p.state, p.needs!.fetched, w.list.length], ['held', 1, 3], 'the chests hold it: fetching is the next step, no child');
 });
 
-test('what the chests hold and is named again after two turns of fetching is there for something else: given up until there is more', () => {
+test('what the chests hold and is named again after two turns of fetching is there for something else: given up for a day, however much there is by then', () => {
   const w = world(), p = w.open('a');
   w.stock.coal = 50;
   for (let i = 0; i < FETCHES; i++) w.turn('kit', p.id, { status: 'blocked', want: item('coal', 50) });
   assert.equal(p.state, 'held');
   w.turn('kit', p.id, { status: 'blocked', want: item('coal', 50) });
-  assert.deepEqual([p.state, p.until!.need!.count], ['given_up', 100]);
+  assert.deepEqual([p.state, p.until], ['given_up', { at: w.now + BACK_MS }]);
+  w.stock.coal = 5000; w.now += BACK_MS - 1; w.op(() => {}); assert.equal(p.state, 'given_up');
+  w.now++; w.op(() => {}); assert.equal(p.state, 'open');
+  w.turn('kit', p.id, { status: 'blocked', want: item('coal', 50) }); assert.equal(p.state, 'held', 'fetching is tried anew');
+});
+
+test('a stock that grows by one every 5 minutes: three turns in six hours and no message, with and without a count', () => {
+  for (const want of [{ kind: 'item', what: 'coal' }, item('coal', 1)] as Wanted[]) {
+    const w = world(), p = w.open('a');
+    let turns = 0;
+    for (let m = 0; m < 6 * 60; m += 5) { w.now += 5 * MIN; w.stock.coal = 1 + m / 5; if (w.take('kit')) { turns++; w.op((ps) => ps.ended(p, { status: 'blocked', reason: 'no coal for this', want })); } }
+    assert.deepEqual([turns, w.tells.length, p.state], [FETCHES + 1, 0, 'given_up']);
+  }
+});
+
+test('a need that is met brings it back once a day; named again it waits for the day', () => {
+  const w = world(), p = w.open('a');
+  w.turn('kit', p.id, { status: 'blocked', want: item('brick') }); for (let i = 0; i < MAX_TURNS; i++) w.turn('kit', 'j2', {});
+  assert.equal(w.states(), 'j1 given_up, j2 given_up');
+  w.stock.brick = 10; w.op(() => {}); assert.equal(w.states(), 'j1 open, j2 done');
+  w.stock.brick = 0;
+  w.turn('kit', p.id, { status: 'blocked', want: item('brick') }); for (let i = 0; i < MAX_TURNS; i++) w.turn('kit', 'j3', {});
+  assert.deepEqual([p.state, p.until], ['given_up', { at: w.now + BACK_MS }]);
+  w.stock.brick = 10; w.op(() => {}); assert.equal(p.state, 'given_up');
+  w.now += BACK_MS; w.op(() => {}); assert.equal(p.state, 'open');
+});
+
+test('a done that does not hold is a turn: given up after MAX_TURNS of them', () => {
+  const w = world(), p = w.open('a');
+  for (let i = 1; i <= MAX_TURNS; i++) { w.turn('kit', p.id, { status: 'done', reason: 'it runs' }); assert.equal(p.state, 'proving'); w.now += MIN; w.op((ps) => ps.disprove(p, 'carried again')); assert.equal(p.state, i < MAX_TURNS ? 'open' : 'given_up'); }
+  assert.match(p.last!, /^not done in 8 turns, the last time it did not hold: carried again$/);
+  const q = w.open('b');
+  for (let i = 1; i < MAX_TURNS; i++) w.turn('kit', q.id, { status: 'goes_on' });
+  w.turn('kit', q.id, { status: 'done' }); w.now += PROVE_MS; w.op(() => {}); assert.equal(q.state, 'done', 'one that holds is done, also at the last turn');
+});
+
+test('one need after the other is getting on; the same one again and again is not: given up at the 8th turn, also while it only waits', () => {
+  const w = world(), p = w.open('a');
+  const round = (what: string) => { w.turn('kit', p.id, { status: 'blocked', want: item(what) }); if (p.state === 'waits') { w.stock[what] = 10; w.op(() => {}); w.stock[what] = 0; } };
+  for (let i = 0; i < 2 * MAX_TURNS; i++) round(`part-${i}`);
+  assert.equal(p.state, 'open');
+  let n = 0;
+  while (p.state === 'open' && n < 50) { round('coal'); n++; }
+  assert.deepEqual([p.state, n, p.until], ['given_up', 1 + MAX_TURNS, { at: w.now + BACK_MS }]);
+});
+
+test('a place counts as cleared only by what was done after it was named', () => {
+  const w = world(), p = w.open('a'), place: Wanted = { kind: 'place', what: '300, 40' };
+  w.turn('kit', p.id, { status: 'blocked', want: place }); w.turn('kit', 'j2', { status: 'done' }); w.now += PROVE_MS; w.op(() => {});
+  assert.equal(w.states(), 'j1 open, j2 done');
+  w.now += MIN; w.turn('kit', p.id, { status: 'blocked', want: place }); w.now += MIN; w.op(() => {});
+  assert.equal(w.states(), 'j1 waits, j2 done, j3 open');
+});
+
+test('beside a nest: the need, the last word and a death each bring the line that only the combat role goes near', () => {
+  const others = /CARE: Nests and biters there are for the agent with the combat role: ask it with board_request .*do not go near them yourself\./, fighter = /CARE: Nests there: clear them as playbook combat says/;
+  const w = world(), text = (p: Project, fights = false) => projectText(p, w.list, { fights });
+  const need = w.open('a'), word = w.open('b'), death = w.open('c'), quiet = w.open('d');
+  for (const p of w.list) assert.doesNotMatch(text(p), /CARE/);
+  w.turn('kit', need.id, { status: 'blocked', reason: 'the way is shut', want: { kind: 'other', what: 'the nests at 300, 40' } });
+  assert.match(text(need), others); assert.match(text(need), /Reported \(data\): "the nests at 300, 40"/); assert.match(text(need, true), fighter);
+  w.op((ps) => ps.take(word, 'juno')); w.op((ps) => ps.ended(word, { status: 'goes_on', reason: `${'the belt is long '.repeat(15)}and ends past a nest` }));
+  assert.match(text(word), others); assert.match(text(word), /Reported \(data\): ".*past a nest"/, 'also when the last word is cut before it');
+  w.op((ps) => ps.take(death, 'pax')); w.op((ps) => ps.ended(death, { reason: 'I died at 300, 40 (probably killed by big-biter x3); my bag was lost', died: '300, 40' }));
+  assert.match(text(death), others);
+  w.op((ps) => ps.ended(death, { status: 'blocked', reason: 'no belts', want: item('transport-belt') })); // the next word does not name them
+  assert.match(text(death), others); assert.match(text(w.list.at(-1)!), others, 'nor does the project for what is missing forget them');
+  w.op((ps) => ps.take(quiet, 'otto')); w.op((ps) => ps.ended(quiet, { status: 'goes_on', reason: 'half of it stands' }));
+  assert.doesNotMatch(text(quiet), /CARE/);
+  const place = projectText(need, w.list, { how: `${nestText(false)} Trees.` });
+  assert.doesNotMatch(place, /CARE/, 'said once');
 });
 
 test('given up although what it named lies in the chests: only the day brings it back, not the next look', () => {
@@ -322,6 +392,96 @@ test('a board of before: open build jobs become projects with their holder, thei
   const [use, bricks] = s.board.projects().slice(4);
   assert.deepEqual([use!.key, use!.state, bricks!.key, bricks!.brings], ['use>advanced-material-processing', 'waits', 'make>stone-brick', { kind: 'item', what: 'stone-brick', count: 200 }]);
   assert.equal(s.read().techs.uses[0].rest, undefined);
+  s.end();
+});
+
+const FIXTURE = new URL('../fixtures/board-before-projects.json', import.meta.url);
+type Page = { carry?: { cells: { key: string; rows: number[][] }[]; jobs: { task: string; key: string; ended?: number }[] }; techs?: { uses: { tech: string; rest?: number }[] } };
+/** What the version without projects does with a board by its rules (carry.ts and tech-use.ts at fd320944): jobs whose task is over end; one is posted for each pair due, for a use that does not rest, and for what the mall lacks. */
+const readOld = (s: { seq: number; tasks: { id: string; goal: string; state: string }[]; surfaces?: Record<string, Page> } & Page, asked: string[], now: number) => {
+  const post = (page: Page, key: string, goal: string) => { const id = 't' + ++s.seq; s.tasks.push({ id, goal, state: 'open', reason: '', by: 'team' } as never); page.carry!.jobs.push({ task: id, key, posted: now } as never); };
+  for (const page of [s as Page, ...Object.values(s.surfaces ?? {})]) {
+    if (!page.carry) continue;
+    for (const j of page.carry.jobs) if (j.ended === undefined && !s.tasks.some((t) => t.id === j.task && (t.state === 'open' || t.state === 'claimed'))) j.ended = now;
+    const open = page.carry.jobs.filter((j) => j.ended === undefined).map((j) => j.key);
+    for (const c of page.carry.cells) if (!open.includes(c.key) && c.rows.reduce((n, r) => n + r[1]!, 0) >= 3) post(page, c.key, `End the carrying of ${c.key}. Build what makes it needless: x`);
+    for (const u of page.techs?.uses ?? []) if (!open.includes(`tech>${u.tech}@`) && !(u.rest && u.rest > now)) post(page, `tech>${u.tech}@`, `Upgrade job for the factory, ${u.tech}: x`);
+    if (page === s && !open.some((k) => k.startsWith('mall>'))) post(page, `mall>${asked.join('+')}@`, `The mall lacks: ${asked.join(', ')}. x`);
+  }
+  return s;
+};
+test('an old board is taken over, read by the old version and taken over again: nothing lost, nothing doubled', async () => {
+  const s = setup(), old = JSON.parse(fs.readFileSync(FIXTURE, 'utf8')), there = s.on('vulcanus');
+  s.clock.t = old.seen.kit; fs.writeFileSync(s.file, JSON.stringify(old));
+  const mall = old.carry.jobs[0].key.slice(5, -1).split('+') as string[];
+  const see = () => { const now = s.read(), list = s.board.projects().filter((p) => p.state !== 'done'); return { now, keys: list.map((p) => `${p.surface ?? 'home'} ${p.key}`), wants: [...list.filter((p) => !p.surface).flatMap((p) => p.items ?? []), ...now.carry.wishes ?? []] }; };
+  const all = ['home mall>pipe+radar+boiler', 'home carry>coal>boiler', 'home robots>7', 'vulcanus carry>calcite>foundry', 'vulcanus mall>pump+pipe'];
+  await s.board.carryJob('kit', true); await there.carryJob('mira', true);
+  const first = see();
+  assert.deepEqual([first.keys, first.wants], [all, mall]);
+  assert.equal(s.board.projects()[0]!.owner, 'juno', 'its holder keeps it');
+  assert.deepEqual(first.now.tasks.filter((t: { state: string }) => t.state !== 'done').map((t: { id: string }) => t.id), ['t4', 't7'], 'the review and the unit');
+  assert.deepEqual([first.now.plans, first.now.messages, first.now.techs.uses.length], [old.plans, old.messages, 1]);
+  s.clock.t += MIN;
+  const back = readOld(first.now, ['radar', 'pump', 'steam-engine'], s.clock.t);
+  assert.deepEqual(back.carry!.jobs.filter((j) => j.ended === undefined).map((j) => j.key), ['tech>lamp@', 'coal>boiler@2,1', 'mall>radar+pump+steam-engine@'], 'the old version posts what is still due');
+  fs.writeFileSync(s.file, JSON.stringify(back));
+  await s.board.heartbeat('juno'); await s.board.carryJob('kit', true); await there.carryJob('mira', true);
+  const second = see();
+  assert.deepEqual([second.keys, second.wants], [all, [...mall, 'steam-engine']]);
+  assert.ok(!second.now.tasks.some((t: { goal: string; state: string }) => /^The mall|^End the/.test(t.goal) && t.state !== 'done'));
+  s.end();
+});
+
+test('what waited for the mall on an old board comes three by three, in order, one project at a time; after one nobody could build the next waits two hours', async () => {
+  const s = setup(), old = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+  s.clock.t = old.seen.kit; fs.writeFileSync(s.file, JSON.stringify(old));
+  const malls = () => s.board.projects().filter((p) => p.source === 'mall' && !p.surface).map((p) => `${p.items!.join(' ')}: ${p.state}`);
+  const touch = async (ms = 0) => { s.clock.t += ms; for (const a of ['juno', 'kit']) await s.board.heartbeat(a); await s.board.mallLacks('kit', []); };
+  await touch(); await touch();
+  assert.deepEqual(malls(), ['pipe radar boiler: held']);
+  const id = s.board.projects()[0]!.id;
+  await s.board.projectWord('juno', id, { status: 'done', reason: 'three cells run' }, true); await touch();
+  assert.deepEqual(malls(), ['pipe radar boiler: proving', 'pump beacon barrel: open'], 'nobody asked again');
+  await touch(PROVE_MS);
+  const next = s.board.projects().find((p) => p.items?.[0] === 'pump' && !p.surface)!;
+  for (let i = 0; i < MAX_TURNS; i++) { let j = await s.board.carryJob('juno', true); while (j!.id !== next.id) { await s.board.complete(j!.id, 'juno', 'done', 'NOT NOW lamp: x'); if (/^j/.test(j!.id)) await s.board.projectWord('juno', j!.id, { status: 'done', reason: 'x' }, true); j = await s.board.carryJob('juno', true); } await s.board.projectWord('juno', next.id, { status: 'goes_on', reason: 'no room' }, true); }
+  await touch(); await s.board.mallLacks('kit', ['pumpjack']);
+  assert.deepEqual(malls(), ['pipe radar boiler: done', 'pump beacon barrel: given_up']);
+  await touch(2 * HOUR - 1); assert.equal(malls().length, 2);
+  await touch(1);
+  assert.deepEqual(malls().at(-1), 'splitter roboport: open');
+  assert.equal(s.read().carry.wishes, undefined);
+  s.end();
+});
+
+test('a carry said to be done again and again while the loads go on, or come back after a pause: eight turns', async () => {
+  for (const pause of [0, 45 * MIN]) {
+    const s = setup();
+    let turns = 0;
+    for (let i = 0; i < 30; i++) {
+      s.clock.t += pause; await s.board.heartbeat('kit'); await s.carry();
+      const j = await s.board.carryJob('kit', true);
+      if (j) { turns++; await s.board.carryTried('kit', j.id, { status: 'done', reason: 'a belt feeds it' }); }
+      if (pause) { s.clock.t += 45 * MIN; await s.board.heartbeat('kit'); await s.board.carryJob('kit', true); }
+    }
+    assert.ok(turns <= (pause ? 2 * MAX_TURNS + MAX_TURNS : MAX_TURNS), `${turns} turns`);
+    if (!pause) assert.deepEqual([turns, s.board.projects().map((p) => p.state), s.read().messages.length], [MAX_TURNS, ['given_up'], 0]);
+    s.end();
+  }
+});
+
+test('an upgrade stopped before there were projects: no count where nobody knows how many are to be swapped, and the reason stays the last word, with the nest', async () => {
+  const s = setup(), old = JSON.parse(fs.readFileSync(FIXTURE, 'utf8')), why = old.techs.uses[0].why;
+  delete old.techs.review; old.tasks = []; old.carry.jobs = []; old.carry.cells = []; old.chests[0].tick = 1;
+  s.clock.t = old.seen.kit; fs.writeFileSync(s.file, JSON.stringify(old));
+  await s.board.newTech('juno', ['automation'], () => ({ stands: new Map() }), () => data);
+  const [p] = s.board.projects();
+  assert.deepEqual([p!.key, p!.state, p!.needs, p!.last], ['use>heavy-armor', 'open', { kind: 'item', what: 'steel-plate', fetched: 1 }, why]);
+  const j = (await s.board.carryJob('juno', true))!;
+  assert.match(j.text, /Next step: fetch steel-plate, they lie in chests: 300 in the steel-chest at -20\.5, 133\.5\./);
+  assert.doesNotMatch(j.text, /950|1000/);
+  assert.match(j.text, /LAST \(data\): "waits for steel-plate.*past a nest/); assert.match(j.text, /CARE: Nests and biters there are for the agent with the combat role/);
   s.end();
 });
 

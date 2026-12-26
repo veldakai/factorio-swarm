@@ -328,15 +328,15 @@ export function useOver(book: TechBook, u: TechUse, text: string, now: number): 
   for (const t of u.with ?? []) book.said[t] = { text: book.said[t]?.text ?? text.slice(0, TEXT), again: now };
 }
 
-/** What an agent's word on an upgrade comes to, noted in the use. got: fewer old ones are left. short: what the next batch lacks. */
-export function useWord(u: TechUse, status: 'done' | 'blocked' | 'goes_on', reason: string, f: Facts, d: Data): { over: boolean; got: boolean; short?: Amount } {
+/** What an agent's word on an upgrade comes to, noted in the use. got: fewer old ones are left. short: what the next batch lacks, with a count only when it is known how many old ones stand (stands: at the start). */
+export function useWord(u: TechUse, status: 'done' | 'blocked' | 'goes_on', reason: string, f: Facts, d: Data, stands?: number): { over: boolean; got: boolean; short?: { item: string; count?: number } } {
   const b = readBatch(reason, u.item, d);
   if (status === 'done' && b.left === 0) return { over: true, got: true };
   const got = status !== 'blocked' && !b.none && b.left !== undefined && (u.left === undefined || b.left < u.left);
   if (b.left !== undefined && (got || u.left === undefined) && b.left > 0) u.left = b.left;
   if (got && !b.waits) delete u.why; else u.why = reason.slice(0, 200);
-  const n = Math.min(BATCH, u.left ?? BATCH), part = u.item && b.waits && b.short ? parts(u.item, d).find((p) => p.name === b.short) : undefined;
-  return { over: false, got, ...(b.waits && b.short ? { short: { item: b.short, count: part && !part.fluid ? Math.ceil(part.count * Math.max(1, n - (f.stock.get(u.item!) ?? 0))) : 1 } } : {}) };
+  const old = u.left ?? (stands || undefined), n = Math.min(BATCH, old ?? 0), part = u.item && b.waits && b.short ? parts(u.item, d).find((p) => p.name === b.short) : undefined;
+  return { over: false, got, ...(b.waits && b.short ? { short: { item: b.short, ...(part && !part.fluid && old !== undefined ? { count: Math.ceil(part.count * Math.max(1, n - (f.stock.get(u.item!) ?? 0))) } : {}) } } : {}) };
 }
 
 /** The upgrade to open a project for: the one begun first, then by rankOf. has: there is one for it. */

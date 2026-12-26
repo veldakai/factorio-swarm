@@ -1,0 +1,205 @@
+{
+ "seq": 40,
+ "agents": [
+  "kit",
+  "juno",
+  "mira"
+ ],
+ "seen": {
+  "kit": 3600000000,
+  "juno": 3600000000,
+  "mira": 3600000000
+ },
+ "away": {
+  "mira": "vulcanus"
+ },
+ "claims": [],
+ "messages": [
+  {
+   "seq": 39,
+   "from": "kit",
+   "to": "all",
+   "text": "made up: a belt lies",
+   "at": 3600000000
+  }
+ ],
+ "requests": [],
+ "plans": [
+  {
+   "id": "p1",
+   "by": "human:lead",
+   "text": "NOW kit: build a wall",
+   "at": 3600000000
+  }
+ ],
+ "chests": [
+  {
+   "name": "steel-chest",
+   "x": -20.5,
+   "y": 133.5,
+   "items": {
+    "steel-plate": 300
+   },
+   "tick": 100
+  }
+ ],
+ "tasks": [
+  {
+   "id": "t1",
+   "goal": "The mall lacks: pipe, radar, boiler, pump, beacon, barrel, splitter, roboport. Agents ask robots for them.",
+   "state": "claimed",
+   "reason": "",
+   "by": "team",
+   "agent": "juno",
+   "since": 3599940000
+  },
+  {
+   "id": "t2",
+   "goal": "End the carrying of coal to boiler at [gps=100,50]: 3 loads by hand. Build what makes it needless: x",
+   "state": "open",
+   "reason": "",
+   "by": "team"
+  },
+  {
+   "id": "t3",
+   "goal": "Robots short in network 7: 20 more robots",
+   "state": "open",
+   "reason": "",
+   "by": "team"
+  },
+  {
+   "id": "t4",
+   "goal": "Review the new technology lamp: how does it help?",
+   "state": "open",
+   "reason": "",
+   "by": "team"
+  },
+  {
+   "id": "t5",
+   "goal": "End the carrying of calcite to foundry at [gps=20,20]: 4 loads by hand. Build what makes it needless: x",
+   "state": "open",
+   "reason": "",
+   "by": "team",
+   "surface": "vulcanus"
+  },
+  {
+   "id": "t6",
+   "goal": "The mall lacks: pump, pipe. Agents ask robots for them.",
+   "state": "open",
+   "reason": "",
+   "by": "team",
+   "surface": "vulcanus"
+  },
+  {
+   "id": "t7",
+   "goal": "my-unit: a unit of the charter",
+   "state": "claimed",
+   "reason": "",
+   "by": "team",
+   "agent": "kit",
+   "since": 3599940000
+  }
+ ],
+ "carry": {
+  "at": 3599940000,
+  "cells": [
+   {
+    "key": "coal>boiler@2,1",
+    "item": "coal",
+    "to": "boiler",
+    "x": 100,
+    "y": 50,
+    "rows": [
+     [
+      3599940000,
+      3,
+      30,
+      90
+     ]
+    ]
+   }
+  ],
+  "young": [],
+  "jobs": [
+   {
+    "task": "t1",
+    "key": "mall>pipe+radar+boiler+pump+beacon+barrel+splitter+roboport@",
+    "posted": 3599400000
+   },
+   {
+    "task": "t2",
+    "key": "coal>boiler@2,1",
+    "posted": 3599400000
+   },
+   {
+    "task": "t3",
+    "key": "robots>7@",
+    "posted": 3599400000
+   },
+   {
+    "task": "t4",
+    "key": "tech>lamp@",
+    "posted": 3599400000
+   }
+  ]
+ },
+ "techs": {
+  "first": [
+   "automation"
+  ],
+  "said": {},
+  "at": 3599940000,
+  "review": {
+   "task": "t4",
+   "techs": [
+    "lamp"
+   ]
+  },
+  "uses": [
+   {
+    "tech": "heavy-armor",
+    "text": "USE heavy-armor: worn at raided places; 4 suits = 400 copper, 200 steel from chests",
+    "item": "heavy-armor",
+    "why": "waits for steel-plate, needed by heavy-armor: I carry 20 steel and 235 copper, 4 suits need 200 steel and 400 copper; the steel chest at -20.5,133.5 is 430 tiles away past a nest, and my way is cut",
+    "rest": 3603600000
+   }
+  ]
+ },
+ "surfaces": {
+  "vulcanus": {
+   "carry": {
+    "at": 3599940000,
+    "cells": [
+     {
+      "key": "calcite>foundry@0,0",
+      "item": "calcite",
+      "to": "foundry",
+      "x": 20,
+      "y": 20,
+      "rows": [
+       [
+        3599940000,
+        4,
+        40,
+        120
+       ]
+      ]
+     }
+    ],
+    "young": [],
+    "jobs": [
+     {
+      "task": "t5",
+      "key": "calcite>foundry@0,0",
+      "posted": 3599400000
+     },
+     {
+      "task": "t6",
+      "key": "mall>pump+pipe@",
+      "posted": 3599400000
+     }
+    ]
+   }
+  }
+ }
+}
