@@ -2700,7 +2700,7 @@
         {
           "id": "wait-breaks-on-order-1",
           "title": "A new NOW order ends a running wait_until (otto idled 150 s at the front while an order with work for that time lay open)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "re-review 9be78619..60d3d8e6",
           "loadable": true,
@@ -2744,15 +2744,22 @@
           "title": "A cut line calls only an agent that can reach it, and never one on a goal for a side line",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "round 3: place closes on any nest refusal, team cap of 6 failed cuts an hour",
+          "note": "fit five older tests to the new line call rule",
           "loadable": false
         },
         {
           "id": "liquefaction-block-1",
           "title": "Coal liquefaction block: exact layout measured on a copy of the save",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "layout measured on a lab copy and committed (phase recorded late)"
+        },
+        {
+          "id": "build-layout-tool-1",
+          "title": "build_layout: one short call builds a ready-made plan group by group",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "review and lab run of build_layout"
         }
       ]
     },

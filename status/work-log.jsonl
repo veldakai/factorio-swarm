@@ -1847,3 +1847,7 @@
 {"at":"2026-12-26T07:41:06.994Z","item":"line-call-reach-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review round 2 of 0840d2e2"}
 {"at":"2026-12-26T07:42:25.155Z","item":"liquefaction-block-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"layout measured on a lab copy and committed (phase recorded late)"}
 {"at":"2026-12-26T07:46:29.118Z","item":"line-call-reach-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"round 3: place closes on any nest refusal, team cap of 6 failed cuts an hour"}
+{"at":"2026-12-26T07:47:22.574Z","item":"build-layout-tool-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"build_layout tool: build a plan from docs/layouts"}
+{"at":"2026-12-26T07:51:00.395Z","item":"build-layout-tool-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review and lab run of build_layout"}
+{"at":"2026-12-26T07:51:49.384Z","item":"line-call-reach-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"round 3 review"}
+{"at":"2026-12-26T07:59:53.462Z","item":"line-call-reach-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fit five older tests to the new line call rule"}
