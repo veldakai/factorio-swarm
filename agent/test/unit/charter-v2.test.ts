@@ -321,6 +321,14 @@ test('a done claim that the checks confirm is recorded next to them; a false one
   assert.match(goalText(tiny, tiny.goals[0].children![0], undefined), /call finish_task/);
 });
 
+test('a goes_on claim is no block and no false done: the next attempt hears it as it was said', async () => {
+  const r = driverRig([{ model: finish('goes_on', 'one of two carried') }, { model: finish('done', 'w'), look: { wood: 2 } }, { model: finish('done', 's'), look: { wood: 2, stone: 3 } }]);
+  const out = await r.go();
+  assert.deepEqual([out.outcome, out.claims[0].status], ['complete', 'goes_on']);
+  assert.match(r.goals[1], /last attempt reported: one of two carried/);
+  assert.doesNotMatch(r.goals[1], /you declared this/);
+});
+
 test('a blocked claim is one attempt: retried with the reason, and the run ends blocked at the attempt limit', async () => {
   const r = driverRig([{ model: finish('blocked', 'no trees anywhere') }, { model: finish('blocked', 'still none') }, { model: finish('blocked', 'none at all') }]);
   const out = await r.go();
