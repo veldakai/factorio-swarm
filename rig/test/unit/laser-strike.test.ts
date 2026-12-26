@@ -820,14 +820,19 @@ test('creep: alerts of its own bait block end no call while the body is whole an
   ] as const) assert.equal((await run(c)).interrupted, 'alarm', what);
 });
 
-/** READY with a pole far off on its grid and one of another grid next to the block; the pole windows open from the given click on. */
-const poleWindows = async (opensAt: number) => {
+/** READY with a pole far off on its grid and one of another grid next to the block; the pole windows open from the given click on.
+ * foreign: the first click opens the window of something else, until an Escape. */
+const poleWindows = async (opensAt: number, foreign = false) => {
   const at = (x: number, y: number, grid: number) => ({ name: 'medium-electric-pole', x, y, wire: 9, grid });
   const clicked: string[] = [], site = { ...READY, poles: [...(READY.poles as object[]), at(-42.5, 20.5, 1), at(-20.5, 0.5, 2)] };
-  const f = fake(site, { reply: (code) => (code.includes('flow_last_tick') && clicked.length < opensAt ? null : undefined) });
-  f.h.click = (async (p: { x: number; y: number }) => { clicked.push(`${(p.x - 640) / 4},${(p.y - 340) / 4}`); }) as StrikeHands['click'];
+  const sentBefore: string[][] = [];
+  const f = fake(site, { reply: (code) => {
+    if (foreign && code.includes('cursor_ghost') && clicked.length === 1 && !f.state.sent.length) return { surface: 'nauvis', mode: f.state.mode, zoom: 1, opened: 7, ghost: null, tick: 1 };
+    return code.includes('flow_last_tick') && clicked.length < opensAt ? null : undefined;
+  } });
+  f.h.click = (async (p: { x: number; y: number }) => { sentBefore.push([...f.state.sent]); clicked.push(`${(p.x - 640) / 4},${(p.y - 340) / 4}`); }) as StrikeHands['click'];
   const r = await laserStrike(f.h, { x: 0, y: 0, action: 'strike', dryRun: true });
-  return { r, clicked, f };
+  return { r, clicked, f, sentBefore };
 };
 
 test('the window of one pole does not open: the next try is a pole of the grid away from it, and the strike goes on', async () => {
@@ -836,6 +841,14 @@ test('the window of one pole does not open: the next try is a pole of the grid a
   assert.equal(clicked.length, 2);
   assert.equal(clicked[1], '-42.5,20.5');
   assert.deepEqual([f.state.mode, f.state.sent], [1, ['toggle-menu']], 'no Escape where no window is open, one after the window that opened');
+});
+
+test('a click that opens another window: one Escape closes it before the next pole is clicked', async () => {
+  const { r, clicked, f, sentBefore } = await poleWindows(2, true);
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(clicked.length, 2);
+  assert.deepEqual(sentBefore, [[], ['toggle-menu']]);
+  assert.deepEqual([f.state.mode, f.state.sent], [1, ['toggle-menu', 'toggle-menu']]);
 });
 
 test('no pole window opens: four poles of the grid are tried, none of another grid, and the refusal says so', async () => {
