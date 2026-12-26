@@ -303,6 +303,44 @@ the real files (6 hours, four agents, while they played): 42 MB read for one age
 0.2 to 0.3 s, no stop of the thread over 46 ms; the whole command 0.6 and 0.7 s, 167 and 189 MB at the peak.
 An older hour reads 6 hours of the model files: 0.9 s, 207 MB.
 
+## Science gap: are the labs on target
+
+`swarm science-gap` says, from what the agents themselves saw, whether the labs are on target, which pack is
+the brake, what is behind it, what runs out next and what lies still. At most 40 lines, no model call, no
+server. `--target 40` sets the packs a minute (without it the first of 20, 40, 82 not yet held for an hour);
+`--at` and `--name` are those of the look-back. Working on recorded play; no agent reads it yet.
+
+Every fact carries the age and the planet of its look. A fact without a look is `unknown`, and what is
+concluded from numbers instead of seen says `likely`.
+
+| Fact | The looks that give it | Usual age |
+| --- | --- | --- |
+| Packs made and used, use of the labs | `look_production`, and the same window opened by code | 1 to 10 min; the other planet up to 1 h |
+| Full use of the labs | Labs seen x speed (research-speed level on the research screen, modules seen in labs) / seconds of the technology | hours; it hardly changes |
+| What the labs wait for | `look_by_hand` round the labs, `look_at`, `open_entity` or `feed_lab` of one | 10 min to 1 h: the weakest fact |
+| Running technology and queue | `look_technologies`, `look_research`, `start_research` | under 10 min |
+| Store in plain chests | The last look into each chest | 1 to 22 h |
+| Store with the robots | `look_robots` (15 largest items of each network), `bag_request`, else their chests | 2 min to 3 h |
+| Machines and what they lack | `look_at` (contents against the recipe), `look_by_hand` (broken feeds) | 10 min to 3 h |
+| Goods in a ship | `orbital_drop`, `ship_request`, `launch_rocket`; `platform_go` does not list the hub | 2 to 30 min |
+| Researched, not used | The team's book of new technology; only for now, it has no times | now |
+
+| Rule | Value |
+| --- | --- |
+| Brake for certain | Half or more of the labs of one look stood, and what they waited for was named, at most 10 minutes ago |
+| Brake likely | The pack of the running technology that the next hour can bring least of (made there, plus store seen) |
+| Brake unknown | That pack may come from a store nobody saw in 6 hours, or the packs allow over 1.5 times what the labs use: then the feed into the labs may be at fault |
+| Too old | Production 60 min, a network's list 3 h, machines 3 h, chests for a forecast 6 h; all else 24 h |
+| Looks missing | At most five gestures, tool and place, that would make the answer sure |
+
+An older time (`--at`) lacks what only the memory files held and was looked at again since, so it knows less
+than the sheet of that time would have.
+
+Code: `agent/src/science-gap.ts` (looks in, facts out; no file, no clock) and `agent/src/science-gap-read.ts`.
+Measured on the real files (6 hours, four agents, while they played, load average 28): 185 MB read,
+1.8 s of processor time, 4 s until read, longest stop of the thread 0.1 to 0.2 s (a memory file is parsed in
+one piece); the whole command 7 s, 319 MB at the peak.
+
 ## New technology is used
 
 What was researched is reviewed and then put to use (`agent/src/tech-use.ts`). Unit tested, with a simulated three

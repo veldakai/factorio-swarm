@@ -166,7 +166,7 @@ function surfaceAt(r: Records, agent: string, t: number): string {
 }
 
 /** As surfaceAt, but undefined when the records leave it open: on the way between two surfaces, or long after the last record. */
-function knownSurface(r: Records, agent: string, t: number): string | undefined {
+export function knownSurface(r: Records, agent: string, t: number): string | undefined {
   const l = of(r.surfaces, agent), i = l.findLastIndex((c) => c.t <= t), c = l[i];
   if (!l.length) return 'nauvis';
   return c && (t <= c.until || (i === l.length - 1 && t - c.until <= NOW)) ? c.surface : undefined;

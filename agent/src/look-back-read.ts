@@ -52,7 +52,7 @@ async function offsetOf(fh: fs.promises.FileHandle, size: number, since: number,
   return lo;
 }
 
-async function eachLine(file: string, since: number, until: number, timeOf: (line: string) => number | undefined, stats: ReadStats, take: (line: string) => void): Promise<void> {
+export async function eachLine(file: string, since: number, until: number, timeOf: (line: string) => number | undefined, stats: ReadStats, take: (line: string) => void): Promise<void> {
   let fh: fs.promises.FileHandle;
   try { fh = await fs.promises.open(file); } catch { stats.unread.push(path.basename(file)); return; }
   try {
@@ -66,13 +66,13 @@ async function eachLine(file: string, since: number, until: number, timeOf: (lin
   } finally { await fh.close(); }
 }
 
-const spanTime = (line: string): number | undefined => { const m = /"endTimeUnixNano":"(\d+)"/.exec(line); return m ? Number(m[1]) / 1e6 : undefined; };
-const eventTime = (line: string): number | undefined => { const m = /"at":(\d+)\}?$/.exec(line); return m ? Number(m[1]) : undefined; };
+export const spanTime = (line: string): number | undefined => { const m = /"endTimeUnixNano":"(\d+)"/.exec(line); return m ? Number(m[1]) / 1e6 : undefined; };
+export const eventTime = (line: string): number | undefined => { const m = /"at":(\d+)\}?$/.exec(line); return m ? Number(m[1]) : undefined; };
 /** In a model record "at" stands before the request. */
-const modelTime = (line: string): number | undefined => { const m = /"at":"([^"]+)"/.exec(line.slice(0, 400)); return m ? Date.parse(m[1]!) : undefined; };
+export const modelTime = (line: string): number | undefined => { const m = /"at":"([^"]+)"/.exec(line.slice(0, 400)); return m ? Date.parse(m[1]!) : undefined; };
 
 /** The start of a run by its folder name (UTC), such as 20261226-101531. */
-const runStart = (name: string): number | undefined => {
+export const runStart = (name: string): number | undefined => {
   const m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/.exec(name);
   return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!) : undefined;
 };
@@ -146,7 +146,7 @@ export function parseAt(text: string | undefined, now: number): number {
 }
 
 /** The game played last: the one whose board log was written last. */
-function newestGame(gamesDir: string): string {
+export function newestGame(gamesDir: string): string {
   const seen = fs.readdirSync(gamesDir).flatMap((n) => { try { return [{ n, t: fs.statSync(path.join(gamesDir, n, 'events.jsonl')).mtimeMs }]; } catch { return []; } }).sort((a, b) => b.t - a.t);
   if (!seen[0]) throw new Error('no game with a board log');
   return seen[0].n;
