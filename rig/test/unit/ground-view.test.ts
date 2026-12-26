@@ -14,13 +14,13 @@ import { Player } from '../../src/player.ts';
 type Pos = { x: number; y: number };
 const CHEST = { name: 'steel-chest', position: { x: 200.5, y: 40.5 } };
 type World = { near?: boolean; dark?: boolean; /** What stands there instead. */ there?: string | null; /** Whose window a click opens; null: none. */ opens?: string | null; /** That many clicks open nothing first. */ deaf?: number; blind?: number; attackAt?: string; noMap?: boolean; stuck?: boolean; aboard?: boolean;
-  /** What stands on the ground: name, middle and side of its square. */ things?: { name: string; position: Pos; side: number }[]; /** The surface the map opens on, the one it turns to after the pan, and those in its list. */ shows?: string; turns?: string; rows?: string[]; /** A chest window of 4 slots with this limit; its X and slots stand on the screen. */ limit?: number };
+  /** What stands on the ground: name, middle and side of its square; its box reaches `box` from the middle. */ things?: { name: string; position: Pos; side: number; box?: number }[]; /** The surface the map opens on, the one it turns to after the pan, and those in its list. */ shows?: string; turns?: string; rows?: string[]; /** A chest window of 4 slots with this limit; its X and slots stand on the screen. */ limit?: number };
 
 function fake(o: World = {}) {
   const s = { map: false, open: null as string | null, sent: [] as string[], attacked: false, maps: 0, clicks: 0, hand: true, placed: 0, at: CHEST.position as Pos, health: 300, alerts: [] as object[], surface: 'nauvis', limit: o.limit, armed: false, deadWindow: false, mouse: { x: 0, y: 0 } as Pos, middle: { x: 0, y: 0 } as Pos };
   const send = (what: string) => { const c = inputStop(); if (c) throw c; s.sent.push(what); if (o.attackAt === what) s.attacked = true; };
   const world = (p: Pos): Pos => ({ x: s.middle.x + (p.x - 640) / 50, y: s.middle.y + (p.y - 360) / 50 });
-  const things = o.things ?? [{ ...CHEST, side: 1 }];
+  const things: NonNullable<World['things']> = o.things ?? [{ ...CHEST, side: 1, box: 0.35 }];
   const under = () => {
     const w = world(s.mouse), t = things.find((x) => Math.abs(w.x - x.position.x) < x.side / 2 && Math.abs(w.y - x.position.y) < x.side / 2), name = o.there === undefined ? t?.name : o.there;
     return s.map && !s.open && t && name && (s.sent.filter((x) => x === 'mouse').length > (o.blind ?? 0)) ? { name, position: t.position } : null;
@@ -47,7 +47,11 @@ function fake(o: World = {}) {
   const h = {
     name: 'a1', window: { w: 1280, h: 720, pxPerPt: 2 },
     bridge: { raw: async (r: { op: string; code?: string }) => (r.op === 'gui' ? gui() : { ok: true, result: JSON.stringify(reply(r.code ?? '')) }) },
-    nearby: async (r: number, q: { center: Pos; names: string[] }) => things.filter((x) => q.names.includes(x.name) && Math.hypot(...[q.center.x - x.position.x, q.center.y - x.position.y].map((d) => Math.max(0, Math.abs(d) - x.side / 2))) <= r),
+    // As the game answers: by the distance to the collision box, nearest first.
+    nearby: async (r: number, q: { center: Pos; names: string[] }) => things.filter((x) => q.names.includes(x.name)).map((x) => {
+      const b = x.box ?? x.side / 2 - 0.3, { x: px, y: py } = x.position;
+      return { name: x.name, position: x.position, box: { left_top: { x: px - b, y: py - b }, right_bottom: { x: px + b, y: py + b } }, dist: Math.hypot(...[q.center.x - px, q.center.y - py].map((d) => Math.max(0, Math.abs(d) - b))) };
+    }).filter((x) => x.dist <= r).sort((a, b) => a.dist - b.dist),
     self: async () => ({ cursor: null }),
     openEntity: async () => { if (s.map) return { ok: false, reason: 'not found' }; if (!o.near) return { ok: false, reason: 'out of reach', distance: 200 }; s.open = CHEST.name; return { ok: true, opened: window() }; },
     opened: async () => window(),
@@ -226,6 +230,27 @@ test('a rounded place finds the thing; of two machines side by side the one that
     const r = await fromHere(f.h, f.looks, spot, async (h) => { const o = await h.openEntity(spot); if (!o.ok) return o; at = o.opened.position; await h.closeGui(); return { ok: true }; });
     assert.deepEqual([(r as { from_map?: true }).from_map, at?.x, f.s.maps, f.s.clicks], [true, want, 1, 1], `${x}, ${y}`);
     left(f);
+  }
+});
+
+test('a rounded place of a chest or an inserter finds it, from the map and by hand; two that fit are not guessed between', async () => {
+  for (const [name, box] of [['steel-chest', 0.35], ['inserter', 0.15]] as const) {
+    const thing = { name, position: { x: 200.5, y: 40.5 }, side: 1, box };
+    for (const near of [false, true]) {
+      const f = fake({ things: [thing], near }), spot = { name, position: { x: 201, y: 41 } };
+      let asked: Pos | undefined;
+      const hand = f.h.openEntity.bind(f.h);
+      (f.h as any).openEntity = async (e: { name: string; position: Pos }) => { asked = e.position; return hand(e); };
+      const r = await fromHere(f.h, f.looks, spot, async (h) => { const o = await h.openEntity(spot); if (!o.ok) return o; await h.closeGui(); return { ok: true }; });
+      assert.deepEqual([r.ok, (r as { from_map?: true }).from_map, f.s.clicks], [true, near ? undefined : true, near ? 0 : 1], `${name} ${near}`);
+      if (near) assert.deepEqual(asked, thing.position);
+      left(f);
+    }
+    // Two chests or inserters side by side and the point on the edge between their tiles: the place stays as given.
+    const two = fake({ things: [thing, { ...thing, position: { x: 201.5, y: 40.5 } }] }), spot = { name, position: { x: 201, y: 40.5 } };
+    const r = await fromHere(two.h, two.looks, spot, async (h) => h.openEntity(spot));
+    assert.deepEqual([r.ok, two.s.sent.includes('click')], [false, false], name);
+    left(two);
   }
 });
 

@@ -43,6 +43,23 @@ export const withHands = <H extends object>(h: H, over: Partial<Record<keyof H, 
     return typeof v === 'function' ? v.bind(target) : v;
   },
 });
+/** How far round a point a thing of one tile is looked for: every point of the tile of a chest or an inserter is that near its box. */
+const TILE_NEAR = 0.5;
+/**
+ * The thing a place means (the place may be rounded): the one whose box the point touches, as the hands find it (Player.inReach), else
+ * the only thing of one tile it lies in. The place as given when there is none, or when two fit.
+ */
+async function meant(h: GroundHands, e: Spot): Promise<Spot> {
+  const q = { center: e.position, names: [e.name] };
+  try {
+    let [found, other] = await h.nearby(0.1, { ...q, limit: 1 });
+    if (!found) {
+      [found, other] = (await h.nearby(TILE_NEAR, { ...q, limit: 9 })).filter((t) => t.box.right_bottom.x - t.box.left_top.x <= 1
+        && t.box.right_bottom.y - t.box.left_top.y <= 1 && Math.abs(t.position.x - e.position.x) <= 0.5 && Math.abs(t.position.y - e.position.y) <= 0.5);
+    }
+    return found && !other ? { name: found.name, position: found.position } : e;
+  } catch { return e; } // the hands say what is wrong
+}
 const same = (a: { name: string; position: Pos } | null, e: Spot): boolean => !!a && a.name === e.name && Math.hypot(a.position.x - e.position.x, a.position.y - e.position.y) < 0.2;
 
 /**
@@ -54,15 +71,14 @@ const same = (a: { name: string; position: Pos } | null, e: Spot): boolean => !!
 export async function fromHere<H extends GroundHands, R extends Answer>(h: H, looks: MapLook | undefined, e: Spot, gesture: (h: H) => Promise<R>): Promise<R & FromMap> {
   // A map left open on a ship or another planet: what stands at the place there is not meant.
   if (looks) await h.closeMap().catch(() => {});
-  const near = await gesture(h);
+  const thing = await meant(h, e);
+  const near = await gesture(thing === e ? h : withHands(h, { openEntity: (a: Spot) => h.openEntity(same(a, e) ? thing : a) } as Partial<Record<keyof H, unknown>>));
   if (near.ok || !looks || !TOO_FAR.some((w) => near.reason?.includes(w))) return near;
-  // The place may be rounded: the thing is found as the hands find it (Player.inReach).
-  const [thing = e] = await h.nearby(0.1, { center: e.position, names: [e.name], limit: 1 }).catch(() => []);
   const was = ground.get(h.bridge);
   if (was) ground.set(h.bridge, { ...was, health: null, shield: null });
   let why = '';
   for (let i = 0; i < TRIES; i++) {
-    const r = await onMap(h, looks, e, { name: thing.name, position: thing.position }, ground, gesture);
+    const r = await onMap(h, looks, e, thing, ground, gesture);
     if ('answer' in r) return r.answer;
     why = r.why;
     if (r.unseen) break;
