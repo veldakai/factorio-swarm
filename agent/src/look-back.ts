@@ -5,7 +5,7 @@ import { direction } from '../../rig/src/threats.ts';
 import type { AttrValue } from './trace.ts';
 
 export type Kind = 'build' | 'keep' | 'nest' | 'carry' | 'look' | 'move' | 'other';
-const TITLE: Record<Kind, string> = {
+export const TITLE: Record<Kind, string> = {
   build: 'building new', keep: 'keeping alive', nest: 'removing a cause (nests)', carry: 'carrying and crafting by hand', look: 'looking', move: 'waiting and walking',
   other: 'other (ship, research, talk)',
 };
@@ -77,7 +77,7 @@ function point(text: unknown): Pos | undefined {
   const m = /(-?\d+(?:\.\d+)?), ?(-?\d+(?:\.\d+)?)/.exec(String(text ?? ''));
   return m ? { x: Number(m[1]), y: Number(m[2]) } : undefined;
 }
-const short = (text: string, n: number): string => { const s = text.replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n - 3).trimEnd() + '...'; };
+export const short = (text: string, n: number): string => { const s = text.replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n - 3).trimEnd() + '...'; };
 
 // ----- folding the records in -----
 
@@ -301,18 +301,20 @@ const nearest = (known: Sighting[], from: Pos, at: number): KnownNest[] => known
 export type GoalNumber = { order: string; what: string; then?: string; now?: string; last?: string };
 export type OrderFact = { id: string; given: number; text: string; minutes: number; end?: { t: number; how: string } };
 
+/** The open ones first, the one worked last before the others: the first is what the agent is at now. Then those that are over, by the work of this hour. */
 function ordersOf(r: Records, agent: string, at: number): OrderFact[] {
-  const told = new Map<string, { t: number; how: string }>(), spent = new Map<string, number>();
+  const told = new Map<string, { t: number; how: string }>(), spent = new Map<string, number>(), worked = new Map<string, number>();
   for (const x of r.reports) if (x.agent === agent && x.t <= at) told.set(x.id, { t: x.t, how: `reported ${x.status}` });
   for (const t of of(r.tasks, agent)) {
     const id = /from the owner's side: "(p\d+):/.exec(t.goal)?.[1];
+    if (id && t.end <= at) worked.set(id, Math.max(worked.get(id) ?? 0, t.end));
     if (id && t.end <= at && t.end > at - HOUR) spent.set(id, (spent.get(id) ?? 0) + (t.end - Math.max(t.start, at - HOUR)) / MIN);
   }
   return [...r.orders.values()].filter((o) => o.to === agent && o.t <= at).flatMap((o) => {
     const gone = r.removed.get(o.id), said = told.get(o.id), end = gone !== undefined && gone <= at && (!said || gone < said.t) ? { t: gone, how: 'withdrawn or closed' } : said;
     if (!spent.has(o.id) && end) return []; // over, and no work of this hour
     return [{ id: o.id, given: o.t, text: o.text, minutes: spent.get(o.id) ?? 0, ...(end ? { end } : {}) }];
-  }).sort((a, b) => Math.round(b.minutes) - Math.round(a.minutes) || b.given - a.given);
+  }).sort((a, b) => Number(!!a.end) - Number(!!b.end) || (a.end ? 0 : (worked.get(b.id) ?? 0) - (worked.get(a.id) ?? 0)) || Math.round(b.minutes) - Math.round(a.minutes) || b.given - a.given);
 }
 
 /** The value at the start of the hour (the last look before it, at most an hour older, else the first one in it) and at its end. Nothing when no look shows it. */
@@ -424,7 +426,7 @@ function hourOf(r: Records, agent: string, at: number, spent: Spent[]): AgentHou
   const minutes = { build: 0, keep: 0, nest: 0, carry: 0, look: 0, move: 0, other: 0 } as Record<Kind, number>, inside = (t: number) => t >= at - HOUR && t < at;
   const mine = spent.filter((s) => inside(s.t));
   for (const s of mine) minutes[s.kind] += Math.min(s.ms, s.t - (at - HOUR)) / MIN;
-  const orders = ordersOf(r, agent, at), number = best(orders.slice(0, 3).flatMap((o) => numberOf(r, agent, at, o) ?? []));
+  const orders = ordersOf(r, agent, at), open = orders.filter((o) => !o.end), number = best((open.length ? open : orders).slice(0, 3).flatMap((o) => numberOf(r, agent, at, o) ?? []));
   return { agent, orders, given: [...r.orders.values()].filter((o) => o.to === agent && inside(o.t)).length, ...(number ? { number } : {}), minutes,
     noRecord: Math.max(0, 60 - Object.values(minutes).reduce((a, b) => a + b, 0)), cut: mine.filter((s) => s.call.cut).length, deaths: r.deaths.filter((d) => d.agent === agent && inside(d.t)).length };
 }
@@ -453,18 +455,50 @@ export function facts(r: Records, agents: string[], at: number): Facts {
   return { at, hour: agents.map((a) => hourOf(r, a, at, all.get(a)!.spent)), repeats, misuse: wrong.filter(([, n]) => n), holes: team.flatMap((a) => holesOf(r, a, at)) };
 }
 
+// ----- one number, to be read again later -----
+
+/** goal: the number of the goal; place: agent minutes an hour the team spends on this kind of work there; fail: times an hour the same failure came; own: the agent's own minutes an hour of a kind; deaths: its own, an hour. */
+export type Gauge = { k: 'goal'; what: string } | { k: 'place'; kind: Kind; surface: string; x: number; y: number } | { k: 'fail'; tool: string; reason: string } | { k: 'own'; kind: Kind } | { k: 'deaths' };
+/** A place with its neighbours (CELL): work this near its middle is work there. */
+const GAUGE_TILES = 60;
+/** A window shorter than this says nothing (ms). */
+const GAUGE_MIN = 5 * MIN;
+
+/** A value of the goal's number as one figure: a rate, or how many buildings of a nest are left. */
+export function figure(text: string): number | undefined {
+  const nest = /^(\d+) spawners?, (\d+) worms?/.exec(text), part = /^(\d+) of its (\d+) buildings gone/.exec(text), n = parseFloat(text);
+  return nest ? Number(nest[1]) + Number(nest[2]) : part ? Number(part[2]) - Number(part[1]) : /^gone/.test(text) ? 0 : Number.isNaN(n) ? undefined : n;
+}
+
+/** The gauge over the time from `from` to `at`, an hour of it. Undefined: nobody can tell, such as a goal nobody looked at since. */
+export function gauge(r: Records, agent: string, g: Gauge, from: number, at: number): number | undefined {
+  const hours = (at - from) / HOUR, inside = (t: number) => t >= from && t < at;
+  if (at - from < GAUGE_MIN) return undefined;
+  if (g.k === 'goal') {
+    const n = hourOf(r, agent, at, []).number, text = n?.what === g.what ? n.now ?? n.last : undefined, seen = /\((\d\d):(\d\d)\)$/.exec(text ?? '');
+    const minutesAgo = seen ? (Math.floor(at / MIN) - (Number(seen[1]) * 60 + Number(seen[2])) + 1440) % 1440 : Infinity;
+    return text && minutesAgo <= (at - from) / MIN ? figure(text) : undefined;
+  }
+  if (g.k === 'deaths') return r.deaths.filter((d) => d.agent === agent && inside(d.t)).length / hours;
+  if (![...r.calls.values()].some((l) => l.some((c) => inside(c.end)))) return undefined; // no record is not "none"
+  if (g.k === 'own') return charge(r, agent, at).spent.filter((s) => s.kind === g.kind && inside(s.t)).reduce((sum, s) => sum + Math.min(s.ms, s.t - from), 0) / MIN / hours;
+  const all = [...new Set([...r.calls.keys(), ...r.answers.keys()])].map((a) => charge(r, a, at));
+  if (g.k === 'fail') return times(all.flatMap((a, i) => a.spent.filter((s) => inside(s.t) && s.call.tool === g.tool && s.call.fail !== undefined && plain(s.call.fail) === plain(g.reason)).map((s) => ({ t: s.t, agent: String(i) })))).length / hours;
+  return all.flatMap((a) => a.work).filter((w) => w.kind === g.kind && w.surface === g.surface && inside(w.t) && dist(w, g) <= GAUGE_TILES).reduce((sum, w) => sum + Math.min(w.ms, w.t - from), 0) / MIN / hours;
+}
+
 // ----- as text -----
 
 const hm = (t: number): string => new Date(t).toISOString().slice(11, 16);
 const day = (t: number): string => `${new Date(t).toISOString().slice(8, 10)}. ${hm(t)}`;
 const age = (min: number): string => (min < 120 ? `seen ${min} min ago` : Number.isFinite(min) ? `seen ${Math.round(min / 60)} hours ago` : 'seen at an unknown time');
 
-const numberLine = (h: AgentHour): string => (h.number ? `${h.number.what} (order ${h.number.order}): then ${h.number.then ?? 'unknown'}, ${h.number.last ? `last seen ${h.number.last}` : `now ${h.number.now ?? 'unknown'}`}` : 'unknown');
+export const numberLine = (h: AgentHour): string => (h.number ? `${h.number.what} (order ${h.number.order}): then ${h.number.then ?? 'unknown'}, ${h.number.last ? `last seen ${h.number.last}` : `now ${h.number.now ?? 'unknown'}`}` : 'unknown');
 const timeLine = (h: AgentHour): string => [...Object.entries(h.minutes).map(([k, m]) => `${TITLE[k as Kind]} ${Math.round(m)}`), `no record ${Math.round(h.noRecord)}`].join('; ');
 
-function repeatLines(g: Repeat, i: number): string[] {
+export function repeatLines(g: Repeat, i: number, label = `${i + 1}.`): string[] {
   const where = g.at ? `${TITLE[g.kind!]} at ${g.surface === 'nauvis' ? '' : `${g.surface} `}${g.at.x},${g.at.y} (${short(g.what, 70)})` : `the same failure (${short(g.what, 110)})`;
-  const out = [`${i + 1}. ${where}: ${Math.round(g.minutes)} agent min, ${g.deaths} deaths; ${g.n} times (${g.byAgent.map(([a, n]) => `${a} ${n}`).join(', ')}); per hour ${g.perHour.join(' ')}`];
+  const out = [`${label} ${where}: ${Math.round(g.minutes)} agent min, ${g.deaths} deaths; ${g.n} times (${g.byAgent.map(([a, n]) => `${a} ${n}`).join(', ')}); per hour ${g.perHour.join(' ')}`];
   if (g.nests) {
     out.push(`   attacks answered ${g.attacks} times; nearest nests the agents know: ` + (g.nests.map((n) => `${n.x},${n.y}, ${n.tiles} tiles ${n.direction}, ${units(n)}, ${age(n.ageMin)}${n.by ? ` by ${n.by}` : ''}`).join('; ') || 'unknown'));
   }
@@ -481,11 +515,11 @@ const REPEATS = `REPEATS of the last ${REPEAT_HOURS} hours, whole team, largest 
 
 /** One agent's sheet. */
 export function agentLines(f: Facts): string[] {
-  const h = f.hour[0]!, repeats = f.repeats.slice(0, 6).flatMap(repeatLines);
+  const h = f.hour[0]!, repeats = f.repeats.slice(0, 6).flatMap((g, i) => repeatLines(g, i));
   return [
     `FACTS for ${h.agent}, ${day(f.at - HOUR)} to ${hm(f.at)} UTC, from the records`, '', 'GOAL',
     ...h.orders.slice(0, 3).map((o) => `- order ${o.id}, given ${day(o.given)}, ${o.end ? `${o.end.how} ${hm(o.end.t)}` : 'still stands'}, ${Math.round(o.minutes)} min of finished work in this hour: ${short(o.text, 190)}`),
-    ...(h.orders.length ? [] : ['- no order in this hour']),
+    ...(!h.orders.length ? ['- no order in this hour'] : h.orders[0]!.end ? ['- no open order now'] : []),
     `- its number: ${numberLine(h)}`, `- orders given in this hour: ${h.given}`, '',
     'TIME, minutes of 60 (thinking belongs to the call it led to)', `- ${timeLine(h)}`, `- calls cut short by an alarm or a new order: ${h.cut}; own deaths: ${h.deaths}`, '',
     REPEATS, ...(repeats.length ? repeats : ['- none']), ...tailLines(f, h.agent),
@@ -494,7 +528,7 @@ export function agentLines(f: Facts): string[] {
 
 /** The team's sheet: a goal and a time line for each agent, and more of the repeats. */
 export function teamLines(f: Facts): string[] {
-  const repeats = f.repeats.slice(0, 10).flatMap(repeatLines);
+  const repeats = f.repeats.slice(0, 10).flatMap((g, i) => repeatLines(g, i));
   return [
     `FACTS for the team, ${day(f.at - HOUR)} to ${hm(f.at)} UTC, from the records`, '', 'GOALS',
     ...f.hour.map((h) => { const o = h.orders.find((o) => o.id === h.number?.order) ?? h.orders[0]; return `- ${h.agent}: ${o ? `order ${o.id}: ${short(o.text, 110)}` : 'no order in this hour'}; its number: ${numberLine(h)}`; }), '',

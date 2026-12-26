@@ -9,6 +9,7 @@ import { Beliefs, type LatchState } from './beliefs.ts';
 import { contradicted, knownLines, knownNames, knownSignature, knownThings, staleOf, toldLines } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import type { ScienceJob } from './science.ts';
+import type { Reflection } from './reflect-run.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import type { Chest } from './chests.ts';
 import { itemsOf, lookedLongAgo, madeItem, madeOn, noteBlocked, noteMade, restsFor, type Planets } from './planets.ts';
@@ -113,6 +114,10 @@ export type DriverOptions = {
   science?: () => Promise<ScienceJob | undefined>;
   /** The job of filling the research queue (agent/src/research-duty.ts), when it is this agent's turn. Stay mode only. */
   research?: () => Promise<string | undefined>;
+  /** The agent's own look back every 15 minutes (agent/src/reflect-run.ts). Stay mode only. */
+  reflect?: Pick<Reflection, 'between' | 'taskEnded' | 'lines' | 'task'>;
+  /** The base has no power at all: no look back begins. */
+  powerOut?: () => Promise<boolean>;
   /** The standing combat role (agent/src/combat.ts). Stay mode only. */
   combat?: Pick<CombatLoop, 'drops' | 'step'> & Partial<Pick<CombatLoop, 'held'>>;
   /** New attack alerts (agent/src/fight-tool.ts): one line in the next prompt, and it ends a wait. */
@@ -415,13 +420,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   if (o.signal?.aborted) onAbort(); else o.signal?.addEventListener('abort', onAbort, { once: true });
   const drop = () => { o.signal?.removeEventListener('abort', onAbort); o.filler?.setFocus(undefined); o.filler?.setJobs?.(undefined); };
   /** A model turn (turn.ts). After a result with which the run cannot go on it ends here, the same for every kind of turn. */
-  const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions & { /** The order this task is for ("ID: text"). */ order?: string; /** A wait of the task was ended or refused for a newer order. */ onNamed?: () => void } = {}): Promise<TurnResult> => {
-    const posted = o.posted ?? o.orders, note = orderNote, { order: own, onNamed, ...rest } = opts;
+  const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions & { /** The order this task is for ("ID: text"). */ order?: string; /** A wait of the task was ended or refused for a newer order. */ onNamed?: () => void; /** Nothing of the last look back stands in it. */ bare?: boolean } = {}): Promise<TurnResult> => {
+    const posted = o.posted ?? o.orders, note = orderNote, { order: own, onNamed, bare, ...rest } = opts, seen = o.stay && !bare && kind !== 'stuck_chat' ? o.reflect?.lines() ?? [] : [], full = [...(note ? [note] : []), text, ...seen].join('\n');
     orderNote = undefined;
-    const r = await turns.modelTurn(kind, note ? `${note}\n${text}` : text, { ...rest, ...(posted ? { ordered: orderWatch({ posted, ...(o.orders ? { open: o.orders } : {}), known: knownOrders, ...(own ? { own, untried: async (xs: string[]) => (await awake(xs)).filter((x) => !pace.tried(x)).sort(byWork(xs)), ...(onNamed ? { onNamed } : {}) } : {}), ...(o.fighting ? { fighting: o.fighting } : {}) }) } : {}) });
+    const r = await turns.modelTurn(kind, full, { ...rest, ...(posted ? { ordered: orderWatch({ posted, ...(o.orders ? { open: o.orders } : {}), known: knownOrders, ...(own ? { own, untried: async (xs: string[]) => (await awake(xs)).filter((x) => !pace.tried(x)).sort(byWork(xs)), ...(onNamed ? { onNamed } : {}) } : {}), ...(o.fighting ? { fighting: o.fighting } : {}) }) } : {}) });
     if (r.kind === 'ordered') orderNote = r.why;
     else if (note && !r.steps) orderNote = note; // the model was not called: still to be said
     taskEnded = true;
+    if (ranItsCourse(r)) o.reflect?.taskEnded(r.kind === 'claim' ? `${r.claim.status}: ${r.claim.reason}` : r.kind === 'done' ? `ended: ${r.text}` : r.kind === 'capped' || r.kind === 'tool_timeout' ? `cut off: ${r.detail}` : '');
     if (r.kind === 'budget' || r.kind === 'stopped') {
       await check();
       if (!killed) { killed = true; drop(); killedDone(end('stopped', `${r.reason}: ${r.detail}`, r.reason)); }
@@ -1030,18 +1036,36 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (job === 'idle') return false;
     if (job !== 'acted') {
       const call = await o.attack?.line();
-      job.done((await modelTurn('help', [job.text, ...(call ? [call] : [])].join('\n'), { attributes: { 'swarm.team_combat': true } })).steps);
+      job.done((await modelTurn('help', [job.text, ...(call ? [call] : [])].join('\n'), { attributes: { 'swarm.team_combat': true }, bare: true })).steps);
     }
+    if (!killed) await check();
+    return true;
+  };
+
+  /** Between two tasks: takes the answer of a look back or begins one. The next task does not wait for it. */
+  const lookBack = async (): Promise<void> => {
+    if (!o.reflect || !o.stay || killed) return;
+    const calm = async (): Promise<boolean> => !killed && !o.fighting?.() && !await o.attack?.pending().catch(() => true) && !await urgentWaits() && !await o.powerOut?.().catch(() => true) && !await turns.deadNow();
+    await o.reflect.between({ tick: await gameTick(), calm, ...(turns.low ? { low: turns.low } : {}) });
+  };
+  /** What the agent decided in its look back, as a task of its own: no order is to be worked now. */
+  const ownTurn = async (): Promise<boolean> => {
+    const own = o.stay && !killed && !await dropped() ? o.reflect?.task() : undefined;
+    if (!own) return false;
+    own.begun();
+    const r = await modelTurn('help', [`${await identity()}${own.text}`, ...await openDuties(false)].join('\n'), { attributes: { 'swarm.reflect_task': true }, bare: true });
+    if (ranItsCourse(r)) own.ended(r.kind === 'claim' ? r.claim : undefined);
     if (!killed) await check();
     return true;
   };
 
   /** Orders first, then what cannot wait (a broken line, lost buildings, low turrets), then what teammates ask for, then an order on which work goes forward: these get their turn between two tasks of a long order, and nothing else does. */
   const orderOrMend = async (): Promise<boolean> => {
+    await lookBack();
     await takeRole();
     if (await orderTurn() || await combatTurn()) return true;
     if (!await o.combat?.drops() && await mendTurn()) return true;
-    if (!await orderDue()) return false;
+    if (!await orderDue()) return ownTurn();
     const job = o.team && !off() ? await o.team.turretsFirst(b.standings()).catch(() => undefined) : undefined;
     if (job) { await assist('help', job, { 'swarm.team_turrets': true }); return true; }
     const asked = await o.team?.requestsFirst(pace.tasks).catch(() => undefined); // away: what is asked there

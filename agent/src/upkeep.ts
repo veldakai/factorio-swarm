@@ -153,7 +153,7 @@ export const POWER_SHORT = 0.98;
 const STRAY_WATTS = 5e4;
 export const powerShort = (w: PowerWindow): boolean => (w.max > 0 || w.demand >= STRAY_WATTS) && w.demand > 0 && (w.satisfaction < POWER_SHORT || (w.output >= 0.99 * w.max && w.demand > 1.01 * w.max));
 /** Satisfaction at or under this is no power at all. */
-const NO_POWER = 0.01;
+export const NO_POWER = 0.01;
 /** An inserter at a boiler is this near its centre. */
 const HALF_ROW = 4;
 /** This near to a boiler nobody walks to it (REACH of refuel_round). */

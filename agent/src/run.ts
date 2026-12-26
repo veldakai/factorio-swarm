@@ -89,7 +89,7 @@ import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { QUEUE_MAX, researchGlance, type ResearchView } from '../../rig/src/research.ts';
 import type { BagHands } from '../../rig/src/routines/bag-request.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
-import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf, type Upkeep, type UpkeepReport } from './upkeep.ts';
+import { NO_POWER, boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf, type Upkeep, type UpkeepReport } from './upkeep.ts';
 import { enemiesInSight } from '../../rig/src/threats.ts';
 import { driveOff, ownCarBeside, sitsOutside } from './drive-tool.ts';
 import { tankShoots } from './tank-nest-tool.ts';
@@ -107,6 +107,7 @@ import { ownPlaces } from './own-places.ts';
 import { placedByMe, Team, unitsOf, unitText } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus, type Job } from './filler.ts';
 import { emitFlow } from './flow.ts';
+import { factsProcess, fileDecisions, fileSettings, Reflection, type AskReflect } from './reflect-run.ts';
 import { readResume, resumeLine, stageFrom, teamStage, writeStage, ResumeKeeper, RESUME_FILE, EARS_FILE, readEarsState, writeEarsState } from './resume.ts';
 
 /** How often a combat read writes this agent's position to the board. */
@@ -179,6 +180,8 @@ export type RunDeps = { model: Model; connect: () => Promise<Connection>; traces
   board?: Board;
   /** The planner's model (--planner); the real one when absent. */
   planModel?: PlanModel;
+  /** The agent's own look back every 15 minutes (reflect-run.ts): who answers its question. Team play with --stay only; absent: none. */
+  reflect?: AskReflect;
   /** No calls for now although money is left: the subscription's window is used up. */
   hold?: BudgetHold;
   /** What to do when the first call finds no usable login. */
@@ -401,7 +404,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   let seed: LatchState | undefined; // the goal progress of the run before, for runCharter
   const warnLine = d.warn ?? ((l: string) => console.error(l));
   // The game this run plays in: server|seed always, the board name as an extra part. Memory, latch, rulebook and ears state are kept per game.
-  let gameId: string | undefined;
+  let gameId: string | undefined, reflection: Reflection | undefined;
   if (d.agentDir && conn.identity) { try { gameId = `${hideSeed(await conn.identity())}${d.board ? `|${path.basename(d.board.dir)}` : ''}`; } catch (e) { warnLine(`game identity unknown (${(e as Error).message.slice(0, 80)}): rulebook and ears state are not tied to a game`); } }
   if (a.resume && d.agentDir && conn.memory && conn.tick && conn.identity) {
     try {
@@ -731,6 +734,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         if (c.error !== undefined) throw c.error;
         return c.value;
       }, () => hands.self())) };
+      const looksBack = team_ && a.stay && d.reflect ? new Reflection({
+        agent: a.agent, ask: d.reflect, tracer, fights: () => !!fighter?.held(), store: fileDecisions(team_.dir, a.agent, gameId), settings: fileSettings(team_.dir), spend: (usd) => budget.spend(usd),
+        facts: (q, signal) => factsProcess({ ...q, gameDir: team_.dir, tracesDir: d.tracesDir }, signal), note: (kind, fields) => team_.noted(a.agent, kind, fields), tell: async (text) => team_.message(a.agent, 'all', text, await tick()),
+      }) : undefined;
+      reflection = looksBack;
       const stageLines: string[] = []; // one line per finished stage
       let r: CharterResult, cur = charter, stageSeed = seed, stageStarted = Date.now();
       for (;;) {
@@ -749,6 +757,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text, needs) => board!.orderTaskEnded(id, a.agent, claim, text, needs), orderNeed: (id) => board!.need(id, a.agent), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async () => (where.aboard ? undefined : (await dry.job().catch(() => undefined)) ?? falls?.job().catch(fallTold)) } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
         away: () => where.away(),
         ...(fighter ? { combat: fighter } : {}),
+        ...(looksBack && team_ ? { reflect: looksBack, powerOut: async () => ((await team_.powerAlarm())?.satisfaction ?? 1) <= NO_POWER } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed, stopped: () => ears.stopped() } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });
@@ -770,6 +779,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const ok = out.kind === 'done' && !out.problem && out.claim?.status !== 'goes_on';
     return [...describeOutcome(out, file), ...touchLine(hands), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' || out.claim?.status === 'goes_on' ? out.claim.status : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
   } finally {
+    reflection?.close();
     unwatch?.();
     // A killed run may have a primitive in flight that holds a key or has the map open: put the client back to the plain game
     // view before the connection closes. Bounded well inside the supervisor's wait (30 s) and this process's own exit timer (20 s).
@@ -956,7 +966,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const onTerm = onSignal('SIGTERM', 143), onInt = onSignal('SIGINT', 130);
   if (a.charter) { process.on('SIGTERM', onTerm); process.on('SIGINT', onInt); }
   const lines = await executeRun(a, {
-    signal: stop.signal, model: claude.model, run, telemetry, signInHint, ...(claude.hold ? { hold: claude.hold } : {}), ...(claude.planModel ? { planModel: claude.planModel } : {}), ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: claude.reflexes, ...(claude.strongReflexes ? { strongReflexes: claude.strongReflexes } : {}), shadowEnv: process.env, agentNames: agentList(process.env, () => (fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [])), tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
+    signal: stop.signal, model: claude.model, run, telemetry, signInHint, ...(claude.hold ? { hold: claude.hold } : {}), ...(claude.planModel ? { planModel: claude.planModel } : {}), ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: claude.reflexes, ...(claude.reflect ? { reflect: claude.reflect } : {}), ...(claude.strongReflexes ? { strongReflexes: claude.strongReflexes } : {}), shadowEnv: process.env, agentNames: agentList(process.env, () => (fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [])), tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: () => connectPlayer(a.agent),
   }).finally(() => claude.close());
   process.off('SIGTERM', onTerm); process.off('SIGINT', onInt); offRejections();
