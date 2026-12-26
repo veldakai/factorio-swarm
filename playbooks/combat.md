@@ -20,9 +20,9 @@ nests and worms (not biters) within 224 tiles with nobody there. For one near ne
 - Nests that are hit send their biters: lasers full and power sure before the first shell, and start by day.
 - Feed it without a hand: requester chest and inserter into the gun. Shells stack to 1: `chest_request` a few (5), no more.
   `insert_into` with artillery-shell and a count loads the first ones.
-- Working: `look_at` the gun or chest shows shells used up; `look_threats` shows fewer nests, but only nests in sight (radar).
+- Working: `look_threats` shows fewer nests, but only nests in sight (radar), and the makers of shells keep refilling the chest.
   A gun firing nothing has no nest left in range, or no shell.
-- Then queue artillery-shell-range and artillery-shell-speed with spare science packs, or move or add a gun toward the next nests.
+- Then queue artillery-shell-range-1 and artillery-shell-speed-1 with spare science packs, or move or add a gun toward the next nests.
 - Clear away what is no longer needed: take back the gun, chest, inserter and lasers that guard nothing now (owner).
 
 ## The kit for `tank_nest`
