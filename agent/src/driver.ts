@@ -23,7 +23,7 @@ import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
 import { goOnText, gotSomethingDone, OrderPace, placesOf, refuseBlocked, sameReason, type Seen } from './order-pace.ts';
-import { cameSince, FIRST, isMet, needLine, needRule, type Known, type Need, type NeedRule } from './needs.ts';
+import { FIRST, isMet, needLine, needRule, type Known, type Need, type NeedRule } from './needs.ts';
 import { headline, type Msg } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { stillAboard, type Away } from './whereabouts.ts';
@@ -899,15 +899,16 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const goodsNow = (): Omit<Seen, 'mail'> => ({ bag: bagNames(), goods: new Map(memory.keys('at').map((k) => [k, (memory.recall<{ contents?: { name: string }[] }>('at', k, { tick: 0, wall: 0 })?.value.contents ?? []).map((i) => i.name)])) });
   const mail = async (): Promise<Msg[]> => (await o.team?.['board'].list(o.agent).catch(() => undefined))?.messages.filter((m) => !m.quiet) ?? [];
   const notesOf = (x: string): string[] => { try { return o.orderNotes?.(idOf(x)) ?? []; } catch { return []; } };
-  const needOf = (x: string): Need | undefined => { try { return o.orderNeed?.(idOf(x)); } catch { return undefined; } };
+  const triedFor = new Map<string, number>(); // order text -> when its last task began that was to get the need and ended without a word: the board keeps the others (needs.ts tried)
+  const needOf = (x: string): Need | undefined => { try { const n = o.orderNeed?.(idOf(x)), at = triedFor.get(x); return n && at ? { ...n, tried: Math.max(n.tried ?? 0, at) } : n; } catch { return undefined; } };
   /** What a need is judged by. The team's chests are read from the board only for a task (with). */
   const knownNow = async (chests = false): Promise<Known> => {
     const bag = new Map<string, number>();
     for (const s of own<{ name: string; count: number }[]>('inventory') ?? []) bag.set(s.name, (bag.get(s.name) ?? 0) + s.count);
-    return { bag, researched: researched(), chests: chests ? await o.chests?.().catch(() => []) ?? [] : [] };
+    return { bag, researched: researched(), chests: chests ? await o.chests?.().catch(() => []) ?? [] : [], now: Date.now(), fights: !!o.combat?.held?.(), madeOn: (item) => madeOn(planets, off()?.surface ?? HOME, item) };
   };
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
-  const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && cameSince(n, await knownNow()); };
+  const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
   /** What the last report on this order said was missing has come since: in the bag, in a machine or chest, or a teammate writes of it. */
   const newsFor = async (x: string): Promise<boolean> => await needCame(x) || pace.gotNew(x, goodsNow()) || (await mail()).some((m) => m.id > pace.mail(x) && pace.isAbout(x, m.text));
   /**
@@ -943,6 +944,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const need = needOf(text), knows = need && await knownNow(true), met = !!need && isMet(need, knows!), notes = notesOf(text);
     if (need && met) cameFor.set(text, need.at);
     const waits = need ? needLine(need, knows!, await o.where?.().catch(() => undefined), start, notes.at(-1)) : '';
+    const begun = Date.now();
     workingOrder = text;
     let refused = false; // once per task; never after a wait named a newer order, which the task has to end for
     const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}.${placeNote(text)}${doubt}${goOnText(notes, several, waits.startsWith(FIRST))}${waits} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for, the one thing that must come first in waits_for: it stays open. If it is only not finished yet, status goes_on.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
@@ -950,13 +952,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
     arrivedFor.delete(text);
+    if (r.kind !== 'claim' && waits.startsWith(FIRST)) triedFor.set(text, begun);
     pace.ended(text, { start, tick: await gameTick(), did: (r.kind === 'claim' && r.claim.status === 'goes_on') || gotSomethingDone(r.messages, text, pace.been(text)), places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
     if (early) { doubted.set(text, early); pace.forget(text); } // not reported: it gets one more task at once
     // The same order posted again meanwhile has another id: the report goes to the one that stands now.
     else if (r.kind === 'claim') try {
       const now = await orderTexts(), at = now.includes(text) ? text : now.find((x) => textOf(x) === textOf(text)) ?? text;
-      await o.orderEnded?.(idOf(at), r.claim, textOf(at), needRule(r.claim, textOf(at), await knownNow(r.claim.status !== 'done'), met));
+      await o.orderEnded?.(idOf(at), r.claim, textOf(at), needRule(r.claim, textOf(at), await knownNow(r.claim.status !== 'done'), met, waits, begun));
     } catch { /* the order stays open and comes again */ }
     if (!killed) await check();
     return true;

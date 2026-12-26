@@ -11,7 +11,7 @@ import type { Chest } from '../../src/chests.ts';
 import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import type { FinishClaim } from '../../src/loop.ts';
-import { cameSince, isMet, NAMED_ENOUGH, needIn, needLine, needRule, readWaitsFor, SAME_PLACE_TILES, sameNeed, type Known, type Need } from '../../src/needs.ts';
+import { DRIVE_TILES, isMet, NAMED_ENOUGH, needIn, needLine, needRule, readWaitsFor, SAME_PLACE_TILES, sameNeed, TRY_AGAIN_MS, type Known, type Need } from '../../src/needs.ts';
 import { calls } from '../../src/model.ts';
 import { executeRun } from '../../src/run.ts';
 import { defaultTools, finishTask, validateInput } from '../../src/tools.ts';
@@ -22,7 +22,7 @@ const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: 
 const CHANGED = [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'insert_into', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":true}' }] }];
 const blocked = (reason: string, waits_for?: string): FinishClaim => ({ status: 'blocked', reason, ...(waits_for ? { waits_for } : {}) });
 const goesOn = (reason: string, waits_for?: string): FinishClaim => ({ status: 'goes_on', reason, ...(waits_for ? { waits_for } : {}) });
-const know = (bag: Record<string, number> = {}, chests: Chest[] = [], researched: string[] = []): Known => ({ bag: new Map(Object.entries(bag)), chests, researched });
+const know = (bag: Record<string, number> = {}, chests: Chest[] = [], researched: string[] = []): Known => ({ bag: new Map(Object.entries(bag)), chests, researched, now: 0 });
 const chest = (items: Record<string, number>, o: Partial<Chest> = {}): Chest => ({ name: 'steel-chest', x: 12, y: 5, items, tick: 0, ...o });
 const need = (o: Partial<Need> = {}): Need => ({ kind: 'item', what: 'stone-brick', count: 400, why: 'no bricks', since: 1, at: 1, times: 1, had: 0, stock: 0, ...o });
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'order-needs-'));
@@ -97,7 +97,7 @@ test('the same need: items by name, places at most SAME_PLACE_TILES apart, texts
 test('met: the bag holds the number at exactly that number; without one, more than before; a technology once researched', () => {
   assert.deepEqual([399, 400].map((n) => isMet(need(), know({ 'stone-brick': n }))), [false, true]);
   assert.deepEqual([5, 6].map((n) => isMet(need({ count: undefined, had: 5 }), know({ 'stone-brick': n }))), [false, true]);
-  assert.equal(cameSince(need({ had: 400 }), know({ 'stone-brick': 400 })), false, 'it was there when it was named: no news');
+  assert.deepEqual([450, 849, 850].map((n) => isMet(need({ had: 450 }), know({ 'stone-brick': n }))), [false, false, true], 'the 450 there when 400 were named were not enough');
   const tech = need({ kind: 'technology', what: 'foundry' });
   assert.deepEqual([isMet(tech, know()), isMet(tech, know({}, [], ['foundry']))], [false, true]);
   assert.equal(isMet(need({ kind: 'place', what: '1, 2' }), know()), false);
@@ -109,15 +109,17 @@ test('the count: up with nothing changed, told once at the third; anything that 
   for (let i = 1; i <= 6; i++) { const r = needRule(claim, 'NOW mira: upgrade the furnaces', know())(n, i); n = r.need; tells += r.tell ? 1 : 0; assert.equal(n!.times, i); assert.equal(!!r.tell, i === NAMED_ENOUGH); }
   assert.deepEqual([tells, n!.since, n!.at, n!.told], [1, 1, 6, 3]);
   const again = (k: Known, c = claim, met = false) => needRule(c, 'x', k, met)(n, 7).need!;
-  assert.deepEqual([again(know({ 'stone-brick': 1 })).times, again(know({ 'stone-brick': 1 })).told], [1, undefined], 'one more in the bag');
-  assert.equal(again(know({}, [chest({ 'stone-brick': 50 })])).times, 1, 'more in the chests');
+  const early = (k: Known, c = claim) => needRule(c, 'x', k)(need({ times: 2 }), 7).need!.times;
+  assert.equal(early(know({ 'stone-brick': 1 })), 1, 'one more in the bag');
+  assert.equal(early(know({}, [chest({ 'stone-brick': 50 })])), 1, 'more in the chests');
+  assert.equal(early(know()), 3);
   assert.equal(again(know({}, [chest({ 'stone-brick': 50 }, { feeds: true })])).times, 7, 'a chest that feeds a machine is no stock');
-  assert.equal(again(know(), blocked('no bricks', 'stone-brick 399')).times, 1, 'fewer are lacking');
+  assert.equal(early(know(), blocked('no bricks', 'stone-brick 399')), 1, 'fewer are lacking');
   assert.equal(again(know(), blocked('no steel', 'steel-plate 20')).times, 1, 'another need');
   assert.equal(again(know(), claim, true).times, 1, 'it was met and is used up');
   assert.equal(again(know(), blocked('Stopped.')).times, 6, 'a reason that names nothing keeps the need as it was');
   assert.deepEqual(needRule(goesOn('laid bricks'), 'x', know())(n, 7), {}, 'goes_on: nothing holds it up');
-  assert.equal(needRule(goesOn('half is laid', 'stone-brick 400'), 'x', know())(n, 7).need!.times, 0, 'what it names is told on, and is no block');
+  assert.equal(needRule(goesOn('half is laid', 'stone-brick 400'), 'x', know())(n, 7).need!.times, 7, 'what it names is counted as in a block');
 });
 
 test('the line of the next task: a chest that has it, a part of it, none; a technology, a place; told', () => {
@@ -126,12 +128,99 @@ test('the line of the next task: a chest that has it, a part of it, none; a tech
   assert.match(line(need(), know({}, [chest({ 'stone-brick': 50 })])), /A part of it is there: 50 stone-brick.*For the rest make it, or build what makes it/);
   assert.match(line(need()), /No chest known holds it: ask with board_request.*make it, or build what makes it/);
   assert.match(line(need({ kind: 'technology', what: 'foundry' })), /the technology foundry.*first in the research queue/);
-  assert.match(line(need({ kind: 'place', what: '1, 2' })), /the place at 1, 2 to be cleared.*Clear it/);
+  assert.match(line(need({ kind: 'place', what: '1, 2' })), /the place at 1, 2 to be cleared.*take away yourself/);
   assert.doesNotMatch(needLine(need(), know(), undefined, 0, 'no bricks'), /why, data/, 'the note before it says it');
   const told = need({ times: 3, told: 9 });
   assert.match(line(told), /the lead and the team know\. Do not try for it again now: work another part of the order/);
   assert.match(line(told, know({}, [chest({ 'stone-brick': 500 })])), /FIRST get.*Fetch it/, 'somebody made it');
   assert.match(line(told, know({ 'stone-brick': 400 })), /is there now: 400 stone-brick in your bag\. Go on with the order itself/);
+});
+
+test('told is not for ever: after TRY_AGAIN_MS one task is to get it, then once in every such time, with no new message', async (t) => {
+  const place = need({ kind: 'place', what: '1, 2', count: undefined, times: 3, told: 1000 }), at = (n: Need, now: number) => needLine(n, { ...know(), now }, undefined, 0).startsWith(' FIRST get');
+  assert.deepEqual([at(place, 1000 + TRY_AGAIN_MS - 1), at(place, 1000 + TRY_AGAIN_MS)], [false, true], 'also a place, which nobody can see cleared');
+  const line = needLine(place, { ...know(), now: 1000 + TRY_AGAIN_MS }, undefined, 0), after = needRule(blocked('nests', 'clear 1, 2'), 'x', know(), false, line, 5000 + TRY_AGAIN_MS)(place, 9_000_000);
+  assert.deepEqual([after.tell, after.need!.told, after.need!.tried], [undefined, 1000, 5000 + TRY_AGAIN_MS]);
+  assert.deepEqual([at(after.need!, 5000 + 2 * TRY_AGAIN_MS - 1), at(after.need!, 5000 + 2 * TRY_AGAIN_MS)], [false, true]);
+  for (const claim of [blocked('no bricks', 'stone-brick 400'), undefined]) { // undefined: its tasks end without a word from then on
+    const dir = tmp();
+    try {
+      await orderOf(dir, 'mira', 'upgrade the furnaces');
+      const r = await play(t, dir, 'mira', { minutes: 150, act: (n) => ({ s: 300, ...(claim || n <= 3 ? { claim: claim ?? blocked('no bricks', 'stone-brick 400') } : {}) }) });
+      const firsts = r.tasks.slice(3).filter((x) => /FIRST get/.test(x.prompt)).map((x) => x.from);
+      assert.ok(firsts.length >= 3 && firsts[0]! - r.tasks[2]!.to >= 30, firsts.join());
+      assert.ok(firsts.slice(1).every((x, i) => x - firsts[i]! >= 30), firsts.join());
+      assert.equal((await messages(dir)).length, 1);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('450 in the bag and 400 more needed: it is not there, and the third task tells the lead', () => {
+  const k = know({ 'stone-brick': 450 }), claim = blocked('400 more bricks needed', 'stone-brick 400');
+  let n: Need | undefined, tells = 0;
+  for (let i = 1; i <= 3; i++) { const r = needRule(claim, 'x', k, !!n && isMet(n, k))(n, i); n = r.need; tells += r.tell ? 1 : 0; assert.match(needLine(n!, k, undefined, 0), i < 3 ? /FIRST get/ : /the lead and the team know/); }
+  assert.deepEqual([tells, n!.had], [1, 450]);
+  assert.equal(isMet(n!, know({ 'stone-brick': 850 })), true);
+  assert.equal(needRule(claim, 'x', know({ 'stone-brick': 100 }))(n, 4).need!.had, 100, 'some were used: from there on');
+  assert.equal(needRule(claim, 'x', know({ 'stone-brick': 350 }))(need(), 4).need!.had, 0, 'some came: they count');
+});
+
+test('told stays while a stock changes below the count; it ends when the need is met, or is another one', () => {
+  const claim = blocked('no bricks', 'stone-brick 400');
+  let n: Need | undefined = need({ times: 3, told: 9 }), tells = 0;
+  for (const [i, there] of [10, 0, 60, 5, 399, 0, 200].entries()) { const r: ReturnType<ReturnType<typeof needRule>> = needRule(claim, 'x', know({}, [chest({ 'stone-brick': there })]))(n, 10 + i); n = r.need; tells += r.tell ? 1 : 0; assert.equal(n!.told, 9); }
+  assert.deepEqual([tells, n!.times], [0, 10]);
+  assert.equal(needRule(blocked('x', 'stone-brick 300'), 'x', know())(n, 20).need!.told, 9, 'fewer are lacking');
+  assert.equal(needRule(claim, 'x', know(), true)(n, 20).need!.told, undefined, 'it was met');
+  assert.equal(needRule(claim, 'x', know({ 'stone-brick': 400 }))(n, 20).need!.told, undefined, 'it was met by this task');
+  assert.equal(needRule(blocked('x', 'steel-plate 3'), 'x', know())(n, 20).need!.told, undefined, 'another one');
+  const aside = needLine(n!, know(), undefined, 0);
+  assert.equal(needRule(goesOn('laid the belt'), 'x', know(), false, aside)(n, 20).need!.told, 9, 'a task that was to leave it alone says nothing of it');
+  assert.deepEqual(needRule(goesOn('got them'), 'x', know())(n, 20), {});
+});
+
+test('the line is true and safe: no chest for power and fluids, nests for the combat role, far chests by car, chests together, another planet', () => {
+  const line = (n: Need, k: Partial<Known> = {}) => needLine(n, { ...know(), ...k }, { x: 0, y: 0 }, 0), other = (what: string) => need({ kind: 'other', what, count: undefined });
+  const named = (s: string) => need({ count: undefined, ...readWaitsFor(s)! });
+  assert.match(line(named('power')), /No chest holds that\. Do what ends the lack of it: fuel or water for the generators/);
+  for (const f of ['water', 'crude-oil', 'petroleum gas', 'sulfuric-acid 200']) assert.match(line(named(f)), /FIRST get what it waits for: [a-z-]+ \(.*It comes by pipe, not from a chest\. Do what ends the lack of it/, f);
+  for (const n of [need({ kind: 'place', what: '1, 2' }), other('the nest at the stone field is dead')]) {
+    assert.match(line(n), /for the agent with the combat role: ask it with board_request.*do not go near them yourself/);
+    assert.match(line(n, { fights: true }), /clear them as playbook combat says/);
+    for (const l of [line(n), line(n, { fights: true })]) assert.doesNotMatch(l, /Clear it|Do what ends that/);
+  }
+  assert.match(line(other('the owner to answer')), /Do what ends that\./);
+  const far = (x: number, n = 500) => chest({ 'stone-brick': n }, { x, y: 0 });
+  assert.match(line(need(), { chests: [far(DRIVE_TILES)] }), /Fetch it: 500 stone-brick in the steel-chest at 250, 0 \(seen [^;)]*; 250 tiles away, go by drive_to\)\./);
+  assert.doesNotMatch(line(need(), { chests: [far(DRIVE_TILES - 1)] }), /drive_to/);
+  assert.doesNotMatch(needLine(need(), know({}, [far(900)]), undefined, 0), /tiles away/, 'where it stands is not known');
+  assert.match(line(need(), { chests: [far(1, 100), far(2, 150), far(3, 150), far(4, 20)] }), /Fetch it from these together: 150 [^.]* at 2, 0 [^.]*; 150 [^.]* at 3, 0 [^.]*; 100 [^.]* at 1, 0 [^;.]*\./);
+  assert.match(line(need(), { chests: [1, 2, 3, 4].map((x) => far(x, 100)) }), /A part of it is there: (?:100 [^.;]*(?:; )?){3}\. For the rest make it/, 'at most three');
+  assert.match(line(need({ had: 100 }), { bag: new Map([['stone-brick', 400]]), chests: [far(1, 100)] }), /Fetch it: 100/, '300 of the 400 came');
+  const madeOn = (item: string) => (item === 'stone-brick' ? { surface: 'vulcanus', n: 80 } : undefined);
+  assert.match(line(need(), { madeOn }), /No chest known here holds it\. Ask with board_request to have it sent from vulcanus, where 80 a minute are made\. Do not try/);
+  assert.match(line(need(), { madeOn, chests: [far(1, 50)] }), /For the rest ask with board_request to have it sent from vulcanus/);
+  assert.match(line(need({ what: 'steel-plate' }), { madeOn }), /else make it/);
+});
+
+test('a technology is read by the names the game has', () => {
+  for (const s of ['research of rocket-silo to finish', 'rocket-silo research to finish', 'Research: rocket silo', 'rocket-silo to be researched.']) assert.deepEqual(readWaitsFor(s), { kind: 'technology', what: 'rocket-silo' }, s);
+  assert.deepEqual(readWaitsFor('technology automation 2'), { kind: 'technology', what: 'automation-2' }, 'the longest name');
+  assert.deepEqual(readWaitsFor('technology warp-drive'), { kind: 'other', what: 'technology warp-drive' }, 'no such name: nobody can queue it');
+  assert.deepEqual(readWaitsFor('research needs 50 automation-science-pack'), { kind: 'item', what: 'automation-science-pack', count: 50 });
+});
+
+test('two needs in turn, and goes_on with waits_for, are counted for the order: one message at the third', () => {
+  const run = (claims: FinishClaim[]) => { let n: Need | undefined; return claims.map((c, i) => { const r = needRule(c, 'x', know())(n, i + 1); n = JSON.parse(JSON.stringify(r.need)); return r.tell; }); };
+  const a = blocked('no bricks', 'stone-brick 400'), b = blocked('no steel', 'steel-plate 20'), on = goesOn('half is laid', 'stone-brick 400');
+  const turns = run([a, b, a, b, a, b, a, b]);
+  assert.deepEqual(turns.map(Boolean), [false, false, true, false, false, false, false, false]);
+  assert.match(turns[2]!, /waits for 400 stone-brick and 20 steel-plate in turn: 3 tasks named them and nothing changed/);
+  assert.deepEqual(run([on, on, on, on]).map(Boolean), [false, false, true, false]);
+  assert.deepEqual(run([a, on, b, a]).map(Boolean), [false, false, true, false]);
+  assert.deepEqual(run([a, a, a, b, a, b, a, b, a]).map(Boolean), [false, false, true, false, false, false, false, true, false], 'a new one after that is told of too, once');
+  const n = needRule(b, 'x', know())(need({ times: 2 }), 5).need!; // the other one was met meanwhile
+  assert.equal(needRule(b, 'x', know({ 'stone-brick': 400 }))(n, 6).tell, undefined);
 });
 
 test('blocked with waits_for: the next task is to get it; once it is there the order itself goes on', async (t) => {
@@ -197,7 +286,7 @@ test('what came ends the wait once: a second task with the same need is no loop'
     await orderOf(dir, 'mira', 'upgrade the furnaces');
     const memory = new Memory(), put = (n: number) => memory.remember('inventory', 'me', [{ name: 'stone-brick', count: n }], { tick: 0, wall: 0 });
     put(50);
-    const r = await play(t, dir, 'mira', { minutes: 20, memory, act: (n) => (n === 1 ? { did: false, claim: blocked('too few bricks', 'stone-brick 400') } : { did: false }), each: (min) => { if (min > 1.2) put(400); } });
+    const r = await play(t, dir, 'mira', { minutes: 20, memory, act: (n) => (n === 1 ? { did: false, claim: blocked('too few bricks', 'stone-brick 400') } : { did: false }), each: (min) => { if (min > 1.2) put(450); } });
     const g = r.tasks.slice(1).map((x, i) => x.from - r.tasks[i]!.to);
     assert.ok(g[0]! < 1, `the bricks are there: ${g[0]}`);
     assert.ok(g[1]! >= 2 && g[2]! >= 5, g.join());
