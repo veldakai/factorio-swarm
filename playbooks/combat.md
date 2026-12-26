@@ -1,7 +1,7 @@
 ---
 name: combat
-version: 4
-description: Load when you hold the combat role or are to clear a biter nest (tank_nest, clear_nest, artillery).
+version: 5
+description: Load when you hold the combat role or are to clear a biter nest (the border, tank_nest, clear_nest, artillery).
 applies: starter-base-60, builder
 ---
 # Combat
@@ -11,6 +11,18 @@ The holder of the combat role attacks the nests in and beside the pollution clou
 Once construction robots and laser-turret are there, use `laser_strike` (creep for large nests) for any size instead: `tank_nest` only before that.
 
 For you this playbook replaces the section "Clearing a small nest" of playbook defence.
+
+## The border (standing duty once artillery, laser-turret and construction robots are researched)
+Goal: no nest in the pollution cloud nor within 100 tiles of its edge, so that no attack comes and nobody is called away. Act
+before the cloud arrives. Code looks at the map every 10 minutes and gives you a turn with the two numbers, the nearest groups
+and up to 3 places for the next gun: a proposal, you decide. Order of work, each step whole before the next:
+1. Place: beside a roboport of ours, nearest nest 80 to 115 tiles away, as many spawners as possible within 220. None there: build that roboport first.
+2. Robots and power there: `look_robots` shows free construction robots in its network; substation on the power network.
+3. Protection on every side, with power (next section). 4. The gun. 5. Shells, last, by day.
+6. A gun that is there and still has nests in range comes before a new one: protection, power, shells.
+7. Numbers falling: prepare the next place while this gun fires. At 0 do the team's work; the map is watched on.
+Keep the line whole: lost lasers, poles and walls go up again, repair-pack in every network of it. Take away what guards
+nothing any more: guns, lasers, poles, chests. A nest no gun can reach: `laser_strike`.
 
 ## Artillery (needs research artillery)
 **Protection on every side first** (owner): a poked nest sends a huge wave. 8 working turrets within 30 tiles on each side with a nest
