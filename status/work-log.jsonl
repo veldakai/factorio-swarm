@@ -1950,3 +1950,9 @@
 {"at":"2026-12-26T19:27:04.558Z","item":"layout-settings-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"build_layout applies filters, limits, modules and requests of a layout"}
 {"at":"2026-12-26T19:29:15.419Z","item":"fulgora-base-1","phase":"build","agent":"builder","model":"claude-opus-5-6","note":"second round: closing the gaps a reviewer found in the Fulgora playbook"}
 {"at":"2026-12-26T19:33:22.768Z","item":"fulgora-base-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"the build line before this should have been fix; the four playbook gaps are closed on branch fulgora-base-2, ready for review"}
+{"at":"2026-12-26T19:40:23.426Z","item":"nauvis-foundry-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of foundry layout before live build"}
+{"at":"2026-12-26T19:40:25.500Z","item":"goal-line-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"science line from running research, stock in answers, blocked orders rest"}
+{"at":"2026-12-26T19:40:25.830Z","item":"stops-seen-1","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"name the cause of a standing group in look_by_hand"}
+{"at":"2026-12-26T19:40:29.786Z","item":"goal-line-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"science line from running research, stock in answers, blocked orders rest (the line before named a wrong agent type)"}
+{"at":"2026-12-26T19:40:33.977Z","item":"stops-seen-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"name the cause of a standing group in look_by_hand (the line before named a wrong agent type)"}
+{"at":"2026-12-26T19:50:07.651Z","item":"layout-settings-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing build_layout settings: filters, limits, requests, modules"}

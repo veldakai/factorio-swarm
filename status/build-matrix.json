@@ -2979,7 +2979,9 @@
           "title": "Red circuits: belt-fed block with productivity modules and beacons, measured",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "review of roboport cap and red circuit belt layout"
+          "note": "review of roboport cap and red circuit belt layout",
+          "loadable": true,
+          "loadableAt": "d2b297431c3db1fade752872e9d7c5321f310c38"
         },
         {
           "id": "right-form-1",
@@ -3001,28 +3003,46 @@
           "title": "Fulgora: the ship flies there and back safely, measured on a copy",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "second review of the fixes 3246fad4 ec8f0467 ef968806"
+          "note": "second review of the fixes 3246fad4 ec8f0467 ef968806",
+          "loadable": true,
+          "loadableAt": "d2b297431c3db1fade752872e9d7c5321f310c38"
         },
         {
           "id": "fulgora-base-1",
           "title": "Fulgora: first base with exact places, layouts, cargo lists and playbook",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "the build line before this should have been fix; the four playbook gaps are closed on branch fulgora-base-2, ready for review"
+          "note": "the build line before this should have been fix; the four playbook gaps are closed on branch fulgora-base-2, ready for review",
+          "loadable": true,
+          "loadableAt": "d2b297431c3db1fade752872e9d7c5321f310c38"
         },
         {
           "id": "nauvis-foundry-1",
           "title": "Foundries in place of the oldest iron furnaces on Nauvis: tested block",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "reading the iron smelters on a copy of the newest save"
+          "note": "review of foundry layout before live build"
         },
         {
           "id": "layout-settings-1",
           "title": "build_layout sets the filters, requests, chest limits and modules its rows carry",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "build_layout applies filters, limits, modules and requests of a layout"
+          "note": "reviewing build_layout settings: filters, limits, requests, modules"
+        },
+        {
+          "id": "goal-line-1",
+          "title": "Science line from the running research, stock named in requests, blocked orders rest",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "science line from running research, stock in answers, blocked orders rest (the line before named a wrong agent type)"
+        },
+        {
+          "id": "stops-seen-1",
+          "title": "look_by_hand names the cause of a standing group",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "name the cause of a standing group in look_by_hand (the line before named a wrong agent type)"
         }
       ]
     },
