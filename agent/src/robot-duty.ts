@@ -37,18 +37,25 @@ const PORT_CIRCUITS = 45;
 type Spot = { x: number; y: number };
 export type Queued = Spot & { waiting: number };
 /** One network at one look. charging and waiting: of the roboports in sight; undefined where none was. */
-export type NetReading = { id: number; free: number; all: number; charging?: number; waiting?: number; queue?: Queued[]; at?: Spot };
+export type NetReading = { id: number; free: number; all: number; charging?: number; waiting?: number; queue?: Queued[]; at?: Spot; /** The parts in the network's own stock. */ stock?: Record<string, number> };
 export type Sample = { tick: number; free: number; all: number; charging?: number; waiting?: number };
-export type NetBook = { samples: Sample[]; queue?: Queued[]; at?: Spot; posted?: number; task?: string; /** What the job asks for, and whether no robot was free when it was posted. */ kind?: 'robots' | 'ports'; dry?: boolean };
+export type NetBook = { samples: Sample[]; queue?: Queued[]; at?: Spot; posted?: number; task?: string; /** What the job asks for, and whether no robot was free when it was posted. */ kind?: 'robots' | 'ports'; dry?: boolean; /** The network's stock as last read. */ stock?: { tick: number; items: Record<string, number> }; /** The last reading that had the number waiting. */ queueRead?: { tick: number; queued: boolean } };
 export type RobotBook = Record<string, NetBook>;
 export type PartChest = Spot & { name: string; items: Record<string, number> };
 
 const plenty = (s: Sample): boolean => s.free > FREE_SHARE * s.all;
 const queued = (s: Sample): boolean => s.waiting! >= MIN_QUEUE && s.waiting! > s.charging!;
 
-/** How many robots, or roboports, the parts in these chests give. */
-export function partsGive(kind: Shortage['kind'], chests: PartChest[]): number {
-  const n = (item: string) => chests.reduce((a, c) => a + (c.items[item] ?? 0), 0);
+/** The network's stock while it still counts. */
+export const stockOf = (net: NetBook, tick: number): Record<string, number> =>
+  net.stock && net.stock.tick <= tick && tick - net.stock.tick <= OLD_TICKS ? net.stock.items : {};
+
+/** The network had a queue, and that was last read too long ago to say it is gone. */
+export const queueUnread = (net: NetBook, tick: number): boolean => !!net.queueRead?.queued && tick - net.queueRead.tick > OLD_TICKS;
+
+/** How many robots, or roboports, the parts give: of each, what these chests hold or the network's stock shows, whichever is more. */
+export function partsGive(kind: Shortage['kind'], chests: PartChest[], stock: Record<string, number> = {}): number {
+  const n = (item: string) => Math.max(stock[item] ?? 0, chests.reduce((a, c) => a + (c.items[item] ?? 0), 0));
   return kind === 'ports' ? n('roboport') + Math.floor(n('advanced-circuit') / PORT_CIRCUITS)
     : n('logistic-robot') + Math.min(n('flying-robot-frame'), Math.floor(n('advanced-circuit') / 2));
 }
@@ -61,13 +68,16 @@ export function addReading(book: RobotBook, r: NetReading, tick: number): NetBoo
   const net = book[r.id] ??= { samples: [] };
   const before = net.samples.at(-1);
   if (before && tick >= before.tick && tick - before.tick < MERGE_TICKS && r.free === before.free && r.all === before.all
-    && (r.waiting === undefined || (r.waiting === before.waiting && (r.charging ?? 0) === before.charging))) return net;
+    && (r.waiting === undefined || (r.waiting === before.waiting && (r.charging ?? 0) === before.charging))
+    && (!r.stock || JSON.stringify(r.stock) === JSON.stringify(net.stock?.items))) return net;
+  if (r.stock) net.stock = { tick, items: r.stock };
   if (net.posted !== undefined && net.posted > tick) delete net.posted;
   net.samples = net.samples.filter((s) => s.tick <= tick && tick - s.tick <= OLD_TICKS);
   const s: Sample = { tick, free: r.free, all: r.all, ...(r.waiting === undefined ? {} : { waiting: r.waiting, charging: r.charging ?? 0 }) };
   const last = net.samples.at(-1);
   if (last && tick - last.tick < MERGE_TICKS && !plenty(last) && !plenty(s)) net.samples[net.samples.length - 1] = { ...last, ...s, tick: last.tick, free: Math.min(last.free, s.free) };
   else net.samples.push(s);
+  if (r.waiting !== undefined) net.queueRead = { tick, queued: queued(s) };
   const kept = new Set([true, false].flatMap((q) => net.samples.filter((x) => (x.waiting !== undefined) === q).slice(-KEEP)));
   net.samples = net.samples.filter((x) => kept.has(x));
   if (r.queue) net.queue = r.queue;
@@ -125,6 +135,7 @@ export function readingsOf(v: RobotView): NetReading[] {
     const sum = (k: 'waiting' | 'charging') => seen.reduce((a, p) => a + (p[k] ?? 0), 0);
     return {
       id: n.id, free: n.logistic.free, all: n.logistic.all, ...(ports[0] ? { at: ports[0].position } : {}),
+      stock: Object.fromEntries(n.items.filter((i) => PARTS.includes(i.name) || i.name === 'roboport').map((i) => [i.name, i.count])),
       ...(seen.length ? { waiting: sum('waiting'), charging: sum('charging'), queue: seen.filter((p) => p.waiting! > 0).sort((a, b) => b.waiting! - a.waiting!).slice(0, 3).map((p) => ({ ...p.position, waiting: p.waiting! })) } : {}),
     };
   });

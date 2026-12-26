@@ -30,7 +30,7 @@ import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts'
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import type { LongWay } from './long-ways.ts';
 import { addLoads, CARRY_OPEN_MS, CARRY_REST_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, goalOf, mallGoal, mallItems, mallKey, MAX_PENDING, settle, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
-import { addReading, cured, JOB_EVERY_TICKS, jobGoal, partsGive, REST_MS, shortage, type NetReading, type PartChest, type RobotBook } from './robot-duty.ts';
+import { addReading, cured, JOB_EVERY_TICKS, jobGoal, partsGive, queueUnread, REST_MS, shortage, stockOf, type NetReading, type PartChest, type RobotBook } from './robot-duty.ts';
 import { COUNT_EVERY_MS, isTechGoal, limitsOf, nextReview, nextUse, readBook, REVIEW, REVIEW_EVERY_MS, reviewGoal, settleTech, techKey, UPGRADE_TURN_MS, useGoal, type Data, type Facts, type Making, type TechBook } from './tech-use.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { divide, placesOfTurrets, widthOf, WIDE_TILES, zoneText, type Zone } from './zones.ts';
@@ -2327,8 +2327,9 @@ export class Board {
           continue;
         }
         if (!short) continue;
-        const key = `robots>${r.id}@`, give = partsGive(short.kind, chests);
-        if (!job && give > 0 && (net.posted === undefined || tick - net.posted >= JOB_EVERY_TICKS)) {
+        const key = `robots>${r.id}@`, give = partsGive(short.kind, chests, stockOf(net, tick));
+        // after a queue, robots are asked for only once a fresh reading shows the roboports again
+        if (!job && give > 0 && !(short.kind === 'robots' && queueUnread(net, tick)) && (net.posted === undefined || tick - net.posted >= JOB_EVERY_TICKS)) {
           this.settleJobs(s);
           const last = s.carry?.jobs.findLast((j) => j.key === key);
           if (!(last?.ended !== undefined && !last.done && this.now() - last.ended < REST_MS)) {

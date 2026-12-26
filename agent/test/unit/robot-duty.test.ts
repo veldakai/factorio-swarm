@@ -99,6 +99,33 @@ test('a queue, then 30 minutes of readings without the number waiting, never ask
   for (const j of await r.jobs()) assert.doesNotMatch(j.goal, /logistic robots/);
 });
 
+test('stock only the network shows counts for 30 minutes, readings without items keep it, and chests are not added to it', async (t) => {
+  const view = (items: { name: string; count: number }[]): RobotView => ({ ports: [], chests: [], networks: [{ id: 1, construction: { free: 0, all: 0 }, logistic: { free: 600, all: 600 }, items }], omitted: { ports: 0, chests: 0 } });
+  const [full] = readingsOf(view([{ name: 'flying-robot-frame', count: 100 }, { name: 'advanced-circuit', count: 500 }, { name: 'iron-plate', count: 9 }]));
+  assert.deepEqual(full!.stock, { 'flying-robot-frame': 100, 'advanced-circuit': 500 });
+  const bag: NetReading = { id: 1, free: 0, all: 600 };
+  const goal = async (minutes: number[], seen: PartChest[] = []) => {
+    const r = rig(t, seen);
+    await r.read(full!, 0);
+    for (const m of minutes) await r.read(bag, m);
+    return (await r.jobs())[0]?.goal;
+  };
+  assert.match((await goal([1, 2, 4]))!, /Add 100 logistic robots/);
+  assert.match((await goal([1, 2, 4], chest({ 'flying-robot-frame': 60 })))!, /Add 100 logistic robots/);
+  assert.match((await goal([1, 2, 4], chest({ 'flying-robot-frame': 150 })))!, /Add 150 logistic robots/);
+  assert.match((await goal([26, 28, 30]))!, /Add 100 logistic robots/, 'exactly 30 minutes old');
+  assert.equal(await goal([26.5, 28.5, 30.5]), undefined);
+});
+
+test('a queue last read over 30 minutes ago: bag readings ask for no robots until the roboports are read again', async (t) => {
+  const r = rig(t), bag: NetReading = { id: 1, free: 0, all: 414 };
+  for (const m of [0, 2, 4]) await r.read(queue, m, []);
+  for (const m of [35, 37, 39]) await r.read(bag, m);
+  assert.equal((await r.jobs()).length, 0);
+  await r.read({ ...bag, waiting: 0, charging: 0 }, 40);
+  assert.match((await r.jobs())[0]!.goal, /logistic robots/);
+});
+
 test('a queue counts from 10 waiting', async (t) => {
   const nine = rig(t), ten = rig(t);
   for (const m of [0, 2, 4]) {
