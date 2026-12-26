@@ -248,3 +248,45 @@ test('look_by_hand shows the map, reads, closes it and replaces what it knew of 
   assert.match(String((await bad.run(f.hands, { x: 0, y: 0, radius: 0 })).reason), /boom/);
   assert.equal(f.calls.at(-1), 'close');
 });
+
+test('the edge of the area is no break: it is said apart from the places that are', () => {
+  const edge = part('transport-belt', 'transport-belt', { more: true }), chest = part('container', 'iron-chest');
+  const a = gear({ needs: ['iron-plate', 'copper-plate'], status: 'item_ingredient_shortage' }), m = assess(read([edge, chest, a, ins(edge, a), ins(chest, a)])).find((x) => x.x === a.x)!;
+  assert.deepEqual([m.edges, m.breaks], [[`${edge.x},0`], undefined], 'the belt that runs in may bring both');
+  const row = report([m]).rows[0]!;
+  assert.match(row, new RegExp(`\\. Leaves the looked-at area at ${edge.x},0: no break$`));
+  assert.doesNotMatch(row, /Broken at/);
+  const b = gear(), out = assess(read([b, ins(undefined, b, { pick: BEYOND })])).find((x) => x.x === b.x)!;
+  assert.equal(out.breaks, undefined);
+  assert.equal(out.edges!.length, 1, 'an inserter that takes from outside');
+});
+
+test('a heat exchanger the game calls working, without water, stands; so does a turbine without steam', () => {
+  const dry = Array.from({ length: 9 }, () => part('boiler', 'heat-exchanger', { status: 'working', dry: 'water' })), fine = part('boiler', 'heat-exchanger', { status: 'working' });
+  const turbine = part('generator', 'steam-turbine', { status: 'no_input_fluid', dry: 'steam' });
+  const all = assess(read([...dry, fine, turbine])), { total, rows } = report(all);
+  assert.match(rows[0]!, /^9 heat-exchanger at .*, 9 standing now \(without water\)\. no water in it: follow its pipe back$/);
+  assert.match(rows[1]!, /^1 steam-turbine at .*, 1 standing now \(without steam\)\. /);
+  assert.equal(rows.length, 2, 'the one with water gets no row');
+  assert.equal(total, '0 of 0 machines run by themselves', 'they need nothing by hand or belt');
+  assert.deepEqual(all.map((m) => m.status), [...dry.map(() => 'fluid_ingredient_shortage'), 'working', 'fluid_ingredient_shortage']);
+});
+
+test('look_by_hand: the cause of a group comes first, and its machines get no second row that only says it cannot be told; labs keep theirs', async () => {
+  const edge = part('transport-belt', 'transport-belt', { more: true });
+  const full = [1, 2].map(() => gear({ status: 'full_output' })), other = gear({ status: 'full_output', needs: ['copper-plate'] }), lab = part('lab', 'lab', { status: 'missing_science_packs' });
+  const parts = [edge, ...full, other, lab, ...[...full, other, lab].flatMap((m) => [ins(edge, m), ins(m, edge)])];
+  const f = fake([]), at = (m: Part) => ({ name: m.name, x: m.x, y: m.y });
+  const chest = { k: 'chest' as const, name: 'iron-chest', x: 34.5, y: 101.5, has: [], bar: 3, feeds: [] };
+  const none = async () => ({ machines: [], lines: [] }), data = async () => read(parts, ['automation-science-pack']);
+  const r: any = await byHandTool(data, none, async () => ({ stops: [{ full: true, item: 'iron-gear-wheel', at: chest, machines: [...full, lab].map(at) }], cut: true, steps: 1 })).run(f.hands, { x: 0, y: 0, radius: 200 });
+  assert.match(r.rows[0], /^Stopped: 2 assembling-machine-1 and 1 lab .*iron-chest at 34\.5,101\.5, which is full up to its limit of 3 slots, and robots cannot take from it/);
+  assert.deepEqual(r.rows.slice(1).map((x: string) => x.split(' at ')[0]).sort(), ['1 assembling-machine-1', '1 lab']);
+  assert.match(r.stops_note, /smaller radius/);
+  const bad: any = await byHandTool(data, none, async () => { throw new Error('boom'); }).run(f.hands, { x: 0, y: 0, radius: 200 });
+  assert.match(bad.stops_note, /boom/);
+  assert.equal(bad.rows.length, 3, 'nothing is left out when the cause could not be read');
+  let asked = 0;
+  await byHandTool(async () => read([gear({ status: 'working' })]), none, async () => { asked++; return { stops: [], steps: 0 }; }).run(f.hands, { x: 0, y: 0, radius: 20 });
+  assert.equal(asked, 0, 'nothing stands: not asked');
+});

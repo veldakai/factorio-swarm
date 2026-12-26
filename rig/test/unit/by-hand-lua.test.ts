@@ -13,7 +13,7 @@ type E = {
   /** The other end of an underground belt; exit: this is the end that comes out. */ pair?: At; exit?: boolean;
   /** Where an inserter takes, where it or a drill puts. */ from?: At; to?: At;
   /** What a drill mines; what a machine needs and makes. */ ore?: string; needs?: string[]; makes?: string[];
-  /** A chest or landing pad: contents, requests, logistic mode. */ holds?: Record<string, number>; asks?: string[]; mode?: string; /** A requester chest set to request from buffer chests. */ buffers?: boolean; /** An inserter, by the places of what it takes from and puts into (what the game knows as its targets). */ links?: [At, At];
+  /** A chest or landing pad: contents, requests, logistic mode. */ holds?: Record<string, number>; asks?: string[]; mode?: string; /** A requester chest set to request from buffer chests. */ buffers?: boolean; /** The status the game gives it. */ status?: string; /** What its first fluid box holds. */ fluid?: number; /** An inserter, by the places of what it takes from and puts into (what the game knows as its targets). */ links?: [At, At];
 };
 type Net = { robots: number; storage?: string[]; buffer?: string[]; passive?: string[]; active?: string[] };
 
@@ -21,6 +21,8 @@ const lit = (v: unknown): string => Array.isArray(v) ? '{' + v.map(lit).join(','
   ? '{' + Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => '[' + JSON.stringify(k) + ']=' + lit(x)).join(',') + '}' : JSON.stringify(v);
 
 const WORLD = `
+local STATUS = {working = 1, no_fuel = 2, no_input_fluid = 3, fluid_ingredient_shortage = 4}
+defines = {entity_status = STATUS}
 local F = {name = 'player', is_chunk_charted = function() return true end, is_chunk_visible = function() return true end}
 F.find_logistic_network_by_position = function()
   if not NET then return nil end
@@ -63,6 +65,11 @@ for n, p in ipairs(PARTS) do
     local o = {} for i, c in pairs(p.holds) do o[#o + 1] = {name = i, count = c} end return o end} end end
   if p.type == 'logistic-container' then e.prototype = {logistic_mode = p.mode} end
   if p.mode == 'requester' then e.request_from_buffers = p.buffers or false end
+  if p.status then e.status = defines.entity_status[p.status] end
+  if p.type == 'boiler' or p.type == 'generator' then
+    e.get_fluid = function() return p.fluid and {amount = p.fluid} or nil end
+    e.get_fluid_filter = function() return {name = p.type == 'boiler' and 'water' or 'steam'} end
+  end
   if p.asks then e.get_logistic_sections = function() return {sections = {{active = true, filters_count = #p.asks,
     get_slot = function(i) return {value = {type = 'item', name = p.asks[i]}, min = 1} end}}} end end
   e.tiles, e.pair = tiles, p.pair
@@ -98,7 +105,7 @@ local surface = {find_entities_filtered = function(q)
   return out
 end}
 F.current_research = {research_unit_ingredients = {{name = 'automation-science-pack'}}}
-defines = {entity_status = {}, inventory = {chest = 1, cargo_landing_pad_main = 1}}
+defines = {entity_status = STATUS, inventory = {chest = 1, cargo_landing_pad_main = 1}}
 prototypes = {recipe = {}, item = setmetatable({}, {__index = function(_, n) return {fuel_value = n == 'coal' and 4 or 0, type = 'item'} end})}
 game = {get_player = function() return {force = F, surface = surface} end}
 for _, e in ipairs(all) do rawset(e, 'surface', surface) end
@@ -262,4 +269,10 @@ test('a stock of packs counts from PACK_STOCK on; twin: one less', { skip }, asy
   const stock = (n: number): E[] => [{ type: 'lab', x: 10.5, y: 2.5 }, { type: 'container', x: 10.5, y: 0.5, holds: { 'automation-science-pack': n } }, inserter(10.5, 1.5, [10.5, 0.5], [10.5, 2.5])];
   assert.deepEqual(await lacks(stock(PACK_STOCK)), []);
   assert.match((await lacks(stock(PACK_STOCK - 1)))[0]!, HANDS);
+});
+
+test('a boiler that works and a turbine are read as dry with less than one unit in them; one with a unit, or one that lacks fuel, is not', { skip }, async () => {
+  const r = await read([1, 2, 3, 4].map((x, i): E => ({ type: 'boiler', x, y: 0.5, status: i === 3 ? 'no_fuel' : 'working', fluid: [undefined, 0.9, 1, undefined][i] }))
+    .concat([6, 7].map((x, i): E => ({ type: 'generator', x, y: 0.5, status: 'no_input_fluid', fluid: i ? 1 : undefined }))));
+  assert.deepEqual(r.parts.map((p) => [p.type, p.x, p.dry]), [['boiler', 1, 'water'], ['boiler', 2, 'water'], ['boiler', 3, undefined], ['boiler', 4, undefined], ['generator', 6, 'steam']], 'a turbine with steam is not listed');
 });

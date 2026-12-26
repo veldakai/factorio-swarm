@@ -290,3 +290,10 @@ test('where an item lies in a network: the chest in sight that holds most, never
   assert.equal(at('', 0), 'none in this network');
   assert.equal(liesText(undefined), 'no roboport covers this place');
 });
+
+test('what runs below the ground in an underground belt is not what an inserter could take', { skip }, () => {
+  const under = `local b = belt{} b.type, b.name = 'underground-belt', 'underground-belt'
+    b.get_max_transport_line_index = function() return 4 end
+    b.get_transport_line = function(n) return {get_contents = function() return items(n > 2 and {{'coal', 6}} or {{'solid-fuel', 2}}) end} end`;
+  assert.equal(says(`${under} return W.why(ins(${SRC}, b, belt{}, {filter = {mode = 'whitelist', {name = 'coal', quality = 'normal'}}}))`), 'its filter takes only coal, the belt carries solid-fuel');
+});
