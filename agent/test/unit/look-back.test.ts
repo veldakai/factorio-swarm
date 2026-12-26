@@ -184,8 +184,10 @@ test('the number of a real order: the item of its goal on its planet, never anot
   assert.deepEqual(numberFor(REAL.p7881, seen, 'vulcanus'), { order: 'p1', what: 'advanced-circuit made per minute on vulcanus (window 10m)', then: '15 (10:50)', now: '15 (11:55)' });
   assert.equal(numberFor(REAL.p7881, { 'copper-cable': 504 }, 'vulcanus'), undefined, 'no look at the item');
   assert.equal(numberFor(REAL.p5923, seen, 'vulcanus'), undefined, '"leaves in a minute" is no rate');
-  assert.equal(numberFor(REAL.p8361, seen, 'vulcanus'), undefined, 'a goal on Nauvis, seen on Vulcanus');
-  assert.equal(numberFor(REAL.p8361, seen, 'nauvis', 'vulcanus')!.what, 'production-science-pack made per minute on nauvis (window 10m)');
+  assert.equal(numberFor(REAL.p8361, seen, 'nauvis', 'vulcanus'), undefined, 'its rate is the next goal at home; its own is to fly the packs there');
+  const home = 'Your goal: 10 production-science-pack a minute made on Nauvis.';
+  assert.equal(numberFor(home, seen, 'vulcanus'), undefined, 'a goal on Nauvis, seen on Vulcanus');
+  assert.equal(numberFor(home, seen, 'nauvis', 'vulcanus')!.what, 'production-science-pack made per minute on nauvis (window 10m)');
 });
 
 test('the goal of an order in its usual words; unclear, partial or several: unknown', () => {
