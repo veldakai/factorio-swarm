@@ -428,6 +428,19 @@ A creep's block under a nest is bait, meant to be shot at, so nobody goes. Code:
 | The one called | Told to stand at a roboport or chest that no known worm reaches. With none it gets no stand and does not walk |
 | Heavy losses | A front without a base that loses 10 in 5 minutes gets one line on the board; still nobody goes |
 
+## Bait of a laser strike
+
+A block that a `laser_strike` holds or is building is meant to be shot at. Code: `agent/src/bait-call.ts`. Unit
+tested with the positions of 2026-12-26; not tried in a game.
+
+| What | Rule |
+| --- | --- |
+| The block | Its box and 15 tiles round it, for 60 minutes after the strike last had it. A character hit there is an attack as anywhere |
+| While it stands | Hits and single parts destroyed call nobody, the striker neither. One line says why |
+| Lost | Its substation or a roboport there destroyed, or more than half of its turrets within 2 minutes |
+| Then | One call, once: the striker; with the striker dead or not seen, the nearest within 150 tiles |
+| In the creep itself | Alerts of its own bait do not end the call while the body has full health and no enemy that moves is within 25 tiles of it. A hit on the body, falling health and every other alert end it as before |
+
 ## Turrets that need nobody
 
 For places with fewer turrets than that. A place that loaded turrets hold calls no agent. Unit tested and replayed over recorded attacks;

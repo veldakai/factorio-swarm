@@ -26,6 +26,7 @@ import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
 import { HOME } from '../../rig/src/place.ts';
 import type { OwnerWord, PostOrder, WordState } from './owner-words.ts';
+import { BAIT_CALL_TILES, inBlock, lost, LOST_TOLD_MS, standing } from './bait-call.ts';
 import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import type { LongWay } from './long-ways.ts';
@@ -271,7 +272,7 @@ type SentBack = Pos & { agent: string; off: boolean; turrets: string[]; with: st
  * nobody: none goes; 'area': this agent's order keeps it from alarms there
  * (by is '' for all these); 'far': nobody who could go is near enough (inReach), fit and with a safe way (ready); 'over': the attack has ended, whoever answered it.
  */
-export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; /** The attack this agent was to walk to has ended. */ over?: boolean; /** over: something was destroyed there. */ lost?: boolean; /** over: nobody called is left to do the round there, this agent does it. */ round?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'front' | 'zone' | 'area' | 'over' | 'far'; /** nobody 'held': by so many working turrets, when that is why. */ guns?: number; /** nobody 'zone': whose zone it is. */ zone?: string; /** It was sent back from there: not called again yet. */ sentBack?: boolean; /** Its turrets hold it, or may, and this agent, the nearest or the one called, has a look at it on the map first (lookingAt). */ look?: boolean; /** The place is at the front: stand here, never past it. */ stand?: Pos; /** At the front, and no roboport or chest is out of every worm's reach: no walk. */ noStand?: boolean; /** Called although the place is outside the areas its order names: nobody whose place it is can come ('theirs'), or it is nobody's. */ outside?: 'theirs' | 'nobody' };
+export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; /** The attack this agent was to walk to has ended. */ over?: boolean; /** over: something was destroyed there. */ lost?: boolean; /** over: nobody called is left to do the round there, this agent does it. */ round?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'front' | 'zone' | 'area' | 'over' | 'far' | 'bait'; /** nobody 'held': by so many working turrets, when that is why. */ guns?: number; /** nobody 'zone': whose zone it is. */ zone?: string; /** It was sent back from there: not called again yet. */ sentBack?: boolean; /** Its turrets hold it, or may, and this agent, the nearest or the one called, has a look at it on the map first (lookingAt). */ look?: boolean; /** The place is at the front: stand here, never past it. */ stand?: Pos; /** At the front, and no roboport or chest is out of every worm's reach: no walk. */ noStand?: boolean; /** Called although the place is outside the areas its order names: nobody whose place it is can come ('theirs'), or it is nobody's. */ outside?: 'theirs' | 'nobody'; /** The laser block of this agent's strike, bait: meant to be hit, or (lost) gone. */ bait?: { of: string; lost: boolean } };
 /** A call that stands on the board: for agents whose alert is old or who were only told who answers. */
 /** An alert's place, with what this agent remembers standing round it (worked: game tick it was last seen working). */
 export type AttackPlace = Pos & { name?: string; tick?: number; /** How long ago the last hit was: the game lists an alert for 10 s after it. */ ageMs?: number; stands?: (Pos & { name?: string; worked?: number })[] };
@@ -1166,13 +1167,17 @@ export class Board {
     return this.withLock((s, emit) => {
       this.stand(s, agent, me);
       this.zoning(s, emit);
-      const found = this.takeAlerts(s, alerts, me, agent);
+      const bait = this.takeBait(s, alerts, emit);
+      const rest = alerts.filter((_, i) => !bait[i]), taken = this.takeAlerts(s, rest, me, agent);
+      let k = 0;
+      const found = alerts.map((_, i) => (bait[i] ? undefined : taken[k++]));
       if (found.some((a) => a)) this.stand(s, agent, me); // an attack new in this look: what the agent says of itself holds for it too
       const judged = new Set<Attack>(), others = this.others(s, agent);
       for (const a of found) if (a && !judged.has(a)) { judged.add(a); this.judge(s, a, emit); }
       const calls = this.calls(s, agent, listed, judged, emit, true);
       const told = new Map<Attack, AttackVerdict>();
-      const verdicts = found.map((a): AttackVerdict => {
+      const verdicts = found.map((a, i): AttackVerdict => {
+        if (bait[i]) return this.baitVerdict(s, bait[i]!, agent);
         if (!a) return unanswered(agent, others);
         if (!told.has(a)) told.set(a, this.verdict(s, a, agent, others));
         return told.get(a)!;
@@ -1340,6 +1345,43 @@ export class Board {
     a.again = (a.again ?? 0) + 1;
   }
 
+  // ----- bait: the laser block of a strike (bait-call.ts) -----
+
+  /** For each alert the strike whose block it belongs to: such a one opens no attack. A character hit there is an attack as anywhere. */
+  private takeBait(s: State, alerts: (AttackPlace & { type: AlertKind })[], emit: (e: Omit<BoardEvent, 'at'>) => void): (StrikeNote | undefined)[] {
+    const now = this.now(), blocks = (s.strikes ?? []).filter((n) => standing(n, now));
+    const of = alerts.map((p) => (p.name === 'character' ? undefined : blocks.find((n) => inBlock(n.box, p))));
+    const destroyed = alerts.filter((p, i) => of[i] && p.type === 'entity_destroyed');
+    for (const p of destroyed) {
+      if (p.name === 'gun-turret') this.fell(s, p, p.tick ?? 0);
+      if (/turret$/.test(p.name ?? '')) this.fellHere(s, p, now);
+    }
+    for (const n of blocks) if (n.lostAt === undefined && of.includes(n) && lost(n, s.felled ?? [], destroyed, now, GUARD_FALL_MS)) {
+      n.lostAt = now; n.lostTick = Math.max(...destroyed.map((p) => p.tick ?? 0), 0);
+      emit({ kind: 'bait_lost', agent: n.by, x: n.box.left_top.x, y: n.box.left_top.y });
+    }
+    this.dropBait(s);
+    return of;
+  }
+
+  /** Attacks written down at a block that stands, before it did or from beside it, are dropped. */
+  private dropBait(s: State) {
+    const now = this.now(), blocks = (s.strikes ?? []).filter((n) => standing(n, now));
+    if (!blocks.length || !s.attacks) return;
+    const at = (h: string) => { const [x = 0, y = 0] = (h.split('@')[1] ?? '').split(',').map(Number); return { x, y }; };
+    s.attacks = s.attacks.filter((a) => a.danger || !blocks.some((n) => inBlock(n.box, a) && (a.hurt ?? []).every((h) => inBlock(n.box, at(h)))));
+  }
+
+  /** While the block stands nobody is called. Once it is lost: the striker, else the nearest living armed one within BAIT_CALL_TILES. */
+  private baitVerdict(s: State, n: StrikeNote, agent: string): AttackVerdict {
+    const gone = n.lostAt !== undefined, bait = { of: n.by, lost: gone };
+    const can = (m: string) => { const w = s.where?.[m]; return !!w?.alive && w.armed !== false && this.now() - w.at <= POSITION_FRESH_MS; };
+    const mid = { x: (n.box.left_top.x + n.box.right_bottom.x) / 2, y: (n.box.left_top.y + n.box.right_bottom.y) / 2 };
+    const by = !gone ? '' : can(n.by) ? n.by : Object.keys(s.where ?? {}).filter((m) => can(m) && near(s.where![m]!, mid) < BAIT_CALL_TILES)
+      .sort((a, b) => near(s.where![a]!, mid) - near(s.where![b]!, mid) || (a < b ? -1 : 1))[0] ?? '';
+    return { by, call: by === agent, others: true, id: `bait ${n.id}${gone ? ' lost' : ''}`, bait, ...(by ? {} : { nobody: 'bait' as const }) };
+  }
+
   /** Writes alerts down on their attacks, without judging. The attack of each alert; undefined: a new one, and nobody can answer. */
   private takeAlerts(s: State, alerts: (AttackPlace & { type: AlertKind })[], me: Standing, agent: string): (Attack | undefined)[] {
     const now = this.now();
@@ -1487,12 +1529,18 @@ export class Board {
       this.stand(s, agent, me);
       this.zoning(s, emit);
       s.attacks = (s.attacks ?? []).filter((a) => current(a, this.now()));
+      this.dropBait(s);
       return this.calls(s, agent, listed, new Set(), emit);
     });
   }
 
   private calls(s: State, agent: string, listed: Pos[], judged: Set<Attack>, emit: (e: Omit<BoardEvent, 'at'>) => void, looked = false): StoredCall[] {
     const out: StoredCall[] = [], me = s.where?.[agent];
+    for (const n of s.strikes ?? []) {
+      if (n.lostAt === undefined || this.now() - n.lostAt > LOST_TOLD_MS) continue;
+      const v = this.baitVerdict(s, n, agent), at = n.lasers[0] ?? n.box.left_top;
+      if (v.call) out.push({ alert: { x: at.x, y: at.y, type: 'entity_destroyed', name: 'laser-turret', tick: n.lostTick ?? 0 }, verdict: v });
+    }
     for (const a of s.attacks ?? []) {
       if (!a.hit) continue;
       const still = listed.some((p) => near(a, p) <= ATTACK_TILES);

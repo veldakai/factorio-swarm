@@ -12,10 +12,12 @@ type Site = Record<string, unknown>;
 const worm = (x: number, y: number) => ({ name: 'medium-worm-turret', x, y, worm: true, range: 30 });
 const SITE = { platform: false, seen: true, units: 0, speed: 3.6, strength: 1, rate: 1, ports: [], nets: [], poles: [], foes: [worm(0, 0), worm(5, 5)], ghosts: [], lasers: [], bare: [] };
 type Op = { op: string; key?: string; button?: number; down?: boolean; x?: number; y?: number };
-function fake(site: Site, o: { fails?: string; health?: number | null; power?: object; dim?: (n: number) => number[]; now?: (s: { sent: string[] }) => object; hand?: string; seq?: (ops: Op[]) => void } = {}) {
+function fake(site: Site, o: { fails?: string; health?: number | null; power?: object; reply?: (code: string) => unknown; dim?: (n: number) => number[]; now?: (s: { sent: string[] }) => object; hand?: string; seq?: (ops: Op[]) => void } = {}) {
   const state = { mode: 1, sent: [] as string[] };
   const reply = (code: string): unknown => {
     if (o.fails && code.includes(o.fails)) throw new Error('lost');
+    const own = o.reply?.(code);
+    if (own !== undefined) return own;
     if (code.includes('physical_position')) return { health: 'health' in o ? o.health : 300, now: 0, alerts: [] };
     if (code.includes('cursor_ghost')) return { surface: 'nauvis', mode: state.mode, zoom: 1, opened: 0, ghost: null, tick: 1 };
     if (code.includes('A.parts')) return { ...SITE, ...site };
@@ -784,4 +786,26 @@ test('a dark roboport is reported before the lack of a place for a block', async
   const bare = await openCreep(0, { lasers: [], ports: [live_] }), r = await openCreep(0, { lasers: [], ports: [live_, dark] });
   assert.match(bare.reason!, /reaches the nest, but no block of/);
   assert.match(r.reason!, /^the roboport at -600, -100 has no power or no construction robots\. Next: mend that/);
+});
+
+// The front block of 2026-12-26: otto's bait round -556, -242, hit all the time while he stood safe.
+test('creep: alerts of its own bait block end no call while the body is whole and no enemy that moves is near; everything else does', async () => {
+  const block: StrikePlace = { box: { left_top: { x: -560, y: -246 }, right_bottom: { x: -553, y: -238 } }, lasers: [{ x: -554, y: -239 }, { x: -554, y: -242 }], poles: [{ name: 'substation', x: -559, y: -242 }], ways: [], bait: true };
+  const run = async (c: { health?: number; units?: number; at?: [number, number]; d?: number; from?: StrikePlace } = {}) => {
+    const [x, y] = c.at ?? [-554, -239];
+    const f = fake({ foes: [] }, { reply: (code) => {
+      if (code.includes('physical_position') && code.includes('A.tiles')) return { health: c.health ?? 250, now: 100, alerts: [1, 2].map((i) => ({ key: `entity_under_attack ${x} ${y - 3 * (i - 1)}`, d: c.d ?? 8, fresh: true, tick: 90 })) };
+      if (code.includes('A.maxAlerts')) return { maxHealth: 250, enemies: [], turrets: [], friends: [], alerts: [] };
+      if (code.includes('A.foes')) return { spots: [], ports: [], nets: [], poles: [], foes: [], units: c.units ?? 0 };
+      return undefined;
+    } });
+    return laserStrike(f.h, { x: -520, y: -250, action: 'creep', from: [c.from ?? block] });
+  };
+  const quiet = await run();
+  assert.equal(quiet.interrupted, undefined, quiet.reason);
+  assert.match(quiet.reason!, /no worm or spawner is known/);
+  for (const [what, c] of [
+    ['an enemy that moves near the body', { units: 1 }], ['health not full', { health: 249 }], ['a hit on the body', { d: 0 }],
+    ['an alert off the block', { at: [-500, -239] as [number, number] }], ['a block that is no bait', { from: { ...block, bait: false } }],
+  ] as const) assert.equal((await run(c)).interrupted, 'alarm', what);
 });

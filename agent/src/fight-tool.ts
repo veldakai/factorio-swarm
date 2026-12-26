@@ -100,6 +100,12 @@ const ROUND = 'do one round there (rebuild what fell, repair, magazines into the
 /** me and v: with a board and teammates; without them the line is the one for a player alone. */
 export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: string, v?: AttackVerdict): string {
   const at = `${Math.round(a.x)}, ${Math.round(a.y)}`;
+  if (v?.bait && !v.bait.lost) return `Attack at ${at}: ${v.bait.of === me ? 'your' : `${v.bait.of}'s`} laser bait block, meant to be hit; nobody goes. Keep on with your work.`;
+  if (v?.bait) {
+    const whose = v.bait.of === me ? 'your laser_strike' : `${v.bait.of}'s laser_strike`;
+    return v.call ? `ATTACK at ${at}: the bait block of ${whose} is lost. See to it: laser_strike with dry_run true looks from where you are; a nest's worms may reach the place.`
+      : `Attack at ${at}: the bait block of ${whose} is lost; ${v.by ? `${v.by} sees to it` : 'nobody near can'}. Keep on with your work.`;
+  }
   if (v?.over) return `The attack at ${at} is over${v.lost ? `: ${ROUND}` : ': turn back to your work'}. No chat line is wanted.`;
   if (v?.sentBack) return `Attack at ${at}: you were sent back from there. Keep on with your work; you are called again if more loaded turrets or help make a difference. No chat line is wanted.`;
   if (v?.nobody === 'lone') return `Attack at ${at}: a lone turret, written off; nobody goes. Keep on with your work.`;

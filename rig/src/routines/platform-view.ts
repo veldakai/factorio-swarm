@@ -39,7 +39,9 @@ export const wait = async (ms: number): Promise<void> => {
 
 /** The steps one call takes on a platform (or, without enter, on any map picture: robot_build); what goes wrong is written into res.
  *  alertTiles: how near the body an attack must be to end the call. */
-export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: number } = {}) {
+export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: number;
+  /** Of the fresh attack alerts off the body, those that are expected and end no call (asked only while health has not fallen). */
+  expected?: (alerts: { x: number; y: number }[], health: number) => Promise<boolean[]> } = {}) {
   const refuse = (why: string): never => { throw new Refused(why); };
   const screen = () => look.readScreen(h);
   const tree = (): Promise<Tree | null> => readTree(h.bridge, h.window.pxPerPt);
@@ -55,7 +57,12 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     const hurt = fell(was.health, d.health) ? 'health falling' : fell(was.shield, d.shield) ? 'shield falling' : '';
     let attack = d.alerts.length ? was.attack : undefined;
     if (attack && d.now - attack.tick > ATTACK_GAP) attack = undefined;
-    const fresh = d.alerts.filter((a) => a.fresh);
+    let fresh = d.alerts.filter((a) => a.fresh);
+    if (o.expected && !hurt && fresh.length) {
+      const off = fresh.filter((a) => a.d >= OWN_TILES);
+      const known = off.length ? await o.expected(off.map((a) => { const [, x, y] = a.key.split(' '); return { x: Number(x), y: Number(y) }; }), d.health) : [];
+      fresh = fresh.filter((a) => !known[off.indexOf(a)]);
+    }
     // A hit on the body always stops a call. An attack elsewhere that lasts stops one once: after that only a place not seen
     // under attack and nearer than any so far does.
     const own = fresh.filter((a) => a.d < OWN_TILES), others = fresh.filter((a) => a.d >= OWN_TILES);

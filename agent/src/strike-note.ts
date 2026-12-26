@@ -29,6 +29,7 @@ export const STRIKE_KEPT_MS = 60 * 60_000;
 export type StrikeNote = StrikePlace & {
   id: string; by: string; pid: number; /** Game tick of the first ghost: on an older save there are none. */ tick: number; /** Last sign of life (ms, board clock). */ seen: number;
   /** The call has ended and its ghosts may wait. */ left?: boolean; taker?: { by: string; pid: number; at: number }; /** Sweeps that left ghosts. */ tries?: number;
+  /** As bait it was lost: when, at which game tick (see bait-call.ts). */ lostAt?: number; lostTick?: number;
   /** No ghost waits, but lasers of it stand: since when (ms, board clock). */ asleep?: number;
   /** Enough of its lasers stood with power when somebody last looked: its ghosts are its mending and stay. It wakes only when more than a third fell. */ holds?: boolean;
   /** So many sweeps left ghosts that nobody tries again: why the last one did. Such a note sleeps and no loss wakes it. */ given_up?: string;

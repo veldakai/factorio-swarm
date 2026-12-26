@@ -5,7 +5,8 @@
 // stays where it is. Plain code, no model; only mouse and keyboard, every read is of the open map.
 import { query, CHARTED, type Box, type Pos } from '../senses.ts';
 import { readStrikeDim } from '../in-sight.ts';import { canPlace, protos } from '../build.ts';
-import { robotBuild, ROBOT_BUILD_SECONDS, type RobotBuildHands, type RobotBuildResult } from './robot-build.ts';
+import { readCombat } from '../combat.ts';
+import { readReach, robotBuild, ROBOT_BUILD_SECONDS, type RobotBuildHands, type RobotBuildResult } from './robot-build.ts';
 import { CLEAR, platformView, wait, type ViewResult } from './platform-view.ts';
 import { chestToFill, readRobots, type Spot } from '../robots.ts';
 import { ghostHands, removeText } from './remove-ghosts.ts';
@@ -49,6 +50,10 @@ const READ_TILES = 110;
 const CANDIDATE_TILES = READ_TILES - 40;
 /** An attack this near the body ends the call; farther off the body is safe, the block itself is under fire. */
 const BODY_TILES = 10;
+/** An alert so near a bait block of the creep is the bait's (as agent/src/bait-call.ts), and no enemy that moves may be so near the body. */
+const BAIT_TILES = 15, CALM_TILES = 25;
+/** readReach counts units this far round the box it is given; its answer is kept so long. */
+const UNIT_MARGIN = 20, CALM_MS = 1000;
 /** Nobody without armour this near to the block. */
 const PEOPLE_TILES = 40;
 /** take_back takes what is this near to the point. */
@@ -269,7 +274,26 @@ type Guard = Plan & { at: Pos; least: number; why?: string; /** What the block s
 export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<StrikeResult> {
   const res: StrikeResult = { ok: false }, t0 = Date.now(), aim = { x: o.x, y: o.y };
   const known: Enemy[] = [];
-  const own = platformView(h, res, { alertTiles: BODY_TILES }), { refuse, guard, until, pointOf, screen } = own;
+  /** Bait blocks this call knows beyond those noted from earlier ones; where the body is, seen before any map is opened. */
+  const underFire: StrikePlace[] = [];
+  let body: Pos | undefined, fullHealth: number | undefined, calm: { at: number; value: boolean } | undefined;
+  if (o.action === 'creep') { const v = await h.view().catch(() => undefined); if (v?.render_mode === 'game') body = v.position; }
+  /** Alerts of the creep's own bait end no call while the body has full health and no enemy that moves is near it. A read that fails: they count. */
+  const expected = async (alerts: Pos[], health: number): Promise<boolean[]> => {
+    const at = body, blocks = [...underFire, ...[...(o.from ?? []), ...steps].filter((b) => b.bait)];
+    const mine = alerts.map((a) => blocks.some(({ box }) => { const q = grown(box, BAIT_TILES); return a.x >= q.left_top.x && a.x <= q.right_bottom.x && a.y >= q.left_top.y && a.y <= q.right_bottom.y; }));
+    if (!at || !mine.includes(true)) return [];
+    try {
+      fullHealth ??= (await readCombat(h.bridge, h.name)).maxHealth;
+      if (health < fullHealth) return [];
+      if (!calm || Date.now() - calm.at >= CALM_MS) {
+        const name = 'small-electric-pole', near = await readReach(h, [{ name, item: name, x: at.x, y: at.y, box: around(at, CALM_TILES - UNIT_MARGIN) }]);
+        calm = { at: Date.now(), value: near.units === 0 };
+      }
+      return calm.value ? mine : [];
+    } catch { return []; }
+  };
+  const own = platformView(h, res, { alertTiles: BODY_TILES, expected }), { refuse, guard, until, pointOf, screen } = own;
   const showMap = async (box: Box) => {
     const m = await h.looks.map(box, { refresh: true, keepOpen: true });
     if (!m.ok) refuse(`the map did not show the place (${m.reason}). Next: call again`);
@@ -375,6 +399,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const under = creeping ? outranged(front, r.foes) : [], foremost = front.length ? frontPlace(r, front) : undefined;
     /** The blocks under fire: noted ones, and the front. */
     const baits = !under.length || !foremost ? [] : [...steps, ...(o.from ?? []), foremost].filter((b, i, l) => l.findIndex((q) => sameBlock(q, b)) === i && b.lasers.some((q) => front.some((f) => dist(f, q) < 0.1)) && outranged(b.lasers, r.foes).length > 0);
+    underFire.push(...baits);
     /** Nothing is left to mend the bait with: what reaches nothing goes back, instead of falling laser by laser. */
     const goBack = (): string => {
       retreat = baits.filter((b) => !r.foes.some((e) => shotAt(b.lasers, e)));
@@ -894,6 +919,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       if (best >= need && count.power < need) lostAt ??= now; else if (count.power >= whole) lostAt = undefined;
       // Worms it cannot reach shoot at it: to wait until it is whole loses lasers for nothing. It stays as bait, and the next block goes up in its cover.
       const bait = !patient && outranged(p.lasers, last.now.foes).length > 0;
+      if (bait) underFire.push(placeOf(p));
       if (bait && count.power >= need) { rushing = true; break; }
       // Bait is not given up: the next look mends it, or takes it back when nothing is left to mend it with.
       if (bait && count.stand > 0 && ((lostAt !== undefined && now - lostAt >= MEND_SECONDS * 1000) || (best < need && seconds >= judge))) break;
