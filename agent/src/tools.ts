@@ -41,7 +41,8 @@ import { MAGAZINES } from '../../rig/src/routines/arm.ts';
 import { gearUp, gearHandsOf, CRAFT_WAIT_MS, DEAR } from '../../rig/src/routines/gear-up.ts';
 import { queuedNote, readyIn } from '../../rig/src/craft-queue.ts';
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
-import { buildLayout, BUILD_LAYOUT, DEFAULT_GROUPS, LAYOUT_SECONDS } from '../../rig/src/routines/build-layout.ts';
+import { buildLayout, BUILD_LAYOUT, DEFAULT_GROUPS, LAYOUT_SECONDS, loadLayout } from '../../rig/src/routines/build-layout.ts';
+import { drawnForRobots } from './robots-wait.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { BACK_SECONDS, layLongBelt, LEAST_MAGAZINES, LONG_BELT, LONG_MAX, LONG_SECONDS } from '../../rig/src/routines/long-belt.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
@@ -1290,20 +1291,26 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
 export const buildLayoutTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_layout',
   description:
-    'Build a large ready-made plan (a file of docs/layouts) by hand from your bag, group by group: use it instead of build_plan when an order names a layout. ' +
-    'What stands already is skipped, so call it again with the same name until open is none; it stops at the first group with a failure. ' +
-    'Start with dry_run true: it says which groups stand and, in parts, what your bag must hold (ask with bag_request). Read the note of the next group: some carry a condition. An unknown name lists the layouts.',
+    'Build a large ready-made plan (a file of docs/layouts): use it instead of build_plan when an order names a layout. ' +
+    'Groups in reach of a powered roboport\'s network are drawn as ghosts for the construction robots; the rest, and all undergrounds, splitters and boilers, you build by hand from your bag, starting with the power. ' +
+    'What stands already is skipped, so call it again with the same name until open is none; drawn groups are the robots\' work. ' +
+    'Start with dry_run true: parts is what your bag must hold (ask with bag_request), network is what the robots\' chests lack. Read the note of the next group: some carry a condition. An unknown name lists the layouts.',
   input_schema: schema({
     name: { type: 'string', description: 'Layout name, for example liquefaction-nauvis.' },
     from: { type: 'string', description: 'Group number or name to start at. Empty: the first group not standing.' },
-    groups: loose(zeroWhenMissing({ type: 'integer', description: `Groups built at most in this call. 0: ${DEFAULT_GROUPS}.` })),
+    groups: loose(zeroWhenMissing({ type: 'integer', description: `Groups taken at most in this call. 0: ${DEFAULT_GROUPS} built by hand and every group the robots can take.` })),
     dry_run: { type: 'boolean', description: 'true: only look and list, build nothing.' },
   }),
   routine: { name: BUILD_LAYOUT.name, version: BUILD_LAYOUT.version },
   deadlineSeconds: () => LAYOUT_SECONDS + DEADLINE_MARGIN_SECONDS,
+  // the ground of each group of the named layout; an unknown name touches nothing
+  effect: { cells: (i) => (loadLayout(String(i.name ?? ''))?.groups ?? []).map((g) => {
+    const xs = g.entities.map((e) => e.x), ys = g.entities.map((e) => e.y);
+    return { x1: Math.min(...xs) - 2.5, y1: Math.min(...ys) - 2.5, x2: Math.max(...xs) + 2.5, y2: Math.max(...ys) + 2.5 };
+  }) },
   watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
-    const r = await buildLayout(planHands(h), { name: String(i.name ?? ''), from: String(i.from ?? ''), groups: Number(i.groups) || 0, dryRun: i.dry_run === true, ...ctx });
+    const r = await buildLayout(planHands(h), { name: String(i.name ?? ''), from: String(i.from ?? ''), groups: Number(i.groups) || 0, dryRun: i.dry_run === true, drawing: (ghosts) => drawnForRobots(h.looks, ghosts), ...ctx });
     const { failed, ...rest } = r;
     return { ...rest, ...failedOut(failed ?? []), ...(i.dry_run === true ? { dry_run: true } : {}) } as ToolResult;
   },

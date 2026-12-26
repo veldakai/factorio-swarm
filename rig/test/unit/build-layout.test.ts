@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLayout, layoutLine, loadLayout, parseLayout, ranges, type LayoutOptions } from '../../src/routines/build-layout.ts';
 import type { PlanEntry, PlanHands, PlanResult } from '../../src/routines/build-plan.ts';
+import { endingSoon, endWanted } from '../../src/cancel.ts';
 
 const NAME = 'liquefaction-nauvis';
 const layout = loadLayout(NAME)!;
@@ -31,7 +32,7 @@ function world(o: { bag?: Record<string, number>; standing?: PlanEntry[]; belts?
     return (res.failed.length ? { ok: false, reason: 'some not built', ...res } : { ok: true, ...res }) as unknown as PlanResult;
   }) as LayoutOptions['build'];
   const run = (more: Partial<LayoutOptions> = {}) => buildLayout(h, { name: NAME, build, beltsAt: async () => belts, ...more });
-  return { run, stands, refuse, log };
+  return { run, stands, refuse, log, build };
 }
 const entries = (...k: number[]) => k.flatMap((i) => layout.groups[i]!.entities);
 
@@ -114,6 +115,88 @@ test('with no splitter in the bag the belt is not touched; a splitter that is re
   const q = await w.run({ groups: 1 });
   assert.match(q.reason!, /water in the way; the belt was laid again/);
   assert.deepEqual(w.log, ['mine -150.5,66.5', 'build transport-belt@-150.5,66.5']);
+});
+
+/** A roboport's square over the whole plan (or up to east of it), with robots and the stock given. */
+const view = (items: Record<string, number> = {}, east = 1000) => ({
+  ports: [{ name: 'roboport', position: { x: -188, y: 80 }, construction: 0, logistic: 25, network: 1, on: true }].map((p) => ({ ...p, construction: east })),
+  chests: [], omitted: { ports: 0, chests: 0 },
+  networks: [{ id: 1, construction: { free: 5, all: 5 }, logistic: { free: 0, all: 0 }, items: Object.entries(items).map(([name, count]) => ({ name, count })) }],
+});
+/** A stand-in for robot_build: what it is given is drawn; with builds it stands at once. */
+function robots(w: ReturnType<typeof world>, builds: boolean) {
+  const calls: PlanEntry[][] = [];
+  const draw = (async (_h: unknown, p: { entities: PlanEntry[] }) => {
+    calls.push(p.entities);
+    w.log.push(`draw ${p.entities.length}`);
+    if (builds) for (const e of p.entities) w.stands.add(key(e));
+    return { ok: true, placed: { x: p.entities.length }, built: builds ? p.entities : [] };
+  }) as LayoutOptions['draw'];
+  return { calls, draw };
+}
+
+test('robot groups: power and undergrounds by hand before the first ghost, the rest drawn in few calls', async () => {
+  const w = world();
+  const r = robots(w, true);
+  const out = await w.run({ robots: async () => view(), draw: r.draw });
+  assert.deepEqual([out.ok, out.standing, out.open], [true, '1-29', 'none'], JSON.stringify(out));
+  assert.equal(w.log[0], `build ${key(layout.groups[0]!.entities[0]!)}`);
+  const first = w.log.findIndex((l) => l.startsWith('draw'));
+  assert.ok(first > 0 && w.log.slice(first).every((l) => l.startsWith('draw')));
+  assert.ok(r.calls.every((c) => c.length <= 60 && c.every((e) => !/underground|pipe-to-ground|splitter|boiler|roboport/.test(e.name))));
+  assert.ok(r.calls.length < 14, `${r.calls.length} calls`);
+  assert.ok(r.calls.flat().some((e) => e.recipe === 'coal-liquefaction'));
+});
+
+test('ghosts that do not stand yet: the groups are said as drawn and stay open', async () => {
+  const w = world();
+  const out = await w.run({ robots: async () => view(), draw: robots(w, false).draw });
+  assert.equal(out.ok, true);
+  assert.match(out.drawn!, /^2/);
+  assert.match(out.reason!, /call again/);
+});
+
+test('dry_run: two lists, the network for what the robots draw, the bag for the rest', async () => {
+  const w = world({ standing: entries(0), bag: {} });
+  const out = await w.run({ dryRun: true, robots: async () => view({ 'oil-refinery': 2 }) });
+  const names = (l?: { item: string }[]) => (l ?? []).map((p) => p.item);
+  assert.ok(names(out.network).includes('pipe') && !names(out.network).includes('oil-refinery'), JSON.stringify(out));
+  assert.ok(names(out.parts).includes('pipe-to-ground') && !names(out.parts).includes('pipe'));
+});
+
+test('a splitter that is cut by a new order still gets the belt laid again', async () => {
+  const w = world({ standing: before, bag: { 'fast-splitter': 1 }, belts: [{ x: -150.5, y: 66.5 }] });
+  let asked = false;
+  const wanted: boolean[] = [];
+  const out = await endingSoon(() => asked, () => w.run({ groups: 1, build: (async (h: unknown, p: any) => {
+    wanted.push(endWanted());
+    if (!p.dryRun && p.entities[0].name === 'fast-splitter') { asked = true; return { ok: true, interrupted: 'takeover', placed: [], already: [], failed: [], left: 1, missing: {} }; }
+    return w.build!(h as any, p);
+  }) as LayoutOptions['build'] }));
+  assert.match(out.reason!, /the belt was laid again/);
+  assert.deepEqual(w.log.at(-1), 'build transport-belt@-150.5,66.5');
+  assert.equal(wanted.at(-1), false);
+});
+
+test('a failed look is tried once more, then the group is said as not seen and left alone', async () => {
+  const w = world();
+  let fails = 0;
+  const bad = layout.groups[1]!.entities;
+  const out = await w.run({ groups: 2, build: (async (h: unknown, p: any) => {
+    if (p.dryRun && p.entities === bad) { fails++; return { ok: false, reason: 'the map did not open', already: [] }; }
+    return w.build!(h as any, p);
+  }) as LayoutOptions['build'] });
+  assert.deepEqual([fails, out.ok, out.not_seen, out.standing], [2, true, '2', '1, 3'], JSON.stringify(out));
+});
+
+test('the priming groups are left out when both refineries work, and built when they do not', async () => {
+  const prime = layout.groups.flatMap((g, k) => (/priming pipe/.test(g.name) ? [k] : []));
+  const rest = layout.groups.flatMap((g, k) => (prime.includes(k) ? [] : g.entities));
+  const w = world({ standing: rest });
+  const out = await w.run({ working: async () => true });
+  assert.deepEqual([out.left_out, out.open, w.log.length], ['23-24', 'none', 0]);
+  const off = await world({ standing: rest }).run({ working: async () => false });
+  assert.equal(off.standing, '1-29');
 });
 
 test('ranges', () => assert.equal(ranges([1, 2, 3, 5, 7, 8]), '1-3, 5, 7-8'));

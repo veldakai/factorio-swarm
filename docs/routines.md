@@ -11,7 +11,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 |---|---|---|
 | `gather` | 7 | working; calcite, rocks and ash trees live tested on Vulcanus (see below); the older live tests pass on a peaceful map with version 6, except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 4 | working; live tests pass (see below); the warning about poles is unit tested only |
-| `build_layout` | 1 | unit tested only, against a fake builder (see below) |
+| `build_layout` | 2 | robots and hand; unit tests and one lab run (see below) |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 7 | working; unit and live tests pass (see below) |
 | `long_belt` | 2 | working; unit tests pass and live runs over 1000 tiles of natural ground (see [long_belt](#long_belt)) |
@@ -348,21 +348,25 @@ Measured (Factorio 2.1.25, background client, three runs, the last on a client t
 ## build_layout
 
 `buildLayout(hands, {name, from, groups, dryRun})` (`rig/src/routines/build-layout.ts`, tool
-`build_layout`) builds a plan file of `docs/layouts` group by group with `build_plan`.
-Unit tested against a fake builder only; not yet run in the game.
+`build_layout`) builds a plan file of `docs/layouts`: by construction robots (`robot_build`) where they reach, by
+hand (`build_plan`) for the rest.
+Lab run (2.1.28, copy of the live save, all parts in stock): 29 of 29 groups stood after 6 calls,
+about 7 minutes of tool time; 85 entities by hand, 259 by robots. Not yet used in a play session.
 
 | Case | What happens |
 |---|---|
-| Every call | A dry run of each group first; standing entries are skipped |
-| `from` empty | Starts at the first group not standing; `groups` 0 means 6 |
-| A group fails | The call stops and names group, entries and reasons; call again |
-| `dry_run` | Groups standing and open, and `parts` the bag is short of |
-| Splitter into a standing belt | The belt is taken up, the splitter set at once; on failure the belt is laid again. No splitter in the bag: the belt stays |
-| About 7 minutes used | No further group is started |
+| Every call | A dry run of each group first; standing entries are skipped. A look that fails twice: the group is `not_seen` and left alone |
+| Robot group | Every entry in the square of a powered roboport whose network has construction robots: drawn as ghosts with direction and recipe, several groups in one `robot_build` call. The answer says `drawn`, `waits` and `network` (what the chests lack) |
+| By hand | First the group with the roboport, then groups out of reach, and in robot groups every underground, splitter and boiler. All of it before the first ghost |
+| `from` empty | Starts at the first group not standing; `groups` 0: at most 6 groups wholly by hand, every robot group |
+| A hand group fails | The call stops and names group, entries and reasons; call again. In a robot group the other groups go on |
+| `dry_run` | Two lists: `parts` the bag is short of (hand) and `network` (robots). Before the power stands everything may count for the bag |
+| Priming pipe | With `from` empty, left out (`left_out`) when both refineries stand and work |
+| Splitter into a standing belt | The belt is taken up, the splitter set at once; on failure, stop or new order the belt is laid again. No splitter in the bag: the belt stays |
+| About 7 minutes used | Nothing further is started: call again |
 | Unknown name | Lists the layouts |
 
-A part removed on purpose later (the priming pipe) makes its group open again: pass
-`from` to keep the call from rebuilding it.
+A part removed on purpose later makes its group open again.
 
 ## A belt into the side of an underground
 
