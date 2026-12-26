@@ -1033,7 +1033,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** The combat role's step: after the orders, before everything else. */
   const combatTurn = async (): Promise<boolean> => {
     if (!o.combat || !o.stay || killed || off()) return false;
-    const job = await o.combat.step(attackOrders).catch((e: unknown) => { o.tracer.startSpan('combat_failed', { parent: span, attributes: { 'swarm.combat_reason': (e instanceof Error ? e.message : String(e)).slice(0, 300) } }).end(); return 'idle' as const; });
+    const job = await o.combat.step(attackOrders, orderDue).catch((e: unknown) => { o.tracer.startSpan('combat_failed', { parent: span, attributes: { 'swarm.combat_reason': (e instanceof Error ? e.message : String(e)).slice(0, 300) } }).end(); return 'idle' as const; });
     if (job === 'idle') return false;
     if (job !== 'acted') {
       const call = await o.attack?.line();

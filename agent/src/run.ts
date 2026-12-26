@@ -22,7 +22,8 @@ import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './t
 import type { PlacedHands } from './tools.ts';
 import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool.ts';
 import { lookAtAttack, type AttackLookHands } from '../../rig/src/attack-look.ts';
-import { lossTracker } from './losses.ts';
+import { knownStanding, lossTracker } from './losses.ts';
+import { baseMiddle } from './long-ways.ts';
 import { dropGunGhosts, planLasers } from './losses-lasers.ts';
 import { lineAlarm, lineMender, type LineMender } from './losses-line.ts';
 import { cutHandsOf, cutLook, namesCuts } from './line-cuts.ts';
@@ -572,10 +573,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         bag: () => kitNow(hands, memory),
         lasers: () => hasLasers(memory),
         artillery: () => hasArtillery(memory),
-        ordered: async () => (await team_.orders(a.agent)).length > 0,
         look: async (border) => {
-          const read = await coded(async () => lookTargets(hands, baseAt ?? (await hands.self()).position, border));
-          if (read) baseAt = assess(read, read.from).base;
+          // For the border the middle of the base as the board and the memory know it, also after a restart far out; where the agent stands only when neither knows any of it.
+          const base = async () => team_.losses(a.agent, (book) => baseMiddle(book, [...knownStanding(memory)]), { read: true }).catch(() => undefined);
+          const read = await coded(async () => lookTargets(hands, (border ? border.at ?? await base() : undefined) ?? baseAt ?? (await hands.self()).position, !!border));
+          if (read && !border) baseAt = assess(read, read.from).base;
           return read;
         },
         tank: async (input, ordered) => {

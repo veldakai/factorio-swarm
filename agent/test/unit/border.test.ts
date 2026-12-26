@@ -4,13 +4,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { borderCount, borderOf, borderText, gunPlaces, toCloud, EDGE_TILES, PLACE_FAR, PLACE_NEAR, PLACE_REACH, type BorderRead } from '../../src/border.ts';
+import { borderCount, borderOf, borderText, gunPlaces, Survey, toCloud, EDGE_TILES, PLACE_FAR, PLACE_NEAR, PLACE_REACH, type BorderRead } from '../../src/border.ts';
 import { GUN_RANGE } from '../../src/artillery-cover.ts';
-import { CombatLoop, CALLS_AN_HOUR, CHECK_MS, SCOUT_MS, type CombatDeps, type CombatJob } from '../../src/combat.ts';
+import { CombatLoop, CALLS_AN_HOUR, CHECK_MS, SCOUT_MS, UNSEEN_MS, type CombatDeps, type CombatJob } from '../../src/combat.ts';
 import { Board, type CombatRole } from '../../src/board.ts';
+import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import { say, ScriptedModel } from '../../src/model.ts';
 import { executeRun } from '../../src/run.ts';
 import { hasArtillery, lookTargets } from '../../src/threats-tool.ts';
+import { createTracer } from '../../src/trace.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { fakeHands } from './helpers.ts';
 
@@ -49,35 +51,102 @@ test('places: nearest nest 80 to 115 tiles off, the most uncovered spawners firs
 
 test('no fitting roboport: the first step is one, toward the nearest nest; unread ones are said and none is called missing', () => {
   const nests = [spawner(200)];
-  assert.match(borderText(borderOf(read({ nests, ports: [{ x: 40, y: 0 }] }))), /First step now: no roboport of ours stands 80 to 115 tiles .*\(the nearest to the nest at 200, 0 is at 40, 0, 160 tiles\): build one with power about 100 tiles/);
-  const blind = borderText(borderOf(read({ nests, ports: undefined, guns: undefined, unread: 'our roboports and guns could not be read: busy' })));
-  assert.match(blind, /how many a gun of ours reaches is not known \(our roboports and guns could not be read: busy\)/);
-  assert.match(blind, /First step now: look_robots/);
-  assert.doesNotMatch(blind, /no roboport of ours|are in range of a standing/);
+  assert.match(borderText(borderOf(read({ nests, ports: [{ x: 40, y: 0 }] })), 0), /First step: no roboport of ours stands 80 to 115 tiles .*\(the nearest to the nest at 200, 0 is at 40, 0, 160 tiles\): build one with power about 100 tiles/);
+  const blind = borderText(borderOf(read({ nests, ports: undefined, guns: undefined, unread: 'our roboports and guns could not be read: busy' })), 0);
+  assert.match(blind, /How many a gun of ours reaches is not known \(our roboports and guns could not be read: busy\)/);
+  assert.match(blind, /First step: look_robots/);
+  assert.doesNotMatch(blind, /no roboport of ours|In range of a gun/);
 });
 
-test('a cloud that goes on beyond the map looked at is said, and so are nests under fog', () => {
-  const box = { left_top: { x: -160, y: -160 }, right_bottom: { x: 160, y: 160 } };
-  assert.match(borderCount(borderOf(read({ box }))), /^0 spawners in the pollution cloud, 0 more within 100 tiles of its edge \(at least: .* in the east\)$/);
-  assert.deepEqual(borderOf(read({ box: { left_top: { x: -320, y: -320 }, right_bottom: { x: 320, y: 320 } } })).cut, []);
-  assert.match(borderText(borderOf(read({ nests: [{ ...spawner(150), fogged: true }] }))), /1 under fog, seen earlier/);
+/** What a window round aim shows of a whole map: 320 tiles to each side. */
+const windowOn = (map: Partial<BorderRead>, aim: { x: number; y: number }, half = 320): BorderRead => {
+  const box = { left_top: { x: aim.x - half, y: aim.y - half }, right_bottom: { x: aim.x + half, y: aim.y + half } }, m = read(map);
+  const on = (p: { x: number; y: number }) => p.x >= box.left_top.x && p.x < box.right_bottom.x && p.y >= box.left_top.y && p.y < box.right_bottom.y;
+  return { ...m, from: aim, box, nests: m.nests.filter(on), own: m.own.filter(on), ports: m.ports!.filter(on), guns: m.guns!.filter(on),
+    polluted: m.polluted.filter((c) => (c.cx + 1) * 32 > box.left_top.x && c.cx * 32 < box.right_bottom.x && (c.cy + 1) * 32 > box.left_top.y && c.cy * 32 < box.right_bottom.y) };
+};
+const chunks = (x1: number, y1: number, x2: number, y2: number) => { const l = []; for (let cx = x1; cx <= x2; cx++) for (let cy = y1; cy <= y2; cy++) l.push({ cx, cy, p: 5 }); return l; };
+/** Windows until nothing is unseen. */
+const covered = (map: Partial<BorderRead>, most: number) => {
+  const s = new Survey(), aims: { x: number; y: number }[] = [];
+  for (let i = 0; i < most; i++) { const aim = s.next(i) ?? { x: 0, y: 0 }; aims.push(aim); s.add(i, windowOn(map, aim)); if (!s.all()!.unseen!.length) break; }
+  return { s, aims, b: borderOf(s.all()!) };
+};
+
+test('the cloud ends at x 288, the window at 320, a nest stands at 330: the side is named, 0 is not called safe, the next window finds it', () => {
+  const map = { polluted: chunks(0, 0, 8, 0), nests: [spawner(330, 10)] }, s = new Survey();
+  assert.equal(s.next(0), undefined); // the middle of the base
+  s.add(0, windowOn(map, { x: 0, y: 0 }));
+  const b = borderOf(s.all()!);
+  assert.deepEqual([b.inCloud, b.near, b.unseen], [0, 0, ['east']]);
+  assert.equal(borderCount(b, 0), '0 spawners in the pollution cloud, 0 more within 100 tiles of its edge (seen 0 min ago). Not looked at yet: east; nobody knows whether it is safe there. Nests under fog that none of us saw are not counted.');
+  s.add(1, windowOn(map, s.next(1)!));
+  const next = borderOf(s.all()!);
+  assert.deepEqual([next.inCloud, next.near, next.unseen], [0, 1, []]);
+  assert.doesNotMatch(borderCount(next, 1), /Not looked at/);
+});
+
+test('a cloud cut by the window with no nest inside: the sides are named, and it is followed to its end', () => {
+  const map = { polluted: chunks(0, -3, 30, 12), nests: [spawner(1050)] }, one = new Survey();
+  one.add(0, windowOn(map, { x: 0, y: 0 }));
+  const b = borderOf(one.all()!);
+  assert.equal(b.inCloud + b.near, 0);
+  assert.ok(b.unseen.includes('east') && b.unseen.includes('south') && !b.unseen.includes('north') && !b.unseen.includes('west'), b.unseen.join());
+  const all = covered(map, 12);
+  assert.deepEqual([all.b.near, all.b.unseen], [1, []]);
+});
+
+test('a base of 1400 by 1250 tiles with a cloud round it: every window brings something, the first ones are kept, and then the oldest comes again', (t) => {
+  const own = chunks(-22, -20, 21, 19).map((c) => ({ x: c.cx * 32 + 16, y: c.cy * 32 + 16, n: 1 })), polluted = chunks(-26, -24, 25, 23);
+  const { s, aims, b } = covered({ own, polluted, nests: [spawner(-900, -700), spawner(900, 700)] }, 30);
+  t.diagnostic(`${aims.length} windows of 640 tiles`);
+  assert.deepEqual([b.unseen, b.near, b.inCloud], [[], 2, 0]);
+  assert.ok(aims.length <= 20 && new Set(aims.map((a) => `${a.x},${a.y}`)).size === aims.length, `${aims.length}`);
+  assert.match(borderCount(b, 600_000), /\(seen 10 min ago\)/);
+  assert.deepEqual(s.next(100), aims[0]);
+  assert.deepEqual(s.next(100, aims[5]), aims[5]); // the place last given comes sooner
+});
+
+test('where two windows show the same ground the newer one counts, for nests, guns and the cloud', () => {
+  const s = new Survey();
+  s.add(0, windowOn({ nests: [spawner(150)], guns: [{ x: 20, y: 0 }] }, { x: 0, y: 0 }));
+  s.add(1, windowOn({ polluted: [] }, { x: 100, y: 0 }));
+  const r = s.all()!;
+  assert.deepEqual([r.nests, r.guns, r.polluted, r.seen], [[], [], [], { oldest: 0, newest: 1 }]);
+});
+
+test('a window that cannot be looked at does not hold up the others, and comes again after them; without a machine of ours the base is looked for', () => {
+  const map = { polluted: chunks(-15, 0, 15, 0) }, s = new Survey();
+  s.add(0, windowOn(map, { x: 0, y: 0 }));
+  const bad = s.next(1)!; s.failed(bad);
+  const other = s.next(2)!; assert.notDeepEqual(other, bad); s.add(2, windowOn(map, other));
+  for (let i = 3; i < 6; i++) { const a = s.next(i)!; s.add(i, windowOn(map, a)); }
+  assert.deepEqual(s.all()!.unseen, []);
+  const lost = new Survey();
+  lost.add(0, windowOn({ own: [], polluted: [] }, { x: 5000, y: 0 }));
+  assert.deepEqual([borderOf(lost.all()!).unseen, lost.next(1)], [['the base itself'], undefined]);
+});
+
+test('nests under fog that were seen earlier are said', () => {
+  assert.match(borderText(borderOf(read({ nests: [{ ...spawner(150), fogged: true }] })), 0), /Under fog, seen earlier, maybe dead: 1\./);
 });
 
 function world(first: Partial<BorderRead> = {}, o: { artillery?: boolean } = {}) {
   const role: CombatRole = { by: 'a1', phase: 'scout', since: 0, rests: [] };
-  const w = { map: first as Partial<BorderRead> | undefined, looks: [] as (boolean | undefined)[], tank: 0, open: false, halted: false, ms: 0, events: [] as Record<string, unknown>[], phases: [] as string[] };
+  const w = { map: first as Partial<BorderRead> | undefined, looks: [] as ({ at?: { x: number; y: number } } | undefined)[], tank: 0, due: false, halted: false, ms: 0, events: [] as Record<string, unknown>[], phases: [] as string[] };
   const deps: CombatDeps = {
     agent: 'a1', role: () => role, now: () => w.ms, lasers: () => true, ...(o.artillery === false ? {} : { artillery: () => true }),
     note: async (p) => { if (p.phase) { role.phase = p.phase; w.phases.push(p.phase); } if (p.free === false) delete role.free; else if (p.free) role.free = true; },
-    alone: async () => false, ordered: async () => w.open, halted: async () => w.halted,
+    alone: async () => false, halted: async () => w.halted,
     look: async (border) => { w.looks.push(border); return w.map && read(w.map); },
     tank: async () => { w.tank++; return { ok: true }; }, chests: async () => '', say: async () => {}, event: async (kind, f) => { w.events.push({ kind, ...f }); },
   };
-  return { loop: new CombatLoop(deps), role, w };
+  const loop = new CombatLoop(deps);
+  return { loop, step: () => loop.step(undefined, async () => w.due), role, w };
 }
 const NESTS = { nests: [spawner(150), spawner(240)], ports: [{ x: 60, y: 0 }] };
 /** An hour, a step every 5 s, a turn of so many model calls that takes 2 minutes. */
-async function hour(t: ReturnType<typeof world>, steps: number) {
+async function hour(t: Pick<ReturnType<typeof world>, 'loop' | 'w'>, steps: number) {
   let turns = 0;
   while (t.w.ms < 60 * 60_000) {
     const r = await t.loop.step();
@@ -104,18 +173,34 @@ test('the hour with a map that cannot be looked at: no turn, no more openings, a
   assert.match(t.loop.besides()!, /It was not looked at yet/);
 });
 
+test('a side not looked at: the next window comes after 2 minutes and round another place, 0 is not called safe; all seen: every 10 minutes', async () => {
+  const map = { polluted: chunks(0, 0, 8, 0), nests: [spawner(330, 10)] }, t = world();
+  const views = [windowOn(map, { x: 0, y: 0 }), windowOn(map, { x: 576, y: 0 })];
+  t.w.map = views[0];
+  assert.equal(await t.loop.step(), 'idle');
+  assert.match(t.loop.besides()!, /0 spawners .*Not looked at yet: east; nobody knows whether it is safe there/);
+  assert.deepEqual([t.w.looks, t.w.events[0]!.unseen], [[{}], 'east']);
+  t.w.ms += UNSEEN_MS - CHECK_MS; assert.equal(await t.loop.step(), 'idle'); assert.equal(t.w.looks.length, 1);
+  t.w.map = views[1]; t.w.ms += CHECK_MS;
+  assert.equal(typeof await t.loop.step(), 'object');
+  assert.deepEqual(t.w.looks[1], { at: { x: 576, y: 0 } });
+  t.w.ms += SCOUT_MS - CHECK_MS; await t.loop.step(); assert.equal(t.w.looks.length, 2);
+  t.w.ms += CHECK_MS; await t.loop.step(); assert.equal(t.w.looks.length, 3);
+});
+
 test('the turn: report, place, rule, one first step; the holder stays free for the team, and the phase does not change', async () => {
   const { loop, role, w } = world(NESTS);
   const job = await loop.step() as CombatJob;
   assert.match(job.text, /^Combat role, yours alone: the border/); // run.ts adds the role line to every other goal only
-  assert.match(job.text, /Now: 1 spawner in the pollution cloud, 1 more within 100 tiles of its edge\. Of these 2, 0 are in range of a standing gun/);
-  assert.match(job.text, /1\. beside the roboport at 60, 0, 2 spawners in range that no gun has, nearest nest 90 tiles/);
-  assert.match(job.text, /before the first shell, protection stands on every side and has power: 8 working turrets within 30 tiles/);
-  assert.equal(job.text.match(/First step now/g)!.length, 1);
-  assert.deepEqual([w.looks, w.tank, role.free, role.phase, loop.preparing()], [[true], 0, true, 'scout', false]);
+  assert.match(job.text, /Now: 1 spawner in the pollution cloud, 1 more within 100 tiles of its edge \(seen 0 min ago\)\. .*In range of a gun of ours: 0\. Nearest: 150, 0 \(east\)/);
+  assert.match(job.text, /beside the roboport at 60, 0, 2 spawners in range that no gun has, nearest nest 90 tiles\. The ground was not checked/);
+  assert.match(job.text, /before the first shell 8 working turrets with power within 30 tiles/);
+  assert.equal(job.text.match(/First step/g)!.length, 1);
+  assert.ok(job.text.length < 1100, `${job.text.length}`);
+  assert.deepEqual([w.looks, w.tank, role.free, role.phase, loop.preparing()], [[{}], 0, true, 'scout', false]);
   job.done(5);
   assert.deepEqual([role.phase, w.phases], ['scout', ['scout']]);
-  assert.match(loop.besides()!, /with it the border: no nest in the pollution cloud .* 1 spawner in the pollution cloud, 1 more within 100 tiles of its edge \(just looked at\).* laser_strike is for a nest no gun can reach/);
+  assert.match(loop.besides()!, /with it the border: no nest in the pollution cloud .* 1 spawner in the pollution cloud, 1 more within 100 tiles of its edge \(seen 0 min ago\).* laser_strike is for a nest no gun can reach/);
 });
 
 test('count 0: no turn, the map is watched on, and a nest that comes near the cloud gets its turn at the next look', async () => {
@@ -146,13 +231,38 @@ test('a count that falls is gone on with; at 0 the pause is forgotten, the calls
   assert.equal(await loop.step(), 'idle'); // the hour's calls are used up
 });
 
-test('an open order: no turn while it is open, the map is watched; a full stop holds the look too', async () => {
-  const { loop, w } = world(NESTS);
-  w.open = true;
-  for (let i = 0; i < 3; i++) { assert.equal(await loop.step(), 'idle'); w.ms += CHECK_MS; }
+test('more nests than before, then fewer: 2, 40, 10 is progress at 10 and gets its turn without the pause', async () => {
+  const { step, w } = world(), some = (n: number) => ({ ...NESTS, nests: Array.from({ length: n }, (_, i) => spawner(100, i)) });
+  w.map = some(2);
+  (await step() as CombatJob).done(3);
+  w.ms += SCOUT_MS; (await step() as CombatJob).done(3); // the pause is 20 minutes now
+  w.map = some(40); w.ms += SCOUT_MS;
+  assert.equal(await step(), 'idle');
+  w.map = some(10); w.ms += SCOUT_MS - CHECK_MS;
+  assert.equal(await step(), 'idle'); // not looked at yet
+  w.ms += CHECK_MS;
+  assert.equal(typeof await step(), 'object');
+});
+
+test('two guns, both with dead nests that are still shown under fog: each gets its turn, then the place, then the first again', async () => {
+  const old = (x: number) => ({ ...spawner(x), fogged: true });
+  const { step, w } = world({ polluted: chunks(0, 0, 40, 0), nests: [old(0), old(10), old(1000), old(1290)], guns: [{ x: 60, y: 0 }, { x: 1060, y: 0 }], ports: [{ x: 1390, y: 0 }] });
+  const about: (string | undefined)[] = [];
+  for (let i = 0; i < 4; i++) {
+    const job = await step() as CombatJob;
+    about.push(/^(?:Gun: ours|Next gun.*?) at (-?\d+)/m.exec(job.text)?.[1]);
+    job.done(3); w.ms += 60 * 60_000;
+  }
+  assert.deepEqual(about, ['60', '1060', '1390', '60']);
+});
+
+test('an order that is due now goes first, the map is watched; one that only waits does not hold the border back; a full stop holds the look too', async () => {
+  const { step, w } = world(NESTS);
+  w.due = true;
+  for (let i = 0; i < 3; i++) { assert.equal(await step(), 'idle'); w.ms += CHECK_MS; }
   assert.equal(w.looks.length, 1);
-  w.open = false;
-  assert.equal(typeof await loop.step(), 'object');
+  w.due = false;
+  assert.equal(typeof await step(), 'object');
   const s = world(NESTS); s.w.halted = true;
   assert.equal(await s.loop.step(), 'idle');
   assert.equal(s.w.looks.length, 0);
@@ -160,7 +270,7 @@ test('an open order: no turn while it is open, the map is watched; a full stop h
 
 test('without artillery nothing changes: no look, no turn, the nests are left to laser_strike', async () => {
   const { loop, role, w } = world(NESTS, { artillery: false });
-  assert.deepEqual(await hour({ loop, role, w }, 10), { turns: 0, calls: 0, looks: 0 });
+  assert.deepEqual(await hour({ loop, w }, 10), { turns: 0, calls: 0, looks: 0 });
   assert.equal(loop.besides(), 'You hold the combat role. Laser turrets and construction robots are researched, so no tank attack starts: the nests are left to laser_strike (playbook defence). Do this work meanwhile.');
   assert.deepEqual([w.events, w.tank], [[], 0]);
 });
@@ -168,9 +278,9 @@ test('without artillery nothing changes: no look, no turn, the nests are left to
 test('nests a standing gun has in range and that still stand (no shells in it): the first step is that gun, not a new one', async () => {
   const { loop } = world({ ...NESTS, guns: [{ x: 60, y: 5 }] });
   const { text } = await loop.step() as CombatJob;
-  assert.match(text, /Of these 2, 2 are in range of a standing gun of ours/);
-  assert.match(text, /Guns with such nests in range: 60, 5 \(2 spawners\)\. Their shells are not known from the map/);
-  assert.match(text, /First step now: the gun at 60, 5: 2 spawners in its range are on the map still\. Look whether its protection stands with power, then whether it has shells/);
+  assert.match(text, /In range of a gun of ours: 2\./);
+  assert.match(text, /Gun: ours at 60, 5, 2 spawners in its range are on the map still\./);
+  assert.match(text, /First step: look whether its protection stands with power, then whether it has shells/);
   assert.doesNotMatch(text, /Next gun/);
 });
 
@@ -208,7 +318,7 @@ test('artillery counts as researched by the last look at the research screen', (
 });
 
 /** The first prompt of a run of the role's holder, and the board's border events. */
-async function firstPrompt(o: { order?: boolean; researched: string[] }) {
+async function firstPrompt(o: { order?: boolean; researched: string[]; base?: { x: number; y: number } }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'border-run-'));
   try {
     const board = new Board(path.join(dir, 'board'));
@@ -218,22 +328,24 @@ async function firstPrompt(o: { order?: boolean; researched: string[] }) {
     fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 200 } }] }));
     const memory = new Memory(), { hands } = fakeHands(), ctl = new AbortController(), scripted = new ScriptedModel([say('ok')]);
     memory.remember('technologies', 'me', { current: null, queue: [], researched: o.researched }, { tick: 1, wall: Date.now() });
+    if (o.base) memory.remember('at', 'furnace', { name: 'steel-furnace', type: 'furnace', position: o.base }, { tick: 1, wall: Date.now() });
+    const aims: { x: number; y: number }[] = [];
     const bridge = { raw: async ({ code }: { code?: string }) => (!code ? { ok: false, error: 'none' } : { ok: true, result: JSON.stringify(code.includes('artillery-turret') && code.includes('"roboport"') ? [{ name: 'roboport', position: { x: 60, y: 0 } }]
       : { tick: 1, nests: [spawner(150)], own: [{ x: 0, y: 0, n: 3 }], polluted: CLOUD, turrets: {} }) }) };
-    Object.assign(hands.looks, { p: { bridge, name: 'a1' }, memory, map: async () => ({ ok: true, value: { rect: { left_top: { x: -320, y: -320 }, right_bottom: { x: 320, y: 320 } } } }) });
+    Object.assign(hands.looks, { p: { bridge, name: 'a1' }, memory, map: async (area: { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }) => (aims.push({ x: (area.left_top.x + area.right_bottom.x) / 2, y: (area.left_top.y + area.right_bottom.y) / 2 }), { ok: true, value: { rect: { left_top: { x: -320, y: -320 }, right_bottom: { x: 320, y: 320 } } } }) });
     let text = '';
     const model = { id: scripted.id, call: async (...a: Parameters<typeof scripted.call>) => { text ||= JSON.stringify(a[0].messages); ctl.abort(); return scripted.call(...a); } } as never;
     await executeRun({ agent: 'a1', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 100, maxSteps: 5 }, {
       model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board, agentNames: ['a1', 'a2'],
       connect: async () => ({ hands, close: () => {}, memory, tick: async () => 100 }) });
-    return { text, looks: board.events().filter((e) => e.kind === 'border') };
+    return { text, aims, looks: board.events().filter((e) => e.kind === 'border') };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 test('in a run (run.ts): with artillery researched the holder gets the border as its turn, an open order goes first, without artillery nothing is looked at', { timeout: 60_000 }, async () => {
   const all = ['laser-turret', 'construction-robotics', 'artillery'];
   const turn = await firstPrompt({ researched: all });
-  assert.match(turn.text, /Combat role, yours alone: the border .*1\. beside the roboport at 60, 0, 1 spawner in range that no gun has/);
+  assert.match(turn.text, /Combat role, yours alone: the border .*beside the roboport at 60, 0, 1 spawner in range that no gun has/);
   assert.deepEqual(turn.looks.map((e) => [e.agent, e.in_cloud, e.near, e.covered]), [['a1', 1, 0, 0]]);
   const order = await firstPrompt({ researched: all, order: true });
   assert.match(order.text, /Your task now is this order.*build the wall/);
@@ -241,4 +353,27 @@ test('in a run (run.ts): with artillery researched the holder gets the border as
   const none = await firstPrompt({ researched: all.slice(0, 2) });
   assert.doesNotMatch(none.text, /the border/);
   assert.deepEqual(none.looks, []);
+});
+
+test('after a restart (run.ts) the first window is round the middle of the base as the memory knows it, not round the agent', { timeout: 60_000 }, async () => {
+  const r = await firstPrompt({ researched: ['laser-turret', 'construction-robotics', 'artillery'], base: { x: 1000, y: -500 } });
+  assert.deepEqual(r.aims[0], { x: 1000, y: -500 });
+});
+
+test('in the driver: an order that waits after a task without effect gives the border its turn; one that goes on well does not', async (t) => {
+  const play = async (did: boolean) => {
+    const T0 = 1_000_000_000, clock = { ms: T0 }, ac = new AbortController(), w = world(NESTS), tasks: string[] = [];
+    t.mock.method(Date, 'now', () => clock.ms);
+    const pass = async (ms: number) => { clock.ms += ms; w.w.ms = clock.ms - T0; if (w.w.ms >= 10 * 60_000) ac.abort(new Error('over')); };
+    const messages = did ? [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'insert_into', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":true}' }] }] : [];
+    await runCharter({
+      agent: 'a1', charter: { name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] },
+      memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => Math.floor(clock.ms * 0.06) }, signal: ac.signal, stay: {}, sleep: pass, combat: w.loop,
+      orders: async () => ['p1: NOW a1: send steel to the moon'], orderNotes: () => [], orderEnded: async () => {},
+      runOne: async (prompt: string) => { tasks.push(/Your task now is this order/.test(prompt) ? 'order' : prompt.startsWith('Combat role') ? 'border' : 'other'); await pass(60_000); return { kind: 'done', steps: 3, costUsd: 0, text: '', claim: { status: 'blocked', reason: 'no steel' }, messages }; },
+    } as unknown as DriverOptions);
+    return tasks;
+  };
+  assert.deepEqual((await play(false)).slice(0, 2), ['order', 'border']);
+  assert.deepEqual((await play(true)).slice(0, 3), ['order', 'order', 'order']);
 });
