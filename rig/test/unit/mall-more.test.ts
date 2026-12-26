@@ -1,7 +1,7 @@
 // The pure parts of further mall cells: rates, the grid, the choice of a place, the poles.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allSpots, choose, gridSpots, isLit, perMinute, planPoles, SEARCH, type Pole, type PoleKind } from '../../src/routines/mall-more.ts';
+import { allSpots, choose, formNote, gridSpots, isLit, MANY_CARRIED, MANY_CELLS, perMinute, planPoles, SEARCH, waysToMore, type Pole, type PoleKind, type Standing, type Work } from '../../src/routines/mall-more.ts';
 
 const KINDS: Record<string, PoleKind> = { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1, known: true }, substation: { half: 9, wire: 18, width: 2, known: true }, 'small-electric-pole': { half: 2.5, wire: 7.5, width: 1, known: true } };
 const all = async (b: unknown[]) => b.map(() => true);
@@ -52,4 +52,34 @@ test('poles: none where one reaches; else a way of one kind that joins and light
   const short = await planPoles([at], [far], KINDS, { supply: { 'medium-electric-pole': 1 }, bag: { 'medium-electric-pole': 1 } }, all);
   assert.match(short.why!, /1 of 2 substation|\d of \d medium-electric-pole/);
   assert.match((await planPoles([at], [far], KINDS, { supply: {}, bag: {} }, async (b) => b.map(() => false))).why!, /no way for poles/);
+});
+
+/** Red circuits as the game has them; two green, two plastic and four cable go into one. */
+const RED: Work = { supply: { 'speed-module': 4, 'assembling-machine-3': 1 }, bag: {}, load: 4, recipe: { ingredients: [{ name: 'electronic-circuit', amount: 2 }, { name: 'plastic-bar', amount: 2 }, { name: 'copper-cable', amount: 4 }], rate: { energy: 6, amount: 1, bonus: 0 }, built: false, productive: true } };
+const AMS = { 'assembling-machine-2': { speed: 0.75, slots: 2 }, 'assembling-machine-3': { speed: 1.25, slots: 4 } }, AM2 = 'assembling-machine-2';
+const cells = (n: number): Standing[] => Array.from({ length: n }, (_, i) => ({ name: AM2, x: 5 * i, y: 0, speed: 0.75, bonus: 0, slots: 2, empty: 2 }));
+
+test('single cells are the wrong form from the 5th machine on, standing and new together', () => {
+  assert.equal(MANY_CELLS, 5);
+  for (const [stand, fresh] of [[4, 0], [0, 4], [3, 1]] as const) assert.equal(formNote(cells(stand), fresh, AM2, RED, AMS), undefined);
+  for (const [stand, fresh] of [[5, 0], [0, 5], [4, 1]] as const) assert.match(formNote(cells(stand), fresh, AM2, RED, AMS)!, /^5 cells make up to 37\.5 a minute, for which robots carry about 338 items a minute: /);
+  assert.equal(formNote([], 10, AM2, RED, AMS), '10 cells make up to 75 a minute, for which robots carry about 675 items a minute: the right form for that is belt-fed rows (build_assemblers, or build_layout when docs/layouts has one for the item) with productivity modules. A cell is fine as a bridge or for small numbers.');
+  assert.doesNotMatch(formNote([], 10, AM2, { ...RED, recipe: { ...RED.recipe!, productive: false } }, AMS)!, /productivity/);
+});
+
+test('or when robots would carry over 450 items a minute, ingredients and product, whatever the number of cells', () => {
+  assert.equal(MANY_CARRIED, 450);
+  /** One craft a minute at speed 1. */
+  const of = (carried: number): Work => ({ ...RED, recipe: { ...RED.recipe!, ingredients: [{ name: 'x', amount: carried - 1 }], rate: { energy: 60, amount: 1, bonus: 0 } } }), one = { m: { speed: 1, slots: 0 } };
+  assert.equal(formNote([], 1, 'm', of(449), one), undefined);
+  assert.equal(formNote([], 1, 'm', of(450), one), undefined, 'exactly the limit is not over it');
+  assert.match(formNote([], 1, 'm', of(451), one)!, /^1 cell makes up to 1 a minute, for which robots carry about 451 items a minute/);
+  // speed modules in a standing machine count: it eats more
+  assert.match(formNote([{ name: 'm', x: 0, y: 0, speed: 2, bonus: 0 }], 0, 'm', of(300), one)!, /about 600 items/);
+});
+
+test('ways to more: a recipe that takes productivity gets no speed module in the machine; any other keeps the offer', () => {
+  const head = '7.5 a minute now. For more, a minute then: ', rate = RED.recipe!.rate;
+  assert.equal(waysToMore(cells(1), rate, AMS, { 'speed-module': 0.2 }, RED), `${head}call again with cells 2: 15; belt-fed rows (build_assemblers) for large numbers; upgrade it to assembling-machine-3: 12.5; this recipe takes productivity: productivity-module inside, speed-module only in a beacon`);
+  for (const productive of [false, undefined]) assert.equal(waysToMore(cells(1), rate, AMS, { 'speed-module': 0.2 }, { ...RED, recipe: { ...RED.recipe!, productive } }), `${head}upgrade it to assembling-machine-3: 12.5; insert_into 2 speed-module: 10.5; call again with cells 2: 15`);
 });

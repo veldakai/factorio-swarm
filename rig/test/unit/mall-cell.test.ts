@@ -339,6 +339,29 @@ test('without cells a second one is refused with the rate now and the ways to mo
   assert.equal(r.reason, 'nothing was placed: advanced-circuit already has a cell: assembling-machine-2 at 96.5, 118.5, 7.5 a minute now. For more, a minute then: upgrade it to assembling-machine-3: 12.5; insert_into 2 speed-module: 10.5; call again with cells 2: 15');
 });
 
+test('the right form is told before the build: at the 5th cell in the dry run, the refusal and the answer; it stops nothing', async () => {
+  const said = /5 cells make up to 37\.5 a minute, for which robots carry about 338 items a minute: .*belt-fed rows .*with productivity modules/, red = { recipe: { ...recipe, productive: true } };
+  const row = (n: number) => Array.from({ length: n }, (_, i) => ({ ...CASE, x: 96.5 + 5 * i }));
+  for (const [stand, cells, many] of [[1, 4, false], [1, 5, true], [4, undefined, true], [3, undefined, false]] as const) {
+    const r = await three(vulcanus({ stand: row(stand), site: red }), { cells, dryRun: true });
+    assert.equal(r.ok, cells !== undefined, r.reason);
+    (many ? assert.match : assert.doesNotMatch)(r.notes?.join() ?? '', many ? said : /belt-fed/);
+    if (cells === undefined) assert.doesNotMatch(r.reason!, /insert_into/);
+  }
+  const g = vulcanus({ site: { ...red, supply: { ...stock, 'assembling-machine-2': 9, 'requester-chest': 9, 'buffer-chest': 9, inserter: 18, 'medium-electric-pole': 9 } } }), r = await three(g, { cells: 5 });
+  assert.deepEqual([r.ok, g.s.placed], [true, 4], r.reason);
+  assert.match(r.notes!.join(), said);
+  // a read that failed is said
+  assert.match((await three(vulcanus({ site: { recipe, unread: ['modules of advanced-circuit: no such key'] } }), { dryRun: true })).notes!.join(), /not read whether the recipe takes productivity modules: modules of advanced-circuit: no such key/);
+});
+
+test('the read says whether the recipe takes productivity', { skip: spawnSync('lua', ['-v']).status !== 0 && 'no lua here' }, () => {
+  const line = SITE.split('\n').filter((l) => l.includes('q.productive')), helper = SITE.split('\n').find((l) => l.startsWith('local function try('))!;
+  assert.equal(line.length, 1);
+  const ask = (effects: string) => execFileSync('lua', ['-'], { encoding: 'utf8', timeout: 10_000, input: `local unread, q = {}, {}\n${helper}\nlocal pick = {name = 'x', prototype = ${effects}}\n${line[0]}\nprint(tostring(q.productive) .. ' ' .. #unread)` }).trim();
+  assert.deepEqual(['{allowed_effects = {speed = true, productivity = true}}', '{allowed_effects = {speed = true, productivity = false}}', '{}', "setmetatable({}, {__index = function() error('gone') end})"].map(ask), ['true 0', 'false 0', 'false 0', 'nil 1']);
+});
+
 test('a cell that stands still is not doubled: no material, no power, target reached; one that waits for robots is', async () => {
   const cases: [Partial<Standing>, Partial<Site>, RegExp][] = [
     [{ status: 'item_ingredient_shortage', lacks: ['plastic-bar'] }, { supply: { ...stock, 'plastic-bar': 0 } }, /96\.5, 118\.5 has no material: the network holds no plastic-bar: more machines do not help/],

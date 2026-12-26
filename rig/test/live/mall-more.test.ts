@@ -87,7 +87,7 @@ test('without cells: refused with the rate and the ways to more', async () => {
   await sleep(1000);
   const r = await call();
   assert.equal(r.ok, false);
-  assert.match(r.reason!, /already has a cell: assembling-machine-2 at .*, 7\.5 a minute now\. For more, a minute then: upgrade it to assembling-machine-3: 12\.5; insert_into 2 speed-module: 10\.5; call again with cells 2: 15$/);
+  assert.match(r.reason!, /already has a cell: assembling-machine-2 at .*, 7\.5 a minute now\. For more, a minute then: call again with cells 2: 15; belt-fed rows \(build_assemblers\) for large numbers; upgrade it to assembling-machine-3: 12\.5; this recipe takes productivity: productivity-module inside, speed-module only in a beacon$/);
 });
 
 test('three shall stand: two more beside it, all three work with power of the network', async () => {

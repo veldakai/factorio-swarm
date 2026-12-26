@@ -8,7 +8,7 @@ import { query, type Box, type Pos } from '../senses.ts';
 import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, REQUESTER, BUFFER, type CellFluid, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
 import { cleanup, endWanted, runningSignal } from '../cancel.ts';
 import { importString, readHand, type ImportHands } from './import-string.ts';
-import { allSpots, choose, darkText, gridSpots, groundOf, isLit, makes, noTick, openText, openTo, planPoles, poleBox, POLES, ofOneCraft, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Dark, type Kinds, type Pole, type PoleKind, type Rate, type Ring, type Standing } from './mall-more.ts';
+import { allSpots, choose, darkText, formNote, gridSpots, groundOf, isLit, makes, noTick, openText, openTo, planPoles, poleBox, POLES, ofOneCraft, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Dark, type Kinds, type Pole, type PoleKind, type Rate, type Ring, type Standing } from './mall-more.ts';
 import { chestRequest } from './chest-request.ts';
 import { robotBuild, type RobotBuildHands } from './robot-build.ts';
 import { guardedPlaces } from '../build.ts';
@@ -52,7 +52,7 @@ export type MallOptions = {
 type Thing = { name: string; x: number; y: number };
 export type Site = {
   version: string; visible: boolean; item: boolean; stack: number; full: number;
-  recipe?: { name: string; enabled: boolean; machines: string[]; fluid: boolean; /** The fluid ingredients. */ fluids?: { name: string; amount: number }[]; /** A product is a fluid. */ spills?: boolean; /** For one fluid ingredient and a machine with a fluid input: how it faces and the pipe's tile from its middle. */ port?: { direction: number; x: number; y: number }; products: number; surface?: string; /** Seconds for one craft, pieces of the item from it, and the force's bonus. */ rate: Rate; /** The item is placed, worn or put into a slot. */ built: boolean; ingredients: { name: string; amount: number }[] };
+  recipe?: { name: string; enabled: boolean; machines: string[]; fluid: boolean; /** The fluid ingredients. */ fluids?: { name: string; amount: number }[]; /** A product is a fluid. */ spills?: boolean; /** For one fluid ingredient and a machine with a fluid input: how it faces and the pipe's tile from its middle. */ port?: { direction: number; x: number; y: number }; products: number; surface?: string; /** Seconds for one craft, pieces of the item from it, and the force's bonus. */ rate: Rate; /** The item is placed, worn or put into a slot. */ built: boolean; /** It takes productivity modules. */ productive?: boolean; ingredients: { name: string; amount: number }[] };
   /** The item has recipes, but none for an assembling machine. */
   otherwise?: string[];
   blocks: Thing[]; ores: Thing[]; ghosts: Thing[]; near: Thing[]; water: number;
@@ -292,6 +292,7 @@ end
 for _, r in pairs(force.recipes) do look(r) end
 if pick then
   local q = {name = pick.name, enabled = pick.enabled, machines = machines(pick), fluid = false, fluids = {}, spills = false, products = #pick.products, ingredients = {}, built = (item.place_result or item.place_as_equipment_result or item.type == 'module' or item.type == 'armor' or item.type == 'gun') and true or false, rate = {energy = pick.energy, amount = 1, bonus = pick.productivity_bonus or 0}}
+  q.productive = try('modules of ' .. pick.name, function() local e = pick.prototype.allowed_effects return e ~= nil and e.productivity == true end)
   for _, i in ipairs(pick.ingredients) do if i.type == 'fluid' then q.fluid = true q.fluids[#q.fluids+1] = {name = i.name, amount = i.amount} else q.ingredients[#q.ingredients+1] = {name = i.name, amount = i.amount} end end
   for _, p in ipairs(pick.products) do if p.type == 'fluid' then q.fluid, q.spills = true, true elseif p.name == A.item then q.rate.amount = (p.amount or (p.amount_min + p.amount_max) / 2) * (p.probability or 1) end end
   if #q.fluids == 1 and not q.spills then
@@ -600,6 +601,9 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
   for (const n of Object.keys(need)) need[n] = need[n]! * (here ? 1 : Math.max(1, (cells ?? 1) - s.cells.length));
   for (const [n, c] of Object.entries(need)) { const lack = c - (s.supply[n] ?? 0) - (s.bag[n] ?? 0); if (lack > 0) missing[n] = lack; }
   if (Object.keys(missing).length) notes.push(`parts neither in the network nor in your bag: ${Object.entries(missing).map(([n, c]) => `${c} ${n}`).join(', ')}`);
+  const form = formNote(s.cells, cells === undefined ? (here ? 0 : 1) : Math.max(0, cells - s.cells.length), machine, s, s.kinds), unreadModules = s.unread.filter((u) => u.startsWith('modules of'));
+  if (form) notes.push(form);
+  if (unreadModules.length) notes.push(`not read whether the recipe takes productivity modules: ${unreadModules.join('; ')}`);
   if (s.network && !s.network.all) notes.push('the network has no construction robots: build_ghosts finishes the cell');
   else if (s.unreached.length) notes.push(`robots do not reach all of it (outside the construction square: ${s.unreached.join(', ')}): build_ghosts finishes the cell`);
   return { spec, stop, place, ...(next ? { next } : {}), notes, missing, absent, here };

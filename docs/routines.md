@@ -3360,8 +3360,8 @@ robot-fed mall as ghosts, with every setting. The pattern and its reasons are in
 | the recipe is locked, has two fluids or a fluid product, makes more than one thing, needs another machine, or has a fluid and the machine no fluid input | no chest of the network holds an ingredient (`not_in_network`), for the first cell |
 | no place within 22 tiles is free in the network's logistic square | parts of the cell are neither in the network nor in the bag (`missing_parts`) |
 | no pole reaches the place and poles are missing, no way is free, or no robots can set them | the network has no construction robots, or they do not reach all of it |
-| the item has a cell and `cells` is left out: the answer has the rate now, and after a better machine, speed modules (each only when the network or the bag has them) and one more cell | the place given was not free: the one taken instead is named |
-| a cell that stands has no power, no material in the network, or has reached its target: more machines do not help | |
+| the item has a cell and `cells` is left out: the answer has the rate now, and after a better machine, speed modules (each only when the network or the bag has them) and one more cell. For a recipe that takes productivity: one more cell or belt-fed rows first, productivity modules inside, speed only in a beacon | the place given was not free: the one taken instead is named |
+| a cell that stands has no power, no material in the network, or has reached its target: more machines do not help | the cells, standing plus new, are 5 or more, or their robots would carry over 450 items a minute (ingredients plus product): `notes` have the numbers and name belt-fed rows as the right form |
 
 A recipe with one fluid ingredient (concrete) gets the same cell; the pipe is not part of it
 (live checked in a lab: `agent/test/live/mall-fluid.test.ts`):

@@ -41,7 +41,7 @@ export const makes = (c: Standing, r: Rate, k: Kinds): number => perMinute(c.spe
 
 const DARK = ['no_power', 'low_power', 'not_plugged_in_electric_network'];
 /** The site of a cell, as far as its work goes. */
-export type Work = Stock & { recipe?: { ingredients: { name: string; amount: number }[]; rate: Rate; built: boolean; /** Of a fluid recipe: where the pipe joins, from the middle of the machine. */ port?: { x: number; y: number } }; /** What a robot carries. */ load: number };
+export type Work = Stock & { recipe?: { ingredients: { name: string; amount: number }[]; rate: Rate; built: boolean; /** It takes productivity modules. */ productive?: boolean; /** Of a fluid recipe: where the pipe joins, from the middle of the machine. */ port?: { x: number; y: number } }; /** What a robot carries. */ load: number };
 export const wanted = (r: NonNullable<Work['recipe']>, speed: number, load: number) => requestsFor(r.ingredients, { seconds: r.rate.energy / speed, built: r.built, load });
 /** The requests of a cell that are so small that its machine waits for robots. */
 export const small = (c: Standing, s: Work) => (c.ghost || !c.speed || !c.asks || !s.recipe ? [] : tooLittle(c.asks, wanted(s.recipe, c.speed, s.load)));
@@ -80,16 +80,33 @@ export function standsStill(c: Standing, s: Work): { why: string; next: string }
 export const stateOf = (c: Standing, s: Work, item = ''): string =>
   (c.ghost ? 'drawn and not built yet' : standsStill(c, s)?.why ?? (c.lacks?.length && c.status !== 'working' ? `waits for robots to bring ${c.lacks.join(', ')}` : 'at work')) + (small(c, s).length ? `; ${smallText(c, s)}` : '') + (noTick(c, item) ? '; its requester chest does not take from buffer chests' : '');
 
-/** More of the item from the cells that stand, where the material is there, and by one more cell; each with the rate afterwards. */
+/** From so many machines of one recipe on, single cells are the wrong form; */
+export const MANY_CELLS = 5;
+/** and when robots would carry more than so many items a minute for it, ingredients and product. */
+export const MANY_CARRIED = 450;
+/** Advice, never a refusal: these cells and so many new ones are too many, or their robots carry too much, for single cells. */
+export function formNote(cells: Standing[], fresh: number, machine: string, s: Work, k: Kinds): string | undefined {
+  const r = s.recipe;
+  if (!r) return undefined;
+  const { energy, amount, bonus } = r.rate, eaten = r.ingredients.reduce((n, i) => n + i.amount, 0), all = [...cells.map((c) => ({ speed: c.speed ?? k[c.name]?.speed ?? 0, bonus: c.bonus ?? bonus })), ...Array.from({ length: fresh }, () => ({ speed: k[machine]?.speed ?? 0, bonus }))];
+  const crafts = (x: { speed: number }) => (60 * x.speed) / energy, made = all.reduce((n, x) => n + crafts(x) * amount * (1 + x.bonus), 0), carried = made + all.reduce((n, x) => n + crafts(x) * eaten, 0);
+  if (all.length < MANY_CELLS && carried <= MANY_CARRIED) return undefined;
+  return `${all.length} cell${all.length > 1 ? 's' : ''} make${all.length > 1 ? '' : 's'} up to ${r1(made)} a minute, for which robots carry about ${Math.round(carried)} items a minute: the right form for that is belt-fed rows (build_assemblers, or build_layout when docs/layouts has one for the item)${r.productive ? ' with productivity modules' : ''}. A cell is fine as a bridge or for small numbers.`;
+}
+
+/** More of the item from the cells that stand, where the material is there, and by one more cell; each with the rate afterwards. A recipe that takes productivity is not offered speed modules in the machine. */
 export function waysToMore(cells: Standing[], r: Rate, k: Kinds, speeds: Record<string, number>, s: Work): string {
   const c = cells[0]!, now = cells.reduce((n, x) => n + makes(x, r, k), 0), out: string[] = [], own = k[c.name]?.speed ?? 0, speed = c.speed ?? own;
   const mend = cells.find((x) => small(x, s).length);
   if (mend) out.push(`first call again with x ${mend.x}, y ${mend.y}, dry_run false: ${smallText(mend, s)}, that call raises it`);
+  const productive = s.recipe?.productive, more = `call again with cells ${cells.length + 1}: ${r1(now + perMinute(own, r.bonus, r))}`;
+  if (productive) out.push(more, 'belt-fed rows (build_assemblers) for large numbers');
   const better = Object.keys(k).filter((m) => k[m]!.speed > own && held(s, m) > 0).sort((a, b) => k[b]!.speed - k[a]!.speed)[0];
   if (better && own) out.push(`upgrade it to ${better}: ${r1(now + makes({ ...c, speed: (speed * k[better]!.speed) / own }, r, k) - makes(c, r, k))}`);
   const module = SPEEDS.find((m) => speeds[m] && held(s, m) > 0), n = module ? Math.min(c.empty ?? 0, held(s, module)) : 0;
-  if (n) out.push(`insert_into ${n} ${module}: ${r1(now + makes({ ...c, speed: speed + own * n * speeds[module!]! }, r, k) - makes(c, r, k))}`);
-  out.push(`call again with cells ${cells.length + 1}: ${r1(now + perMinute(own, r.bonus, r))}`);
+  if (productive) out.push('this recipe takes productivity: productivity-module inside, speed-module only in a beacon');
+  else if (n) out.push(`insert_into ${n} ${module}: ${r1(now + makes({ ...c, speed: speed + own * n * speeds[module!]! }, r, k) - makes(c, r, k))}`);
+  if (!productive) out.push(more);
   return `${r1(now)} a minute now. For more, a minute then: ${out.join('; ')}`;
 }
 
