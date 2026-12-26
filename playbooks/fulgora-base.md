@@ -1,6 +1,6 @@
 ---
 name: fulgora-base
-version: 1
+version: 2
 description: "Load when you stand on Fulgora, or pack for it: the first base there step by step, up to electromagnetic science and the silo for the way home; lightning, power for the dark, cargo of three rockets."
 applies: starter-base-60, builder
 ---
@@ -28,22 +28,20 @@ All else comes out of scrap. **Every load**: as soon as the ship is overhead, `o
 9. `craft` 7 substation. `build_layout` fulgora-start, `from` "5", `groups` 1: they power roboport and stations. `craft` 1 roboport, 1 storage-chest, 1 cargo-landing-pad.
 ## B. Robots, with rocket 2
 1. `build_layout` fulgora-scrap, `from` "1", `groups` 1: one roboport. `insert_into` it the robots. `place` storage-chest at -67.5, 45.5: robots build from there: put all parts in, also the 6 drills.
-2. `craft` 26 fast-inserter, 16 passive-provider-chest. `from` "2", `groups` 2: landing pad and stations. **Before any belt runs**, `set_filter` on the 16 inserters, x -88.5 to -81.5 in this order:
-   - y 43.5: holmium-ore, stone, processing-unit, steel-plate, electronic-circuit, copper-plate, iron-gear-wheel, advanced-circuit
-   - y 45.5: ice, battery, low-density-structure, concrete, iron-plate, plastic-bar, solid-fuel, copper-cable
-3. `limit_chest`: -86.5, 42.5 to 3 slots; -86.5, 46.5 to 2; -81.5, 42.5 to 2; -82.5, 42.5 to 5. The rest becomes iron-plate, green circuits, copper, plastic.
+2. `craft` 26 fast-inserter, 16 passive-provider-chest. `from` "2", `groups` 2: landing pad and stations. The tool also sets the 16 filters and three chest limits. **Before any belt runs** call it again until group 3 stands and `settings` has no `not_set`.
+3. By hand only `limit_chest` -82.5, 42.5 to 5. The rest becomes iron-plate, green circuits, copper, plastic.
 4. `craft` 89 fast-transport-belt, 5 recycler. With these in the storage-chest `pick_up_entity` the three steel-chests, then `build_layout` with `from` "" and `groups` 0. Then `craft` 5 more recycler and 81 accumulator, and call it again until nothing is open.
 ## C. Science
-`build_layout` fulgora-science with `dry_run` true lists the missing parts. `craft` them from the sort chests into the storage-chest; keep pipe-to-ground in your bag, only you lay it. Then for each group `from` its name, `groups` 1, and its `chest_request`s from close by:
+`build_layout` fulgora-science with `dry_run` true lists the missing parts. `craft` them from the sort chests into the storage-chest; keep pipe-to-ground in your bag, only you lay it. Then for each group `from` its name, `groups` 1. The tool sets requests and limits too: call it again while `settings` has `not_set`. By hand is only what stands here:
 - two more roboports: one after the other.
-- holmium: machines (foundry of rocket 2), then holmium: pipes. -84.5, 80.5 ice 50; -76.5, 83.5 holmium-ore 60, stone 30. `limit_chest` -64.5, 84.5 to 2.
-- accumulator makers: -60.5, 41.5 and -64.5, 41.5 iron-plate 20, battery 50 each. `limit_chest` -60.5, 47.5 and -64.5, 47.5 to 1.
-- heavy oil and light oil; refined concrete: -58.5, 88.5 concrete 100, steel-plate 10; put 160 iron-stick in by hand.
+- holmium: machines (foundry of rocket 2), then holmium: pipes.
+- accumulator makers: `limit_chest` -60.5, 47.5 and -64.5, 47.5 to 1.
+- heavy oil and light oil; refined concrete: put 160 iron-stick into the chest at -58.5, 88.5.
 - `mall_cell` electromagnetic-plant at x -87.5, y 52.5, target 4: opened by 50 cast holmium-plate.
-- electromagnetic plants, electrolyte pipes: -82.5, 72.5 stone 50; -72.5, 72.5 battery 20, electronic-circuit 80, holmium-plate 40; -66.5, 72.5 copper-plate 50, plastic-bar 50, holmium-plate 40.
-- science pack, opened by the first supercapacitor: -77.5, 72.5 accumulator 10. Packs lie at -75.5, 72.5.
+- electromagnetic plants, electrolyte pipes.
+- science pack, opened by the first supercapacitor. Packs lie at -75.5, 72.5.
 ## D. Power, then home
 - `mall_cell` efficiency-module at x -87.5, y 59.5, target 80. `insert_into` 3 in each drill, recycler, electromagnetic plant and the foundry: 78. Never dark again.
 - `craft` rocket-silo. From rocket 3: 200 electric-engine-unit, 200 steel-plate. From the base: 800 steel-plate, 1000 concrete, 200 processing-unit, 100 pipe.
-- Group "way home: silo and rocket fuel": -61.5, 74.5 processing-unit 50; -61.5, 75.5 low-density-structure 50; -61.5, 76.5 rocket-fuel 20; -65.5, 83.5 solid-fuel 100.
+- `build_layout` fulgora-science, `from` "way home: silo and rocket fuel": the silo and its requests.
 - Done: 10 minutes without your hands, about 10 packs a minute.

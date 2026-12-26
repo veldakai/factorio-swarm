@@ -7,7 +7,7 @@ import { loadLayout, type Layout } from '../../src/routines/build-layout.ts';
 const ROOT = new URL('../../../', import.meta.url);
 const NAMES = ['fulgora-start', 'fulgora-scrap', 'fulgora-science'];
 const layouts = NAMES.map((n) => loadLayout(n) as Layout);
-interface Row { name: string; x: number; y: number; direction?: string; recipe?: string; filter?: string; requests?: Record<string, number> }
+interface Row { name: string; x: number; y: number; direction?: string; recipe?: string; filter?: string; requests?: Record<string, number>; slots?: number }
 const raw = NAMES.map((n) => JSON.parse(fs.readFileSync(new URL(`docs/layouts/${n}.json`, ROOT), 'utf8')) as { parts: Record<string, number>; groups: { name: string; entities: Row[] }[] });
 const rows = raw.flatMap((l) => l.groups.flatMap((g) => g.entities));
 const playbook = fs.readFileSync(new URL('playbooks/fulgora-base.md', ROOT), 'utf8');
@@ -70,20 +70,21 @@ test('the spare recycler stands on its place in the scrap line and drops into it
   assert.ok(scrap.some((e) => e.name === 'fast-transport-belt' && e.x === -75.5 && e.y === 56.5));
 });
 
-test('16 filters, one item each, in the order the playbook gives', () => {
-  const at = (y: number) => rows.filter((e) => e.filter && e.y === y).sort((a, b) => a.x - b.x).map((e) => e.filter).join(', ');
+test('16 filters, one item each, on as many inserters', () => {
   assert.equal(rows.filter((e) => e.filter).length, 16);
   assert.equal(new Set(rows.flatMap((e) => (e.filter ? [e.filter] : []))).size, 16);
-  assert.ok(playbook.includes(`y 43.5: ${at(43.5)}\n`));
-  assert.ok(playbook.includes(`y 45.5: ${at(45.5)}\n`));
 });
 
-test('the playbook names every chest with requests, each item with its number, and every group of the science block', () => {
-  for (const e of rows.filter((r) => r.requests)) {
-    assert.equal(e.name, 'requester-chest');
-    assert.ok(playbook.includes(`${e.x}, ${e.y}`), `${e.x}, ${e.y}`);
-    for (const [item, n] of Object.entries(e.requests!)) assert.ok(playbook.includes(`${item} ${n}`), `${item} ${n}`);
-  }
+test('the playbook names every group of the science block and leaves to build_layout what it sets', () => {
   for (const g of raw[2]!.groups) assert.ok(playbook.includes(g.name), g.name);
+  for (const e of rows.filter((r) => r.requests)) assert.equal(e.name, 'requester-chest');
+  assert.doesNotMatch(playbook, /`(set_filter|chest_request)`/);
+  // only the limits the rows do not carry are named for the hand
+  const byHand = [...playbook.matchAll(/`limit_chest` ([^|]*?) to \d/g)].flatMap((m) => m[1]!.split(' and '));
+  assert.ok(byHand.length > 0);
+  for (const at of byHand) {
+    const e = rows.find((r) => `${r.x}, ${r.y}` === at);
+    assert.ok(e && e.slots === undefined, at);
+  }
   assert.ok(playbook.split(/\s+/).length < 900);
 });
