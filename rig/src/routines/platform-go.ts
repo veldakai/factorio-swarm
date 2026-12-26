@@ -118,14 +118,17 @@ export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dr
 export type Launched = { tick: number; platform: string; over: string; items: Record<string, number> };
 /** So long a launch is looked for in the hub. */
 export const LAUNCHED_TICKS = 20 * 3600;
-/** The kinds sent to this platform over the planet where it is, not long ago, of which the hub holds none. */
-export function notAboard(launched: Launched[], platform: string, at: string, tick: number, stock: Record<string, number>): string[] {
+/** What a ship uses up by itself (ammunition, fuel, repair packs): fewer of these aboard says nothing about a loss. */
+const USED_UP = /(-magazine|-ammo|-fuel-cell)$|^(rocket|explosive-rocket|atomic-bomb|coal|solid-fuel|rocket-fuel|nuclear-fuel|repair-pack)$/;
+/** The kinds sent to this platform over the planet where it is, not long ago, of which the hub holds less than was sent: "1000 of 2000 plastic-bar".
+ *  plates: the ship makes magazines from iron-plate, so it uses that up too. */
+export function notAboard(launched: Launched[], platform: string, at: string, tick: number, stock: Record<string, number>, plates = false): string[] {
   const sent: Record<string, number> = {};
   for (const l of launched) {
     if (l.platform !== platform || l.over !== at || l.tick > tick || tick - l.tick > LAUNCHED_TICKS) continue; // a later tick: another game
     for (const [n, k] of Object.entries(l.items)) sent[n] = (sent[n] ?? 0) + k;
   }
-  return Object.entries(sent).filter(([n]) => !stock[n]).map(([n, k]) => `${k} ${n}`);
+  return Object.entries(sent).filter(([n, k]) => !USED_UP.test(n) && !(plates && n === PLATE) && (stock[n] ?? 0) < k).map(([n, k]) => `${stock[n] ?? 0} of ${k} ${n}`);
 }
 export type GoResult = ViewResult & {
   line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean;
@@ -1168,11 +1171,11 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (odd) refuse(`${odd}. Nothing was changed`);
     };
     refused();
-    const gone = o.start && now.at !== null ? notAboard(o.launched ?? [], res.platform!, now.at, below.tick, stock) : [];
+    const gone = o.start && now.at !== null ? notAboard(o.launched ?? [], res.platform!, now.at, below.tick, stock, need.plates) : [];
     if (gone.length) {
-      const gate = askedAgain(h.bridge, `aboard ${res.platform} ${now.at} ${gone.join()}`);
+      const gate = askedAgain(h.bridge, `aboard ${res.platform} ${now.at} ${gone.map((x) => x.split(' ').at(-1)).join()}`);
       gate.note();
-      if (!gate.again) refuse(`not started, nothing was changed: not aboard ${res.platform}: ${gone.join(', ')}, sent up by rocket in the last ${LAUNCHED_TICKS / 3600} minutes, and the hub holds none now (the pad below may have taken it, see pad_request; a rocket still on its way takes about 35 s). To start all the same, make the same call again within 2 minutes`);
+      if (!gate.again) refuse(`not started, nothing was changed: not all aboard ${res.platform}: the hub holds ${gone.join(', ')} sent up by rocket in the last ${LAUNCHED_TICKS / 3600} minutes (the pad below may have taken it, see pad_request; a rocket still on its way takes about 35 s). To start all the same, make the same call again within 2 minutes`);
     }
     if (wired && open.length && plain.some((x) => x.planet === HOME)) {
       await h.tap('toggle-menu');

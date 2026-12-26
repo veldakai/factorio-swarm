@@ -1783,7 +1783,7 @@ test('cargo launched and gone: not started once, named as not aboard; the same c
   const input = { stops: [NAUVIS, VULCANUS], start: true, launched };
   const r = await platformGo(f.h, input);
   assert.equal(r.ok, false);
-  assert.match(r.reason!, /not aboard Pelican: 2000 plastic-bar.*same call again within 2 minutes/);
+  assert.match(r.reason!, /not all aboard Pelican: the hub holds 0 of 2000 plastic-bar.*same call again within 2 minutes/);
   assert.ok(r.hub_cargo![MAG] > 0);
   assert.deepEqual([f.s.automatic, f.s.history], [false, []]);
   ended(f);
@@ -1797,5 +1797,13 @@ test('cargo launched and there, or launched long ago, to another ship, elsewhere
   const r = await platformGo(f.h, { stops: [NAUVIS, VULCANUS], start: true, launched: [sent({ items: { [MAG]: 100 } }), sent({ tick: 90_000 - LAUNCHED_TICKS - 1 }), sent({ platform: 'Gull' }), sent({ over: 'fulgora' }), sent({ tick: 90_001 })] });
   assert.equal(r.started, true, r.reason);
   assert.equal(r.hub_cargo![MAG], 900);
-  assert.deepEqual(notAboard([sent({ tick: 90_000 - LAUNCHED_TICKS })], 'Pelican', 'nauvis', 90_000, {}), ['2000 plastic-bar']);
+  assert.deepEqual(notAboard([sent({ tick: 90_000 - LAUNCHED_TICKS })], 'Pelican', 'nauvis', 90_000, {}), ['0 of 2000 plastic-bar']);
+});
+
+test('half of the launched cargo gone is named; ammunition, fuel, repair packs and the plates of a magazine maker are not', () => {
+  const launched = [{ tick: 100, platform: 'Pelican', over: 'nauvis', items: { 'plastic-bar': 2000, 'iron-plate': 100, [MAG]: 500, 'uranium-fuel-cell': 10, rocket: 50, 'repair-pack': 20 } }];
+  const held = { 'plastic-bar': 1000, 'iron-plate': 40 };
+  assert.deepEqual(notAboard(launched, 'Pelican', 'nauvis', 100, held, true), ['1000 of 2000 plastic-bar']);
+  assert.deepEqual(notAboard(launched, 'Pelican', 'nauvis', 100, held), ['1000 of 2000 plastic-bar', '40 of 100 iron-plate']);
+  assert.deepEqual(notAboard(launched, 'Pelican', 'nauvis', 100, { 'plastic-bar': 2000, 'iron-plate': 100 }), []);
 });

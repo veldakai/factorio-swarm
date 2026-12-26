@@ -68,7 +68,7 @@ export const rocketTool = (watch: NonNullable<Tool['watch']>, launch: typeof lau
       });
       if (r.launched && target !== NEW_PLATFORM && r.on_board) {
         // The rocket is gone whatever the note does: a failure is said, not thrown.
-        try { noteLaunch(h, { tick: await senses.tick(hands.bridge), platform: target, over: r.platform?.location ?? '', items: r.on_board }); }
+        try { noteLaunch(h, { tick: await senses.tick(hands.bridge), platform: target, over: r.platform?.location ?? r.platforms?.find((p) => p.name === target)?.location ?? '', items: r.on_board }); }
         catch (e) { r.note = [r.note, `this launch could not be noted for platform_go (${(e as Error).message})`].filter(Boolean).join('. '); }
       }
       return r as unknown as ToolResult;

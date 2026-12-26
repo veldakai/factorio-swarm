@@ -643,3 +643,24 @@ test('a pad that asks for something else, and a planet without a pad, hold nothi
     assert.ok(t.acts().includes('insert 100 pipe'), t.acts().join());
   }
 });
+
+test('sent all the same once: a call after 2 minutes is not held while the rocket holds that cargo', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 5_000_000 });
+  const w = loading({ bag: { pipe: 200 }, pads: [PAD_ASKS], parts: true });
+  assert.match((await launchRocket(w.h, PIPES)).reason!, /asks for/);
+  await launchRocket(w.h, PIPES);
+  assert.equal(w.cargo.pipe, 100);
+  t.mock.timers.setTime(5_000_000 + 3 * 60_000);
+  assert.doesNotMatch((await launchRocket(w.h, PIPES)).reason ?? '', /asks for/);
+  delete w.cargo.pipe; // that rocket has left: the next load is asked about anew
+  assert.match((await launchRocket(w.h, PIPES)).reason!, /asks for/);
+});
+
+test('a request the pad has filled holds nothing back; one short of one piece does', async () => {
+  for (const [has, held] of [[3000, false], [3100, false], [2999, true]] as const) {
+    const w = loading({ bag: { pipe: 200 }, pads: [{ ...PAD_ASKS, has }] });
+    const r = await launchRocket(w.h, PIPES);
+    assert.equal(/asks for/.test(r.reason ?? ''), held, String(has));
+    assert.equal(w.acts().length === 0, held, String(has));
+  }
+});

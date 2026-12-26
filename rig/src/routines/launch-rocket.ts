@@ -313,6 +313,9 @@ const at = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 1
 /** A refusal: it ends the run with what was done so far. */
 class Refused extends Error {}
 
+/** Kinds that were sent although the pad below asks for them: target, silo, item. */
+const padPassed = new WeakMap<object, Set<string>>();
+
 export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<LaunchResult> {
   const res: LaunchResult = { ok: false, launched: false };
   const put: Counts = {};
@@ -484,10 +487,14 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       for (const [n, k] of Object.entries(items)) all[n] = (all[n] ?? 0) + k;
       warn(crowded(left, all, await slotsOf(all)));
     };
+    /** The requests of the pad below that are not filled yet, for a kind of this cargo. */
+    const padWants = (): PadAsk[] => {
+      const items = cargo.length ? cargo.map((c) => c.item) : Object.keys(s.cargo);
+      return asks.filter((a) => a.has < a.count && items.includes(a.item));
+    };
     /** What the pad below would take straight back, in words with the way out, or ''. */
     const padTakes = (): string => {
-      const items = cargo.length ? cargo.map((c) => c.item) : Object.keys(s.cargo);
-      const mine = asks.filter((a) => items.includes(a.item));
+      const mine = padWants();
       if (!mine.length || !here.some((p) => p.name === o.target)) return '';
       const what = mine.map((a) => `the cargo-landing-pad at ${a.x}, ${a.y} on ${here[0].location} asks for ${a.count} ${a.item} (holds ${a.has})`).join(' and ');
       const out = mine.map((a) => `pad_request x ${a.x}, y ${a.y}, item "${a.item}", count 0`).join(', then ');
@@ -510,10 +517,14 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     const nowhere = wrongTarget();
     if (nowhere) refuse(nowhere);
     const taken = padTakes();
-    if (taken) {
+    // Sent all the same once: while the rocket holds that cargo it is not asked again, however late the next call comes.
+    const passed = padPassed.get(h.bridge) ?? new Set<string>(), sent = padWants().map((a) => `${o.target} ${at(o.at)} ${a.item}`);
+    padPassed.set(h.bridge, passed);
+    if (taken && !(sent.every((k) => passed.has(k)) && padWants().some((a) => s.cargo[a.item]))) {
       const gate = askedAgain(h.bridge, `pad ${o.target} ${at(o.at)} ${cargo.map((c) => `${c.item}:${c.count}`).join()}`);
       gate.note();
-      if (!gate.again) refuse(`not launched, nothing was loaded: ${taken}. To send it all the same, make the same call again within 2 minutes`);
+      if (gate.again) for (const k of sent) passed.add(k);
+      else refuse(`not launched, nothing was loaded: ${taken}. To send it all the same, make the same call again within 2 minutes`);
     }
     if (!fresh && !cargo.length && !Object.keys(s.cargo).length) refuse('the rocket is empty and no cargo was named. Next: call again with cargo');
     if (LEAVING.has(s.stage)) {

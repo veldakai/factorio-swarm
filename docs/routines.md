@@ -1522,10 +1522,10 @@ of the call; `new`: than one starter pack). The reason names both.
 For a platform by name `warning` says, before anything is loaded, that its hub is full or would have fewer than 5 free slots with this
 cargo, and that its thruster, hub, magazine machine or chemical plants are under half of their health. See [platform_go](#platform_go).
 
-A cargo-landing-pad on the planet below with a standing request for one of the cargo kinds takes it straight back out of the hub.
+A cargo-landing-pad on the planet below with an unfilled request for one of the cargo kinds takes it straight back out of the hub.
 The launch is then not made and nothing is loaded: `reason` names the pad, what it asks for and the way out (`pad_request` that
-item with count 0, then the same launch). The same call again within 2 minutes goes through; `dry_run` says it in `warning`. Not
-verified live. Rockets that silos start by themselves (`ship_request`, `silo_auto`) are not checked.
+item with count 0, then the same launch). The same call again within 2 minutes goes through, and later calls are not held while the
+rocket holds that cargo; `dry_run` says it in `warning`. A request the pad has filled holds nothing. Not verified live. Rockets that silos start by themselves (`ship_request`, `silo_auto`) are not checked.
 
 Magazines for a ship that makes them from plates: `advice` names the better cargo, see [ship.md](ship.md#the-small-ship-cargo-ship). So do `platform_build` for that ship and `platform_go` when magazines are short.
 
@@ -2104,9 +2104,10 @@ it, at the rate in `per_minute` of its layout file; for any other ship at that o
 are only ghosts it names no time, since what makes the fluids may be missing: `platform_build` first, then `launch_rocket`. Numbers: [ship.md](ship.md#fuel-how-long-it-takes-and-how-little-is-too-little).
 
 With `start` true the answer lists what the hub holds (`hub_cargo`, without the critical spares). Kinds that `launch_rocket` sent
-up to this platform from the planet where it is, in the last 20 minutes of game time, and of which the hub holds none, hold the start
-once: `reason` names them as not aboard, and the same call again within 2 minutes starts. The launches are noted in
-`launches.jsonl` beside the team board. A part loss (some of a kind gone) is not said, nor what others launched. Not verified live.
+up to this platform from the planet where it is, in the last 20 minutes of game time, and of which the hub holds less than was sent,
+hold the start once: `reason` names them (`1000 of 2000 plastic-bar`), and the same call again within 2 minutes starts. The launches are noted in
+`launches.jsonl` beside the team board. Not said: what the ship uses up itself (ammunition, fuel, repair packs, iron-plate on a ship
+that makes magazines from it), nor what others launched. Not verified live.
 
 ### Round trips
 

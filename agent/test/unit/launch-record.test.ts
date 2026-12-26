@@ -27,3 +27,12 @@ test('what one agent launched another one sees at its departure; a start false r
   assert.deepEqual(got.map((o) => o.launched), [[{ tick: 5000, platform: 'Pelican', over: 'nauvis', items: { 'plastic-bar': 2000 } }], undefined]);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('a lift-off not seen to the end is noted too, with the planet of the platform from the list', async () => {
+  const slow = (async () => ({ ok: false, launched: true, on_board: { pipe: 5 }, platforms: [{ name: 'Gull', location: 'fulgora' }, { name: 'Pelican', location: 'nauvis' }] })) as never;
+  const h = { bridge, looks: { changed: () => {} } } as never;
+  await rocketTool(() => async () => undefined, slow).run(h, CALL);
+  const got: { launched?: unknown }[] = [];
+  await goTool(undefined, (async (_h: unknown, o: { launched?: unknown }) => { got.push(o); return { ok: true }; }) as never).run(h, { stops: [], start: true });
+  assert.deepEqual(got[0].launched, [{ tick: 5000, platform: 'Pelican', over: 'nauvis', items: { pipe: 5 } }]);
+});
