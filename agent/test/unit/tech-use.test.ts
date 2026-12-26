@@ -9,17 +9,20 @@ import { loadGameData } from '../../../rig/src/gamedata.ts';
 import type { ResearchView } from '../../../rig/src/research.ts';
 import { Board } from '../../src/board.ts';
 import { CARRY_OPEN_MS, CARRY_TRIES } from '../../src/carry.ts';
+import { BACK_MS, MAX_TURNS, PROVE_MS } from '../../src/projects.ts';
 import { runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { FINISHED_MS, researchDuty } from '../../src/research-duty.ts';
 import { Team } from '../../src/team.ts';
-import { AGAIN_MS, betterThan, COUNT_EVERY_MS, kindOf, nextReview, nextUse, readBatch, readDecision, readUntil, REVIEW, reviewGoal, REVIEW_EVERY_MS, settleTech, standing, UPGRADE_TURN_MS, USE, USE_REST_MS, USE_TRIES, useGoal, type Facts, type TechBook } from '../../src/tech-use.ts';
+import { AGAIN_MS, betterThan, COUNT_EVERY_MS, kindOf, nextReview, nextUse, readBatch, readDecision, readUntil, REVIEW, reviewGoal, REVIEW_EVERY_MS, standing, UPGRADE_TURN_MS, USE, useGoal, useNow, useWord, type Facts, type TechBook } from '../../src/tech-use.ts';
 import { createTracer } from '../../src/trace.ts';
 
 const MIN = 60_000, data = loadGameData();
 /** 90 technologies as a long game has them: the ones that need the fewest others first. */
 const depth = (n: string): number => 1 + Math.max(0, ...data.techs[n]!.prerequisites.map(depth));
 const NINETY = Object.keys(data.techs).sort((a, b) => depth(a) - depth(b) || (a < b ? -1 : 1)).slice(0, 90);
+/** A review is a task of the board, an upgrade a project. */
+const finish = (b: Board, id: string, agent: string, what: 'done' | 'failed', reason: string) => (id.startsWith('j') ? b.projectWord(agent, id, { status: what === 'done' ? 'done' : 'blocked', reason }) : b.complete(id, agent, what, reason));
 const setup = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tech-')), clock = { t: 100 * 3600_000 };
   const open = () => new Board(dir, { now: () => clock.t }), board = open();
@@ -27,9 +30,11 @@ const setup = () => {
   /** What lies in the team's chests on this board's surface. */
   const chest = (items: Record<string, number>, b = board) => b.chests('a1', () => [{ name: 'steel-chest', x: 1, y: 1, items, tick: 1 }]);
   const jobs = async (what = REVIEW) => (await board.allTasks('lead')).filter((t) => t.goal.startsWith(what));
+  /** The upgrade projects. */
+  const uses = (b = board) => b.projects().filter((p) => p.source === 'use');
   const book = () => JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8')).techs;
-  const end = async (what: 'done' | 'failed', reason: string, b = board, agent = 'a1') => { const j = await b.carryJob(agent, true); assert.ok(j, 'a job is there'); const r = await b.complete(j.id, agent, what, reason); assert.ok(r.ok); return j; };
-  return { dir, clock, open, board, say, chest, jobs, book, end, over: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  const end = async (what: 'done' | 'failed', reason: string, b = board, agent = 'a1') => { const j = await b.carryJob(agent, true); assert.ok(j, 'a job is there'); const r = await finish(b, j.id, agent, what, reason); assert.ok(r.ok); return j; };
+  return { dir, clock, open, board, say, chest, jobs, uses, book, end, over: () => fs.rmSync(dir, { recursive: true, force: true }) };
 };
 
 test('a better one is told by the prototypes: speed, tier, reach, what it works on, and whether the game swaps it', () => {
@@ -157,66 +162,63 @@ test('NOT NOW with a condition: asked again when the chests hold it or a tool is
   s.over(); c.over();
 });
 
-test('a decision to use it becomes one upgrade job in batches; reviews go on beside it; one that moves nothing rests and is given up for a day', async () => {
-  const s = setup(), stands = { 'stone-furnace': 206 }, all = ['advanced-material-processing', 'effect-transmission'];
+test('a decision to use it becomes one project worked in batches; reviews go on beside it; one that moves nothing is given up for a day', async () => {
+  const s = setup(), stands = { 'stone-furnace': 206 }, all = ['advanced-material-processing', 'effect-transmission'], told = async () => (await s.board.carryJob('a1', true))!.text;
   await s.chest({ 'steel-plate': 10691, 'stone-brick': 6192 });
   await s.say(all, stands);
   await s.end('done', 'USE steel-furnace: iron field; instead of stone-furnace; 206; 1236 steel');
   await s.say(all, stands);
-  assert.match((await s.jobs(USE))[0]!.goal, /team decided \(data\): "USE steel-furnace: iron field.*all 206: 1236 steel-plate \(10691 seen\), 2060 stone-brick \(6192 seen\); the chests cover it/);
+  assert.equal(s.uses().length, 1);
   s.clock.t += REVIEW_EVERY_MS;
   await s.say(all, stands);
   assert.equal((await s.jobs()).length, 2, 'beacons do not wait for the furnaces');
   await s.end('done', 'NOT NOW beacon: x');
+  assert.match(await told(), /team decided \(data\): "USE steel-furnace: iron field.*\n.*all 206: 1236 steel-plate \(10691 seen\), 2060 stone-brick \(6192 seen\); the chests cover it/);
   await s.end('done', '20 swapped, 186 left');
   await s.say(all, stands);
-  assert.equal((await s.jobs(USE)).length, 2);
-  assert.match((await s.jobs(USE))[1]!.goal, /186 old ones were left.*all 186: 1116 steel-plate/);
-  assert.ok(await s.board.carryJob('a2', 'unit'), 'the next batch goes on at once');
-  await s.board.carryJob('a2', false);
-  for (let i = 0; i < USE_TRIES; i++) {
-    await s.end('failed', 'the biters are there');
-    const n = (await s.jobs(USE)).length;
-    s.clock.t += USE_REST_MS - 1;
-    await s.say(['advanced-material-processing'], stands);
-    assert.equal((await s.jobs(USE)).length, n, 'it rests');
-    s.clock.t++;
-    await s.say(['advanced-material-processing'], stands);
-  }
-  assert.equal((await s.jobs(USE)).length, 1 + USE_TRIES);
-  assert.match(s.book().said['advanced-material-processing'].text, /given up: the biters are there/);
-  assert.deepEqual(s.book().uses, []);
+  assert.match(await told(), /186 old ones left.*all 186: 1116 steel-plate/);
+  assert.equal(await s.board.carryJob('a2', 'unit'), undefined, 'its owner goes on with it');
+  for (let i = 1; i < MAX_TURNS; i++) await s.end('failed', 'the biters are there'); // the first batch counts as the first turn
+  assert.deepEqual([s.uses().length, s.uses()[0]!.state], [1, 'given_up']);
+  const given = s.clock.t, u = s.book().uses[0];
+  assert.deepEqual([u.left, u.rest], [186, given + BACK_MS]); // for a version without projects
+  assert.match(u.why, /not done in 8 turns: the biters are there/);
+  s.clock.t = given + BACK_MS - 1; await s.say([all[0]!], stands);
+  assert.equal(await s.board.carryJob('a1', true), undefined, 'it rests');
+  s.clock.t++;
+  assert.match((await s.board.carryJob('a1', true))!.goal, new RegExp('^' + USE));
+  assert.equal(s.uses().length, 1);
   s.over();
 });
 
-test('waiting for a scarce item is no try: it never ends the use, and it goes on when the chests hold a batch of it', async () => {
+test('a scarce item is no failure: a project brings it, and the upgrade goes on when the chests hold a batch of it', async () => {
   const s = setup(), t = ['advanced-material-processing'], stands = { 'stone-furnace': 206 };
   await s.say(t, stands); await s.end('done', 'USE steel-furnace: here'); await s.say(t, stands);
-  for (let i = 0; i < 4 * USE_TRIES; i++) {
-    await s.end('failed', i % 2 ? 'waits for steel-plate, needed by rails' : 'not built in 4 turns: no steel');
-    assert.equal(s.book().uses[0].failed, undefined);
-    s.clock.t += USE_REST_MS; await s.say(t, stands);
-  }
   await s.end('done', 'none swapped, no steel');
-  assert.deepEqual(s.book().uses[0].wake, { item: 'steel-plate', count: 120 });
-  const n = (await s.jobs(USE)).length;
-  await s.chest({ 'steel-plate': 119 }); await s.say(t, stands); assert.equal((await s.jobs(USE)).length, n);
-  await s.chest({ 'steel-plate': 120 }); await s.say(t, stands); assert.equal((await s.jobs(USE)).length, n + 1, 'long before the rest is over');
+  const [use, steel] = s.board.projects();
+  assert.deepEqual([use!.state, use!.needs!.child, steel!.key, steel!.brings], ['waits', steel!.id, 'make>steel-plate', { kind: 'item', what: 'steel-plate', count: 120 }]);
+  assert.match((await s.board.carryJob('a1', true))!.text, /GOAL: 120 steel-plate in the chests of the team\.\nWHY: the upgrade to steel-furnace \(j\d+\) waits for it\. DONE WHEN: the chests hold 120 steel-plate\. NOW: 0 of 120 in the chests\./);
+  await s.chest({ 'steel-plate': 119 }); await s.board.carryJob('a1', true); assert.equal(s.uses()[0]!.state, 'waits');
+  await s.chest({ 'steel-plate': 120 });
+  assert.equal((await s.board.carryJob('a1', true))!.id, use!.id, 'the same owner goes on with it');
+  assert.equal(s.board.projects()[1]!.state, 'done');
   await s.end('failed', 'waits for steel-plate, needed by rails');
-  await s.say(t, stands); assert.equal((await s.jobs(USE)).length, n + 1, 'it lies there but is for something else: the rest counts');
+  assert.match((await s.board.carryJob('a1', true))!.text, /\nNext step: fetch 120 steel-plate, they lie in chests: 120 in the steel-chest at 1, 1\. Stopped\?/);
   s.over();
 });
 
-test('only "0 left" ends the upgrade; no count, "0 swapped" and a number that does not fall are failed batches', async () => {
+test('only "0 left" ends the upgrade; no count, "0 swapped" and a number that does not fall are turns without a result', async () => {
   const s = setup(), t = ['advanced-material-processing', 'advanced-material-processing-2'], stands = { 'stone-furnace': 40 };
   await s.say(t, stands); await s.end('done', 'Decision: USE steel-furnace: here'); await s.say(t, stands);
-  const batch = async (said: string) => { await s.end('done', said); const u = s.book().uses[0]; s.clock.t += USE_REST_MS; await s.say(['advanced-material-processing'], stands); return u && [u.left, u.failed]; };
-  assert.deepEqual(await batch('20 swapped, 20 old ones left'), [20, undefined]);
-  assert.deepEqual(await batch('3 swapped, 20 left'), [20, 1]);
-  assert.deepEqual(await batch('0 swapped, 19 remain'), [20, 2]);
-  assert.deepEqual(await batch('5 swapped, left: 15'), [15, undefined]);
-  assert.deepEqual(await batch('all the furnaces are swapped'), [15, 1]);
-  assert.equal(await batch('15 swapped, 0 left'), undefined);
+  const batch = async (said: string) => { await s.end('done', said); return [s.book().uses[0].left, s.uses()[0]!.tries, s.uses()[0]!.state]; };
+  assert.deepEqual(await batch('20 swapped, 20 old ones left'), [20, 1, 'held']);
+  assert.deepEqual(await batch('3 swapped, 20 left'), [20, 2, 'held']);
+  assert.deepEqual(await batch('0 swapped, 19 remain'), [20, 3, 'held']);
+  assert.deepEqual(await batch('5 swapped, left: 15'), [15, 1, 'held']);
+  assert.deepEqual(await batch('all the furnaces are swapped'), [15, 2, 'held']);
+  assert.deepEqual(await batch('15 swapped, 0 left'), [15, 1, 'proving']);
+  s.clock.t += PROVE_MS; await s.board.carryJob('a1', true);
+  assert.deepEqual(s.book().uses, []);
   assert.ok(s.book().said['advanced-material-processing-2'].again <= s.clock.t, 'the electric one is asked for next');
   s.over();
 });
@@ -243,28 +245,26 @@ test('0 ends an upgrade only when it counts the old machines, in figures or as "
 
 /** One batch of an open upgrade ends with these words. */
 const settled = (said: string, left?: number, item = 'steel-furnace') => {
-  const use = { tech: 'advanced-material-processing', text: 'USE it', item, ...(left === undefined ? {} : { left }) };
-  const book: TechBook = { first: [], said: {}, at: 0, uses: [use], job: { task: 'j', tech: use.tech } };
-  settleTech(book, [{ id: 'j', state: 'done', reason: said }], 0, () => ({ d: data, facts: { stands: new Map(), stock: new Map() } }));
-  return book.uses[0];
+  const u = { tech: 'advanced-material-processing', text: 'USE it', item, ...(left === undefined ? {} : { left }) };
+  return { ...useWord(u, 'done', said, { stands: new Map(), stock: new Map() }, data), left: (u as { left?: number }).left };
 };
 
-test('with old ones left, only a wait for an item rests the upgrade', () => {
-  const u = settled('20 swapped, 146 left, no problems with iron');
-  assert.deepEqual([u?.left, u?.rest, u?.wake], [146, undefined, undefined]);
-  for (const x of ['waits for steel-plate', 'wait for steel-plate', 'waiting for steel-plate']) assert.equal(settled(`20 swapped, 146 left, ${x}`)?.rest, USE_REST_MS, x);
+test('with old ones left, only a wait for an item asks for that item', () => {
+  assert.deepEqual(settled('20 swapped, 146 left, no problems with iron'), { over: false, got: true, left: 146 });
+  for (const x of ['waits for steel-plate', 'wait for steel-plate', 'waiting for steel-plate']) assert.deepEqual(settled(`20 swapped, 146 left, ${x}`).short, { item: 'steel-plate', count: 120 }, x);
 });
 
 test('a 0 left at one place does not end the upgrade', () => {
-  for (const x of ['0 left here', '20 swapped, none left here', '0 left at the copper array', '0 left at this row']) assert.equal(settled(x, 186)?.left, 186, x);
-  for (const x of ['0 left at 10, 20', '0 left at all', '0 left at the whole field', '0 left in the whole factory', '0 left on this planet']) assert.equal(settled(x, 186), undefined, x);
+  for (const x of ['0 left here', '20 swapped, none left here', '0 left at the copper array', '0 left at this row']) { assert.equal(settled(x, 186).over, false, x); assert.equal(settled(x, 186).left, 186, x); }
+  for (const x of ['0 left at 10, 20', '0 left at all', '0 left at the whole field', '0 left in the whole factory', '0 left on this planet']) assert.equal(settled(x, 186).over, true, x);
 });
 
 test('an item of the book named constructor does not throw', () => {
-  assert.equal(settled('20 swapped, 146 left, waits for steel', undefined, 'constructor')?.left, 146);
+  assert.equal(settled('20 swapped, 146 left, waits for steel', undefined, 'constructor').left, 146);
   const uses = ['a', 'b'].map((tech) => ({ tech, text: 'USE it', item: 'constructor' })), facts = { stands: new Map(), stock: new Map() };
-  assert.equal(nextUse({ first: [], said: {}, at: 0, uses }, 0, facts, () => data)?.tech, 'a');
-  assert.ok(useGoal(uses[0]!, facts, data).startsWith(USE));
+  assert.equal(nextUse({ first: [], said: {}, at: 0, uses }, facts, () => data, () => false)?.tech, 'a');
+  assert.equal(useNow(uses[0]!, facts, data), '');
+  assert.ok(useGoal(uses[0]!).startsWith(USE));
 });
 
 test('a decision is read after a lead-in, never out of NOT NOW', () => {
@@ -344,8 +344,8 @@ test('a new kind of machine that does the work of one that stands is reviewed on
 });
 
 test('an upgrade job without any stock remembered says so, and to look in the chests', () => {
-  const u = { tech: 'advanced-material-processing', text: 'USE steel-furnace: here', item: 'steel-furnace' }, goal = (stock: Record<string, number>) => useGoal(u, { stands: new Map([['stone-furnace', 206]]), stock: new Map(Object.entries(stock)) }, data);
-  assert.match(goal({}), /; 0 seen, look in the chests first\.$/);
+  const u = { tech: 'advanced-material-processing', text: 'USE steel-furnace: here', item: 'steel-furnace' }, goal = (stock: Record<string, number>) => useNow(u, { stands: new Map([['stone-furnace', 206]]), stock: new Map(Object.entries(stock)) }, data);
+  assert.match(goal({}), /; 0 seen, look in the chests first$/);
   assert.match(goal({ coal: 50 }), /0 seen, look in the chests first/);
   assert.doesNotMatch(goal({ 'steel-plate': 1 }), /look in the chests first/);
 });
@@ -359,7 +359,7 @@ test('a board whose techs or review have another shape never stops the jobs: it 
     const id = (await s.jobs())[0]!.id, b = JSON.parse(fs.readFileSync(file, 'utf8'));
     fs.writeFileSync(file, JSON.stringify({ ...b, techs: JSON.parse(JSON.stringify(techs).replaceAll('ENDED', id)) }));
     const board = s.open();
-    for (let i = 0; i < 3; i++) { await s.say(known, stands, board); const j = await board.carryJob('a1', true); if (j) await board.complete(j.id, 'a1', 'done', 'NOT NOW beacon: y'); s.clock.t += REVIEW_EVERY_MS; }
+    for (let i = 0; i < 3; i++) { await s.say(known, stands, board); const j = await board.carryJob('a1', true); if (j) await finish(board, j.id, 'a1', 'done', 'NOT NOW beacon: y'); s.clock.t += REVIEW_EVERY_MS; }
     const out = s.book(); s.over(); return out as TechBook;
   };
   const old = await run({ first: known, said: { 'effect-transmission': 'NOT NOW beacon: power' }, at: 1e8, uses: [], review: { task: 'ENDED', tech: 'advanced-material-processing' } });
@@ -390,26 +390,24 @@ test('a review names the cost, the stock and the item that is short; belts only 
   s.over(); c.over();
 });
 
-test('order of the jobs: a review, one upgrade batch an hour, what is carried by hand, then further batches', async () => {
-  const s = setup(), t = ['advanced-material-processing'], stands = { 'stone-furnace': 206 }, take = async (who: string) => { const j = await s.board.carryJob(who, true); return j && (/mall lacks/.test(j.goal) ? 'carry' : j.goal.startsWith(REVIEW) ? 'review' : 'upgrade'); };
-  await s.board.mallLacks('a1', ['pipe']);
-  await s.say(t, stands);
-  assert.ok((await s.board.carryJob('a3', 'unit'))!.goal.startsWith(REVIEW), 'at once, also for one with a part of its own');
-  await s.board.carryJob('a3', false);
-  assert.equal(await take('a1'), 'review');
-  await s.end('done', 'USE steel-furnace: here');
-  await s.say(t, stands);
-  assert.equal(await take('a1'), 'upgrade', 'before what is carried by hand');
-  assert.equal(await take('a2'), 'carry', 'which is not held up');
-  await s.board.carryJob('a2', false);
-  await s.end('done', '20 swapped, 186 left');
-  s.clock.t += UPGRADE_TURN_MS - 1;
-  await s.say(t, stands);
-  assert.equal(await take('a1'), 'carry', 'the turn of this hour was had');
-  await s.board.carryJob('a1', false);
-  s.clock.t++;
-  assert.equal(await s.open().carryJob('a1', true).then((j) => j!.goal.startsWith(USE)), true, 'an hour later, also after a restart');
-  s.over();
+test('order: a review, one upgrade an hour, what is carried by hand, then another upgrade', async () => {
+  for (const [ms, first] of [[UPGRADE_TURN_MS - 1, 'carry'], [UPGRADE_TURN_MS, 'upgrade']] as const) {
+    const s = setup(), t = ['advanced-material-processing'], stands = { 'stone-furnace': 206 }, take = async (who: string, b = s.board) => { const j = await b.carryJob(who, true); return j && (/mall lacks/.test(j.goal) ? 'carry' : j.goal.startsWith(REVIEW) ? 'review' : 'upgrade'); };
+    await s.board.mallLacks('a1', ['pipe']);
+    await s.say(t, stands);
+    assert.ok((await s.board.carryJob('a3', 'unit'))!.goal.startsWith(REVIEW), 'at once, also for one with a part of its own');
+    await s.board.carryJob('a3', false);
+    assert.equal(await take('a1'), 'review');
+    await s.end('done', 'USE steel-furnace: here');
+    await s.say(t, stands);
+    assert.equal(await take('a1'), 'upgrade', 'before what is carried by hand');
+    assert.equal(await take('a2'), 'carry', 'which is not held up');
+    await s.end('done', '20 swapped, 186 left');
+    assert.equal(await take('a1'), 'upgrade', 'its owner goes on with it');
+    s.clock.t += ms; // both are silent and lose theirs
+    assert.equal(await take('a3', s.open()), first, 'also after a restart');
+    s.over();
+  }
 });
 
 test('a planet has its own book: counted, reviewed and upgraded there', async () => {
@@ -421,7 +419,7 @@ test('a planet has its own book: counted, reviewed and upgraded there', async ()
   assert.equal(await s.board.carryJob('a1', true), undefined, 'not for one on Nauvis');
   await s.end('done', 'USE steel-furnace: here', there, 'a2');
   await s.say(t, { 'stone-furnace': 30 }, there, 'a2');
-  assert.match((await there.carryJob('a2', true))!.goal, /all 30: /);
+  assert.match((await there.carryJob('a2', true))!.text, /all 30: /);
   assert.equal(s.book().uses.length, 0);
   s.over();
 });
@@ -476,21 +474,21 @@ const hour = async (o: { order?: boolean; every?: boolean; none?: boolean; scien
       ...(o.science ? { science: async () => (s.clock.t - from < 20 * MIN ? { text: 'The science line stands: mend it', done: async () => {} } : undefined) } : {}),
       ...(o.order ? { orders: async () => ['p9: NOW all: build a wall'] } : {}),
       runOne: async (goal) => {
-        const what = goal.includes('Your build job for the team') ? 'use' : goal.includes('A job for you alone in the team') ? 'review' : /this order/.test(goal) ? 'order' : /The science line stands/.test(goal) ? 'science' : 'other', id = /\((t\d+)\)/.exec(goal)?.[1];
+        const what = /^Project j\d+, yours/m.test(goal) ? 'use' : goal.includes('A job for you alone in the team') ? 'review' : /this order/.test(goal) ? 'order' : /The science line stands/.test(goal) ? 'science' : 'other', id = (/^Project (j\d+), yours/m.exec(goal) ?? /\((t\d+)\)/.exec(goal))?.[1];
         const kind = what === 'use' && !goal.includes(USE) ? 'carry' : what;
         turns.push({ agent, what: kind, goal, min: (s.clock.t - from) / MIN });
         await board.heartbeat('juno');
         if (o.play) await board.mallLacks(agent, [`part-${turns.length}`]);
         await pass(agent, 2 * MIN);
         const said = o.play?.answer(kind, goal);
-        if (said && id && s.clock.t - from < end) await board.complete(id, agent, said.startsWith('waits') ? 'failed' : 'done', said);
+        if (said && id && s.clock.t - from < end) await finish(board, id, agent, said.startsWith('waits') ? 'failed' : 'done', said);
         if (o.play) return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'done', reason: 'ok' }, messages: [] } as any;
         if (what === 'review') { await board.complete(id!, agent, 'done', o.every || goal.includes('advanced-material-processing-2:') ? 'USE steel-furnace: iron field; instead of stone-furnace; 206; steel' : 'NOT NOW x: the bottleneck is elsewhere'); }
         return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'blocked', reason: 'no steel' }, messages: [] } as any;
       },
     });
   }));
-  const jobs = [...await s.jobs(), ...await s.jobs(USE)], said = s.book()?.uses;
+  const jobs = [...await s.jobs(), ...s.uses()], said = s.book()?.uses;
   s.over();
   return { turns, jobs, said };
 };
@@ -499,15 +497,14 @@ test('an hour with an upgrade that can never be finished: a few turns, then it r
   const count = (h: Awaited<ReturnType<typeof hour>>) => (what: string) => h.turns.filter((t) => t.what === what).length;
   const r = await hour(), n = count(r), worst = count(await hour({ every: true })), none = await hour({ none: true });
   console.log(`ℹ model turns of two agents in the hour: without ${none.turns.length}; with ${r.turns.length}, of them review ${n('review')}, upgrade ${n('use')}; every upgrade impossible: review ${worst('review')}, upgrade ${worst('use')}`);
-  assert.equal(n('use'), CARRY_TRIES);
+  assert.equal(n('use'), MAX_TURNS);
   const kinds = r.turns.filter((t) => t.what === 'review').map((t) => /technology ([^:]+):/.exec(t.goal)![1]!);
   assert.equal(new Set(kinds).size, kinds.length, 'each kind once');
   assert.equal(n('review'), 3, 'one in 4 minutes, until nothing is left to ask');
   assert.equal(worst('review'), 3);
-  assert.equal(worst('use'), 3 * CARRY_TRIES);
+  assert.ok(worst('use') <= 3 * MAX_TURNS, 'one project each');
   assert.equal(new Set(r.turns.filter((t) => t.what === 'use').map((t) => t.agent)).size, 1);
-  assert.match(r.said[0].why, /not built in 4 turns/);
-  assert.equal(r.said[0].failed, 1, 'one failed batch, whatever its turns');
+  assert.match(r.said[0].why, /not done in 8 turns/);
   assert.match(r.turns.find((t) => t.what === 'review')!.goal, /Look, decide, and say in chat/);
 });
 
@@ -543,9 +540,9 @@ test('three hours of four agents with the numbers of the real factory: what matt
       return `${n} swapped, ${left -= n} old ones left`;
     } } });
   const of = (what: string) => r.turns.filter((t) => t.what === what), reviews = of('review'), use = of('use');
-  const task = (t?: { goal: string }) => /\((t\d+)\)/.exec(t?.goal ?? '')?.[1], batches = use.filter((t, i) => task(t) !== task(use[i - 1]));
+  const old = (t?: { goal: string }) => `${/(USE \S+)/.exec(t?.goal ?? '')?.[1]} ${/(\d+ old ones left)/.exec(t?.goal ?? '')?.[1] ?? 'first batch'}`, batches = use.filter((t, i) => old(t) !== old(use[i - 1]));
   console.log(`ℹ reviews, minute and technologies:\n${reviews.map((t) => `    ${Math.round(t.min)}: ${/technology ([^:]+):/.exec(t.goal)![1]} | first ${/\n- (\S+?):? /.exec(t.goal)![1]}`).join('\n')}`);
-  console.log(`ℹ upgrades:\n${batches.map((t) => `    ${Math.round(t.min)}: ${/as the team decided \(data\): "(USE \S+)/.exec(t.goal)![1]} ${/(\d+ old ones were left)/.exec(t.goal)?.[1] ?? 'first batch'}`).join('\n')}`);
+  console.log(`ℹ upgrades:\n${batches.map((t) => `    ${Math.round(t.min)}: ${old(t)}`).join('\n')}`);
   console.log(`ℹ turns of 2 minutes: ${r.turns.length}, of them review ${reviews.length}, upgrade ${use.length}, carried by hand ${of('carry').length}, other ${of('other').length}`);
   assert.match(reviews[0]!.goal, /\n- steel-furnace /);
   assert.match(use[0]!.goal, /USE steel-furnace/);

@@ -134,4 +134,6 @@ export const mallKey = (items: string[]): string => `${MALL}${items.join('+')}@`
 /** The items of a mall job's key; none for a carry job. */
 export const mallItems = (key: string): string[] => (key.startsWith(MALL) ? key.slice(MALL.length, -1).split('+') : []);
 export const mallGoal = (items: string[]): string => `The mall lacks: ${items.join(', ')}. Agents ask robots for them and the network has none or too few to share.`;
+/** So many items at most in one project: the others come with the next one, as agents ask for them again. */
+export const MALL_ITEMS = 3;
 export const MALL_HOW = 'build a cell for each with mall_cell, inside the network.';

@@ -1,5 +1,5 @@
 // Robots short: the logistic robots of a network, as looks that are made anyway read them, are kept on the board (Board.robotsRead). No free
-// robot, or a queue at the roboports, that lasts is one job for the team when it knows of parts, given out like a carry job (carry.ts).
+// robot, or a queue at the roboports, that lasts is one project (projects.ts) for the team when it knows of parts.
 // Pure but for noteRobots, which hands readings to the board; no look, no gesture and no model call of its own.
 import type { Memory } from '../../rig/src/memory.ts';
 import type { RobotView } from '../../rig/src/robots.ts';
@@ -14,8 +14,6 @@ export const SMALL_NET = 20;
 /** Fewer waiting at the roboports are no queue. */
 export const MIN_QUEUE = 10;
 export const MIN_READINGS = 3;
-/** No new job for a network this long after one failed (ms, board clock). */
-export const REST_MS = 2 * 3600_000;
 /** One job for a network in this time. */
 export const JOB_EVERY_TICKS = 20 * TICKS_PER_MIN;
 /** More of the robots free than this share, and there is no shortage. */

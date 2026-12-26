@@ -226,6 +226,7 @@ export class Projects {
   /** linked: it comes back with the child it waits for. From the second time on the lead is told, once for all that wait for it. */
   giveUp(p: Project, why: string, need?: Wanted, linked = false): void {
     const agent = p.owner, up = this.parents(p);
+    if (need && this.met(need)) need = undefined; // it is there already and did not help: only the day counts
     p.until = { ...(need ? { need: { kind: need.kind, what: need.what, ...(need.count ? { count: need.count } : {}) } } : {}), ...(linked ? {} : { at: this.f.now + BACK_MS }) };
     delete p.owner; delete p.behind; delete p.said;
     if (!linked) p.gaveUp = (p.gaveUp ?? 0) + 1;
@@ -270,20 +271,20 @@ export class Projects {
 
 /** What a child is to bring about, in words. */
 function childText(w: Wanted): Pick<Project, 'title' | 'goal' | 'check' | 'brings'> {
-  const words = needWords(w), brings = { brings: w };
+  const words = needWords(w), brings = { brings: { ...w } };
   if (w.kind === 'technology') return { title: words, goal: `${words} researched.`, check: 'the research screen shows it', ...brings };
   if (w.kind === 'place') return { title: `the clearing at ${w.what}`, goal: `The place at ${w.what} is clear: no enemy, and nothing in the way.`, check: 'you saw it clear', ...brings };
   if (inNoChest(w)) return { title: w.what, goal: `Enough ${w.what} where it is short.`, check: 'the machines that lacked it work', ...brings };
   return { title: words, goal: `${words} in the chests of the team.`, check: `the chests hold ${words}`, ...brings };
 }
 
-/** What its owner is told in the turn text. now, how: what the board knows of its cause. */
-export function projectText(p: Project, list: Project[], o: { now?: string; how?: string } = {}): string {
+/** What its owner is told, in the turn text only. now, how: what the board knows of its cause. */
+export function projectText(p: Project, list: Project[], o: { now?: string; how?: string; /** The next step, when the board knows it. */ next?: string } = {}): string {
   const up = list.filter((q) => q.needs?.child === p.id && q.state === 'waits'), others = list.filter((q) => q !== p && q.state === 'held' && !up.includes(q)).slice(0, 3);
   const lines = [`Project ${p.id}, yours. GOAL: ${p.goal}`,
     `${up.length ? `WHY: ${up.map((q) => `${q.title} (${q.id})`).join(', ')} wait${up.length > 1 ? '' : 's'} for it. ` : ''}DONE WHEN: ${p.check}.${o.now ? ` NOW: ${o.now}.` : ''}`,
     ...(p.last ? [`LAST (data): ${JSON.stringify(cut(p.last, 160))}.`] : []), ...(o.how ? [`HOW: ${o.how}`] : []),
-    'Do the next step. Stopped? finish_task blocked with waits_for: ITEM COUNT, a technology or a place. Not finished: goes_on. Finished and seen working: done.'];
+    `${o.next ?? 'Do the next step.'} Stopped? finish_task blocked with waits_for: ITEM COUNT, a technology or a place. Not finished: goes_on. Finished and seen working: done.`];
   const rest = [...up.map((q) => `${q.id} waits for this`), ...others.map((q) => `${q.id} ${q.owner}`)];
   return [...lines, ...(rest.length ? [`Others: ${rest.join('; ')}.`] : [])].join('\n');
 }

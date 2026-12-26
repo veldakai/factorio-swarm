@@ -10,7 +10,8 @@ import type { Bag, Want } from '../../../rig/src/routines/bag-request.ts';
 import { ASK_ABOVE, askOnce, BAG_SET, bagDuty, dueRequests, JOB_TICKS, KEEP_FREE, LACK_TICKS, mallMakes, neverHad, noteAsked, noteLacks, PER_TURN, REST_BELOW, robotsBring } from '../../src/bag-duty.ts';
 import { bagTool } from '../../src/bag-tool.ts';
 import { Board } from '../../src/board.ts';
-import { CARRY_REST_MS, mallItems, mallKey } from '../../src/carry.ts';
+import { mallItems, mallKey } from '../../src/carry.ts';
+import { BACK_MS, PROVE_MS } from '../../src/projects.ts';
 import { ToolRegistry, validateInput, type Tool, type ToolResult } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 
@@ -228,26 +229,35 @@ test('asked for once: what the bag holds already or has no room for opens no win
   assert.deepEqual(full[1], []);
 });
 
-test('the mall line: one for the team, new items join it while nobody has it, its items rest after its end', async () => {
+test('the mall: one project of at most three items, new ones join it while nobody has it; asked for again at the end of the proof it did not hold; given up, its items rest', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mall-')), clock = { t: 1e9 }, board = new Board(dir, { now: () => clock.t });
-  const lines = async () => (await board.allTasks('lead')).map((t) => `${t.state} ${t.goal.split('. ')[0]}`);
+  const lines = () => board.projects().map((p) => `${p.state} ${p.goal.split('. ')[0]}`);
   try {
     await board.mallLacks('a1', ['pipe']);
     await board.mallLacks('a2', ['pipe']);
     await board.mallLacks('a2', ['inserter', 'pipe']);
-    assert.deepEqual(await lines(), ['open The mall lacks: pipe, inserter']);
-    const job = await board.carryJob('a1', true);
-    assert.match(job!.goal, /mall_cell/);
+    assert.deepEqual(lines(), ['open The mall lacks: pipe, inserter']);
+    await board.mallLacks('a2', ['radar', 'boiler', 'pump']);
+    assert.deepEqual(lines(), ['open The mall lacks: pipe, inserter, radar']);
+    const job = (await board.carryJob('a1', true))!;
+    assert.match(job.text, /mall_cell/);
     await board.mallLacks('a2', ['steel-chest']);
-    assert.equal((await lines()).length, 1, 'somebody builds: the next line has it');
-    await board.complete(job!.id, 'a1', 'done', 'built');
-    await board.mallLacks('a2', ['pipe', 'steel-chest']);
-    assert.deepEqual(await lines(), ['done The mall lacks: pipe, inserter', 'open The mall lacks: steel-chest']);
-    await board.complete((await board.carryJob('a1', true))!.id, 'a1', 'failed', 'no steel');
-    clock.t += CARRY_REST_MS - 1; await board.mallLacks('a2', ['steel-chest']);
-    assert.equal((await lines()).length, 2);
+    assert.equal(lines().length, 1, 'somebody builds: the next one has it');
+    await board.projectWord('a1', job.id, { status: 'done', reason: 'built' });
+    clock.t += PROVE_MS / 2; await board.mallLacks('a2', ['pipe']);
+    clock.t += PROVE_MS / 2; await board.mallLacks('a2', []);
+    assert.equal(board.projects()[0]!.state, 'open');
+    assert.match(board.projects()[0]!.last!, /it did not hold: the network still has no pipe/);
+    await board.carryJob('a1', true); await board.projectWord('a1', job.id, { status: 'done', reason: 'built' });
+    clock.t += PROVE_MS / 2 - 1; await board.mallLacks('a2', ['pipe']); // the cell has only begun
+    clock.t += PROVE_MS / 2 + 1; await board.mallLacks('a2', ['steel-chest']);
+    assert.deepEqual(lines(), ['done The mall lacks: pipe, inserter, radar', 'open The mall lacks: steel-chest']);
+    const next = (await board.carryJob('a1', true))!;
+    for (const died of ['1, 1', '1, 1']) await board.carryTried('a1', next.id, { reason: 'dead', died });
+    clock.t += BACK_MS - 1; await board.mallLacks('a2', ['steel-chest']);
+    assert.equal(lines().at(-1), 'given_up The mall lacks: steel-chest');
     clock.t += 1; await board.mallLacks('a2', ['steel-chest']);
-    assert.equal((await lines()).at(-1), 'open The mall lacks: steel-chest');
+    assert.equal(lines().at(-1), 'open The mall lacks: steel-chest');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.deepEqual([mallItems(mallKey(['a', 'b'])), mallItems('coal>lab@1,2')], [['a', 'b'], []]);
 });

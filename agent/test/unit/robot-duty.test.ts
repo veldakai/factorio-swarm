@@ -1,4 +1,4 @@
-// Robots short: tonight's readings become one job on the board, and a later reading closes it.
+// Robots short: tonight's readings become one project on the board, and a later reading closes it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,7 +27,7 @@ function rig(t: { after(f: () => void): void }, parts = stocked) {
     board,
     dir,
     read: (r: NetReading, minute: number, seen = parts) => { at = 100_000_000 + minute * 60_000; return board.robotsRead('a1', [r], minute * MIN, seen); },
-    jobs: async () => board.allTasks('a1'),
+    jobs: async () => board.projects().map((p) => ({ ...p, reason: p.last })),
   };
 }
 
@@ -36,7 +36,7 @@ test('135 robots, none free, three readings in 4 minutes: one job with the numbe
   assert.deepEqual(await r.read(dry, 0), []);
   assert.deepEqual(await r.read(dry, 2), []);
   const lines = await r.board.robotsRead('a1', [dry], 4 * MIN, [{ name: 'storage-chest', x: 5, y: 6, items: { 'logistic-robot': 51 } }, { name: 'steel-chest', x: 7, y: 8, items: { 'flying-robot-frame': 516, 'advanced-circuit': 1000 } }]);
-  assert.match(lines[0]!, /^robots short in network 1: none free for 4 min; job t\d+ on the board$/);
+  assert.match(lines[0]!, /^robots short in network 1: none free for 4 min; project j\d+ on the board$/);
   await r.read(dry, 5, []);
   const jobs = await r.jobs();
   assert.equal(jobs.length, 1);
@@ -77,19 +77,18 @@ test('the robots job closes when more than 5 percent are free', async (t) => {
   assert.deepEqual((await r.jobs()).map((j) => [j.state, j.reason]), [['done', '30 of 135 logistic robots are free']]);
 });
 
-test('never cured: a job given up rests the network for 2 hours, not 20 minutes; without a taker just one', async (t) => {
+test('never cured: a job given up rests the network for a day, not 20 minutes; without a taker just one', async (t) => {
   const given = rig(t), left = rig(t);
   const step = async (m: number) => {
     await given.read(dry, m);
     const job = await given.board.carryJob('a1', true);
-    if (job) await given.board.complete(job.id, 'a1', 'failed', 'no frames');
-    return (await given.jobs()).length;
+    if (job) await given.board.carryTried('a1', job.id, { status: 'blocked', reason: 'no frames', died: '1, 1' }); // two of these give it up
+    return (await given.jobs()).map((j) => j.state).join();
   };
   for (let m = 0; m <= 60; m++) { await step(m); await left.read(dry, m); }
   assert.equal((await left.jobs()).length, 1);
-  assert.equal((await given.jobs()).length, 1);
-  for (let m = 61; m <= 122; m++) assert.equal(await step(m), 1, `resting at minute ${m}`); // given up at minute 3
-  assert.equal(await step(123), 2);
+  for (let m = 61; m <= 1443; m++) assert.equal(await step(m), 'given_up', `resting at minute ${m}`); // given up at minute 4
+  assert.equal(await step(1444), 'held');
 });
 
 test('a queue, then 30 minutes of readings without the number waiting, never asks for robots', async (t) => {

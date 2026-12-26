@@ -33,7 +33,8 @@ copy of a board with four processes.
 | List in the file | Ends |
 | --- | --- |
 | Requests | One hour after they were made, met or not (prompts show open ones for 10 minutes) |
-| Tasks "recheck UNIT #window" | One hour after they were done. Units, build jobs and failed tasks stay |
+| Tasks "recheck UNIT #window" | One hour after they were done. Units, reviews and failed tasks stay |
+| Projects | A day after they were done, 30 a surface at most |
 | Losses | One hour after the thing fell, beside a nest too once it is done; 600 at most |
 | Messages, removals, turrets, lasers, chests | By number, oldest first |
 
@@ -252,20 +253,42 @@ and the job say to look into a lab first. A line is at most 160 characters.
 Code: `agent/src/science.ts`. Tested with fixtures; not yet seen in a running game. Agents do
 not share their looks for this, so two agents can name different steps.
 
+## Projects
+
+A project is a cause to remove or a need to meet, with one owner until the result has held
+(`agent/src/projects.ts`). Unit tested, with a simulated six hours of four agents; not yet played.
+
+| Part | What happens |
+| --- | --- |
+| Comes from | What is [carried again and again](#carried-again-and-again), what the mall lacks (3 items a project), [upgrades](#new-technology-is-used), [robots short](#robots-short), a thing another project lacks, and `Board.openProject` with a key, a goal and a check (for the hourly look-back) |
+| One for a cause | By its key: a kind of cause with an item, or a place (the same within 40 tiles) |
+| Life | open, held, then proving, then done. Or waits, for what it lacks. Or given up |
+| Something is missing | The agent ends its turn with `waits_for`. The chests hold it: fetching is the next step, for 2 turns. They do not: a project for it opens for the same owner, and this one waits. It goes on when that one is done, or as soon as the chests hold it |
+| Refused | A project that waits for something that waits for it, and a fourth in a row: it is given up |
+| Proving | 10 minutes; a carry twice its usual gap. The owner is free meanwhile. The cause shows again: open again, for the same owner. A mall or robot project only when it still shows in the second half |
+| Given up | After 8 turns, 45 minutes of work or 2 deaths, with the reason, and with it what waits for it. An upgrade batch that moved something starts the count anew. It comes back when what it lacked is there, else after 24 hours. From the second time on the lead gets one message |
+| Limits | One held by an agent. 8 on a surface that are not done or given up; only a thing another project lacks may go beyond |
+| Owner | Loses it after 10 minutes without a sign, after 30 minutes behind an order, at once when it leaves the surface or takes the combat role. The last word stays for the next one |
+| What the agent reads | GOAL, WHY, DONE WHEN, NOW, LAST, HOW and the next step, in the text of the turn only |
+| Kept | One list under `projects` in `board.json` for all surfaces. Each change of state is a line of kind `project` in `events.jsonl`, with `project`, `key`, `from`, `to`, `reason`, `tries` and `agent`. `node agent/src/board.ts SERVER show` lists what is not done |
+| Versions | The open jobs of an older board become projects with their holder at the first look. An older version leaves the list alone and posts jobs again from the ledger and the decisions |
+
+An order that names the place of a project does not yet take the project over.
+
 ## Carried again and again
 
-What agents carry by hand to the same place again and again becomes one build job for the team
+What agents carry by hand to the same place again and again becomes one project
 (`agent/src/carry.ts`). Unit tested; not yet played.
 
 | Part | What happens |
 | --- | --- |
 | Ledger | Each load that went into a machine: `insert_into`, `feed_lab`, `refuel_round` and the coded trips for ammunition and fuel. Kept per item, kind of machine and cell of 40 tiles, with count and seconds (the way there counts), for an hour, one page per surface of `board.json`. A trip is one load per cell. Chests and vehicles are not machines |
 | Writing | At most once a minute for the whole team. A process that ends loses what it had not written, about a minute |
-| Job | The third load within an hour, when the loads cost 60 s or more together, posts one board task, with the time of posting. On each surface there is one open job for an item and a kind of machine, for the cell that costs the most seconds. It says what goes where, how often, the seconds, and the ways to end it, best first: no need (laser turrets, where each gun turret stays until the laser turret beside it has power; electric machines), a belt with inserters, a chest with an inserter, robots with a requester chest |
+| Project | Opens at the third load within an hour, when the loads cost 60 s or more together. On each surface there is one for an item and a kind of machine, for the cell that costs the most seconds. It says what goes where, how often, the seconds, and the ways to end it, best first: no need (laser turrets, where each gun turret stays until the laser turret beside it has power; electric machines), a belt with inserters, a chest with an inserter, robots with a requester chest |
 | Not counted | Loads within 45 tiles of an attack that goes on or ended under 2 minutes before, and the first load of each item into a machine placed less than 10 minutes before the load, also when the load is written later (new machines are kept for 20 minutes) |
-| Who | In `--stay`, one agent. An agent with no unit of its own takes the job at once and works on it before helping, fuel rounds and filler work. An agent with a unit takes one that is 5 minutes old when no teammate on its surface has one: it keeps the unit and alternates one turn for the job with one for its goal. The turn that runs is not cut off, so the wait is 5 minutes and what is left of that turn |
-| Not taken, or let go | With an open order that does not rest, with the turret job or the combat role, or aboard a platform. An agent that leaves the surface, also to go home, or is silent for 3 minutes loses the job to a teammate there |
-| End | `board_done`. Failed, or still open after 4 turns (a turn that ends in a death counts): given up, with the reason; none for the same item and kind of machine on that surface for 2 hours. Done: only new loads count there, and the next cell may get its job. Ledger and job survive a restart |
+| Who | In `--stay`, one agent. An agent with no unit of its own takes a project at once and works on it before helping, fuel rounds and filler work. An agent with a unit takes one that is 5 minutes old when no teammate on its surface holds one: it keeps the unit and alternates one turn for the project with one for its goal. The turn that runs is not cut off, so the wait is 5 minutes and what is left of that turn |
+| Not taken | With an open order that does not rest, with the turret job or the combat role, or aboard a platform |
+| End | See [Projects](#projects). Once it is said to be done only new loads count there, and one of them opens it again. The ledger survives a restart |
 | Turrets that refused | A gun turret that took no rounds (full, or better ones in it) is on the board as refusing. Nobody goes there with ammunition until an attack alert within 45 tiles or a look that shows it low |
 
 ## Look-back: the facts of the last hour
@@ -360,9 +383,9 @@ hours of four agents; not yet played.
 | How many stand, what is in stock | What the team remembers of its looks (layout store, this agent's memory, chests that feed nothing), so at least that many. Modules in slots are not counted |
 | Review | One board task for one agent; unlocks of one kind (belts, inserters, furnaces, gear and so on) together; a technology that unlocks several kinds shows all of them that are not in use. At most one in 4 minutes, a newly researched one at once. The text gives the cost of one and of all, the stock seen and what is short. It ends with "USE item: where (x, y); ..." or "NOT NOW item: why, until ITEM >= NUMBER" (or "until a tool for it exists"), kept under `techs` in `board.json`. Read clause by clause: "NOT NOW x: why; USE y: where" is a USE of y, "USE nothing" is none |
 | Asked again | When the condition of a NOT NOW comes true, else after 24 hours. After a USE is finished, the others of its kind at once |
-| Upgrade job | A USE becomes the one upgrade job, about 20 machines a batch; for belts only with a place. "N swapped, M left" posts the next batch at once, only "0 left" or "none left" of the old machines ends it, not "0 left in the bag". With none of its parts seen in a chest the job says to look there first. "waits for ITEM" is no try: it goes on when the chests hold enough for a batch, else after 2 hours. A batch that moves nothing or gives no count rests for 2 hours; after 3 in a row the use is given up for 24 hours |
-| Who | An agent without an open order and not in the combat role. A review comes first, then one upgrade batch an hour, then the jobs of the section above, then further batches. Turret jobs and a stopped science line come before all of them |
-| Planets | Each planet has its own list, counts and upgrade job, for the agents that stand on it. Gear is reviewed on Nauvis only. Not aboard a platform |
+| Upgrade | A USE becomes a [project](#projects), about 20 machines a batch; for belts only with a place. One is worked at a time. Its owner goes on batch after batch; only "0 left" or "none left" of the old machines ends it, not "0 left in the bag". With none of its parts seen in a chest the text says to look there first. "waits for ITEM" makes it wait for enough of that for a batch. A batch that moves nothing or gives no count is a turn without a result: 8 of them give it up for 24 hours |
+| Who | An agent without an open order and not in the combat role. A review comes first, then one new upgrade an hour, then the other projects, then further upgrades. Turret jobs and a stopped science line come before all of them |
+| Planets | Each planet has its own list, counts and upgrade, for the agents that stand on it. Gear is reviewed on Nauvis only. Not aboard a platform |
 
 ## Robots short
 
@@ -374,9 +397,9 @@ agent gets the job (`agent/src/robot-duty.ts`). Unit tested only.
 | Reads | Those made anyway: `look_robots`, the reads before robots build for you, the bag requests (free and all only). Charging and waiting come from roboports in sight. A tool that only says "no robot free" (`look_at`) has no numbers and counts for nothing |
 | Kept | On the board, by planet, with their tick: the last 24 readings of each network with the number waiting and the last 24 without it. A reading that says what the last one said within 30 s is not written |
 | Short | 3 readings over 3 minutes or more with 0 free and none over 5 percent between them (10 minutes for a network under 20 robots), or over 3 minutes with 10 or more waiting and more than are charging |
-| Job | Only when the team knows of parts, in chests looked into within 30 min: a finished logistic robot, or a flying robot frame and advanced circuits; for roboports a finished roboport or 45 advanced circuits. One for a network in 20 minutes, 2 hours after a job that failed. Given out like a job of carrying (below) |
+| Project | Only when the team knows of parts, in chests looked into within 30 min: a finished logistic robot, or a flying robot frame and advanced circuits; for roboports a finished roboport or 45 advanced circuits. One for a network in 20 minutes, none for 24 hours after one was given up. See [Projects](#projects) |
 | What it asks | A queue: roboports beside the 3 with the longest queue, at most as many as the parts give. Else: as many robots again, at most 250 and no more than the parts give, with the chests known to hold them |
-| Over | The job closes itself when more than 5 percent are free. A roboport job closes when fewer than 10 wait or no more wait than charge (one raised with no robot free also on free robots) |
+| Over | It is done when more than 5 percent are free. One for roboports when fewer than 10 wait or no more wait than charge (one raised with no robot free also on free robots) |
 | Says | `look_robots` adds `robot_shortage`, one line for each network that is short |
 
 Who never looks at robots and keeps no bag requests notes nothing, so a team doing

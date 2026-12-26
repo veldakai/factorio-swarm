@@ -653,14 +653,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return texts.map((x) => `Your FIRST job, before your goal, from the owner's side: ${shown(x)}.${placeNote(x)} Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
   };
   /**
-   * The team's build job for what is carried by hand again and again (carry.ts), for an agent without an order it could work now: it takes the
-   * job by being told. With one it lets go of the job it had; while the owner's stop holds it keeps the job and is not told. unit: it has a part of its own (Board.carryJob). Not aboard a platform.
+   * The project (projects.ts) or review of this agent, for an agent without an order it could work now: it takes the
+   * job by being told. With one it lets go of a review, and of its project after a while; while the owner's stop holds it keeps the job and is not told. unit: it has a part of its own (Board.carryJob). Not aboard a platform.
    */
   const carryJob = async (unit = false): Promise<{ id: string; line: string } | undefined> => {
     if (!o.stay || !o.team || killed || o.stay.stopped?.()) return undefined;
     try { return await o.team.carryJob(!(await awake(await orderTexts())).length && !off()?.aboard && (unit ? 'unit' : true)); } catch { return undefined; } // the board is busy: the next turn has it
   };
-  /** withFirst: the orders too. carry: the build job as well, for an agent with nothing of its own to do. Ghosts seen somewhere are no job
+  /** withFirst: the orders too. carry: the project or review as well, for an agent with nothing of its own to do. Ghosts seen somewhere are no job
    *  beside an open order: on 2026-12-25 they led otto 300 tiles away from one, twice. */
   const openDuties = async (withFirst = true, carry = withFirst): Promise<string[]> => { const job = carry ? await carryJob() : undefined; const attack = await o.attack?.line(), t = await gameTick(), ordered = await orderTexts().then(awake).then((l) => l.length > 0, () => false), drawn = ordered ? undefined : ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(job ? [job.line] : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
@@ -978,8 +978,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return r;
   };
 
-  let goalNext = false; // the last turn went to the carry job: with a unit the next one is the goal's
-  /** The build job that ends a repeated carry gets a turn of its own, before fuel rounds and filler work; with a unit, one between two goal turns. A chat line comes first. */
+  let goalNext = false; // the last turn went to a project or review: with a unit the next one is the goal's
+  /** A project or review gets a turn of its own, before fuel rounds and filler work; with a unit, one between two goal turns. A chat line comes first. */
   const carryTurn = async (unit = false): Promise<boolean> => {
     if (!o.team || !o.stay || killed || await chatWaiting?.().catch(() => false)) return false;
     if (await dropped()) { await o.team.carryJob(false).catch(() => undefined); return false; }

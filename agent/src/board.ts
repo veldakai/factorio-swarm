@@ -33,7 +33,7 @@ import { BAIT_CALL_TILES, countBait, covers, living, LOST_TOLD_MS, MEND_TICKS, r
 import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import type { LongWay } from './long-ways.ts';
-import { addLoads, carryGoal, carryHow, CARRY_OPEN_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, gapOf, keyOf, mallGoal, MALL_HOW, mallItems, MAX_PENDING, LASER, pairOf, settle, sumOf, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
+import { addLoads, carryGoal, carryHow, CARRY_OPEN_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, gapOf, keyOf, mallGoal, MALL_HOW, MALL_ITEMS, mallItems, MAX_PENDING, LASER, pairOf, settle, sumOf, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
 import { addReading, cured, JOB_EVERY_TICKS, jobGoal, partsGive, queueUnread, shortage, stockOf, type NetReading, type PartChest, type RobotBook } from './robot-duty.ts';
 import { chance, COUNT_EVERY_MS, limitsOf, nextReview, nextUse, readBook, REVIEW, REVIEW_EVERY_MS, reviewGoal, reviewLine, settleTech, techKey, UPGRADE_TURN_MS, USE_CHECK, useGoal, USE_HOW, useNow, useOver, useWord, type Data, type Facts, type Making, type TechBook, type TechUse } from './tech-use.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
@@ -2391,12 +2391,14 @@ export class Board {
     await this.withLock((s, emit) => {
       this.touch(s, agent);
       this.onProjects(s, emit, agent, (ps) => {
-        const now = this.now(), mall = ps.here().find((p) => p.source === 'mall' && isLive(p));
-        const again = mall?.state === 'proving' ? items.filter((i) => mall.items?.includes(i)) : [];
-        if (again.length) mall!.against = { at: now, why: `the network still has no ${again.join(', ')}` };
+        const now = this.now(), malls = ps.here().filter((p) => p.source === 'mall' && isLive(p)), mall = malls.find((p) => p.state !== 'proving');
+        for (const p of malls) if (p.state === 'proving') {
+          const again = items.filter((i) => p.items?.includes(i));
+          if (again.length) p.against = { at: now, why: `the network still has no ${again.join(', ')}` };
+        }
         const more = items.filter((i) => !ps.bringing(i));
         if (!more.length || (mall && (mall.state !== 'open' || mall.owner))) return; // somebody builds: the next one has them
-        const all = [...mall?.items ?? [], ...more], text = { key: `mall>${all.join('+')}`, items: all, title: 'the mall', goal: mallGoal(all) };
+        const all = [...mall?.items ?? [], ...more].slice(0, MALL_ITEMS), text = { key: `mall>${all.join('+')}`, items: all, title: 'the mall', goal: mallGoal(all) };
         if (mall) Object.assign(mall, text); else ps.open({ ...text, source: 'mall', check: 'a cell for each runs and the network has them' });
       });
     });
@@ -2466,7 +2468,7 @@ export class Board {
     if (list.length || s.projects) s.projects = list;
     for (const { p, from, to, why, agent: of } of ps.moves) {
       emit({ kind: 'project', project: p.id, key: p.key, title: p.title, source: p.source, ...(from ? { from } : {}), to, reason: why, tries: p.tries, ...(p.for ? { for: p.for } : {}), ...(p.needs && to === 'waits' ? { waits_for: needWords(p.needs) } : {}), ...(of ? { agent: of } : {}) });
-      if (to === 'proving' && p.cell && s.carry) s.carry.cells = s.carry.cells.filter((c) => c.key !== p.cell); // only new loads count
+      if (to === 'proving' && from !== to && p.cell && s.carry) s.carry.cells = s.carry.cells.filter((c) => c.key !== p.cell); // only new loads count
       const u = p.tech ? s.techs?.uses.find((x) => x.tech === p.tech) : undefined;
       if (u && to === 'done') useOver(s.techs!, u, `${u.text} | done`, this.now());
       if (u && to === 'given_up') Object.assign(u, { why, rest: p.until?.at ?? this.now() + BACK_MS });
@@ -2481,7 +2483,7 @@ export class Board {
     for (const j of s.carry?.jobs ?? []) {
       const t = j.ended === undefined ? s.tasks.find((x) => x.id === j.task) : undefined;
       if (!t || t.goal.startsWith(REVIEW)) continue;
-      const items = mallItems(j.key), cell = s.carry!.cells.find((c) => c.key === j.key), pair = pairOf(j.key), use = s.techs?.uses.find((u) => techKey(u.tech) === j.key);
+      const items = mallItems(j.key).slice(0, MALL_ITEMS), cell = s.carry!.cells.find((c) => c.key === j.key), pair = pairOf(j.key), use = s.techs?.uses.find((u) => techKey(u.tech) === j.key);
       const o: Opening | undefined = items.length ? { key: `mall>${items.join('+')}`, items, source: 'mall', title: 'the mall', goal: mallGoal(items), check: 'a cell for each runs and the network has them' }
         : use ? useOpening(use) : j.key.startsWith('tech>') ? undefined
         : pair.startsWith('robots>') ? { key: pair, source: 'robots', title: `robots for network ${pair.slice(7)}`, goal: t.goal, check: 'more than 5% of the robots are free, and few wait at the roboports' }
@@ -2504,8 +2506,8 @@ export class Board {
     const now = w?.kind === 'item' && !inNoChest(w) ? `${holds(w)}${w.count ? ` of ${w.count}` : ''} in the chests` : u && d ? useNow(u, f, d, p.stands) : '';
     const how = w ? howToEnd(w) ?? (made ? `ask with board_request to have it sent from ${made.surface}, where ${made.n} a minute are made.` : 'mend, feed or enlarge what makes it, or build that where nothing does. Put it into a chest of the team.')
       : p.cell ? carryHow(...pairOf(p.cell).split('>') as [string, string], researched.includes(LASER)) : p.source === 'mall' ? MALL_HOW : u ? USE_HOW : '';
-    const first = p.needs?.kind === 'item' && holds(p.needs) ? `FIRST fetch ${needWords(p.needs)}: ${lies(p.needs)}. Then ` : '';
-    return projectText(p, (s.projects ?? []).filter((q) => (q.surface ?? HOME) === this.surface), { ...(now ? { now } : {}), ...(first || how ? { how: first + (how || 'go on with it.') } : {}) });
+    const next = p.needs?.kind === 'item' && !p.needs.child && holds(p.needs) ? `Next step: fetch ${needWords(p.needs)}, they lie in chests: ${lies(p.needs)}.` : '';
+    return projectText(p, (s.projects ?? []).filter((q) => (q.surface ?? HOME) === this.surface), { ...(now ? { now } : {}), ...(how ? { how } : {}), ...(next ? { next } : {}) });
   }
 
   /** What became of the reviews. */
@@ -2555,7 +2557,7 @@ export class Board {
     await this.withLock((s, emit) => {
       this.touch(s, agent);
       this.settleJobs(s);
-      const book = s.techs ??= { first: [...researched], said: {}, at: -REVIEW_EVERY_MS, uses: [] };
+      s.techs ??= { first: [...researched], said: {}, at: -REVIEW_EVERY_MS, uses: [] };
       const carry = s.carry ??= emptyBook(), f = this.techFacts(s, seen);
       const post = (goal: string, tech: string) => {
         const t: Task = { id: 't' + ++s.seq, goal, state: 'open', reason: '', by: 'team' };
@@ -2565,13 +2567,13 @@ export class Board {
         return t.id;
       };
       this.onProjects(s, emit, agent, (ps) => {
-        const due = ps.here().some(isWorked) ? undefined : nextUse(book, f, () => d, (tech) => !!ps.find(`use>${tech}`)), p = due && ps.open({ ...useOpening(due), ...(due.item && d.tiers[due.item] ? { stands: chance(due.item, due.tech, f, d).old } : {}) });
+        const due = ps.here().some(isWorked) ? undefined : nextUse(s.techs!, f, () => d, (tech) => !!ps.find(`use>${tech}`)), p = due && ps.open({ ...useOpening(due), ...(due.item && d.tiers[due.item] ? { stands: chance(due.item, due.tech, f, d).old } : {}) });
         if (!due || !p || !('id' in p)) return;
         delete due.rest; delete due.wake; delete due.failed;
         const short = due.why ? useWord(due, 'blocked', due.why, f, d).short : undefined; // what stopped it before there were projects
         if (short) ps.need(p, { kind: 'item', what: short.item, count: short.count }, due.why!);
       }, researched);
-      const next = book.review ? undefined : nextReview(book, researched, f, d, now);
+      const book = s.techs!, next = book.review ? undefined : nextReview(book, researched, f, d, now); // read here: onProjects puts a checked copy in its place
       if (!next || !(next.fresh || paced(book))) return;
       book.at = now;
       book.review = { task: post(reviewGoal(next, f, d, book.said), next.techs[0]!), techs: next.techs };
@@ -2633,7 +2635,7 @@ export class Board {
     if (!s.projects?.length) return false;
     const seq = s.seq, ps = this.rules(s, structuredClone(s.projects), researched);
     ps.tidy();
-    const out = ps.moves.length > 0 || (free ? !!ps.heldBy(agent) || !!this.nextProject(s, ps, agent, free) : ps.behind(agent));
+    const out = ps.moves.length > 0 || (free ? !!ps.heldBy(agent) || !!this.nextProject(s, ps, agent, free) || ps.here().some((p) => p.owner === agent && p.behind !== undefined) : ps.behind(agent));
     s.seq = seq;
     return out;
   }

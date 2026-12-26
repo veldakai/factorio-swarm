@@ -69,6 +69,16 @@ test('what the chests hold and is named again after two turns of fetching is the
   assert.deepEqual([p.state, p.until!.need!.count], ['given_up', 100]);
 });
 
+test('given up although what it named lies in the chests: only the day brings it back, not the next look', () => {
+  const w = world(), p = w.open('a');
+  w.stock.coal = 50;
+  w.turn('kit', p.id, { status: 'blocked', want: item('coal', 50) });
+  while (p.state === 'held') w.turn('kit', p.id, { status: 'goes_on' });
+  assert.deepEqual(p.until, { at: w.now + BACK_MS });
+  w.op(() => {}); assert.equal(p.state, 'given_up');
+  w.now += BACK_MS; w.op(() => {}); assert.equal(p.state, 'open');
+});
+
 test('circle: what waits for something that waits for it is refused, and all of them are given up', () => {
   const w = world(), p = w.open('make>steel');
   w.turn('kit', p.id, { status: 'blocked', want: item('iron') });

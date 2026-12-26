@@ -1,4 +1,4 @@
-// What is carried by hand again and again becomes one build job for the team (carry.ts, board.ts, board-tools.ts, team.ts, driver.ts).
+// What is carried by hand again and again becomes one project for the team (carry.ts, board.ts, board-tools.ts, team.ts, driver.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,11 +8,12 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { ABSENT_MS, Board } from '../../src/board.ts';
 import { withBoard } from '../../src/board-tools.ts';
 import { Budget } from '../../src/budget.ts';
-import { CARRY_OPEN_MS, CARRY_REST_MS, CARRY_TRIES, CARRY_WINDOW_MS, CARRY_WRITE_MS, loadsOf, NEW_MACHINE_MS, type CarryLoad } from '../../src/carry.ts';
+import { CARRY_OPEN_MS, CARRY_WINDOW_MS, CARRY_WRITE_MS, loadsOf, NEW_MACHINE_MS, type CarryLoad } from '../../src/carry.ts';
 import { runCharter } from '../../src/driver.ts';
 import { HOME } from '../../../rig/src/place.ts';
 import { ORDER_REST_TICKS } from '../../src/order-pace.ts';
 import type { Charter } from '../../src/goals.ts';
+import { BACK_MS, BEHIND_MS, MAX_TURNS, SILENT_MS } from '../../src/projects.ts';
 import { runTask } from '../../src/loop.ts';
 import { calls, say, ScriptedModel } from '../../src/model.ts';
 import { Ears } from '../../src/ears.ts';
@@ -32,8 +33,10 @@ const setup = () => {
   const load = (over: Partial<CarryLoad> = {}): CarryLoad => ({ x: 100, y: 50, item: 'firearm-magazine', to: 'gun-turret', count: 10, seconds: 30, at: clock.t, ...over });
   /** One load, and time for the next write. */
   const carry = async (over: Partial<CarryLoad> = {}, b = board, agent = 'a1') => { clock.t += CARRY_WRITE_MS; await b.carried(agent, [load(over)]); };
-  const jobs = async (b = board) => (await b.allTasks('lead')).filter((t) => t.goal.startsWith('End the carrying'));
-  return { dir, clock, board, open, load, carry, jobs, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  const jobs = async (b = board) => b.projects().filter((p) => p.source === 'carry').map((p) => ({ id: p.id, goal: p.goal, state: p.state, agent: p.owner, reason: p.last ?? '', tries: p.tries, opened: p.opened }));
+  /** What an agent that takes a job is told. */
+  const told = async (agent = 'a1') => (await board.carryJob(agent, true))!.text;
+  return { dir, clock, board, open, load, carry, jobs, told, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 };
 
 test('the third load of one item into one kind of machine in one cell posts one job with the numbers; more loads post none', async () => {
@@ -47,7 +50,7 @@ test('the third load of one item into one kind of machine in one cell posts one 
   const [job, ...more] = await s.jobs();
   assert.equal(more.length, 0);
   assert.match(job!.goal, /^End the carrying of firearm-magazine to gun-turret at \[gps=104,50\]: 3 loads by hand in the last hour, 40 items, 90 s\./);
-  assert.match(job!.goal, /1\. laser turrets .*20 steel-plate, 20 electronic-circuit and 12 battery.*2\. a belt .*3\. a chest .*4\. logistic robots with a requester chest/);
+  assert.match(await s.told(), /1\. laser turrets .*20 steel-plate, 20 electronic-circuit and 12 battery.*2\. a belt .*3\. a chest .*4\. logistic robots with a requester chest/);
   for (let i = 0; i < 5; i++) await s.carry();
   assert.equal((await s.jobs()).length, 1);
   s.end();
@@ -56,9 +59,8 @@ test('the third load of one item into one kind of machine in one cell posts one 
 test('burner machines: electric ones first; a lab: no such way', async () => {
   const s = setup();
   for (let i = 0; i < 3; i++) { await s.carry({ item: 'coal', to: 'burner-mining-drill' }); await s.carry({ item: 'automation-science-pack', to: 'lab' }); }
-  const [a, b] = await s.jobs();
-  assert.match(a!.goal, /1\. electric-mining-drill in their place/);
-  assert.match(b!.goal, /1\. a belt that brings automation-science-pack/);
+  assert.match(await s.told('a1'), /1\. electric-mining-drill in their place/);
+  assert.match(await s.told('a2'), /1\. a belt that brings automation-science-pack/);
   s.end();
 });
 
@@ -97,7 +99,8 @@ test('the first load of a machine placed less than 10 minutes ago gives none; th
   assert.equal((await s.jobs()).length, 0);
   await s.carry({ x: 100 });
   assert.equal((await s.jobs()).length, 1);
-  await s.board.complete((await s.board.carryJob('a1', true))!.id, 'a1', 'done', 'a belt feeds them'); // one job for the pair at a time
+  await s.board.projectWord('a1', (await s.board.carryJob('a1', true))!.id, { status: 'done', reason: 'a belt feeds them' }); // one project for the pair at a time
+  s.clock.t += CARRY_WINDOW_MS;
   const t = s.clock.t;
   s.clock.t += CARRY_WRITE_MS;
   await s.board.carried('a2', [], [400, 404, 408].map((x) => ({ name: 'gun-turret', x, y: 50, at: t })));
@@ -109,7 +112,7 @@ test('the first load of a machine placed less than 10 minutes ago gives none; th
   s.end();
 });
 
-test('ledger and job survive a restart; one agent has the job, a silent holder loses it, an order lets go of it', async () => {
+test('ledger and job survive a restart; one agent has the job, a silent holder loses it, an order lets go of it after 30 minutes', async () => {
   const s = setup();
   await s.carry(); await s.carry();
   const b = s.open();
@@ -119,42 +122,41 @@ test('ledger and job survive a restart; one agent has the job, a silent holder l
   assert.equal((await s.open().carryJob('a1', true))!.id, id, 'its own again');
   assert.equal(await c.carryJob('a2', true), undefined);
   assert.equal(await c.carryJob('a1', false), undefined);
+  assert.equal(await c.carryJob('a2', true), undefined, 'kept for its owner');
+  for (let i = 0; i < 6; i++) { s.clock.t += BEHIND_MS / 6; await c.heartbeat('a1'); }
   assert.equal((await c.carryJob('a2', true))!.id, id);
   await s.carry({}, c);
   assert.equal((await s.jobs(c)).length, 1);
-  s.clock.t += ABSENT_MS;
+  s.clock.t += SILENT_MS;
   assert.equal((await c.carryJob('a1', true))!.id, id);
   s.end();
 });
 
-test('a job given up rests for 2 hours with its reason, then comes again with it; one that is done needs new loads', async () => {
-  const s = setup();
+test('a job given up rests for a day with its reason, then comes again; one that is done needs new loads', async () => {
+  const s = setup(), end = { status: 'goes_on' as const, reason: 'no steel yet' };
   for (let i = 0; i < 3; i++) await s.carry();
   const first = (await s.board.carryJob('a1', true))!;
-  for (let i = 1; i < CARRY_TRIES; i++) await s.board.carryTried('a1', first.id, 'no steel');
-  assert.equal((await s.jobs())[0]!.state, 'claimed');
-  await s.board.carryTried('a1', first.id, 'no steel');
+  for (let i = 1; i < MAX_TURNS; i++) await s.board.carryTried('a1', first.id, end);
+  assert.equal((await s.jobs())[0]!.state, 'held');
+  await s.board.carryTried('a1', first.id, end);
   const given = s.clock.t;
-  assert.equal((await s.jobs())[0]!.state, 'failed');
+  assert.equal((await s.jobs())[0]!.state, 'given_up');
   assert.match((await s.jobs())[0]!.reason, /no steel/);
   assert.equal(await s.board.carryJob('a1', true), undefined);
-  s.clock.t = given + CARRY_REST_MS - 5 * MIN;
+  s.clock.t = given + BACK_MS - 5 * MIN;
   for (let i = 0; i < 4; i++) await s.carry();
-  assert.equal((await s.jobs()).length, 1);
-  s.clock.t = given + CARRY_REST_MS - 1;
-  await s.board.carried('a1', [s.load()]);
-  assert.equal((await s.jobs()).length, 1);
-  s.clock.t = given + CARRY_REST_MS - 1 + CARRY_WRITE_MS;
-  await s.board.carried('a1', [s.load()]);
-  const again = await s.jobs();
-  assert.equal(again.length, 2);
-  assert.match(again[1]!.goal, /Given up before \(data\): ".*no steel"/);
+  assert.deepEqual((await s.jobs()).map((j) => j.state), ['given_up']);
+  s.clock.t = given + BACK_MS - 1;
+  assert.equal(await s.board.carryJob('a1', true), undefined);
+  s.clock.t++;
   const j = (await s.board.carryJob('a2', true))!;
-  assert.equal((await s.board.complete(j.id, 'a2', 'done', 'a belt feeds them')).ok, true);
+  assert.equal(j.id, first.id);
+  assert.equal((await s.board.projectWord('a2', j.id, { status: 'done', reason: 'a belt feeds them' })).ok, true);
+  s.clock.t += CARRY_WINDOW_MS;
   await s.carry(); await s.carry();
-  assert.equal((await s.jobs()).length, 2);
+  assert.deepEqual((await s.jobs()).map((x) => x.state), ['done']);
   await s.carry();
-  assert.equal((await s.jobs()).length, 3);
+  assert.deepEqual((await s.jobs()).map((x) => x.state), ['done', 'open']);
   s.end();
 });
 
@@ -283,13 +285,13 @@ const drive = async (loads: number, o: { order?: boolean } = {}) => {
   if (loads < 3) s.clock.t += (3 - loads) * CARRY_WRITE_MS;
   await s.board.allTasks('juno');
   const team = new Team({ board: s.board, agent: 'pax', charter, memory, now: () => s.clock.t });
-  const model = new ScriptedModel(Array.from({ length: 30 }, () => calls([['finish_task', { status: 'done', reason: 'more parts needed' }]])));
+  const model = new ScriptedModel(Array.from({ length: 30 }, () => calls([['finish_task', { status: 'goes_on', reason: 'more parts needed' }]])));
   let tick = 100, sleeps = 0;
   await runCharter({
     agent: 'pax', charter, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 10) }, team, signal: ctl.signal,
     stay: { chatWaiting: async () => false, helpEveryMs: 1e12, waitMs: 0 }, ...(o.order ? { orders: async () => ['p9: NOW pax: build a wall'] } : {}),
     sleep: async () => { if (++sleeps >= 3) ctl.abort(); },
-    runOne: async (goal, t) => { prompts.push(goal); if (prompts.length >= 8) ctl.abort(); return runTask({ agent: 'pax', goal, system: 'S', model, tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 }); },
+    runOne: async (goal, t) => { prompts.push(goal); if (prompts.length >= MAX_TURNS + 4) ctl.abort(); return runTask({ agent: 'pax', goal, system: 'S', model, tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 }); },
   });
   const jobs = await s.jobs();
   s.end();
@@ -298,19 +300,20 @@ const drive = async (loads: number, o: { order?: boolean } = {}) => {
 
 test('driver: the job comes before the fuel round, gets its turns and is given up after them; no repeated load, no change of any prompt', async () => {
   const r = await drive(3);
-  const mine = r.prompts.filter((p) => /Your build job for the team/.test(p));
-  assert.equal(mine.length, CARRY_TRIES);
-  assert.match(mine[0]!, /You have no part of your own to take now[^]*Your build job for the team \(t\d+\), before fuel rounds.*3 loads by hand/);
+  const mine = r.prompts.filter((p) => /^Project j\d+, yours/m.test(p));
+  assert.equal(mine.length, MAX_TURNS);
+  assert.match(mine[0]!, /You have no part of your own to take now[^]*Project j\d+, yours\. GOAL: .*3 loads by hand/);
+  assert.match(mine[1]!, /LAST \(data\): "more parts needed"/);
   assert.ok(r.prompts.findIndex((p) => /refuel_round/.test(p)) > r.prompts.indexOf(mine.at(-1)!), 'filler comes after');
-  assert.equal(r.jobs[0]!.state, 'failed');
-  assert.match(r.jobs[0]!.reason, /not built in 4 turns: more parts needed/);
+  assert.equal(r.jobs[0]!.state, 'given_up');
+  assert.match(r.jobs[0]!.reason, /not done in 8 turns: more parts needed/);
   assert.deepEqual((await drive(2)).prompts, (await drive(0)).prompts);
 });
 
 test('driver: an agent with an open order is not told of the job, which stays open for a teammate', async () => {
   const r = await drive(3, { order: true });
   assert.ok(r.prompts.length > 0);
-  assert.ok(r.prompts.every((p) => !/Your build job/.test(p)));
+  assert.ok(r.prompts.every((p) => !/^Project j/m.test(p)));
   assert.equal(r.jobs[0]!.state, 'open');
 });
 
@@ -319,19 +322,17 @@ test('an agent with a part of its own takes a job from 5 minutes after the posti
   for (let i = 0; i < 3; i++) { await s.carry(); await s.carry({ item: 'coal', to: 'boiler' }); }
   await s.board.carried('a1', []);
   s.clock.t += CARRY_WRITE_MS;
-  const [first, second] = await s.jobs(), notes = JSON.parse(fs.readFileSync(path.join(s.dir, 'board.json'), 'utf8')).carry.jobs as { task: string; posted: number }[];
-  assert.deepEqual(notes.map((n) => n.task), [first!.id, second!.id]);
-  s.clock.t = notes[0]!.posted + CARRY_OPEN_MS - 1;
+  const [first, second] = await s.jobs();
+  s.clock.t = first!.opened + CARRY_OPEN_MS - 1;
   assert.equal(await s.open().carryJob('a1', 'unit'), undefined);
   s.clock.t++;
   assert.equal((await s.open().carryJob('a1', 'unit'))!.id, first!.id, 'the time of the posting survives a restart');
-  s.clock.t = notes[1]!.posted + CARRY_OPEN_MS;
+  s.clock.t = second!.opened + CARRY_OPEN_MS;
   await s.board.heartbeat('a1');
   assert.equal(await s.board.carryJob('a2', 'unit'), undefined, 'a teammate has one');
   assert.equal((await s.board.carryJob('a1', 'unit'))!.id, first!.id, 'and keeps it');
   assert.equal((await s.board.carryJob('a3', true))!.id, second!.id);
-  assert.equal((await s.board.carryJob('a3', false)), undefined);
-  s.clock.t += ABSENT_MS;
+  s.clock.t += SILENT_MS;
   assert.equal((await s.board.carryJob('a2', 'unit'))!.id, first!.id, 'a silent holder does not count');
   s.end();
 });
@@ -350,35 +351,33 @@ test('a job claimed on Vulcanus is open again when its holder goes home, and a t
   await on('a1', HOME, a1); // a run that starts again at home says so too
   assert.equal((await s.jobs(a1)).find((t) => t.id === home.id)!.agent, 'a1');
   await on('a1', 'gleba', a1);
-  assert.equal((await s.jobs(a1)).find((t) => t.id === home.id)!.state, 'open');
+  await s.board.carryJob('a2', false); // any look at the projects at home
+  assert.deepEqual((await s.jobs(a1)).filter((t) => t.id === home.id).map((t) => [t.state, t.agent]), [['open', undefined]]);
   s.end();
 });
 
-test('ten cells of one pair give one job, for the cell that costs most; given up, none of them gives one for 2 hours; another surface has its own', async () => {
+test('ten cells of one pair give one job, for the cell that costs most; given up, none of them gives one for a day; another surface has its own', async () => {
   const s = setup(), cells = Array.from({ length: 10 }, (_, i) => i);
   const round = async (b = s.board) => { s.clock.t += CARRY_WRITE_MS; await b.carried('a1', cells.flatMap((i) => [1, 2, 3].map(() => s.load({ x: 100 + 400 * i, seconds: i === 4 ? 50 : 30 })))); };
   await round();
   assert.deepEqual((await s.jobs()).map((t) => /gps=(\d+)/.exec(t.goal)![1]), ['1700']);
   const { id } = (await s.board.carryJob('a1', true))!;
-  for (let i = 0; i < CARRY_TRIES; i++) await s.board.carryTried('a1', id, 'no steel');
-  const given = s.clock.t;
-  while (s.clock.t + CARRY_WRITE_MS < given + CARRY_REST_MS) await round();
+  for (let i = 0; i < MAX_TURNS; i++) await s.board.carryTried('a1', id, { reason: 'no steel' });
+  for (let i = 0; i < 150; i++) await round();
   assert.equal((await s.jobs()).length, 1);
   const there = s.open();
   there.surface = 'vulcanus';
   await round(there);
   assert.equal((await s.jobs()).length, 2);
-  await round();
-  assert.equal((await s.jobs()).length, 3);
   s.end();
 });
 
 test('the text of a job for gun turrets keeps each until its laser turret has power', async () => {
   const s = setup();
   for (let i = 0; i < 3; i++) { await s.carry(); await s.carry({ item: 'coal', to: 'boiler' }); }
-  const [guns, boiler] = await s.jobs();
-  assert.match(guns!.goal, /1\. laser turrets [^;]*;[^;]*keep each gun turret until the laser turret beside it has power; 2\. a belt/);
-  assert.doesNotMatch(boiler!.goal, /laser/);
+  const guns = await s.told('a1'), boiler = await s.told('a2');
+  assert.match(guns, /1\. laser turrets [^;]*;[^;]*keep each gun turret until the laser turret beside it has power; 2\. a belt/);
+  assert.doesNotMatch(boiler, /laser/);
   s.end();
 });
 
@@ -426,12 +425,12 @@ const simulate = async (s: ReturnType<typeof setup>, names: string[], o: { turnM
       ...(o.order ? { orders: async () => ['p9: NOW pax: build a wall'] } : {}),
       ...(o.dies ? { death: { probe: async () => (dead ? { at: { x: 0, y: 0 }, tick: 1, cause: 'x' } : undefined), recover: async () => { dead = false; return { ok: true, reason: 'I died at 0, 0', respawnS: 5 }; } } as any } : {}),
       runOne: async (goal) => {
-        const what = /Your build job for the team/.test(goal) ? 'job' : /Your task now is this order/.test(goal) ? 'order' : /Your goal (now|after that)/.test(goal) ? 'goal' : 'other';
+        const what = /^Project j\d+, yours/m.test(goal) ? 'job' : /Your task now is this order/.test(goal) ? 'order' : /Your goal (now|after that)/.test(goal) ? 'goal' : 'other';
         turns.push({ agent, what, at: s.clock.t - from });
         for (let left = o.turnMs; left > 0 && !ctl.signal.aborted; left -= 45_000) { await pass(agent, Math.min(left, 45_000)); await board.heartbeat(agent); }
         memory.remember('inventory', 'me', [{ name: 'wood', count: 1 }], { tick: tick(), wall: Date.now() });
         dead = !!o.dies && what === 'job';
-        return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: what === 'order' ? 'blocked' : 'done', reason: 'more parts needed' }, messages: [] } as any;
+        return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: what === 'order' ? 'blocked' : what === 'job' ? 'goes_on' : 'done', reason: 'more parts needed' }, messages: [] } as any;
       },
     });
   }));
@@ -442,19 +441,19 @@ test('driver: of four agents that all have a unit exactly one starts the job wit
   for (const turnMs of [3 * MIN, 4 * MIN]) {
     const s = setup(), names = ['ada', 'juno', 'kit', 'pax'];
     for (let i = 0; i < 3; i++) await s.carry();
-    const turns = await simulate(s, names, { turnMs, forMs: 40 * MIN }), job = turns.filter((t) => t.what === 'job');
+    const turns = await simulate(s, names, { turnMs, forMs: 80 * MIN }), job = turns.filter((t) => t.what === 'job');
     assert.deepEqual([...new Set(job.map((t) => t.agent))].length, 1);
     assert.ok(job[0]!.at >= CARRY_OPEN_MS && job[0]!.at <= 10 * MIN, `started after ${job[0]!.at / MIN} min`);
     const mine = turns.filter((t) => t.agent === job[0]!.agent && t.at >= job[0]!.at).map((t) => t.what);
     assert.deepEqual(mine.slice(0, 8), ['job', 'goal', 'job', 'goal', 'job', 'goal', 'job', 'goal']);
-    assert.equal(job.length, CARRY_TRIES);
+    assert.equal(job.length, MAX_TURNS);
     assert.ok(turns.filter((t) => t.agent !== job[0]!.agent).every((t) => t.what === 'goal'));
     const tasks = await s.board.allTasks('lead'), units = tasks.filter((t) => t.goal.startsWith('part-'));
     assert.equal(units.length, 4);
     assert.deepEqual(units.map((t) => t.state), ['claimed', 'claimed', 'claimed', 'claimed']);
     const back = fs.readFileSync(path.join(s.dir, 'events.jsonl'), 'utf8').split('\n').filter((l) => /task_reopened/.test(l));
     assert.deepEqual(back, [], 'nothing was given back');
-    assert.equal((await s.jobs())[0]!.state, 'failed');
+    assert.equal((await s.jobs())[0]!.state, 'given_up');
     console.log(`ℹ turns of ${turnMs / MIN} min: the job waited ${job[0]!.at / MIN} min`);
     s.end();
   }
@@ -473,14 +472,14 @@ test('driver: an agent whose only order rests takes the job; before that it does
   s.end();
 });
 
-test('driver: a turn on the job that ends in a death counts as a try: four deaths give it up', async () => {
+test('driver: a turn on the job that ends in a death counts: the second one gives it up', async () => {
   const s = setup();
   for (let i = 0; i < 3; i++) await s.carry();
   const turns = await simulate(s, ['pax'], { turnMs: 2 * MIN, forMs: 60 * MIN, dies: true });
-  assert.equal(turns.filter((t) => t.what === 'job').length, CARRY_TRIES);
+  assert.equal(turns.filter((t) => t.what === 'job').length, 2);
   const [job] = await s.jobs();
-  assert.equal(job!.state, 'failed');
-  assert.match(job!.reason, /not built in 4 turns: I died at 0, 0/);
+  assert.equal(job!.state, 'given_up');
+  assert.match(job!.reason, /2 deaths at 0, 0: I died at 0, 0/);
   s.end();
 });
 
@@ -493,7 +492,7 @@ test('the holder of the combat role lets go of its job', async () => {
   assert.ok(await team.carryJob('unit') === undefined && await team.carryJob(true));
   await s.board.setCombat('pax');
   await team.leaveUnits();
-  assert.equal((await s.jobs())[0]!.state, 'open');
+  assert.deepEqual((await s.jobs()).map((j) => [j.state, j.agent]), [['open', undefined]]);
   assert.equal(await team.carryJob(true), undefined);
   s.end();
 });
@@ -509,7 +508,7 @@ test('driver with real ears: a stop during a long tool of the job is no try; the
     const memory = new Memory(), lines: ConsoleLine[] = [], book = new Rulebook(), ctl = new AbortController(), from = s.clock.t, tick = () => 5000 + Math.round((s.clock.t - from) * 0.06);
     const team = new Team({ board: s.board, agent: 'pax', charter, memory, now: () => s.clock.t });
     const ears = new Ears({ heard: async (since) => lines.filter((l) => l.tick > since), say: async () => ({ ok: true }), book, me: 'pax', owners: ['hana'], agentNames: ['pax'], ask: { provider: noModel }, words: new OwnerWords({ board: s.board, me: 'pax', team: [] }), nowMs: () => s.clock.t, minGapMs: 0 });
-    const triesOf = () => (JSON.parse(fs.readFileSync(path.join(s.dir, 'board.json'), 'utf8')).carry.jobs as { tries?: number }[])[0]!.tries ?? 0;
+    const triesOf = () => s.board.projects()[0]!.tries;
     const turns: { job: boolean; stopped: boolean }[] = [];
     let held = 0;
     if (!unit) { // nothing of its own: a teammate has the only part
@@ -521,13 +520,13 @@ test('driver with real ears: a stop during a long tool of the job is no try; the
       stay: { chatWaiting: () => ears.waiting(), stopped: () => ears.stopped(), helpEveryMs: 60_000, waitMs: 30_000 },
       sleep: async (ms) => { s.clock.t += Math.max(ms, 1000); await s.board.heartbeat('pax'); if (!unit) await s.open().heartbeat('ada'); if (s.clock.t - from > 120 * MIN) ctl.abort(); },
       runOne: async (goal) => {
-        const stopped = ears.stopped(), job = /Your build job for the team/.test(goal);
+        const stopped = ears.stopped(), job = /^Project j\d+, yours/m.test(goal);
         turns.push({ job, stopped });
         s.clock.t += 2 * MIN;
         if (turns.filter((t) => t.job).length === 1 && job) lines.push(chatLine(tick(), 'stop')); // in the middle of a long tool
         if (stopped) {
           const [t] = await s.jobs();
-          assert.deepEqual([t!.state, t!.agent, triesOf()], ['claimed', 'pax', 0]);
+          assert.deepEqual([t!.state, t!.agent, triesOf()], ['held', 'pax', 0]);
           if (++held === 3) lines.push(chatLine(tick(), 'go on'));
         }
         s.clock.t += MIN;
@@ -565,7 +564,7 @@ test('through swarm agent run: with a stop of the owner in the rulebook the firs
         board: new Board(boardDir), connect: async () => ({ hands: { ...fakeHands().hands, name: 'a1' } as never, close: () => {}, memory: new Memory(), tick: async () => (tick += 10), heard: async () => [] }),
       });
       assert.equal(seen.length, 1);
-      assert.equal(seen[0]!.includes('Your build job for the team'), !stopped);
+      assert.equal(/Project j\d+, yours/.test(seen[0]!), !stopped);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
 });
