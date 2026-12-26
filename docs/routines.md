@@ -1904,7 +1904,7 @@ machine to a buffer chest, by hand and from the map.
 | `to`, `to_x`, `to_y` | the other end |
 | `color` | `red` (default) or `green` |
 | `remove` | takes this wire away; without it a wire that stands is left and the answer says `was there` |
-| `item`, `comparator`, `count` | condition of from: works only while the signal compares so; `item` "" with `count` 0: none |
+| `item`, `comparator`, `count` | condition of from: works only while the signal compares so; `item` "" with `count` 0: the condition stays as it is |
 | `dry_run` | only what stands: wires, condition, distance and reach |
 
 Both windows are opened first (reach, and the look behind the answer). The wire is drawn with the
@@ -1919,6 +1919,7 @@ stopped takes its own wire away again; a condition it had already set stays and 
 | condition asked on a chest, wall or other thing without enable/disable | refused before any wire is laid |
 | last wire removed, condition still on | it reads 0: `note` says `now runs without limit` or `now never runs` |
 | removing the wire between a tank and a platform hub | refused: `platform_go` needs it |
+| the other colour already joins the two ends | no second wire (a chest would count twice); the condition works over the one that stands |
 
 Items only, no virtual signals. Not tried live: lamp, transport belt, tank and hub (unit test only),
 alarm in the middle (a chat stop was).
