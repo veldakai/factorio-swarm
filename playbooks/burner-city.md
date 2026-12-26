@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 13
+version: 14
 description: "Load for the burner phase: from an empty start to a small self-fuelling burner base and first research."
 applies: burner-city, builder
 ---
@@ -128,7 +128,7 @@ Between waits, pick the first that applies:
 | nothing moved (full, ...) | It is full or does not take that item. Move on |
 | not in inventory, missing ingredients | `look_inventory` with refresh; gather or craft what is missing |
 | not selectable | A window is open or something covers it: `close_gui`, then try once more, else another tile |
-| out of reach | `walk_to` within 2 tiles, then retry once |
+| out of reach | The tool walks there or uses the map by itself. If it still says so: `walk_to` within 2 tiles, then once more |
 | not placed (blocked or out of reach) | `look_around`; shift 1 or 2 tiles, or clear the tree or rock |
 | opened a different entity | You clicked a neighbour; use the exact position from `look_around` |
 | mining keeps failing, stuck, no path | Go somewhere else on the patch, or another route |

@@ -1466,7 +1466,7 @@ rounds=120 plain=0 left_alone=0 seconds=24`.
 | `x`, `y` | the silo |
 | `target` | `new` for a new platform, else the name of a platform in orbit here |
 | `cargo`, `count` | what the rocket shall hold for a platform by name: a list of `{item, count}`, or one item name with `count` beside it (0: all that fits). A new platform takes one starter pack by itself |
-| `dry_run` | only the state and the next step |
+| `dry_run` | only the state and the next step, read [from the map](#settings-from-the-map) |
 | `wait_seconds` | 0 to 300: how long to stand at the silo for a rocket that is not finished yet; 0 does not wait |
 
 What the silo does (measured on 2.1.28, no modules):
@@ -1864,6 +1864,31 @@ planet, surface and position.
 An agent can start aboard: there the view of the platform counts as the plain view (`Player.ready`). The way back from another planet
 needs a silo there.
 
+## Settings from the map
+
+`fromHere` (`rig/src/routines/ground-view.ts`) opens the window of an own thing in the remote view, so
+that a setting is made from where the character stands. Status: proven against a fake only.
+
+| Where the thing is | What happens |
+|---|---|
+| In reach | the window opens by hand, as before |
+| Out of reach, its place seen now by a radar, roboport or teammate | map key, pan and zoom, hover, check name and position, click, check the window; the answer has `from_map` |
+| Not seen now, or the map failed twice | the character walks there; `not_from_map` says why |
+
+| Tool | From the map |
+|---|---|
+| `look_at` | read by its own look at the map (`seen_on_map`) |
+| `open_entity` | the contents are read, then the window is closed |
+| `pad_request`, `chest_request` (also with `radius`), `limit_chest`, `set_filter`, `set_recipe`, `silo_auto` | the setting is made and read back |
+| `launch_rocket` with `dry_run` | the silo is read; a real launch walks there |
+
+| Rule | Detail |
+|---|---|
+| Watch | as in [platform_build](#platform_build): an attack within 25 tiles of the character, lost health or shield, or a stop ends the call at once, without a walk |
+| End | window closed and map left, however the call ends |
+| Time | 40 s for one try |
+| Not from the map | whatever moves items between bag and thing; `rotate`, `upgrade`; a thing on another planet |
+
 ## pad_request
 
 `padRequest` (`rig/src/routines/pad-request.ts`, tool `pad_request`) sets a request in the window of a cargo landing pad. From
@@ -1871,7 +1896,7 @@ then on the platforms over that planet send the item down by themselves whenever
 
 | Input | Meaning |
 |---|---|
-| `x`, `y` | the pad; the tool walks there (up to 250 tiles; 800 when the pad is known as ours) |
+| `x`, `y` | the pad; set [from the map](#settings-from-the-map), else the tool walks there (up to 250 tiles; 800 when the pad is known as ours) |
 | `item` | empty: only look |
 | `count` | how many the pad shall hold; 0 removes the request |
 
@@ -1965,7 +1990,7 @@ So 1000 coal in about two hours. More robots shorten the stay over Vulcanus, whe
 ## silo_auto
 
 `siloAuto` (`rig/src/routines/silo-auto.ts`, tool `silo_auto`) ticks or unticks "Automatic requests from space platforms" of the
-silo at `x`, `y` and reads it back; `on` "look" only looks. It walks there first.
+silo at `x`, `y` and reads it back; `on` "look" only looks. It works [from the map](#settings-from-the-map).
 
 With the box on nobody can put cargo in by hand. `launch_rocket` says so (`automatic` in its answer) and loads nothing; cargo the
 robots brought it still launches. Untick, launch, tick again.
@@ -3068,7 +3093,7 @@ the tick "Request from buffer chests" in its window.
 | --- | --- |
 | `mall_cell` | the blueprint string has the tick. A standing cell without it gets it by the next real call for its item |
 | `chest_request` with a count | sets the request and the tick; when the request stands already only the tick, and `line` says so |
-| `chest_request` with `radius` 1 to 32 | only the tick, on every requester chest in sight round `x`, `y` that asks for something: the nearest first, one window each. It stops between two chests when enemies are within 40 tiles or come (biters that stay at their nest do not count), for something more urgent, or after 200 s, and passes over ground a teammate claims. The next call goes on. `line` says how many got it, how many failed and why; `ok` is false when none did though one should have |
+| `chest_request` with `radius` 1 to 32 | only the tick, on every requester chest in sight round `x`, `y` that asks for something: the nearest first, one window each, those out of reach [from the map](#settings-from-the-map). It stops between two chests when enemies are within 40 tiles or come (biters that stay at their nest do not count), for something more urgent, or after 200 s, and passes over ground a teammate claims. The next call goes on. `line` says how many got it, how many failed and why; `ok` is false when none did though one should have |
 | It would carry in a circle | no tick, and the answer says why: an inserter takes an item the chest asks for into a buffer chest that asks for it, or into a machine that makes it. The reads below then advise a provider chest, or taking that request away first. A chest that has the tick already keeps it, and `line` says that robots carry the item round |
 | Nothing taken away | a look and count 0 leave the tick as it is |
 

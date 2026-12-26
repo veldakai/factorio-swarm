@@ -1,6 +1,6 @@
 ---
 name: robots
-version: 6
+version: 7
 description: Load once construction or logistic robotics is researched, and before building anything with roboports or robots. Parts, where roboports go, construction and repair first, then the mall by logistic chests.
 applies: starter-base-60, builder
 ---
@@ -29,6 +29,8 @@ First set: 1 roboport, 10 construction robots, 2 passive provider chests, 1 stor
 - Ports join into one network when their logistic squares touch: centres at most 50 apart. For construction only that is still the rule, for a port off the network has no robots of yours and no storage.
 - It draws 50 kW at rest and up to 5 MW while robots charge: check the power before the second one.
 - Load it: insert_into roboport construction-robot (7 slots), repair-pack (7 slots). look_robots shows what is free.
+
+Settings, requests, filters, recipes and ghosts are done from where you stand: call the tool, do not walk there. Walk only to carry items, or to build where no robots reach.
 
 ## First use: construction and repair
 
