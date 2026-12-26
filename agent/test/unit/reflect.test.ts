@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { begunSince, emptyRecords, facts, figure, gauge, takeEvent, takeResult, takeSpan, type Gauge } from '../../src/look-back.ts';
-import { BEFORE, DEFAULTS, due, EARLY_EVERY, factsOf, HELP_EVERY, judge, linesFor, MAX_GOALS, MAX_QUESTION_CHARS, MAX_SHORT_LINES, MAX_TRIES, nothingKept, ordersBeside, OWN_AN_HOUR, question, readAnswer, SCHEMA, settingsOf, skips, standing, systemText, take, taskFor, testDue, triedTwice, type Answer, type Decision, type Fact, type Stored } from '../../src/reflect.ts';
+import { BEFORE, DEFAULTS, due, EARLY_EVERY, factsOf, HELP_EVERY, judge, linesFor, MAX_GOALS, MAX_QUESTION_CHARS, MAX_SHORT_LINES, MAX_TRIES, nothingKept, ordersBeside, OWN_AN_HOUR, question, readAnswer, SCHEMA, schemaFor, settingsOf, skips, standing, systemText, take, taskFor, testDue, triedTwice, type Answer, type Decision, type Fact, type Stored } from '../../src/reflect.ts';
 import { ASK_MS, FACTS_MS, factsProcess, fileDecisions, fileSettings, reflectDir, Reflection, STALE_MS, type ReflectDeps } from '../../src/reflect-run.ts';
 import type { FactsGot } from '../../src/reflect-facts.ts';
 import { createTracer, type Attrs, type Tracer } from '../../src/trace.ts';
@@ -249,7 +249,67 @@ test('the sheet shows the open order the agent is at now, not one that was withd
   assert.match(factsOf(r, 'ada', WALL, 'short')[0]!.text, /none is open now; the last one, p3, withdrawn by the lead 11:59 UTC/);
 });
 
+test('the last order is the one that ended last, also when another took more of the hour, and its number stands beside the number wanted', () => {
+  const r = emptyRecords(), sheet = () => factsOf(r, 'ada', WALL, 'short', 'Science: 29 labs').map((f) => f.text), post = (id: string, min: number, text: string) => takeEvent(r, { kind: 'plan_posted', agent: 'human:lead', plan: id, text: `NOW ada: ${text}`, at: ago(min) });
+  for (const m of [90, 1]) takeEvent(r, { kind: 'touch', agent: 'ada', surface: 'nauvis', at: ago(m) });
+  post('p1', 80, 'Goal: 25 chemical-science-pack a minute on Nauvis.');
+  takeSpan(r, 'ada', { name: 'task', startTimeUnixNano: nano(ago(50)), endTimeUnixNano: nano(ago(20)), attributes: { 'swarm.goal': `Your task now is this order, from the owner's side: "p1: x"` } });
+  takeEvent(r, { kind: 'plan_removed', agent: 'human:lead', plan: 'p1', at: ago(20) });
+  post('p2', 19, 'well done. Goal unchanged: 20 production-science-pack a minute USED by the labs on Nauvis, held 10 minutes; for that 200 rails a minute.');
+  takeResult(r, 'ada', ago(12), JSON.stringify({ ok: true, frame: '10m', produced_per_minute: { 'production-science-pack': 22 }, consumed_per_minute: { 'production-science-pack': 9 } }));
+  assert.match(sheet()[1]!, /used per minute on nauvis \(window 10m\) \(order p2\): .*9 .*Wanted: 20 production-science-pack a minute used on nauvis\. That is not reached\./, 'still open');
+  takeEvent(r, { kind: 'order_noted', agent: 'ada', plan: 'p2', text: 'x', short: true, planet: 'nauvis', frame: '10m', numbers: [{ item: 'production-science-pack', flow: 'used', now: 14.1, wanted: 20 }], at: ago(9) }); // the look that judged a report
+  takeEvent(r, { kind: 'order_reported', agent: 'ada', plan: 'p2', status: 'done', at: ago(5) });
+  assert.match(sheet()[0]!, /none is open now; the last one, p2, reported done by you 11:55 UTC: "20 production-science-pack a minute USED/);
+  assert.match(sheet()[1]!, /then 9 \(11:48\), now 14\.1 \(11:51\)\. Wanted: 20 .*That is not reached\./);
+  assert.equal(sheet()[2], 'Science: 29 labs');
+  takeResult(r, 'ada', ago(1), JSON.stringify({ ok: true, frame: '1m', produced_per_minute: {}, consumed_per_minute: { 'production-science-pack': 20 } }));
+  takeResult(r, 'ada', ago(3), JSON.stringify({ ok: true, frame: '10m', produced_per_minute: {}, consumed_per_minute: { 'production-science-pack': 20 } }));
+  assert.match(sheet()[1]!, /That is reached\./);
+  takeEvent(r, { kind: 'plan_removed', agent: 'human:lead', plan: 'p2', at: ago(1) });
+  assert.match(sheet()[0]!, /p2, reported done by you/, 'its report stands before the removal');
+});
+
+test('with no order open and no decision standing it chooses its next work: CONTINUE is neither offered nor taken; else NEXT WORK is not', () => {
+  const words = (free: boolean) => ((schemaFor(free).properties as Record<string, { enum: string[] }>).decision!).enum;
+  assert.deepEqual(words(true), ['NEXT WORK', 'CHANGE APPROACH', 'REMOVE CAUSE', 'ASK FOR HELP']);
+  assert.deepEqual(words(false), ['CONTINUE', 'CHANGE APPROACH', 'REMOVE CAUSE', 'GIVE UP', 'ASK FOR HELP']);
+  assert.match(systemText('ada', false, true), /NEXT WORK: you have no order/);
+  assert.doesNotMatch(systemText('ada', false, true), /CONTINUE|GIVE UP/);
+  assert.doesNotMatch(systemText('ada', false), /NEXT WORK/);
+  assert.deepEqual(readAnswer(said({ decision: 'CONTINUE' }), LIST, true), { bad: 'CONTINUE was not to choose from' });
+  assert.deepEqual(readAnswer(said({ decision: 'NEXT WORK' }), LIST), { bad: 'NEXT WORK was not to choose from' });
+  assert.ok('bad' in readAnswer(said({ decision: 'NEXT WORK', first_step: '' }), LIST, true));
+  const long = Array.from({ length: 60 }, () => ({ text: 'x'.repeat(300) })), q = question(long, nothingKept(), { agent: 'ada', fights: false, ended: Array(9).fill('y'.repeat(900)), low: 'z'.repeat(900), tick: 1, free: true, projects: Array(20).fill('j1 a wall') }, 'full');
+  assert.ok(q.length <= MAX_QUESTION_CHARS, String(q.length));
+  assert.match(q, /Open projects of the team: j1 a wall[\s\S]*6\. No order is open.*Which piece of work do you do next/);
+  assert.doesNotMatch(q, /Do you go on|CONTINUE/);
+});
+
+test('its next work becomes a task of its own, twice an hour at most, stands beside no other task, and another piece of work is no repeat', () => {
+  const next = (o = {}): Answer => { const a = readAnswer(said({ decision: 'NEXT WORK', first_step: 'Build a rail machine at 5,5', measured_by: 'none', ...o }), LIST, true); assert.ok(!('bad' in a)); return a; };
+  const s = nothingKept();
+  take(s, next(), LIST, at(0));
+  assert.match(taskFor(s, false, 1)!.text, /NEXT WORK\. First step: "Build a rail machine at 5,5"[\s\S]*Do the first step, then what the work needs after it/);
+  assert.deepEqual(linesFor(s, false), []);
+  s.ownTicks = [1, 2];
+  assert.equal(taskFor(s, false, 3), undefined);
+  for (let i = 1; i < 4; i++) { const d = s.decisions.at(-1)!; d.tries = 1; d.result = 'unclear'; take(s, next(), LIST, at(60 * i)); assert.equal(s.decisions.at(-1)!.again, undefined); }
+});
+
 // ----- the runner -----
+
+test('the runner offers next work only when it knows that no order is open and nothing of its own stands', async (t) => {
+  const seen: { sys: string; words: string[]; user: string }[] = [];
+  const ask: ReflectDeps['ask'] = async (sys, user, _s, _m, schema) => { seen.push({ sys, user, words: (schema!.properties as Record<string, { enum: string[] }>).decision!.enum }); return { text: said({ decision: seen.at(-1)!.words.includes('NEXT WORK') ? 'NEXT WORK' : 'CONTINUE' }), usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, model: 'claude-haiku-5-5' }; };
+  const run = async (o: Partial<ReflectDeps>) => { const x = rig({ dir: temp(t), ask, ...o }); await x.go(0); for (const m of [15, 30]) { x.reflection.taskEnded('done: x'); await x.go(m); await x.go(m + 1); } return x; };
+  const x = await run({ hasOrder: async () => false, projects: () => ['j1 a wall'] });
+  assert.deepEqual(seen.map((w) => w.words.includes('CONTINUE')), [false, true]); // the second time its own decision stands
+  assert.match(seen[0]!.user, /j1 a wall/);
+  assert.doesNotMatch(seen[1]!.user, /j1 a wall/);
+  assert.match(x.reflection.task(16 * MIN)!.text, /NEXT WORK/);
+  for (const o of [{ hasOrder: async () => true }, { hasOrder: async () => { throw new Error('busy'); } }, {}]) { seen.length = 0; await run(o); assert.ok(seen.length && seen.every((w) => w.words.includes('CONTINUE'))); }
+});
 
 const temp = (t: { after: (f: () => void) => void }): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'reflect-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
@@ -261,7 +321,7 @@ function rig(o: Partial<ReflectDeps> & { dir: string; game?: string }) {
   const answerText = o.ask;
   const reflection = new Reflection({ agent: 'ada', store: fileDecisions(o.dir, 'ada', o.game ?? 'g'), settings: fileSettings(o.dir), fights: () => false, tracer, now: () => WALL + min * 60_000,
     facts: async (q): Promise<FactsGot> => ({ facts: LIST, judged: q.judge.map(() => ({ later: 10, worked: false })), nests: [] }), note: async (kind, f) => { notes.push({ kind, ...f }); }, tell: async (t) => { told.push(t); }, ...o,
-    ask: async (s, u, sig, model) => { users.push(u); return answerText ? answerText(s, u, sig, model) : { text: said(), usage: { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0 }, model: 'claude-haiku-5-5' }; } });
+    ask: async (s, u, sig, model, schema) => { users.push(u); return answerText ? answerText(s, u, sig, model, schema) : { text: said(), usage: { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0 }, model: 'claude-haiku-5-5' }; } });
   const go = async (m: number, c: () => Promise<boolean> = calm) => { min = m; await reflection.between({ tick: m * MIN, calm: c }); await settle(); };
   return { dir: o.dir, reflection, notes, told, spans, users, go, kinds: () => notes.map((n) => n.kind) };
 }

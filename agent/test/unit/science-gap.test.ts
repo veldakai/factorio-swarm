@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { COUNTED, FLOW_NOW, NET_NOW, RUN_NOW, emptyGap, gapFacts, gapLines, LAB_NOW, MAX_LINES, takeAnswer, takeChest, takeFact, type Data, type GapRecords } from '../../src/science-gap.ts';
+import { COUNTED, scienceLine, FLOW_NOW, NET_NOW, RUN_NOW, emptyGap, gapFacts, gapLines, LAB_NOW, MAX_LINES, takeAnswer, takeChest, takeFact, type Data, type GapRecords } from '../../src/science-gap.ts';
 import { scienceGap } from '../../src/science-gap-read.ts';
 
 const MIN = 60_000, HOUR = 60 * MIN, AT = Date.UTC(2099, 0, 2, 12);
@@ -54,6 +54,17 @@ test('labs: how many stand, their speed with research and modules, full use for 
   assert.match(text(r), /missed by 9 over 1h; lab time lost if mining-productivity-3 ran all of it: 61 %, calculated, not seen/);
   assert.match(text(r, { target: 11 }), /target 11 a minute, held for an hour: reached over 1h/);
   assert.match(text(r), /- stand: 10 on nauvis \(last seen 40 min ago by ada\)/);
+});
+
+test('science in one line: labs that worked of those seen, what the others lack, and the pack used least', () => {
+  const r = emptyGap();
+  assert.equal(scienceLine(facts(r)), undefined);
+  screen(r, 5, ['mining-productivity-3']);
+  flow(r, 2, { [RED]: 9, [PURPLE]: 13 }, { [RED]: 14, [PURPLE]: 12.4 });
+  assert.match(scienceLine(facts(r))!, /^Science: unknown how many labs.*nobody saw lately what they do\. Pack they use least: production, 12 a minute used, 13 made \(10m, 2 min ago\)\.$/);
+  takeAnswer(r, on(8), 'look_by_hand', {}, waitRow(10, 6, PURPLE));
+  assert.match(scienceLine(facts(r))!, /^Science: 10 labs on nauvis; 11:52 UTC ada saw 10 of them, 4 working, 6 missing science packs \(production\)\. Pack they use least: production, /);
+  assert.ok(scienceLine(facts(r))!.length < 260);
 });
 
 test('labs: without the research screen their speed and full use are unknown, not the plain speed', () => {
