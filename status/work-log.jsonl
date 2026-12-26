@@ -1961,3 +1961,4 @@
 {"at":"2026-12-26T19:56:43.305Z","item":"stops-seen-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 90a58599 against main"}
 {"at":"2026-12-26T19:56:57.994Z","item":"goal-line-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of goal-line-1"}
 {"at":"2026-12-26T19:59:25.632Z","item":"layout-settings-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of layout-settings-2"}
+{"at":"2026-12-26T20:06:11.785Z","item":"goal-line-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: wake resting orders, journeys never rest, per-network stock, gesture"}
