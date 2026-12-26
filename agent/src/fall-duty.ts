@@ -80,13 +80,17 @@ const plain = (s: string) => s.replace(/[-_]/g, ' ');
 /** What the line says of a field, by its state; a state that is not here is said by its own name and is no job. */
 const SAYS: Record<string, string> = { dry: 'show no ore left', power: 'have low or no power', full: 'wait with a full output, and its users go short', unseen: 'out of sight', input: 'wait for', fuel: 'have no fuel' };
 const fieldLine = (l: FieldLook) => `Field at ${place(l.at)}: ${l.count} of ${l.of} ${l.name} ${SAYS[l.state] ?? (l.state === 'working' ? 'in sight work' : `show ${plain(l.state)}`)}${l.guess ? ' (nobody knows what they dug)' : ''}.`;
-/** The board line of a product: how it hangs on the step that is short, and how that step stands. */
-function whyLine(w: Why): string {
+/** The board line of a product: how it hangs on the step that is short, and how that step stands. With a sentence on the fuel, which comes last,
+ *  as few links of the chain are kept as it takes for the line to stay under room characters: the board cuts a long one. */
+function whyLine(w: Why, room = Infinity): string {
   const links = w.chain.flatMap((s, i) => { const next = w.chain[i + 1]; return s.makers && next ? [`${plain(s.good)} waits for ${plain(next.good)} at ${place(s.makers.at)}`] : []; });
-  if (links.length > 4) links.splice(1, links.length - 4, '...'); // the board cuts a long line
   const end = w.chain.at(-1)!, user = w.chain.at(-2)?.makers, m = end.makers ?? user;
   const stands = end.field ? fieldLine(end.field) : !m ? '' : `Machines at ${place(m.at)}: ${m.count} of ${m.of} ${m.name} ${SAYS[m.state]}${m.state !== 'input' ? '' : end.makers ? ` ${plain(w.missing ?? 'an input')}${w.from ? `, ${w.from.full ? 'there is enough' : 'it is made'} at ${place(w.from)} and ${w.from.full ? 'it does not' : 'too little does'} arrive` : ''}` : ` ${plain(end.good)}, and nothing in sight makes it`}.`;
-  return `${links.length ? `${links.join(', ')}. ` : ''}Cause: ${end.good}. ${stands}${w.fuel ? ` ${w.fuel}` : ''}`;
+  for (let keep = 4; ; keep--) {
+    const shown = links.length <= keep ? links : keep ? [links[0]!, '...', ...links.slice(links.length - keep + 1)] : [];
+    const line = `${shown.length ? `${shown.join(', ')}. ` : ''}Cause: ${end.good}. ${stands}${w.fuel ? ` ${w.fuel}` : ''}`;
+    if (!w.fuel || !keep || line.length < room) return line;
+  }
 }
 
 /** cause: the good that is short in the end, itself for a raw one. text: of a product, how it hangs together. */
@@ -246,7 +250,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (gone()) return;
       if (line) await say(f.good, line); else if (line === undefined) rest(f.good, cut() ? REST_MS : SAY_MS);
     }
-    const lines = new Map<string, { f: Fall; line: string; also: string[] }>();
+    const lines = new Map<string, { f: Fall; why: Why; also: string[] }>();
     for (const f of less) {
       if (!due(f.good)) continue;
       const w = await o.hands.why(f.good, t.steps, gate), end = w?.chain.at(-1);
@@ -256,12 +260,13 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (stands) { await dark(stands, f.good); continue; }
       const line = whyLine(w), at = line.match(FIELD), key = `${end.good} ${at?.[1]} ${at?.[2]}`, same = lines.get(key);
       if (same) same.also.push(f.good);
-      else if (!at || !named(end.good, { x: +at[1]!, y: +at[2]! }, SAME_FIELD, stateOf(at[6]!))) lines.set(key, { f, line, also: [] });
+      else if (!at || !named(end.good, { x: +at[1]!, y: +at[2]! }, SAME_FIELD, stateOf(at[6]!))) lines.set(key, { f, why: w, also: [] });
       else rest(f.good, SAY_MS);
     }
-    for (const { f, line, also } of lines.values()) {
+    for (const { f, why, also } of lines.values()) {
       for (const good of also) rest(good, SAY_MS);
-      await say(f.good, `${f.now} a minute, ${f.before} at best in the last hour${also.length ? `; less ${also.map(plain).join(', ')} too` : ''}. ${line}`);
+      const head = `${f.now} a minute, ${f.before} at best in the last hour${also.length ? `; less ${also.map(plain).join(', ')} too` : ''}. `;
+      await say(f.good, head + whyLine(why, 500 - `Product fall, ${f.good}: ${head}`.length));
     }
   }
 

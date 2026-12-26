@@ -311,6 +311,20 @@ test('the last step without a field: an input that is there and does not arrive,
   assert.match(fuel!, /^They have no fuel: refuel_round/);
 });
 
+test('a long chain with less of two more products and a sentence on the fuel: fewer links, and the board cuts nothing', async () => {
+  const r = rig(), a = r.agent('a1'), goods = ['low-density-structure', 'processing-unit', 'advanced-circuit'];
+  const cold: Why['chain'][number] = { good: 'plastic-bar', makers: machines('fuel', [-135.5, -101.5], 'stone-furnace', [], 24, 48) };
+  const fuel = 'Fuel: burner-inserter -172.5, -198.5: its filter takes only solid-fuel, the belt carries coal.';
+  const why: Why = { chain: [{ ...UNIT, good: 'low-density-structure' }, UNIT, RED, PLASTIC, cold], fuel };
+  r.world.flows = { coal: runs, ...Object.fromEntries(goods.map((g) => [g, none(5)])) };
+  r.world.why = Object.fromEntries(goods.map((g) => [g, why]));
+  for (let i = 0; i < 3 && !r.texts().length; i++) { await a.job(); r.pass(ASK_MS); }
+  const text = r.texts()[0]!;
+  assert.match(text, /; less .+, .+ too\. low density structure waits for processing unit at .*Cause: plastic-bar\. /);
+  assert.ok(text.endsWith(` ${fuel}`) && text.length < 500, `${text.length}: ${text}`);
+  r.end();
+});
+
 test('a field under the fog: with users that are full it is no fall; with one that lacks the good somebody is sent to look, not to build', async () => {
   const r = rig(), a = r.agent('a1');
   r.world.fields = [look('unseen', { count: 12 })]; r.world.wanted = false;

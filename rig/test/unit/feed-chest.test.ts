@@ -12,7 +12,7 @@ type Filter = { mode: 'whitelist' | 'blacklist'; items: string[] };
 type E = {
   type: string; name?: string; x: number; y: number; /** Side in tiles. */ size?: number; /** Belts: 0 north, 4 east, 8 south, 12 west. */ d?: number;
   on?: Record<string, number>; from?: At; to?: At; hand?: [string, number]; filter?: Filter; status?: string;
-  holds?: Record<string, number>; needs?: string[]; burner?: boolean; unseen?: boolean; full?: boolean; /** Loader that empties the chest there. */ of?: At;
+  holds?: Record<string, number>; needs?: string[]; burner?: boolean; unseen?: boolean; full?: boolean; /** Loader that empties the chest there. */ of?: At; /** Drills: what they dig. */ ore?: string;
 };
 const lit = (v: unknown): string => Array.isArray(v) ? '{' + v.map(lit).join(',') + '}' : v && typeof v === 'object'
   ? '{' + Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => '[' + JSON.stringify(k) + ']=' + lit(x)).join(',') + '}' : JSON.stringify(v);
@@ -50,7 +50,7 @@ for n, p in ipairs(PARTS) do
     e.get_control_behavior = function() return nil end
     if p.filter then e.inserter_filter_mode = p.filter.mode e.get_filter = function(i) return p.filter.items[i] and {name = p.filter.items[i]} or nil end end
   end
-  if p.type == 'mining-drill' then e.drop_position = {x = p.to[1], y = p.to[2]} end
+  if p.type == 'mining-drill' then e.drop_position = {x = p.to[1], y = p.to[2]} if p.ore then e.mining_target = {name = p.ore} end end
   if p.of then e.loader_type = 'output' e.loader_filter_mode = 'none' end
   e.of = p.of
   if p.type == 'container' or p.type == 'logistic-container' or p.type == 'lab' or p.needs then e.get_inventory = function() return stock(p.holds, p.full) end end
@@ -258,11 +258,35 @@ test('the case of 2026-12-26: the burner inserter at the start of the coal belt 
   t.diagnostic('2 furnaces, 27 belts: ' + ms.toFixed(1) + ' ms in the test Lua');
 });
 
-test('a fuel belt with no source, one whose source is empty, a drill on it without ore', { skip }, async () => {
-  assert.equal(await way([...furnaces, ...run()]), 'Fuel: none on the belt, which starts at -72.5, 97.5 with nothing putting on it.');
-  assert.equal(await way([...furnaces, ...run(), column({}), burner()]), 'Fuel: burner-inserter -72.5, 98.5: the belt it takes from is empty.');
-  const drill: E = { type: 'mining-drill', name: 'burner-mining-drill', x: -73.5, y: 97.5, size: 2, to: [-72.5, 97.5], status: 'no_minable_resources' };
-  assert.equal(await way([...furnaces, ...run(), drill]), 'Fuel: burner-mining-drill -73.5, 97.5 stands: no ore is left under it.');
+const COAL: Filter = { mode: 'whitelist', items: ['coal'] };
+const takesCoal = furnaces.map((p) => (p.type === 'inserter' ? { ...p, filter: COAL } : p));
+
+test('a belt meant for coal with no source, an inserter for coal that waits, a coal drill on it that stands', { skip }, async () => {
+  assert.equal(await way([...takesCoal, ...run()]), 'Fuel: none on the belt, which starts at -72.5, 97.5 with nothing putting on it.');
+  assert.match((await way([...furnaces, ...run(), column({}), burner({ filter: COAL })]))!, /^Fuel: burner-inserter -72\.5, 98\.5: /);
+  const drill: E = { type: 'mining-drill', name: 'electric-mining-drill', x: -73.5, y: 97.5, size: 2, to: [-72.5, 97.5], status: 'no_power', ore: 'coal' };
+  assert.equal(await way([...furnaces, ...run(), drill]), 'Fuel: electric-mining-drill -73.5, 97.5 stands: it has no power.');
+  const loader: E = { type: 'loader-1x1', x: -72.5, y: 97.5, d: 4 };
+  assert.equal(await way([...takesCoal, ...run().slice(1), loader]), undefined, 'a loader at the start');
+});
+
+test('furnaces fuelled by hand with only an ore belt: an empty ore chest, an empty ore belt, a spent ore drill say nothing', { skip }, async () => {
+  const oreChest: E = { type: 'container', x: -72.5, y: 99.5, holds: {} };
+  assert.equal(await way([...furnaces, ...run(), oreChest, burner()]), undefined, 'empty ore chest');
+  assert.equal(await way([...furnaces, ...run()]), undefined, 'empty ore belt');
+  const spent: E = { type: 'mining-drill', x: -73.5, y: 97.5, size: 2, to: [-72.5, 97.5], status: 'no_minable_resources' };
+  assert.equal(await way([...furnaces, ...run(), spent]), undefined, 'spent drill');
+  assert.equal(await way([...furnaces, ...run(), { ...spent, status: 'no_power', ore: 'iron-ore' }]), undefined, 'ore drill without power');
+});
+
+test('the coal is missing and an ore drill on the other side is spent: the drill is not blamed', { skip }, async () => {
+  const spent: E = { type: 'mining-drill', x: -73.5, y: 97.5, size: 2, to: [-72.5, 97.5], status: 'no_minable_resources' };
+  assert.equal(await way([...takesCoal, ...run({ 'iron-ore': 4 }), spent]), undefined);
+});
+
+test('coal on the belt more than 3 belts up: no stopped inserter is named', { skip }, async () => {
+  const far = run().map((b, i) => (i === 5 ? { ...b, on: { coal: 4 } } : b));
+  assert.equal(await way([...furnaces, ...far, column({ coal: 8 }), burner({ filter: SOLID })]), undefined);
 });
 
 test('nothing to name: fuelled by hand, coal on its way, a belt that leaves the box', { skip }, async () => {
@@ -271,7 +295,7 @@ test('nothing to name: fuelled by hand, coal on its way, a belt that leaves the 
   const ore: E = { type: 'mining-drill', x: -73.5, y: 97.5, size: 2, to: [-72.5, 97.5] };
   assert.equal(await way([...furnaces, ...run({ 'iron-ore': 4 }), ore]), undefined, 'the belt of the ore, the coal by hand');
   assert.equal(await way([...furnaces, ...run({ coal: 4 }), column({ coal: 8 }), burner({ filter: SOLID })]), undefined, 'coal lies at the furnaces');
-  assert.equal(await way([...furnaces, ...Array.from({ length: 80 }, (_, i) => belt(-125.5 + i, undefined, 97.5, 4))]), undefined);
+  assert.equal(await way([...takesCoal, ...Array.from({ length: 80 }, (_, i) => belt(-125.5 + i, undefined, 97.5, 4))]), undefined);
 });
 
 // ---------- the real Player ----------

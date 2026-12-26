@@ -308,7 +308,7 @@ export const FUEL_MACHINES = 4, FUEL_BELTS = 600;
 // that stands on the way of the fuel, inside the box only. Fuel already at an inserter: only that inserter can be at fault.
 export const FUEL_WAY = LINE + `
 local STATUS = {} for k, v in pairs(defines.entity_status) do STATUS[v] = k end
-local STANDS = {no_fuel = true, no_power = true, no_minable_resources = true}
+local STANDS = {no_fuel = true, no_power = true}
 local HARMLESS = {enough = true, full = true, limit = true, empty = true, sink = true}
 local burner
 local function fuel(item)
@@ -368,28 +368,31 @@ local function upstream(first)
   end
   return l
 end
+-- Only what is shown to carry fuel is named: a source that holds some, a filter that names one, a drill on one. An empty belt or a source
+-- of ore says nothing: the machines may be fuelled by hand.
 local function judge(l)
-  if l.near then return nil end
+  if l.any then return nil end -- fuel is on the way, however far up
   for _, p in ipairs(l.putters) do
     if p.type == 'inserter' then
       local why = W.why(p)
       if why and not HARMLESS[why.k] and (holds(pickOf(p)) or filtered(p)) then return stands(p, why) end
     else
       local st, ore = STATUS[p.status], p.mining_target
-      if STANDS[st] and (ore and fuel(ore.name) or st == 'no_minable_resources' and not l.any) then return {k = 'drill', name = p.name, x = p.position.x, y = p.position.y, status = st} end
+      if STANDS[st] and ore and fuel(ore.name) then return {k = 'drill', name = p.name, x = p.position.x, y = p.position.y, status = st} end
     end
   end
-  if l.any or l.cut then return nil end
-  -- a lane that nothing is on, and an inserter at it that waits for something to take
+  if l.cut then return nil end
+  -- a lane that nothing is on, and an inserter at it that waits for the fuel its filter names
   if not (l.lanes[1] and l.lanes[2]) then
     for _, p in ipairs(l.putters) do
       if p.type == 'inserter' then
         local why = W.why(p)
-        if why and why.k == 'empty' then return stands(p, why) end
+        if why and why.k == 'empty' and filtered(p) then return stands(p, why) end
       end
     end
   end
-  if #l.putters == 0 and l.start then return {k = 'belt', x = l.start.position.x, y = l.start.position.y} end
+  -- a loader is fed by what it stands at, which this walk does not follow
+  if l.wanted and #l.putters == 0 and l.start and not l.start.type:find('loader', 1, true) then return {k = 'belt', x = l.start.position.x, y = l.start.position.y} end
 end
 local function back(m)
   burner = m.prototype.burner_prototype
@@ -403,12 +406,14 @@ local function back(m)
         arrives = true
         if why and not HARMLESS[why.k] then return stands(i, why) end
       elseif BELT[from.type] then
-        if not seenLine[from.unit_number] then
-          seenLine[from.unit_number] = true
-          local l = upstream(from)
+        local l = seenLine[from.unit_number]
+        if not l then
+          l = upstream(from)
+          seenLine[from.unit_number] = l
           if l.near then arrives = true if why and not HARMLESS[why.k] then return stands(i, why) end end
           ways[#ways + 1] = l
         end
+        if filtered(i) then l.wanted = true end -- the belt is meant to bring fuel
       elseif why and filtered(i) then return stands(i, why) end
     end
   end end
@@ -430,7 +435,7 @@ for n = 1, math.min(#todo, A.max) do
 end
 return '{}'`;
 
-const STOOD: Record<string, string> = { no_fuel: 'it has no fuel', no_power: 'it has no power', no_minable_resources: 'no ore is left under it' };
+const STOOD: Record<string, string> = { no_fuel: 'it has no fuel', no_power: 'it has no power' };
 
 /** One sentence on what keeps fuel from the machines of that name that have none, nearest to at, inside a box a map shows; undefined: nothing to name. */
 export async function fuelWay(b: Bridge, player: string, name: string, at: Pos, box: Box): Promise<string | undefined> {
