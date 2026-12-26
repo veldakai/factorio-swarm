@@ -2848,8 +2848,9 @@
         {
           "id": "upgrade-whole-line-1",
           "title": "upgrade a belt line as a whole: undergrounds, splitters and single tiles too, and say what is still slow",
-          "state": "todo",
-          "changed": "2026-12-26"
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "upgrade takes undergrounds and splitters of the line"
         },
         {
           "id": "look-back-gap-1",
@@ -3070,11 +3071,11 @@
         {
           "id": "craft-says-possible-1",
           "title": "Craft says how many can be made now; blocked only after own machines were read",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "second review of fixes c5d8665d..274593cb",
           "loadable": true,
-          "loadableAt": "693870de61054253a5ec2e50b39505c85b69905e"
+          "loadableAt": "1204d1d9bf61c41b37d5d39ab90fcbd972bc37ee"
         },
         {
           "id": "science-line-2",
@@ -3090,15 +3091,15 @@
           "title": "An accepted notice comes back until somebody was there; jammed ore lines are named with their slow belt",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "fixing review findings: notice retake rule, job claim release, slow-belt cap and box"
+          "note": "second review of notice-again-2 and -3"
         },
         {
           "id": "recycler-front-1",
           "title": "build_layout turns recyclers",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "loadable": true,
-          "loadableAt": "693870de61054253a5ec2e50b39505c85b69905e"
+          "loadableAt": "1204d1d9bf61c41b37d5d39ab90fcbd972bc37ee"
         }
       ]
     },

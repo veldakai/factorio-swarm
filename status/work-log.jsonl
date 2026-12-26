@@ -1979,3 +1979,5 @@
 {"at":"2026-12-26T21:15:57.422Z","item":"science-line-2","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"unread store never counts as stock; run.test isolation"}
 {"at":"2026-12-26T21:21:30.713Z","item":"notice-again-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"fixing review findings: notice retake rule, job claim release, slow-belt cap and box"}
 {"at":"2026-12-26T21:22:07.880Z","item":"science-line-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"third review of science-line-4 at 3a00d048"}
+{"at":"2026-12-26T21:29:46.975Z","item":"notice-again-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of notice-again-2 and -3"}
+{"at":"2026-12-26T21:29:47.325Z","item":"upgrade-whole-line-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"upgrade takes undergrounds and splitters of the line"}
