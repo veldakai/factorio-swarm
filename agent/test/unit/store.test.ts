@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { withBoard } from '../../src/board-tools.ts';
 import type { Chest } from '../../src/chests.ts';
-import { inStore, lookAtStore, namesStore, netsAt, noteStore, ORE_WORTH, STORE_TICKS, storeAt, storeEyes, storeLine } from '../../src/store.ts';
+import { inStore, lookAtStore, namesStore, netsAt, noteStore, ORE_WORTH, placesIn, STORE_TICKS, storeAt, storeEyes, storeLine } from '../../src/store.ts';
 import { robotsTool } from '../../src/robots-tool.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { finishTask, ToolRegistry, type ToolResult } from '../../src/tools.ts';
@@ -153,4 +153,10 @@ test('for code beside other work the map is opened once in five minutes at most,
   assert.deepEqual([await coal(), opens()], [9, before + 1], 'another planet is another store');
   noteStore(memory, { ...apart({ coal: 1 }, {}), omitted: { ports: 3, chests: 0 } }, tick);
   assert.equal(await coal(), 9, 'a look that left roboports out does not say who comes to a place');
+});
+
+test('places are read from a text; the numbers of its lines and steps are none', () => {
+  assert.deepEqual(placesIn('pipes at -78.5,113.5 and 26, 138'), [{ x: -78.5, y: 113.5 }, { x: 26, y: 138 }]);
+  assert.deepEqual(placesIn('lines 2, 3, 4 and steps 3 to 7 are open'), []);
+  assert.deepEqual(placesIn('line 2, 78,57 needs power'), [{ x: 78, y: 57 }]);
 });

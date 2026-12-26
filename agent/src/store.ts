@@ -65,8 +65,10 @@ const holds = (n: Net, item: string): number => Math.max(0, n.items.reduce((s, i
 export const PLAIN_CHEST = /^(wooden|iron|steel)-chest$/;
 /** How many of the item all networks together hold. */
 export const inStore = (v: RobotView, item: string): number => v.networks.reduce((s, n) => s + holds(n, item), 0);
+/** Numbers that count lines or steps of an order are no places. */
+const COUNTED = /\b(?:(?:line|step)\s+\d+|(?:lines|steps)\s+\d+(?:\s*(?:,|and|to|-)\s*\d+)*)\b/gi;
 /** The places a text gives as x, y. */
-export const placesIn = (text: string): Pos[] => [...text.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+export const placesIn = (text: string): Pos[] => [...text.replace(COUNTED, ' ').matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
 /** The networks whose logistic robots come to one of these places: it lies in the logistic square of a roboport of theirs that is not known to be off. */
 export function netsAt(v: RobotView, places: Pos[]): Net[] {
   const ids = new Set(v.ports.filter((p) => p.on !== false && places.some((q) => Math.abs(p.position.x - q.x) <= p.logistic && Math.abs(p.position.y - q.y) <= p.logistic)).map((p) => p.network));

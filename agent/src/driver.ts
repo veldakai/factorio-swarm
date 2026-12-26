@@ -51,7 +51,7 @@ export const STAGE_BOUND_MS = 6 * 60_000;
 
 /** A stand-by model call at least this often (stay mode). */
 export const STAND_BY_MS = 5 * 60_000;
-/** The same while an order rests after a block, and for free play then: so an hour with such an order holds hardly more idle time than when it was tried again and again, for no more model calls. */
+/** The same while an order rests after a block, and for free play then: so an hour with such an order holds little more idle time than when it was tried again and again. The other work costs some more model calls (about 20 an hour in the simulation). */
 const REST_STAND_BY_MS = 3 * 60_000, REST_PLAY_MS = 75_000;
 /** Stay mode: a blocked goal is tried again this many game ticks after its last failure (2, 5, then every 10 minutes), and after a quarter of that when something relevant changed. Never given up. */
 export const RETRY_TICKS = [2, 5, 10].map((min) => min * 3600);
