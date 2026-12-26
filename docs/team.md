@@ -298,7 +298,7 @@ What agents carry by hand to the same place again and again becomes one project
 `swarm look-back AGENT` shows what an agent's last hour was, from the records alone: no model call, no
 judgement, no alarm. `--team` shows all agents. `--at 05:00` (UTC, the last one before now) or
 `--at 2026-12-26T05:00Z` shows an older hour. The game is the one played last, or `--name GAME`. Working
-on recorded play; no agent reads it yet.
+on recorded play. The agents read it in their own look back (next section).
 
 | Fact | Where it comes from |
 | --- | --- |
@@ -370,6 +370,33 @@ Code: `agent/src/science-gap.ts` (looks in, facts out; no file, no clock) and `a
 An agent runs it as a process of its own, because parsing a memory file stops the thread for 0.1 to 0.3 s:
 `node --max-semi-space-size=2 rig/src/cli.ts science-gap --json`. Measured on the real files (6 hours, four
 agents, while they played, load average 11): 0.6 s, 188 MB at the peak, 262 MB without the option.
+
+## Look back of each agent, every 15 minutes
+
+In `--stay` with a team, each agent looks at its own last hour, decides one thing and does it; the next look
+back begins with whether it helped. Unit tested, and asked once per agent on live records; not yet played.
+
+| Part | What happens |
+| --- | --- |
+| When | After 15 minutes of play, between two tasks. Three short ones, the fourth full. Not under attack, in a fight, dead, without power or with an urgent order open: then it waits for the first calm moment. A short one asks nothing when no task ended, no number got worse and no decision is to be judged |
+| Beside the play | The next task goes on while a process of its own reads the facts (10 s at most) and the agent's everyday model answers (30 s at most). The answer is taken between two later tasks. A failure means no look back this time |
+| Question | Its last decision with the number then and now, then the facts: 20 lines at most in a short one |
+| Answer | CONTINUE, CHANGE APPROACH, REMOVE CAUSE, GIVE UP or ASK FOR HELP, a first step, the number that will show whether it helped, and when (20 minutes at the earliest) |
+| What follows | Two lines at most in the prompts beside an order. With no order to work on now, CHANGE APPROACH and REMOVE CAUSE become the next task, twice at most. ASK FOR HELP is one message to all, one an hour at most. GIVE UP ends only what the agent set itself, never an order |
+| How long it stands | Until its number is judged. Before that only danger or a need that cannot be met ends it, once an hour at most, or its own task reporting blocked |
+| No loop | The same decision about the same number twice without effect: the third is only noted for the team review |
+| Nests | Only the holder of the combat role goes near one; the others are told to ask for it |
+
+| File in `runtime/games/GAME/reflect/` | Content |
+| --- | --- |
+| `AGENT.json` | The last 12 decisions with their numbers; survives a restart, not used for another map |
+| `settings.json` (yours to write) | `{"on": true, "minutes": 15, "full_every": 4, "off_for": ["kit"]}`. Read before every look back, no restart needed. Without the file: on, 15, 4, nobody |
+
+Board log: `reflect_begun`, `reflect_skipped`, `reflect_failed`, `reflect_answer` (time, tokens),
+`reflect_decision`, `reflect_result`, `reflect_ended`. Trace: a `reflect` span with question, answer and cost.
+
+Code: `agent/src/reflect.ts` (rules), `agent/src/reflect-run.ts` (runner and store),
+`agent/src/reflect-facts.ts` (the process that reads the facts).
 
 ## New technology is used
 

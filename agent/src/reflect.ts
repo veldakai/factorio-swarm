@@ -36,7 +36,7 @@ export type Decision = {
   /** Tasks begun for it; stepDone: nothing more to do for it, only to be judged. */ tries: number; stepDone?: boolean;
   /** Decided and tried twice before without effect: kept for the team review, nothing follows from it. */ again?: boolean;
 };
-export type Stored = { /** The game it belongs to. */ game?: string; /** Tick of the last look back, or of the first moment of play. */ lastTick?: number; count: number; /** Tick of the last message for help. */ helpTick?: number; decisions: Decision[] };
+export type Stored = { /** The game it belongs to. */ game?: string; /** Tick of the last look back, or of the first moment of play. */ lastTick?: number; count: number; /** Tick of the last message for help. */ helpTick?: number; /** Tick when a decision was last given up before its test time. */ earlyTick?: number; decisions: Decision[] };
 export const KEPT = 12;
 export const nothingKept = (game?: string): Stored => ({ ...(game === undefined ? {} : { game }), count: 0, decisions: [] });
 
@@ -70,9 +70,9 @@ export function judge(d: Decision, later: number | undefined): Verdict {
 const SAME_TILES = 60;
 const sameGauge = (a: Gauge | undefined, b: Gauge | undefined): boolean => (a?.k === 'place' && b?.k === 'place' ? a.kind === b.kind && a.surface === b.surface && Math.hypot(a.x - b.x, a.y - b.y) <= SAME_TILES : JSON.stringify(a) === JSON.stringify(b));
 const sameAs = (a: Pick<Decision, 'word' | 'gauge'>, b: Pick<Decision, 'word' | 'gauge'>): boolean => a.word === b.word && sameGauge(a.gauge, b.gauge);
-/** The last two judged decisions of the same kind about the same number did not help. */
+/** The last two decisions of the same kind about the same number that are over did not help: judged so, or ended before that. */
 export function triedTwice(s: Stored, d: Pick<Decision, 'word' | 'gauge'>): boolean {
-  const last = s.decisions.filter((x) => x.result && !x.again && sameAs(x, d)).slice(-2);
+  const last = s.decisions.filter((x) => (x.result || x.ended) && !x.again && sameAs(x, d)).slice(-2);
   return SETS.includes(d.word) && last.length === 2 && last.every((x) => x.result !== 'better');
 }
 
@@ -122,16 +122,18 @@ export function factsOf(r: Records, agent: string, at: number, kind: 'short' | '
 export type Around = { agent: string; fights: boolean; /** Tasks that ended since the last look back, the newest last: "done: ...". */ ended: string[]; /** The last word of the upkeep on what runs low. */ low?: string; tick: number };
 
 export const SCHEMA: Record<string, unknown> = {
-  type: 'object', additionalProperties: false, required: ['came_back', 'runs_out', 'why', 'decision', 'first_step', 'measured_by', 'look_after_minutes', 'cannot'],
+  type: 'object', additionalProperties: false, required: ['came_back', 'runs_out', 'why', 'decision', 'first_step', 'message', 'measured_by', 'look_after_minutes', 'can_go_on', 'cannot'],
   properties: {
     came_back: { type: 'string', description: 'What you did again and again, and what brings it back. "unknown" when the facts do not say.' },
     runs_out: { type: 'string', description: 'What will run out next in your area, and who takes care of it. Empty when nothing will.' },
     why: { type: 'string', description: 'One sentence: the reason for the decision, from the facts.' },
     decision: { type: 'string', enum: [...DECISIONS] },
-    first_step: { type: 'string', description: 'One thing to do next, with its place. For ASK FOR HELP: the message to the team.' },
+    first_step: { type: 'string', description: 'One thing to do next, with its place. Empty for CONTINUE and ASK FOR HELP.' },
+    message: { type: 'string', description: 'Only for ASK FOR HELP: the words said to the team, nothing before or after them. Else empty.' },
     measured_by: { type: 'string', description: 'The id in brackets of the number that will show whether it helped, such as goal or r1; "none" when no number does.' },
     look_after_minutes: { type: 'integer', description: 'When that number is judged: 20 at the earliest, more for a long way or a nest.' },
-    cannot: { type: 'string', description: 'Only when a decision still stands and cannot go on: the danger, or what it needs and cannot get. Else empty.' },
+    can_go_on: { type: 'boolean', description: 'False only when a decision still stands and danger, or something it needs and cannot get, stops it.' },
+    cannot: { type: 'string', description: 'When can_go_on is false: that danger or lack. Else empty.' },
   },
 };
 
@@ -143,7 +145,7 @@ export const systemText = (agent: string, fights: boolean): string => `You are $
 - GIVE UP: something you set yourself is not worth its time. An order is never given up here.
 - ASK FOR HELP: only others can end it. One message to the team that says what you need and where.
 
-Order given to you comes first: your first step has to fit beside it. The first step is something you can do yourself in the next minutes. Write short plain sentences.
+An order given to you comes first: your first step has to fit beside it. The first step is something you can do yourself in the next minutes. Write short plain sentences.
 ${nestText(fights)}`;
 
 const hm = (ms: number): string => new Date(ms).toISOString().slice(11, 16);
@@ -169,13 +171,13 @@ export function question(list: Fact[], s: Stored, a: Around, kind: 'short' | 'fu
     '2. What did you do again and again, and what brings it back?',
     '3. What will run out next in your area, and who takes care of it?',
     ...(kind === 'full' ? ['4. Of what you did in this hour: what will last, and what will have to be done again?', '5. Do you go on, or is there something you can build now so that the largest repeat does not come back?'] : ['4. Do you go on, or do you need something else?']),
-    ...(holds ? [`Your decision ${now.word} (${JSON.stringify(short(now.step, 120))}) stands for ${Math.ceil((testTick(now) - a.tick) / TICKS_A_MINUTE)} more minutes: answer CONTINUE, or ASK FOR HELP, unless danger or something it needs and cannot get stops it. Then say so in "cannot".`] : []),
+    ...(holds ? [`Your decision ${now.word} (${JSON.stringify(short(now.step, 120))}) stands for ${Math.ceil((testTick(now) - a.tick) / TICKS_A_MINUTE)} more minutes: answer CONTINUE, or ASK FOR HELP, unless danger or something it needs and cannot get stops it. Then can_go_on is false and "cannot" says what.`] : []),
   ].join('\n');
 }
 
 // ----- the answer -----
 
-export type Answer = { word: Word; why: string; step: string; cameBack: string; runsOut: string; cannot: string; minutes: number; /** Id of the number. */ by?: string };
+export type Answer = { word: Word; why: string; step: string; cameBack: string; runsOut: string; message: string; /** Why the decision that stands cannot go on; empty: it can. */ cannot: string; minutes: number; /** Id of the number. */ by?: string };
 export const LEAST_MINUTES = 20;
 const MOST_MINUTES = 120;
 const EMPTY = /^(?:none|nothing|no|unknown|n\/a|-|empty)?\.?$/i;
@@ -187,31 +189,35 @@ export function readAnswer(text: string, list: Fact[]): Answer | { bad: string }
   const say = (k: string, n: number): string => { const t = typeof v[k] === 'string' ? short(v[k], n) : ''; return EMPTY.test(t) ? '' : t; };
   const word = DECISIONS.find((d) => d === String(v.decision ?? '').trim().toUpperCase());
   if (!word) return { bad: `no such decision: ${short(String(v.decision ?? 'none'), 40)}` };
-  const step = say('first_step', 240), why = say('why', 200);
-  if (word !== 'CONTINUE' && word !== 'GIVE UP' && !step) return { bad: `${word} without a first step` };
+  const step = say('first_step', 240), why = say('why', 200), message = say('message', 400);
+  if (SETS.includes(word) && !step) return { bad: `${word} without a first step` };
+  if (word === 'ASK FOR HELP' && !message) return { bad: 'ASK FOR HELP without a message' };
   const by = String(v.measured_by ?? '').replace(/[[\]\s]/g, ''), known = list.find((f) => f.id === by), m = Number(v.look_after_minutes);
-  return { word, why, step, cameBack: say('came_back', 200), runsOut: say('runs_out', 200), cannot: say('cannot', 160), minutes: Math.min(MOST_MINUTES, Math.max(LEAST_MINUTES, Number.isFinite(m) ? Math.round(m) : LEAST_MINUTES)), ...(known ? { by } : {}) };
+  return { word, why, step, cameBack: say('came_back', 200), runsOut: say('runs_out', 200), message, cannot: v.can_go_on === false ? say('cannot', 160) : '', minutes: Math.min(MOST_MINUTES, Math.max(LEAST_MINUTES, Number.isFinite(m) ? Math.round(m) : LEAST_MINUTES)), ...(known ? { by } : {}) };
 }
 
 // ----- what follows -----
 
 /** The lead and the team get at most one message of a look back in this time (ticks). */
 export const HELP_EVERY = 60 * TICKS_A_MINUTE;
+/** A decision is given up before its test time at most once in this time (ticks): looking back often must not become changing often. */
+export const EARLY_EVERY = 60 * TICKS_A_MINUTE;
+const since = (tick: number | undefined, now: number): number => (tick === undefined || now < tick ? Infinity : now - tick); // an older save: as if never
 /** Tasks made for one decision, at most. */
 export const MAX_TRIES = 2;
 
 export type Taken = { decision: Decision; /** The standing one it ended before its time. */ early?: Decision; /** Wanted, but the standing decision goes on. */ held?: Word; /** One message to the team. */ message?: string };
-/** Takes an answer into what is kept (changed in place). A decision that stands is replaced only when its test time is over (then it is judged already) or it cannot go on. */
+/** Takes an answer into what is kept (changed in place). A decision that stands was not judged when the question was asked: it is replaced only when it cannot go on. */
 export function take(s: Stored, a: Answer, list: Fact[], now: { at: number; tick: number }): Taken {
-  const old = standing(s), stands = old && !testDue(old, now.tick), leaves = a.word !== 'CONTINUE' && a.word !== 'ASK FOR HELP';
-  const held = stands && leaves && !a.cannot ? a.word : undefined, word = held ? 'CONTINUE' : a.word;
+  const old = standing(s), leaves = a.word !== 'CONTINUE' && a.word !== 'ASK FOR HELP';
+  const held = old && leaves && (!a.cannot || since(s.earlyTick, now.tick) < EARLY_EVERY) ? a.word : undefined, word = held ? 'CONTINUE' : a.word;
   const fact = list.find((f) => f.id === a.by);
-  const d: Decision = { id: (s.decisions.at(-1)?.id ?? 0) + 1, at: now.at, tick: now.tick, word, why: a.why, step: held ? '' : a.step, runsOut: a.runsOut, minutes: a.minutes, tries: 0,
+  const d: Decision = { id: (s.decisions.at(-1)?.id ?? 0) + 1, at: now.at, tick: now.tick, word, why: a.why, step: held ? '' : word === 'ASK FOR HELP' ? a.message : a.step, runsOut: a.runsOut, minutes: a.minutes, tries: 0,
     ...(fact?.gauge ? { what: fact.what!, gauge: fact.gauge, ...(fact.value === undefined ? {} : { then: fact.value }) } : {}) };
   let early: Decision | undefined, message: string | undefined;
-  if (old && leaves && !held) { old.ended = a.cannot || a.why || a.word; if (stands) early = old; }
+  if (old && leaves && !held) { old.ended = a.cannot; early = old; s.earlyTick = now.tick; }
   if (triedTwice(s, d)) d.again = true;
-  if (word === 'ASK FOR HELP' && !(s.helpTick !== undefined && now.tick >= s.helpTick && now.tick - s.helpTick < HELP_EVERY)) { message = a.step; s.helpTick = now.tick; }
+  if (word === 'ASK FOR HELP' && since(s.helpTick, now.tick) >= HELP_EVERY) { message = a.message; s.helpTick = now.tick; }
   s.decisions = [...s.decisions, d].slice(-KEPT);
   if (old && !old.ended && !s.decisions.includes(old)) s.decisions[0] = old; // what stands is never forgotten
   return { decision: d, ...(early ? { early } : {}), ...(held ? { held } : {}), ...(message ? { message } : {}) };

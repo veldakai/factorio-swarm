@@ -40,10 +40,11 @@ export function fileDecisions(gameDir: string, agent: string, game?: string): De
 export const fileSettings = (gameDir: string) => (): Settings => { let text: string | undefined; try { text = fs.readFileSync(path.join(reflectDir(gameDir), 'settings.json'), 'utf8'); } catch { /* none: the defaults */ } return settingsOf(text); };
 
 /** The facts from a process of its own. */
-export function factsProcess(q: FactsAsk, signal: AbortSignal, script = fileURLToPath(new URL('./reflect-facts.ts', import.meta.url))): Promise<FactsGot> {
+export function factsProcess(q: FactsAsk, signal: AbortSignal, ms = FACTS_MS): Promise<FactsGot> {
+  const script = fileURLToPath(new URL('./reflect-facts.ts', import.meta.url));
   return new Promise((ok, bad) => {
-    execFile(process.execPath, [script, JSON.stringify(q)], { timeout: FACTS_MS, killSignal: 'SIGKILL', signal, maxBuffer: 4 << 20 }, (e, out) => {
-      if (e) return bad(new Error(e.killed ? `the facts took over ${FACTS_MS / 1000} s` : `the facts could not be read: ${e.message.split('\n').at(-1)!.slice(0, 160)}`));
+    execFile(process.execPath, [script, JSON.stringify(q)], { timeout: ms, killSignal: 'SIGKILL', signal, maxBuffer: 4 << 20 }, (e, out) => {
+      if (e) return bad(new Error(e.killed ? `the facts took over ${ms / 1000} s` : `the facts could not be read: ${e.message.split('\n').at(-1)!.slice(0, 160)}`));
       try { ok(JSON.parse(out) as FactsGot); } catch { bad(new Error('the facts were not whole')); }
     });
   });
@@ -136,7 +137,7 @@ export class Reflection {
       d.spend?.(usd);
       const cost = { 'swarm.reflect_facts_ms': factsMs, 'gen_ai.response.model': r.model, 'gen_ai.usage.input_tokens': r.usage.input, 'gen_ai.usage.output_tokens': r.usage.output, 'gen_ai.usage.cache_read.input_tokens': r.usage.cacheRead, 'gen_ai.usage.cache_creation.input_tokens': r.usage.cacheWrite, 'swarm.cost_usd': usd, 'swarm.reflect_question': user.slice(0, 6000), 'swarm.reflect_answer': r.text.slice(0, 2000) };
       if ('bad' in a) { this.note('reflect_failed', { look: kind, reason: a.bad, ms: this.now() - from, ...tokens }); close('no answer', { ...cost, 'swarm.reflect_reason': a.bad }); return undefined; }
-      this.note('reflect_answer', { look: kind, word: a.word, ms: this.now() - from, facts_ms: factsMs, ...tokens, came_back: a.cameBack, runs_out: a.runsOut, why: a.why, first_step: a.step });
+      this.note('reflect_answer', { look: kind, word: a.word, ms: this.now() - from, facts_ms: factsMs, ...tokens, came_back: a.cameBack, runs_out: a.runsOut, why: a.why, first_step: a.step, ...(a.message ? { message: a.message } : {}) });
       close('answered', { ...cost, 'swarm.reflect_word': a.word });
       return { answer: a, facts: got.facts };
     } catch (e) {
