@@ -77,9 +77,10 @@ const BY_NESTS = /; missing for that: /;
 type Calls = { /** Calls that cut a tool (failed: and ended without a mend) or may still do so. */ cuts: { by: string; at: number; failed?: boolean }[]; /** When the cap was last said. */ said?: number; shut: (Pos & { until: number; surface: string })[] };
 const callsFile = (dir: string) => path.join(dir, 'line-calls.json');
 function readCalls(dir: string, now: number): Calls {
-  let c: Calls;
-  try { c = JSON.parse(fs.readFileSync(callsFile(dir), 'utf8')) as Calls; } catch { c = { cuts: [], shut: [] }; }
-  return { ...c, cuts: c.cuts.filter((x) => now - x.at < CUTS_MS), shut: c.shut.filter((x) => x.until > now) };
+  let c: Partial<Calls> = {};
+  try { c = (JSON.parse(fs.readFileSync(callsFile(dir), 'utf8')) as Partial<Calls> | null) ?? {}; } catch { /* missing or damaged: starts empty */ }
+  const cuts = Array.isArray(c.cuts) ? c.cuts : [], shut = Array.isArray(c.shut) ? c.shut : [];
+  return { said: c.said, cuts: cuts.filter((x) => now - x.at < CUTS_MS), shut: shut.filter((x) => x.until > now) };
 }
 function writeCalls(dir: string, c: Calls): void {
   const tmp = `${callsFile(dir)}.${process.pid}.tmp`;

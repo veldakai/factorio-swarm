@@ -1086,3 +1086,17 @@ test('after 6 cut tools that mended nothing no call cuts one until the oldest is
   assert.equal(await call(), true);
   s.end();
 });
+
+test('a missing, empty or damaged line-calls.json starts empty: the cut is still called', async () => {
+  for (const text of [undefined, '', '{', '{}', 'null', '[]', '{"shut":[]}', '{"cuts":5,"shut":{}}']) {
+    const s = setup(), t0 = s.clock.t;
+    if (text !== undefined) fs.writeFileSync(path.join(s.dir, 'line-calls.json'), text);
+    await s.lose(trunk(0, t0 - PRESS_MS));
+    await s.stand('kit', { x: 0, y: 0 });
+    const k = mender(s, 'kit', hands({ x: 0, y: 0 }, BAG()), { now: () => s.clock.t });
+    await s.board.losses('kit', (b) => k.m.judge(b));
+    assert.equal((await s.open()).filter((l) => l.by === 'kit').length, 1, String(text));
+    await k.m.drop();
+    s.end();
+  }
+});
