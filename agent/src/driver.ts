@@ -12,7 +12,8 @@ import type { ScienceJob } from './science.ts';
 import type { Reflection } from './reflect-run.ts';
 import { ordersBeside } from './reflect.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
-import type { Chest } from './chests.ts';
+import { namedItems, type Chest } from './chests.ts';
+import { PLAIN_CHEST } from './store.ts';
 import { itemsOf, lookedLongAgo, madeItem, madeOn, noteBlocked, noteMade, restsFor, type Planets } from './planets.ts';
 import { DRILLS_SEEN, DRILLS_TICKS, entityNames, evaluate, rateFrames, STOCK_MINUTES, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
@@ -24,8 +25,9 @@ import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
-import { goOnText, gotSomethingDone, OrderPace, placesOf, refuseBlocked, sameReason, type Seen } from './order-pace.ts';
-import { FIRST, isMet, needIn, needLine, needRule, type Known, type Need, type NeedRule } from './needs.ts';
+import { goOnText, gotSomethingDone, linesLeft, OrderPace, placesOf, refuseBlocked, sameReason, type Seen } from './order-pace.ts';
+import { FIRST, isMet, needIn, needLine, needRule, needWords, sameNeed, type Known, type Need, type NeedRule } from './needs.ts';
+import type { Wanted } from './projects.ts';
 import { headline, type Msg } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { stillAboard, type Away } from './whereabouts.ts';
@@ -95,6 +97,10 @@ export type DriverOptions = {
   where?: () => Promise<Pos | undefined>;
   /** What the whole team saw in chests (chests.ts allTeamChests): a product they hold plenty of needs no more making. */
   chests?: () => Promise<Chest[]>;
+  /** How many of an item the robots' store on this planet holds; undefined: it could not be read. Quiet. */
+  inStore?: (item: string) => Promise<number | undefined>;
+  /** What is used up next on this planet, in words (science.ts). */
+  runsOut?: () => Promise<string | undefined>;
   /** The refuel round (tops up every remembered burner machine and hovers it). Run by the final sequence when a final check is open and there is no upkeep (with upkeep, upkeep.supply is the one code path); its result goes on the span. */
   refuelRound?: () => Promise<unknown>;
   /** The fuel upkeep rung (agent/src/upkeep.ts): run between model steps, one line to the model when it acted. Without it nothing is refuelled unasked. */
@@ -639,9 +645,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (open) knownOrders.keep(open);
     return open ?? [];
   };
-  /** Not resting after MAX_ORDER_TURNS; a rest that is over is forgotten. */
+  /** Not resting after a block or MAX_ORDER_TURNS; a rest that is over is forgotten. */
   const awake = async (texts: string[]): Promise<string[]> => {
-    pace.wake(await gameTick());
+    const tick = await gameTick();
+    pace.wake(tick);
+    for (const x of texts) if (pace.blocked(x) && await cameSince(x, tick)) pace.come(x);
     return texts.filter((x) => !pace.resting(x));
   };
   const ordersSeen = new Set<string>(); // orders that stood in a prompt of this run
@@ -669,7 +677,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   /** withFirst: the orders too. carry: the project or review as well, for an agent with nothing of its own to do. Ghosts seen somewhere are no job
    *  beside an open order: on 2026-12-25 they led otto 300 tiles away from one, twice. */
-  const openDuties = async (withFirst = true, carry = withFirst): Promise<string[]> => { const job = carry ? await carryJob() : undefined; const attack = await o.attack?.line(), t = await gameTick(), ordered = await orderTexts().then(awake).then((l) => l.length > 0, () => false), drawn = ordered ? undefined : ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(job ? [job.line] : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
+  const openDuties = async (withFirst = true, carry = withFirst): Promise<string[]> => { const job = carry ? await carryJob() : undefined; const attack = await o.attack?.line(), t = await gameTick(), orders = await orderTexts(), ordered = await awake(orders).then((l) => l.length > 0, () => false), rest = ordered ? undefined : await restLine(orders, t), drawn = ordered ? undefined : ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(withFirst ? await firstJobs() : []), ...(job ? [job.line] : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
     const tech = own<{ current: { name: string } | null; researched?: string[] }>('technologies'), hud = own<{ name: string } | null>('research');
@@ -886,7 +894,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const waitedFor = (order: string, here: Away): boolean => {
     const text = textOf(order), ship = /space platform ("(?:[^"\\]|\\.)*")/.exec(here.text)?.[1];
     if (names(text, [here.over!])) return true;
-    return !pace.resting(order) && (tellsToTravel(text) || (!!ship && names(text, [JSON.parse(ship) as string])));
+    return (!pace.resting(order) || pace.blocked(order)) && (tellsToTravel(text) || (!!ship && names(text, [JSON.parse(ship) as string])));
   };
   const doubted = new Map<string, string>(); // order text -> what its next task is told, because it was reported done aboard; once per order and process
   const wakeDue = (): boolean => !!o.stay && Date.now() - turns.lastAt >= (o.stay.helpEveryMs ?? STAND_BY_MS);
@@ -913,6 +921,42 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const bag = new Map<string, number>();
     for (const s of own<{ name: string; count: number }[]>('inventory') ?? []) bag.set(s.name, (bag.get(s.name) ?? 0) + s.count);
     return { bag, researched: researched(), chests: chests ? await o.chests?.().catch(() => []) ?? [] : [], now: Date.now(), fights: !!o.combat?.held?.(), madeOn: (item) => madeOn(planets, off()?.surface ?? HOME, item) };
+  };
+  /** What an order that rests after a block waits for: want, how many there were then (had), the machines its report speaks of that did not work. looked: the tick of the last count. */
+  type Block = { tick: number; looked: number; want?: Wanted; had?: number; broken: string[] };
+  const blockOf = new Map<string, Block>();
+  const fetched = new Set<string>(); // order text and item: a block for want of it, while it lay there, had its one task at once
+  /** In the bag, the chests the team saw and the robots' store. Undefined: the store could not be read. */
+  const stockOf = async (item: string): Promise<number | undefined> => {
+    const { bag, chests } = await knownNow(true), store = o.inStore ? await o.inStore(item).catch(() => undefined) : 0;
+    if (store === undefined) return undefined;
+    // a chest of a robot network is in the store's count
+    return (bag.get(item) ?? 0) + store + chests.reduce((n, c) => n + (c.feeds || (o.inStore && !PLAIN_CHEST.test(c.name)) ? 0 : c.items[item] ?? 0), 0);
+  };
+  const lookedAt = (key: string) => memory.recall<{ name?: string; type?: string; status?: string; position?: Pos }>('at', key, { tick: 0, wall: 0 });
+  /** The machines a report speaks of, by their place when it gives one, else by name, that did not work when looked at. With an item named only machines of that name. */
+  const brokenIn = (report: string, want?: Wanted): string[] => {
+    const at = [...report.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) })), named = namedItems(report, []);
+    return memory.keys('at').filter((k) => { const v = lookedAt(k)?.value; return !!v?.status && v.status !== 'working' && !!v.position && (want?.kind !== 'item' || want.what === v.name) && (at.length ? at.some((p) => Math.hypot(p.x - v.position!.x, p.y - v.position!.y) <= 2) : named.has(v.name ?? '')); });
+  };
+  /** The thing the block named is there now, and was not then: enough of the item, the technology, or the machine works. What was there already ends no rest: it was no help. */
+  const cameSince = async (x: string, tick: number): Promise<boolean> => {
+    const b = blockOf.get(x);
+    if (!b) return false;
+    if (b.broken.some((k) => { const f = lookedAt(k); return !!f && f.tick > b.tick && f.value.status === 'working'; }) || await needCame(x) || (!b.want?.count && pace.gotNew(x, goodsNow()))) return true;
+    if (b.want?.kind === 'technology') return researched().includes(b.want.what);
+    if (b.want?.kind !== 'item' || (tick >= b.looked && tick - b.looked < CHESTS_EVERY_TICKS)) return false;
+    b.looked = tick;
+    const n = await stockOf(b.want.what), enough = b.want.count ?? 1, had = b.had;
+    if (n !== undefined) b.had ??= n;
+    return n !== undefined && had !== undefined && had < enough && n >= enough;
+  };
+  /** For an agent whose orders all rest: which, until when, and the other work in its order. */
+  const restLine = async (orders: string[], tick: number): Promise<string | undefined> => {
+    const resting = orders.filter((x) => pace.blocked(x));
+    if (!resting.length || off()?.aboard) return undefined;
+    const runs = await o.runsOut?.().catch(() => undefined);
+    return `${resting.map((x) => { const want = blockOf.get(x)?.want; return `Order ${idOf(x)} rests until ${want ? `${needWords(want)} is there` : 'what it waits for is there'}, at most ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do not work on it now. Other work comes in this order: 1. an attack on the base, guns without magazines; 2. what runs out next${runs ? `: ${runs}` : ''}; 3. the pack the labs lack most.`;
   };
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
   const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
@@ -960,7 +1004,16 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     taskEnded = false;
     arrivedFor.delete(text);
     if (r.kind !== 'claim' && waits.startsWith(FIRST)) triedFor.set(text, begun);
-    pace.ended(text, { start, tick: await gameTick(), did: (r.kind === 'claim' && r.claim.status === 'goes_on') || gotSomethingDone(r.messages, text, pace.been(text)), places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
+    const did = (r.kind === 'claim' && r.claim.status === 'goes_on') || gotSomethingDone(r.messages, text, pace.been(text)), over = await gameTick();
+    const claim = r.kind === 'claim' && r.claim.status === 'blocked' ? r.claim : undefined, want = claim && needIn(claim, need);
+    // Work was done, lines of it are left and it is not stopped by the same thing again: only a part is blocked, the order goes on.
+    const part = did && !!claim && linesLeft(text, claim.reason).length > 0 && !(want && need && sameNeed(want, need));
+    // What it waits for lies there already: the next task is told to fetch it (needLine), once.
+    const had = want?.kind === 'item' ? await stockOf(want.what).catch(() => undefined) : undefined, there = had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
+    const blocked = !!claim && !part && !(there && !fetched.has(key));
+    if (there) fetched.add(key);
+    if (blocked) blockOf.set(text, { tick: over, looked: over, ...(want ? { want } : {}), broken: brokenIn(`${claim.reason} ${claim.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) });
+    pace.ended(text, { start, tick: over, did, blocked, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
     if (early) { doubted.set(text, early); pace.forget(text); } // not reported: it gets one more task at once
     // The same order posted again meanwhile has another id: the report goes to the one that stands now.
@@ -1098,8 +1151,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const due = () => !here.aboard && (awayFor !== here.surface || wakeDue());
     if (chat || attacked || due()) {
       awayFor = here.surface;
-      const attack = await o.attack?.line();
-      await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now. Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(here.aboard ? [] : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
+      const attack = await o.attack?.line(), orders = await orderTexts(), rest = (await awake(orders)).length ? undefined : await restLine(orders, await gameTick());
+      await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now. Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard ? [] : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
         { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': chat ? 'chat' : attacked ? 'attack' : 'timer' } });
       return;
     }

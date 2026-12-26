@@ -701,9 +701,11 @@ and on another planet). Code: `agent/src/order-pace.ts` and `orderTurn` in `agen
 | | |
 | --- | --- |
 | Something got done | A tool changed the world (`WORK_TOOLS` in `agent/src/tool-work.ts`; a dry run does not), also one that failed after it got items or placed parts, or a walk ended within 5 tiles of a place the order names as `x,y` where none of its tasks was before in this run. Looks and time do not count. The order goes on at once, before units, help and free play |
-| Nothing got done | Again after 1, 2, then every 5 game minutes. After 5 such tasks in a row it rests 10 minutes, out of every prompt |
-| The wait ends early | What the last report said was missing is there, and was not at the end of the last task: a new item in the bag, or a new product in a machine or chest looked at before. Also a teammate's message that names it or the order's id. The next wait is the longer one all the same when that task got nothing done. The 10 minute rest does not end early |
-| Aboard a platform | After a task that got nothing done only an arrival, one of the three above, or another task in between brings it back, not the time |
+| Ended as blocked | It rests, out of every prompt, until what it named is there, at most 10 game minutes. There means: the bag, the chests the team saw and the robots' store together reach the number and did not at the block (counted every 30 s), the technology is researched, or a named machine that stood is seen working. A teammate's message ends no rest. Two blocks do not rest: the thing lay there already (one task at once to fetch it, once), or work was done and the reason leaves lines of the order open. An order posted anew or changed is new and comes at once. After a restart a resting order is offered once more |
+| While all its orders rest | The prompts say which rest and until when, and the order of other work: an attack or guns without magazines, what runs out next (used beyond made against the stock), the pack the labs lack |
+| Nothing got done, not blocked | Again after 1, 2, then every 5 game minutes. After 5 such tasks in a row it rests 10 minutes, out of every prompt |
+| That wait ends early | What the last report said was missing is there, and was not at the end of the last task: a new item in the bag, or a new product in a machine or chest looked at before. Also a teammate's message that names it or the order's id. The next wait is the longer one all the same when that task got nothing done. The 10 minute rest does not end early |
+| Aboard a platform | After a task that got nothing done or was blocked only an arrival, one of the above, or another task in between brings it back, not the time |
 | At most | 12 tasks an hour for one order |
 | Between two of its tasks | A broken line, lost buildings, a belt jam, an empty research queue or low turrets get their turn first. An attack, chat and an `URGENT` order reach it inside the task |
 | Teammates' requests | After the needs above, open requests of teammates get one turn between two of its tasks: at once for a new one, again after 4 more order tasks for one that was not met (also when it is made again in the same words). After 2 turns that met nothing within 8 order tasks there is none for anybody until the older one is 8 tasks ago. On another planet or a platform only what was asked there counts. The cap of 8 help turns for requests does not count these, and no unit is taken |
@@ -720,14 +722,15 @@ What an order waits for is kept with it on the board (`needs`, one for each agen
 that leaves one writes `order_waits` with the count to `events.jsonl`. The other
 counts and waits are kept for one run, not over a restart. A platform that arrives over the planet
 the agent stands on is not noticed. Model calls in a simulated hour with one order nobody can do
-(6 calls a task, 4 for any other):
+(6 calls a task, 4 for any other), before and after blocked orders rest:
 
 | Where, length of its tasks | Before | Now |
 | --- | --- | --- |
-| At home, 30 s | 146 | 144 |
-| At home, 90 s | 136 | 132 |
-| On Vulcanus, 30 s | 96 | 88 |
-| On Vulcanus, 90 s | 86 | 100 |
+| At home, 30 s | 144 (12 order tasks) | 108 (6) |
+| At home, 90 s | 124 (10) | 104 (6) |
+| On Vulcanus, 30 s | 88 (12) | 64 (6) |
+| On Vulcanus, 90 s | 72 (10) | 60 (6) |
+| On Vulcanus, 60 s, some work done each time, a teammate writes of the item | 104 (12) | 60 (6) |
 
 A teammate asks at minute 3 of a long order that goes forward; minutes until the request is met by a
 turn of one minute, in 120 simulated minutes:

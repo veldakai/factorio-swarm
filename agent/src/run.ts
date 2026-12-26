@@ -31,7 +31,7 @@ import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
 import { bodyPlaces, namesChests } from './chest-hint.ts';
 import { bagDuty, robotsBring } from './bag-duty.ts';
-import { inStore, namesStore, networksOf } from './store.ts';
+import { inStore, namesStore, networksOf, PLAIN_CHEST } from './store.ts';
 import { BagLog, teamBodies } from './bodies.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
@@ -765,6 +765,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         where: async () => (await hands.self()).position,
         outgrown: async () => Math.max(stageOfBase(chain, memory, await tick()), d.agentDir && gameId && a.team ? teamStage(d.agentDir, (d.agentNames ?? []).filter((n) => n !== a.agent), gameId, chain) : 0) > stage,
         ...(team_ ? { chests: async () => allTeamChests(team_, a.agent, memory, await tick()) } : {}),
+        inStore: async (item) => { const v = await networksOf(hands); return v && inStore(v, item); }, ...(science ? { runsOut: () => science!.runsOut() } : {}),
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); }, ...(team_ ? { share: async () => teamBodies(team_, a.agent, conn.memory!, await conn.tick!()) } : {}) }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
@@ -857,9 +858,6 @@ export async function teamPacks(o: { agent: string; memory: Memory; tick: number
   for (const { items } of held) for (const [item, n] of Object.entries(items)) if (item.endsWith('-science-pack')) packs[item] = (packs[item] ?? 0) + n;
   return { packs, labsSeen: Object.keys(labs).length > 0 };
 }
-
-/** A chest that no robot network counts. */
-const PLAIN_CHEST = /^(wooden|iron|steel)-chest$/;
 
 /** So many of a pack seen in chests and labs are enough to say that somebody has it. */
 const HELD_PACKS = 50;

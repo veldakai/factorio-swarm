@@ -294,18 +294,18 @@ test('a task that ends with an order open is followed by that order; only its en
   assert.deepEqual(ended, [['p650', 'done', 'turn 2']]);
 });
 
-test('stay mode: an order comes before mending, a second one does not wait for the first, and each rests after its tries', async () => {
+test('stay mode: an order comes before mending, a second one does not wait for the first, and each rests ten minutes after a block', async () => {
   const prompts: string[] = [], texts: string[] = [], ac = new AbortController();
   await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 + prompts.length * 3600 }, signal: ac.signal, // a task takes a minute
     stay: {}, mend: async () => 'Build the turret again.',
     orders: async () => ['p1: NOW a1: first', 'p2: NOW a1: second'],
     orderEnded: async (id, _claim, text) => { texts.push(`${id} ${text}`); },
-    runOne: async (goal) => { if (prompts.push(goal) === 2 * 2 * MAX_ORDER_TURNS + 4) ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'blocked', reason: 'no steel' }, messages: [] } as any; } });
+    runOne: async (goal) => { if (prompts.push(goal) === 26) ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'blocked', reason: 'no steel' }, messages: [] } as any; } });
   const which = prompts.map((p) => p.match(/Your task now is this order[^\n]*?(first|second)/)?.[1]).filter(Boolean);
   assert.match(prompts[0]!, /this order[^\n]*first/);
   assert.match(prompts[1]!, /this order[^\n]*second/);
-  assert.equal(which.filter((x) => x === 'first').length, MAX_ORDER_TURNS);
-  assert.equal(which.filter((x) => x === 'second').length, MAX_ORDER_TURNS);
+  assert.equal(which.filter((x) => x === 'first').length, 3, 'in 26 minutes');
+  assert.equal(which.filter((x) => x === 'second').length, 3);
   assert.equal(texts[0], 'p1 NOW a1: first');
 });
 

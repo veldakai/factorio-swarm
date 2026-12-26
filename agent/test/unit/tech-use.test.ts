@@ -512,7 +512,7 @@ test('with an order of the owner nobody is given a review or an upgrade', async 
   const r = await hour({ order: true });
   assert.ok(r.turns.some((t) => t.what === 'order'));
   const first = r.turns.findIndex((t) => t.what === 'review' || t.what === 'use');
-  assert.ok(first < 0 || r.turns.slice(0, first).filter((t) => t.what === 'order').length >= 5, 'only once the order rests');
+  assert.ok(first < 0 || r.turns.slice(0, first).filter((t) => t.what === 'order').length >= 2, 'only once the order rests for both');
 });
 
 test('a stopped science line gets the free turns before any review or upgrade', async () => {

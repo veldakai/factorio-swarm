@@ -27,6 +27,8 @@ export async function lookAtStore(h: StoreHands, read: typeof readRobots = readR
 }
 
 const holds = (n: RobotView['networks'][number], item: string): number => n.items.reduce((s, i) => s + (i.name === item ? i.count : 0), 0);
+/** A chest that no robot network counts. */
+export const PLAIN_CHEST = /^(wooden|iron|steel)-chest$/;
 /** How many of the item all networks together hold. */
 export const inStore = (v: RobotView, item: string): number => v.networks.reduce((s, n) => s + holds(n, item), 0);
 

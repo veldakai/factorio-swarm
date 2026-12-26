@@ -254,7 +254,7 @@ test('without the field the need comes from the reason', async (t) => {
   const dir = tmp();
   try {
     await orderOf(dir, 'mira', 'upgrade the furnaces');
-    const r = await play(t, dir, 'mira', { minutes: 3, act: () => ({ claim: blocked('Cannot go on: no stone-brick left.') }) });
+    const r = await play(t, dir, 'mira', { minutes: 13, act: () => ({ claim: blocked('Cannot go on: no stone-brick left.') }) });
     assert.match(r.tasks[1]!.prompt, /FIRST get what it waits for: stone-brick\. No chest known holds it/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -264,7 +264,7 @@ test('the third time gives one message, also over a restart, and the agent works
   try {
     await orderOf(dir, 'mira', 'upgrade the furnaces\nthen lay the belt');
     const act = () => ({ claim: blocked('Still no bricks, the belt waits for them.', 'stone-brick 400') });
-    const a = await play(t, dir, 'mira', { minutes: 5, act }), b = await play(t, dir, 'mira', { minutes: 8, act });
+    const a = await play(t, dir, 'mira', { minutes: 40, act }), b = await play(t, dir, 'mira', { minutes: 40, act });
     assert.ok(a.tasks.length > NAMED_ENOUGH && b.tasks.length > NAMED_ENOUGH, `${a.tasks.length} ${b.tasks.length}`);
     const said = await messages(dir);
     assert.equal(said.length, 1, said.join(' | '));
@@ -275,18 +275,18 @@ test('the third time gives one message, also over a restart, and the agent works
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('goes_on is no block: the order goes on at once however often, also after a task that only looked; blocked waits', async (t) => {
-  const gaps = async (claim: FinishClaim) => {
+test('goes_on is no block: the order goes on at once however often, also after a task that only looked; blocked rests', async (t) => {
+  const gaps = async (claim: FinishClaim, minutes = 9) => {
     const dir = tmp();
     try {
       await orderOf(dir, 'mira', 'lay the belt');
-      const r = await play(t, dir, 'mira', { minutes: 9, act: () => ({ did: false, claim }) });
+      const r = await play(t, dir, 'mira', { minutes, act: () => ({ did: false, claim }) });
       return { gaps: r.tasks.slice(1).map((x, i) => x.from - r.tasks[i]!.to), last: r.tasks.at(-1)!.prompt, need: new Board(dir).read()[0]!.needs, notes: new Board(dir).read()[0]!.notes };
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };
-  const on = await gaps(goesOn('half of it lies')), no = await gaps(blocked('no belts'));
+  const on = await gaps(goesOn('half of it lies')), no = await gaps(blocked('no belts'), 24);
   assert.ok(on.gaps.length > 5 && on.gaps.every((g) => g === 0), on.gaps.join());
-  assert.ok(no.gaps[0]! >= 1 && no.gaps[1]! >= 2, no.gaps.join());
+  assert.ok(no.gaps[0]! >= 10 && no.gaps[1]! >= 10, no.gaps.join());
   assert.equal(on.need, undefined);
   assert.equal(on.notes!.length, 1, 'the order stays open with the note');
   assert.match(on.last, /"half of it lies"\. Do not repeat what is done, go on with what is still open\. When all of it/);
@@ -356,7 +356,7 @@ test('a whole run: waits_for of the model reaches the board, and the next task o
     fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ ...charter, name: 'c' }));
     const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
       sent.push(JSON.parse(JSON.stringify(req.messages)));
-      if (sent.length > 2) ctl.abort();
+      if (sent.length > 20 || (sent.length > 2 && /FIRST get/.test(JSON.stringify(req.messages[0])))) ctl.abort(); // other turns come while the order rests
       const r = sent.length === 1 ? calls([['craft', { recipe: 'iron-gear-wheel', count: 1 }]]) : calls([['finish_task', { status: 'blocked', reason: 'Only 3 of 27 stand.', waits_for: 'stone-brick 400' }]]);
       return { ...r, content: r.content.map((b) => ({ ...b, id: `call${sent.length}` })), model: 'claude-sonnet-5-5' };
     } } as never;
@@ -364,15 +364,45 @@ test('a whole run: waits_for of the model reaches the board, and the next task o
     const stop = setTimeout(() => ctl.abort(), 30_000);
     await executeRun({ agent: 'mira', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 50 }, {
       model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(boardDir),
-      connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => (tick += 10), place: async () => ({ surface: 'vulcanus' }), onPlace: () => {} }) } as any);
+      connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => (tick += sent.length > 1 ? 4000 : 10), place: async () => ({ surface: 'vulcanus' }), onPlace: () => {} }) } as any);
     clearTimeout(stop);
     const b = new Board(boardDir), id = b.read()[0]!.id;
     assert.deepEqual([b.need(id, 'mira')!.what, b.need(id, 'mira')!.count], ['stone-brick', 400]);
-    assert.match(JSON.stringify(sent[2][0]), /Your task now is this order.*FIRST get what it waits for: 400 stone-brick\. No chest known holds it/);
+    assert.match(JSON.stringify(sent.at(-1)[0]), /Your task now is this order.*FIRST get what it waits for: 400 stone-brick\. No chest known holds it/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the tool says it in few words', () => {
   const spec = defaultTools().specs().find((s) => s.name === 'finish_task')!;
   assert.ok(JSON.stringify(spec).length < 1250, String(JSON.stringify(spec).length));
+});
+
+test('a whole run: the rest after a block ends when the robots\' store holds the item, and the prompts meanwhile name what runs out next', { timeout: 60_000 }, async () => {
+  const dir = tmp(), boardDir = path.join(dir, 'board'), ctl = new AbortController(), sent: { text: string; tick: number }[] = [];
+  try {
+    await orderOf(boardDir, 'mira', 'upgrade the furnaces');
+    fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ ...charter, name: 'c' }));
+    let tick = 100, bricks = 0;
+    const fh = fakeHands(), memory = new Memory(), all = { free: 9, all: 9 };
+    memory.moveTo('vulcanus');
+    memory.remember('production_10m', 'me', { frame: '10m', rows: [{ item: 'steel-plate', produced: 116, consumed: 283 }] }, { tick, wall: Date.now() });
+    (fh.hands.looks as any).p = { name: 'mira', bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ ports: [], chests: [], networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'stone-brick', count: bricks }] }] }) }) } };
+    const orders = () => sent.filter((x) => /Your task now is this order/.test(x.text));
+    const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
+      sent.push({ text: JSON.stringify(req.messages[0]), tick });
+      if (sent.length > 1) bricks = 400;
+      if (orders().length > 1 || sent.length > 20) ctl.abort();
+      const r = calls([['finish_task', { status: 'blocked', reason: 'Only 3 of 27 stand.', waits_for: 'stone-brick 400' }]]);
+      return { ...r, content: r.content.map((b) => ({ ...b, id: `call${sent.length}` })), model: 'claude-sonnet-5-5' };
+    } } as never;
+    const stop = setTimeout(() => ctl.abort(), 30_000);
+    await executeRun({ agent: 'mira', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 50 }, {
+      model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(boardDir),
+      connect: async () => ({ hands: fh.hands, close: () => {}, memory, tick: async () => (tick += 20), place: async () => ({ surface: 'vulcanus' }), onPlace: () => {} }) } as any);
+    clearTimeout(stop);
+    const [first, second] = orders();
+    assert.ok(second, `${sent.length} prompts`);
+    assert.ok(second!.tick - first!.tick < 36_000, `after ${second!.tick - first!.tick} ticks`);
+    assert.match(sent[1]!.text, /rests until 400 stone-brick is there.*2\. what runs out next: steel-plate \(116 made, 283 used a minute\)/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
