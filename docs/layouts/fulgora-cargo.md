@@ -117,7 +117,7 @@ and the ride home.
 
 ## What `build_layout` does not do
 
-The rows of the layouts carry `filter`, `requests` and `slots` as a note for the reader; the tool ignores them. The
-playbook lists each one to set by hand. A group with a roboport is always built before all others, so the start is
+It sets the `filter`, `requests` and `slots` of the rows, but puts nothing into chests or machines: robots, iron
+sticks and efficiency modules go in as the playbook says. A group with a roboport is always built before all others, so the start is
 its own file without one. The tiles x -89 to -86, y 51 to 64 stay free for two mall cells (electromagnetic plants,
 efficiency modules), and x -63.5 at the pipe rows is the only way on foot between north and south.

@@ -18,7 +18,8 @@ A file may give settings once for all its rows instead: `modules` by machine nam
 is only a remark. `area`, `conventions` and `parts` are for the reader.
 
 The plan wins over what somebody set later: another filter, limit or count is set back at the next call. Requests for other
-items stay, and so do module slots that are full with other modules.
+items stay, and so do module slots that are full with other modules. No group is begun while a filter of an earlier
+group is not known to be right.
 
 `liquefaction-nauvis.json`: coal liquefaction on Nauvis at x -212..-178, y 68..94, every entity
 in build order (groups of at most 18), with its water, coal and priming lines. Built and run
@@ -184,15 +185,16 @@ An earlier form with 7 foundries for iron plates and none for steel, on an older
   1. Take up the fast-transport-belt at -78.5,113.5.
   2. Have in the bag what is laid by hand: 2 pipe-to-ground, 8 fast-underground-belt, 10 fast-transport-belt,
      and 25 fast-transport-belt for step 4.
-  3. `build_layout`, all groups from "power" on. Check that the two foundries at y 79.5 cast steel and
-     the other four iron.
+  3. `build_layout`, all groups from "power" on. It also asks for 100 calcite in the chests at -164.5,83.5
+     and -164.5,98.5 (that was not yet run on this block). Check that the two foundries at
+     y 79.5 cast steel and the other four iron.
   4. `upgrade` the belts at x -68.9..-44.1, y 102.5 to fast-transport-belt.
-  5. `chest_request` calcite 100 at -164.5,83.5 and at -164.5,98.5. Wait until both hold it.
+  5. Wait until both chests hold calcite.
   6. Last: turn the belt at -169.5,101.5 from east to north. Nothing old is cut before that; turning
      it east again undoes it.
 - **Group 1 needs no new foundry**, and is only for a base whose steel lies in the robots' store while
   its steel belt is short. The old foundry at -146.5,108.5 made 104 steel a minute, then stood behind
-  4800. The group brings steel to the steel belt (request 300 steel-plate in both chests, and check
+  4800. The group brings steel to the steel belt (`build_layout` asks for 300 steel-plate in both chests; check
   that both inserters have power: the layout brings no pole there); after 25 minutes the stone furnaces had fallen from
   105 to 28 a minute. That frees about 5 plates for each steel.
 - 1000 calcite last the block 70 minutes: about 850 an hour. Without calcite it stops and the ore

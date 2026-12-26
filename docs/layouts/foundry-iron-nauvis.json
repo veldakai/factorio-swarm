@@ -10,7 +10,7 @@
  "upgrade": {"why":"the west half of the furnace plate belt is yellow, 900 a minute: with the plates of the furnaces it carries more. The dead line may stay yellow: 4 iron foundries make 900. Do not make it red while a car stands at -94.1,112: the underground there cannot be swapped and the line would be cut","red_belts":25,"areas_fast_transport_belt":["-68.9,102.1,-44.1,102.9"]},
  "ore_switch": {"what":"last of all: turn the standing red belt at -169.5,101.5 from east to north; the ore then runs past the block and back into its old belt. To undo, turn it east","x":-169.5,"y":101.5,"direction":"north"},
  "groups": [
-  {"name": "steel to the steel belt", "note": "works without any new foundry: the foundry at -146.5,108.5 stands still with a full chest of steel. Set both chests to 300 steel-plate", "entities": [
+  {"name": "steel to the steel belt", "note": "works without any new foundry: the foundry at -146.5,108.5 stands still with a full chest of steel. build_layout asks for 300 steel-plate in both chests", "entities": [
    {"name":"fast-transport-belt","x":-69.5,"y":135.5,"direction":"east"},
    {"name":"fast-inserter","x":-69.5,"y":134.5,"direction":"north"},
    {"name":"fast-inserter","x":-69.5,"y":136.5,"direction":"south"},
@@ -89,7 +89,7 @@
    {"name":"pipe","x":-158.5,"y":76.5},
    {"name":"pipe","x":-159.5,"y":76.5}
   ]},
-  {"name": "calcite", "note": "set each chest to 100 calcite", "entities": [
+  {"name": "calcite", "note": "build_layout asks for 100 calcite in each chest", "entities": [
    {"name":"requester-chest","x":-164.5,"y":83.5},
    {"name":"fast-inserter","x":-164.5,"y":84.5,"direction":"north"},
    {"name":"requester-chest","x":-164.5,"y":98.5},
