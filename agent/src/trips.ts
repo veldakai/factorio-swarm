@@ -165,10 +165,11 @@ export class Trips {
     }
     return this.board;
   }
+  private noted?: Combat;
   /** seen: a combat read the caller has at hand; none is made then. */
   private async look(seen?: Combat): Promise<{ c?: Combat; attacks: Seen[]; turrets: Pos[] }> {
     const c = seen ?? await this.o.read?.().catch(() => undefined);
-    if (c) this.note(c);
+    if (c && c !== this.noted) this.note(this.noted = c); // a read handed on again tells nothing new
     const { attacks, turrets } = await this.team(), now = this.now();
     return { ...(c ? { c } : {}), attacks: [...this.seen, ...attacks].filter((s) => now - s.at <= CALM_MS), turrets };
   }

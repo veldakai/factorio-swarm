@@ -344,3 +344,12 @@ test('barred with a combat read at hand makes none of its own', async () => {
   assert.match(String(await w.trips.barred({ x: 100, y: 50 }, false, w.st.c)), /an attack/);
   assert.equal(reads, 0);
 });
+
+test('a combat read handed on again later does not renew its alerts', async () => {
+  const w = world(), seen = { ...w.st.c, alerts: [alarm(100, 50)] };
+  assert.match(String(await w.trips.barred({ x: 100, y: 50 }, false, seen)), /an attack/);
+  w.st.ms += 29_000;
+  await w.trips.barred({ x: 100, y: 50 }, false, seen);
+  w.st.ms += CALM_MS - 29_000 + 1000;
+  assert.doesNotMatch(String(await w.trips.barred({ x: 100, y: 50 }, false, { ...w.st.c, alerts: [] })), /an attack/);
+});
