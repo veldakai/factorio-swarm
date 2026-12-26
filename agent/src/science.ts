@@ -1,12 +1,15 @@
 // What holds research back: a chain from the labs upstream, built from what this agent has seen (production window, hover looks,
 // chests). The step that holds is the deepest one that waits while its inputs are there or nothing makes them. It gives one line for
-// the state of the team and, in a quiet moment, one job for one agent (spaced on the board). How to solve it is the model's part.
+// the state of the team (from the team's record when it has one, science-team.ts: the same for all) and, in a quiet moment, one job for one agent (spaced on the board). How to solve it is the model's part.
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Hovered } from '../../rig/src/senses.ts';
 import type { ProductionRow, ProductionView } from '../../rig/src/production.ts';
 import type { ResearchView } from '../../rig/src/research.ts';
 import type { Board } from './board.ts';
 import { madeOn, type Planets } from './planets.ts';
+import type { SwitchRecord } from './research-duty.ts';
+import { FLOW_TICKS, flowOf, partsOf, runsOutNext, teamScience } from './science-team.ts';
+import { HOME } from '../../rig/src/place.ts';
 
 /** Ingredient names of each item's recipe. */
 export type Ingredients = (item: string) => string[];
@@ -126,10 +129,38 @@ export function machineFacts(memory: Memory, tick: number): Hovered[] {
   });
 }
 
+/** What the line of the whole team is made with: its record, the packs a technology takes, and how many of these items lie in store on Nauvis (undefined: not to be read now). */
+export type TeamLook = { record: SwitchRecord; packs: (tech: string) => Record<string, number> | undefined; stock: (items: string[]) => Promise<Record<string, number> | undefined> };
 export type ScienceJob = { text: string; done: () => Promise<void> };
-export type ScienceDuty = { line: () => Promise<string | undefined>; job: () => Promise<ScienceJob | undefined> };
+export type ScienceDuty = { line: () => Promise<string | undefined>; /** What is used up next on this planet, in words. */ runsOut: () => Promise<string | undefined>; job: () => Promise<ScienceJob | undefined> };
 
-export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold' | 'planets'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void> }): ScienceDuty {
+export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold' | 'planets'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void>; /** The line all agents share. Absent: each has its own looks only. */ team?: TeamLook }): ScienceDuty {
+  const home = (): boolean => (o.memory.surface ?? HOME) === HOME;
+  /** The team's record, with what this agent saw later than it. */
+  const shared = async () => {
+    const t = o.team;
+    if (!t) return undefined;
+    const tick = await o.tick(), hud = o.memory.recall<{ name: string } | null>('research', 'me', { tick, wall: 0 }), p = home() ? o.memory.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 }) : undefined;
+    const planets: Planets | undefined = await o.board.planets?.(() => {}).catch(() => undefined), from = (item: string) => madeOn(planets, HOME, item)?.surface;
+    const had = await t.record((r) => {
+      if (r.flow && r.flow.tick > tick) delete r.flow; // of a later save
+      if (r.run && r.run.tick > tick) delete r.run;
+      if (hud && (!r.run || hud.tick > r.run.tick)) r.run = { ...(hud.value ? { name: hud.value.name } : {}), tick: hud.tick };
+      return { flow: r.flow, run: r.run };
+    });
+    let flow = had.flow;
+    const packs = had.run?.name ? t.packs(had.run.name) : undefined;
+    if (p && packs && tick - p.tick <= FLOW_TICKS && p.tick > (flow?.tick ?? -Infinity)) {
+      const names = Object.keys(packs), stock = await t.stock([...names, ...partsOf(names, o.ingredients, from)]).catch(() => undefined);
+      const mine = flowOf(p.tick, p.value.rows, stock ?? flow?.stock ?? {}); // the store could not be read: what was seen last
+      flow = await t.record((r) => (r.flow && r.flow.tick >= mine.tick ? r.flow : (r.flow = mine)));
+    }
+    return { flow: flow && tick - flow.tick <= FLOW_TICKS ? flow : undefined, tech: had.run?.name, packs, from };
+  };
+  const teamLine = async () => {
+    const s = await shared().catch(() => undefined); // the record is busy: the own looks serve
+    return s?.flow && s.tech && s.packs ? teamScience({ tech: s.tech, packs: s.packs, flow: s.flow, ingredients: o.ingredients, from: s.from }) : undefined;
+  };
   const now = async () => {
     const tick = await o.tick();
     const p = o.memory.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 });
@@ -143,12 +174,23 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     const planets: Planets | undefined = await o.board.planets?.(() => {}).catch(() => undefined);
     return { from: (item: string) => madeOn(planets, o.memory.surface, item)?.surface, ...(held ? { held } : {}), machines: machineFacts(o.memory, tick), rows: p && !p.stale ? p.value.rows : undefined, ingredients: o.ingredients, ...(packs ? { research: Object.keys(packs) } : {}) };
   };
+  /** No power and no research come before any pack; else the line of the team, and without one what the own looks say. */
+  const say = async (facts: ScienceFacts): Promise<Science | undefined> => {
+    const own = home() ? science(facts) : facts.held ? science({ ...facts, machines: [] }) : undefined;
+    return own?.step === 'power' || facts.held ? own : (await teamLine()) ?? own;
+  };
   return {
-    line: async () => science(await now())?.line,
+    line: async () => (await say(await now()))?.line,
+    runsOut: async () => {
+      if (home()) { const s = await shared().catch(() => undefined); if (s?.flow) return runsOutNext(s.flow); }
+      const tick = await o.tick(), p = o.memory.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 });
+      return p && tick - p.tick <= FLOW_TICKS ? runsOutNext(flowOf(p.tick, p.value.rows, {})) : undefined;
+    },
     job: async () => {
       let facts = await now();
       if (!facts.rows && o.look && facts.machines.some((h) => h.type === 'lab')) { await o.look(); facts = await now(); }
-      const s = science(facts);
+      let s = await say(facts);
+      if (s && !s.step && home()) s = science(facts); // the packs are there: what this agent saw of the labs
       if (!s?.step || !(await o.board.takeScienceJob(o.agent, TEAM_JOB))) return undefined;
       return {
         text: `Team job, yours alone: ${s.line}. ${s.look ? `First ${s.look}: without it this is a guess. ` : ''}This is judged from your own looks: look at the machines of that step first, then fix it in any sensible way. Do not build more of what is already full. Then call finish_task with status done and one line on what you found.`,

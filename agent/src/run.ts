@@ -31,6 +31,7 @@ import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
 import { bodyPlaces, namesChests } from './chest-hint.ts';
 import { bagDuty, robotsBring } from './bag-duty.ts';
+import { inStore, networksOf } from './store.ts';
 import { BagLog, teamBodies } from './bodies.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
@@ -396,9 +397,16 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (a.team && d.board && conn.memory && conn.tick) {
     const recipes = loadGameData().recipes;
     science = scienceDuty({ agent: a.agent, board: d.board, memory: conn.memory, tick: conn.tick, look: () => coldLook(['10m']),
-      ingredients: (item) => (recipes[item]?.ingredients ?? []).map((i) => i.name) });
+      ingredients: (item) => (recipes[item]?.ingredients ?? []).map((i) => i.name),
+      team: { record: (f) => d.board!.researchRecord(f), packs: (tech) => { const l = loadGameData().techs[tech]?.packs; return l?.length ? Object.fromEntries(l) : undefined; },
+        stock: async (items) => {
+          const v = await networksOf(hands), fluids = new Set(Object.values(recipes).flatMap((r) => r.ingredients.filter((i) => i.fluid).map((i) => i.name)));
+          if (!v?.networks.length) return undefined;
+          const tick = await conn.tick!(), plain = (await allTeamChests(d.board!, a.agent, conn.memory!, tick).catch(() => [])).filter((c) => PLAIN_CHEST.test(c.name) && tick - c.tick <= CHEST_TICKS);
+          return Object.fromEntries(items.filter((i) => !fluids.has(i)).map((i) => [i, inStore(v, i) + plain.reduce((s, c) => s + (c.items[i] ?? 0), 0)]));
+        } } });
   }
-  const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}), ...(science ? { note: async () => (where.home ? science!.line() : undefined) } : {}) }) : undefined);
+  const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}), ...(science ? { note: () => science!.line() } : {}) }) : undefined);
   let discard = false;
   // Resume (--resume, on for --stay): what this agent knew in this same game comes back from runtime/agents/NAME/memory.json, with its original ticks.
   let keeper: ResumeKeeper | undefined;
@@ -849,6 +857,9 @@ export async function teamPacks(o: { agent: string; memory: Memory; tick: number
   for (const { items } of held) for (const [item, n] of Object.entries(items)) if (item.endsWith('-science-pack')) packs[item] = (packs[item] ?? 0) + n;
   return { packs, labsSeen: Object.keys(labs).length > 0 };
 }
+
+/** A chest that no robot network counts. */
+const PLAIN_CHEST = /^(wooden|iron|steel)-chest$/;
 
 /** So many of a pack seen in chests and labs are enough to say that somebody has it. */
 const HELD_PACKS = 50;

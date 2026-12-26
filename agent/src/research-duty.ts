@@ -8,6 +8,7 @@ import type { Combat } from '../../rig/src/combat.ts';
 import type { ToolRegistry } from './tools.ts';
 import { HUMAN_PREFIX } from './board.ts';
 import { afterAct } from './after-act.ts';
+import type { Running, TeamFlow } from './science-team.ts';
 import { CHANGE_MS, comesBack, scarcest, shortOf, standIn, standsOn, there, type First, type Stood, type Supply, type Wish, type Wished } from './research-order.ts';
 
 const NOT_QUEUED = 'technology was not queued';
@@ -165,6 +166,7 @@ export type Switch = {
   /** What the labs stood still on lately. */ stood?: Record<string, Stood>;
   /** When it was last looked whether the packs suffice again. */ checked?: number;
   /** No look at a standstill before this: nothing can run. */ rest?: number;
+  /** For the science line of all agents (science-team.ts): the newest ten minutes of production on Nauvis, and the research that runs. */ flow?: TeamFlow; run?: Running;
 };
 /** Reads and changes the record in one step. */
 export type SwitchRecord = <T>(f: (r: Switch) => T) => Promise<T>;

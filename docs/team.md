@@ -242,16 +242,20 @@ Labs or science machines with low or no power come first: the job is then to res
 that look the job begins with it. A pack the labs lack is named only when that is certain: an
 opened lab held the other packs of the running research (seen on the research screen), or
 it is the one pack of that research used up while the others lie unused in chests. Else the line
-and the job say to look into a lab first. A line is at most 160 characters.
+and the job say to look into a lab first. A line from the own looks is at most 160 characters.
 
 | Part | Behaviour |
 |---|---|
-| Line | In the first lines of each team prompt, such as `science: labs hold it back; ...; 5/10 labs work; ...` |
+| Line | In the first lines of each team prompt, the same for every agent on every planet: `science: for mining-productivity-3 the labs lack most production-science-pack (23 made, 26 used a minute, 12 in stock); behind it electric-furnace (4.3 made, 8.7 used a minute, 3 in stock). ...` |
+| Pack | Of the packs the running technology takes, the one that lasts the labs the shortest: made in 10 minutes plus the stock. The stock is the robots' store and plain chests, not what lies in the labs. With all of them in store for 30 minutes the line says that |
+| Behind it | The part of that pack, at any depth, with the lowest share of made to used in the last 10 minutes. A part in store for 30 minutes of its gap is left out |
+| Source | The newest production look of any agent on Nauvis, kept for the team in `research.json` for 20 game minutes (also over a restart). Without one: the agent's own looks, as above |
+| First | No power and no research with the packs there are are said before any pack |
 | Job | Stay mode: one agent at a time, while it waits, helps or has free play; one job in 10 minutes for the whole team |
 | Method | The model's choice |
 
-Code: `agent/src/science.ts`. Tested with fixtures; not yet seen in a running game. Agents do
-not share their looks for this, so two agents can name different steps.
+Code: `agent/src/science.ts`, `science-team.ts`. Tested with fixtures; the team's line is not yet
+seen in a running game. Without a shared look two agents can still name different steps.
 
 ## Projects
 
