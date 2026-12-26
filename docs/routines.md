@@ -3146,6 +3146,10 @@ against a fake map only. Construction robots place blocks of laser turrets again
 | `take_back` | Marks the lasers of the block at the point, known by its pattern (3 tiles apart; up to 16 tiles from the point); robots bring them into the chests. Blocks beside it are named and stay, and so do the poles, for the next block |
 | `outpost` | As `take_back`, but 6 lasers round the point stay |
 
+Lasers come back only into a storage-chest of the roboport's network. All logistic chests are read for it (up to
+2000). Without one `take_back` and `outpost` refuse (above 2000 they say that not all were read), and `strike` and
+`creep` add a note. The chest part is unit tested only.
+
 Every block goes up in two stages: its substation or poles alone, and once they stand with power all its lasers at once.
 Lasers draw every enemy and cannot shoot without power; a substation is mostly left alone. When the poles have no power after 45 s
 (later with a long flight), no laser is drawn and the answer says why. When a pole of the block falls while lasers wait as ghosts,
