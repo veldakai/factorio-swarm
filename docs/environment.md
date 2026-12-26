@@ -362,7 +362,9 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   left click that is not on a window or a button first empties the hand, or is refused with the reason. A
   routine that means to use it says so at that one click (`click(p, button, ms, 'blueprint')`).
   `clearCursor` with a full bag drops the blueprint on free ground beside the body (Z) and says so in
-  `note`; other items stay in the hand and the reason names them.
+  `note`; with the map open it closes the map first, and the click that asked is refused with "call again".
+  Other items stay in the hand and the reason names them. Live, 2.1.28: an imported blueprint is a real
+  item, so Q needs a free slot for it and each use leaves one in the bag; the planner of Alt+D vanishes at Q.
 - **Belt drags** (`layBelt`) go through the same check before the button goes down. While the
   body is carried, the view is read before every mouse move, and a cursor that slid more than
   0.6 tile ends the drag, which starts again at the next tile. A stretch whose ends do not fit

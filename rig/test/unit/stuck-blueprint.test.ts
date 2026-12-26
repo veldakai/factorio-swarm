@@ -24,6 +24,7 @@ function game(o: World = {}) {
     if (q.key === 'Escape') s.window = false;
   };
   const lua = (code: string): unknown => {
+    if (s.map && code.includes('get_main_inventory()') && !code.includes('crafting_queue_progress')) throw new Error('attempt to get length of a nil value'); // as in the client: no bag in the remote view
     if (code.includes('crafting_queue_progress')) { s.reads.push('self'); return { position: { x: 0, y: 0 }, render_mode: s.map ? 'chart' : 'game', opened: s.window ? 'controller' : 'none', cursor: s.hand ? { name: s.hand, count: o.count ?? 1 } : null, selected: o.crowded ? { name: 'transport-belt', type: 'transport-belt', position: { x: 0, y: 0 } } : null, inventory: [], walking: { walking: false }, crafting: [] }; }
     if (code.includes('ticks_to_respawn')) { s.reads.push('life'); return { alive: true, tick: 1, position: { x: 0, y: 0 }, hand: s.hand ?? '\0' }; }
     if (code.includes('physical_surface.name')) { s.reads.push('view'); return { position: { x: 0, y: 0 }, zoom: 1, density: 1, render_mode: s.map ? 'chart' : 'game' }; }
@@ -34,7 +35,8 @@ function game(o: World = {}) {
   const gui = () => {
     s.reads.push('gui');
     if (o.blind) return { ok: false, error: 'busy' };
-    return { ok: true, widgets: [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['N4agui6WindowE', 0, 0, 1280, 720, 1, 0, 0], ['8ItemSlot', 400, 680, 40, 40, 2, 0, 1], ...(s.window ? [['12CharacterGui', 400, 100, 400, 300, 1, 0, 0]] : [])] };
+    return { ok: true, widgets: [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['N4agui6WindowE', 0, 0, 1280, 720, 1, 0, 0], ['8ItemSlot', 400, 680, 40, 40, 2, 0, 1], ...(s.window ? [['12CharacterGui', 400, 100, 400, 300, 1, 0, 0]] : []),
+      ...(s.map ? [['N20RemoteControllerView11FrameAroundE', 0, 0, 1280, 720, 1, 0, 0]] : [])] }; // as read in a client
   };
   const bridge = { raw: async (q: Record<string, any>) => { if (q.op === 'lua') return { ok: true, result: JSON.stringify(lua(q.code)) }; if (q.op === 'gui') return gui(); act(q); return { ok: true }; }, close() {} };
   const p = new Player(bridge as any, 'a');

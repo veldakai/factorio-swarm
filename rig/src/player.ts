@@ -1455,24 +1455,26 @@ export class Player {
   async clearCursor(): Promise<Result<{ note?: string; closed?: boolean }>> {
     const held = (await this.self()).cursor;
     if (!held) return { ok: true };
-    let full = false;
+    let full = false, closed = false;
     for (let i = 0; i < 2 && !full; i++) {
       await this.tap('clear-cursor');
-      if ((await this.until(() => this.self(), (s) => !s.cursor, 1000)).held) return { ok: true };
-      full = (await this.freeSlots().catch(() => undefined)) === 0;
-      if (full && planIn(held.name)) return this.dropPlan(held.name);
+      if ((await this.until(() => this.self(), (s) => !s.cursor, 1000)).held) return { ok: true, ...(closed ? { closed, note: 'the map was closed for it' } : {}) };
+      const free = await this.freeSlots().catch(() => undefined);
+      full = free === 0;
+      if (full && planIn(held.name)) return this.dropPlan(held.name, closed);
+      if (free === undefined && planIn(held.name) && (await this.self()).render_mode !== 'game') { closed = (await this.closeMap()).ok; continue; } // the bag cannot be read, nor a thing dropped, with the map open
       await this.closeMenu(); // the key did nothing: the game menu may have it
     }
     return { ok: false, reason: full ? `cursor not cleared: your hand holds ${held.count} ${held.name} and ${BAG_FULL}` : 'cursor not cleared' };
   }
 
   /** Drops the blueprint or planner in the hand on free ground beside the body (Z): over a belt or a chest it would go in there. */
-  private async dropPlan(name: string): Promise<Result<{ note: string; closed?: boolean }>> {
+  private async dropPlan(name: string, shut = false): Promise<Result<{ note: string; closed?: boolean }>> {
     const fail = (why: string) => ({ ok: false as const, reason: `cursor not cleared: the bag is full, so Q cannot put the ${name} away, and ${why}: put something from the bag into a chest` });
     let s = await this.self();
-    const closed = s.render_mode !== 'game' || s.opened !== 'none';
+    const open = s.render_mode !== 'game' || s.opened !== 'none', closed = open || shut;
     if (s.render_mode !== 'game' && !(await this.closeMap()).ok) return fail('the map did not close');
-    if (closed && !(await this.closeGui()).ok) return fail('a window did not close');
+    if (open && !(await this.closeGui()).ok) return fail('a window did not close');
     const v = await this.view();
     for (const [x, y] of DROP_SPOTS) {
       await this.moveMouse(this.toScreen({ x: v.position.x + x, y: v.position.y + y }, v));
