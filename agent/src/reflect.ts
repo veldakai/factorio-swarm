@@ -120,7 +120,7 @@ const hm = (ms: number): string => new Date(ms).toISOString().slice(11, 16);
 const round = (n: number): string => String(Math.round(n * 10) / 10);
 const goalLine = (h: AgentHour): string => {
   const o = h.orders[0];
-  return !o ? 'Your order: none.' : o.end ? `Your order: none is open now; the last one, ${o.id}, ${o.end.how}: ${JSON.stringify(short(o.text, 120))}` : `Your order ${o.id}: ${JSON.stringify(short(o.text, 260))}`;
+  return !o ? 'Your order: none.' : o.end ? `Your order: none is open now; the last one, ${o.id}, ${o.end.how}: ${JSON.stringify(short(o.text, 120))}` : `Your order ${o.id}: ${JSON.stringify(short(o.text, 220))}`;
 };
 const gaugeOf = (g: Repeat): Gauge | undefined => {
   if (g.kind && g.at) return { k: 'place', kind: g.kind, surface: g.surface, x: g.at.x, y: g.at.y };
@@ -134,7 +134,7 @@ export const MAX_GOALS = 6;
 /** The team's big goals: every open order of the lead and the players but the one the sheet begins with, each agent's newest first, MAX_GOALS at most. */
 function goalLines(r: Records, agent: string, at: number, own: string | undefined): string[] {
   const open = openOrders(r, at).filter((o) => o.id !== own && (r.calls.has(o.to) || o.to === 'all')), first = open.filter((o, i) => open.findIndex((x) => x.to === o.to) === i);
-  return [...first, ...open.filter((o) => !first.includes(o))].slice(0, MAX_GOALS).map((o) => `${o.to === agent ? 'You have as well' : `Goal of ${o.to}`} (${o.id}): ${goalText(o.text, 130)}`);
+  return [...first, ...open.filter((o) => !first.includes(o))].slice(0, MAX_GOALS).map((o) => `${o.to === agent ? 'You have as well' : `Goal of ${o.to}`} (${o.id}): ${goalText(o.text, 110)}`);
 }
 /** What the agent's own order needs next: what its last task named, else what that task said at its end. */
 function needNext(r: Records, agent: string, h: AgentHour): string[] {
@@ -151,6 +151,7 @@ export function factsOf(r: Records, agent: string, at: number, kind: 'short' | '
   };
   const mine = (g: Repeat): number => g.byAgent.find(([a]) => a === agent)?.[1] ?? 0;
   const own = f.repeats.filter((g) => mine(g) >= 2).slice(0, PLACES - 1), shown = [...own, ...f.repeats.filter((g) => !own.includes(g))].slice(0, PLACES);
+  const near = (g: Repeat): Repeat => (g.nests ? { ...g, nests: g.nests.slice(0, 1) } : g); // one nest is enough here
   const goal = measured(h.number && { k: 'goal', what: h.number.what }), n = (k: keyof AgentHour['minutes']): string => `${TITLE[k]} ${Math.round(h.minutes[k])}`;
   /** Numbers that stand in one line: the line belongs to the first. */
   const hour: [string, string, Gauge][] = [['keep', `your minutes an hour ${TITLE.keep}`, { k: 'own', kind: 'keep' }], ['carry', `your minutes an hour ${TITLE.carry}`, { k: 'own', kind: 'carry' }], ['deaths', 'your deaths an hour', { k: 'deaths' }]];
@@ -162,11 +163,11 @@ export function factsOf(r: Records, agent: string, at: number, kind: 'short' | '
     ...hour.flatMap(([id, what, g]): Fact[] => { const m = measured(g); return m ? [{ text: '', id, what, ...m }] : []; }),
     ...goalLines(r, agent, at, h.orders[0]?.id).map((text) => ({ text })),
     ...shown.flatMap((g, i): Fact[] => {
-      const id = `r${i + 1}`, m = measured(gaugeOf(g)), [first, ...more] = repeatLines(g, i, `[${id}] came back (team, 6 hours):`);
+      const id = `r${i + 1}`, m = measured(gaugeOf(g)), [first, ...more] = repeatLines(near(g), i, `[${id}] came back (team, 6 hours):`);
       const what = g.at ? `the team's minutes an hour ${TITLE[g.kind!]} at ${g.at.x},${g.at.y}${g.surface === 'nauvis' ? '' : ` on ${g.surface}`}` : `times an hour of: ${short(g.what, 90)}`;
       return [{ text: first!, ...(m ? { id, what, ...m } : {}) }, ...more.map((text) => ({ text }))];
     }),
-    ...(kind === 'full' ? f.repeats.filter((g) => !shown.includes(g)).slice(0, 3).flatMap((g, i) => repeatLines(g, i, 'Also came back:')).map((text) => ({ text })) : []),
+    ...(kind === 'full' ? f.repeats.filter((g) => !shown.includes(g)).slice(0, 3).flatMap((g, i) => repeatLines(near(g), i, 'Also came back:')).map((text) => ({ text })) : []),
   ];
 }
 
@@ -187,7 +188,7 @@ export const SCHEMA: Record<string, unknown> = {
     why: { type: 'string', description: 'One sentence: the reason for the decision, from the facts.' },
     decision: { type: 'string', enum: [...DECISIONS] },
     first_step: { type: 'string', description: 'One thing to do next, with its place. Empty for CONTINUE and ASK FOR HELP.' },
-    message: { type: 'string', description: 'Only for ASK FOR HELP: the words said to the team, nothing before or after them. Else empty.' },
+    message: { type: 'string', description: 'Only for ASK FOR HELP: the words said to the team, 300 characters at most, your name not before them. Else empty.' },
     measured_by: { type: 'string', description: 'The id in brackets of the number that will show whether it helped, such as goal or r1; "none" when no number does.' },
     look_after_minutes: { type: 'integer', description: `Minutes until that number is judged: ${LEAST_MINUTES} at the earliest, more for a long way or a nest.` },
     can_go_on: { type: 'boolean', description: 'False only when a decision still stands and danger, or something it needs and cannot get, stops it.' },
@@ -220,11 +221,11 @@ const numbersOf = (d: Decision, tick: number): string => {
 /** One earlier decision and what became of its number. */
 const pastLine = (d: Decision, tick: number): string => {
   const min = Math.round((tick - d.tick) / TICKS_A_MINUTE), untried = d.result === 'untried';
-  return `${d.word}, ${min} min ago: ${JSON.stringify(short(d.step || d.why, 160))}.${untried ? '' : numbersOf(d, tick)}${d.result ? verdictWords[d.result] : ''}${d.ended ? ` Ended early: ${short(d.ended, 100)}.` : ''}`;
+  return `${d.word}, ${min} min ago: ${JSON.stringify(short(d.step || d.why, 160))}.${untried ? '' : numbersOf(d, tick)}${!d.result && SETS.includes(d.word) && !began(d) ? ' Nothing in the records shows that you began it yet.' : ''}${d.result ? verdictWords[d.result] : ''}${d.ended ? ` Ended early: ${short(d.ended, 100)}.` : ''}`;
 };
 
-/** About 2.9 characters make a token (measured on live questions), and system text and answer form take about 1,250 tokens: with this the whole stays near 3,000. */
-export const MAX_QUESTION_CHARS = 5200;
+/** 2.5 characters make a token, and system text, answer form and the program take 1,550 tokens (measured on four live questions): with this the whole stays near 3,000. */
+export const MAX_QUESTION_CHARS = 3600;
 /** The question. Its first lines are what became of the last decision. */
 export function question(list: Fact[], s: Stored, a: Around, kind: 'short' | 'full'): string {
   const last = s.decisions.at(-1), now = standing(s), holds = now && !testDue(now, a.tick), past = (kind === 'full' ? s.decisions.slice(-4) : [last, now].filter((d, i, l) => d && l.indexOf(d) === i) as Decision[]);
@@ -256,14 +257,18 @@ const EMPTY = /^(?:none|nothing|no|unknown|n\/a|-|empty)?\.?$/i;
 export function readAnswer(text: string, list: Fact[]): Answer | { bad: string } {
   let v: Record<string, unknown>;
   try { v = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as Record<string, unknown>; } catch { return { bad: 'no JSON' }; }
-  const say = (k: string, n: number): string => { const t = typeof v[k] === 'string' ? short(v[k], n) : ''; return EMPTY.test(t) ? '' : t; };
+  /** Haiku once wrote "runs_out>" and the words of the form as the name: the text counts all the same. */
+  const of = (k: string): unknown => v[k] ?? Object.entries(v).find(([name]) => name.startsWith(`${k}>`))?.[1];
+  const say = (k: string, n: number): string => { const x = of(k), t = typeof x === 'string' ? short(x, n) : ''; return EMPTY.test(t) ? '' : t; };
+  /** Lines for the prompt are made of these: "unknown, but ..." is none. */
+  const sure = (k: string): string => { const t = say(k, 200); return /^unknown\b/i.test(t) ? '' : t; };
   const word = DECISIONS.find((d) => d === String(v.decision ?? '').trim().toUpperCase());
   if (!word) return { bad: `no such decision: ${short(String(v.decision ?? 'none'), 40)}` };
   const step = say('first_step', 240), why = say('why', 200), message = say('message', 400);
   if (SETS.includes(word) && !step) return { bad: `${word} without a first step` };
   if (word === 'ASK FOR HELP' && !message) return { bad: 'ASK FOR HELP without a message' };
   const by = String(v.measured_by ?? '').replace(/[[\]\s]/g, ''), known = list.find((f) => f.id === by), m = Number(v.look_after_minutes);
-  return { word, why, step, cameBack: say('came_back', 200), runsOut: say('runs_out', 200), leftBehind: say('left_behind', 200), message, cannot: v.can_go_on === false ? say('cannot', 160) : '', minutes: Math.min(MOST_MINUTES, Math.max(LEAST_MINUTES, Number.isFinite(m) ? Math.round(m) : LEAST_MINUTES)), ...(known ? { by } : {}) };
+  return { word, why, step, cameBack: say('came_back', 200), runsOut: sure('runs_out'), leftBehind: sure('left_behind'), message, cannot: v.can_go_on === false ? say('cannot', 160) : '', minutes: Math.min(MOST_MINUTES, Math.max(LEAST_MINUTES, Number.isFinite(m) ? Math.round(m) : LEAST_MINUTES)), ...(known ? { by } : {}) };
 }
 
 // ----- what follows -----
@@ -292,7 +297,7 @@ export function take(s: Stored, a: Answer, list: Fact[], now: { at: number; tick
   let early: Decision | undefined, message: string | undefined;
   if (old && leaves && !held) { old.ended = a.cannot; early = old; s.earlyTick = now.tick; }
   if (triedTwice(s, d)) d.again = true;
-  if (word === 'ASK FOR HELP' && since(s.helpTick, now.tick) >= HELP_EVERY) { message = `${a.message}${nearNest([a.message, a.cameBack], undefined, nests) ? ' (Nests are near there: that part is for the agent with the combat role.)' : ''}`; s.helpTick = now.tick; }
+  if (word === 'ASK FOR HELP' && since(s.helpTick, now.tick) >= HELP_EVERY) { message = `${a.message}${!/combat role/i.test(a.message) && nearNest([a.message, a.cameBack], undefined, nests) ? ' (Nests are near there: that part is for the agent with the combat role.)' : ''}`; s.helpTick = now.tick; }
   s.decisions = [...s.decisions, d].slice(-KEPT);
   if (old && !old.ended && !s.decisions.includes(old)) s.decisions[0] = old; // what stands is never forgotten
   return { decision: d, ...(early ? { early } : {}), ...(held ? { held } : {}), ...(message ? { message } : {}) };

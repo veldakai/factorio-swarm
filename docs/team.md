@@ -374,26 +374,29 @@ agents, while they played, load average 11): 0.6 s, 188 MB at the peak, 262 MB w
 ## Look back of each agent, every 15 minutes
 
 In `--stay` with a team, each agent looks at its own last hour, decides one thing and does it; the next look
-back begins with whether it helped. Unit tested, and asked once per agent on live records; not yet played.
+back begins with what became of it. Unit tested with six simulated hours of four agents, and asked twice per
+agent on live records; not yet played.
 
 | Part | What happens |
 | --- | --- |
 | When | After 15 minutes of play, between two tasks. Three short ones, the fourth full. Not under attack, in a fight, dead, without power or with an urgent order open: then it waits for the first calm moment. A short one asks nothing when no task ended, no number got worse and no decision is to be judged |
-| Beside the play | The next task goes on while a process of its own reads the facts (10 s at most) and the agent's everyday model answers (30 s at most). The answer is taken between two later tasks. A failure means no look back this time |
-| Question | Its last decision with the number then and now, then the facts: 20 lines at most in a short one |
-| Answer | CONTINUE, CHANGE APPROACH, REMOVE CAUSE, GIVE UP or ASK FOR HELP, a first step, the number that will show whether it helped, and when (20 minutes at the earliest) |
-| What follows | Two lines at most in the prompts beside an order. With no order to work on now, CHANGE APPROACH and REMOVE CAUSE become the next task, twice at most. ASK FOR HELP is one message to all, one an hour at most. GIVE UP ends only what the agent set itself, never an order |
+| Beside the play | The next task goes on while a process of its own reads the facts (60 s at most; 1 to 12 s on a loaded machine) and the model answers (90 s at most). The answer is taken between two later tasks, or dropped when it is older than 10 minutes. A failure means no look back this time. After an older save was loaded, the decisions made later than that save are dropped |
+| Question | Its last decision and what became of its number; its order and what that needs next; the open orders of the others, six at most; its hour; what came back. Asked too: what it left behind that nobody needs. 20 lines of facts at most in a short one, about 3,000 tokens with everything |
+| Answer | CONTINUE, CHANGE APPROACH, REMOVE CAUSE, GIVE UP or ASK FOR HELP, a first step, the number that will show whether it helped, and when (60 minutes at the earliest) |
+| Did it help? | It reads the number in the hour before the decision, its range in the four hours before that, and its last hour. A verdict only when that last hour is at most half the lowest or at least twice the highest of those five hours, and 3 or more away: over 19 recorded hours with nobody looking back this happened to under 2 of 100 numbers, while 43 of 100 were a tenth better than the hour before by themselves. A decision the records do not show as begun counts as not tried |
+| What follows | Two lines at most in the prompts beside an order. With no order to work on now, CHANGE APPROACH and REMOVE CAUSE become the next task, twice at most for one decision and twice an hour for one agent; the task names the open orders and what they forbid. No such task while the owner's stop holds or aboard a platform. ASK FOR HELP is one message to all, one an hour at most. GIVE UP ends only what the agent set itself, never an order |
 | How long it stands | Until its number is judged. Before that only danger or a need that cannot be met ends it, once an hour at most, or its own task reporting blocked |
 | No loop | The same decision about the same number twice without effect: the third is only noted for the team review |
-| Nests | Only the holder of the combat role goes near one; the others are told to ask for it |
+| Nests | Only the holder of the combat role goes near one; the others are told to ask for it, also when the answer names only a place within 100 tiles of a nest they know |
 
 | File in `runtime/games/GAME/reflect/` | Content |
 | --- | --- |
 | `AGENT.json` | The last 12 decisions with their numbers; survives a restart, not used for another map |
-| `settings.json` (yours to write) | `{"on": true, "minutes": 15, "full_every": 4, "off_for": ["kit"]}`. Read before every look back, no restart needed. Without the file: on, 15, 4, nobody |
+| `settings.json` (yours to write) | `{"on": true, "minutes": 15, "full_every": 4, "full_model": "claude-haiku-5-5", "off_for": ["kit"]}`. Read before every look back, no restart needed. Without the file: as here, off for nobody. `full_model` answers the full one, the agent's everyday model the short ones |
 
 Board log: `reflect_begun`, `reflect_skipped`, `reflect_failed`, `reflect_answer` (time, tokens),
-`reflect_decision`, `reflect_result`, `reflect_ended`. Trace: a `reflect` span with question, answer and cost.
+`reflect_dropped`, `reflect_older_save`, `reflect_decision`, `reflect_result`, `reflect_ended`. Trace: a
+`reflect` span with question, answer and cost.
 
 Code: `agent/src/reflect.ts` (rules), `agent/src/reflect-run.ts` (runner and store),
 `agent/src/reflect-facts.ts` (the process that reads the facts).

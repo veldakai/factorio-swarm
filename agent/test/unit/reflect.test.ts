@@ -72,6 +72,8 @@ test('an answer is read and checked: rubbish, an unknown decision, a decision wi
   assert.deepEqual([answer({ measured_by: '[r1]' }).by, answer({ measured_by: 'r9' }).by, answer({ measured_by: 'none' }).by], ['r1', undefined, undefined]);
   assert.equal(answer({ cannot: 'Nothing blocks me yet.' }).cannot, ''); // it can go on
   assert.equal(answer({ decision: 'continue', first_step: '' }).word, 'CONTINUE');
+  assert.equal(answer({ runs_out: undefined, 'runs_out>What will run out next.': 'coal at 5, 5' }).runsOut, 'coal at 5, 5'); // seen in a live answer
+  assert.deepEqual([answer({ left_behind: 'unknown. The facts do not list it.' }).leftBehind, answer({ left_behind: '4 poles at 5, 5' }).leftBehind], ['', '4 poles at 5, 5']);
 });
 
 test('a decision stands until its test time is over: another one is not taken before, one that cannot go on is', () => {
@@ -152,6 +154,7 @@ test('a place near a known nest carries the nest line in every form of the answe
   assert.doesNotMatch(linesFor(said({ first_step: 'Place turrets at 104,-55' }, []).s, false).join(), warned);
   for (const o of [{ runs_out: 'magazines at 104,-55' }, { left_behind: '3 poles at 104,-55' }]) assert.match(linesFor(said({ decision: 'CONTINUE', first_step: '', ...o }).s, false).join(), warned);
   assert.match(said({ decision: 'ASK FOR HELP', message: 'Place turrets at 104,-55' }).t.message!, /Nests are near there: that part is for the agent with the combat role/);
+  assert.equal(said({ decision: 'ASK FOR HELP', message: 'Combat role: clear the nest at 104,-150' }).t.message, 'Combat role: clear the nest at 104,-150');
 });
 
 test('at most two tasks of its own in an hour of play, whatever it decides, and a decision that changes its number does not get more', () => {
@@ -164,11 +167,12 @@ test('at most two tasks of its own in an hour of play, whatever it decides, and 
 
 test('the question: the last decision and its number stand first, 20 lines of facts at most, and CONTINUE is not talked down', () => {
   const s = nothingKept(), one = take(s, answer(), LIST, at(0)).decision, list = Array.from({ length: 30 }, (_, i) => ({ text: `fact ${i}` }));
-  one.tries = 1;
   const ask = (tick: number, kind: 'short' | 'full' = 'short') => question(list, s, { agent: 'ada', fights: false, ended: ['done: a', 'blocked: b', 'done: c', 'done: d'], low: 'coal is low', tick }, kind);
   const text = ask(15 * MIN), sheet = text.split('\n\n')[0]!.split('\n').slice(1);
   assert.equal(sheet.length, MAX_SHORT_LINES);
-  assert.match(sheet[0]!, /^Your decision REMOVE CAUSE, 15 min ago: "Lay a coal belt to 104,-55"\. The team's minutes.*: 10 in the hour before it \(8 to 12 in the 4 hours before that\); now it is too early to tell, 45 more minutes\.$/);
+  assert.match(sheet[0]!, /^Your decision REMOVE CAUSE, 15 min ago: "Lay a coal belt to 104,-55"\. The team's minutes.*: 10 in the hour before it \(8 to 12 in the 4 hours before that\); now it is too early to tell, 45 more minutes\. Nothing in the records shows that you began it yet\.$/); // on live records an agent wrote that it had done such a step
+  one.tries = 1;
+  assert.doesNotMatch(ask(15 * MIN), /began it/);
   assert.match(sheet.at(-1)!, /coal is low/);
   assert.doesNotMatch(text, /"done: a"/); // the last three tasks
   assert.match(text, /stands for 45 more minutes: answer CONTINUE/);
