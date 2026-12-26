@@ -164,8 +164,8 @@ export function standsOn(tech: Tech, s: Supply, now: number, labs?: number, misl
 export function lackLine(name: string, packs: string[], s: Supply, o: { labs?: number; current?: string; next?: string }): string | undefined {
   const lack = shortOf(packs, s, o.labs);
   if (!lack.length) return undefined;
-  const what = lack.map((p) => `${short(p)} (${Math.round(s.stock[p] ?? 0)} seen, ${Math.round((s.made[p] ?? 0) * 10) / 10} a minute made)`).join(' and ');
-  const run = o.current && o.current !== name ? `${o.current} runs meanwhile` : o.next ? `when the labs stand still, ${o.next} is put first by itself and runs meanwhile` : 'nothing else is known to have its packs: the labs wait';
+  const what = lack.map((p) => `${short(p)} (${Math.round(s.stock[p] ?? 0)} seen in the last 30 minutes, ${Math.round((s.made[p] ?? 0) * 10) / 10} a minute made)`).join(' and ');
+  const run = o.current && o.current !== name ? `${o.current} runs meanwhile` : o.next ? `when the labs stand still, ${o.next} is put first by itself and runs meanwhile` : 'nothing else is known to have its packs: the labs wait if no lab holds them';
   return `${name} lacks science packs now: ${what}; ${run}. It comes back to first place by itself when its packs suffice.`;
 }
 

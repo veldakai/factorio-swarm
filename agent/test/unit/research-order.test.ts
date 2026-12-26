@@ -212,7 +212,7 @@ test('the note while the current one waits for packs too: the one that will run 
   const view: ResearchView = { current: { name: laser.name, progress: 0 }, queue: [laser.name], researched: [], by_action: [], available: [laser, inserter, robots] };
   const tool = withResearchWish(new ToolRegistry().add({ name: 'start_research', run: async () => ({ ok: true, current: view.current, queue: [laser.name, inserter.name], packs: { [inserter.name]: Object.keys(inserter.packs) } }) } as never),
     { agent: 'pax', orders: async () => [], wishes: async () => ({ names: [], at: 0, ordered: [] }), note: async () => {}, view: () => view, supply: async () => ({ made: { [PURPLE]: 0.4, [MIL]: 0.4 }, stock: { [RED]: 40, [GREEN]: 40, [BLUE]: 40, [YELLOW]: 100 } }), labs: async () => 1, queueMax: 7 }).get('start_research')!;
-  assert.equal((await tool.run({} as never, { names: [inserter.name], first: false }) as { note?: string }).note, 'inserter-capacity-bonus-4 lacks science packs now: production (0 seen, 0.4 a minute made); when the labs stand still, worker-robots-speed-4 is put first by itself and runs meanwhile. It comes back to first place by itself when its packs suffice.');
+  assert.equal((await tool.run({} as never, { names: [inserter.name], first: false }) as { note?: string }).note, 'inserter-capacity-bonus-4 lacks science packs now: production (0 seen in the last 30 minutes, 0.4 a minute made); when the labs stand still, worker-robots-speed-4 is put first by itself and runs meanwhile. It comes back to first place by itself when its packs suffice.');
 });
 
 const KNOWN = ['laser-weapons-damage-3', 'laser-weapons-damage-30', 'logistics', 'worker-robots-speed-4', 'braking-force-3'];
@@ -322,7 +322,7 @@ test('start_research: another agent stays behind the order; the holder of the or
   } } as never), { agent: 'pax', orders: async () => orders, wishes: async () => ({ names: wishes, at: wishes.length ? 1 : 0, ordered: wishes }), note: async (f, w) => { firsts.push(f); if (w) notes.push(w); }, view: () => undefined, supply: async () => ({ made: { [RED]: 50, [PURPLE]: 1 }, stock: { [MIL]: 2 } }), labs: async () => LABS, queueMax: 7, now: () => 5 }).get('start_research')!;
   const a = await tool([], ['laser-weapons-damage-3']).run({} as never, { names: ['inserter-capacity-bonus-4'], first: true }) as Record<string, unknown>;
   assert.deepEqual(calls[0], { names: ['inserter-capacity-bonus-4'], first: true, after: ['laser-weapons-damage-3'], keep: ['laser-weapons-damage-3'] });
-  assert.equal(a.note, 'laser-weapons-damage-3 stays ahead: a human ordered it. inserter-capacity-bonus-4 lacks science packs now: production (0 seen, 1 a minute made); worker-robots-speed-4 runs meanwhile. It comes back to first place by itself when its packs suffice.');
+  assert.equal(a.note, 'laser-weapons-damage-3 stays ahead: a human ordered it. inserter-capacity-bonus-4 lacks science packs now: production (0 seen in the last 30 minutes, 1 a minute made); worker-robots-speed-4 runs meanwhile. It comes back to first place by itself when its packs suffice.');
   assert.equal('packs' in a, false);
   assert.equal(notes.length, 0);
   await tool([{ id: 'p1', at: 2, text: 'NOW pax: laser damage research first' }], []).run({} as never, { names: ['laser-weapons-damage-3'], first: true });
@@ -331,4 +331,5 @@ test('start_research: another agent stays behind the order; the holder of the or
   await tool([{ id: 'p2', at: 2, text: 'NOW pax: bring packs so that research runs' }], []).run({} as never, { names: ['laser-weapons-damage-3'], first: true });
   assert.equal(notes.length, 1);
   assert.equal(lackLine('x', [RED], { made: { [RED]: 50 }, stock: {} }, { labs: LABS }), undefined);
+  assert.equal(lackLine('x', [RED], { made: {}, stock: {} }, { labs: LABS }), 'x lacks science packs now: automation (0 seen in the last 30 minutes, 0 a minute made); nothing else is known to have its packs: the labs wait if no lab holds them. It comes back to first place by itself when its packs suffice.');
 });

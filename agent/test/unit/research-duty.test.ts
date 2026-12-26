@@ -40,6 +40,8 @@ test('idle labs and a queue about to end give the job, with what can be started 
     assert.match(text!, queue.length ? /only 1 technology is in the research queue \(lamp\)/ : /labs stand idle/);
     assert.match(text!, /- automation-2 \(unlocks assembling-machine-2; 40 x automation \+ logistic\)/);
     assert.doesNotMatch(text!, /lubricant/);
+    assert.match(text!, /Startable now with the science packs to be had \(automation, logistic\):/);
+    assert.doesNotMatch(text!, /being made/);
     assert.match(text!, /green science at 60 a minute/);
   }
   const full = duty({ queue: ['lamp', 'radar'] });

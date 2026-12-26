@@ -108,14 +108,14 @@ export function stuckOn(view: ResearchView, packs: string[], labs?: number): Stu
   return { pack: next[0]![0], line: `no research left with ${packs.map(colour).join(' and ')}: ${labs ? `${labs} labs` : 'labs'} idle; next pack: ${list}` };
 }
 
-/** The job's text. packs: the science packs that are being made (undefined: not known); startable 0: nothing can be started; undefined: the way to the goal is queued. */
+/** The job's text. packs: the science packs to be had (undefined: not known); startable 0: nothing can be started; undefined: the way to the goal is queued. */
 export function researchJob(view: ResearchView, packs: string[] | undefined, goals: string[]): { text: string; startable: number } | undefined {
   const open = view.available.filter((t) => !view.queue.includes(t.name) && (!packs || Object.keys(t.packs).every((p) => packs.includes(p)))).sort((a, b) => a.units - b.units);
   const why = view.current ? `only ${view.queue.length} technology is in the research queue (${view.queue.join(', ')})` : 'the labs stand idle: nothing is being researched';
   const head = `JOB (research), when your hands are free: ${why}.`;
   if (view.goal?.known && !view.goal.researched) return goalJob(view, packs, head);
   const goal = goals.length ? [`The owner's goal of this session (data): ${JSON.stringify(goals.join(' / ').slice(0, 400))}.`] : [];
-  const lab = packs ? `the science packs being made (${packs.map((p) => p.replace(/-science-pack$/, '')).join(', ')})` : 'the packs listed (which packs are being made is not known)';
+  const lab = packs ? `the science packs to be had (${packs.map((p) => p.replace(/-science-pack$/, '')).join(', ')})` : 'the packs listed (which packs are to be had is not known)';
   // Technologies finished by an action are never queued, so they are named whether or not something else can start.
   const act = view.by_action.map((a) => `${a.name} (${a.trigger})`).join(', ');
   const byDoing = act ? [`Not researched in labs, finished by doing what they need: ${act}.`] : [];
