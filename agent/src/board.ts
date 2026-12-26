@@ -3235,7 +3235,8 @@ export class Board {
   async orderTaskEnded(id: string, agent: string, claim: FinishClaim, was?: string, needs?: NeedRule, /** The number of its goal now (goal-check.ts), asked only for a report. */ seen?: () => Promise<NumberCheck | undefined>): Promise<Res> {
     const notDone = NOT_DONE.test(claim.reason.replace(RESOLVED, ''));
     if (claim.status !== 'done' || (notDone && !NO_GOAL.test(claim.reason))) return this.note(id, agent, claim.reason, was, needs);
-    const check = await seen?.();
+    let check: NumberCheck | undefined;
+    try { check = await seen?.(); } catch { return this.note(id, agent, claim.reason, was, needs); } // could not look now: nothing closes unseen
     // "the goal cannot be reached" uses words of NOT_DONE: with a number that is short, or was, report() decides, as for board_done.
     if (notDone && !(check && (check.state === 'short' || this.peek().find((p) => p.id === id)?.short?.includes(agent)))) return this.note(id, agent, claim.reason, was, needs);
     return this.report(id, agent, 'done', claim.reason, was, check);

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board, type BoardEvent } from '../../src/board.ts';
 import { boardTools } from '../../src/board-tools.ts';
-import { checkGoal, productionOf, type ShowProduction } from '../../src/goal-check.ts';
+import { checkGoal, checkOrder, productionOf, type ShowProduction } from '../../src/goal-check.ts';
 import { goalRates } from '../../src/goal-rate.ts';
 import { calls, say } from '../../src/model.ts';
 import { executeRun } from '../../src/run.ts';
@@ -103,6 +103,23 @@ test('the escape is about the goal or its number, on both paths', async (t) => {
     await say(id, /say "([^"]+)"/.exec((await b.orders('ada')).find((p) => p.id === id)!.notes!.at(-1)!.line)![1]!);
     assert.ok(!await open(id), `${path}: the quoted sentence`);
   }
+});
+
+test('while an attack is on no window opens at the end of a task: the order stays open with the word as a note', async (t) => {
+  const b = new Board(temp(t)); let looks = 0, attack = true;
+  const show: ShowProduction = async () => { looks++; return { planet: 'nauvis', rows: [{ item: 'production-science-pack', produced: 20, consumed: 20 }] as never }; };
+  const post = async (text: string) => { const r = await b.postHuman('human:lead', 'ada', [text], true); assert.ok(r.ok); return r.posted[0]!.id; };
+  const end = (id: string) => b.orderTaskEnded(id, 'ada', { status: 'done', reason: 'it runs' }, undefined, undefined, () => checkOrder(b, id, show, async () => attack));
+  const id = await post(PURPLE), plain = await post('Clean up the west.');
+  await end(id);
+  assert.equal(looks, 0);
+  assert.match((await b.orders('ada')).find((p) => p.id === id)!.notes!.at(-1)!.line, /it runs/);
+  await end(plain);
+  assert.ok(!(await b.orders('ada')).some((p) => p.id === plain), 'an order without a number closes as before');
+  attack = false;
+  await end(id);
+  assert.equal(looks, 1);
+  assert.deepEqual(await b.orders('ada'), []);
 });
 
 test('the look is the gesture of look_production, made anew unless one is under a minute old', async () => {

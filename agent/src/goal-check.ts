@@ -47,8 +47,9 @@ export const productionOf = (h: Pick<Hands, 'self' | 'looks'>): ShowProduction =
   return (await h.self()).surface === surface ? { planet: surface, rows: r.value.rows } : { why: 'the agent left the surface' };
 };
 
-/** The number of one order of the board, for its report. */
-export async function checkOrder(board: Pick<Board, 'read'>, id: string, show: ShowProduction): Promise<NumberCheck | undefined> {
+/** The number of one order of the board, for its report. busy: an attack is on, so no window is opened: it throws, and the order stays open with the word as a note. */
+export async function checkOrder(board: Pick<Board, 'read'>, id: string, show: ShowProduction, busy?: () => Promise<boolean>): Promise<NumberCheck | undefined> {
   const p = board.read().find((x) => x.id === id && x.closedAt === undefined);
+  if (p && goalRates(p.text)?.length && await busy?.()) throw new Error('an attack is on: the number is looked at with the next report');
   return p && checkGoal(p.text, p.surface ?? HOME, show);
 }
