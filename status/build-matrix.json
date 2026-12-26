@@ -2850,7 +2850,7 @@
           "title": "upgrade a belt line as a whole: undergrounds, splitters and single tiles too, and say what is still slow",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "review findings: walk from upgraded pieces, unlooked line, braided pairs, lab script"
+          "note": "review of 4919a573: nested underground pairs"
         },
         {
           "id": "look-back-gap-1",
@@ -3108,7 +3108,7 @@
           "title": "Layouts: wrong tool names the right one; build_layout says which parts robots have set since; playbook line for a full belt",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "base_layout names build layouts; build_layout reports standing parts; bottleneck playbook line"
+          "note": "review of dd1f2d20"
         }
       ]
     },

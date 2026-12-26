@@ -1985,3 +1985,7 @@
 {"at":"2026-12-26T21:37:32.649Z","item":"notice-again-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 531eb4ba: pan stops on trouble"}
 {"at":"2026-12-26T21:40:22.979Z","item":"upgrade-whole-line-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: walk from upgraded pieces, unlooked line, braided pairs, lab script"}
 {"at":"2026-12-26T21:44:19.508Z","item":"layout-finds-own-parts-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"base_layout names build layouts; build_layout reports standing parts; bottleneck playbook line"}
+{"at":"2026-12-26T21:47:48.150Z","item":"layout-finds-own-parts-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of dd1f2d20"}
+{"at":"2026-12-26T21:48:25.108Z","item":"upgrade-whole-line-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review: upgrade line walks, span, braids"}
+{"at":"2026-12-26T21:49:41.461Z","item":"upgrade-whole-line-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"upgrade: never cut an enclosing target-tier underground pair"}
+{"at":"2026-12-26T21:50:46.491Z","item":"upgrade-whole-line-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 4919a573: nested underground pairs"}
