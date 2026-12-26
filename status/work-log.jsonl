@@ -1903,3 +1903,29 @@
 {"at":"2026-12-26T15:06:38.743Z","item":"remote-hands-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"third review: five fixes on remote-hands-1c"}
 {"at":"2026-12-26T15:10:57.997Z","item":"wire-tool-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"wire tool: routine, agent tool, live proof"}
 {"at":"2026-12-26T15:10:58.835Z","item":"mall-cell-fluid-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"mall_cell accepts one-fluid recipes"}
+{"at":"2026-12-26T15:15:50.532Z","item":"mall-cell-fluid-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing fluid mall cell"}
+{"at":"2026-12-26T15:18:43.439Z","item":"mall-cell-fluid-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: accept suitable pipe on pipe tile, port errors, texts, lab test"}
+{"at":"2026-12-26T15:23:18.848Z","item":"mall-cell-fluid-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of c0a152e8"}
+{"at":"2026-12-26T15:26:47.838Z","item":"mall-cell-fluid-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes, then lab runs for mall-cell-fluid-1 and remote-hands-1"}
+{"at":"2026-12-26T15:31:55.239Z","item":"wire-tool-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"built and live-proven, ready for review"}
+{"at":"2026-12-26T15:32:23.733Z","item":"wire-tool-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing tool wire"}
+{"at":"2026-12-26T15:34:32.678Z","item":"goal-number-check-1","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"goal numbers checked against statistics before an order closes; own look back facts"}
+{"at":"2026-12-26T15:34:44.299Z","item":"wire-tool-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review done: reject, unit tests red"}
+{"at":"2026-12-26T15:35:53.043Z","item":"wire-tool-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"second round: review fixes for the wire tool"}
+{"at":"2026-12-26T15:49:51.753Z","item":"goal-number-check-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing goal number check and look-back"}
+{"at":"2026-12-26T15:53:02.673Z","item":"goal-number-check-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"second round: escape through finish_task, goal matching, project list cut, wording"}
+{"at":"2026-12-26T15:53:03.957Z","item":"border-guard-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"border report and standing border duty for the combat role"}
+{"at":"2026-12-26T15:56:38.430Z","item":"goal-number-check-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of faac9d25"}
+{"at":"2026-12-26T15:58:18.896Z","item":"goal-number-check-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing second review: list rule, unreachable wording, order-is-wrong"}
+{"at":"2026-12-26T16:01:28.150Z","item":"mall-cell-fluid-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixes done, lab 16 of 16; on branch mall-cell-fluid-1c, not landed"}
+{"at":"2026-12-26T16:01:55.269Z","item":"goal-number-check-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 58ebc698"}
+{"at":"2026-12-26T16:02:26.024Z","item":"mall-cell-fluid-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 17a00851 3f145028 94e3e268"}
+{"at":"2026-12-26T16:04:16.221Z","item":"border-guard-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the border duty: read size, order priority, coverage wording"}
+{"at":"2026-12-26T16:04:26.859Z","item":"mall-cell-fluid-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: honest and cheap pipe-run check"}
+{"at":"2026-12-26T16:07:10.561Z","item":"border-guard-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review fixes: whole border looked at window by window, duty not starved, guns in turn"}
+{"at":"2026-12-26T16:13:45.381Z","item":"wire-tool-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of e8daeb96 and 1d754cd8"}
+{"at":"2026-12-26T16:21:51.599Z","item":"goal-number-check-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of bd81338d and 7936fb1c"}
+{"at":"2026-12-26T16:23:30.986Z","item":"wire-tool-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: double wire refusal, count 0 text, power-switch"}
+{"at":"2026-12-26T16:38:03.043Z","item":"remote-hands-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"remote-hands-1e: lab faults fixed and unit tested, not live checked (labs busy 30 min), not landed"}
+{"at":"2026-12-26T16:38:04.459Z","item":"stuck-blueprint-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"guard on world clicks, full-bag way to free the hand, mall_cell looks at its own ghosts"}
+{"at":"2026-12-26T17:03:33.859Z","item":"border-guard-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"second review: fixes of the border guard"}

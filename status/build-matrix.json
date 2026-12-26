@@ -2760,7 +2760,7 @@
         {
           "id": "build-layout-tool-1",
           "title": "build_layout: one short call builds a ready-made plan group by group",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "build_layout: skip ghosts inside teammates' claims, check bag before trunk belt swap",
           "loadable": true,
@@ -2828,7 +2828,7 @@
           "changed": "2026-12-26",
           "note": "round 3: a project given up for want of an item returns when it arrives; no wished mall item lost",
           "loadable": true,
-          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
+          "loadableAt": "681d3e8913e6ea16fbfd1c7ba5fb0e1760c22bc4"
         },
         {
           "id": "retro-trial-1",
@@ -2839,11 +2839,11 @@
         {
           "id": "look-back-1",
           "title": "Hourly look-back per agent, team review, and a review of the review process",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "round 2 of step 2: own cases on the seven fixes",
           "loadable": true,
-          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
+          "loadableAt": "681d3e8913e6ea16fbfd1c7ba5fb0e1760c22bc4"
         },
         {
           "id": "upgrade-whole-line-1",
@@ -2854,20 +2854,20 @@
         {
           "id": "look-back-gap-1",
           "title": "Team review facts: lab use against target, scarcest pack, what runs out, what lies still",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "round 3 review of science-gap-1c",
           "loadable": true,
-          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
+          "loadableAt": "681d3e8913e6ea16fbfd1c7ba5fb0e1760c22bc4"
         },
         {
           "id": "artillery-know-how-1",
           "title": "Artillery: playbook part (range, site, cover, shells, feed by robots), supply line Vulcanus to Nauvis, remote firing if a client can do it",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "reviewing artillery playbooks and sense",
           "loadable": true,
-          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
+          "loadableAt": "681d3e8913e6ea16fbfd1c7ba5fb0e1760c22bc4"
         },
         {
           "id": "ship-cargo-not-asked-1",
@@ -2880,16 +2880,16 @@
           "title": "Settings, requests, filters, recipes and ghosts from the map instead of walking there",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "third review: five fixes on remote-hands-1c"
+          "note": "remote-hands-1e: lab faults fixed and unit tested, not live checked (labs busy 30 min), not landed"
         },
         {
           "id": "artillery-protected-1",
           "title": "An artillery turret gets shells only when protected on every side",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "review artillery protection guard",
           "loadable": true,
-          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
+          "loadableAt": "681d3e8913e6ea16fbfd1c7ba5fb0e1760c22bc4"
         },
         {
           "id": "wait-sees-robots-1",
@@ -2908,14 +2908,59 @@
           "title": "wire: lay or take away a red, green or copper wire between two things, set or read the condition of an inserter, machine or lamp, by hand or from the map (owner 26 Dec: Juno could not wire the concrete cell)",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "wire tool: routine, agent tool, live proof"
+          "note": "review fixes: double wire refusal, count 0 text, power-switch"
         },
         {
           "id": "mall-cell-fluid-1",
           "title": "mall_cell takes a recipe with one fluid (concrete, refined concrete) and names the tile for the pipe",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "mall_cell accepts one-fluid recipes"
+          "note": "review fixes: honest and cheap pipe-run check"
+        },
+        {
+          "id": "clear-belt-own-line-1",
+          "title": "clear_belt reports A STANDING BELT IS BROKEN for an underground piece of the very belt it was asked to clear, and the agent rebuilds it",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "goal-number-check-1",
+          "title": "An order that names a number (N item a minute) is done only when the game shows it for 10 minutes; the own look back knows the last order, its number and the labs, and does not answer CONTINUE with nothing open",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "review of bd81338d and 7936fb1c"
+        },
+        {
+          "id": "border-guard-1",
+          "title": "Fighter role: keeps the border. No nest in the pollution cloud or within 100 tiles of its edge, by covered artillery guns placed ahead of the cloud; report, next gun place and role text (owner 26 Dec)",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "second review: fixes of the border guard"
+        },
+        {
+          "id": "ship-pad-same-item-1",
+          "title": "platform_go: a landing pad asking for an item the ship carries for its next stop does not hold the ship; go_anyway works then (mira waited 25 min, 26 Dec)",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "rebuild-keeps-upgrade-1",
+          "title": "Rebuilding a line never puts a slower part where a faster one or its ghost stood (owner's red splitter replaced by yellow three times, 26 Dec 16:20)",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "output-chest-feeds-buffer-1",
+          "title": "mall_cell for something another cell or chest needs: output in a passive provider chest, not a buffer chest that asks for 9600; labs stood 15 min, 26 Dec",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "stuck-blueprint-1",
+          "title": "A tool never clicks the world with a leftover blueprint in the hand",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "guard on world clicks, full-bag way to free the hand, mall_cell looks at its own ghosts"
         }
       ]
     },
