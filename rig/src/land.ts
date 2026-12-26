@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { mainCheckout } from './paths.ts';
+import { mainCheckout, writeJson } from './paths.ts';
 import { lockDir, takeLock } from './lock.ts';
 import { failureText, runCheck } from './run-check.ts';
 import { gateDir, slotCount, takeSlot } from './test-gate.ts';
@@ -48,6 +48,22 @@ export function ignoredFiles(dir: string): { testFiles: string[]; other: string[
 
 /** git notes ref of the landing record: every landed commit is noted with its branch (swarm play candidate reads it). */
 export const LAND_NOTES = 'swarm-land';
+/** What the checks of the last landing were run on: the same content needs them only once (candidate.ts). */
+const labels = (cs: Check[]): string[] => cs.map((c) => [path.basename(c.cmd), ...c.args].join(' '));
+const checkedFile = (tree: string): string => path.join(git(tree, ['rev-parse', '--path-format=absolute', '--git-common-dir']).out, 'fswarm-land', 'checked.json');
+function recordChecked(tree: string, checks: Check[]): void {
+  const file = checkedFile(tree);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeJson(file, { commit: git(tree, ['rev-parse', 'HEAD']).out, checks: labels(checks) });
+}
+/** The commit of the last landing whose checks passed, when these are the same checks and tree holds the same files, the status files aside. */
+export function checkedBefore(tree: string, checks: Check[]): string | undefined {
+  let was: { commit?: string; checks?: string[] };
+  try { was = JSON.parse(fs.readFileSync(checkedFile(tree), 'utf8')) as typeof was; } catch { return undefined; }
+  if (!was.commit || labels(checks).join('\n') !== was.checks?.join('\n')) return undefined;
+  return git(tree, ['diff', '--quiet', was.commit, 'HEAD', '--', '.', ...STATUS_FILES.map((f) => `:(exclude)${f}`)]).ok ? was.commit : undefined;
+}
+
 export type Check = { cmd: string; args: string[] };
 /** The checks every landing passes: types, then unit tests. node_modules is the main checkout's. */
 export function defaultChecks(main: string): Check[] {
@@ -144,6 +160,8 @@ export async function land(o: LandOpts): Promise<LandResult> {
       const r = await runCheck(c.cmd, c.args, { cwd: tree, outFile, timeoutMs: checkMs, env: { GIT_EDITOR: 'true', GIT_TERMINAL_PROMPT: '0', ...(dir ? { FSWARM_TEST_SLOTS: '0' } : {}), PATH: `${path.join(main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
       if (!r.ok) return refuse(`${label} failed on the rebased branch; main is untouched (${b} is rebased)\n${failureText(r.out)}\nwhole output: ${outFile}`);
     }
+
+    recordChecked(tree, o.checks ?? defaultChecks(main));
 
     const late = overlap();
     if (late) return late;

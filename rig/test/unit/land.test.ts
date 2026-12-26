@@ -5,7 +5,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { land, guardSet, guardStatus, listTrees, idleWarnings, dirtyFiles, IDLE_WARN_MS, STATUS_FILES } from '../../src/land.ts';
+import { checkedBefore, land, guardSet, guardStatus, listTrees, idleWarnings, dirtyFiles, IDLE_WARN_MS, STATUS_FILES } from '../../src/land.ts';
 import { ROOT, mainCheckout } from '../../src/paths.ts';
 import { lockDir } from '../../src/lock.ts';
 import { takeSlot } from '../../src/test-gate.ts';
@@ -58,6 +58,21 @@ test('clean land: fast-forwards main, keeps unrelated uncommitted files, commits
   assert.equal(log.length, 3, log.join('|')); assert.match(log[0], /^Status: live matrix/); // the two commits plus the status commit
   assert.equal(res.range, before.slice(0, 7) + '..' + git(r.main, 'rev-parse', '--short=7', 'HEAD'));
   assert.equal(res.commits?.length, 3);
+});
+
+test('what a landing checked needs no second check: same checks, same files, the status files aside', async () => {
+  const r = repo(); const w = r.wt('f1');
+  assert.equal(checkedBefore(r.main, OK), undefined); // no landing yet
+  commit(w, 'c.txt', 'c\n');
+  put(r.main, STATUS_FILES[0], 'live\n');
+  assert.equal((await land({ cwd: w, checks: OK })).ok, true);
+  assert.equal(checkedBefore(r.main, OK), git(w, 'rev-parse', 'HEAD')); // main is one status commit further
+  assert.equal(checkedBefore(r.main, [{ cmd: 'true', args: ['other'] }]), undefined);
+  commit(w, 'a.txt', 'bad\n');
+  assert.equal((await land({ cwd: w, checks: [{ cmd: 'false', args: [] }] })).ok, false); // a failed landing records nothing
+  assert.equal(checkedBefore(w, OK), undefined);
+  commit(r.main, 'b.txt', 'direct\n');
+  assert.equal(checkedBefore(r.main, OK), undefined); // a direct commit was never checked
 });
 
 test('conflict: stops, aborts the rebase, leaves the branch intact and names the files', async () => {

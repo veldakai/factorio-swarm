@@ -2,7 +2,7 @@
 // not cleared for loading (swarm work loadable), checked with tsc and the unit tests. Every git call has a timeout.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CHECK_MS, defaultChecks, run, LAND_NOTES, type Check } from './land.ts';
+import { CHECK_MS, checkedBefore, defaultChecks, run, LAND_NOTES, type Check } from './land.ts';
 import type { Item } from './matrix.ts';
 import { writeJson } from './paths.ts';
 import { failureText } from './run-check.ts';
@@ -115,7 +115,9 @@ export function buildCandidate(o: CandidateOpts): Candidate {
     if (!files.length) throw new Error(`revert of ${commit.hash.slice(0, 7)} (${item}) failed: ${r.out}`);
     throw new Error(`revert conflict: ${commit.hash.slice(0, 7)} of ${item} (${commit.subject}) in ${files.join(', ')}; clear ${item}, or leave out the items that build on it (--without)`);
   }
-  for (const c of o.checks ?? defaultChecks(o.main)) {
+  const checks = o.checks ?? defaultChecks(o.main), landed = checkedBefore(o.tree, checks);
+  if (landed) log(`the same files passed at the last landing (${landed.slice(0, 7)}): checks not run again`);
+  for (const c of landed ? [] : checks) {
     const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
     log(`running ${label}`);
     const r = run(c.cmd, c.args, o.tree, { timeoutMs: CHECK_MS, env: { ...o.env, PATH: `${path.join(o.main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
