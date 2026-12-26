@@ -147,7 +147,7 @@ Long-handed inserters come with `automation`, chemical plants with `oil-processi
 | Belt and turrets | full: about 110 on the belt, 10 in each turret | an earlier layout that left with an empty belt was lost on its first trip |
 | Tanks | 22,000 fuel and 22,000 oxidizer (cargo-ship 13,000), full is 25,000 | a round trip at full speed uses up to 21,600 of each; [cargo-ship with less](#how-soon-it-leaves-again) flies a little slower and uses far less. With less it flies slower; the earlier, lighter floor still arrived (5,000 oxidizer at the start: top speed 98 km/s, 206 s). `platform_go` holds the ship until both are there, see [Fuel](#fuel-how-long-it-takes-and-how-little-is-too-little) |
 | Hub | the spares, above all thruster, foundation, pipe and tank; `platform_go` names those that are missing | the hub repairs and rebuilds by itself, but only with what it holds. A ship that lost its only thruster and has no spare is stranded, no rocket reaches it |
-| Planet | Nauvis and Vulcanus only | not flown elsewhere in the lab. One sent to Fulgora lost its thruster; `platform_go` refuses such a first flight unless `go_anyway` is true |
+| Planet | Nauvis and Vulcanus, cargo-ship also [Fulgora](#to-fulgora) | not flown elsewhere in the lab. A vulcanus-ship sent to Fulgora lost its thruster; `platform_go` refuses such a first flight unless `go_anyway` is true |
 
 The first departure came 66 minutes after the build, with 300 magazines sent up (61 minutes in a run of the earlier floor). `platform_go` holds it back until the hub has 900.
 
@@ -408,8 +408,42 @@ Over Vulcanus filling from empty is slow and uncertain, and the ship shoots more
 |---|---|---|
 | Nauvis, a ready layout | `depart_fluid` of its file: 22,000, cargo-ship 13,000. At its latest time by the plan 12,000 | the way out and back; 12,000 are one leg and about the 6,000 it leaves Vulcanus with. From 10,000 it arrives with 4,600: at the rates above the rest takes 13 minutes, and 500 magazines are under 400 after 12.5, so it could never leave (reckoned, not flown) |
 | Nauvis, any other ship | 12,000 | the most one way out took |
-| Vulcanus, a ready layout | 6,000, and 400 magazines in the hub, 10 in each turret | it makes its own there, and below that it may hang there: a leg used up to 5,400. Not the 9,000 of a fast way back: over Vulcanus the tanks fill ever slower, and the turrets shoot up to 23 magazines a minute |
+| Vulcanus, a ready layout (Fulgora: cargo-ship) | 6,000, and 400 magazines in the hub, 10 in each turret | it makes its own there, and below that it may hang there: a leg used up to 5,400. Not the 9,000 of a fast way back: over Vulcanus the tanks fill ever slower, and the turrets shoot up to 23 magazines a minute |
 | Any other planet, or a ship that is no ready layout | anything, with a warning | nobody has seen it make fuel there: held, it could be locked in |
+
+## To Fulgora
+
+**Status:** cargo-ship is safe there and back when it leaves Fulgora with 400 magazines. Flown on a copy of a real save (game 2.1.28, the ship as our team
+built it: 317 tiles, 8 solar panels, 103 t; bullet damage 6, shooting speed 5), on a server without a client. vulcanus-ship is not measured there.
+
+Seven round trips, each from the same start: 13,000 of each fluid, in the hub 600 magazines, 1000 iron-plate, 50 repair packs, a spare thruster,
+20 foundation; 10 minutes over Fulgora.
+
+| | Out | Over Fulgora, 600 s | Back |
+|---|---|---|---|
+| Seconds | 115 to 121 | 600 | 115 to 164 |
+| Magazines used | 214 to 241 | 125 to 185 | 227 to 309 |
+| Magazines made | 60 to 78 | 229 to 272, mostly from the plates | 14 to 23 |
+| Left in the hub at the end | 423 to 459 | 481 to 593 | 243 to 357 |
+| Fuel, oxidizer used, each | 6,400 to 6,840 | 0 | 4,700 to 7,100 |
+| Damage, all seven | 0 | 215: thruster 100, tanks 115 | 0 |
+| Lost | nothing | nothing | nothing |
+
+| Longer over Fulgora | |
+|---|---|
+| Iron plates in the hub | gone after 8 minutes, the hub is at its highest then (508) |
+| After that | about 8 magazines a minute more used than made; under 400 after 22 minutes, 129 after 58 |
+| One hour, left with 136 | the hub ran empty on the way home: 15 parts and 84 tiles lost |
+| Fuel over Fulgora | 50 to 600 a minute, about 300 in the mean: 6,000 for the way home were always there |
+
+| Against Vulcanus | |
+|---|---|
+| Asteroids | the same metallic ones; more carbonic and oxide ones, about a tenth more in all on the way, a quarter over the planet |
+| Sun in space | 120 percent; Nauvis 300, Vulcanus 600. The ship's machines were short of power in up to half of the looks, the guns stayed loaded (never under 9) |
+| Where it is hit | from behind, while it stands: the turrets are ahead, the thruster and tanks at the stern are 18 to 20 tiles from them. One hit takes 100 of the thruster's 300 |
+
+The earlier vulcanus-ship has its thruster still further from its guns, 26 tiles, out of their reach of 18, and had no spare on board. That fits
+its loss; what it met is not recorded.
 
 ## Checks
 

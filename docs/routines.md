@@ -2079,7 +2079,8 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 
 A first flight is one to a planet that is neither in the plan the platform has nor where it stands. Once `go_anyway` has let such a
 plan through, the same plan needs it no more, also after a restart: the plan in the hub window is the memory. The way home is never
-held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare.
+held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare. cargo-ship is proven for
+Fulgora too, and the tables here hold there as over Vulcanus ([ship.md](ship.md#to-fulgora)).
 
 When it is held for fluids or magazines, `reason` says in one sentence how much is missing and in about how many minutes the ship makes
 it, at the rate in `per_minute` of its layout file; for any other ship at that of the slower measured ship. Away from Nauvis with parts that

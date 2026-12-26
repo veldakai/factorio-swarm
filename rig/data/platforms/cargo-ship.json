@@ -7,8 +7,8 @@
   "hub": {},
   "depart": 800,
   "depart_fluid": 13000,
-  "per_minute": {"nauvis": {"fluid": 400, "magazines": 7}, "vulcanus": {"fluid": 110, "magazines": -8}},
-  "proven": ["nauvis", "vulcanus"],
+  "per_minute": {"nauvis": {"fluid": 400, "magazines": 7}, "vulcanus": {"fluid": 110, "magazines": -8}, "fulgora": {"fluid": 300, "magazines": -8}},
+  "proven": ["nauvis", "vulcanus", "fulgora"],
   "spares": {"thruster":1,"storage-tank":1,"pipe":2,"space-platform-foundation":5,"gun-turret":6,"fast-inserter":3,"inserter":2,"solar-panel":1,"repair-pack":10},
   "groups": [
     {"name": "foundation", "rows": [
