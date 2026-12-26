@@ -244,12 +244,20 @@ export const MAX_QUESTION_CHARS = 3600;
 /** The lines goalLines writes of orders that are not the agent's present goal. */
 const GOAL_LINE = /^(?:Goal of|You have as well)/;
 const NEXT = 'No order is open and nothing of your own is under way. Which piece of work do you do next, toward a goal of the team or an open project, and what is its first step? If you can do nothing, ASK FOR HELP.';
+const PROJECTS_CHARS = 300, PROJECT_CHARS = 140;
+/** Whole projects only: a title may be shortened, who has it never is, and what does not fit is left out and counted. */
+function listed(projects: string[]): string {
+  const all = projects.map((p) => { const holder = / \([\w-]+ has it\)$/.exec(p)?.[0] ?? ''; return short(p.slice(0, p.length - holder.length), PROJECT_CHARS - holder.length) + holder; });
+  let n = 1;
+  while (n < all.length && all.slice(0, n + 1).join('; ').length <= PROJECTS_CHARS) n++;
+  return all.slice(0, n).join('; ') + (n < all.length ? `; and ${all.length - n} more` : '');
+}
 /** The question. Its first lines are what became of the last decision. */
 export function question(list: Fact[], s: Stored, a: Around, kind: 'short' | 'full'): string {
   const last = s.decisions.at(-1), now = standing(s), holds = now && !testDue(now, a.tick), past = (kind === 'full' ? s.decisions.slice(-4) : [last, now].filter((d, i, l) => d && l.indexOf(d) === i) as Decision[]);
   const before = past.map((d) => `Your decision ${pastLine(d, a.tick)}`);
   const ended = a.ended.slice(-3).map((t) => `A task of yours ended, ${JSON.stringify(short(t, 200))}`);
-  const around = [...(a.free && a.projects?.length ? [`Open projects of the team: ${short(a.projects.join('; '), 300)}`] : []), ...(a.low ? [`Upkeep says: ${short(a.low, 200)}`] : [])];
+  const around = [...(a.free && a.projects?.length ? [`Open projects of the team: ${listed(a.projects)}`] : []), ...(a.low ? [`Upkeep says: ${short(a.low, 200)}`] : [])];
   const sheet = list.map((f) => f.text).filter(Boolean), room = kind === 'full' ? sheet.length : MAX_SHORT_LINES - before.length - ended.length - around.length;
   const asked = [
     'QUESTIONS',

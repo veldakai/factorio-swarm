@@ -311,6 +311,16 @@ test('the runner offers next work only when it knows that no order is open and n
   for (const o of [{ hasOrder: async () => true }, { hasOrder: async () => { throw new Error('busy'); } }, {}]) { seen.length = 0; await run(o); assert.ok(seen.length && seen.every((w) => w.words.includes('CONTINUE'))); }
 });
 
+test('the open projects are cut by whole entries: who has one is never lost', () => {
+  const projects = [...Array.from({ length: 4 }, (_, i) => `j${i} ${'a long title '.repeat(6)}(juno has it)`), `j9 ${'w'.repeat(400)} (otto has it)`, 'j10 a wall'];
+  const q = question([], nothingKept(), { agent: 'ada', fights: false, ended: [], tick: 1, free: true, projects }, 'full');
+  const line = q.split('\n').find((l) => l.startsWith('Open projects'))!, entries = line.replace('Open projects of the team: ', '').split('; '), more = entries.pop()!;
+  assert.ok(entries.length > 1 && entries.join('; ').length <= 300, line);
+  for (const e of entries) assert.match(e, /^j\d+ .*\(juno has it\)$/);
+  assert.equal(more, `and ${projects.length - entries.length} more`);
+  assert.match(question([], nothingKept(), { agent: 'ada', fights: false, ended: [], tick: 1, free: true, projects: [projects[4]!] }, 'full'), /team: j9 w+\.\.\. \(otto has it\)$/m);
+});
+
 const temp = (t: { after: (f: () => void) => void }): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'reflect-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
 const calm = async () => true;

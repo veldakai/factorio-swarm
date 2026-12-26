@@ -62,6 +62,43 @@ test('what nobody can read is "unread", and without a number there is no look at
   assert.match((await why('Goal: 5 coal a minute.', async () => { throw new Error('no answer'); }))!, /^unread: .*no answer/);
 });
 
+test("another goal is not the order's own: recorded orders of the first game", () => {
+  for (const [plan, text] of [
+    ["p7874", "NOW juno: juno, your goal for the next hour, you decide the steps: 1) finish the yellow tiles of the coal trunk as listed in p7865, until the mine's coal reaches the boilers at more than 1200 a minute. 2) then a stone belt: otto opens the stone field at -240,-453 on Nauvis; lay one long_belt with the yellow belts in your bag and in the steel-chest 44.5,130.5 from there to the rail machine and the furnaces for stone-brick in the main base. Goal: production science makes 20 packs a minute with nobody carrying. I will not interrupt you."],
+    ["p8361", "NOW mira: mira, you were right, no production line stands on Vulcanus; wellczech wants those packs made on Nauvis, where two pack machines wait at -94.5,148.5 and 6.5,111.5. Your goal: THE FINISHED PACKS HOME, THEN YOU TOO. I counted in the chests on Vulcanus: 988 production-science-pack, 763 military-science-pack. All 29 labs on Nauvis stand still without them. Production packs fly first, then the military ones. Limits: the ship leaves with at least 250 magazines (over 1000 now) and waits for its cargo, not for a time. Then ride home yourself with the ship: on Nauvis your next goal is 10 production packs a minute without a hand. Before you leave, see that everything on Vulcanus runs on without you. How you do it is yours."],
+    ["p8478", "NOW kit: NOW kit: labs and ship done, excellent. One more goal in the base on Nauvis: ALL 29 LABS WORKING, held 10 minutes; now 19 to 25. Fact: the two rear lab rows (y 122.5 and 126.5, x 22 to 55) get their packs only from lab to lab, up to nine in a row, through slow yellow inserters, so the labs at the end lack red packs. Fast inserters in place of those between the labs (area 20,117 to 57,128) should do it: upgrade takes an area and robots help. It is worth up to a quarter more research. Then back to your goal: 1500 coal a minute on Nauvis."],
+  // p7874: its own jobs hold a rate with no item ("1200 a minute"), so it is "cannot be read", not the team's 20 packs.
+  ] as const) assert.deepEqual(goalRates(text), plan === 'p7874' ? undefined : [], plan);
+  const items = (text: string) => goalRates(text)?.map((r) => r.item);
+  assert.deepEqual(items('1) lay the belt. 2) set the drills. Your goal: 20 coal a minute.'), ['coal'], 'its own, though after the jobs');
+  assert.deepEqual(items('Your goal: 20 coal a minute. Then your next goal is 5 stone a minute.'), ['coal']);
+});
+
+test('the escape is about the goal or its number, on both paths', async (t) => {
+  const b = new Board(temp(t)), seen = { state: 'short' as const, said: '14 of 20 packs' };
+  const post = async () => { const r = await b.postHuman('human:lead', 'ada', [PURPLE], true); assert.ok(r.ok); return r.posted[0]!.id; };
+  const paths = {
+    board_done: (id: string, reason: string) => b.report(id, 'ada', 'done', reason, undefined, seen),
+    finish_task: (id: string, reason: string) => b.orderTaskEnded(id, 'ada', { status: 'done', reason }, undefined, undefined, async () => seen),
+  };
+  const open = async (id: string) => (await b.orders('ada')).some((p) => p.id === id);
+  for (const [path, say] of Object.entries(paths)) {
+    for (const other of ['Rate is up, I removed the wrong inserter', 'flying out was not possible']) {
+      const id = await post();
+      await say(id, 'it is built'); await say(id, other); await say(id, other);
+      assert.ok(await open(id), `${path}: ${other}`);
+    }
+    for (const why of ['The goal cannot be reached', 'the number of the goal is far too high', 'we cannot reach that rate: no stone']) {
+      const id = await post();
+      await say(id, why);
+      assert.ok(await open(id), `${path}, the first word: ${why}`);
+      assert.match((await b.orders('ada')).find((p) => p.id === id)!.notes!.at(-1)!.line, /^If the goal is wrong or cannot be reached, report done again and say so\./);
+      await say(id, why);
+      assert.ok(!await open(id), `${path}, the second: ${why}`);
+    }
+  }
+});
+
 test('the look is the gesture of look_production, made anew unless one is under a minute old', async () => {
   const f = fakeHands(), looks = () => f.calls.filter(([n]) => n === 'looks.production').length, show = productionOf(f.hands);
   f.memory.remember('production_10m', 'me', { frame: '10m', rows: [] }, { tick: -3600, wall: 0 }); // the fake player stands at tick 1
@@ -80,9 +117,9 @@ test('board_done below the number: the order stays open with the words as a note
   const post = async (text: string) => { const r = await b.postHuman('human:lead', 'ada', [text], true); assert.ok(r.ok); return r.posted[0]!.id; };
   const id = await post(PURPLE), first = await report(id, 'rails 137 a minute, 200 not yet reached');
   assert.equal(first.ok, false);
-  assert.match(first.reason!, /stays open: 14\.1 of 20 production-science-pack a minute used on nauvis.*next brake is your next work/);
+  assert.match(first.reason!, /stays open: 14\.1 of 20 production-science-pack a minute used on nauvis.*What holds it back now is your next work/);
   assert.doesNotMatch(first.reason!, /\n/);
-  assert.equal((await b.orders('ada'))[0]!.notes!.at(-1)!.line, 'rails 137 a minute, 200 not yet reached [still open: 14.1 of 20 production-science-pack a minute used on nauvis (10m window)]');
+  assert.equal((await b.orders('ada'))[0]!.notes!.at(-1)!.line, 'If the goal is wrong or cannot be reached, report done again and say so. [still open: 14.1 of 20 production-science-pack a minute used on nauvis (10m window)] rails 137 a minute, 200 not yet reached');
   assert.equal((await report(id, 'all machines stand, it is done now')).ok, false, 'the same word again is no reason');
   assert.equal((await report(id, 'the wrong inserter is gone, done')).ok, false, 'wrong, but not the goal');
   used = 20;
@@ -113,7 +150,7 @@ test('a long reason leaves room for the number, and an order with a new text beg
   const id = r.posted[0]!.id, seen = { state: 'short' as const, said: '14 of 20 packs' };
   await b.report(id, 'ada', 'done', 'x'.repeat(900), undefined, seen);
   const line = (await b.orders('ada'))[0]!.notes![0]!.line;
-  assert.ok(line.length <= 600 && line.endsWith('[still open: 14 of 20 packs]'), line);
+  assert.ok(line.length <= 600 && line.startsWith('If the goal is wrong or cannot be reached, report done again and say so. [still open: 14 of 20 packs] xxx'), line);
   await b.editPlan('human:lead', id, 'NOW ada: Goal: 5 coal a minute.');
   assert.equal((await b.report(id, 'ada', 'done', 'the goal is wrong', undefined, seen)).ok, false);
 });

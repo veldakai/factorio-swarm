@@ -319,8 +319,13 @@ const planLine = (p: Plan): string => `${p.id} from ${p.by.replace(HUMAN_PREFIX,
 const RESOLVED = /\b(did|do|does)(n['’]t| not) (need|have) to\b|\b(no longer|not|nothing (is|was)|(is|are|was)n['’]t) (waiting|blocked|stuck)\b|\b(removed|cleared|moved|replaced|picked up)\b[^.;,]*?\b(that|which) (had |was )?(been )?blocked\b/gi;
 /** A reason that says an order, or part of it, is still to do. */
 const NOT_DONE = /\b(not (yet|all|every)|not (been )?(started|done|finished|built|placed|complete|completed|carried out)|(did|do|does|could|was|were|is|are|has|have|had)(n['’]t| not)|can(not|['’]t)|unable|failed to|ran out|partly|partially|only \d+ of|(?<!\b(no|none|nothing|0) (\w+ )?)remain(s|ing)?|left to (do|build|place|swap|craft)|blocked|wait(s|ing)?|still (needs?|missing|to do)|half[- ](built|done|finished|placed)|nothing ((was|has been|got|is) )?(placed|built))\b/i;
-/** Said of a goal whose number was not reached: it is wrong, or cannot be reached. */
-const NO_GOAL = /\b(goal|number|order|target|rate)\b[^.;]*\b(wrong|mistaken|too high|makes no sense|no longer (needed|wanted))\b|\bcan(not| not|['’]t) (be )?(reach|met\b|held\b|hold\b)|\b(impossible|not possible|unreachable|out of reach)\b/i;
+/** Said of the goal or its number, not of anything else in the report: it is wrong, or cannot be reached. */
+const SUBJECT = '(?:goal|number|target|rate|order)', CANNOT = "can(?:not| not|['’]t)";
+const BAD = '(?:wrong|mistaken|too high|impossible|not possible|unreachable|not reachable|out of reach|no longer (?:needed|wanted))';
+const NO_GOAL = new RegExp(`\\b${SUBJECT}\\b(?: (?:of|for|on|in) [^.;,:]{1,40}?)? (?:(?:(?:is|are|was|seems|looks) (?:(?:simply|far|clearly|just|still|really|way) )*${BAD}|makes no sense)\\b|${CANNOT} (?:be )?(?:reached|met|held)\\b)`
+  + `|\\b(?:wrong|impossible|unreachable) ${SUBJECT}\\b|\\b${CANNOT} (?:reach|meet|hold) (?:the|this|that|its|a) (?:[\\w-]+ )?${SUBJECT}\\b`, 'i');
+/** First in the note of a report that was not taken, so that the cut of a note in a prompt leaves it. */
+const HOW_OUT = 'If the goal is wrong or cannot be reached, report done again and say so.';
 const MAX_NOTES = 3;
 const needOf = (p: Plan, agent: string): Need | undefined => (p.notes?.length ? p.needs?.[agent] : undefined);
 /** A plan as a human reads it, with the agents' reports on it. */
@@ -3174,10 +3179,10 @@ export class Board {
       if (check?.state === 'short' && !(p.short?.includes(agent) && NO_GOAL.test(said))) {
         this.setNeed(p, agent, undefined);
         p.short = [...new Set([...p.short ?? [], agent])];
-        said = add(`still open: ${check.said}`);
+        said = `${HOW_OUT} [still open: ${check.said}] ${said}`.slice(0, NOTE_CHARS);
         p.notes = [...(p.notes ?? []), { by: agent, at: this.now(), line: said }].slice(-MAX_NOTES);
         emit({ kind: 'order_noted', agent, plan: id, text: said, short: true, ...numbers });
-        return { ok: false, reason: `${id} stays open: ${check.said}, so the goal is not reached yet. Your words are kept as a note. The next brake is your next work. Only if the goal is wrong or cannot be reached: board_done again and say why.` };
+        return { ok: false, reason: `${id} stays open: ${check.said}, so the goal is not reached yet. Your words are kept as a note. What holds it back now is your next work. Only if the goal is wrong or cannot be reached: board_done again and say why.` };
       }
       if (check) said = add(check.state === 'reached' ? check.said : `not checked: ${check.said}`);
       (p.reports ??= []).push({ by: agent, at: this.now(), state, line: said });
@@ -3225,7 +3230,12 @@ export class Board {
 
   /** The task made for this order ended with finish_task: "done" reports the order, unless the reason says part of it is not; else it stays open with a note. `was` is the text the task had: a changed order is left alone. */
   async orderTaskEnded(id: string, agent: string, claim: FinishClaim, was?: string, needs?: NeedRule, /** The number of its goal now (goal-check.ts), asked only for a report. */ seen?: () => Promise<NumberCheck | undefined>): Promise<Res> {
-    return claim.status === 'done' && !NOT_DONE.test(claim.reason.replace(RESOLVED, '')) ? this.report(id, agent, 'done', claim.reason, was, await seen?.()) : this.note(id, agent, claim.reason, was, needs);
+    const notDone = NOT_DONE.test(claim.reason.replace(RESOLVED, ''));
+    if (claim.status !== 'done' || (notDone && !NO_GOAL.test(claim.reason))) return this.note(id, agent, claim.reason, was, needs);
+    const check = await seen?.();
+    // "the goal cannot be reached" uses words of NOT_DONE: with a number that is short, or was, report() decides, as for board_done.
+    if (notDone && !(check && (check.state === 'short' || this.peek().find((p) => p.id === id)?.short?.includes(agent)))) return this.note(id, agent, claim.reason, was, needs);
+    return this.report(id, agent, 'done', claim.reason, was, check);
   }
 
   /** The board's clock (ms). */

@@ -42,8 +42,13 @@ export function goalRates(order: string): GoalRate[] | undefined {
     });
     return { found, sure: !/\d[^.;]*\b(?:a|per|each|every) minute\b|\/ ?min\b/.test(left) };
   };
-  const sentences = text.split(/[.;!?](?=\s|$)/), goals = sentences.flatMap((s) => {
-    const m = [...s.matchAll(marked)][0];
+  /** A goal word that is about another goal than this order's: the one after it, the one before it, or the team's after a list of jobs. */
+  const other = (before: string, after: string): boolean => /\bback to (?:your|the) (?:own )?$/.test(before)
+    || (/\byour next $/.test(before) && (/^ (?:is|will be)\b/.test(after) || new RegExp(marked.source).test(before)))
+    || (/(?:^|\s)1\) [^]*\s2\) /.test(before) && !/\byour (?:own )?$/.test(before));
+  const sentences = text.split(/[.;!?](?=\s|$)/), goals = sentences.flatMap((s, i) => {
+    const earlier = sentences.slice(0, i).map((x) => `${x}.`).join('');
+    const m = [...s.matchAll(marked)].find((x) => !other(earlier + s.slice(0, x.index), s.slice(x.index + x[0].length)));
     return m ? [{ first: /^[^\d]{0,20}$/.test(s.slice(0, m.index)), ...read(s.slice(m.index + m[0].length), m[0] === 'done', new RegExp(`\\bon (${PLANET}),? (?:your|the) (?:next )?$`).exec(s.slice(0, m.index))?.[1] ?? '') }] : [];
   });
   /** A sentence that begins with the goal and is read whole says it; one that only talks about the goal ("closed too early: 14 a minute are used") then does not count. */
