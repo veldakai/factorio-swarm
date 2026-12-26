@@ -2742,7 +2742,7 @@
         {
           "id": "line-call-reach-1",
           "title": "A cut line calls only an agent that can reach it, and never one on a goal for a side line",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "fit five older tests to the new line call rule",
           "loadable": true,
@@ -2778,7 +2778,7 @@
         {
           "id": "refinery-block-1",
           "title": "Second refinery block: exact layout for the crude of the big oil field, measured on a copy",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "measuring a second refinery block on a lab copy",
           "loadable": true,
@@ -2787,10 +2787,11 @@
         {
           "id": "stream-grafana-1",
           "title": "Stream: Grafana button and scene, a live window the owner clicks through",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "raise of the Grafana window expires with its opening; stable test; docs",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "d0d5950b68f17f816952bb5ec094bd89858eeeb7"
         },
         {
           "id": "red-circuit-block-1",
@@ -2798,6 +2799,19 @@
           "state": "doing",
           "changed": "2026-12-26",
           "note": "measuring a red circuit block on a lab copy"
+        },
+        {
+          "id": "context-panel-1",
+          "title": "Grafana: LLM context size per agent, percent of the window and its parts",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "guard context meter, one series per agent for context gauges"
+        },
+        {
+          "id": "context-breakdown-1",
+          "title": "What fills the starting context of 95k tokens, and what can be cut",
+          "state": "done",
+          "changed": "2026-12-26"
         }
       ]
     },

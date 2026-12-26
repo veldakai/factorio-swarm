@@ -1861,3 +1861,6 @@
 {"at":"2026-12-26T09:09:44.674Z","item":"red-circuit-block-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"measuring a red circuit block on a lab copy"}
 {"at":"2026-12-26T09:10:25.682Z","item":"stream-grafana-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing Grafana scene safety"}
 {"at":"2026-12-26T09:14:03.489Z","item":"stream-grafana-1","phase":"fix","agent":"stream-engineer","model":"claude-opus-5-6","note":"raise of the Grafana window expires with its opening; stable test; docs"}
+{"at":"2026-12-26T09:56:00.803Z","item":"context-panel-1","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-6","note":"context size gauge, histogram, parts estimate and dashboard row"}
+{"at":"2026-12-26T09:59:01.109Z","item":"context-panel-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing context panel"}
+{"at":"2026-12-26T10:00:41.529Z","item":"context-panel-1","phase":"fix","agent":"observability-engineer","model":"claude-sonnet-5-6","note":"guard context meter, one series per agent for context gauges"}
