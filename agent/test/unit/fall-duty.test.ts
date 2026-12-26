@@ -14,6 +14,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { fakeHands } from './helpers.ts';
 import { fieldFalls, fieldSaid, type FieldLook, type Mine } from '../../../rig/src/ore-falls.ts';
 import type { Flow, Flows } from '../../../rig/src/production.ts';
+import type { Brake } from '../../../rig/src/slow-belt.ts';
 import type { MakerLook, Why } from '../../../rig/src/product-falls.ts';
 
 const n = (count: number, v: number) => Array.from({ length: count }, () => v);
@@ -28,10 +29,10 @@ function rig() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fall-duty-'));
   let at = 100_000_000;
   const board = new Board(dir, { now: () => at });
-  const world = { flows: { coal: fell(4), calcite: steady(130) } as Flows | undefined, fields: [look('dry')] as FieldLook[], why: {} as Record<string, Why>, asked: [] as string[], wanted: true, saidOf: [] as string[], mines: { fell: [], runs: [], dark: false } as Awaited<ReturnType<FallHands['mines']>>, looks: 0, maps: [] as string[], trouble: false, enemies: [] as object[], hot: [] as { x: number; y: number; at: number }[], during: undefined as (() => void) | undefined };
+  const world = { flows: { coal: fell(4), calcite: steady(130) } as Flows | undefined, fields: [look('dry')] as FieldLook[], why: {} as Record<string, Why>, brake: undefined as Brake | Error | undefined, braked: [] as string[], failed: [] as unknown[], asked: [] as string[], wanted: true, saidOf: [] as string[], mines: { fell: [], runs: [], dark: false } as Awaited<ReturnType<FallHands['mines']>>, looks: 0, maps: [] as string[], trouble: false, enemies: [] as object[], hot: [] as { x: number; y: number; at: number }[], during: undefined as (() => void) | undefined };
   const view = Object.assign(Object.create(board), { stocks: async (_: string, f: (b: object) => unknown) => f({ list: [], hot: world.hot }) }) as Board;
-  const agent = (name: string, x = -58) => fallDuty({ agent: name, board: view, now: () => at, trouble: () => world.trouble, tick: async () => 1,
-    hands: { flows: async () => { world.looks++; world.during?.(); return world.flows; }, fields: (g, gate, only) => gate(`${g} ${only?.[0]?.x}`, async () => { world.maps.push(g); return world.fields; }), why: (g, _, gate) => gate(`why ${g}`, async () => { world.asked.push(g); return world.why[g]; }), wanted: (g, gate) => gate(`users ${g}`, async () => world.wanted), said: async (f) => { world.saidOf.push(f.good); }, mines: async () => world.mines, packs: () => ['chemical-science-pack'], self: async () => ({ position: { x, y: 46.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: world.enemies, alerts: [] }) as never } });
+  const agent = (name: string, x = -58) => fallDuty({ agent: name, board: view, now: () => at, trouble: () => world.trouble, tick: async () => 1, failed: (e) => { world.failed.push(e); },
+    hands: { flows: async () => { world.looks++; world.during?.(); return world.flows; }, fields: (g, gate, only) => gate(`${g} ${only?.[0]?.x}`, async () => { world.maps.push(g); return world.fields; }), why: (g, _, gate) => gate(`why ${g}`, async () => { world.asked.push(g); return world.why[g]; }), wanted: (g, gate) => gate(`users ${g}`, async () => world.wanted), brake: (g, at, gate) => gate(`brake ${g}`, async () => { world.braked.push(`${g} ${at.x},${at.y}`); if (world.brake instanceof Error) throw world.brake; return world.brake; }), said: async (f) => { world.saidOf.push(f.good); }, mines: async () => world.mines, packs: () => ['chemical-science-pack'], self: async () => ({ position: { x, y: 46.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: world.enemies, alerts: [] }) as never } });
   return { board, world, agent, now: () => at, texts: () => board.events('message').map((m) => String(m.text)), pass: (ms: number) => { at += ms; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -652,4 +653,32 @@ test('two hours with a fall that nobody can end and nobody goes to: TURNS jobs i
   assert.ok(at.every((t, i) => !i || t - at[i - 1]! >= BACK_MS));
   assert.ok(at.every((t) => at.filter((u) => u >= t && u - t < HOUR_MS).length <= TURNS));
   r.end();
+});
+
+const SLOW: Brake = { drills: 53, full: 22, furnaces: 29, name: 'transport-belt', x: -120.5, y: 130.5, count: 230, better: ['fast-transport-belt'], item: 'fast-transport-belt', stored: 5911 };
+const SAID = 'Brake: 22 of 53 drills wait with a full output, 29 furnaces have no ore; the slowest belt between them is transport-belt at -120.5, 130.5 (230 of it), 5911 fast-transport-belt lie in store.';
+test('steel falls for want of ore while the ore line is jammed: the line names the slow belt, the job the call that swaps it, and who stands there is there', async () => {
+  const r = rig(), a = r.agent('kit', -120.5);
+  r.world.flows = { coal: runs, 'steel-plate': steelFell() }; r.world.why = { 'steel-plate': STEEL }; r.world.brake = SLOW;
+  await a.job(); r.pass(3 * ASK_MS);
+  assert.deepEqual(r.world.braked, ['iron-ore -301.5,137.5']);
+  assert.ok(r.texts()[0]!.endsWith(`wait for iron ore, it is made at -301.5, 137.5 and too little does arrive. ${SAID}`), r.texts()[0]);
+  assert.ok(r.texts()[0]!.length <= 500);
+  const job = (await a.job())!;
+  assert.match(job.text, /\nThe belt holds it up, not the ore: get fast-transport-belt from the store into your bag, 230 for all of it, and call upgrade with fast-transport-belt, name transport-belt and an area round -120\.5, 130\.5, /);
+  await job.done(); // 84 tiles from the belt
+  assert.ok(!r.texts().some((t) => / is there\.$/.test(t)));
+  r.end();
+});
+
+test('ore falls, less than half of the drills are full: with a brake that is said and is a job; without one the line is as before', async () => {
+  for (const [brake, re, gets] of [[SLOW, /Field at -88\.5, 46\.5: 22 of 53 electric-mining-drill wait with a full output, and its users go short\. Brake: /, true], [undefined, /12 of 12 electric-mining-drill in sight work\.$/, false], [new Error('no read'), /in sight work\.$/, false]] as const) {
+    const r = rig(), a = r.agent('a1');
+    r.world.flows = { 'iron-ore': fell(4), calcite: steady(130) }; r.world.fields = [look('working', { count: 12 })]; r.world.brake = brake;
+    await a.job(); r.pass(ASK_MS);
+    assert.match(r.texts()[0]!, re);
+    assert.equal(!!await a.job(), gets);
+    assert.equal(r.world.failed.length, brake instanceof Error ? 1 : 0);
+    r.end();
+  }
 });

@@ -5,10 +5,12 @@
 // wrong and where, and the nearest free agent gets the job; who is under an order gets one line. Without power there is one line about the power and no
 // job here. What was said is on the board: it holds over a restart. A job that ended, or was cut off, without anybody at the place and without the number
 // rising is given again, to somebody else first.
+// When a slow belt holds an ore back, the line names it (rig/src/slow-belt.ts).
 // Drills without ore that somebody can see are the drill duty's (drill-duty.ts); neither takes a field the other has.
 import { fallsOf, fieldFalls, fieldSaid, GOODS, judgeField, lookAtFields, rateNow, readMines, type Digger, type Fall, type FieldFall, type FieldHands, type FieldLook, type Gate } from '../../rig/src/ore-falls.ts';
 import { isWanted, productFall, productNow, PRODUCTS, whyFell, type Steps, type Why } from '../../rig/src/product-falls.ts';
 import { DRILLS, EMPTY, FIELD_GAP } from '../../rig/src/dry-drills.ts';
+import { lookAtBrake, type Brake } from '../../rig/src/slow-belt.ts';
 import type { Flows, GraphOf } from '../../rig/src/production.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -56,6 +58,8 @@ export type FallHands = {
   why(good: string, steps: Steps, gate: Gate): Promise<Why | undefined>;
   /** Whether a machine in sight stands for want of the good. */
   wanted(good: string, gate: Gate): Promise<boolean>;
+  /** What brakes the line of an ore from the field there to its furnaces: a slow piece of belt, when a faster kind lies in store. */
+  brake?(good: string, at: Pos, gate: Gate): Promise<Brake | undefined>;
   /** The fields that stopped, and those seen to deliver. */
   mines(): Promise<{ fell: FieldFall[]; runs: (Pos & { good: string })[]; dark: boolean }>;
   /** The team knows of this field now. */
@@ -65,8 +69,8 @@ export type FallHands = {
   self(): Promise<{ position: Pos }>;
   combat(): Promise<Combat>;
 };
-export const fallHandsOf = (p: FieldHands & Pick<Player, 'self'>, flows: FallHands['flows'], memory?: Memory, packs: () => string[] = () => []): FallHands => ({
-  flows, packs, fields: (good, gate, only) => lookAtFields(p, good, memory, only ? { only } : {}, gate), why: (good, steps, gate) => whyFell(p, good, steps, memory, gate), wanted: (good, gate) => isWanted(p, good, gate), self: () => p.self(), combat: () => readCombat(p.bridge, p.name),
+export const fallHandsOf = (p: FieldHands & Pick<Player, 'self'>, flows: FallHands['flows'], memory?: Memory, packs: () => string[] = () => [], stored?: (item: string, at: Pos) => Promise<number | undefined>): FallHands => ({
+  flows, packs, ...(stored ? { brake: (good: string, at: Pos, gate: Gate) => lookAtBrake(p, good, at, stored, gate) } : {}), fields: (good, gate, only) => lookAtFields(p, good, memory, only ? { only } : {}, gate), why: (good, steps, gate) => whyFell(p, good, steps, memory, gate), wanted: (good, gate) => isWanted(p, good, gate), self: () => p.self(), combat: () => readCombat(p.bridge, p.name),
   mines: async () => {
     const r = memory && await readMines(p);
     return memory && r?.surface === memory.surface ? fieldFalls(r, memory, Date.now()) : { fell: [], runs: [], dark: false };
@@ -74,7 +78,7 @@ export const fallHandsOf = (p: FieldHands & Pick<Player, 'self'>, flows: FallHan
   said: async (f) => { if (memory) fieldSaid(memory, f, { tick: (await p.self()).tick, wall: Date.now() }); },
 });
 type FallBoard = Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders' | 'stocks' | 'combat'>;
-export type FallDutyOptions = { agent: string; hands: FallHands; board: FallBoard; tick: () => Promise<number>; trouble?: () => boolean; now?: () => number };
+export type FallDutyOptions = { agent: string; hands: FallHands; board: FallBoard; tick: () => Promise<number>; trouble?: () => boolean; now?: () => number; /** The look for a brake failed: the line goes out without it. */ failed?: (e: unknown) => void };
 
 /** What a line is about: a good, one field of a good, everything at once, the power. */
 const LINE = /^(?:(?:Ore|Product) fall, ([a-z-]+(?: field at -?[\d.]+, -?[\d.]+)?)|(Power) down): (.*)$/;
@@ -85,16 +89,18 @@ const plain = (s: string) => s.replace(/[-_]/g, ' ');
 /** What the line says of a field, by its state; a state that is not here is said by its own name and is no job. */
 const SAYS: Record<string, string> = { dry: 'show no ore left', power: 'have low or no power', full: 'wait with a full output, and its users go short', unseen: 'out of sight', input: 'wait for', fuel: 'have no fuel' };
 const fieldLine = (l: FieldLook) => `Field at ${place(l.at)}: ${l.count} of ${l.of} ${l.name} ${SAYS[l.state] ?? (l.state === 'working' ? 'in sight work' : `show ${plain(l.state)}`)}${l.guess ? ' (nobody knows what they dug)' : ''}.`;
-/** The board line of a product: how it hangs on the step that is short, and how that step stands. With a sentence on the fuel, which comes last,
- *  as few links of the chain are kept as it takes for the line to stay under room characters: the board cuts a long one. */
-function whyLine(w: Why, room = Infinity): string {
+const brakeLine = (b: Brake) => `Brake: ${b.full} of ${b.drills} drills wait with a full output, ${b.furnaces} furnace${b.furnaces === 1 ? ' has' : 's have'} no ore; the slowest belt between them is ${b.name} at ${place(b)} (${b.count} of it), ${b.stored} ${b.item} lie in store.`;
+const BRAKE = /the slowest belt between them is ([a-z-]+) at (-?[\d.]+), (-?[\d.]+) \((\d+) of it\), \d+ ([a-z-]+) lie in store/;
+/** The board line of a product: how it hangs on the step that is short, and how that step stands. With a sentence more (on the fuel, or the brake), which
+ *  comes last, as few links of the chain are kept as it takes for the line to stay under room characters: the board cuts a long one. */
+function whyLine(w: Why, room = Infinity, more = w.fuel): string {
   const links = w.chain.flatMap((s, i) => { const next = w.chain[i + 1]; return s.makers && next ? [`${plain(s.good)} waits for ${plain(next.good)} at ${place(s.makers.at)}`] : []; });
   const end = w.chain.at(-1)!, user = w.chain.at(-2)?.makers, m = end.makers ?? user;
   const stands = end.field ? fieldLine(end.field) : !m ? '' : `Machines at ${place(m.at)}: ${m.count} of ${m.of} ${m.name} ${SAYS[m.state]}${m.state !== 'input' ? '' : end.makers ? ` ${plain(w.missing ?? 'an input')}${w.from ? `, ${w.from.full ? 'there is enough' : 'it is made'} at ${place(w.from)} and ${w.from.full ? 'it does not' : 'too little does'} arrive` : ''}` : ` ${plain(end.good)}, and nothing in sight makes it`}.`;
   for (let keep = 4; ; keep--) {
     const shown = links.length <= keep ? links : keep ? [links[0]!, '...', ...links.slice(links.length - keep + 1)] : [];
-    const line = `${shown.length ? `${shown.join(', ')}. ` : ''}Cause: ${end.good}. ${stands}${w.fuel ? ` ${w.fuel}` : ''}`;
-    if (!w.fuel || !keep || line.length < room) return line;
+    const line = `${shown.length ? `${shown.join(', ')}. ` : ''}Cause: ${end.good}. ${stands}${more ? ` ${more}` : ''}`;
+    if (!more || !keep || line.length < room) return line;
   }
 }
 
@@ -137,6 +143,8 @@ export function fallWorker(board: Pick<Board, 'events'>, at: Pos, now: number): 
 function cure(good: string, f: NonNullable<Report['field']>): string {
   const move = f.name in DRILLS ? `call ${moveCall({ ore: good, at: f.at })}, first with dry_run true, then with dry_run false until it names nothing under next` : `build a new mine of ${plain(good)} with build_mine on rich ground`;
   const belt = GOODS.fluids.includes(good) ? 'follow the pipe to its users: a pump without power, a gap or a full tank holds it up' : 'follow the belt from there to where it stands still: clear_belt takes off what nobody there uses, and what puts it on is stopped first';
+  const slow = f.rest.match(BRAKE);
+  if (slow) return `The belt holds it up, not the ore: get ${slow[5]} from the store into your bag, ${slow[4]} for all of it, and call upgrade with ${slow[5]}, name ${slow[1]} and an area round ${slow[2]}, ${slow[3]}, first with dry_run true. Go on along the line towards the furnaces until no ${slow[1]} is left in it.`;
   switch (f.state) {
     case 'dry': return `The ground is empty: ${move}.`;
     case 'fuel': return `They have no fuel: refuel_round brings a first load, then see why the belt or inserter that feeds them stands still.`;
@@ -277,7 +285,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (gone()) return;
       if (line) await say(f.good, line); else if (line === undefined) rest(f.good, cut() ? REST_MS : SAY_MS);
     }
-    const lines = new Map<string, { f: Fall; why: Why; also: string[] }>();
+    const lines = new Map<string, { f: Fall; why: Why; also: string[]; more?: string }>();
     for (const f of less) {
       if (!due(f.good)) continue;
       const w = await o.hands.why(f.good, t.steps, gate), end = w?.chain.at(-1);
@@ -287,13 +295,16 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (stands) { await dark(stands, f.good); continue; }
       const line = whyLine(w), at = line.match(FIELD), key = `${end.good} ${at?.[1]} ${at?.[2]}`, same = lines.get(key);
       if (same) same.also.push(f.good);
-      else if (!at || !named(end.good, { x: +at[1]!, y: +at[2]! }, SAME_FIELD, stateOf(at[6]!))) lines.set(key, { f, why: w, also: [] });
-      else rest(f.good, SAY_MS);
+      else if (!at || !named(end.good, { x: +at[1]!, y: +at[2]! }, SAME_FIELD, stateOf(at[6]!))) {
+        const slow = end.makers?.state === 'input' && w.missing && w.from ? await brake(w.missing, w.from, gate) : undefined;
+        if (gone()) return;
+        lines.set(key, { f, why: w, also: [], ...(slow ? { more: brakeLine(slow) } : {}) });
+      } else rest(f.good, SAY_MS);
     }
-    for (const { f, why, also } of lines.values()) {
+    for (const { f, why, also, more } of lines.values()) {
       for (const good of also) rest(good, SAY_MS);
       const head = `${f.now} a minute, ${f.before} at best in the last hour${also.length ? `; less ${also.map(plain).join(', ')} too` : ''}. `;
-      await say(f.good, head + whyLine(why, 500 - `Product fall, ${f.good}: ${head}`.length));
+      await say(f.good, head + whyLine(why, 500 - `Product fall, ${f.good}: ${head}`.length, more));
     }
   }
 
@@ -303,6 +314,9 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
    *  (out of sight, at work) hides nothing that came after it. */
   const named = (cause: string, at: Pos, tiles: number, state: string) => [...stories(o.board).values()].some((s) => running(s) && s.report!.cause === cause && s.report!.field && ['dry', state].includes(s.report!.field.state) && Math.hypot(s.report!.field.at.x - at.x, s.report!.field.at.y - at.y) <= tiles);
 
+  const brake = async (good: string, at: Pos, gate: Gate): Promise<Brake | undefined> => {
+    try { return GOODS.items.includes(good) ? await o.hands.brake?.(good, at, gate) : undefined; } catch (e) { if (e === LATER) throw e; o.failed?.(e); return undefined; }
+  };
   /** The board line of a fall; undefined: it is none, empty: nothing to say this time. later: another good fell before it. cut: the power is or was down. */
   async function cause(f: Fall, looks: FieldLook[], later: boolean, cut: boolean, gate: Gate): Promise<string | undefined> {
     const stands = looks.filter((l) => (SAYS[l.state] === undefined ? l.state !== 'working' && !l.guess : l.state === 'dry')).sort((a, b) => b.count - a.count)[0];
@@ -316,6 +330,8 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     if (f.rising && !unseen) return ''; // it came back by itself
     const l = full ?? unseen ?? looks[0]!, hit = await attackSince(f.minutes, l.at);
     if (hit) return `${rate} An attack at ${place(hit)} began with it, near the field at ${place(l.at)}.`;
+    const slow = ['full', 'working'].includes(l.state) && !l.guess ? await brake(f.good, l.at, gate) : undefined;
+    if (slow) return `${rate} ${fieldLine({ ...l, state: 'full', count: slow.full, of: slow.drills })} ${brakeLine(slow)}`;
     // a full belt: the users stopped with it and need none. Only when they went on for a while does something hold it up on the way.
     if (full) return f.minutes > f.usedMinutes ? `${rate} ${fieldLine(full)}` : undefined;
     // nobody sees the field: it may be as full. Only a machine that stands for want of the good says that it is not.
@@ -348,8 +364,8 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
       const trip = trips;
       await say(x.key, `${o.agent} goes there.`);
-      const from = x.report.field.rest.match(/ (?:made|enough) at (-?[\d.]+), (-?[\d.]+)/);
-      mine = { key: x.key, places: [x.report.field.at, ...(from ? [{ x: +from[1]!, y: +from[2]! }] : [])], there: false };
+      const from = [...x.report.field.rest.matchAll(/ (?:made|enough|is [a-z-]+) at (-?[\d.]+), (-?[\d.]+)/g)]; // where the missing thing is made, the slow belt
+      mine = { key: x.key, places: [x.report.field.at, ...from.map((m) => ({ x: +m[1]!, y: +m[2]! }))], there: false };
       const end = async (how: string) => {
         try {
           if (trip !== trips) return; // on another planet now, whose board page this is not

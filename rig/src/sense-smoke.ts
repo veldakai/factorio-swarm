@@ -39,6 +39,7 @@ import { MOVE_LOOK, MOVE_STATE } from './routines/move-drills.ts';
 import { LINE_ORES, readDrills } from './dry-drills.ts';
 import { readDiggers, readMines } from './ore-falls.ts';
 import { readMakers } from './product-falls.ts';
+import { readSlowBelt } from './slow-belt.ts';
 import { BELT, GROUND, JOINED, standing, UNDER } from './routines/belt-route.ts';
 import { FEEDS, readSite } from './routines/build-plan.ts';
 import { readRun } from './routines/long-belt.ts';
@@ -211,6 +212,7 @@ export const READS: SenseRead[] = [
   read('ore-falls.ts', 'readDiggers', async (s) => [await readDiggers(hands(s), 'coal'), await readDiggers(hands(s), 'crude-oil', { box: s.box })], () => 'the drills, pumpjacks and pumps that exist'),
   read('ore-falls.ts', 'readMines', (s) => readMines(hands(s))),
   read('product-falls.ts', 'readMakers', async (s) => [await readMakers(hands(s), 'iron-gear-wheel'), await readMakers(hands(s), 'plastic-bar', s.box), await readMakers(hands(s), 'iron-plate', undefined, 'users'), await readMakers(hands(s), 'coal', s.box, 'users')], () => 'the machines that make or use it, if any'),
+  read('slow-belt.ts', 'readSlowBelt', (s) => readSlowBelt(hands(s), 'iron-ore', s.pos), () => 'the slowest belt from full drills near to furnaces without ore, if any'),
   read('research.ts', 'readView', (s) => readView(hands(s), 'rocket-silo')),
   read('research.ts', 'researchGlance', (s) => researchGlance(hands(s))),
   read('research.ts', 'techState', (s) => techState(hands(s), 'automation', searchText('automation'))),

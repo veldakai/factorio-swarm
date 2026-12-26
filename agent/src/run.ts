@@ -720,7 +720,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         return got;
       };
       const researchPacks = () => { const now = conn.memory?.recall<{ name: string } | null>('research', 'me', { tick: 0, wall: 0 })?.value?.name; return (now && loadGameData().techs[now]?.packs.map(([pack]) => pack)) || []; };
-      const falls = team_ ? fallDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: fallHandsOf(powerHands(hands) as unknown as Parameters<typeof fallHandsOf>[0], flows, conn.memory, researchPacks) }) : undefined;
+      const falls = team_ ? fallDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: fallHandsOf(powerHands(hands) as unknown as Parameters<typeof fallHandsOf>[0], flows, conn.memory, researchPacks,
+        storeSeen && (async (item, at) => { const v = await storeSeen(); return v && storeAt(v, item, [(await hands.self()).position, at]); })), failed: fallError }) : undefined;
       if (dry && falls) { moves.push(dry.moved, falls.moved); drillLine = async () => (await dry.offer().catch(() => undefined)) ?? falls.offer().catch(fallTold); }
       // under an order it is no job: one line before a step
       const sweep = team_ ? ghostSweep({ agent: a.agent, board: team_, memory: conn.memory, hands: sweepHandsOf(powerHands(hands) as unknown as SweepPlayer), arms: jobArms, waits: jobWaits }) : undefined;
