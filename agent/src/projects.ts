@@ -19,7 +19,7 @@ export const MAX_OPEN = 8;
 export const MAX_DEPTH = 3;
 /** The owner loses it when the board heard nothing of it for this long, or when an order kept it from the project for so long. */
 export const SILENT_MS = 10 * 60_000, BEHIND_MS = 30 * 60_000;
-/** Turns that fetch a thing the chests are known to hold; named again after them, it is there for something else. */
+/** Turns that fetch a thing the chests are known to hold; named again after them, it is there for something else: given up until much more comes. */
 export const FETCHES = 2;
 /** Two places this near each other, in tiles, are one. */
 export const SAME_PLACE_TILES = 40;
@@ -196,7 +196,8 @@ export class Projects {
     if (w.kind === 'other') return;
     if (w.kind !== 'place' && this.met(w)) {
       p.needs.fetched = had + 1;
-      if (w.kind === 'item' && had >= FETCHES) this.giveUp(p, `the chests hold ${needWords(w)}, but not for this: ${why}`); // more of it says nothing: only the day counts
+      // what lies there is for something else, as in requester chests: only a real delivery brings it back, more than twice what there is
+      if (w.kind === 'item' && had >= FETCHES) this.giveUp(p, `the chests hold ${needWords(w)}, but not for this: ${why}`, { ...w, count: 2 * this.f.stock(w.what) + (w.count ?? 1) });
       return;
     }
     const child = this.childFor(p, w, why);

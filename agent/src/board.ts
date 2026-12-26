@@ -460,6 +460,8 @@ export const TASK_KEEP_MS = 60 * 60_000;
 export const PROJECT_ID = /^j\d+$/;
 /** So long after a mall project was given up no other one opens. */
 const MALL_REST_MS = 2 * 3600_000;
+/** So many items wait for a mall project at most; the first asked for stay. */
+const MAX_WISHES = 30;
 const mallText = (items: string[]) => ({ key: `mall>${items.join('+')}`, items, title: 'the mall', goal: mallGoal(items) });
 /** An upgrade somebody can work at or has just finished: no other one is opened beside it. */
 const isWorked = (p: Project): boolean => !!p.tech && (p.state === 'open' || p.state === 'held' || p.state === 'proving');
@@ -2392,7 +2394,7 @@ export class Board {
     } catch (e) { back(); throw e; }
   }
 
-  /** Items agents ask robots for and the network never has: one project, which new ones join while nobody has it. */
+  /** Items agents ask robots for and the network never has: one project, which new ones join while nobody has it. They ask once, so what finds no room now waits in CarryBook.wishes. */
   async mallLacks(agent: string, items: string[]): Promise<void> {
     await this.withLock((s, emit) => {
       this.touch(s, agent);
@@ -2403,9 +2405,12 @@ export class Board {
           if (again.length) p.against = { at: now, why: `the network still has no ${again.join(', ')}` };
         }
         const more = this.mallWanted(ps, items);
-        if (!more.length || (mall ? mall.state !== 'open' || !!mall.owner : this.mallRests(ps))) return; // somebody builds: the next one has them
-        const all = [...mall?.items ?? [], ...more].slice(0, MALL_ITEMS);
-        if (mall) Object.assign(mall, mallText(all)); else this.openMall(ps, all);
+        if (!more.length) return;
+        const want = [...new Set([...this.mallWanted(ps, s.carry?.wishes ?? []), ...more])], had = mall?.items ?? [];
+        const room = (mall ? mall.state !== 'open' || !!mall.owner : this.mallRests(ps)) ? 0 : Math.max(0, MALL_ITEMS - had.length), joins = want.slice(0, room); // somebody builds: the next one has them
+        if (joins.length && mall) Object.assign(mall, mallText([...had, ...joins]));
+        const from = joins.length && (mall || this.openMall(ps, joins)) ? joins.length : 0, wait = want.slice(from, from + MAX_WISHES);
+        if (wait.length) (s.carry ??= emptyBook()).wishes = wait; else if (s.carry) delete s.carry.wishes;
       });
     });
   }

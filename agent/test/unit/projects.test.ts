@@ -60,24 +60,28 @@ test('a missing thing becomes a child of the same owner; done, it wakes its pare
   assert.deepEqual([p.state, p.needs!.fetched, w.list.length], ['held', 1, 3], 'the chests hold it: fetching is the next step, no child');
 });
 
-test('what the chests hold and is named again after two turns of fetching is there for something else: given up for a day, however much there is by then', () => {
+test('what the chests hold and is named again after two turns of fetching is there for something else: given up until more than twice as much and the need lie there, once a day', () => {
   const w = world(), p = w.open('a');
   w.stock.coal = 50;
   for (let i = 0; i < FETCHES; i++) w.turn('kit', p.id, { status: 'blocked', want: item('coal', 50) });
   assert.equal(p.state, 'held');
   w.turn('kit', p.id, { status: 'blocked', want: item('coal', 50) });
-  assert.deepEqual([p.state, p.until], ['given_up', { at: w.now + BACK_MS }]);
+  assert.deepEqual([p.state, p.until], ['given_up', { need: item('coal', 2 * 50 + 50), at: w.now + BACK_MS }]);
+  w.stock.coal = 149; w.now += HOUR; w.op(() => {}); assert.equal(p.state, 'given_up');
+  w.stock.coal = 150; w.op(() => {}); assert.equal(p.state, 'open');
+  for (let i = 0; i <= FETCHES; i++) w.turn('kit', p.id, { status: 'blocked', want: item('coal', 50) });
+  assert.deepEqual([p.state, p.until], ['given_up', { at: w.now + BACK_MS }], 'the second time in a day only the day counts');
   w.stock.coal = 5000; w.now += BACK_MS - 1; w.op(() => {}); assert.equal(p.state, 'given_up');
   w.now++; w.op(() => {}); assert.equal(p.state, 'open');
   w.turn('kit', p.id, { status: 'blocked', want: item('coal', 50) }); assert.equal(p.state, 'held', 'fetching is tried anew');
 });
 
-test('a stock that grows by one every 5 minutes: three turns in six hours and no message, with and without a count', () => {
+test('a stock that grows by one every 5 minutes: six turns and one message in a day, with and without a count', () => {
   for (const want of [{ kind: 'item', what: 'coal' }, item('coal', 1)] as Wanted[]) {
     const w = world(), p = w.open('a');
     let turns = 0;
-    for (let m = 0; m < 6 * 60; m += 5) { w.now += 5 * MIN; w.stock.coal = 1 + m / 5; if (w.take('kit')) { turns++; w.op((ps) => ps.ended(p, { status: 'blocked', reason: 'no coal for this', want })); } }
-    assert.deepEqual([turns, w.tells.length, p.state], [FETCHES + 1, 0, 'given_up']);
+    for (let m = 0; m < 24 * 60; m += 5) { w.now += 5 * MIN; w.stock.coal = 1 + m / 5; if (w.take('kit')) { turns++; w.op((ps) => ps.ended(p, { status: 'blocked', reason: 'no coal for this', want })); } }
+    assert.deepEqual([turns, w.tells.length, p.state], [2 * (FETCHES + 1), 1, 'given_up']);
   }
 });
 
@@ -313,6 +317,25 @@ test('a carry: proven for twice its usual gap, a load meanwhile opens it again f
   s.end();
 });
 
+test('208 stone in requester chests are for something else: given up after three turns, back when 5000 come an hour later, also after a restart', async () => {
+  for (const waits_for of [{ kind: 'item', what: 'stone' }, item('stone', 100)] as Wanted[]) {
+    const s = setup(), chests = (...n: number[]) => s.board.chests('kit', () => n.map((stone, x) => ({ name: 'requester-chest', x, y: 1, items: { stone }, tick: 1 })));
+    await chests(100, 108);
+    await s.board.openProject('kit', { key: 'wall@10,10', title: 'the wall', goal: 'The wall stands.', check: 'you saw it', source: 'test' });
+    const p = () => s.board.projects()[0]!;
+    let turns = 0;
+    for (let i = 0; i < 10; i++) { s.clock.t += MIN; const j = await s.board.carryJob('kit', true); if (j) { turns++; await s.board.carryTried('kit', j.id, { status: 'blocked', reason: 'no stone for this', want: waits_for }); } }
+    assert.deepEqual([turns, p().state, s.board.projects().length], [FETCHES + 1, 'given_up', 1]);
+    s.clock.t += HOUR; await s.board.heartbeat('kit');
+    await chests(200, 216); assert.equal(await s.on().carryJob('kit', true), undefined, 'twice as much is still for the requesters');
+    await chests(208, 5000);
+    const j = await s.on().carryJob('kit', true);
+    assert.equal(j?.id, p().id); assert.match(j!.text, /Next step: fetch (?:100 )?stone, they lie in chests: 5000 in the requester-chest at 1, 1/);
+    assert.equal(s.read().messages.length, 0);
+    s.end();
+  }
+});
+
 test('restart: owner, last word, turns and need are on the board', async () => {
   const s = setup();
   await s.carry();
@@ -450,7 +473,7 @@ test('what waited for the mall on an old board comes three by three, in order, o
   assert.deepEqual(malls(), ['pipe radar boiler: done', 'pump beacon barrel: given_up']);
   await touch(2 * HOUR - 1); assert.equal(malls().length, 2);
   await touch(1);
-  assert.deepEqual(malls().at(-1), 'splitter roboport: open');
+  assert.deepEqual(malls().at(-1), 'splitter roboport pumpjack: open', 'also what was asked for once, in the pause');
   assert.equal(s.read().carry.wishes, undefined);
   s.end();
 });

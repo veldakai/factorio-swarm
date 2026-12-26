@@ -11,7 +11,7 @@ import { ASK_ABOVE, askOnce, BAG_SET, bagDuty, dueRequests, JOB_TICKS, KEEP_FREE
 import { bagTool } from '../../src/bag-tool.ts';
 import { Board } from '../../src/board.ts';
 import { mallItems, mallKey } from '../../src/carry.ts';
-import { BACK_MS, PROVE_MS } from '../../src/projects.ts';
+import { MAX_OPEN, BACK_MS, PROVE_MS } from '../../src/projects.ts';
 import { ToolRegistry, validateInput, type Tool, type ToolResult } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 
@@ -251,13 +251,48 @@ test('the mall: one project of at most three items, new ones join it while nobod
     await board.carryJob('a1', true); await board.projectWord('a1', job.id, { status: 'done', reason: 'built' });
     clock.t += PROVE_MS / 2 - 1; await board.mallLacks('a2', ['pipe']); // the cell has only begun
     clock.t += PROVE_MS / 2 + 1; await board.mallLacks('a2', ['steel-chest']);
-    assert.deepEqual(lines(), ['done The mall lacks: pipe, inserter, radar', 'open The mall lacks: steel-chest']);
+    assert.deepEqual(lines(), ['done The mall lacks: pipe, inserter, radar', 'open The mall lacks: boiler, pump, steel-chest'], 'and what had no room before, first');
     const next = (await board.carryJob('a1', true))!;
     for (const died of ['1, 1', '1, 1']) await board.carryTried('a1', next.id, { reason: 'dead', died });
     clock.t += BACK_MS - 1; await board.mallLacks('a2', ['steel-chest']);
-    assert.equal(lines().at(-1), 'given_up The mall lacks: steel-chest');
+    assert.equal(lines().at(-1), 'given_up The mall lacks: boiler, pump, steel-chest');
     clock.t += 1; await board.mallLacks('a2', ['steel-chest']);
-    assert.equal(lines().at(-1), 'open The mall lacks: steel-chest');
+    assert.equal(lines().at(-1), 'open The mall lacks: boiler, pump, steel-chest');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.deepEqual([mallItems(mallKey(['a', 'b'])), mallItems('coal>lab@1,2')], [['a', 'b'], []]);
+});
+
+test('the mall: what is asked for once while nothing can open waits, once each and at most 30, and opens by itself: in the pause, while one is built, with 8 projects open', async () => {
+  const made = async (f: (board: Board, clock: { t: number }, see: () => { malls: string[]; wishes: string[] }) => Promise<void>) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mall-')), clock = { t: 1e9 }, board = new Board(dir, { now: () => clock.t });
+    try { await f(board, clock, () => ({ malls: board.projects().filter((p) => p.source === 'mall').map((p) => `${p.state} ${p.items!.join(' ')}`), wishes: JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8')).carry?.wishes ?? [] })); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  };
+  await made(async (board, clock, see) => { // the pause
+    await board.mallLacks('a1', ['pipe']);
+    const j = (await board.carryJob('a1', true))!;
+    for (const died of ['1, 1', '1, 1']) await board.carryTried('a1', j.id, { reason: 'dead', died });
+    await board.mallLacks('a2', ['radar', 'pipe']); await board.mallLacks('a3', ['radar', 'pump']);
+    assert.deepEqual(see(), { malls: ['given_up pipe'], wishes: ['radar', 'pump'] });
+    clock.t += 2 * 3600_000 - 1; assert.equal(await board.carryJob('a1', true), undefined);
+    clock.t += 1; assert.match((await board.carryJob('a1', true))!.text, /The mall lacks: radar, pump/);
+    assert.deepEqual(see(), { malls: ['given_up pipe', 'held radar pump'], wishes: [] });
+  });
+  await made(async (board, _clock, see) => { // somebody builds
+    await board.mallLacks('a1', ['pipe']);
+    const j = (await board.carryJob('a1', true))!, many = Array.from({ length: 40 }, (_, i) => `part-${i}`);
+    await board.mallLacks('a2', ['pipe', 'radar']); await board.mallLacks('a2', ['radar', ...many]);
+    assert.deepEqual([see().malls, see().wishes], [['held pipe'], ['radar', ...many.slice(0, 29)]]);
+    await board.projectWord('a1', j.id, { status: 'done', reason: 'built' });
+    assert.match((await board.carryJob('a2', true))!.text, /The mall lacks: radar, part-0, part-1/);
+  });
+  await made(async (board, _clock, see) => { // no room on the board
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_OPEN; i++) { const r = await board.openProject('a1', { key: `k${i}`, title: 'x', goal: 'x', check: 'x', source: 'test' }); ids.push((r as unknown as { project: { id: string } }).project.id); }
+    await board.mallLacks('a1', ['pipe']);
+    assert.deepEqual(see(), { malls: [], wishes: ['pipe'] });
+    const j = (await board.carryJob('a1', true))!;
+    for (const died of ['1, 1', '1, 1']) await board.carryTried('a1', j.id, { reason: 'dead', died });
+    await board.carryJob('a2', true);
+    assert.deepEqual(see(), { malls: ['open pipe'], wishes: [] });
+  });
 });
