@@ -58,6 +58,7 @@ import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
 import { readPad } from './routines/pad-request.ts';
+import { readWire } from './routines/wire-sense.ts';
 import { readBag, readTrash } from './routines/bag-request.ts';
 import { readOrigins, readShip } from './routines/ship-request.ts';
 import { readGroups } from './routines/ship-groups.ts';
@@ -308,6 +309,7 @@ export const READS: SenseRead[] = [
   read('routines/orbital-drop.ts', 'readHub', (s) => readHub(hands(s))),
   read('routines/orbital-drop.ts', 'readLanding', (s) => readLanding(hands(s), 'nauvis')),
   read('routines/pad-request.ts', 'readPad', (s) => readPad(hands(s))),
+  read('routines/wire-sense.ts', 'readWire', (s) => readWire(hands(s), { name: 'inserter', position: { x: 2.5, y: 0.5 } }, { name: 'buffer-chest', position: { x: 3.5, y: 0.5 } }, 'red')),
   read('routines/bag-request.ts', 'readTrash', (s) => readTrash(hands(s))),
   read('routines/bag-request.ts', 'readBag', (s) => readBag(hands(s), ['iron-plate', 'repair-pack', 'medium-electric-pole', 'firearm-magazine'])),
   read('routines/ship-request.ts', 'readShip', (s) => readShip(hands(s)), () => 'only with the hub window open'),

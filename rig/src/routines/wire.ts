@@ -1,0 +1,236 @@
+// wire: a red or green circuit wire between two own things, and the enable/disable condition of one of them, by mouse and
+// keyboard as a player does it: the wire shortcut into the hand, a click on each end; the condition in the thing's own window.
+// Reads only what the wires, the window and the hover panel show. In reach by hand, else from the map (ground-view.ts).
+import { cleanup } from '../cancel.ts';
+import { centre, descendants, readTree, scheduleNumber, signalPicker, type Tree, type Widget } from '../layout.ts';
+import { guessCell, inOrder, readItems } from '../item-filter.ts';
+import { KEYS, MOUSE } from '../keys.ts';
+import { shownName } from '../shown-names.ts';
+import { query, type Pos } from '../senses.ts';
+import { fromHere, type GroundHands, type MapLook } from './ground-view.ts';
+import { wait } from './platform-view.ts';
+import { readWire, type WireState } from './wire-sense.ts';
+import type { Player } from '../player.ts';
+
+export type Color = 'red' | 'green';
+export type Thing = { name: string; position: Pos };
+export type Comparator = '<' | '>' | '=' | '>=' | '<=' | '!=';
+export type Condition = { item: string; comparator: Comparator; count: number };
+export type WireOptions = { from: Thing; to: Thing; color?: Color; remove?: boolean; condition?: Condition; dryRun?: boolean };
+export type WireResult = {
+  ok: boolean; reason?: string; next?: string;
+  wire?: 'added' | 'was there' | 'removed' | 'was not there' | 'there' | 'not there';
+  condition?: string; signal?: number; works?: string; distance?: number; reach?: number; wires?: unknown; note?: string;
+};
+export type WireHands = GroundHands & Pick<Player, 'bridge' | 'name' | 'window' | 'view' | 'toScreen' | 'moveMouse' | 'click' | 'tap' | 'seq' | 'type' | 'until' | 'openEntity' | 'closeGui' | 'clearCursor'>;
+
+/** The rows of the comparisons in the window, in its order, with the words of the game. */
+const COMPARE: Comparator[] = ['>', '<', '=', '>=', '<=', '!='];
+const SHOWN: Record<Comparator, string> = { '>': '>', '<': '<', '=': '=', '>=': '≥', '<=': '≤', '!=': '≠' };
+/** Tries to hit the item's cell in the selection window. */
+const PICKS = 6;
+
+/** The shortcut of each wire (Alt+R, Alt+G) and the tool it puts into the hand. */
+export const WIRE_KEYS: Record<Color, string> = { red: KEYS.rotate, green: 'G' };
+export const takeWire = (h: Pick<Player, 'seq'>, color: Color): Promise<unknown> => h.seq([
+  { op: 'key', key: KEYS['show-info'], down: true }, { op: 'wait', ms: 40 }, { op: 'key', key: WIRE_KEYS[color], down: true }, { op: 'wait', ms: 40 },
+  { op: 'key', key: WIRE_KEYS[color], down: false }, { op: 'key', key: KEYS['show-info'], down: false },
+]);
+
+/** Chooses an item in the game's signal selection window. press opens it for one try, chosen reads what was taken. */
+export async function pickSignal(h: Parameters<typeof readItems>[0] & Pick<Player, 'click' | 'type'>, item: string, o: {
+  press: () => Promise<unknown>; chosen: () => Promise<string | undefined>; refuse: (why: string) => never;
+  tree: () => Promise<Tree | null>; open: <T>(find: (t: Tree) => T | null, what: string) => Promise<T>;
+}): Promise<void> {
+  const { open, tree, refuse } = o;
+  const text = shownName(item), { list: found, groups } = await readItems(h, text, []);
+  const order = inOrder(found), place = (n: string) => order.findIndex((r) => r.n === n);
+  const cell = guessCell(found, groups, item) ?? refuse(`the selection window has no ${item}`);
+  for (let n = 0; n < PICKS; n++) {
+    await o.press();
+    const first = await open(signalPicker, 'the selection window');
+    const all = first.cells.length; // recipes of the same words are listed too, so there may be more cells than items
+    if (!first.field) await h.click(centre(first.search));
+    await open((t) => (signalPicker(t)?.field ? true : null), 'the search box');
+    await wait(250); // the box takes the keyboard a frame after it shows
+    await h.type(text);
+    await wait(300);
+    let s = await open((t) => { const x = signalPicker(t); return x && (x.cells.length <= found.length || x.cells.length < all) ? x : null; }, 'the search in the selection window');
+    if (!s.cells.length) refuse(`${item} is not in the selection window: not unlocked yet`);
+    if (s.tabs.length > 1) {
+      await h.click(centre(s.tabs[Math.max(0, Math.min(cell.tab, s.tabs.length - 1))]));
+      await wait(200);
+      s = await open((t) => { const x = signalPicker(t); return x?.cells.length ? x : null; }, 'the tab of the selection window');
+    }
+    await h.click(centre(s.cells[Math.max(0, Math.min(cell.cell, s.cells.length - 1))]));
+    await wait(150);
+    const t = await tree(), confirm = t && signalPicker(t)?.confirm;
+    if (confirm) await h.click(centre(confirm));
+    const end = Date.now() + 1000;
+    let got = await o.chosen();
+    while (!got && Date.now() < end) { await wait(60); got = await o.chosen(); }
+    if (got === item) return;
+    if (!got) continue;
+    const g = order[place(got)], mine = order[place(item)];
+    // Not an item (a recipe of the same words): the items stand before it.
+    if (!g) cell.cell = Math.min(cell.cell, s.cells.length - 1) - 1; else if (g.g !== mine.g) cell.tab += g.go < mine.go ? 1 : -1; else cell.cell += place(got) < place(item) ? 1 : -1;
+  }
+  refuse(`${item} could not be chosen in the selection window`);
+}
+
+/** The enable/disable part of an open window's circuit connection: its box, the signal, the comparison and the number. */
+export function circuitCondition(t: Tree): { tick: Widget; signal: Widget; compare: Widget; number: Widget } | null {
+  const c = t.widgets.find((x) => x.cls === 'ControlCircuitCondition' && x.clip);
+  if (!c) return null;
+  const tick = t.widgets.filter((x) => x.cls === 'ControlCheckBox' && x.parent === c.parent && x.i < c.i && x.clip).at(-1);
+  const all = descendants(t, c.i), one = (cls: string) => all.find((x) => x.cls === cls && x.clip);
+  const signal = one('ChooseButton'), compare = one('agui::DropDown'), number = one('ChooseSignalOrNumberButton');
+  return tick && signal && compare && number ? { tick, signal, compare, number } : null;
+}
+/** The rows of an open drop-down list. */
+export const dropRows = (t: Tree): Widget[] | null => {
+  const list = t.widgets.find((x) => x.cls === 'agui::ListBox' && x.clip);
+  return list ? descendants(t, list.i).filter((x) => x.cls === 'agui::TextButton') : null;
+};
+
+/** An expected problem with the wire or the window: its message is the answer. */
+class No extends Error {}
+const no = (why: string): never => { throw new No(why); };
+const HAND = `local P = game.get_player(A.player)
+local c, e = P.cursor_stack, P.selected
+return helpers.table_to_json{hand = c and c.valid_for_read and c.name or '', x = e and e.position.x or 0, y = e and e.position.y or 0, alt = P.game_view_settings.show_entity_info}`;
+
+/** A click on each end with the wire in the hand: draws the wire, or takes the one away that is there. Nothing stays in the hand. */
+async function touch(h: WireHands, ends: Pos[], color: Color): Promise<void> {
+  const hand = (): Promise<{ hand: string; x: number; y: number; alt: boolean }> => query(h.bridge, HAND, { player: h.name });
+  const held = `${color}-wire`, { alt } = await hand();
+  try {
+    await takeWire(h, color);
+    if (!(await h.until(hand, (x) => x.hand === held, 1500)).held) no('the wire did not come into the hand: is circuit-network researched?');
+    for (const p of ends) {
+      const at = h.toScreen(p, await h.view());
+      await h.moveMouse(at);
+      if (!(await h.until(hand, (x) => Math.hypot(x.x - p.x, x.y - p.y) < 0.1, 1500)).held) no(`the mouse finds nothing to wire at ${p.x}, ${p.y}`);
+      await h.click(at);
+      await wait(200);
+    }
+  } finally {
+    await cleanup(async () => {
+      // The first press ends a wire begun at one end, the second puts the tool away; the hand reads as before for a moment.
+      for (let n = 0; n < 3 && (await hand()).hand === held; n++) {
+        await h.tap('clear-cursor');
+        await h.until(hand, (x) => x.hand !== held, 1000);
+      }
+      if ((await hand()).alt !== alt) await h.tap('show-info');
+    }, 4000);
+  }
+}
+
+const words = (c: NonNullable<WireState['condition']>): string => `${c.on ? 'works while' : 'off:'} ${c.item ?? '(no signal)'} ${SHOWN[c.comparator as Comparator] ?? c.comparator} ${c.count}`;
+const has = (s: WireState, c: Condition): boolean => !!s.condition?.on && s.condition.item === c.item && (s.condition.comparator === SHOWN[c.comparator] || s.condition.comparator === c.comparator) && s.condition.count === c.count;
+const wiredAtAll = (s: WireState): boolean => !!(s.from?.wires.red.length || s.from?.wires.green.length);
+
+function report(s: WireState, to: Thing, wire: NonNullable<WireResult['wire']>): WireResult {
+  return {
+    ok: true, wire,
+    ...(s.condition?.on ? { condition: words(s.condition), ...(s.condition.item ? { signal: s.signal ?? 0 } : {}) } : {}),
+    works: s.status === 'disabled_by_control_behavior' ? 'waits: its condition does not hold' : s.status,
+    distance: s.distance, reach: s.longest,
+    ...(s.sends === false && s.wired ? { note: `${to.name} does not send its contents to the wire: tick that in its window` }
+      : s.condition?.on && !wiredAtAll(s) ? { note: 'the condition is still on with no wire: it reads 0' } : {}),
+  };
+}
+
+/** Sets the condition in the window of from, which is opened and closed here. */
+async function setCondition(h: WireHands, from: Thing, to: Thing, color: Color, c: Condition): Promise<void> {
+  const read = () => readWire(h, from, to, color);
+  const tree = (): Promise<Tree | null> => readTree(h.bridge, h.window.pxPerPt);
+  const open = async <T>(find: (t: Tree) => T | null, what: string): Promise<T> =>
+    (await h.until(async () => { const t = await tree(); return t && find(t); }, (x) => x !== null, 2000)).value ?? no(`${what} did not show`);
+  const takes = async (ok: (s: WireState) => boolean, what: string): Promise<void> => { if (!(await h.until(read, ok, 2000)).held) no(`${what} was not taken`); };
+  const opened = await h.openEntity(from);
+  if (!opened.ok) no((opened as { reason: string }).reason);
+  const part = () => open(circuitCondition, `an enable/disable condition in the window of ${from.name}`);
+  if (!(await read()).condition?.on) {
+    await h.click(centre((await part()).tick.rect));
+    await takes((s) => !!s.condition?.on, 'the tick of enable/disable');
+  }
+  if ((await read()).condition?.item !== c.item) {
+    await pickSignal(h, c.item, {
+      press: async () => h.click(centre((await part()).signal.rect)), chosen: async () => (await read()).condition?.item,
+      refuse: no, tree, open,
+    });
+  }
+  const now = (await read()).condition!;
+  if (now.comparator !== SHOWN[c.comparator] && now.comparator !== c.comparator) {
+    await h.click(centre((await part()).compare.rect));
+    const rows = await open((t) => { const r = dropRows(t); return r?.length === COMPARE.length ? r : null; }, 'the list of comparisons');
+    await h.click(centre(rows[COMPARE.indexOf(c.comparator)].rect));
+    await takes((s) => s.condition?.comparator === SHOWN[c.comparator] || s.condition?.comparator === c.comparator, 'the comparison');
+  }
+  if ((await read()).condition?.count !== c.count) {
+    await h.click(centre((await part()).number.rect));
+    const box = await open(scheduleNumber, 'the number box');
+    await h.click(centre(box.field), MOUSE.right); // empties it
+    await wait(100);
+    await h.click(centre(box.field));
+    await wait(100);
+    await h.type(String(c.count));
+    await wait(150);
+    await h.click(centre(box.ok));
+  }
+  await takes((s) => has(s, c), `the condition ${c.item} ${c.comparator} ${c.count}`);
+}
+
+/** The gesture itself, with hands that open windows where the things are: beside them, or on the map. */
+async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
+  const color = o.color ?? 'red';
+  // Both windows are looked into first: it shows that each end is in reach, and it is the look behind the answer.
+  for (const e of [o.to, o.from]) {
+    const r = await h.openEntity(e);
+    if (!r.ok) return { ok: false, reason: (r as { reason: string }).reason };
+    const c = await h.closeGui();
+    if (!c.ok) return { ok: false, reason: c.reason };
+  }
+  const read = () => readWire(h, o.from, o.to, color);
+  let s = await read();
+  if (!s.from || !s.to) return { ok: false, reason: `there is no own ${!s.from ? o.from.name : o.to.name} at the place given` };
+  if (o.dryRun) return { ...report(s, o.to, s.wired ? 'there' : 'not there'), ...(s.condition ? { condition: words(s.condition) } : {}), wires: { from: s.from.wires, to: s.to.wires } };
+  const want = !o.remove, ends = [{ x: s.from.x, y: s.from.y }, { x: s.to.x, y: s.to.y }];
+  const change = s.wired !== want;
+  if (change && want && !s.reach) return { ok: false, reason: `out of wire reach: ${s.distance} tiles apart, a wire spans ${s.longest}` };
+  let added = false, failed: unknown;
+  try {
+    if (change) {
+      // Set before the clicks: a stop between them and the read must take the wire away too.
+      added = want;
+      await touch(h, ends, color);
+      if (!(await h.until(read, (x) => x.wired === want, 2000)).held) no(want ? 'the wire did not appear' : 'the wire is still there');
+    }
+    if (o.condition) {
+      if (!has(await read(), o.condition)) await setCondition(h, o.from, o.to, color, o.condition);
+      const c = await h.closeGui();
+      if (!c.ok) no(c.reason!);
+    }
+    await wait(150); // the status follows a few ticks later
+    s = await read();
+    return report(s, o.to, change ? (want ? 'added' : 'removed') : want ? 'was there' : 'was not there');
+  } catch (e) {
+    failed = e;
+    let left = '';
+    await cleanup(async () => {
+      await h.closeGui();
+      if (added && (await read()).wired) await touch(h, ends, color);
+      const end = await read();
+      if (added && end.wired) left = '; the wire of this call is still there';
+      else if (added) left = '; no wire was left';
+      if (end.condition?.on) left += `; ${o.from.name} now: ${words(end.condition)}`;
+    }, 6000);
+    if (!(failed instanceof No)) { if (left) (failed as Error).message += left; throw failed; }
+    return { ok: false, reason: `${(failed as Error).message}${left}` };
+  }
+}
+
+/** Wires two things, or takes the wire away, and sets the condition of from. In reach by hand, else from the map. */
+export const wireThings = (h: WireHands, looks: MapLook | undefined, o: WireOptions): Promise<WireResult> =>
+  fromHere(h, looks, o.from, (x) => work(x, o));

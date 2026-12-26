@@ -3,7 +3,7 @@
 // every step is read back from the open window. However a call ends, it leaves the remote view. Measured on 2.1.28 (docs/routines.md, platform_go).
 import { query, type Pos } from '../senses.ts';
 import { centre, scheduleList, scheduleNumber, schedulePane, schedulePart, signalPicker, type ConditionRow, type SchedulePane, type SchedulePart, type Tree } from '../layout.ts';
-import { guessCell, inOrder, readItems } from '../item-filter.ts';
+import { readItems } from '../item-filter.ts';
 import { KEYS, MOUSE } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
 import { readHub, totals } from './orbital-drop.ts';
@@ -16,6 +16,7 @@ import { platformView, wait, type ViewHands, type ViewResult } from './platform-
 import { cleanup } from '../cancel.ts';
 import { leftPaused, loadStill, type Load, type Paused, mendGroups, readGroups, recordEmptied, recordOff, recordPaused, switchGroups, wasEmptied } from './ship-groups.ts';
 import { SLOTS_LUA, type Slot } from './request-window.ts';
+import { pickSignal, takeWire } from './wire.ts';
 import type { Player } from '../player.ts';
 
 export const PLATFORM_GO = { name: 'platform_go', version: 11 } as const;
@@ -66,7 +67,6 @@ const CONDITION_ROWS = { requests: 0, circuit: 3, item: 6, time: 11, all: 12 } a
 /** The window is drawn anew within this time after the plan changed. */
 const DRAWN_MS = 120;
 /** Selections tried for one item before giving up. */
-const PICKS = 6;
 /** A tip of the game fades after about ten seconds. */
 const TIP_MS = 12_000;
 /** The most notches of the wheel for one button: a plan of MAX_STOPS stops has fewer rows. */
@@ -783,7 +783,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     };
     const mine = async (): Promise<Pos[]> => { const now = await readWires(h); return open.filter((t) => now?.tanks.some((x) => x.wired && x.x === t.x && x.y === t.y)); };
     try {
-      await h.seq([{ op: 'key', key: KEYS['show-info'], down: true }, { op: 'wait', ms: 40 }, { op: 'key', key: KEYS.rotate, down: true }, { op: 'wait', ms: 40 }, { op: 'key', key: KEYS.rotate, down: false }, { op: 'key', key: KEYS['show-info'], down: false }]);
+      await takeWire(h, 'red');
       if (!(await until(hand, (x) => x.hand === WIRE, 1000)).held) return false;
       let ok = true;
       for (const t of open) if (!(ok = await draw(t))) break;
@@ -808,37 +808,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (!(await until(() => conditions(i), (c) => c.length === k + 1, 1500)).held) refuse(`the wait condition was not added. ${again}`);
   };
   /** Chooses the item of a wait condition in the selection window. */
-  const chooseItem = async (i: number, k: number, item: string): Promise<void> => {
-    const text = shownName(item), { list: found, groups } = await readItems(h, text, []);
-    const order = inOrder(found), place = (n: string) => order.findIndex((r) => r.n === n);
-    const cell = guessCell(found, groups, item) ?? refuse(`the selection window has no ${item}`);
-    for (let n = 0; n < PICKS; n++) {
-      await cond(i, k, 'item');
-      const first = await open(signalPicker, 'the selection window');
-      if (!first.field) await h.click(centre(first.search));
-      await open((t) => (signalPicker(t)?.field ? true : null), 'the search box');
-      await wait(250); // the box takes the keyboard a frame after it shows
-      await h.type(text);
-      await wait(300);
-      let s = await open((t) => { const x = signalPicker(t); return x && x.cells.length <= found.length ? x : null; }, 'the search in the selection window');
-      if (!s.cells.length) refuse(`${item} is not in the selection window: not unlocked yet`);
-      if (s.tabs.length > 1) {
-        await h.click(centre(s.tabs[Math.max(0, Math.min(cell.tab, s.tabs.length - 1))]));
-        await wait(200);
-        s = await open((t) => { const x = signalPicker(t); return x?.cells.length ? x : null; }, 'the tab of the selection window');
-      }
-      await h.click(centre(s.cells[Math.max(0, Math.min(cell.cell, s.cells.length - 1))]));
-      await wait(150);
-      const t = await tree(), confirm = t && signalPicker(t)?.confirm;
-      if (confirm) await h.click(centre(confirm));
-      const got = (await until(async () => (await conditions(i))[k]?.item, (x) => !!x, 1000)).value;
-      if (got === item) return;
-      if (!got) continue;
-      const g = order[place(got)], mine = order[place(item)];
-      if (g && g.g !== mine.g) cell.tab += g.go < mine.go ? 1 : -1; else cell.cell += place(got) < place(item) ? 1 : -1;
-    }
-    refuse(`${item} could not be chosen in the selection window`);
-  };
+  const chooseItem = (i: number, k: number, item: string): Promise<void> =>
+    pickSignal(h, item, { press: () => cond(i, k, 'item'), chosen: async () => (await conditions(i))[k]?.item, refuse, tree, open });
 
   /** The same for a fluid: its name leaves one cell. */
   const chooseFluid = async (i: number, k: number, fluid: string): Promise<void> => {
