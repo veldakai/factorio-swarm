@@ -89,6 +89,7 @@ import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts
 import type { Bridge } from '../../rig/src/bridge.ts';
 import { nearTarget } from './near.ts';
 import { limitChestTool } from './limit-tool.ts';
+import { fromHere, GROUND_SECONDS, TOO_FAR, type GroundHands } from '../../rig/src/routines/ground-view.ts';
 import { setFilterTool } from './filter-tool.ts';
 import { robotsTool } from './robots-tool.ts';
 import { BLIND_CHEST, blindChestLine, downgradeRefusal, filledChest, filledChests, type Planned } from './blind-chest.ts';
@@ -471,7 +472,7 @@ async function withEnds(h: Hands, r: ToolResult, name: string, position: { x: nu
 }
 
 /** Reasons a hand gives when the target is too far: not on screen, or beyond reach. */
-const REACH_WHYS = ['off screen', 'out of reach'];
+const REACH_WHYS = TOO_FAR;
 
 /** Farthest walk a tool makes on its own before its job, in tiles. */
 export const WALK_FIRST_MAX_TILES = 250;
@@ -607,7 +608,7 @@ export const lookAt: Tool = {
     if (!r.ok && REACH_WHYS.some((w) => String((r as { reason: string }).reason).includes(w))) {
       // Far off and in sight: the map shows it, so nobody has to go there. A map that did not show it leaves the walk.
       const m = await h.looks.atOnMap(target);
-      if (m.ok || m.reason === 'nothing there') { r = m; onMap = m; }
+      if (m.ok || m.reason === 'nothing there') { r = m; onMap = m; } else r = { ...r, not_from_map: m.reason };
     }
     if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }); // seen gone: goals stop counting it
     const out: ToolResult = seen(r, hoveredOut);
@@ -1929,14 +1930,15 @@ function openedOut(o: Opened): Record<string, unknown> {
 export const openEntity: Tool = changing({
   name: 'open_entity',
   description:
-    'Walk up to a chest, furnace or machine and click it to open its window; returns what the window shows (contents by role, recipe, status). ' +
-    'Prefer it before moving items in or out by slot. Walks within reach first when it is farther (up to 250 tiles). Opening a window empties your hand.' + REACH_NOTE,
+    'Click a chest, furnace or machine to open its window; returns what the window shows (contents by role, recipe, status). ' +
+    'Works from where you stand: one out of reach is opened on the map, read and closed again ("from_map"). It walks only where the map does not show the place now ("not_from_map" says why). Opening a window empties your hand.',
   input_schema: schema(target),
   async run(h, i) {
-    const r = await h.openEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
+    const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
+    const r = await fromHere(powerHands(h) as unknown as GroundHands, h.looks, e, (hands) => hands.openEntity(e));
     if (!r.ok) return r;
     await rememberLab(h, r.opened);
-    return { ok: true, opened: openedOut(r.opened) };
+    return { ok: true, opened: openedOut(r.opened), ...(r.from_map ? { from_map: true } : {}), ...('next' in r ? { next: r.next as string } : {}) };
   },
 }, ['inventory']); // opening empties the hand into the inventory; contents shown are only read
 

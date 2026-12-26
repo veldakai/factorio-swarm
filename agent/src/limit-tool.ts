@@ -1,10 +1,11 @@
 // limit_chest: the red X of a chest window as a tool (the gesture is rig/src/chest-limit.ts; the guard checks it in hands-guard.ts).
 import { actWith, limitSlots } from './hands-guard.ts';
+import { GROUND_SECONDS } from '../../rig/src/routines/ground-view.ts';
 import type { Tool } from './tools.ts';
 
 export const limitChestTool: Tool = {
   name: 'limit_chest',
-  description: 'Set how many slots of a chest take items. Useful when an inserter would else fill it without end.',
+  description: 'Set how many slots of a chest take items, from where you stand. Useful when an inserter would else fill it without end.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['name', 'x', 'y', 'slots', 'reason'],
     properties: {
@@ -14,6 +15,7 @@ export const limitChestTool: Tool = {
     },
   },
   effect: { at: 'xy' },
+  deadlineSeconds: () => GROUND_SECONDS,
   async run(h, i) {
     const text = String(i.slots).trim();
     if (text !== 'none' && !/^\d+$/.test(text)) return { ok: false, reason: 'slots must be a whole number or "none"' };

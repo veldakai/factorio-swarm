@@ -218,7 +218,8 @@ test('machine tools call the hands with the entity, role and slot, and summarise
   const { hands: none } = fakeHands({ opened: async () => null });
   assert.deepEqual(await run('read_opened', none), { ok: false, reason: 'no entity window open' });
   const { hands: far } = fakeHands({ openEntity: async () => ({ ok: false, reason: 'out of reach' }) });
-  assert.deepEqual(await run('open_entity', far, base), { ok: false, reason: 'out of reach' });
+  const { not_from_map, ...none2 } = await run('open_entity', far, base); // the map was tried, too
+  assert.deepEqual([none2, not_from_map], [{ ok: false, reason: 'out of reach' }, 'the fake bridge answers nothing']);
 });
 
 test("a lab's window, opened or read, is remembered with its packs; a chest's is not", async () => {
