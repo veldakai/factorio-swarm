@@ -51,7 +51,10 @@ export type CellSpec = {
   requests: { name: string; count: number }[];
   /** How many of the item the buffer chest asks for: a full chest. */
   full: number;
+  fluid?: CellFluid;
 };
+/** The one fluid ingredient of a recipe: how the machine faces and the tile, from its middle, where the pipe joins (read from the prototype's fluid box). */
+export type CellFluid = { name: string; direction: number; pipe: { x: number; y: number } };
 export const INSERTER = 'inserter', REQUESTER = 'requester-chest', BUFFER = 'buffer-chest';
 export const partNames = (machine: string): Record<PartKey, string> => ({ machine, requester: REQUESTER, feeder: INSERTER, buffer: BUFFER, taker: INSERTER });
 
@@ -90,7 +93,7 @@ const filter = (name: string, count: number, k: number): Filter => ({ index: k +
 export function cellBlueprint(c: CellSpec, version: string): Blueprint {
   const names = partNames(c.machine);
   const settings: Record<PartKey, Partial<BlueprintEntity>> = {
-    machine: { recipe: c.recipe, recipe_quality: 'normal' },
+    machine: { recipe: c.recipe, recipe_quality: 'normal', ...(c.fluid?.direction ? { direction: c.fluid.direction } : {}) },
     requester: { request_filters: { sections: [{ index: 1, filters: c.requests.map((r, k) => filter(r.name, r.count, k)) }], ...(takesFromBuffers(c) ? { request_from_buffers: true } : {}) } },
     feeder: { control_behavior: { circuit_enabled: true, circuit_condition: { first_signal: { name: c.item }, constant: c.target, comparator: '<' } } },
     buffer: { request_filters: { sections: [{ index: 1, filters: [filter(c.item, c.full, 0)] }] }, control_behavior: { read_contents: true } },
@@ -126,6 +129,7 @@ export function cellFaults(s: CellState, c: CellSpec, better: string[] = []): st
     if (!p) { say(k, 'missing'); continue; }
     if (p.name !== names[k] && !(k === 'machine' && better.includes(p.name))) { say(k, `${p.name} instead`); continue; }
     if ((k === 'feeder' || k === 'taker') && p.direction !== CELL[k].direction) say(k, `direction ${p.direction} instead of ${CELL[k].direction}`);
+    if (k === 'machine' && c.fluid && p.direction !== c.fluid.direction) say(k, `direction ${p.direction} instead of ${c.fluid.direction}: its fluid input is not at the pipe's tile`);
     if (k === 'machine' && p.recipe !== c.recipe) say(k, `recipe ${p.recipe ?? 'none'} instead of ${c.recipe}`);
     const want = k === 'requester' ? c.requests : k === 'buffer' ? [{ name: c.item, count: c.full }] : null;
     const sized = k === 'requester' && better.length > 0 && !tooLittle(p.requests ?? [], c.requests).length && (p.requests ?? []).every((r) => c.requests.some((w) => w.name === r.name));

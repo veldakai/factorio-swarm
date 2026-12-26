@@ -23,6 +23,7 @@ export type Standing = {
   /** What its requester chest asks for. */ asks?: { name: string; count: number }[];
   /** Whether that chest takes from buffer chests (the tick in its window). */ buffers?: boolean;
   /** Parts that stand without power, each with the nearest pole of a line. */ dark?: Dark[];
+  /** The recipe's fluid, when the machine holds less than one craft of it. */ dry?: string;
 };
 export type Dark = { part: 'machine' | 'feeder' | 'taker'; x: number; y: number; /** A pole reaches it, but its line gives none. */ plugged?: boolean; pole?: { name: string; x: number; y: number } };
 export type Rate = { energy: number; amount: number; bonus: number };
@@ -38,7 +39,7 @@ export const makes = (c: Standing, r: Rate, k: Kinds): number => perMinute(c.spe
 
 const DARK = ['no_power', 'low_power', 'not_plugged_in_electric_network'];
 /** The site of a cell, as far as its work goes. */
-export type Work = Stock & { recipe?: { ingredients: { name: string; amount: number }[]; rate: Rate; built: boolean }; /** What a robot carries. */ load: number };
+export type Work = Stock & { recipe?: { ingredients: { name: string; amount: number }[]; rate: Rate; built: boolean; /** Of a fluid recipe: where the pipe joins, from the middle of the machine. */ port?: { x: number; y: number } }; /** What a robot carries. */ load: number };
 export const wanted = (r: NonNullable<Work['recipe']>, speed: number, load: number) => requestsFor(r.ingredients, { seconds: r.rate.energy / speed, built: r.built, load });
 /** The requests of a cell that are so small that its machine waits for robots. */
 export const small = (c: Standing, s: Work) => (c.ghost || !c.speed || !c.asks || !s.recipe ? [] : tooLittle(c.asks, wanted(s.recipe, c.speed, s.load)));
@@ -59,6 +60,10 @@ export function standsStill(c: Standing, s: Work): { why: string; next: string }
   if (c.ghost) return undefined;
   if (c.dark?.length) { const d = c.dark[0]!; return { why: `is not finished: ${darkText(c.dark)}`, next: `fix_power with ${d.part === 'machine' ? c.name : 'inserter'} at ${spotOf(d)}` }; }
   if (DARK.includes(c.status ?? '')) return { why: c.status === 'low_power' ? 'has too little power' : 'has no power', next: `fix_power with ${c.name} at ${spotOf(c)}` };
+  if (c.dry) {
+    const p = s.recipe?.port, at = p ? spotOf({ x: c.x + p.x, y: c.y + p.y }) : undefined;
+    return { why: `has no ${c.dry}: no pipe brings it${at ? ` to ${at}` : ''}`, next: at ? `route_pipe ${c.dry} to the tile ${at}` : `bring ${c.dry} to it by pipe` };
+  }
   if (c.target !== undefined && (c.have ?? 0) >= c.target) return { why: `has reached its target (${c.have} in its chest, target ${c.target})`, next: 'take them from its buffer chest, or raise the condition of its inserter' };
   const none = (c.lacks ?? []).filter((n) => (s.supply[n] ?? 0) < (s.recipe?.ingredients.find((i) => i.name === n)?.amount ?? 1));
   return none.length ? { why: `has no material: the network holds no ${none.join(', ')}`, next: `bring or make more ${none.join(', ')}` } : undefined;
@@ -158,10 +163,10 @@ const BATCH = 40;
 
 export type PolePlan = { poles: { name: string; x: number; y: number }[]; /** Why the cells would stand without power. */ why?: string };
 /** The poles that join these cells to the poles of the network: one kind, of which there are enough, the one that needs fewest. */
-export async function planPoles(places: Pos[], poles: Pole[], kinds: Record<string, PoleKind>, stock: Stock, free: (b: Box[]) => Promise<boolean[]>): Promise<PolePlan> {
+export async function planPoles(places: Pos[], poles: Pole[], kinds: Record<string, PoleKind>, stock: Stock, free: (b: Box[]) => Promise<boolean[]>, /** Ground no pole takes besides the cells: their pipe tiles. */ keep: Box[] = []): Promise<PolePlan> {
   if (places.every((p) => isLit(p, poles))) return { poles: [] };
   if (!poles.length) return { poles: [], why: 'no pole of the network is within sight of the place: lead the power line there first' };
-  const cells = places.map(groundOf), plans: { name: string; spots: Pos[]; lack: number }[] = [];
+  const cells = [...places.map(groundOf), ...keep], plans: { name: string; spots: Pos[]; lack: number }[] = [];
   for (const name of POLES) {
     const k = kinds[name];
     if (!k?.known) continue; // robotBuild draws no other

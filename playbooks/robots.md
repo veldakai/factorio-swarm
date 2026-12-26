@@ -41,7 +41,7 @@ First set: 1 roboport, 10 construction robots, 2 passive provider chests, 1 stor
 
 ## Then the mall by logistic chests: the owner's cell
 
-`mall_cell` builds it, inside one roboport's 50 x 50; one makes too few: `cells` 3 (`target`: their stock together). By hand copy it exactly, from the middle of the machine:
+`mall_cell` builds it, inside one roboport's 50 x 50; one makes too few: `cells` 3 (`target`: their stock together). A recipe with one fluid (concrete) too: then lay the pipe with `route_pipe` to the `pipe_tile` it names. By hand copy it exactly, from the middle of the machine:
 
 | Part | At | Setting |
 | --- | --- | --- |

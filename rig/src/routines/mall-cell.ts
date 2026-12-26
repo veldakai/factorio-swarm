@@ -5,7 +5,7 @@
 // that stand; it finds the free place itself and draws the poles first (mall-more.ts). Only mouse and keyboard; the reads are done with
 // the map open or the place on screen.
 import { query, type Box, type Pos } from '../senses.ts';
-import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, REQUESTER, BUFFER, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
+import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, REQUESTER, BUFFER, type CellFluid, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
 import { cleanup, endWanted, runningSignal } from '../cancel.ts';
 import { importString, readHand, type ImportHands } from './import-string.ts';
 import { allSpots, choose, darkText, gridSpots, groundOf, isLit, makes, noTick, openText, openTo, planPoles, poleBox, POLES, ofOneCraft, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Dark, type Kinds, type Pole, type PoleKind, type Rate, type Ring, type Standing } from './mall-more.ts';
@@ -18,7 +18,7 @@ import { MOUSE, KEYS } from '../keys.ts';
 import type { Looks } from '../looks.ts';
 import type { Player } from '../player.ts';
 
-export const MALL_CELL = { name: 'mall_cell', version: 2 } as const;
+export const MALL_CELL = { name: 'mall_cell', version: 3 } as const;
 /** The owner's target when the stack is not smaller. */
 export const TARGET = 50;
 /** Tried in this order: the first one the network or the bag holds, else the first. */
@@ -50,10 +50,11 @@ export type MallOptions = {
 type Thing = { name: string; x: number; y: number };
 export type Site = {
   version: string; visible: boolean; item: boolean; stack: number; full: number;
-  recipe?: { name: string; enabled: boolean; machines: string[]; fluid: boolean; products: number; surface?: string; /** Seconds for one craft, pieces of the item from it, and the force's bonus. */ rate: Rate; /** The item is placed, worn or put into a slot. */ built: boolean; ingredients: { name: string; amount: number }[] };
+  recipe?: { name: string; enabled: boolean; machines: string[]; fluid: boolean; /** The fluid ingredients. */ fluids?: { name: string; amount: number }[]; /** A product is a fluid. */ spills?: boolean; /** For one fluid ingredient and a machine with a fluid input: how it faces and the pipe's tile from its middle. */ port?: { direction: number; x: number; y: number }; products: number; surface?: string; /** Seconds for one craft, pieces of the item from it, and the force's bonus. */ rate: Rate; /** The item is placed, worn or put into a slot. */ built: boolean; ingredients: { name: string; amount: number }[] };
   /** The item has recipes, but none for an assembling machine. */
   otherwise?: string[];
   blocks: Thing[]; ores: Thing[]; ghosts: Thing[]; near: Thing[]; water: number;
+  /** Fluid boxes with another fluid that a pipe on the pipe's tile would join. */ foreign?: (Thing & { fluid: string })[];
   /** The network whose logistic square holds both chests. */
   network?: { id: number; free: number; all: number };
   /** Parts outside the construction squares of that network. */
@@ -147,7 +148,24 @@ for _, e in ipairs(surf.find_entities_filtered{area = area}) do
   end
 end
 -- shallow water and shallow oil let a player walk and nothing be built: they have water_tile only
-o.water = #surf.find_tiles_filtered{area = area, collision_mask = {'player', 'water_tile'}}
+o.water = (o.water or 0) + #surf.find_tiles_filtered{area = area, collision_mask = {'player', 'water_tile'}}
+end
+local function tilebox(x, y) return {{x - 0.45, y - 0.45}, {x + 0.45, y + 0.45}} end
+-- fluid boxes beside a tile whose connection leads onto it and that hold another fluid: a pipe there would join them
+local function foreign(x, y, fluid, out)
+  for _, e in ipairs(surf.find_entities_filtered{area = {{x - 1.4, y - 1.4}, {x + 1.4, y + 1.4}}}) do
+    if e.type ~= 'character' and e.type ~= 'entity-ghost' and e.fluids_count > 0 then
+      for i = 1, e.fluids_count do
+        local f = e.get_fluid(i) or e.get_fluid_filter(i)
+        if f and f.name ~= fluid then
+          for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
+            local t = c.target_position
+            if c.connection_type ~= 'underground' and math.floor(t.x) == math.floor(x) and math.floor(t.y) == math.floor(y) then out[#out+1] = {name = e.name, x = e.position.x, y = e.position.y, fluid = f.name} end
+          end
+        end
+      end
+    end
+  end
 end
 local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
 `;
@@ -176,6 +194,22 @@ local function machines(r)
   end
   return l
 end
+-- how a machine faces so that its fluid input is not at the south, where the inserters and chests are, and the tile the pipe then joins on
+local function port(m)
+  for _, f in ipairs(prototypes.entity[m].fluidbox_prototypes or {}) do
+    if f.production_type == 'input' then
+      for _, c in ipairs(f.pipe_connections) do
+        for _, k in ipairs{1, 2, 4, 3} do
+          local d = (c.direction + (k - 1) * 4) % 16
+          if d ~= 8 then
+            local p = c.positions[k]
+            return {direction = (k - 1) * 4, x = p.x + (d == 4 and 1 or d == 12 and -1 or 0), y = p.y + (d == 0 and -1 or 0)}
+          end
+        end
+      end
+    end
+  end
+end
 local pick, other = nil, {}
 local function look(r)
   if not r or not makes(r) or r.prototype.hidden then return end
@@ -184,9 +218,17 @@ local function look(r)
 end
 for _, r in pairs(force.recipes) do look(r) end
 if pick then
-  local q = {name = pick.name, enabled = pick.enabled, machines = machines(pick), fluid = false, products = #pick.products, ingredients = {}, built = (item.place_result or item.place_as_equipment_result or item.type == 'module' or item.type == 'armor' or item.type == 'gun') and true or false, rate = {energy = pick.energy, amount = 1, bonus = pick.productivity_bonus or 0}}
-  for _, i in ipairs(pick.ingredients) do if i.type == 'fluid' then q.fluid = true else q.ingredients[#q.ingredients+1] = {name = i.name, amount = i.amount} end end
-  for _, p in ipairs(pick.products) do if p.type == 'fluid' then q.fluid = true elseif p.name == A.item then q.rate.amount = (p.amount or (p.amount_min + p.amount_max) / 2) * (p.probability or 1) end end
+  local q = {name = pick.name, enabled = pick.enabled, machines = machines(pick), fluid = false, fluids = {}, spills = false, products = #pick.products, ingredients = {}, built = (item.place_result or item.place_as_equipment_result or item.type == 'module' or item.type == 'armor' or item.type == 'gun') and true or false, rate = {energy = pick.energy, amount = 1, bonus = pick.productivity_bonus or 0}}
+  for _, i in ipairs(pick.ingredients) do if i.type == 'fluid' then q.fluid = true q.fluids[#q.fluids+1] = {name = i.name, amount = i.amount} else q.ingredients[#q.ingredients+1] = {name = i.name, amount = i.amount} end end
+  for _, p in ipairs(pick.products) do if p.type == 'fluid' then q.fluid, q.spills = true, true elseif p.name == A.item then q.rate.amount = (p.amount or (p.amount_min + p.amount_max) / 2) * (p.probability or 1) end end
+  if #q.fluids == 1 and not q.spills then
+    local fed = {}
+    for _, m in ipairs(q.machines) do
+      local p = try('fluid input of ' .. m, function() return port(m) end)
+      if p then fed[#fed+1] = m q.port = q.port or p end
+    end
+    if #fed > 0 then q.machines = fed end
+  end
   for _, m in ipairs(q.machines) do local proto = prototypes.entity[m] o.kinds[m] = {speed = proto.get_crafting_speed(), slots = proto.module_inventory_size or 0} end
   for _, n in ipairs(A.speeds) do local i = prototypes.item[n] o.speeds[n] = i and i.module_effects and i.module_effects.speed or nil end
   for _, c in ipairs(pick.prototype.surface_conditions or {}) do
@@ -199,6 +241,14 @@ if not o.visible then return helpers.table_to_json(o) end
 
 -- the ground
 ground({{A.x + G.x1 + 0.05, A.y + G.y1 + 0.05}, {A.x + G.x2 - 0.05, A.y + G.y2 - 0.05}}, o)
+local pipe = o.recipe and o.recipe.port
+if pipe then
+  o.foreign = {}
+  if force.is_chunk_visible(surf, chunk(A.x + pipe.x, A.y + pipe.y)) then
+    ground(tilebox(A.x + pipe.x, A.y + pipe.y), o)
+    foreign(A.x + pipe.x, A.y + pipe.y, o.recipe.fluids[1].name, o.foreign)
+  else o.visible = false return helpers.table_to_json(o) end
+end
 
 -- robots
 local function spot(k) return {x = A.x + A.parts[k].x, y = A.y + A.parts[k].y} end
@@ -276,6 +326,9 @@ if pick then
       q.speed, q.bonus = e.crafting_speed, e.productivity_bonus
       local m = e.get_module_inventory()
       if m then q.slots, q.empty = #m, m.count_empty_stacks() end
+      for _, i in ipairs(r.ingredients) do
+        if i.type == 'fluid' and e.status ~= defines.entity_status.working and e.get_fluid_count(i.name) < i.amount then q.dry = i.name end
+      end
       q.have = b.get_inventory(defines.inventory.chest).get_item_count(A.item)
       local c = f and f.get_control_behavior()
       local w = c and c.circuit_enable_disable and c.circuit_condition
@@ -306,6 +359,11 @@ for i, c in ipairs(A.spots) do
   o.free[i] = m ~= nil and m.network_id == n.network_id and (not A.net or n.network_id == A.net)
     and force.is_chunk_visible(surf, chunk(c.x + G.x1, c.y + G.y1)) and force.is_chunk_visible(surf, chunk(c.x + G.x2, c.y + G.y2))
     and clear{{c.x + G.x1 + 0.05, c.y + G.y1 + 0.05}, {c.x + G.x2 - 0.05, c.y + G.y2 - 0.05}}
+  if o.free[i] and A.port then
+    local x, y, other = c.x + A.port.x, c.y + A.port.y, {}
+    foreign(x, y, A.port.fluid, other)
+    o.free[i] = force.is_chunk_visible(surf, chunk(x, y)) and clear(tilebox(x, y)) and #other == 0
+  end
 end
 -- the line that feeds the nearest roboport is the network's; poles that are only drawn yet will join it
 local port, best
@@ -362,14 +420,14 @@ export async function readMallSite(h: Eyes, item: string, at: Pos): Promise<Site
   return {
     ...r, blocks: arr(r.blocks), ores: arr(r.ores), ghosts: arr(r.ghosts), near: arr(r.near), unreached: arr(r.unreached), unpowered: arr(r.unpowered), unread: arr(r.unread),
     cells: arr<Standing>(r.cells).map((c) => ({ ...c, ...(c.lacks ? { lacks: arr<string>(c.lacks), asks: arr<{ name: string; count: number }>(c.asks) } : {}), ...(c.dark ? { dark: arr<Dark>(c.dark).sort((a, b) => DARK_ORDER.indexOf(a.part) - DARK_ORDER.indexOf(b.part)) } : {}) })), kinds: table(r.kinds), speeds: table(r.speeds),
-    supply: table(r.supply), bag: table(r.bag), cell: cellIn(r.cell), ...(r.recipe ? { recipe: { ...r.recipe, machines: arr(r.recipe.machines), ingredients: arr(r.recipe.ingredients) } } : {}),
+    supply: table(r.supply), bag: table(r.bag), cell: cellIn(r.cell), ...(r.recipe ? { recipe: { ...r.recipe, machines: arr(r.recipe.machines), ingredients: arr(r.recipe.ingredients), ...(r.recipe.fluids ? { fluids: arr(r.recipe.fluids) } : {}) } } : {}), ...(r.foreign ? { foreign: arr(r.foreign) } : {}),
   };
 }
 
 export type Room = { free: boolean[]; poles: Pole[]; kinds: Record<string, PoleKind> };
 /** at: the middle of what the map shows. net: only places in this network. */
-export async function readMallRoom(h: Eyes, at: Pos, list: Pos[], net?: number): Promise<Room> {
-  const r = await query(h.bridge, ROOM, { ...args(h, at), ground: GROUND, spots: list, shown: SHOWN, kinds: POLES, ...(net === undefined ? {} : { net }) });
+export async function readMallRoom(h: Eyes, at: Pos, list: Pos[], net?: number, /** Of a fluid cell: the pipe's tile from the middle, to be free too. */ port?: { x: number; y: number; fluid: string }): Promise<Room> {
+  const r = await query(h.bridge, ROOM, { ...args(h, at), ground: GROUND, spots: list, shown: SHOWN, kinds: POLES, ...(net === undefined ? {} : { net }), ...(port ? { port } : {}) });
   return { free: arr(r.free), poles: arr(r.poles), kinds: table(r.kinds) };
 }
 export async function readRing(h: Eyes, at: Pos): Promise<Ring> {
@@ -380,6 +438,20 @@ export const readBare = async (h: Eyes, boxes: Box[]): Promise<boolean[]> => (bo
 
 const spots = (l: Thing[]) => `${l.slice(0, 4).map((t) => `${t.name} at ${t.x}, ${t.y}`).join('; ')}${l.length > 4 ? ` and ${l.length - 4} more` : ''}`;
 const far = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+/** The tile the pipe of a fluid cell at this place joins on. */
+const pipeAt = (at: Pos, f: CellFluid): Pos => ({ x: at.x + f.pipe.x, y: at.y + f.pipe.y });
+/** The ground a cell asks for: its own, and of a fluid cell the pipe's tile. */
+const askedOf = (p: Pos, f?: CellFluid): Box => {
+  const g = groundOf(p);
+  if (!f) return g;
+  const t = poleBox(pipeAt(p, f), 1);
+  return { left_top: { x: Math.min(g.left_top.x, t.left_top.x), y: Math.min(g.left_top.y, t.left_top.y) }, right_bottom: { x: Math.max(g.right_bottom.x, t.right_bottom.x), y: Math.max(g.right_bottom.y, t.right_bottom.y) } };
+};
+/** What the answer says of the fluid: where the pipe joins and which tool lays it. */
+const pipeText = (at: Pos[], f: CellFluid): string => {
+  const side = f.pipe.y < 0 ? 'north' : f.pipe.x > 0 ? 'east' : 'west';
+  return `${f.name} comes by pipe to the tile ${at.map((p) => spotOf(pipeAt(p, f))).join(' and ')}, ${side} of the machine: the machine waits until route_pipe brings it there`;
+};
 const same = (a: Thing, b: Thing) => a.name === b.name && Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1;
 /** What the cell takes to build: each part once more than stands. */
 function partsNeeded(machine: string, cell: CellState): Record<string, number> {
@@ -395,7 +467,8 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
   if (!s.item) { stop.push(`no such item: ${item}`); return none; }
   if (!r) { stop.push(s.otherwise?.length ? `${item} is not made in an assembling machine (its recipe: ${s.otherwise.slice(0, 3).join(', ')})` : `no recipe makes ${item}`); return none; }
   if (!r.enabled) stop.push(`the recipe ${r.name} is not unlocked yet`);
-  if (r.fluid) stop.push(`the recipe ${r.name} has a fluid: this cell has no pipe`);
+  const fluid = r.fluid && r.fluids?.length === 1 && !r.spills && r.port ? { name: r.fluids[0]!.name, direction: r.port.direction, pipe: { x: r.port.x, y: r.port.y } } : undefined;
+  if (r.fluid && !fluid) stop.push(`the recipe ${r.name} ${r.spills ? 'has a fluid product: this cell has no pipe out' : (r.fluids?.length ?? 0) > 1 ? `has ${r.fluids!.length} fluids: this cell takes one` : r.fluids?.length ? `has a fluid, and ${r.machines.join(', ')} has no fluid input` : 'has a fluid: this cell has no pipe'}`);
   else if (r.products > 1) stop.push(`the recipe ${r.name} makes more than one thing: the buffer chest would fill with the other`);
   if (r.surface) stop.push(`the recipe ${r.name} cannot be made here (${r.surface})`);
   if (!s.visible) { stop.push(`${at.x}, ${at.y} is not in sight: walk there first`); return none; }
@@ -403,7 +476,7 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
   const share = Math.max(cells ?? 1, s.cells.length), usual = Math.max(Math.min(s.stack, TARGET), s.cells.reduce((n, c) => n + (c.target ?? 0), 0)), together = asked || usual;
   if (!Number.isInteger(together) || together < 1 || together > s.full * share) stop.push(`target is a whole number from 1 to ${s.full * share}, or 0 for ${usual}`);
   const target = Math.ceil(together / share);
-  const spec: CellSpec = { item, recipe: r.name, machine, target, requests: wanted(r, s.cells.find((c) => far(c, at) < 0.1)?.speed ?? s.kinds[machine]?.speed ?? 1, s.load), full: s.full };
+  const spec: CellSpec = { item, recipe: r.name, machine, target, requests: wanted(r, s.cells.find((c) => far(c, at) < 0.1)?.speed ?? s.kinds[machine]?.speed ?? 1, s.load), full: s.full, ...(fluid ? { fluid } : {}) };
   const here = s.cells.some((c) => Math.abs(c.x - at.x) < 0.1 && Math.abs(c.y - at.y) < 0.1);
   let next: string | undefined;
   if (s.cells.length && (cells === undefined ? !here : cells > s.cells.length)) { // more machines do not help one that starves
@@ -416,6 +489,7 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
     if (s.ores.length) place.push(`ore there: ${[...new Set(s.ores.map((o) => o.name))].join(', ')}`);
     if (s.ghosts.length) place.push(`somebody has ghosts there, they are never overwritten: ${spots(s.ghosts)}`);
     if (s.water) place.push(`${s.water} tiles there are water or the like`);
+    if (fluid && s.foreign?.length) place.push(`a pipe at ${spotOf(pipeAt(at, fluid))} would join another fluid: ${s.foreign.slice(0, 3).map((t) => `${t.fluid} of the ${t.name} at ${t.x}, ${t.y}`).join('; ')}`);
   }
   if (!s.network) place.push(`the two chests are not inside one roboport's logistic square${s.port ? ` (the nearest roboport, at ${s.port.x}, ${s.port.y}, carries ${s.port.half} tiles to each side)` : ': you have no roboport here'}`);
   if (here && s.unpowered.length && !s.cells.some((c) => far(c, at) < 0.1 && c.dark?.length)) notes.push(`no power at the ${s.unpowered.map((k) => ({ machine: 'machine', feeder: 'inserter to the machine', taker: 'inserter to the buffer chest' } as Record<string, string>)[k]).join(', ')}: fix_power`);
@@ -437,7 +511,9 @@ function report(res: MallResult, cell: CellState, at: Pos, s: Site, p: MallPlan)
   res.waits = PARTS.filter((k) => cell[k]?.ghost).map(row);
   const byHand = `build_ghosts with x ${at.x}, y ${at.y + 1}`, robots = !!s.network?.all && !s.unreached.length;
   const lack = Object.entries(p.missing).map(([n, c]) => `${c} ${n}`).join(', ');
+  const f = p.spec?.fluid, self = s.cells.find((c) => far(c, at) < 0.1);
   res.next = [
+    f && !(self && !self.ghost && !self.dry) ? `route_pipe ${f.name} to the tile ${spotOf(pipeAt(at, f))}` : '',
     lack && res.waits.length ? `make or fetch ${lack}` : '',
     s.unpowered.length && !res.poles?.length ? `fix_power with ${cell.machine?.name ?? p.spec!.machine} at ${at.x}, ${at.y}` : '',
     res.waits.length ? (robots && !lack ? `robots build it; what still waits after 2 minutes: ${byHand}` : byHand) : '',
@@ -497,6 +573,9 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       if (away) { await show(by); s = { ...s, supply: (await readMallSite(h, item, by)).supply }; } // the cells live on the stock of their own network
       let p = mallPlan(s, item, start, o.target ?? 0, o.cells);
       const need = (o.cells ?? 1) - s.cells.length, none = { s, p, places: [], poles: [] };
+      // A cell built by hand on these tiles: how it differs from the standard one.
+      if (given && !p.here && p.spec && s.cell.machine?.recipe === p.spec.recipe) p.notes.push(`what stands at ${spotOf(given)} differs from the standard cell: ${cellFaults(s.cell, p.spec, MACHINES).join('; ')}`);
+      const differs = p.notes.filter((n) => n.startsWith('what stands at'));
       if (!p.spec || p.stop.length || (p.here ? need <= 0 || o.cells === undefined : need <= 0)) return none;
 
       // ----- where -----
@@ -504,7 +583,8 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       const from = snapped(places[0] ?? by ?? (port && !s.network ? { x: square(start.x, port.x, port.half), y: square(start.y, port.y, port.half) } : start));
       await show(from);
       const net = s.cells.find((c) => c.net !== undefined)?.net ?? s.network?.id, machine = p.spec.machine;
-      let room = await readMallRoom(h, from, [], net), kept: string | undefined;
+      const f = p.spec.fluid, feed = f ? { ...f.pipe, fluid: f.name } : undefined;
+      let room = await readMallRoom(h, from, [], net, feed), kept: string | undefined;
       let nests: Pos[] = [], ring: Ring = { turrets: [], machines: [] }, blind = '';
       try { // only advice: a cell is placed without it, too
         nests = (await knownTo(h.bridge)?.dangers() ?? seenSoFar(h.bridge)).filter((n) => !('died' in n));
@@ -514,12 +594,12 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
         nests = [];
         blind = `not read whether turrets stand between the place and the nests: ${(e as Error).message}`;
       }
-      const claimed = (q: Pos) => bad(groundOf(q), [{ name: machine, position: q }]);
+      const claimed = (q: Pos) => bad(askedOf(q, f), [{ name: machine, position: q }]);
       for (const spotsOf of [() => gridSpots([...s.cells, ...places], { at: from, tiles: SEARCH }), () => allSpots(from, SEARCH, [...s.cells, ...places])]) {
         if (places.length >= need) break;
         const list = spotsOf();
         if (!list.length) continue;
-        room = await readMallRoom(h, from, list, net);
+        room = await readMallRoom(h, from, list, net, feed);
         const c = await choose(list.filter((_, i) => room.free[i]), need - places.length, [...s.cells, ...places], from, (q) => isLit(q, room.poles), claimed, (q) => !!openTo(q, nests, ring));
         places.push(...c.places);
         kept ??= c.kept;
@@ -529,12 +609,13 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
         p.next = places.length ? `call again with cells ${s.cells.length + places.length}` : 'clear ground there, or build another roboport and call again with a place beside it';
         return none;
       }
-      const power = await planPoles(places, room.poles, room.kinds, s, async (boxes) => readBare(h, boxes));
+      const power = await planPoles(places, room.poles, room.kinds, s, async (boxes) => readBare(h, boxes), f ? places.map((q) => poleBox(pipeAt(q, f), 1)) : []);
       for (const q of power.poles) { const why = await bad(poleBox(q, room.kinds[q.name]!.width), [{ name: q.name, position: q }]); if (why) power.why ??= `the way of the poles is closed at ${spotOf(q)}: ${why}`; }
       const first = places[0]!, instead = given && !p.here && p.place.length ? `${spotOf(given)} was not taken: ${p.place.join('; ')}` : undefined;
       if (first !== given || away) { // the plan is for the place chosen
         s = { ...await readMallSite(h, item, first), cells: s.cells }; // judged above
         p = mallPlan(s, item, first, o.target ?? 0, o.cells);
+        p.notes.push(...differs);
       }
       const open = places.flatMap((q) => { const n = openTo(q, nests, ring); return n ? [openText(q, n)] : []; })[0];
       if (open ?? blind) p.notes.push(open ?? blind);
@@ -552,7 +633,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     if (Object.keys(p.missing).length) res.missing_parts = p.missing;
     if (p.absent.length) res.not_in_network = p.absent;
     if (spec && s.cells.length) count(s);
-    if (spec && at) res.cell = { machine: spec.machine, recipe: spec.recipe, at: spotOf(at), target: spec.target, requests: Object.fromEntries(spec.requests.map((r) => [r.name, r.count])), full_chest: spec.full };
+    if (spec && at) res.cell = { machine: spec.machine, recipe: spec.recipe, at: spotOf(at), target: spec.target, requests: Object.fromEntries(spec.requests.map((r) => [r.name, r.count])), full_chest: spec.full, ...(spec.fluid ? { fluid: spec.fluid.name, pipe_tile: spotOf(pipeAt(at, spec.fluid)) } : {}) };
     const said = p.here && !!spec && !!given && !places.length && !(p.stop.length && (o.cells ?? 1) > s.cells.length);
     if (!o.dryRun && spec && (said || !p.stop.length)) {
       const own = (c: Standing) => !!given && far(c, given) < 0.1;
@@ -561,7 +642,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     }
     if (said && spec && given) { // nothing is placed over it: only said how it is, and its requests raised
       const has = s.cell.feeder?.condition, target = has?.on && has.constant && (!o.target || has.constant === o.target) ? has.constant : spec.target; // no target named, or it is the only one that had it: the one it has
-      const faults = cellFaults(s.cell, { ...spec, target }, MACHINES), self = s.cells.find((c) => far(c, given) < 0.1), dark = self?.dark?.length ? standsStill(self, s) : undefined;
+      const faults = cellFaults(s.cell, { ...spec, target }, MACHINES), self = s.cells.find((c) => far(c, given) < 0.1), dark = self?.dark?.length || self?.dry ? standsStill(self, s) : undefined;
       if (dark) faults.push(dark.why.replace(/^is /, ''));
       report(res, s.cell, given, s, p);
       if (s.unread.length) (res.notes ??= []).push(`not read: ${s.unread.join('; ')}`);
@@ -593,7 +674,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     if (o.dryRun) {
       res.ok = true;
       count(s, places, spec!.machine);
-      res.line = `free: ${places.length === 1 ? `a cell of ${item} fits` : `${places.length} cells of ${item} fit`} at ${where}${poles.length ? `, with ${poles.length} new ${poles[0]!.name}` : ''}${p.notes.length ? ', see notes' : ', with power, robots, parts and ingredients'}; each would work while there are ${limit}`;
+      res.line = `free: ${places.length === 1 ? `a cell of ${item} fits` : `${places.length} cells of ${item} fit`} at ${where}${poles.length ? `, with ${poles.length} new ${poles[0]!.name}` : ''}${p.notes.length ? ', see notes' : ', with power, robots, parts and ingredients'}; each would work while there are ${limit}${spec!.fluid ? `; ${pipeText(places, spec!.fluid)}` : ''}`;
       res.next = 'call again with dry_run false';
       return res;
     }
@@ -606,7 +687,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     }
     // A teammate may have claimed the ground since it was chosen: on the way, or while the string was typed.
     const taken = async (b: Box, at: Pos) => { const why = await o.claimed?.(b); if (why) refuse(`nothing was placed: ${spotOf(at)}: ${why}. Next: call again`); };
-    for (const q of places) await taken(groundOf(q), q);
+    for (const q of places) await taken(askedOf(q, spec!.fluid), q);
     for (const q of poles) await taken(poleBox(q, q.name === 'substation' ? 2 : 1), q);
     if (poles.length) { // power first: a cell without it is what nobody notices
       const r = await (o.draw ?? robotBuild)(h, { entities: poles, watchSeconds: 0, ...(o.drawing ? { drawing: o.drawing } : {}) });
@@ -631,11 +712,11 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
         if (wrong.length) refuse(`nothing was placed: the blueprint in the hand is not the cell: ${wrong.join('; ')}. Next: tell a person`);
       }
       // The place once more, now on screen: somebody may have built there meanwhile.
-      const now = await readMallSite(h, item, at), there = [...now.blocks, ...now.ghosts];
+      const now = await readMallSite(h, item, at), there = [...now.blocks, ...now.ghosts, ...(now.foreign ?? [])];
       if (there.length || now.cells.length > s.cells.length + k) refuse(`nothing was placed: meanwhile there is ${spots(there.length ? there : now.cells)}`);
       await h.moveMouse(h.toScreen(middle, await h.view()));
       await pause(200);
-      await taken(groundOf(at), at);
+      await taken(askedOf(at, spec!.fluid), at);
       const v = await h.view(); // the camera follows the body, so the point is worked out again right before the click
       if (v.render_mode !== 'game') refuse('nothing was placed: the map is open. Next: close_map, then call again');
       clicked = true;
@@ -669,7 +750,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     Object.assign(res, { stands, waits });
     count(s, places, spec!.machine);
     if (unfinished.length) { res.unfinished = unfinished; res.next = `${res.next}, then call again at ${spotOf(places[0]!)} with cells ${total} and dry_run true: it says what has no power`; }
-    res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are ${limit}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}${unfinished.length ? `. Not finished yet: ${unfinished.join('; ')}` : ''}`;
+    res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are ${limit}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}${unfinished.length ? `. Not finished yet: ${unfinished.join('; ')}` : ''}${spec!.fluid ? `. ${pipeText(places, spec!.fluid)}` : ''}`;
     if (!emptied.ok) res.next = `clear the hand (${emptied.reason}), then ${res.next}`;
   } catch (e) {
     res.ok = false;

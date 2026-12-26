@@ -4,7 +4,7 @@
 import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cellOf, cellBlueprint, CELL, decodeBlueprint, PARTS, type Blueprint, type CellState } from '../../src/blueprint.ts';
+import { cellOf, cellBlueprint, cellFaults, CELL, decodeBlueprint, PARTS, type Blueprint, type CellState } from '../../src/blueprint.ts';
 import { HAND } from '../../src/routines/import-string.ts';
 import { BARE, CELL_READ, mallCell, mallPlan, RING, ROOM, SITE, type MallHands, type MallOptions, type Site } from '../../src/routines/mall-cell.ts';
 import { openTo, type Pole, type Ring, type Standing } from '../../src/routines/mall-more.ts';
@@ -578,3 +578,73 @@ test('when the nests or the turrets round the place cannot be read, the cell is 
     tidy(g);
   }
 });
+
+// ---------- a recipe with a fluid ----------
+
+/** A recipe with one fluid ingredient; port as the read takes it from the prototype's fluid box of a machine facing north. */
+const WET = { name: ITEM, enabled: true, machines: ['assembling-machine-2', 'assembling-machine-3'], fluid: true, fluids: [{ name: 'water', amount: 100 }], spills: false, port: { direction: 0, x: 0, y: -2 }, products: 1, built: true, rate: { energy: 10, amount: 10, bonus: 0 }, ingredients: [{ name: 'iron-ore', amount: 1 }, { name: 'stone-brick', amount: 5 }] };
+
+test('one fluid: a dry run names the fluid and the pipe tile, and asks only for the solid ingredients', async () => {
+  const g = game({ site: { recipe: WET } });
+  const r = await run(g, { dryRun: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual([r.cell!.fluid, r.cell!.pipe_tile], ['water', '20.5, 8.5']);
+  assert.deepEqual(Object.keys(r.cell!.requests as object), ['iron-ore', 'stone-brick']);
+  assert.match(r.line!, /water comes by pipe to the tile 20\.5, 8\.5, north of the machine: the machine waits until route_pipe brings it there/);
+});
+
+test('one fluid: the cell is placed as any other, facing north, and the next step is the pipe', async () => {
+  const g = game({ site: { recipe: WET } });
+  const r = await run(g);
+  assert.deepEqual([r.ok, r.reason, g.s.placed], [true, undefined, 1]);
+  assert.equal(r.placed!.length, 5);
+  assert.match(r.next!, /^route_pipe water to the tile 20\.5, 8\.5/);
+  assert.match(r.line!, /route_pipe brings it there/);
+  tidy(g);
+});
+
+test('one fluid: the machine is turned as the port says, and a standing one turned otherwise is a fault', () => {
+  const spec = { item: ITEM, recipe: ITEM, machine: 'assembling-machine-2', target: 50, full: 2400, requests: [], fluid: { name: 'water', direction: 4, pipe: { x: 2, y: 0 } } };
+  const b = cellBlueprint(spec, '2.1.28');
+  assert.equal(b.entities[0]!.direction, 4);
+  const cell = cellOf(b.entities, b.wires).cell;
+  assert.deepEqual(cellFaults(cell, spec), []);
+  assert.match(cellFaults({ ...cell, machine: { ...cell.machine!, direction: 8 } }, spec).join(), /direction 8 instead of 4/);
+});
+
+test('two fluids, a fluid product, no fluid input: refused with the reason, nothing clicked', async () => {
+  const cases: [Partial<NonNullable<Site['recipe']>>, RegExp][] = [
+    [{ fluids: [{ name: 'water', amount: 1 }, { name: 'lubricant', amount: 1 }] }, /has 2 fluids: this cell takes one/],
+    [{ spills: true }, /has a fluid product/],
+    [{ port: undefined }, /has no fluid input/],
+  ];
+  for (const [change, want] of cases) {
+    const g = game({ site: { recipe: { ...WET, ...change } } });
+    const r = await run(g);
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, want);
+    assert.equal(g.s.placed, 0);
+  }
+});
+
+test('one fluid: a pipe of another fluid beside the pipe tile refuses the place', async () => {
+  const g = game({ site: { recipe: WET, foreign: [{ name: 'pipe', x: 21.5, y: 8.5, fluid: 'crude-oil' }] } });
+  const r = await run(g, { dryRun: true });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /a pipe at 20\.5, 8\.5 would join another fluid: crude-oil of the pipe at 21\.5, 8\.5/);
+});
+
+test('one fluid: a standing cell without it is said to be without it', async () => {
+  const spec = { item: ITEM, recipe: ITEM, machine: 'assembling-machine-2', target: 50, full: 2400, requests: mallPlan({ ...(await dry()).site }, ITEM, AT, 0).spec!.requests, fluid: { name: 'water', direction: 0, pipe: { x: 0, y: -2 } } };
+  const b = cellBlueprint(spec, '2.1.28');
+  const g = game({ stand: [{ name: 'assembling-machine-2', x: AT.x, y: AT.y, ghost: false, status: 'fluid_ingredient_shortage', dry: 'water', have: 0, target: 50 }], site: { recipe: WET, cell: cellOf(b.entities, b.wires).cell } });
+  const r = await run(g, { dryRun: true });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /has no water: no pipe brings it to 20\.5, 8\.5/);
+  assert.equal(r.next, 'route_pipe water to the tile 20.5, 8.5');
+});
+/** The site as the fake reads it, with the fluid recipe. */
+async function dry(): Promise<{ site: Site }> {
+  const g = game({ site: { recipe: WET } });
+  return { site: JSON.parse((await g.h.bridge.raw({ op: 'lua', code: SITE } as never) as unknown as { result: string }).result) as Site };
+}

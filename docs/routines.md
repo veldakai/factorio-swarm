@@ -33,7 +33,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `silo_auto` | 1 | working: the silo's box for automatic requests (live tested, 2.1.28); see [silo_auto](#silo_auto) |
 | `chest_request` | 2 | working (live tested, 2.1.28) for requester chests: a request with the tick for buffer chests, and the tick alone on all chests round a place. Buffer chests and the filter of a storage chest: unit tested; see [Robots](#robots) |
 | `bag_request` | 1 | working: personal logistic requests of the own character, a coded set for every agent, tools that let robots bring what they lack (live tested, 2.1.28); see [bag_request](#bag_request) |
-| `mall_cell` | 2 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles; see [mall_cell](#mall_cell) |
+| `mall_cell` | 3 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles. Recipes with one fluid: unit tested only; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 2 | a nest beside a roboport falls block by block to lasers that robots place. Version 1 (strike, take_back) was live tested on 2.1.28; power first, creep and outpost are proven against a fake map only; see [laser_strike](#laser_strike) |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
@@ -3297,11 +3297,22 @@ robot-fed mall as ghosts, with every setting. The pattern and its reasons are in
 
 | It is refused when | It is only noted when |
 | --- | --- |
-| the recipe is locked, has a fluid, makes more than one thing, or needs another machine | no chest of the network holds an ingredient (`not_in_network`), for the first cell |
+| the recipe is locked, has two fluids or a fluid product, makes more than one thing, needs another machine, or has a fluid and the machine no fluid input | no chest of the network holds an ingredient (`not_in_network`), for the first cell |
 | no place within 22 tiles is free in the network's logistic square | parts of the cell are neither in the network nor in the bag (`missing_parts`) |
 | no pole reaches the place and poles are missing, no way is free, or no robots can set them | the network has no construction robots, or they do not reach all of it |
 | the item has a cell and `cells` is left out: the answer has the rate now, and after a better machine, speed modules (each only when the network or the bag has them) and one more cell | the place given was not free: the one taken instead is named |
 | a cell that stands has no power, no material in the network, or has reached its target: more machines do not help | |
+
+A recipe with one fluid ingredient (concrete) gets the same cell; the pipe is not part of it
+(not yet tried in a client):
+
+| Question | Answer |
+| --- | --- |
+| Which way the machine faces | from the prototype's fluid box: the first of north, east, west whose input is not at the south, where the chests are. For `assembling-machine-2` and 3 the input is north when facing north |
+| The pipe's tile | the one that input joins on, for those machines 2 tiles north of the middle. It must be free, is looked for with the place and kept clear of new poles; a fluid box beside it that leads there with another fluid rules the place out |
+| What is asked for | only the solid ingredients |
+| The answer | `cell.fluid`, `cell.pipe_tile`, and `next` begins with `route_pipe` to that tile |
+| A cell that stands dry | its line in `cells` says it has no water, and counts like any standing still |
 
 A cell that only waits for robots, with the material in the network, is no reason to refuse:
 `cells` says so in its line.

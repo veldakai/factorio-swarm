@@ -13,6 +13,7 @@ export const mallTool = (run: typeof mallCell = mallCell): Tool => ({
   description:
     'Build a cell of the robot-fed mall for an item: assembling machine, requester and buffer chest, two inserters, with recipe, requests, wire and condition set. ' +
     'It makes the item while fewer than its share of target are in its buffer chest, and that chest calls every loose piece back. Places ghosts; robots or build_ghosts finish them. ' +
+    'A recipe with one fluid ingredient: the answer names the tile the pipe joins on; lay it with route_pipe. ' +
     'Finds a free place in the roboport\'s logistic square and draws the poles. One makes too few: cells 3 puts two more beside it, unless it starves. dry_run true checks place, power, ingredients and parts. The same call again places nothing twice.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['item', 'x', 'y', 'cells', 'target', 'dry_run'],
