@@ -2608,10 +2608,27 @@
         {
           "id": "mender-calls-1",
           "title": "The line mender calls nobody for what cannot be mended now",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "re-review of mender call fixes",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "25d7f285cfe117e66438612c8eec3f6748922f31"
+        },
+        {
+          "id": "chest-robots-see-1",
+          "title": "Placing tools say when robots will not see a chest",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "re-review of 870a95e4",
+          "loadable": true,
+          "loadableAt": "25d7f285cfe117e66438612c8eec3f6748922f31"
+        },
+        {
+          "id": "robots-short-1",
+          "title": "The team notices when no transport robot is free and adds robots or roboports",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "re-review 7392b9a6"
         }
       ]
     },

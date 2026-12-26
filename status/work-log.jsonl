@@ -1792,3 +1792,14 @@
 {"at":"2026-12-25T23:56:40.322Z","item":"mender-calls-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 9fce2ef7"}
 {"at":"2026-12-25T23:59:19.485Z","item":"mender-calls-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"fixing three review findings on the line mender"}
 {"at":"2026-12-26T00:03:02.140Z","item":"mender-calls-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of mender call fixes"}
+{"at":"2026-12-26T00:29:59.716Z","item":"chest-robots-see-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"robot-blind chest note and downgrade refusal"}
+{"at":"2026-12-26T00:29:59.796Z","item":"robots-short-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"robot shortage duty: board readings and one job"}
+{"at":"2026-12-26T00:32:24.522Z","item":"chest-robots-see-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 2bc26c56"}
+{"at":"2026-12-26T00:33:14.669Z","item":"chest-robots-see-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"running tsc and the diff tests"}
+{"at":"2026-12-26T00:33:19.557Z","item":"robots-short-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 6e4c9f6a"}
+{"at":"2026-12-26T00:34:05.021Z","item":"chest-robots-see-1","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"fixing review findings: repeat-to-confirm downgrade, inserter-after-chest line, build_plan test"}
+{"at":"2026-12-26T00:35:45.629Z","item":"robots-short-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: bag readings, size floor, parts gate, rest"}
+{"at":"2026-12-26T00:36:33.819Z","item":"chest-robots-see-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 870a95e4"}
+{"at":"2026-12-26T00:37:49.176Z","item":"robots-short-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 7ff9207c"}
+{"at":"2026-12-26T00:39:29.699Z","item":"robots-short-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"network stock counts as known parts"}
+{"at":"2026-12-26T00:40:51.817Z","item":"robots-short-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 7392b9a6"}
