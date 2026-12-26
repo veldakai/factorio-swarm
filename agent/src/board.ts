@@ -22,6 +22,7 @@ import type { Stock } from './stocks.ts';
 import type { DeadBody } from './bodies.ts';
 import { CHEST_TICKS, type Chest } from './chests.ts';
 import { madeOn, type Planets } from './planets.ts';
+import type { NumberCheck } from './goal-check.ts';
 import { BACK_MS, howToEnd, inNoChest, isLive, MAX_OPEN, MAX_TURNS, needWords, Projects, projectText, PROVE_MS, type Opening, type Project, type TurnEnd, type Wanted } from './projects.ts';
 import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
@@ -318,6 +319,8 @@ const planLine = (p: Plan): string => `${p.id} from ${p.by.replace(HUMAN_PREFIX,
 const RESOLVED = /\b(did|do|does)(n['’]t| not) (need|have) to\b|\b(no longer|not|nothing (is|was)|(is|are|was)n['’]t) (waiting|blocked|stuck)\b|\b(removed|cleared|moved|replaced|picked up)\b[^.;,]*?\b(that|which) (had |was )?(been )?blocked\b/gi;
 /** A reason that says an order, or part of it, is still to do. */
 const NOT_DONE = /\b(not (yet|all|every)|not (been )?(started|done|finished|built|placed|complete|completed|carried out)|(did|do|does|could|was|were|is|are|has|have|had)(n['’]t| not)|can(not|['’]t)|unable|failed to|ran out|partly|partially|only \d+ of|(?<!\b(no|none|nothing|0) (\w+ )?)remain(s|ing)?|left to (do|build|place|swap|craft)|blocked|wait(s|ing)?|still (needs?|missing|to do)|half[- ](built|done|finished|placed)|nothing ((was|has been|got|is) )?(placed|built))\b/i;
+/** Said of a goal whose number was not reached: it is wrong, or cannot be reached. */
+const NO_GOAL = /\b(goal|number|order|target|rate)\b[^.;]*\b(wrong|mistaken|too high|makes no sense|no longer (needed|wanted))\b|\bcan(not| not|['’]t) (be )?(reach|met\b|held\b|hold\b)|\b(impossible|not possible|unreachable|out of reach)\b/i;
 const MAX_NOTES = 3;
 const needOf = (p: Plan, agent: string): Need | undefined => (p.notes?.length ? p.needs?.[agent] : undefined);
 /** A plan as a human reads it, with the agents' reports on it. */
@@ -399,7 +402,7 @@ export type AssaultSpot = { x: number; y: number; until?: number; name?: string 
 export const ALERT_MS = 30_000;
 export type LossBook = { now: number; list: Loss[]; /** The long belts (long-ways.ts). */ ways?: LongWay[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; /** Those that need power, by the last look. */ lasers?: LaserNote[]; /** The game tick of the latest power outage that is on: power seen before it says nothing of now. */ outage?: number; assault: AssaultSpot[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; /** What the team knows to be working, by name and place. */ works?: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean; /** The place is in the zone of another agent that plays now. */ foreign?: (agent: string, p: Pos) => boolean; /** An open order of a human to this agent names a place at or near p. */ ordered?: (agent: string, p: Pos) => boolean };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
-export type Plan = { id: string; by: string; text: string; rect?: Rect; /** Where its places are, when not on Nauvis: where the agent was that posted it, or, for an order by name, the agent it is for. */ surface?: string; at: number; /** What agents said of a NOW order. */ reports?: OrderReport[]; /** Lines on an order that is still open. */ notes?: { by: string; at: number; line: string }[]; /** What it waits for, by agent (needs.ts). A need goes with a note: without notes it is of an older text of the order (need). */ needs?: Record<string, Need>; /** When nobody has the order to do any more (ms, board clock). */ closedAt?: number; /** When each agent's first task for the order began. */ began?: Record<string, number>; /** While its agent has this order to do, alarms call it only to places in these areas (see barred). */ alarms?: Rect[] };
+export type Plan = { id: string; by: string; text: string; rect?: Rect; /** Where its places are, when not on Nauvis: where the agent was that posted it, or, for an order by name, the agent it is for. */ surface?: string; at: number; /** What agents said of a NOW order. */ reports?: OrderReport[]; /** Lines on an order that is still open. */ notes?: { by: string; at: number; line: string }[]; /** Agents whose word "done" was not taken, for its number was below the goal (goal-check.ts). */ short?: string[]; /** What it waits for, by agent (needs.ts). A need goes with a note: without notes it is of an older text of the order (need). */ needs?: Record<string, Need>; /** When nobody has the order to do any more (ms, board clock). */ closedAt?: number; /** When each agent's first task for the order began. */ began?: Record<string, number>; /** While its agent has this order to do, alarms call it only to places in these areas (see barred). */ alarms?: Rect[] };
 export type OrderReport = { by: string; at: number; state: 'done' | 'failed'; line: string };
 /** An order of a human holds its agent from far broken lines this long after it was posted. */
 export const ORDER_HELD_MS = 60 * 60_000;
@@ -3078,7 +3081,7 @@ export class Board {
       if (p.by !== by && !by.startsWith(HUMAN_PREFIX)) return { ok: false, reason: `plan ${id} is ${p.by.replace(HUMAN_PREFIX, '')}'s: only its poster or a human changes it` };
       p.text = p.by.startsWith(HUMAN_PREFIX) ? said.text : said.text.slice(0, PLAN_CHARS); // a human editing an agent's plan keeps it short
       if (rect) p.rect = rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 });
-      delete p.reports; delete p.notes; delete p.needs; delete p.closedAt; delete p.began; // a changed order is a new one
+      delete p.reports; delete p.notes; delete p.short; delete p.needs; delete p.closedAt; delete p.began; // a changed order is a new one
       if (orderOf(p) !== undefined) { delete p.surface; Object.assign(p, this.orderedOn(s, p)); }
       keepGoal(s, p, this.now());
       emit({ kind: 'plan_edited', agent: by, plan: id, text: p.text });
@@ -3155,22 +3158,35 @@ export class Board {
   /**
    * An agent's word on a NOW order: done, or cannot be done, in one line. The order leaves that agent's prompt; it is closed when the named
    * agent reported it, or, for an order to all, when every agent active on the board (PRESENCE_MS) and not away from Nauvis did; with all of them away, when every active agent did.
+   * seen: the number of its goal beside what the game showed (goal-check.ts checkOrder). Done below that number is not taken: the order stays open and the word becomes a note. A second
+   * report that says why the goal is wrong or cannot be reached goes through, and so does one whose number nobody can read, both marked "not checked".
    */
-  async report(id: string, agent: string, state: 'done' | 'failed', line: string, was?: string): Promise<Res<{ plan: Plan }>> {
-    const said = String(line).replace(/\s+/g, ' ').trim().slice(0, NOTE_CHARS);
+  async report(id: string, agent: string, state: 'done' | 'failed', line: string, was?: string, seen?: NumberCheck): Promise<Res<{ plan: Plan }>> {
+    let said = String(line).replace(/\s+/g, ' ').trim().slice(0, NOTE_CHARS);
     if (!said) return { ok: false, reason: 'say in one line what was done, or why it cannot be done' };
     return this.withLock((s, emit) => {
       this.touch(s, agent);
       const p = (s.plans ?? []).find((x) => x.id === id);
       if (!p || !orderFor(agent)(p)) return { ok: false, reason: `${id} is no open NOW order of yours` };
       if (was !== undefined && p.text !== was) return { ok: false, reason: `${id} was changed meanwhile` };
+      const check = state === 'done' ? seen : undefined, numbers = check?.numbers ? { planet: check.planet, frame: check.frame, numbers: check.numbers } : {};
+      const add = (mark: string): string => `${said.slice(0, NOTE_CHARS - mark.length - 3)} [${mark}]`;
+      if (check?.state === 'short' && !(p.short?.includes(agent) && NO_GOAL.test(said))) {
+        this.setNeed(p, agent, undefined);
+        p.short = [...new Set([...p.short ?? [], agent])];
+        said = add(`still open: ${check.said}`);
+        p.notes = [...(p.notes ?? []), { by: agent, at: this.now(), line: said }].slice(-MAX_NOTES);
+        emit({ kind: 'order_noted', agent, plan: id, text: said, short: true, ...numbers });
+        return { ok: false, reason: `${id} stays open: ${check.said}, so the goal is not reached yet. Your words are kept as a note. The next brake is your next work. Only if the goal is wrong or cannot be reached: board_done again and say why.` };
+      }
+      if (check) said = add(check.state === 'reached' ? check.said : `not checked: ${check.said}`);
       (p.reports ??= []).push({ by: agent, at: this.now(), state, line: said });
       this.setNeed(p, agent, undefined);
       if (state === 'done') this.endClaimsFor(s, emit, agent, id);
       const active = s.agents.filter((a) => a !== 'operator' && this.now() - (s.seen?.[a] ?? -Infinity) < PRESENCE_MS), atHome = active.filter((a) => !s.away?.[a]);
       const waiting = !orderOf(p) && (atHome.length ? atHome : active).some((a) => !p.reports!.some((r) => r.by === a));
       if (!waiting) p.closedAt = this.now();
-      emit({ kind: 'order_reported', agent, plan: id, status: state, text: said });
+      emit({ kind: 'order_reported', agent, plan: id, status: state, text: said, ...(check ? { checked: check.state === 'reached' } : {}), ...numbers });
       return { ok: true, plan: p };
     });
   }
@@ -3208,8 +3224,8 @@ export class Board {
   }
 
   /** The task made for this order ended with finish_task: "done" reports the order, unless the reason says part of it is not; else it stays open with a note. `was` is the text the task had: a changed order is left alone. */
-  async orderTaskEnded(id: string, agent: string, claim: FinishClaim, was?: string, needs?: NeedRule): Promise<Res> {
-    return claim.status === 'done' && !NOT_DONE.test(claim.reason.replace(RESOLVED, '')) ? this.report(id, agent, 'done', claim.reason, was) : this.note(id, agent, claim.reason, was, needs);
+  async orderTaskEnded(id: string, agent: string, claim: FinishClaim, was?: string, needs?: NeedRule, /** The number of its goal now (goal-check.ts), asked only for a report. */ seen?: () => Promise<NumberCheck | undefined>): Promise<Res> {
+    return claim.status === 'done' && !NOT_DONE.test(claim.reason.replace(RESOLVED, '')) ? this.report(id, agent, 'done', claim.reason, was, await seen?.()) : this.note(id, agent, claim.reason, was, needs);
   }
 
   /** The board's clock (ms). */

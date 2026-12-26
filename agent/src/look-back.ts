@@ -2,6 +2,7 @@
 // clock (the time is a parameter), so any past hour can be replayed. The records are folded in one by one (takeSpan, takeEvent, takeResult):
 // look-back-read.ts does it from the files. No judgement and no alarm: repeats are only counted and sorted by what they cost.
 import { direction } from '../../rig/src/threats.ts';
+import { goalRates, plainGoal, PLANET, type GoalRate } from './goal-rate.ts';
 import type { AttrValue } from './trace.ts';
 
 export type Kind = 'build' | 'keep' | 'nest' | 'carry' | 'look' | 'move' | 'other';
@@ -54,7 +55,7 @@ type Order = { id: string; to: string; t: number; text: string };
 export type Nest = Pos & { spawners: number; worms: number };
 /** Nests an agent saw: one look, or the team's memory of all looks (by is then absent, and each nest has its own time). */
 type NestLook = { t: number; by?: string; surface: string; nests: (Nest & { seen: number })[]; /** Unlike a look, a memory holds every nest that is known. */ all?: boolean };
-type Made = { t: number; frame: string; perMinute: Record<string, number> };
+type Made = { t: number; frame: string; perMinute: Record<string, number>; used: Record<string, number> };
 type Of<T> = Map<string, T[]>;
 
 export type Records = {
@@ -64,11 +65,11 @@ export type Records = {
   deaths: { t: number; agent: string; at?: Pos }[]; nests: NestLook[]; gone: (Pos & { t: number; surface: string })[];
   /** By order and agent ("p1 ada"): what its last task named that it waits for, and what it said at its end. */
   asked: Map<string, { t: number; waits?: string; said?: string }>;
-  orders: Map<string, Order>; removed: Map<string, number>; reports: { t: number; agent: string; id: string; status: string }[];
+  orders: Map<string, Order>; removed: Map<string, number>; /** Who took an order back: "human:lead". */ removedBy: Map<string, string>; reports: { t: number; agent: string; id: string; status: string }[];
 };
 
 export const emptyRecords = (): Records => ({
-  calls: new Map(), tasks: new Map(), made: new Map(), answers: new Map(), surfaces: new Map(), deaths: [], nests: [], gone: [], asked: new Map(), orders: new Map(), removed: new Map(), reports: [],
+  calls: new Map(), tasks: new Map(), made: new Map(), answers: new Map(), surfaces: new Map(), deaths: [], nests: [], gone: [], asked: new Map(), orders: new Map(), removed: new Map(), removedBy: new Map(), reports: [],
 });
 
 const push = <T>(m: Of<T>, k: string, v: T): void => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
@@ -125,6 +126,9 @@ function toolCall(tool: string, a: Record<string, AttrValue>, start: number, end
 /** One line of the board log (events.jsonl). */
 export function takeEvent(r: Records, e: Record<string, unknown>): void {
   const t = Number(e.at), agent = String(e.agent ?? ''), surface = String(e.surface ?? 'nauvis');
+  if (Array.isArray(e.numbers)) for (const n of e.numbers as { item: string; flow: string; now: number }[]) { // the look that judged a report (goal-check.ts); the agent was there to make it
+    if (Number.isFinite(n?.now)) push(r.made, agent, { t, frame: String(e.frame ?? ''), perMinute: n.flow === 'made' ? { [n.item]: n.now } : {}, used: n.flow === 'used' ? { [n.item]: n.now } : {} });
+  }
   if (e.kind === 'order_noted') { // written straight after what the same task waits for, if it named something
     const k = `${e.plan} ${agent}`, waits = r.asked.get(k);
     r.asked.set(k, { t, ...(waits && t - waits.t < 1000 && !waits.said ? { waits: waits.waits! } : {}), said: String(e.text ?? '') });
@@ -135,7 +139,7 @@ export function takeEvent(r: Records, e: Record<string, unknown>): void {
   } else if (e.kind === 'plan_posted' && agent.startsWith('human')) {
     const m = /^(?:(?:NOW|URGENT)\s+)*(\w+)[:,]?\s*(?:(?:(?:NOW|URGENT)\s+)*\1[:,]\s*)?([\s\S]*)$/.exec(String(e.text ?? ''));
     if (m) r.orders.set(String(e.plan), { id: String(e.plan), to: m[1]!, t, text: m[2]! });
-  } else if (e.kind === 'plan_removed') r.removed.set(String(e.plan), t);
+  } else if (e.kind === 'plan_removed') { r.removed.set(String(e.plan), t); r.removedBy.set(String(e.plan), agent); }
   else if (e.kind === 'order_reported') r.reports.push({ t, agent, id: String(e.plan), status: String(e.status) });
   else if (e.kind === 'order_waits') r.asked.set(`${e.plan} ${agent}`, { t, waits: String(e.waits_for ?? '') });
   else if (e.kind === 'attack_answer') { const at = isPos(e.x, e.y); if (at) push(r.answers, agent, { ...at, t, surface }); }
@@ -147,7 +151,7 @@ export function takeResult(r: Records, agent: string, t: number, text: string): 
   try { v = JSON.parse(text) as Record<string, unknown>; } catch { return; } // not every tool answers in JSON
   if (!v || v.ok !== true) return;
   const seen = t - (Number(v.age_ticks) || 0) / 60 * 1000; // a remembered look is as old as it says
-  if (v.produced_per_minute && typeof v.produced_per_minute === 'object') push(r.made, agent, { t: seen, frame: String(v.frame ?? ''), perMinute: v.produced_per_minute as Record<string, number> });
+  if (v.produced_per_minute && typeof v.produced_per_minute === 'object') push(r.made, agent, { t: seen, frame: String(v.frame ?? ''), perMinute: v.produced_per_minute as Record<string, number>, used: Object(v.consumed_per_minute) as Record<string, number> });
   else if (Array.isArray(v.lines)) {
     const nests = v.lines.flatMap((l) => {
       const m = /^Nest at (-?\d+), (-?\d+),.*?: (\d+) spawners?, (\d+) worms?;/.exec(String(l));
@@ -324,6 +328,16 @@ function ordersOf(r: Records, agent: string, at: number): OrderFact[] {
   }).sort((a, b) => Number(!!a.end) - Number(!!b.end) || (a.end ? 0 : (worked.get(b.id) ?? 0) - (worked.get(a.id) ?? 0)) || Math.round(b.minutes) - Math.round(a.minutes) || b.given - a.given);
 }
 
+/** The order of this agent that ended last, whether it worked on it in this hour or not. how: its own report goes before a later removal. */
+export function lastOrder(r: Records, agent: string, at: number): OrderFact | undefined {
+  const ends = [...r.orders.values()].filter((o) => o.to === agent && o.t <= at).flatMap((o): OrderFact[] => {
+    const said = r.reports.findLast((x) => x.id === o.id && x.agent === agent && x.t <= at), gone = r.removed.get(o.id), by = r.removedBy.get(o.id)?.replace(/^human:/, '');
+    const end = said ? { t: said.t, how: said.status === 'done' ? 'reported done by you' : `reported ${said.status} by you` } : gone !== undefined && gone <= at ? { t: gone, how: by ? `withdrawn by ${by === 'lead' ? 'the lead' : by}` : 'withdrawn or closed' } : undefined;
+    return end ? [{ id: o.id, given: o.t, text: o.text, minutes: 0, end }] : [];
+  });
+  return ends.sort((a, b) => b.end!.t - a.end!.t || b.given - a.given)[0];
+}
+
 /** The value at the start of the hour (the last look before it, at most an hour older, else the first one in it) and at its end. Nothing when no look shows it. */
 function thenAndNow(looks: { t: number; v: string }[], at: number): { then?: string; now?: string; last?: string } | undefined {
   const start = at - HOUR, end = looks.filter((l) => l.t >= start && l.t <= at).at(-1), say = (x: { t: number; v: string }) => `${x.v} (${hm(x.t)})`;
@@ -332,44 +346,8 @@ function thenAndNow(looks: { t: number; v: string }[], at: number): { then?: str
   return { ...(end && end.t - then.t < MIN ? {} : { then: say(then) }), ...(end ? { [at - end.t <= NOW ? 'now' : 'last']: say(end) } : {}) };
 }
 
-/** What people call an item, and its name in the production window. */
-const CALLED: [RegExp, string][] = ([
-  ['(automation|logistic|military|chemical|production|utility|space|metallurgic)[ -](?:science[ -]packs?|science|packs?)', '$1-science-pack'],
-  ...Object.entries({ red: 'automation', green: 'logistic', blue: 'chemical', purple: 'production', yellow: 'utility' }).map(([c, n]) => [`${c} (?:science packs?|science|packs?)`, `${n}-science-pack`]),
-  ['green circuits?', 'electronic-circuit'], ['red circuits?', 'advanced-circuit'], ['blue circuits?|processors?|processing units?', 'processing-unit'],
-  ['plastic(?: bars?)?', 'plastic-bar'], ['steel(?: plates?)?', 'steel-plate'], ['batteries', 'battery'], ['(iron|copper) (ore|plate)s?', '$1-$2'], ['(rocket|solid) fuel', '$1-fuel'],
-] as [string, string][]).map(([a, b]) => [new RegExp(`(?<![\\w-])(?:${a})(?![\\w-])`, 'g'), b]);
-
-const PLANET = '(?:nauvis|vulcanus|gleba|fulgora|aquilo)', NUM = '\\d+(?:,\\d{3})*(?:\\.\\d+)?', ITEM = '([a-z]+(?:-[a-z0-9]+)+|coal|stone|sulfur|battery|pipe|rail)', PER = '(?:a|per) minute';
-const WHERE = `(?: (?:made )?(?:on|for|in) ${PLANET}| in the (?:main )?base)*`, OVER = '(?: ?(?:over|above|at|to|at least|more than))?';
-/** "60 ITEM a minute", or "ITEM from 15 to 60 a minute", with nothing after it that makes it a part of what is made ("from the field at", "reach the labs", "more"). */
-const RATE = new RegExp(`(?:(?:look_production shows|${PLANET} makes) )?(?:${OVER} ?${NUM} (?:or more )?${ITEM}${WHERE} ${PER}|${ITEM}(?: packs)?${WHERE}(?: (?:is|are|runs?|makes?|made))?${WHERE}[,:]?(?: from ${NUM})?${OVER} ${NUM}(?: packs)? ${PER})${WHERE}` +
-  '(?=$|[,:)]| \\(| (?:and|without|with nobody|with no hand|by itself|by robots|in look_production|(?:for|over) \\d+ min))', 'g');
-/** Between "goal" and its rate stand only such words; else the rate may belong to something else. */
-const FILLER = new RegExp(`^(?:[ ,:=]|for the next hour|until it is reached|you decide the steps|stays|is|now|at home|on ${PLANET})*$`);
-
-/** The one rate an order has as its goal: an item, and the planet when the goal names it. Anything unclear, or a second one: undefined. */
-function rateGoal(text: string): { item: string; planet?: string } | undefined {
-  const found: { item: string; planet?: string }[] = [], marked = /\b(?:goals?|aim|target)\b|(?<!well )\bdone(?= ?[=:]| when)/g;
-  const read = (rest: string, list: boolean, before: string): boolean => { // false: a rate that cannot be read for certain
-    const left = rest.replace(RATE, (all: string, a: string | undefined, b: string | undefined, i: number) => {
-      const lead = rest.slice(0, i);
-      if (!(FILLER.test(lead) || (list && /(?:^|[,:=)]|\band|\bwhen|\bis) ?$/.test(lead)))) return all;
-      const planet = new RegExp(PLANET).exec(all)?.[0] ?? before;
-      found.push({ item: (a ?? b)!, ...(planet ? { planet } : {}) });
-      return '';
-    });
-    return !/\d[^.;]*\b(?:a|per|each|every) minute\b|\/ ?min\b/.test(left);
-  };
-  const sentences = text.split(/[.;!?](?=\s|$)/), goals = sentences.flatMap((s) => { const m = [...s.matchAll(marked)][0]; return m ? [{ s, m }] : []; });
-  for (const { s, m } of goals) {
-    if (!read(s.slice(m.index + m[0].length), m[0] === 'done', new RegExp(`\\bon (${PLANET}),? (?:your|the) (?:next )?$`).exec(s.slice(0, m.index))?.[1] ?? '')) return undefined;
-  }
-  if (!goals.length) {
-    for (const s of sentences) { const m = /(?:^|[:,)]|\bthen) ?(?:make|raise|bring) /.exec(s); if (m && !read(s.slice(m.index + m[0].length), false, '')) return undefined; }
-  }
-  return new Set(found.map((f) => f.item)).size === 1 && new Set(found.map((f) => f.planet).filter(Boolean)).size <= 1 ? { item: found[0]!.item, ...found.find((f) => f.planet) } : undefined;
-}
+/** The one rate an order has as its goal. Anything unclear, or a second one: undefined. */
+function rateGoal(text: string): GoalRate | undefined { const l = goalRates(text); return l?.length === 1 ? l[0] : undefined; }
 
 const SPOT = `(?:[ ,:]|at|near|round|on ${PLANET}|(?:at|on) the [a-z]+(?: [a-z]+)?)*? ?(-?\\d+), ?(-?\\d+)`;
 /** The one nest an order is to clear: "clear the nest at", "next nest:", "Done = the nest at ... is gone". One that is only mentioned (keep away, supply the strike there) is none. */
@@ -387,10 +365,10 @@ function nestGoal(text: string): (Pos & { planet?: string }) | undefined {
 }
 
 type Look = { t: number; v: string };
-/** The number of an order with the looks that showed it, only when it is certain: its text has one goal with a number (a rate of one item, or one nest) and the agent's own looks on that planet show it. A rate has one for each window it was looked at with, the last one first. */
+/** The number of an order with the looks that showed it, only when it is certain: its text has one goal with a number (a rate of one item, or one nest) and the agent's own looks on that planet show it, or the look that judged its report (goal-check.ts). A rate has one for each window it was looked at with, the last one first. */
 function looksAt(r: Records, agent: string, at: number, o: OrderFact): { what: string; looks: Look[] }[] {
-  const text = CALLED.reduce((s, [a, b]) => s.replace(a, b), o.text.toLowerCase().replace(/\s+/g, ' ')), rate = rateGoal(text), nest = nestGoal(text);
-  if (!rate === !nest) return [];
+  const text = plainGoal(o.text), rate = rateGoal(text), nest = nestGoal(text);
+  if (!rate === !nest || rate?.flow === 'arriving') return []; // no window shows what arrives
   // a planet the goal names, else the one the order begins with, else where its agent was: an order is for that planet (board.ts)
   const was = knownSurface(r, agent, o.given), names: string[] = text.match(new RegExp(`\\b${PLANET}\\b`, 'g')) ?? [];
   const planet = (rate ?? nest)!.planet ?? new RegExp(`^(?:now )?(${PLANET})[,:]`).exec(text)?.[1] ?? (names.length && !names.includes(was ?? '') ? undefined : was);
@@ -407,14 +385,14 @@ function looksAt(r: Records, agent: string, at: number, o: OrderFact): { what: s
     }
     return [{ what: `nest near ${nest.x},${nest.y} on ${planet}`, looks: seen }];
   }
-  const looks = of(r.made, agent).filter((l) => l.t <= at && knownSurface(r, agent, l.t) === planet).sort((a, b) => a.t - b.t);
-  const item = [rate!.item, rate!.item.replace(/s$/, '')].find((i) => looks.some((l) => i in l.perMinute));
+  const flowOf = (l: Made) => (rate!.flow === 'used' ? l.used : l.perMinute), looks = of(r.made, agent).filter((l) => l.t <= at && knownSurface(r, agent, l.t) === planet).sort((a, b) => a.t - b.t);
+  const item = [rate!.item, rate!.item.replace(/s$/, '')].find((i) => looks.some((l) => i in flowOf(l)));
   if (!item) return [];
-  const shown = looks.filter((l) => item in l.perMinute); // an item the look leaves out is not zero: the list is cut
+  const shown = looks.filter((l) => item in flowOf(l)); // an item the look leaves out is not zero: the list is cut
   // the same window (1m, 10m, ...) then and now, else the two cannot be compared; the one looked at last goes first
-  return [...new Set(shown.map((l) => l.frame).reverse())].map((frame) => ({ what: `${item} made per minute on ${planet} (window ${frame})`, looks: shown.filter((l) => l.frame === frame).map((l) => ({ t: l.t, v: String(l.perMinute[item]!) })) }));
+  return [...new Set(shown.map((l) => l.frame).reverse())].map((frame) => ({ what: `${item} ${rate!.flow} per minute on ${planet} (window ${frame})`, looks: shown.filter((l) => l.frame === frame).map((l) => ({ t: l.t, v: String(flowOf(l)[item]!) })) }));
 }
-const numberOf = (r: Records, agent: string, at: number, o: OrderFact): GoalNumber | undefined =>
+export const numberOf = (r: Records, agent: string, at: number, o: OrderFact): GoalNumber | undefined =>
   best(looksAt(r, agent, at, o).flatMap((n): GoalNumber[] => { const values = thenAndNow(n.looks, at); return values ? [{ order: o.id, what: n.what, ...values }] : []; }));
 /** The first that is known then and now, else then and later, else any. */
 const best = (l: GoalNumber[]): GoalNumber | undefined => l.find((n) => n.then && n.now) ?? l.find((n) => n.then && n.last) ?? l[0];
@@ -499,7 +477,7 @@ export function gauge(r: Records, agent: string, g: Gauge, from: number, at: num
   const hours = (at - from) / HOUR, inside = (t: number) => t >= from && t < at;
   if (at - from < GAUGE_MIN) return undefined;
   if (g.k === 'goal') {
-    const n = ordersOf(r, agent, at).slice(0, 3).flatMap((o) => looksAt(r, agent, at, o)).find((n) => n.what === g.what);
+    const last = lastOrder(r, agent, at), n = [...ordersOf(r, agent, at).slice(0, 3), ...(last ? [last] : [])].flatMap((o) => looksAt(r, agent, at, o)).find((n) => n.what === g.what);
     const seen = (n?.looks ?? []).filter((l) => inside(l.t)).flatMap((l) => figure(l.v) ?? []);
     return !seen.length ? undefined : /^nest /.test(g.what) ? seen.at(-1) : seen.reduce((a, b) => a + b, 0) / seen.length; // a rate: the mean of the looks in this time
   }
