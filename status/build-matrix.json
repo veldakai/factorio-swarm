@@ -2646,7 +2646,7 @@
         {
           "id": "research-other-planet-1",
           "title": "start_research from another planet knows the packs that lie at the labs",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "research texts match held packs",
           "loadable": true,
@@ -2655,9 +2655,24 @@
         {
           "id": "fall-names-fuel-1",
           "title": "The product-fall line names makers that stand without fuel and the inserter whose filter starves them",
+          "state": "done",
+          "changed": "2026-12-26",
+          "note": "second review of 33b82567",
+          "loadable": true,
+          "loadableAt": "328c6992ba0da6ef61ce6e0040fc49a875722145"
+        },
+        {
+          "id": "attack-call-range-1",
+          "title": "An agent at far work is not called to an attack that turrets hold; the nearest free one goes",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "second review of 33b82567"
+          "note": "round of repair far off where nobody mends; docs; attackLook timing"
+        },
+        {
+          "id": "give-up-place-1",
+          "title": "The lead or an agent can give up an outpost: its losses call nobody and are not rebuilt",
+          "state": "todo",
+          "changed": "2026-12-26"
         }
       ]
     },
