@@ -139,6 +139,44 @@ test('insert_into and open with a blueprint in the hand and a full bag stamp not
   assert.deepEqual(s.stamps, []);
 });
 
+/** A bag of three slots with blueprints by name, the character screen and the window of a blueprint item with its row of buttons. */
+function bagWith(names: (string | null)[], o: { noButtons?: boolean } = {}) {
+  const s = { bag: [...names], screen: 'none' as 'none' | 'controller' | 'item', open: -1, mouse: { x: 0, y: 0 }, clicks: 0 };
+  const act = (q: Record<string, any>) => {
+    if (q.op === 'seq') { for (const x of q.steps) act(x); return; }
+    if (q.op === 'mouse_move') s.mouse = { x: q.x, y: q.y };
+    if (q.op === 'key' && q.down) { if (q.key === 'E') s.screen = s.screen === 'none' ? 'controller' : 'none'; if (q.key === 'Escape') s.screen = 'none'; }
+    if (q.op !== 'mouse_button' || !q.down) return;
+    s.clicks++;
+    const k = Math.floor((s.mouse.x - 400) / 25);
+    if (s.screen === 'controller' && q.button === MOUSE.right && s.bag[k]) { s.screen = 'item'; s.open = k; } // as in a client (2.1.28)
+    else if (s.screen === 'item' && q.button === MOUSE.left && s.mouse.x > 640 && s.mouse.x < 660) { s.bag[s.open] = null; s.screen = 'controller'; }
+  };
+  const lua = (code: string): unknown => {
+    if (code.includes('s.label == A.label')) { const label = JSON.parse(/\[==\[(.*?)\]==\]/s.exec(code)![1]!).label, l = s.bag.flatMap((n, i) => (n === label ? [i + 1] : [])); return { n: l.length, slot: l[0], open: s.screen === 'item' && s.bag[s.open] === label }; }
+    if (code.includes('crafting_queue_progress')) return { position: { x: 0, y: 0 }, render_mode: 'game', opened: s.screen, cursor: null, selected: null, inventory: [], walking: { walking: false }, crafting: [] };
+    if (code.includes('ticks_to_respawn')) return { alive: true, tick: 1, position: { x: 0, y: 0 }, hand: '\0' };
+    if (code.includes('return tostring(#game')) return 3;
+    return {};
+  };
+  const gui = () => ({ ok: true, widgets: [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1],
+    ...(s.screen === 'controller' ? [['13ControllerGui', 390, 90, 400, 300, 1, 0, 0], ['12InventoryGui', 400, 100, 75, 25, 2, 0, 1], ['N4agui5TableE', 400, 100, 75, 25, 3, 0, 2], ...[0, 1, 2].map((i) => ['16InventoryGuiSlot', 400 + 25 * i, 100, 25, 25, 4, i, 3])] : []),
+    ...(s.screen === 'item' ? [['17BlueprintSetupGui', 390, 121, 500, 417, 1, 0, 0], ['N4agui14HorizontalFlowE', 400, 147, 265, 18, 2, 0, 1], ...(o.noButtons ? [] : [['10IconButton', 607, 147, 17, 17, 3, 0, 2], ['21ExportBlueprintButton', 627, 147, 17, 17, 3, 1, 2], ['10IconButton', 647, 147, 17, 17, 3, 2, 2]])] : [])] });
+  const p = new Player({ raw: async (q: Record<string, any>) => { if (q.op === 'lua') return { ok: true, result: JSON.stringify(lua(q.code)) }; if (q.op === 'gui') return gui(); act(q); return { ok: true }; }, close() {} } as any, 'a');
+  p.window = { w: 1280, h: 720, pxPerPt: 1 };
+  return { p, s };
+}
+
+test('binBlueprint: one of that name goes by the red bin of its window, another one stays, the windows are closed', async () => {
+  const a = bagWith(['mine', 'mall inserter', 'mall inserter']);
+  assert.deepEqual(await a.p.binBlueprint('mall inserter'), { ok: true });
+  assert.deepEqual([a.s.bag, a.s.screen, a.s.clicks], [['mine', null, 'mall inserter'], 'none', 2]);
+  const b = bagWith(['mine', null, null]);
+  assert.deepEqual([await b.p.binBlueprint('mall inserter'), b.s.bag[0], b.s.clicks], [{ ok: true }, 'mine', 0]);
+  const c = bagWith(['mall inserter', null, null], { noButtons: true }), r = await c.p.binBlueprint('mall inserter');
+  assert.deepEqual([r, c.s.bag[0], c.s.screen, c.s.clicks], [{ ok: false, reason: 'the bin was not found in its window: clicked nothing' }, 'mall inserter', 'none', 1]);
+});
+
 test('clearCursor: says what it dropped; an item of value stays in the hand with the reason', async () => {
   const a = game({ hand: 'blueprint', full: true }), r = await a.p.clearCursor();
   assert.deepEqual([r.ok, (r as { note?: string }).note, a.s.ground], [true, 'the bag was full: the blueprint was dropped on the ground', ['blueprint']]);

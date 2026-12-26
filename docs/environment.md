@@ -361,8 +361,11 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   usual click asks nothing more. With a blueprint, a book, a deconstruction or an upgrade planner there, a
   left click that is not on a window or a button first empties the hand, or is refused with the reason. A
   routine that means to use it says so at that one click (`click(p, button, ms, 'blueprint')`).
-  `clearCursor` with a full bag drops the blueprint on free ground beside the body (Z) and says so in
-  `note`; with the map open it closes the map first, and the click that asked is refused with "call again".
+  `clearCursor` with a full bag drops the blueprint on the nearest free ground within 5 tiles (one Z, 1.4 s) and
+  says so in `note`; with the map open it closes the map first. A click that had it dropped, or the map closed, is
+  refused with that note and "call again". Free ground is found by `nearby`: with a blueprint in the hand the
+  game selects nothing under the mouse, so a hover look (`Looks.at`) says "nothing there" too.
+  A tooltip is no window: a click under it goes to the ground.
   Other items stay in the hand and the reason names them. Live, 2.1.28: an imported blueprint is a real
   item, so Q needs a free slot for it and each use leaves one in the bag; the planner of Alt+D vanishes at Q.
 - **Belt drags** (`layBelt`) go through the same check before the button goes down. While the

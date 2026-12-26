@@ -3401,6 +3401,8 @@ What the real call does:
 6. When something is wrong it undoes that placement (Cmd+Z) and says what is still there.
 7. Empties the hand. When the blueprint is still in it, the answer begins with that. After a failure it reads
    the places once more and names each part of the cell that stands or is a ghost there all the same.
+8. Deletes the used blueprint, which would stay in the bag: a right click on it, then the red bin of its window.
+   `notes` say when that failed. A stopped call skips this.
 
 Every agent client start puts "Import string" first on the shortcut bar, and the routine clicks
 that place first. A click that opens no dialog is taken back (hand emptied, or a second click).

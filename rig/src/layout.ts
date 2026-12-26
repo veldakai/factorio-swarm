@@ -140,6 +140,13 @@ export const onGui = (t: Tree, p: { x: number; y: number }): boolean => t.widget
   && !inToolTip(t, w) && (w.depth === 1 ? !HUD.has(w.cls) && w.cls !== 'RemoteControllerView::FrameAround' : // the frame round the open map, as large as the screen (read on 2.1.28)
     /Slot|Button|CheckBox|TextField|SearchBar|Tab$/.test(w.cls)));
 
+/** The red bin of the open window of a blueprint item, right of its export button: a click deletes the blueprint at once (read and tried on 2.1.28). Null when the window is not open. */
+export function blueprintBin(t: Tree): Rect | null {
+  const win = dialog(t, (c) => c === 'BlueprintSetupGui'), all = win ? descendants(t, win.i) : [], share = all.find((w) => w.cls === 'ExportBlueprintButton');
+  const right = share ? all.filter((w) => w.cls === 'IconButton' && w.parent === share.parent && w.rect.x > share.rect.x && shown(w)) : [];
+  return right.length === 1 ? right[0]!.rect : null;
+}
+
 /** The game's own menu and its screens (settings, save, load): a stray Escape opens it, and it takes every key until Escape closes it, one level a press. */
 export const isMenu = (cls: string): boolean => /(Menu|Settings|SaveGame|SaveMap|LoadMap|LoadGame)Gui$/.test(cls);
 

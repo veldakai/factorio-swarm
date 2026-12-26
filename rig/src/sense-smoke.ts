@@ -24,7 +24,7 @@ import { readCuts } from './line-cuts.ts';
 import { readMakers as readRobotMakers, readRobots } from './robots.ts';
 import { readOpened } from './machines.ts';
 import { readModuleFit, readModuleGroups } from './module-slots.ts';
-import { AIM, AMMO_SLOTS, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SELECTED_GUN, SLOTS } from './player.ts';
+import { AIM, AMMO_SLOTS, BLUEPRINT_NAMED, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SELECTED_GUN, SLOTS } from './player.ts';
 import { readWindow } from './production.ts';
 import { INFO } from './recipes.ts';
 import { readView, researchGlance, searchText, techState } from './research.ts';
@@ -234,6 +234,7 @@ export const READS: SenseRead[] = [
   read('player.ts', 'AIM', (s) => lua(s, AIM)),
   read('player.ts', 'SLOTS', (s) => lua(s, SLOTS)),
   read('player.ts', 'AMMO_SLOTS', (s) => lua(s, AMMO_SLOTS)),
+  read('player.ts', 'BLUEPRINT_NAMED', (s) => lua(s, BLUEPRINT_NAMED, { label: 'mall inserter' })),
   read('player.ts', 'SELECTED_GUN', (s) => lua(s, SELECTED_GUN)),
   read('player.ts', 'ENEMY_CLOSE', (s) => lua(s, ENEMY_CLOSE, { tiles: 40 })),
   read('player.ts', 'MAIN_SIZE', (s) => lua(s, MAIN_SIZE)),
@@ -361,7 +362,7 @@ export const READS: SenseRead[] = [
 const METHOD = 'a motor primitive (sends input); its Lua reads run as the player.ts entries';
 /** Functions of rig/src that call query and are not run here, each with the reason. */
 export const EXCEPTIONS: Record<string, string> = {
-  ...Object.fromEntries(['aim', 'pickItem', 'takeFromAmmoSlot', 'place', 'rotateEntity', 'replaceEntity', 'craftOpen', 'guiSlot', 'putInSlot', 'putFromBag', 'enemyNear',
+  ...Object.fromEntries(['aim', 'binBlueprint', 'pickItem', 'takeFromAmmoSlot', 'place', 'rotateEntity', 'replaceEntity', 'craftOpen', 'guiSlot', 'putInSlot', 'putFromBag', 'enemyNear',
     'handOut', 'loadGun', 'putCarried', 'ammoSlots', 'unslotPart', 'have', 'bagSlots', 'freeSlots', 'stackSize', 'slotFinder', 'moveStacks', 'slotWithRoom']
     .map((m) => [`player.ts:Player.${m}`, METHOD])),
   'real-save.ts:readsOf': 'operator tool: runs the Lua of the file it is given',

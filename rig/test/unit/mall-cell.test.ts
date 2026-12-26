@@ -20,6 +20,7 @@ type Set = {
   held?: (b: Blueprint) => void; down?: (b: Blueprint) => void; shift?: number; noUndo?: boolean;
   /** Cells that stand; places the ground is free at, besides none; the poles of the network. */
   stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; /** Spots with a pipe on the pipe's tile. */ laid?: (p: { x: number; y: number }) => boolean; /** Spots whose pipe run was not fully read. */ cut?: (p: { x: number; y: number }) => boolean; poles?: Pole[]; /** Turrets and machines round the place. */ ring?: Ring | 'fails';
+  /** The used blueprint cannot be deleted. */ noBin?: boolean;
   /** Free slots of the bag at each look, the last one kept: [1, 0] is a bag that fills up in between. */ room?: number[];
   /** Runs before every input op. */
   input?: (what: string) => void;
@@ -27,7 +28,7 @@ type Set = {
 function game(o: Set = {}) {
   const s = {
     list: false, field: false, search: '', onBar: o.onBar ?? o.first ?? false, listOpens: 0, dialog: false, text: '', focus: '', hand: null as Blueprint | null, map: false,
-    ghosts: [] as { name: string; x: number; y: number }[], shown: [] as { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }[], cells: {} as Record<string, CellState>, pasted: 0, placed: 0, undone: 0, alt: true, keys: new Set<string>(), typed: [] as string[], seen: [] as string[],
+    ghosts: [] as { name: string; x: number; y: number }[], shown: [] as { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }[], cells: {} as Record<string, CellState>, pasted: 0, placed: 0, undone: 0, alt: true, keys: new Set<string>(), typed: [] as string[], seen: [] as string[], binned: [] as string[],
   };
   const me = { ...(o.me ?? ME) }, room = [...(o.room ?? [5])];
   const act = (what: string) => { s.seen.push(what); o.input?.(what); };
@@ -112,6 +113,7 @@ function game(o: Set = {}) {
     closeMap: async () => { s.map = false; return { ok: true }; },
     closeGui: async () => ({ ok: true }), clearCursor: async () => { act('clear'); s.hand = null; return { ok: true }; }, ensureAltMode: async () => (s.alt = true),
     standForClick: async () => ({ ok: true, moved: false }), walkTo: async (p: { x: number; y: number }) => { Object.assign(me, p); return { ok: true, position: p }; },
+    binBlueprint: async (label: string) => { if (o.noBin) return { ok: false, reason: 'the bin was not found in its window: clicked nothing' }; s.binned.push(label); return { ok: true }; },
     freeSlots: async () => (room.length > 1 ? room.shift()! : room[0]!),
     moveMouse: async () => { act('move'); }, click: async (p: { x: number; y: number }) => { act('click'); press(p.x, p.y); }, tap: async (k: string) => { act(`tap ${k}`); },
     type: async (t: string) => { act('type'); s.typed.push(t); if (s.focus === 'search') s.search += t; else s.text += t; },
@@ -820,6 +822,20 @@ test('one fluid: the walk says when it did not read the whole run, at the limit 
     // a box that does not lead onto the tile is not walked
     assert.deepEqual(walkLua(lua, `run(50) ask(7.5) print(reads)`), ['- false', '0']);
   }
+});
+
+test('the used blueprint does not stay in the bag; when it cannot be deleted a note says so', async () => {
+  const g = game();
+  assert.equal((await run(g)).ok, true);
+  assert.deepEqual(g.s.binned, [`mall ${ITEM}`]);
+  const looked = game();
+  await run(looked, { dryRun: true });
+  assert.deepEqual(looked.s.binned, [], 'nothing was imported');
+  const wrong = game({ held: (b) => { b.entities.pop(); } });
+  assert.deepEqual([(await run(wrong)).ok, wrong.s.binned], [false, [`mall ${ITEM}`]]);
+  const stays = await run(game({ noBin: true }));
+  assert.equal(stays.ok, true);
+  assert.match(stays.notes!.join(), /the used blueprint "mall laser-turret" stays in your bag: the bin was not found/);
 });
 
 test('a full bag: nothing is taken into the hand, nothing is placed', async () => {

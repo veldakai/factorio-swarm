@@ -18,7 +18,7 @@ import { KEYS, MOUSE, type Control } from './keys.ts';
 import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
 import { chestFeeds, chestNote, chestRefusal, mayGoIn } from './feed-chest.ts';
-import { bodySlots, readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, onGui, DISAGREE, type Rect, isMenu } from './layout.ts';
+import { blueprintBin, bodySlots, readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, onGui, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
@@ -112,6 +112,13 @@ export const SLOTS = `local inv = game.get_player(A.player).get_main_inventory()
 local o = {}
 for i = 1, #inv do local s = inv[i] if s.valid_for_read then o[#o+1] = {i, s.name, s.count} end end
 return #o > 0 and helpers.table_to_json(o) or '[]'`;
+
+/** The blueprints of the bag with this name (how many, the slot of the first), and whether the window of one with this name is open. */
+export const BLUEPRINT_NAMED = `local P = game.get_player(A.player)
+local inv, o, out = P.get_main_inventory(), P.opened, {n = 0}
+for i = 1, inv and #inv or 0 do local s = inv[i] if s.valid_for_read and s.is_blueprint and s.label == A.label then out.n = out.n + 1 out.slot = out.slot or i end end
+out.open = P.opened_gui_type == defines.gui_type.item and o ~= nil and o.is_blueprint == true and o.label == A.label
+return helpers.table_to_json(out)`;
 
 // Recipe facts the crafting panel shows: known, enabled (a recipe that is not enabled is not shown), how many can be crafted now
 // (the game counts the intermediates it crafts itself), the search label, the categories the hand can craft, the technologies that unlock
@@ -1488,6 +1495,26 @@ export class Player {
     await this.tap('drop-cursor');
     if ((await this.until(() => this.self(), (n) => !n.cursor, 1000)).held) return { ok: true, note: `the bag was full: the ${name} was dropped on the ground` };
     return fail('it could not be dropped here');
+  }
+
+  /** Deletes a blueprint of this name from the bag as a player does: a right click on it opens its window, a click on the red bin there deletes it. ok when there is none. */
+  async binBlueprint(label: string): Promise<Result> {
+    const look = async (): Promise<{ n: number; slot?: number; open: boolean }> => senses.query(this.bridge, BLUEPRINT_NAMED, { player: this.name, label });
+    const { slot, n } = await look();
+    if (!slot) return { ok: true };
+    try {
+      const o = await this.openInventory();
+      if (!o.ok) return o;
+      const f = await this.guiSlot(null, 'character', slot);
+      if (!f.ok) return f;
+      await this.click(f.at, MOUSE.right);
+      if (!(await this.until(look, (l) => l.open, 1000)).held) return { ok: false, reason: 'its window did not open' };
+      const t = await this.until(() => readTree(this.bridge, this.window.pxPerPt), (x) => !!x && !!blueprintBin(x), 1000);
+      if (!t.held) return { ok: false, reason: 'the bin was not found in its window: clicked nothing' };
+      await this.click(centre(blueprintBin(t.value!)!));
+      const gone = await this.until(look, (l) => l.n < n, 1000);
+      return gone.held ? { ok: true } : { ok: false, reason: 'the click on the bin did not delete it' };
+    } finally { await this.closeGui().catch(() => {}); }
   }
 
   /** Takes a whole stack of item into the hand by clicking its slot in the character screen: the first, or the one of least cost. */

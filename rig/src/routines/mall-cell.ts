@@ -41,7 +41,7 @@ const CLOSE_MS = 4000;
 const STOPPED_MS = 500;
 const closing = () => (runningSignal()?.aborted ? STOPPED_MS : CLOSE_MS);
 
-export type MallHands = ImportHands & RobotBuildHands & RequestHands & { looks: Pick<Looks, 'map'> } & Pick<Player, 'self' | 'view' | 'toScreen' | 'moveMouse' | 'seq' | 'closeMap' | 'standForClick' | 'walkTo' | 'releaseAll'>;
+export type MallHands = ImportHands & RobotBuildHands & RequestHands & { looks: Pick<Looks, 'map'> } & Pick<Player, 'binBlueprint' | 'self' | 'view' | 'toScreen' | 'moveMouse' | 'seq' | 'closeMap' | 'standForClick' | 'walkTo' | 'releaseAll'>;
 export type MallOptions = {
   item: string; /** Left out: beside the cells of the item that stand, else near the player. */ at?: Pos; /** The stock of all cells of the item together; each gets its share. 0: what the standing ones have, at least one stack or TARGET. */ target?: number; dryRun?: boolean;
   /** How many cells of the item shall stand. Left out: one, and a second is refused with the ways to more. */ cells?: number;
@@ -629,7 +629,7 @@ function report(res: MallResult, cell: CellState, at: Pos, s: Site, p: MallPlan,
 export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult> {
   const res: MallResult = { ok: false }, item = o.item.trim(), snapped = (p: Pos): Pos => ({ x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 }); // a machine of 3 tiles has its middle on a tile's middle
   const given = o.at && snapped(o.at);
-  let clicked = false, busy = false, shown: Pos | undefined, emptied: { ok: boolean; reason?: string; note?: string } = { ok: true };
+  let clicked = false, busy = false, /** The name of the blueprint that was imported: it lies in the bag afterwards. */ used: string | undefined, shown: Pos | undefined, emptied: { ok: boolean; reason?: string; note?: string } = { ok: true };
   /** Set when the first thing is about to be placed: the places, the kinds of parts, and the ghosts that lay round the first place. */
   let tried: { places: Pos[]; kinds: string[]; before: Thing[] } | undefined;
   /** After a failure: what of the cell stands or is a ghost all the same, but for the cells reported as placed. */
@@ -829,7 +829,9 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
 
       busy = true;
       if (!k || (await readHand(h)).name !== 'blueprint') { // it stays in the hand from one cell to the next
-        const held = cellOf((await importString(h, encodeBlueprint(cellBlueprint(spec!, s.version)))).entities);
+        const print = cellBlueprint(spec!, s.version);
+        used = print.label;
+        const held = cellOf((await importString(h, encodeBlueprint(print))).entities);
         const wrong = [...cellFaults(held.cell, spec!), ...(held.extra ? [`${held.extra} parts too many`] : [])];
         if (wrong.length) refuse(`nothing was placed: the blueprint in the hand is not the cell: ${wrong.join('; ')}. Next: tell a person`);
       }
@@ -887,6 +889,10 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       const c = await cleanup(async () => { await h.releaseAll(); return h.clearCursor(); }, closing()).catch((e: Error) => ({ ok: false as const, reason: e.message }));
       if (!c.ok) res.reason = `your hand may still hold the blueprint (${c.reason}). ${res.reason}`;
       else if (c.note) (res.notes ??= []).push(c.note);
+    }
+    if (used && !endWanted() && !runningSignal()?.aborted) { // each import is an item: without this every call leaves one more in the bag
+      const b = await h.binBlueprint(used).catch((e: Error) => ({ ok: false as const, reason: e.message }));
+      if (!b.ok) (res.notes ??= []).push(`the used blueprint "${used}" stays in your bag: ${b.reason}`);
     }
     if (!res.ok && tried && !/ still there: /.test(res.reason!)) { // the undo has told it
       const left = await leftBehind().catch((e: Error) => { (res.notes ??= []).push(`not read what stands at the place: ${e.message}`); return []; });
