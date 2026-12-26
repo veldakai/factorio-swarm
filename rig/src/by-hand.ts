@@ -123,12 +123,13 @@ local function before(e, each)
 end
 -- drills and inserters by the tile they put on, read one chunk at a time as a walk gets there
 local feeders, chunks, looked, walked = {}, {}, 0, 0
-local function tile(x, y) return math.floor(x) .. ',' .. math.floor(y) end
+local function tile(x, y) return math.floor(x) * 1000000 + math.floor(y) end
 local function feedersOf(b, p, t)
   local cx, cy = math.floor(p.x / 32), math.floor(p.y / 32)
-  if not chunks[cx .. ',' .. cy] then
+  local c = tile(cx, cy)
+  if not chunks[c] then
     if looked >= A.walk_feeders then return {} end
-    chunks[cx .. ',' .. cy] = true
+    chunks[c] = true
     local found = surf.find_entities_filtered{area = {{cx * 32 - 4, cy * 32 - 4}, {cx * 32 + 36, cy * 32 + 36}}, force = f, type = {'inserter', 'mining-drill'}, limit = A.walk_feeders - looked}
     looked = looked + #found
     if looked >= A.walk_feeders then unread = 'too many drills and inserters stand along the belts outside the area to look at them all' end

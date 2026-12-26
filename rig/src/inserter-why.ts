@@ -115,7 +115,8 @@ ${UNFILLED_LUA}  local S = defines.entity_status
     local t, inv = e.type, nil
     if BELT[t] then
       local m, l = {}, {}
-      for n = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(n).get_contents()) do
+      -- lanes 3 and 4 of an underground run below the ground: no inserter reaches them, and the player does not see them
+      for n = 1, t == 'underground-belt' and math.min(2, e.get_max_transport_line_index()) or e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(n).get_contents()) do
         local k = c.name .. '|' .. (c.quality or 'normal')
         if not m[k] then m[k] = {name = c.name, count = 0, quality = c.quality} l[#l + 1] = m[k] end
         m[k].count = m[k].count + c.count

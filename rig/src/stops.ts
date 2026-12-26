@@ -9,7 +9,7 @@ import { LINE } from './feed-chest.ts';
 import { whyText, type Why, type WhyItem } from './inserter-why.ts';
 
 /** One look follows a belt for at most so many pieces, all belts together for so many, and judges so many standing machines. */
-export const STOP_WALK = 800, STOP_WALK_ALL = 2500, STOP_MACHINES = 300;
+export const STOP_WALK = 800, STOP_WALK_ALL = 2000, STOP_MACHINES = 300;
 /** So many causes are said, those that stop most machines. */
 export const MAX_STOPS = 3;
 
@@ -18,21 +18,22 @@ local STATUS = {} for k, v in pairs(defines.entity_status) do STATUS[v] = k end
 local WAITS = {no_fuel = true, no_ingredients = true, item_ingredient_shortage = true, missing_science_packs = true}
 local CHEST = {container = true, ['logistic-container'] = true}
 local HARMLESS = {enough = true, full = true, limit = true, empty = true, sink = true}
-local steps, cut = 0, false
+local steps, cut = 0, false -- belt pieces asked
+local function num(x, y) return math.floor(x) * 1000000 + math.floor(y) end
 local sight = {}
 -- whether the player sees that place now
 local function open(p)
-  local k = math.floor(p.x / 32) .. ',' .. math.floor(p.y / 32)
+  local k = num(p.x / 32, p.y / 32)
   if sight[k] == nil then sight[k] = charted(p.x, p.y) and f.is_chunk_visible(s, chunk(p.x, p.y)) end
   return sight[k]
 end
 local function clear(e) return e.force == f and open(e.position) end
 -- inserters and drills by the tile they take from and put on, read one chunk at a time as a walk gets there
 local picks, drops, chunks, known = {}, {}, {}, {}
-local function add(t, p, e) local k = key(p) t[k] = t[k] or {} t[k][#t[k] + 1] = e end
+local function add(t, p, e) local k = num(p.x, p.y) t[k] = t[k] or {} t[k][#t[k] + 1] = e end
 local function index(p)
   local cx, cy = math.floor(p.x / 32), math.floor(p.y / 32)
-  local c = cx .. ',' .. cy
+  local c = num(cx, cy)
   if chunks[c] then return end
   chunks[c] = true
   for _, e in ipairs(s.find_entities_filtered{type = {'inserter', 'mining-drill'}, force = f, area = {{cx * 32 - 4, cy * 32 - 4}, {cx * 32 + 36, cy * 32 + 36}}}) do
@@ -45,19 +46,24 @@ local function index(p)
 end
 local function arms(t, e)
   local l = {}
-  if e.type == 'transport-belt' or e.type == 'underground-belt' then index(e.position) return t[key(e.position)] or l end
-  index(e.position)
-  for k in pairs(tilesOf(e, {})) do for _, i in ipairs(t[k] or {}) do l[#l + 1] = i end end
+  local p, b = e.position, nil
+  index(p)
+  if e.type == 'transport-belt' or e.type == 'underground-belt' then return t[num(p.x, p.y)] or l end
+  b = e.bounding_box
+  for x = math.floor(b.left_top.x + 0.1), math.ceil(b.right_bottom.x - 0.1) - 1 do for y = math.floor(b.left_top.y + 0.1), math.ceil(b.right_bottom.y - 0.1) - 1 do
+    for _, i in ipairs(t[num(x, y)] or {}) do l[#l + 1] = i end
+  end end
   return l
 end
 -- a belt piece is asked once for what lies round it
 local nodes = {}
 local function node(e)
   local n = nodes[e.unit_number]
-  if not n then n = {open = open(e.position)} nodes[e.unit_number] = n end
+  if not n then n = {open = open(e.position)} nodes[e.unit_number] = n steps = steps + 1 end
   return n
 end
 local function after(e, side) local n = node(e) if not n[side] then n[side] = step(e, side) end return n[side] end
+local function lies(e) local n = node(e) if not n.items then n.items = contents(e, {}) end return n.items end
 local function armsAt(e, t, name) local n = node(e) if not n[name] then n[name] = arms(t, e) end return n[name] end
 local whys = {}
 local function whyOf(i) local w = whys[i.unit_number] if w == nil then w = W.why(i) or false whys[i.unit_number] = w end return w end
@@ -73,6 +79,12 @@ local function chestEnd(c)
   o.mode = c.type == 'logistic-container' and c.prototype.logistic_mode or nil
   local net = o.mode and f.find_logistic_network_by_position(c.position, s)
   o.robots = net and net.all_logistic_robots > 0 or nil
+  o.feeds = {} -- what has enough of it already
+  for _, i in ipairs(arms(picks, c)) do
+    local w = clear(i) and whyOf(i)
+    local d = w and w.k == 'enough' and dropOf(i)
+    if d and clear(d) and #o.feeds < 2 and o.feeds[1] ~= d.name then o.feeds[#o.feeds + 1] = d.name end
+  end
   return o
 end
 -- down a belt: {fault, taken = something there takes the item, off = it ends in nothing, cut}; judged once for each belt piece
@@ -96,8 +108,7 @@ function down(e, item, memo, depth)
   if v then return v end
   v = {}
   memo[e.unit_number] = v -- also ends a belt that runs in a ring
-  steps = steps + 1
-  if depth > A.walk or steps > A.walk_all then v.cut, cut = true, true return v end
+  if depth > A.walk or steps >= A.walk_all and not nodes[e.unit_number] then v.cut, cut = true, true return v end
   if not node(e).open then v.cut = true return v end
   for _, i in ipairs(armsAt(e, picks, 'picks')) do taker(v, i, item, memo, depth) end
   local on = after(e, 'outputs')
@@ -166,10 +177,9 @@ function up(e, wanted, memo, depth)
   if v then return v end
   v = {}
   memo[e.unit_number] = v
-  steps = steps + 1
-  if depth > A.walk or steps > A.walk_all then v.cut, cut = true, true return v end
+  if depth > A.walk or steps >= A.walk_all and not nodes[e.unit_number] then v.cut, cut = true, true return v end
   if not node(e).open then v.cut = true return v end
-  for n in pairs(contents(e, {})) do v.any = true if wanted(n) then v.has = true end end
+  for n in pairs(lies(e)) do v.any = true if wanted(n) then v.has = true end end
   if v.has then return v end
   for _, i in ipairs(armsAt(e, drops, 'drops')) do putter(v, i, wanted, memo, depth) end
   local back = after(e, 'inputs')
@@ -183,13 +193,15 @@ local function full(m)
   local r = W.recipeOf(m)
   for _, p in ipairs(r and r.products or {}) do if p.type == 'item' then
     local v = {}
-    for _, i in ipairs(arms(picks, m)) do taker(v, i, p.name, memo('down ' .. p.name), 1) end
+    for _, i in ipairs(arms(picks, m)) do taker(v, i, p.name, memo('down ' .. p.name), 0) end
     if v.fault then return v.fault, p.name end
     if v.off and not v.taken and not v.cut then v.off.k = 'off' return v.off, p.name end
   end end
 end
 local function hungry(m)
-  local l, burner = W.short(m), m.prototype.burner_prototype
+  local l, burner, burns = W.short(m), m.prototype.burner_prototype, {}
+  for c in pairs(burner and burner.fuel_categories or {}) do burns[#burns + 1] = c end
+  table.sort(burns)
   if STATUS[m.status] == 'no_fuel' then l[#l + 1] = 'fuel' end
   for _, lack in ipairs(l) do
     local isFuel = lack == 'fuel'
@@ -206,7 +218,7 @@ local function hungry(m)
       if from and BELT[from.type] and (names(i, wanted) or not i.use_filters) then
         ways = ways + 1
         if names(i, wanted) then meant = true end
-        over(v, up(from, wanted, memo('up ' .. (isFuel and m.name or lack)), 1))
+        over(v, up(from, wanted, memo('up ' .. (isFuel and 'fuel ' .. table.concat(burns, ' ') or lack)), 1))
       elseif from and clear(from) and not BELT[from.type] and (not CHEST[from.type] or stockHas(from, wanted)) then v.feeds = true end
     end end
     if not own and not v.has then
@@ -218,11 +230,22 @@ local function hungry(m)
     end
   end
 end
-local out, by, judged = {}, {}, 0
+-- the kinds of which most stand go first: the smaller ones are left when the belts asked are enough
+local kinds, order = {}, {}
 for _, m in ipairs(s.find_entities_filtered{type = {'assembling-machine', 'furnace', 'lab', 'rocket-silo', 'boiler'}, force = f, area = {{L, T}, {R, D}}}) do
   local st = STATUS[m.status]
   local isFull = st == 'full_output' and m.type ~= 'lab' and m.type ~= 'boiler'
   if (isFull or WAITS[st]) and seen(m) then
+    local k = m.name .. ' ' .. st
+    if not kinds[k] then kinds[k] = {full = isFull} order[#order + 1] = kinds[k] end
+    table.insert(kinds[k], m)
+  end
+end
+table.sort(order, function(a, b) return #a > #b end)
+local out, by, judged = {}, {}, 0
+for _, kind in ipairs(order) do
+  local isFull = kind.full
+  for _, m in ipairs(kind) do
     if judged >= A.max then cut = true break end
     judged = judged + 1
     local fault, item
@@ -242,7 +265,7 @@ return helpers.table_to_json{stops = out, cut = cut or nil, steps = steps}`;
 type Named = Pos & { name: string };
 /** The thing that stops them. chest: full. off, dry: the piece where the belt ends in nothing, or starts with nothing that puts the item on it. */
 export type StopAt = Named & (
-  { k: 'chest'; has: WhyItem[]; /** Slots in front of its red bar. */ bar?: number; mode?: string; /** Its network has robots. */ robots?: boolean }
+  { k: 'chest'; has: WhyItem[]; /** Slots in front of its red bar. */ bar?: number; mode?: string; /** Its network has robots. */ robots?: boolean; /** The machines it fills that have enough. */ feeds: string[] }
   | { k: 'inserter'; why: Why; /** What it could bring if it were let. */ item?: string }
   | { k: 'drill'; status: string } | { k: 'off' } | { k: 'dry' });
 export type Stop = { /** They are full of the item; else they lack it. */ full?: boolean; item: string; at: StopAt; machines: Named[] };
@@ -254,18 +277,20 @@ const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an
 export async function readStops(b: Bridge, player: string, box: Box): Promise<Stops> {
   const r = await query(b, STOPS, { player, box, walk: STOP_WALK, walk_all: STOP_WALK_ALL, max: STOP_MACHINES, stops: MAX_STOPS });
   if (!r || !('stops' in r)) throw new Error('the look at what stops the machines gave nothing');
-  return { stops: list<any>(r.stops).map((x) => ({ ...x, machines: list(x.machines), at: x.at.k === 'chest' ? { ...x.at, has: list(x.at.has) } : x.at })), ...(r.cut ? { cut: true } : {}), steps: Number(r.steps) || 0 };
+  return { stops: list<any>(r.stops).map((x) => ({ ...x, machines: list(x.machines), at: x.at.k === 'chest' ? { ...x.at, has: list(x.at.has), feeds: list(x.at.feeds) } : x.at })), ...(r.cut ? { cut: true } : {}), steps: Number(r.steps) || 0 };
 }
 
 const at = (p: Pos) => `${p.x},${p.y}`;
 
 function chestText(c: Extract<StopAt, { k: 'chest' }>, item: string): string {
   const holds = c.has.map((h) => `${h.count} ${h.name}`).join(', ');
-  const full = `the ${c.name} at ${at(c)}, which is full${c.bar === undefined ? '' : ` up to its limit of ${c.bar} slot${c.bar === 1 ? '' : 's'}`}${holds ? ` (${holds})` : ''}`;
-  if (!c.mode) return `${full}, and robots cannot take from it: put a passive-provider-chest in its place`;
-  if (!c.robots) return `${full}, and no robots reach it: a roboport must cover it`;
-  if (c.mode === 'requester') return `${full}, and robots cannot take from a requester-chest: put a passive-provider-chest in its place`;
-  return `${full}; robots can take from it but fetch only what is asked for: ${c.bar === undefined ? 'more storage, or use' : 'raise its limit with limit_chest, or use'} more ${item}`;
+  const limit = c.bar === undefined ? '' : `its limit of ${c.bar} slot${c.bar === 1 ? '' : 's'}`;
+  const full = `the ${c.name} at ${at(c)}, which ${c.bar === 0 ? `${limit} shuts` : `is full${limit && ` up to ${limit}`}`}${holds ? ` (${holds})` : ''}`;
+  const own = c.bar === 0 ? 'open slots with limit_chest, or ' : '';
+  const fills = c.feeds.length ? `. It fills ${c.feeds.join(' and ')}, which takes no more now: only if ${item} is needed elsewhere, ` : ': ';
+  if (!c.mode || c.mode === 'requester') return `${full}, and robots cannot take from it${fills}${own}put a passive-provider-chest in its place`;
+  if (!c.robots) return `${full}, and no robots reach it${fills}cover it with a roboport`;
+  return `${full}; robots can take from it and nobody asks for more${fills}${limit ? 'raise the limit with limit_chest' : 'add storage'}`;
 }
 
 /** One line per cause: how many machines, where, and the one thing to mend. */
@@ -274,7 +299,7 @@ export function stopLines(r: Stops): string[] {
     const kinds = [...new Set(g.machines.map((m) => m.name))].map((n) => `${g.machines.filter((m) => m.name === n).length} ${n}`).join(' and ');
     const who = `Stopped: ${kinds} (${g.machines.slice(0, 3).map(at).join(' ')}${g.machines.length > 3 ? ' and more' : ''}) ${g.full ? 'full of' : 'without'} ${g.item}. `;
     const t = g.at;
-    if (t.k === 'chest') return `${who}Cause: it all ends in ${chestText(t, g.item)}`;
+    if (t.k === 'chest') return `${who}Cause: what they make ends in ${chestText(t, g.item)}`;
     if (t.k === 'off') return `${who}Cause: their belt ends at ${at(t)} in nothing: no inserter takes ${g.item} from it`;
     if (t.k === 'dry') return `${who}Cause: nothing puts ${g.item} on their belt, which starts at ${at(t)}`;
     if (t.k === 'drill') return `${who}Cause: the ${t.name} at ${at(t)} that digs it for their belt stands: it has ${t.status === 'no_fuel' ? 'no fuel' : 'no power'}`;

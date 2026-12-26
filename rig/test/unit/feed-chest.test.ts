@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chestFeeds, chestNote, chestRefusal, mayGoIn, feedBack, fuelWay, heldUpLines, type HeldUp } from '../../src/feed-chest.ts';
+import { readStops, stopLines, STOP_WALK } from '../../src/stops.ts';
 import { Player } from '../../src/player.ts';
 
 const skip = spawnSync('lua', ['-v'], { timeout: 5000 }).status === 0 ? false : 'no lua on this machine';
@@ -13,24 +14,28 @@ type E = {
   type: string; name?: string; x: number; y: number; /** Side in tiles. */ size?: number; /** Belts: 0 north, 4 east, 8 south, 12 west. */ d?: number;
   on?: Record<string, number>; from?: At; to?: At; hand?: [string, number]; filter?: Filter; status?: string;
   holds?: Record<string, number>; needs?: string[]; burner?: boolean; unseen?: boolean; full?: boolean; /** Loader that empties the chest there. */ of?: At; /** Drills: what they dig. */ ore?: string;
+  /** What its recipe gives. */ makes?: string[]; /** A chest: open slots in front of the red bar; its logistic mode. */ bar?: number; mode?: string; /** The player does not see its chunk now. */ dark?: boolean;
 };
 const lit = (v: unknown): string => Array.isArray(v) ? '{' + v.map(lit).join(',') + '}' : v && typeof v === 'object'
   ? '{' + Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => '[' + JSON.stringify(k) + ']=' + lit(x)).join(',') + '}' : JSON.stringify(v);
 
 const WORLD = `
-local F = {is_chunk_charted = function() return true end, is_chunk_visible = function() return true end,
+local DARK = {}
+local F = {is_chunk_charted = function() return true end, is_chunk_visible = function(_, c) return not DARK[c[1] .. ',' .. c[2]] end,
+  find_logistic_network_by_position = function() return {all_logistic_robots = 3} end,
   current_research = {research_unit_ingredients = {{name = 'automation-science-pack'}, {name = 'chemical-science-pack'}}}}
 local HID = {} -- another force's: the player is shown nothing of it
 local all, grid = {}, {}
 local function k(x, y) return math.floor(x) .. ',' .. math.floor(y) end
 local V = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
 local MAYBE_NIL = {drop_target = 1, pickup_target = 1, previous_recipe = 1, underground_belt_neighbour = 1, loader_filter_mode = 1, inserter_filter_mode = 1, loader_container = 1, mining_target = 1}
-local STATUS = {'working', 'missing_science_packs', 'item_ingredient_shortage', 'waiting_for_space_in_destination', 'no_fuel', 'waiting_for_source_items', 'no_minable_resources', 'no_power'}
-defines = {entity_status = {}, inventory = {chest = 1, lab_input = 2, crafter_input = 3}}
+local STATUS = {'working', 'missing_science_packs', 'item_ingredient_shortage', 'waiting_for_space_in_destination', 'no_fuel', 'waiting_for_source_items', 'no_minable_resources', 'no_power', 'full_output', 'no_ingredients'}
+defines = {entity_status = {}, inventory = {chest = 1, lab_input = 2, crafter_input = 3, crafter_output = 4}}
 for i, n in ipairs(STATUS) do defines.entity_status[n] = i end
-local function stock(holds, full)
-  return {get_contents = function() local o = {} for n, c in pairs(holds or {}) do o[#o + 1] = {name = n, count = c} end return o end,
-    get_item_count = function(n) return holds and holds[n] or 0 end, count_empty_stacks = function() return full and 0 or 5 end}
+local function stock(holds, full, bar)
+  return setmetatable({supports_bar = function() return bar ~= nil end, get_bar = function() return bar + 1 end,
+    get_contents = function() local o = {} for n, c in pairs(holds or {}) do o[#o + 1] = {name = n, count = c} end return o end,
+    get_item_count = function(n) return holds and holds[n] or 0 end, count_empty_stacks = function() return full and 0 or 5 end}, {__len = function() return 32 end})
 end
 for n, p in ipairs(PARTS) do
   local h = (p.size or 1) / 2
@@ -53,10 +58,13 @@ for n, p in ipairs(PARTS) do
   if p.type == 'mining-drill' then e.drop_position = {x = p.to[1], y = p.to[2]} if p.ore then e.mining_target = {name = p.ore} end end
   if p.of then e.loader_type = 'output' e.loader_filter_mode = 'none' end
   e.of = p.of
-  if p.type == 'container' or p.type == 'logistic-container' or p.type == 'lab' or p.needs then e.get_inventory = function() return stock(p.holds, p.full) end end
+  if p.type == 'container' or p.type == 'logistic-container' or p.type == 'lab' or p.needs then e.get_inventory = function() return stock(p.holds, p.full, p.bar) end end
+  if p.mode then e.prototype.logistic_mode = p.mode end
+  if p.dark then DARK[math.floor(p.x / 32) .. ',' .. math.floor(p.y / 32)] = true end
   if p.type == 'assembling-machine' or p.type == 'furnace' then e.get_recipe = function()
     if not p.needs then return nil end
-    local o = {} for _, i in ipairs(p.needs) do o[#o + 1] = {type = 'item', name = i, amount = 1} end return {ingredients = o} end end
+    local o = {} for _, i in ipairs(p.needs) do o[#o + 1] = {type = 'item', name = i, amount = 1} end
+    local m = {} for _, i in ipairs(p.makes or {}) do m[#m + 1] = {type = 'item', name = i, amount = 1} end return {ingredients = o, products = m} end end
   for x = math.floor(p.x - h + 0.1), math.ceil(p.x + h - 0.1) - 1 do for y = math.floor(p.y - h + 0.1), math.ceil(p.y + h - 0.1) - 1 do grid[k(x, y)] = e end end
   all[n] = e
 end
@@ -360,4 +368,73 @@ test('nothing against it, or a check that fails: the item goes in, and the failu
   const b = hands(() => ({ ok: false, error: 'no such field' }));
   assert.equal((await b.p.insertInto(CHEST, MAG)).ok, true);
   assert.match(said[0]!, /steel-chest at 29\.5,114\.5 feeds could not be read: .*no such field/);
+});
+
+// ---------- what stops a whole group (rig/src/stops.ts) ----------
+const stops = async (parts: E[], box = WEST) => stopLines(await readStops(bridgeOf(parts), 'a1', box));
+/** Furnaces full of steel over a belt going east from -72.5 to -46.5 at y 97.5, each with an inserter that puts onto it. */
+const fullOnes = (n = 5): E[] => Array.from({ length: n }, (_, i) => -70 + 2 * i).flatMap((x): E[] => [
+  { type: 'furnace', name: 'stone-furnace', x, y: 95, size: 2, status: 'full_output', needs: ['iron-plate'], makes: ['steel-plate'], holds: {} },
+  { type: 'inserter', x: x - 0.5, y: 96.5, from: [x - 0.5, 95.5], to: [x - 0.5, 97.5], hand: ['steel-plate', 1], status: 'waiting_for_space_in_destination' }]);
+const STEEL = { 'steel-plate': 8 };
+const last = (over: Partial<E> = {}): E => ({ type: 'inserter', x: -46.5, y: 98.5, from: [-46.5, 97.5], to: [-46.5, 99.5], hand: ['steel-plate', 1], status: 'waiting_for_space_in_destination', ...over });
+const end = (over: Partial<E> = {}): E => ({ type: 'container', name: 'iron-chest', x: -46.5, y: 99.5, holds: { 'steel-plate': 300 }, full: true, bar: 3, ...over });
+const WHO = 'Stopped: 5 stone-furnace (-70,95 -68,95 -66,95 and more) full of steel-plate. Cause: ';
+
+test('a full group: the limited chest at the end of its belt, with its limit and that robots cannot take from it', { skip }, async () => {
+  const at = 'what they make ends in the iron-chest at -46.5,99.5, which ';
+  assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), last(), end()]),
+    [WHO + at + 'is full up to its limit of 3 slots (300 steel-plate), and robots cannot take from it: put a passive-provider-chest in its place']);
+  assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), last(), end({ bar: 0, holds: {} })]),
+    [WHO + at + 'its limit of 0 slots shuts, and robots cannot take from it: open slots with limit_chest, or put a passive-provider-chest in its place']);
+  const store = end({ type: 'logistic-container', name: 'storage-chest', mode: 'storage' });
+  assert.match((await stops([...fullOnes(), ...run(STEEL), last(), store]))[0]!, /robots can take from it and nobody asks for more: raise the limit with limit_chest$/);
+  const user: E[] = [{ type: 'inserter', x: -45.5, y: 99.5, from: [-46.5, 99.5], to: [-44.3, 99.5], hand: ['steel-plate', 1], status: 'waiting_for_space_in_destination' },
+    { type: 'assembling-machine', x: -43.5, y: 99.5, size: 3, needs: ['steel-plate'], makes: ['x'], holds: { 'steel-plate': 9 } }];
+  assert.match((await stops([...fullOnes(), ...run(STEEL), last(), end(), ...user]))[0]!, /\. It fills assembling-machine, which takes no more now: only if steel-plate is needed elsewhere, put a/);
+});
+
+test('a full group: a belt that ends in nothing, an inserter at its end without power; twins with nothing to mend', { skip }, async () => {
+  assert.deepEqual(await stops([...fullOnes(), ...run(STEEL)]), [WHO + 'their belt ends at -46.5,97.5 in nothing: no inserter takes steel-plate from it']);
+  assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), last({ status: 'no_fuel', hand: undefined }), end({ full: false })]),
+    [WHO + 'the inserter at -46.5,98.5 that takes it from their belt stands: it has no fuel']);
+  assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), last({ status: 'working' }), end({ full: false })]), [], 'something takes it');
+  const sated: E = { type: 'assembling-machine', x: -46.5, y: 100.5, size: 3, needs: ['steel-plate'], makes: ['x'], holds: { 'steel-plate': 9 } };
+  assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), last(), sated]), [], 'the user has enough');
+  const beyond = Array.from({ length: 40 }, (_, i) => belt(-45.5 + i, STEEL, 97.5, 4)), box = { ...WEST, right_bottom: { x: -50, y: 160 } };
+  assert.match((await stops([...fullOnes(), ...run(STEEL), ...beyond], box))[0]!, /ends at -6\.5,97\.5 in nothing/, 'followed past the edge of the area');
+  assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), ...beyond.map((b, i) => (i > 30 ? { ...b, dark: true } : b))]), [], 'where the player does not see, nothing is claimed');
+});
+
+test('a belt is followed for STOP_WALK pieces, and the read says when that was not enough', { skip }, async () => {
+  const long = (n: number) => Array.from({ length: n }, (_, i) => belt(-72.5 + i, STEEL, 97.5, 4));
+  const read = (n: number) => readStops(bridgeOf([...fullOnes(1), ...long(n)]), 'a1', WEST); // its inserter puts onto the third piece
+  const whole = await read(STOP_WALK + 2), short = await read(STOP_WALK + 3);
+  assert.deepEqual([whole.stops.length, whole.cut], [1, undefined]);
+  assert.deepEqual([short.stops.length, short.cut], [0, true]);
+});
+
+test('a group without fuel: the inserter that feeds the lane has the wrong filter, and what to set; other faults of it; coal on its way says nothing', { skip }, async () => {
+  const hungry = furnaces.map((p) => (p.type === 'furnace' ? { ...p, needs: ['iron-ore'], holds: { 'iron-ore': 4 } } : p));
+  const ore = run({ 'iron-ore': 4 }), who = 'Stopped: 2 steel-furnace (-48,100 -46,100) without fuel. Cause: the burner-inserter at -72.5,98.5 that feeds their belt stands: ';
+  assert.deepEqual(await stops([...hungry, ...ore, column({ 'solid-fuel': 8 }), burner({ filter: COAL })]), [who + 'its filter takes only coal, the belt carries solid-fuel'], 'solid-fuel burns in no furnace of this world');
+  assert.deepEqual(await stops([...hungry, ...ore, column({ coal: 8 }), burner({ filter: SOLID })]), [who + 'its filter takes only solid-fuel, the belt carries coal: set_filter coal on it']);
+  assert.deepEqual(await stops([...hungry, ...ore, column({ coal: 8 }), burner({ status: 'no_fuel' })]), [who + 'it has no fuel']);
+  assert.deepEqual(await stops([...hungry, ...ore, column({}), burner({ filter: COAL })]), [who + 'the belt it takes from is empty']);
+  assert.deepEqual(await stops([...hungry, ...ore, column({ coal: 8 }), burner({ status: 'working' })]), []);
+  assert.deepEqual(await stops([...hungry, ...run({ coal: 4 }), column({ coal: 8 }), burner({ filter: SOLID })]), [], 'coal lies on their belt');
+  assert.deepEqual(await stops([...hungry, ...ore]), [], 'an ore belt says nothing about fuel brought by hand');
+});
+
+test('a group without an ingredient: nothing puts it on their belt, a chest that ran empty', { skip }, async () => {
+  const gears: E[] = furnaces.map((p) => (p.type === 'furnace' ? { type: 'assembling-machine', x: p.x, y: p.y, size: 2, status: 'item_ingredient_shortage', needs: ['iron-plate'], makes: ['iron-gear-wheel'], holds: {} } : p));
+  const who = 'Stopped: 2 assembling-machine (-48,100 -46,100) without iron-plate. Cause: ';
+  assert.deepEqual(await stops([...gears, ...run()]), [who + 'nothing puts iron-plate on their belt, which starts at -72.5,97.5']);
+  assert.deepEqual(await stops([...gears, ...run(), { type: 'container', name: 'iron-chest', x: -72.5, y: 99.5, holds: {} }, burner()]), [who + 'the burner-inserter at -72.5,98.5 that feeds their belt stands: the chest it takes from is empty']);
+});
+
+test('at most three causes, the largest groups first', { skip }, async () => {
+  const at = (dy: number, n: number) => [...fullOnes(n), ...run(STEEL)].map((p) => ({ ...p, y: p.y + dy, ...(p.from ? { from: [p.from[0], p.from[1] + dy] as At, to: [p.to![0], p.to![1] + dy] as At } : {}) }));
+  const l = await stops([...at(0, 2), ...at(10, 5), ...at(20, 3), ...at(30, 4)]);
+  assert.deepEqual(l.map((x) => Number(/\d+/.exec(x)![0])), [5, 4, 3]);
 });
