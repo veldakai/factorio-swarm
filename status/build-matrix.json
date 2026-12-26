@@ -2760,14 +2760,21 @@
           "title": "build_layout: one short call builds a ready-made plan group by group",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "round 2: ghosts for robots, missing parts, board effect, relay, look retry"
+          "note": "build_layout: skip ghosts inside teammates' claims, check bag before trunk belt swap"
         },
         {
           "id": "playbook-yaml-1",
           "title": "Playbook headers are valid YAML, so previews can read them",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "quote playbook front matter so YAML previews work"
+        },
+        {
+          "id": "refinery-block-1",
+          "title": "Second refinery block: exact layout for the crude of the big oil field, measured on a copy",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "measuring a second refinery block on a lab copy"
         }
       ]
     },

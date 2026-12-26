@@ -1853,3 +1853,7 @@
 {"at":"2026-12-26T07:59:53.462Z","item":"line-call-reach-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fit five older tests to the new line call rule"}
 {"at":"2026-12-26T08:07:57.665Z","item":"build-layout-tool-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"round 2: ghosts for robots, missing parts, board effect, relay, look retry"}
 {"at":"2026-12-26T08:21:34.652Z","item":"playbook-yaml-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"quote playbook front matter so YAML previews work"}
+{"at":"2026-12-26T08:32:52.521Z","item":"build-layout-tool-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"round 2 committed on build-layout-tool-2, lab: 29/29 groups; for review"}
+{"at":"2026-12-26T08:33:28.958Z","item":"build-layout-tool-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"round 2 review of build_layout"}
+{"at":"2026-12-26T08:33:30.511Z","item":"refinery-block-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"measuring a second refinery block on a lab copy"}
+{"at":"2026-12-26T08:36:11.743Z","item":"build-layout-tool-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"build_layout: skip ghosts inside teammates' claims, check bag before trunk belt swap"}
