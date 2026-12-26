@@ -877,7 +877,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     if (unfinished.length) { res.unfinished = unfinished; res.next = `${res.next}, then call again at ${spotOf(places[0]!)} with cells ${total} and dry_run true: it says what has no power`; }
     res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are ${limit}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}${unfinished.length ? `. Not finished yet: ${unfinished.join('; ')}` : ''}${spec!.fluid ? `. ${pipeText(fed, spec!.fluid)}` : ''}`;
     if (emptied.note) (res.notes ??= []).push(emptied.note);
-    if (!emptied.ok) { res.line = `your hand still holds the blueprint (${emptied.reason}). ${res.line}`; res.next = `put something from the bag into a chest, then ${res.next}`; }
+    if (!emptied.ok) { res.line = `your hand still holds the blueprint (${emptied.reason}). ${res.line}`; res.next = `walk to open ground and put something from the bag into a chest, then ${res.next}`; }
   } catch (e) {
     res.ok = false;
     res.reason = (e as Error).message;

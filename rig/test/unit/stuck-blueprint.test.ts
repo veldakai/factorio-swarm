@@ -96,7 +96,7 @@ test('a full bag: the blueprint is dropped on free ground, the click is refused 
 
 test('a drop the game refuses: one Z, under 3 s', async () => {
   const { p, s } = game({ hand: 'blueprint', full: true, noDrop: true }), t0 = Date.now();
-  await assert.rejects(p.click(GROUND), /nothing was clicked: your hand holds a blueprint.*it could not be dropped here: put something from the bag into a chest/);
+  await assert.rejects(p.click(GROUND), /nothing was clicked: your hand holds a blueprint.*it could not be dropped here: walk to open ground and call again/);
   assert.equal(s.keys.filter((k) => k === 'Z').length, 1);
   assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
   assert.deepEqual(s.clicks, []);
@@ -105,7 +105,7 @@ test('a drop the game refuses: one Z, under 3 s', async () => {
 test('nowhere to drop it: no click, and the reason names the thing and what frees it', async () => {
   for (const o of [{ crowded: true }, { crowded: true, blind: true }]) {
     const { p, s } = game({ hand: 'blueprint', full: true, ...o });
-    await assert.rejects(p.click(GROUND), /nothing was clicked: your hand holds a blueprint.*bag is full.*put something from the bag into a chest/);
+    await assert.rejects(p.click(GROUND), /nothing was clicked: your hand holds a blueprint.*bag is full.*walk to open ground and call again/);
     await assert.rejects(p.ctrlClick(GROUND), /nothing was clicked/);
     assert.deepEqual([s.clicks, s.ground, s.hand], [[], [], 'blueprint']);
   }

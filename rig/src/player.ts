@@ -1477,7 +1477,7 @@ export class Player {
 
   /** Drops the blueprint or planner in the hand on the nearest free ground (Z): over a belt or a chest it would go in there. One try. */
   private async dropPlan(name: string): Promise<Result<{ note: string }>> {
-    const fail = (why: string) => ({ ok: false as const, reason: `cursor not cleared: the bag is full, so Q cannot put the ${name} away, and ${why}: put something from the bag into a chest` });
+    const fail = (why: string) => ({ ok: false as const, reason: `cursor not cleared: the bag is full, so Q cannot put the ${name} away, and ${why}: walk to open ground and call again` });
     let s = await this.self();
     const open = s.render_mode !== 'game' || s.opened !== 'none';
     if (s.render_mode !== 'game' && !(await this.closeMap()).ok) return fail('the map did not close');

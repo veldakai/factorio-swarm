@@ -859,7 +859,7 @@ test('the bag fills up while the cell comes down: the answer begins with the blu
   const r = await run(g);
   assert.equal(r.ok, true, r.reason);
   assert.match(r.line!, /^your hand still holds the blueprint \(cursor not cleared: the bag is full\)\. the cell of laser-turret is placed/);
-  assert.match(r.next!, /^put something from the bag into a chest/);
+  assert.match(r.next!, /^walk to open ground and put something from the bag into a chest/);
   const bad = game({ noUndo: true, down: (b) => { b.entities.pop(); } });
   bad.h.clearCursor = async () => (bad.s.hand ? { ok: false, reason: 'cursor not cleared: the bag is full' } : { ok: true });
   assert.match((await run(bad)).reason!, /^your hand may still hold the blueprint/);
