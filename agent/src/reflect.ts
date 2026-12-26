@@ -219,7 +219,7 @@ ${free ? `- NEXT WORK: you have no order and nothing of your own under way, so y
 ${free ? '' : `- GIVE UP: something you set yourself is not worth its time. An order is never given up here.
 `}- ASK FOR HELP: only others can end it. One message to the team: what you need and where.
 
-An order comes first: your first step must fit beside it. The first step is something you can do in the next minutes. Write short plain sentences.
+An order comes first: your first step must fit beside it. You can do that step yourself in the next minutes. Write short plain sentences.
 ${nestText(fights)}`;
 
 const amount = (n: number | undefined): string => (n === undefined ? 'unknown' : round(n));

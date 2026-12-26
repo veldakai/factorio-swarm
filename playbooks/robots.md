@@ -67,7 +67,7 @@ Why it is so:
 - Storage chest: chest_request sets its filter; one without a filter takes what has no cell yet.
 - Requester and buffer chests need the research logistic-system (space science; our team has it). Until a game has it, inserters and belts do that work.
 - Your own needs: robots keep building parts in your bag by themselves; `bag_request` asks for more or others. No walk to chests.
-- Cells are for small numbers. A 5th machine of one recipe, or over 450 items a minute carried (ingredients plus product): build belt-fed rows (`build_assemblers`, 12 machines at most each), cable made beside them, productivity modules inside. Never feed smelting, ore, coal or plates for science by robots.
+- Cells are for small numbers. A 5th machine of one recipe, or over 450 items a minute carried (ingredients plus product; not for built goods, which mostly stand full): build belt-fed rows (`build_assemblers`, 12 machines at most each), cable made beside them, productivity modules inside. Never feed smelting, ore, coal or plates for science by robots.
 - Modules: speed into the bottleneck, unless its recipe takes productivity: then productivity, and more machines or a beacon with speed.
 
 ## Check

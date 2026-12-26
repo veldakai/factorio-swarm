@@ -78,6 +78,34 @@ test('or when robots would carry over 450 items a minute, ingredients and produc
   assert.match(formNote([{ name: 'm', x: 0, y: 0, speed: 2, bonus: 0 }], 0, 'm', of(300), one)!, /about 600 items/);
 });
 
+/** A site of one recipe of these ingredient counts. */
+const site = (n: number[], rate: number, built: boolean, fluid = false): Work => ({ ...RED, recipe: { ingredients: n.map((amount, i) => ({ name: `i${i}`, amount })), rate: { energy: rate, amount: 1, bonus: 0 }, built, fluid } });
+
+test('a built good mostly stands full: what robots carry is not counted for it, the 5th cell still is', () => {
+  const wall = site([5], 0.5, true);
+  assert.equal(formNote([], 1, AM2, wall, AMS), undefined);
+  assert.match(formNote([], 1, AM2, { ...wall, recipe: { ...wall.recipe!, built: false } }, AMS)!, /about 540 items/);
+  assert.match(formNote([], 5, AM2, wall, AMS)!, /^5 cells /);
+  // advanced-circuit is not built: the note comes by number and by what is carried
+  assert.match(formNote([], 5, AM2, RED, AMS)!, /^5 cells /);
+  assert.equal(formNote([], 4, AM2, RED, AMS), undefined);
+  assert.match(formNote([], 7, AM2, { ...RED, recipe: { ...RED.recipe!, rate: { energy: 3, amount: 1, bonus: 0 } } }, AMS)!, /about 945 items/);
+  assert.match(formNote([], 4, AM2, { ...RED, recipe: { ...RED.recipe!, rate: { energy: 3, amount: 1, bonus: 0 } } }, AMS)!, /^4 cells .* about 540 items/);
+});
+
+test('build_assemblers is named only where it takes the recipe: 1 to 3 solid ingredients and no fluid', () => {
+  const pu = site([20, 2], 10, false, true), am2 = site([2, 3, 5, 1], 0.5, true);
+  for (const s of [pu, am2]) {
+    const note = formNote([], 5, AM2, s, AMS)!;
+    assert.match(note, /the right form for that is belt-fed rows\. A cell is fine/);
+    assert.doesNotMatch(note, /build_assemblers|build_layout/);
+    const ways = waysToMore(cells(1), s.recipe!.rate, AMS, {}, { ...s, recipe: { ...s.recipe!, productive: true } });
+    assert.match(ways, /belt-fed rows for large numbers/);
+    assert.doesNotMatch(ways, /build_assemblers/);
+  }
+  assert.match(formNote([], 5, AM2, site([1, 1, 1], 6, false), AMS)!, /build_assemblers/);
+});
+
 test('ways to more: a recipe that takes productivity gets no speed module in the machine; any other keeps the offer', () => {
   const head = '7.5 a minute now. For more, a minute then: ', rate = RED.recipe!.rate;
   assert.equal(waysToMore(cells(1), rate, AMS, { 'speed-module': 0.2 }, RED), `${head}call again with cells 2: 15; belt-fed rows (build_assemblers) for large numbers; upgrade it to assembling-machine-3: 12.5; this recipe takes productivity: productivity-module inside, speed-module only in a beacon`);
