@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { researchDuty, SAY_AGAIN_MS, SWITCH_MS } from '../../src/research-duty.ts';
-import { screenFree, teamPacks } from '../../src/run.ts';
+import { heldPacks, screenFree, teamPacks } from '../../src/run.ts';
+import { Looks } from '../../../rig/src/looks.ts';
+import type { Player } from '../../../rig/src/player.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
 import type { ResearchView, Tech } from '../../../rig/src/research.ts';
@@ -117,6 +119,22 @@ test('a lab seen empty is a sighting of 0; a hover of a lab is none', async () =
     memory.invalidate('at', 'chest@9,0');
     memory.remember('at', 'lab@0,0', lab, { tick: 200, wall: 0 });
     assert.deepEqual(await teamPacks({ agent: 'pax', memory, tick: 200, team }), { packs: {}, labsSeen: true });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('on Vulcanus, packs in Nauvis chests are had (50 and more); one nobody has is not', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'held-'));
+  try {
+    const team = new Board(dir), nauvis = new Memory(), mira = new Memory(), tick = 1_000_000;
+    const chest = (x: number, name: string, count: number) => nauvis.remember('at', `chest@${x},0`, { name: 'steel-chest', type: 'container', position: { x, y: 0 }, contents: [{ name, count }] }, { tick: 100, wall: 0 });
+    chest(1, RED, 49); chest(2, RED, 1); chest(3, GREEN, 49);
+    await heldPacks({ agent: 'juno', memory: nauvis, tick, team }); // juno, on Nauvis, puts its chests on the board; the look is hours old
+    const looks = new Looks({} as Player), METAL = 'metallurgic-science-pack';
+    Object.assign(looks, { clock: async () => ({ tick, wall: 0 }), production: async () => ({ ok: true, value: { rows: [{ item: METAL, produced: 9, consumed: 0 }] } }) });
+    looks.labPacks = () => heldPacks({ agent: 'mira', memory: mira, tick, team });
+    const r = await looks.availablePacks();
+    assert.ok(r.ok);
+    assert.deepEqual([...r.packs].sort(), [RED, METAL]); // red: exactly 50; green: 49; military: nowhere
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

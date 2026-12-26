@@ -456,9 +456,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // Research never stands still (research-duty.ts): one line of state for every task, and the job of filling the queue.
     let labsSeen = false;
-    // A pack lying in a lab counts for start_research and the research job, whoever of the team looked inside.
+    // A pack lying in a lab or stocked in chests counts for start_research and the research job, whoever of the team looked, on any surface.
     const { memory, tick: gameTick } = conn;
-    if (hands.looks && memory && gameTick) (hands.looks as Pick<Looks, 'labPacks'>).labPacks = async () => Object.keys((await teamPacks({ agent: a.agent, memory, tick: await gameTick(), labsOnly: true, ...(d.board && a.team ? { team: d.board } : {}) })).packs);
+    if (hands.looks && memory && gameTick) (hands.looks as Pick<Looks, 'labPacks'>).labPacks = async () => heldPacks({ agent: a.agent, memory, tick: await gameTick(), ...(d.board && a.team ? { team: d.board } : {}) });
     // No screen is opened while the agent is called to an attack or an urgent order (a line, a new first job) waits.
     const free = () => screenFree({ self: () => hands.self(), trouble: () => recentTrouble(), ...(read ? { combat: read } : {}),
       urgent: async () => !!(await ears?.urgent()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
@@ -832,6 +832,21 @@ export async function teamPacks(o: { agent: string; memory: Memory; tick: number
   const held = [...belts, ...Object.values(labs), ...chests.filter((c) => c.tick <= o.tick && o.tick - c.tick <= CHEST_TICKS)];
   for (const { items } of held) for (const [item, n] of Object.entries(items)) if (item.endsWith('-science-pack')) packs[item] = (packs[item] ?? 0) + n;
   return { packs, labsSeen: Object.keys(labs).length > 0 };
+}
+
+/** So many of a pack seen in chests and labs are enough to say that somebody has it. */
+const HELD_PACKS = 50;
+
+/**
+ * The science packs somebody has, wherever the asking agent stands: any seen in a lab (teamPacks), and those with HELD_PACKS or more
+ * in the labs and the chests together. Every chest look counts, however old: a later look at the same chest replaces it.
+ */
+export async function heldPacks(o: { agent: string; memory: Memory; tick: number; team?: Board }): Promise<string[]> {
+  const { packs: inLabs } = await teamPacks({ ...o, labsOnly: true });
+  const chests = o.team ? await allTeamChests(o.team, o.agent, o.memory, o.tick) : ownChests(o.memory);
+  const stock = { ...inLabs };
+  for (const c of chests) if (c.tick <= o.tick) for (const [item, n] of Object.entries(c.items)) if (item.endsWith('-science-pack')) stock[item] = (stock[item] ?? 0) + n;
+  return Object.keys(stock).filter((p) => p in inLabs || stock[p]! >= HELD_PACKS);
 }
 
 /** How long a lab seen without power counts. */

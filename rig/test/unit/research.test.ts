@@ -234,10 +234,10 @@ test('a pack nobody makes anywhere on the way: the whole chain is refused, other
   const made = async () => ({ ok: true as const, packs: new Set(['red']) });
   const f = fakeScreen(SILO, ['inserter'], { packs });
   const r = await startResearchAll(f.p, ['delta'], { first: true, made });
-  assert.ok(!r.ok && r.reason === 'not queued: carol needs military, which nobody makes; if a lab holds it, open that lab with open_entity and call again', JSON.stringify(r));
+  assert.ok(!r.ok && r.reason === 'not queued: carol needs military, which nobody makes (none seen made or used in the last hour, and too few in the chests and labs the team has seen); an agent on the planet with the labs can try, or open a lab that holds it with open_entity and call again', JSON.stringify(r));
   assert.deepEqual(f.queue, ['inserter']);
   const s = await startResearchAll(f.p, ['laser'], { first: true, made });
-  assert.ok(!s.ok && s.reason === 'not queued: laser needs military, which nobody makes; if a lab holds it, open that lab with open_entity and call again', JSON.stringify(s));
+  assert.ok(!s.ok && s.reason === 'not queued: laser needs military, which nobody makes (none seen made or used in the last hour, and too few in the chests and labs the team has seen); an agent on the planet with the labs can try, or open a lab that holds it with open_entity and call again', JSON.stringify(s));
   assert.deepEqual(f.queue, ['inserter']);
   const t = await startResearchAll(f.p, ['delta', 'bravo'], { first: true, made });
   assert.ok(!t.ok);
@@ -290,7 +290,7 @@ test('a pack only in a lab a teammate saw is accepted (space science made on a p
   const looks = looksOver(f, () => [RED]);
   looks.labPacks = async () => [SPACE];
   const r = await looks.startResearch(['thruster', 'laser']);
-  assert.ok(!r.ok && r.reason === 'laser: not queued: laser needs military-science-pack, which nobody makes; if a lab holds it, open that lab with open_entity and call again', JSON.stringify(r));
+  assert.ok(!r.ok && r.reason === 'laser: not queued: laser needs military-science-pack, which nobody makes (none seen made or used in the last hour, and too few in the chests and labs the team has seen); an agent on the planet with the labs can try, or open a lab that holds it with open_entity and call again', JSON.stringify(r));
   assert.deepEqual(f.queue, ['thruster']);
 });
 

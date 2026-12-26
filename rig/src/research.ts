@@ -507,7 +507,7 @@ export async function startResearchAll(p: Player, names: string[], opts: Place &
       const blocked = s.chain!.filter((c) => c.name !== name && !s.queue.includes(c.name) && (c.trigger || !c.enabled));
       if (blocked.length) { why(`prerequisites not researched: ${blocked.map((c) => (c.trigger ? `${c.name} (researched by an action: ${c.trigger})` : `${c.name} (not available)`)).join(', ')}`); continue; }
       const needsUnmade = s.chain!.flatMap((c) => arr<string>(c.packs).filter((x) => made && !made.has(x)).map((x) => ({ at: c.name, pack: x })))[0];
-      if (needsUnmade) { why(`not queued: ${needsUnmade.at} needs ${needsUnmade.pack}, which nobody makes; if a lab holds it, open that lab with open_entity and call again`); continue; }
+      if (needsUnmade) { why(`not queued: ${needsUnmade.at} needs ${needsUnmade.pack}, which nobody makes (none seen made or used in the last hour, and too few in the chests and labs the team has seen); an agent on the planet with the labs can try, or open a lab that holds it with open_entity and call again`); continue; }
       const fresh = s.chain!.map((c) => c.name).filter((n) => !wanted.includes(n));
       const add = fresh.filter((n) => !standing.includes(n));
       const left = add.slice(Math.max(0, room)); // the chain is in order: what fits are its first steps

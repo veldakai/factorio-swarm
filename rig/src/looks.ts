@@ -458,10 +458,10 @@ export class Looks {
     if (packs.length) this.memory.remember('packs', 'made', [...new Set([...this.packsKnown(now), ...packs])], now);
   }
 
-  /** The science packs teammates saw inside labs (set by the agent run; the looks of this agent are read below). */
+  /** The science packs the team holds, on any surface: seen in labs, or enough of them in chests (set by the agent run, run.ts heldPacks). */
   labPacks?: () => Promise<string[]>;
 
-  /** The science packs that can be had (research.packsAvailable): both production frames, what labs held in the last SEEN_TICKS, what was seen made earlier. */
+  /** The science packs that can be had (research.packsAvailable): both production frames, what labs held in the last SEEN_TICKS, what the team holds (labPacks), what was seen made earlier. */
   async availablePacks(): Promise<Result<{ packs: Set<string> }>> {
     const now = await this.clock();
     const inLabs = ['lab', 'at'].flatMap((kind) => this.memory.keys(kind).flatMap((k) => {

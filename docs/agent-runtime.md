@@ -105,7 +105,9 @@ named with what they need. The job comes between model steps, or as a turn of it
 after 90 s if still open. The job and `start_research` go by one rule for which science packs can be had: made or
 used in the last 10 minutes or the last hour (production window) or seen so earlier in this game, or held by a
 lab whose window the agent or a teammate saw in the last 30 minutes (`open_entity`, `read_opened`, a transfer; a
-hover does not show it, nor erase what the window showed; a later window that shows the lab empty does). Packs made
+hover does not show it, nor erase what the window showed; a later window that shows the lab empty does), or lying 50 or
+more together in those labs and the chests anyone of the team looked into, on any planet and however long ago (a later
+look at the same chest replaces it). Packs made
 on a space platform are not read from its production window: they count once seen in a lab. `start_research` refuses a technology for which a pack is missing anywhere on the way, and names it. Of a way
 that does not fit the queue of 7 the first steps are queued; only with `first` are the last entries removed.
 When nothing can be started, the whole team waits 5 minutes.
