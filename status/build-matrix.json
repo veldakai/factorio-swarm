@@ -2850,7 +2850,7 @@
           "title": "upgrade a belt line as a whole: undergrounds, splitters and single tiles too, and say what is still slow",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "upgrade takes undergrounds and splitters of the line"
+          "note": "reviewing upgrade whole line"
         },
         {
           "id": "look-back-gap-1",
@@ -3084,14 +3084,14 @@
           "changed": "2026-12-26",
           "note": "third review of science-line-4 at 3a00d048",
           "loadable": true,
-          "loadableAt": "4402dbc06d5ebfe99bf654148065feefa30c4985"
+          "loadableAt": "5394da96ea059b4ad2c746a71031bc24f657bc3b"
         },
         {
           "id": "notice-again-1",
           "title": "An accepted notice comes back until somebody was there; jammed ore lines are named with their slow belt",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "second review of notice-again-2 and -3"
+          "note": "review of 531eb4ba: pan stops on trouble"
         },
         {
           "id": "recycler-front-1",
