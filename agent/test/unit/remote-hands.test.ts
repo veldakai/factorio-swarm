@@ -5,6 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultTools } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
+import { WALK_SECONDS } from '../../src/tools.ts';
+import { GROUND_SECONDS, TRIES } from '../../../rig/src/routines/ground-view.ts';
 
 type Pos = { x: number; y: number };
 const AT = { x: 61, y: 2 };
@@ -116,4 +118,11 @@ test('look_at that walks after all says why the map did not do', async () => {
   (f.hands.looks as any).at = async () => (f.s.walked ? at : { ok: false, reason: 'off screen' });
   const r = await run('look_at', f.hands, { name: 'steel-chest', ...AT });
   assert.deepEqual([r.ok, r.walked.tiles, r.not_from_map], [true, 60, 'not in sight on the map']);
+});
+
+test('every tool that sets from the map declares time for both tries, the whole walk and the window', () => {
+  for (const name of ['open_entity', 'set_recipe', 'set_filter', 'limit_chest', 'pad_request', 'chest_request']) {
+    const t = defaultTools().get(name)!;
+    assert.ok(t.deadlineSeconds!({ name: 'steel-chest', ...AT, radius: 0 }) >= TRIES * GROUND_SECONDS + WALK_SECONDS + 30, name);
+  }
 });

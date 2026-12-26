@@ -1,7 +1,7 @@
 // The chest_request tool: requests of requester and buffer chests and the filter of storage chests (rig/src/routines/chest-request.ts).
 import { chestRequest, CHEST_REQUEST, MAX_RADIUS, REQUEST_CHESTS, tickChests, TICKING_MS, type TickHands } from '../../rig/src/routines/chest-request.ts';
 import type { RequestHands } from '../../rig/src/routines/request-window.ts';
-import { fromHere, GROUND_SECONDS, type GroundHands } from '../../rig/src/routines/ground-view.ts';
+import { fromHere, GROUND_DEADLINE_SECONDS, type GroundHands } from '../../rig/src/routines/ground-view.ts';
 import { loose, zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 import { powerHands, type GuardedHands } from './hands-guard.ts';
 import { requestCount } from './pad-tool.ts';
@@ -24,7 +24,7 @@ export const chestTool = (run: typeof chestRequest = chestRequest, tick: typeof 
   },
   routine: { name: CHEST_REQUEST.name, version: CHEST_REQUEST.version },
   effect: { at: 'xy' },
-  deadlineSeconds: (i) => (Number(i.radius) > 0 ? TICKING_MS / 1000 + 60 : GROUND_SECONDS),
+  deadlineSeconds: (i) => (Number(i.radius) > 0 ? TICKING_MS / 1000 + 60 : GROUND_DEADLINE_SECONDS),
   async run(h, i) {
     const radius = Number(i.radius || 0), { claimOn } = h as Partial<GuardedHands>;
     if (!Number.isInteger(radius) || radius < 0 || radius > MAX_RADIUS) return { ok: false, reason: `"radius" is a whole number, at most ${MAX_RADIUS}; nothing was changed` };

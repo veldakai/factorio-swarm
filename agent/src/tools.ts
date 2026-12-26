@@ -89,7 +89,7 @@ import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts
 import type { Bridge } from '../../rig/src/bridge.ts';
 import { nearTarget } from './near.ts';
 import { limitChestTool } from './limit-tool.ts';
-import { fromHere, GROUND_SECONDS, TOO_FAR, type GroundHands } from '../../rig/src/routines/ground-view.ts';
+import { fromHere, GROUND_DEADLINE_SECONDS, TOO_FAR, type GroundHands } from '../../rig/src/routines/ground-view.ts';
 import { setFilterTool } from './filter-tool.ts';
 import { robotsTool } from './robots-tool.ts';
 import { BLIND_CHEST, blindChestLine, downgradeRefusal, filledChest, filledChests, type Planned } from './blind-chest.ts';
@@ -1933,6 +1933,7 @@ export const openEntity: Tool = changing({
     'Click a chest, furnace or machine to open its window; returns what the window shows (contents by role, recipe, status). ' +
     'Works from where you stand: one out of reach is opened on the map, read and closed again ("from_map"). It walks only where the map does not show the place now ("not_from_map" says why). Opening a window empties your hand.',
   input_schema: schema(target),
+  deadlineSeconds: () => GROUND_DEADLINE_SECONDS,
   async run(h, i) {
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
     const r = await fromHere(powerHands(h) as unknown as GroundHands, h.looks, e, (hands) => hands.openEntity(e));
@@ -2130,7 +2131,7 @@ export const setRecipe: Tool = changing({
     'Works from where you stand: a machine out of reach is set on the map ("from_map"). It walks only where the map does not show the place now ("not_from_map" says why). ' +
     'Afterwards put the ingredients in with insert_into and collect the product with take_from. Changing a recipe beside the machine returns the old contents to your inventory. Fails with "unknown recipe", "recipe not researched", "... cannot make this recipe" or the walk\'s reason.',
   input_schema: schema({ ...target, recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' } }),
-  deadlineSeconds: () => GROUND_SECONDS,
+  deadlineSeconds: () => GROUND_DEADLINE_SECONDS,
   run: (h, i) => {
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
     return h.looks.setRecipe(e, i.recipe as string, (p, set) => fromHere(p, h.looks, e, set));

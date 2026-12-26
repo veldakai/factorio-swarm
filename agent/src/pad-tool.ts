@@ -1,6 +1,6 @@
 // The pad_request tool: a standing request on a cargo landing pad, delivered by the platforms in orbit (rig/src/routines/pad-request.ts).
 import { PAD, padRequest, PAD_REQUEST, type PadHands } from '../../rig/src/routines/pad-request.ts';
-import { fromHere, GROUND_SECONDS, type GroundHands } from '../../rig/src/routines/ground-view.ts';
+import { fromHere, GROUND_DEADLINE_SECONDS, type GroundHands } from '../../rig/src/routines/ground-view.ts';
 import { loose, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 
@@ -25,7 +25,7 @@ export const padTool = (run: typeof padRequest = padRequest): Tool => ({
   },
   routine: { name: PAD_REQUEST.name, version: PAD_REQUEST.version },
   effect: { at: 'xy' },
-  deadlineSeconds: () => GROUND_SECONDS,
+  deadlineSeconds: () => GROUND_DEADLINE_SECONDS,
   async run(h, i) {
     const item = String(i.item ?? '').trim(), count = item ? requestCount(i.count) : 0;
     if (count === null) return { ok: false, reason: '"count" must be a whole number, 0 to remove the request; nothing was changed' };

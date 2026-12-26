@@ -16,6 +16,8 @@ export const TOO_FAR = ['off screen', 'out of reach'];
 export const GROUND_SECONDS = 40;
 /** After so many tries from the map that failed the character walks. */
 export const TRIES = 2;
+/** The time a tool that makes a setting from the map declares: every try, and the window by hand after a walk (the walk is walkingFirst's own). */
+export const GROUND_DEADLINE_SECONDS = TRIES * GROUND_SECONDS + 30;
 /** How near the character an attack must be to end the call, in tiles: as for robot_build. */
 const BODY_TILES = 25;
 /** What the map shows round the thing, to each side (tiles): near enough to hover a single tile, wide enough for a silo. */
