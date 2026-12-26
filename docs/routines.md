@@ -3359,6 +3359,7 @@ robot-fed mall as ghosts, with every setting. The pattern and its reasons are in
 | --- | --- |
 | the recipe is locked, has two fluids or a fluid product, makes more than one thing, needs another machine, or has a fluid and the machine no fluid input | no chest of the network holds an ingredient (`not_in_network`), for the first cell |
 | no place within 22 tiles is free in the network's logistic square | parts of the cell are neither in the network nor in the bag (`missing_parts`) |
+| the bag has no free slot: the blueprint would stay in the hand (`your bag is full: put something into a chest first`) | |
 | no pole reaches the place and poles are missing, no way is free, or no robots can set them | the network has no construction robots, or they do not reach all of it |
 | the item has a cell and `cells` is left out: the answer has the rate now, and after a better machine, speed modules (each only when the network or the bag has them) and one more cell. For a recipe that takes productivity: one more cell or belt-fed rows first, productivity modules inside, speed only in a beacon | the place given was not free: the one taken instead is named |
 | a cell that stands has no power, no material in the network, or has reached its target: more machines do not help | the cells, standing plus new, are 5 or more, or their robots would carry over 450 items a minute (ingredients plus product; not counted for built goods, which mostly stand full): `notes` have the numbers and name belt-fed rows as the right form |
@@ -3398,6 +3399,8 @@ What the real call does:
 4. Reads the blueprint in the hand. When it is not the cell, nothing is placed.
 5. For each cell: reads the place again, clicks once, and reads recipe, requests, tick, wire and condition back.
 6. When something is wrong it undoes that placement (Cmd+Z) and says what is still there.
+7. Empties the hand. When the blueprint is still in it, the answer begins with that. After a failure it reads
+   the places once more and names each part of the cell that stands or is a ghost there all the same.
 
 Every agent client start puts "Import string" first on the shortcut bar, and the routine clicks
 that place first. A click that opens no dialog is taken back (hand emptied, or a second click).

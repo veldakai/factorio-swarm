@@ -356,6 +356,13 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   on 2.1.25 (100 placements each): riding a yellow belt 100 wrong before, 0 after; just after
   a walk 15 wrong before, 0 after; riding an express belt 0 of 50 after. Not covered: `rotate`
   and picking up while riding an express belt fail (they did before too).
+- **A blueprint left in the hand** builds at every click on the ground or the map. `Player` remembers what the
+  last `self()` or `life()` read showed in the hand (`life()` runs before input, at most once a second), so a
+  usual click asks nothing more. With a blueprint, a book, a deconstruction or an upgrade planner there, a
+  left click that is not on a window or a button first empties the hand, or is refused with the reason. A
+  routine that means to use it says so at that one click (`click(p, button, ms, 'blueprint')`).
+  `clearCursor` with a full bag drops the blueprint on free ground beside the body (Z) and says so in
+  `note`; other items stay in the hand and the reason names them.
 - **Belt drags** (`layBelt`) go through the same check before the button goes down. While the
   body is carried, the view is read before every mouse move, and a cursor that slid more than
   0.6 tile ends the drag, which starts again at the next tile. A stretch whose ends do not fit
