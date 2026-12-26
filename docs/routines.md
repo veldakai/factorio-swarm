@@ -3179,8 +3179,10 @@ roboport in reach (`roboport_at` names a place), a pole line that cannot join, n
 
 Power to spare is what steam, nuclear and the like can give, plus the least the solar panels give in the next 120 s (all of it by
 day, less in dusk, nothing when night falls in that time), less what the base asks for (the lower of two readings 2 s apart).
-Accumulators count with the energy stored in them, spread over 350 s. When the sun at full strength would cover what is missing,
-the answer says how many minutes to wait instead of asking for generators. The sun part is unit tested only.
+Accumulators count with the energy stored in them. The network has to feed the full draw of the block for 30 s in one go, and
+half of it over 350 s: lasers fire for seconds, not without pause. A network that is short already is refused. When the sun at
+full strength would cover what is missing, the answer says how many minutes to wait instead of asking for generators (stored
+energy counts towards the wait only when the base does not draw on it). These power conditions are unit tested only.
 
 It gives up when, 25 s after the drawing (later when slow robots have a long flight), fewer than two thirds of the lasers
 stand with power, or none has shot. Then the deconstruction planner takes the ghosts of the block at once, and a second drag with

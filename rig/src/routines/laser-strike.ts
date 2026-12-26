@@ -11,7 +11,7 @@ import { CLEAR, platformView, wait, type ViewResult } from './platform-view.ts';
 import { chestToFill, readRobots, type Spot } from '../robots.ts';
 import { ghostHands, removeText } from './remove-ghosts.ts';
 import { knownTo, seenSoFar } from '../threats.ts';
-import { blockAt, blockOf, carried, CREEP, creepFront, creepPlaces, creepWay, dimChunks, ENOUGH, groupsClearOf, joined, lacking, lastingWatts, lowestSolar, SOLAR_SECONDS, sunAfter, nearerPorts, PORT_GAIN, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, robotsFor, MOST_DIM, MOST_TREES, NEST_TILES, nestAt, nextPorts, outranged, places, portSpots, reachOf, shotAt, SPARE_LASERS, SPARE_POLES, stepLasers, strengthFor, wave, waysBack,
+import { blockAt, blockOf, carried, CREEP, creepFront, creepPlaces, creepWay, dimChunks, ENOUGH, groupsClearOf, joined, lacking, fireWatts, BURST_SECONDS, lowestSolar, SOLAR_SECONDS, sunFor, nearerPorts, PORT_GAIN, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, robotsFor, MOST_DIM, MOST_TREES, NEST_TILES, nestAt, nextPorts, outranged, places, portSpots, reachOf, shotAt, SPARE_LASERS, SPARE_POLES, stepLasers, strengthFor, wave, waysBack,
   atGuardSpot, FORWARD, GUARD, GUARD_SPOTS, guardOf,
   type Block, type Enemy, type Have, type Kind, type Power, type StandPole, type Thing } from './strike-plan.ts';
 
@@ -588,7 +588,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     // What fell of the blocks of this creep is their mending, not in the way.
     const ours = (g: Pos) => creeping && (front.some((l) => dist(l, g) <= BLOCK_TILES) || [...steps, ...(o.from ?? [])].some((b) => [...b.lasers, ...b.poles, ...b.ways].some((t) => dist(t, g) < 0.1)));
     const old = r.ghosts.filter((q) => q.net === net!.id && !ours(q) && !atGuardSpot(q, r.ports)), few = old.length <= FEW_GHOSTS ? old : [], owed = (name: string) => few.filter((g) => g.name === name).length;
-    const have = (p: Plan): Have => ({ lasers: (net!.supply[LASER] ?? 0) + (net!.flying ?? 0) - owed(LASER), poles: (net!.supply[p.kind.name] ?? 0) - owed(p.kind.name), packs: (net!.supply[PACK] ?? 0) + ports.reduce((s, q) => s + (q.packs ?? 0), 0), robots: net!.free - few.length, watts: lastingWatts(w!, FIRE_SECONDS), each: LASER_WATTS * r.rate, sun: (short) => sunAfter(w!, short) });
+    const have = (p: Plan): Have => ({ lasers: (net!.supply[LASER] ?? 0) + (net!.flying ?? 0) - owed(LASER), poles: (net!.supply[p.kind.name] ?? 0) - owed(p.kind.name), packs: (net!.supply[PACK] ?? 0) + ports.reduce((s, q) => s + (q.packs ?? 0), 0), robots: net!.free - few.length, watts: fireWatts(w!, FIRE_SECONDS), each: LASER_WATTS * r.rate, sun: (short) => sunFor(w!, FIRE_SECONDS, short) });
     const parts = (p: Plan) => p.poles.length + p.ways.length;
     // A creep asks for its whole way at once, and for half as many lasers again: they replace what falls.
     const sum = (l: Block[]) => l.reduce((k, b) => k + b.lasers.length, 0), polesOf = (l: Block[]) => l.reduce((k, b) => k + b.poles.length + 2, 0), spare = (k: number) => Math.ceil(k * (1 + SPARE_LASERS)), thirds = (l: { lasers: Pos[] }[]) => l.reduce((k, b) => k + Math.ceil(b.lasers.length / 3), 0);
@@ -660,7 +660,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       : `So the store holds ${next.length + 1} blocks and the mending, ${least!.lasers} lasers, before the next ghost`}`);
     if (creeping && outranged(p.lasers, r.foes).length) p.bait = true;
     if (supplied.some((m) => m.startsWith('bring'))) notes.push(creeping ? KEEP_FILLED : `packs in the roboports count. ${KEEP_FILLED}`);
-    if (w!.solar > 0 && lastingWatts(w!, FIRE_SECONDS) < p.lasers.length * LASER_WATTS * r.rate) notes.push(`of the ${Math.round(w!.solar / 1e5) / 10} MW of the solar panels ${Math.round(lowestSolar(w!) / 1e5) / 10} MW count: the least they give in the next ${SOLAR_SECONDS / 60} minutes. Accumulators count with what is stored in them, spread over the strike`);
+    if (w!.solar > 0 && fireWatts(w!, FIRE_SECONDS) < p.lasers.length * LASER_WATTS * r.rate) notes.push(`of the ${Math.round(w!.solar / 1e5) / 10} MW of the solar panels ${Math.round(lowestSolar(w!) / 1e5) / 10} MW count: the least they give in the next ${SOLAR_SECONDS / 60} minutes. Accumulators count with what is stored in them: the whole draw of the block has to be fed for ${BURST_SECONDS} seconds, half of it over the whole strike`);
     // A worm nobody sees shoots at the block too.
     await showMap(around(middle(p.box), 45));
     const reach = Math.max(reachOf({ x: 0, y: 0, worm: true }), ...r.foes.filter((f) => f.worm).map(reachOf)), chunks = dimChunks(p.box, reach), dim = await readStrikeDim(h, chunks);

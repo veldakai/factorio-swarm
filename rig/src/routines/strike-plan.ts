@@ -378,6 +378,15 @@ export function sunAfter(p: Power, short: number): Sun | null {
 }
 /** Watts the network can give on top of its demand: of the panels the least of the next SOLAR_SECONDS, of the accumulators what is in them. */
 export const lastingWatts = (p: Power, seconds: number): number => p.steady + lowestSolar(p) + p.stored / seconds - p.demand;
+/** So long a block has to get its full draw in one go, and so much of it over the whole strike: lasers fire for seconds, not without pause. */
+export const BURST_SECONDS = 30, LASTING_SHARE = 0.5;
+/** The full draw of lasers the network can feed in a strike of so many seconds: the whole of it for BURST_SECONDS, LASTING_SHARE of it over all. */
+export const fireWatts = (p: Power, seconds: number): number => Math.min(lastingWatts(p, BURST_SECONDS), lastingWatts(p, seconds) / LASTING_SHARE);
+/** When the sun brings enough that fireWatts is so many watts higher (sunAfter). The accumulators count only while nothing drains them until then. */
+export function sunFor(p: Power, seconds: number, short: number): Sun | null {
+  const want = fireWatts(p, seconds) + short, then = { ...p, stored: p.steady >= p.demand ? p.stored : 0 };
+  return sunAfter(p, Math.max(want - lastingWatts(then, BURST_SECONDS), want * LASTING_SHARE - lastingWatts(then, seconds)));
+}
 /** More than this share of the chunks in reach out of sight: the place is not known well enough for a strike. */
 export const MOST_DIM = 1 / 4;
 /** The chunks (as chunk coordinates) from which a worm that shoots so far may hit something in the box. */

@@ -84,7 +84,7 @@ test('solar power counts by day, at night the call says to wait for the sun; acc
   const night = (await ready({ power: { steady: 0, solar: 0, peak: 400e6, day: day(0.5) } })).r;
   assert.match((night.missing ?? []).join(), /MW power \(0 MW to spare, \d lasers draw [\d.]+ MW while they fire\): wait about \d+ minutes, the sun then brings 400 MW/);
   assert.doesNotMatch((night.missing ?? []).join(), /add generators/);
-  assert.match((await ready({ power: { steady: 5e6, solar: 0, max: 400e6, demand: 1e6, stored: 350e6 } })).r.missing!.join(), /\(5 MW to spare/);
+  assert.match((await ready({ power: { steady: 5e6, solar: 0, max: 400e6, demand: 1e6, stored: 30e6 } })).r.missing!.join(), /\(5 MW to spare/);
   assert.equal((await ready({ power: { steady: 0, solar: 400e6, stored: 5e9, day: day(0.5) } })).r.ok, true);
 });
 

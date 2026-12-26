@@ -2,7 +2,7 @@
 // where a roboport goes, and what is missing, each at its boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ahead, blockAt, blockOf, carried, creepWay, nextPorts, shotAt, stepLasers, dimChunks, groupsClearOf, joined, lacking, lastingWatts, leastSun, lowestSolar, sunAfter, LASER_WATTS, lasersFor, leastOf, nearerPorts, onward, outside, places, portSpots, reachOf, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
+import { ahead, blockAt, blockOf, carried, creepWay, nextPorts, shotAt, stepLasers, dimChunks, groupsClearOf, joined, lacking, lastingWatts, fireWatts, sunFor, leastSun, lowestSolar, sunAfter, LASER_WATTS, lasersFor, leastOf, nearerPorts, onward, outside, places, portSpots, reachOf, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
 
 const MEDIUM: Kind = { name: 'medium-electric-pole', supply: 3.5, wire: 9 }, SUB: Kind = { name: 'substation', supply: 9, wire: 18 };
 const foe = (name: string, x: number, y: number): Enemy => ({ name, x, y, worm: /worm/.test(name) });
@@ -217,4 +217,43 @@ test('a roboport is worth it from exactly 15 tiles nearer to the nest than the b
   assert.ok(go(near + 8).some((b) => b.alone && b.lasers.length === 6), 'never weaker than a guard');
   assert.ok(go(near + 8).every((b) => b.lasers.every((l) => dist(l, nest[0]!) >= reachOf(nest[0]!) + 2) && Math.min(...b.lasers.map((l) => dist(l, nest[0]!))) <= near));
   assert.deepEqual(go(Math.min(...go(100).map((b) => Math.min(...b.lasers.map((l) => dist(l, nest[0]!))))) + 7.9), []);
+});
+
+const haveOf = (watts: number, each = 1.2e6 * 3.2) => ({ lasers: 20, poles: 28, packs: 20, robots: 41, watts, each });
+const short = (watts: number, each?: number, sun?: (w: number) => { minutes: number; watts: number } | null) => lacking(20, 14, 'medium-electric-pole', 0, { ...haveOf(watts, each), ...(sun ? { sun } : {}) }, { chest: 'the chest' });
+const clock = (daytime: number) => ({ daytime, dusk: 0.25, evening: 0.45, morning: 0.55, dawn: 0.75, ticks_per_day: 25000 });
+
+test('power for a strike: at noon with full accumulators 20 lasers of 76.8 MW are fed, although not over 350 s without pause', () => {
+  const p = { satisfaction: 1, steady: 69e6, solar: 42e6, demand: 67e6, stored: 1165e6, day: clock(0.9) };
+  assert.ok(lastingWatts(p, 350) < 76.8e6);
+  assert.deepEqual(short(fireWatts(p, 350)), []);
+});
+
+test('power for a strike: by night with 300 MJ and 10 MW to spare it is refused, and the wait for the sun is true', () => {
+  const p = { satisfaction: 1, steady: 30e6, solar: 0, demand: 20e6, stored: 300e6, day: clock(0.5) };
+  assert.equal(fireWatts(p, 350), 20e6);
+  const say = (peak: number) => short(fireWatts(p, 350), undefined, (w) => sunFor({ ...p, peak }, 350, w))[0]!;
+  assert.match(say(42e6), /^56\.8 MW power \(20 MW to spare, 20 lasers draw 76\.8 MW while they fire\): add generators first$/);
+  assert.match(say(100e6), /: wait about \d+ minutes, the sun then brings 100 MW$/);
+  const sun = sunFor({ ...p, peak: 100e6 }, 350, 56.8e6)!;
+  assert.ok(fireWatts({ ...p, solar: 100e6, day: clock(0.5 + (sun.minutes * 3600) / 25000) }, 350) >= 76.8e6);
+  // A base that lives off its accumulators has none left by sunrise: they do not count towards the wait.
+  assert.equal(sunFor({ ...p, steady: 10e6, peak: 80e6 }, 350, 76.8e6 - fireWatts({ ...p, steady: 10e6 }, 350)), null);
+  assert.equal(fireWatts({ ...p, steady: 20e6, stored: 0 }, 350), 0, 'no margin, empty accumulators');
+});
+
+test('power for a strike without accumulators: the spare of the generators has to cover the full draw, exactly that is enough', () => {
+  const p = { satisfaction: 1, steady: 100e6, solar: 0, demand: 23.2e6, stored: 0 };
+  assert.deepEqual(short(fireWatts(p, 350)), []);
+  assert.equal(short(fireWatts({ ...p, demand: 23.3e6 }, 350)).length, 1);
+});
+
+test('power for a strike, the boundary of each condition: the full draw for 30 s, and half of it over the strike', () => {
+  const burst = { satisfaction: 1, steady: 10e6, solar: 0, demand: 0, stored: 300e6 };
+  assert.deepEqual(short(fireWatts(burst, 350), 1e6), []);
+  assert.equal(short(fireWatts({ ...burst, stored: 299e6 }, 350), 1e6).length, 1);
+  const lasting = { ...burst, steady: 0, stored: 3500e6 };
+  assert.equal(fireWatts(lasting, 350), 20e6);
+  assert.deepEqual(short(fireWatts(lasting, 350), 1e6), []);
+  assert.equal(short(fireWatts({ ...lasting, stored: 3499e6 }, 350), 1e6).length, 1);
 });
