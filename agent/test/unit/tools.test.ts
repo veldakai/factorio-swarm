@@ -191,7 +191,7 @@ test('motor tools pass the primitive result through, including {ok: false}', asy
   await run('close_map', hands);
   await run('close_gui', hands);
   await run('pick_item', hands, { item: 'wood' });
-  const names = calls.map((c) => c[0]).filter((n) => !String(n).startsWith('looks.'));
+  const names = calls.map((c) => c[0]).filter((n) => !String(n).startsWith('looks.') && n !== 'nearby'); // a chest place reads around it: blind-chest.ts
   assert.deepEqual(names, ['self', 'walkTo', 'mine', 'place', 'craft', 'chat', 'openMap', 'closeMap', 'closeGui', 'pickItem']);
   assert.deepEqual(calls.find((c) => c[0] === 'walkTo')![1], { x: 3, y: 4 });
   assert.deepEqual(calls.find((c) => c[0] === 'mine')![1], { name: 'tree', position: { x: 1, y: 2 } });

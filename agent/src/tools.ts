@@ -89,7 +89,7 @@ import { nearTarget } from './near.ts';
 import { limitChestTool } from './limit-tool.ts';
 import { setFilterTool } from './filter-tool.ts';
 import { robotsTool } from './robots-tool.ts';
-import { BLIND_CHEST, blindChestLine, downgradeRefusal } from './blind-chest.ts';
+import { BLIND_CHEST, blindChestLine, downgradeRefusal, filledChest, filledChests, type Planned } from './blind-chest.ts';
 import { chestTool } from './chest-tool.ts';
 import { bagTool } from './bag-tool.ts';
 import { mallTool } from './mall-tool.ts';
@@ -968,6 +968,12 @@ const ownTiles = (name: string, p: { x: number; y: number }, dir?: BeltChange['d
   return [-0.5, 0.5].map((d) => ({ x: p.x + (wide ? d : 0), y: p.y + (wide ? 0 : d), name, split: `${p.x},${p.y}` }));
 };
 
+/** The result with the line about a chest robots do not see, when one of these is. */
+async function withBlindChest(h: Hands, r: ToolResult, chests: Planned[]): Promise<ToolResult> {
+  const line = chests.length ? await blindChestLine(h, chests) : undefined;
+  return line ? { ...r, blind_chest: line } as ToolResult : r;
+}
+
 /** A placed inserter told by the way it carries; the game's own direction is left out. */
 function carried(r: ToolResult, carries: string): ToolResult {
   if (!r.ok) return r;
@@ -993,7 +999,7 @@ export const place: Tool = changing({
     i = { ...i, direction: i.direction || undefined };
     const raw = rawDirection(String(i.item), i);
     if ('reason' in raw) return { ok: false, reason: raw.reason };
-    const down = await downgradeRefusal(h, String(i.item), pos, i.reason);
+    const down = await downgradeRefusal(h, String(i.item), pos);
     if (down) return { ok: false, reason: down };
     const act = async () => stillQueued(h, i.item as string, await placeMakingRoom(h, i.item as string, pos, raw.direction));
     if (BLIND_CHEST.test(String(i.item))) {
@@ -1001,7 +1007,11 @@ export const place: Tool = changing({
       const line = r.ok ? await blindChestLine(h, [{ name: String(i.item), ...(e?.position ?? pos) }]) : undefined;
       return line ? { ...r, blind_chest: line } : r;
     }
-    if (isInserter(i.item)) return carried(await act(), i.carries as string);
+    if (isInserter(i.item)) {
+      const r = await act();
+      const at = { name: String(i.item), x: Math.floor(pos.x) + 0.5, y: Math.floor(pos.y) + 0.5, ...(raw.direction ? { direction: raw.direction } : {}) };
+      return withBlindChest(h, carried(r, i.carries as string), r.ok ? await filledChests(h, [at]) : []);
+    }
     if (!BELTLIKE.test(String(i.item))) return withOpening(h, await act(), String(i.item), pos, (i.direction ?? 'north') as (typeof DIRS)[number]);
     const dir = i.direction as BeltChange['dir'] | undefined;
     const users = dir ? await tellUsers(h, ownTiles(String(i.item), pos, dir).map((q) => ({ ...q, dir }))) : {};
@@ -1111,7 +1121,8 @@ export const placeInserterTool: Tool = checkingPower(changing({
     const r = await placeInserter(buildHands(h) as unknown as InserterHands, { at: { x: i.x as number, y: i.y as number }, carries: i.carries as (typeof DIRS)[number], item: i.item as string });
     if (!r.ok) return r;
     unfed(h.looks.memory, r.entity); // placed anew
-    return { ok: true, name: r.entity.name, pickup_tile: r.pickupTile, drop_tile: r.dropTile, pickup_from: r.pickupFrom ?? null, drop_into: r.dropInto ?? null };
+    return withBlindChest(h, { ok: true, name: r.entity.name, pickup_tile: r.pickupTile, drop_tile: r.dropTile, pickup_from: r.pickupFrom ?? null, drop_into: r.dropInto ?? null },
+      filledChest(r.pickupFrom, r.dropInto, r.dropTile));
   },
 }, ['inventory', 'around', 'at']));
 
@@ -1247,8 +1258,12 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
         for (const e of r.placed) rememberPlaced(h.looks.memory, e.name, e.position, clock);
       } catch { /* they stand; the note is only a memory */ }
     }
-    const blind = i.dry_run === true ? undefined : await blindChestLine(h, r.placed.map((e) => ({ name: e.name, ...e.position })),
-      given.entries.map((e) => ({ ...e, x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) })));
+    const planned = given.entries.map((e) => ({ ...e, x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) }));
+    // an inserter may be what makes a standing chest one behind a machine
+    const newInserters = planned.filter((e) => isInserter(e.name) && r.placed.some((p) => p.name === e.name && Math.floor(p.position.x) === Math.floor(e.x) && Math.floor(p.position.y) === Math.floor(e.y)))
+      .map((e) => ({ ...e, x: Math.floor(e.x) + 0.5, y: Math.floor(e.y) + 0.5 }));
+    const blind = i.dry_run === true ? undefined : await blindChestLine(h,
+      [...r.placed.map((e) => ({ name: e.name, ...e.position })), ...await filledChests(h, newInserters)], planned);
     const openings: string[] = [];
     if (i.dry_run !== true) for (const e of [...r.placed, ...r.rotated].filter((e) => e.name === 'pipe-to-ground').slice(0, MAX_LISTED)) {
       const said = await openingAt(h, e.position);

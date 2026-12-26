@@ -397,12 +397,19 @@ Which looks a tool voids: `craft` and `start_research` none of the machines; `ga
 | Production | `look_production` | open the production window (P), click the frame (1m, 10m, 1h), read, close | items made and used per minute over the frame |
 | | `gap_report` | none (reads the remembered look) | per rate goal: bottlenecks, unmeasured inputs |
 
-**Chests robots do not see** (`agent/src/blind-chest.ts`; unit tested only). When `place`,
-`build_plan`, `build_ghosts` or `robot_build` puts a wooden, iron or steel chest behind a
-machine's inserter inside a roboport's logistic square, the answer says once per place
-(`blind_chest`) to take a passive-provider-chest there. Silent for a chest an inserter
-empties into a machine, turret or belt, and while logistic chests are not researched.
-`place` does not put such a chest over a logistic chest unless `reason` is filled in.
+**Chests robots do not see** (`agent/src/blind-chest.ts`; unit tested only). A wooden, iron
+or steel chest behind a machine's inserter inside a roboport's logistic square gets one line
+(`blind_chest`), once per chest place: take a passive-provider-chest there.
+
+| Said by | When |
+|---|---|
+| `place`, `build_plan`, `build_ghosts`, `robot_build` | the call puts up the chest |
+| `place_inserter`, `place`, `build_plan`, `build_ghosts` | the call puts up an inserter that fills a standing chest from a machine |
+
+Silent for a chest an inserter empties into a machine, turret or belt, and while logistic
+chests are not researched. `place` refuses such a chest over a logistic chest once; the same
+item on the same tile by the same agent within 5 minutes goes through (`reason` does not
+count; a restart forgets the question).
 
 Every look takes `refresh` and returns `age_ticks` (60 per second), `remembered` and
 `seen_at_tick`. Mining, crafting, placing and every transfer call `looks.changed` for
