@@ -318,3 +318,40 @@ test('packs of another research before waiting labs: clear_belt, the drain as th
   assert.match(r.texts()[0]!, /lab waits\. The lasting cure is a drain/);
   r.end();
 });
+
+/** Engine units further up take gears and pipes; only the machine at the end waits for steel, which is held behind them. */
+const shared = (extra: string[] = []): End => {
+  const items = ['iron-gear-wheel', 'pipe', ...extra];
+  const unit = (x: number) => ({ name: 'assembling-machine-2', x, y: 144.5, takes: ['iron-gear-wheel', 'pipe', 'steel-plate'], waiting: false });
+  const from = (x: number, item: string) => ({ name: 'inserter', x, y: 154.5, from: 'assembling-machine-1', items: [item] });
+  return {
+    dead: true,
+    tail: [0, 1, 2].map((k) => ({ x: 59.5 - k, y: 141.5, items: k < 2 ? items : ['steel-plate'], lanes: [k < 2 ? items : ['steel-plate'], []] as [string[], string[]] })),
+    takers: [{ name: 'assembling-machine-2', x: 59.5, y: 139.5, takes: ['steel-plate'], lacks: ['steel-plate'], waiting: true, on: 1 }, unit(20.5), unit(30.5), unit(40.5)],
+    sources: [from(13.5, 'iron-gear-wheel'), from(23.5, 'pipe'), ...extra.map((i) => from(33.5, i))],
+  };
+};
+
+test('what machines further up the line use is not foreign: the lane is shared and the inserters stay', async () => {
+  const r = rig();
+  r.world.ends = [shared()];
+  await r.agent('a1', 59.5)();
+  r.pass(LOOK_MS);
+  const job = await r.agent('a2', 59.5)();
+  assert.equal(r.texts()[0], 'Belt blocked at 59.5, 141.5: iron-gear-wheel, pipe stands there, assembling-machine-2 waits. The lane is shared: 3 machines on this line take iron-gear-wheel, pipe. The machine at the end waits for steel-plate: give steel-plate a lane or a belt of its own, or put a filter splitter at the end. The inserter at 13.5, 154.5 (from assembling-machine-1) and the inserter at 23.5, 154.5 (from assembling-machine-1) feed 3 machines and stay: do not pick up, turn or filter them.');
+  assert.match(job!.text, /The lane is shared: 3 machines/);
+  assert.doesNotMatch(job!.text, /likely from|Fix the source|Stop that|call clear_belt/);
+  r.end();
+});
+
+test('an item no machine on the line takes is foreign as before, and only its source is the cause', async () => {
+  const r = rig();
+  r.world.ends = [shared(['copper-ore'])];
+  await r.agent('a1', 59.5)();
+  r.pass(LOOK_MS);
+  const job = await r.agent('a2', 59.5)();
+  assert.equal(r.texts()[0], 'Belt blocked at 59.5, 141.5: copper-ore stands there, assembling-machine-2 waits; likely from the inserter at 33.5, 154.5 (from assembling-machine-1).');
+  assert.match(job!.text, /Fix the source first: the inserter at 33.5, 154.5/);
+  assert.doesNotMatch(job!.text, /shared|13.5, 154.5/);
+  r.end();
+});

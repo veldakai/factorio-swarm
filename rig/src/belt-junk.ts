@@ -28,7 +28,10 @@ export type End = { tail: (Pos & { items: string[]; lanes?: [string[], string[]]
  *  drain: the foreign items fill more than LONG tiles in a row and nobody uses them: the tile of the stretch nearest to the end, and its length. */
 export type Jam = { at: Pos; from: Pos; foreign: string[]; waiting: Taker[]; sources: Source[]; more?: { from: Pos; to: Pos }[]; drain?: { at: Pos; tiles: number };
   /** The line was not read to its start with all takers known: somebody further up may use the items, so no drain is told. */
-  partial?: true };
+  partial?: true;
+  /** Of the foreign items those a machine on the same line takes: not foreign there. machines: how many take them; sources: what brings
+   *  them, which stays (not among sources above). */
+  shared?: { items: string[]; machines: number; sources: Source[] } };
 
 /** A foreign item this many tiles from the end or nearer stands at the end of the lane. */
 export const FRONT = 3;
@@ -186,6 +189,11 @@ function packed(e: End, ends: End[]): { jams: Way[]; waiting: Taker[] } {
 /** Somebody on the line uses the item: a machine takes it, or a chest holds it up to its red bar. */
 const used = (e: End, i: string) => e.takers.some((t) => (!isChest(t) && (t.takes as string[]).includes(i)) || t.barred?.includes(i));
 
+/** The machines on the line that take one of these items. */
+function machinesTaking(e: End, items: string[]): number {
+  return new Set(e.takers.filter((t) => !isChest(t) && items.some((i) => (t.takes as string[]).includes(i))).map((t) => `${t.x},${t.y}`)).size;
+}
+
 /** The first stretch of more than LONG tiles in a row that are to be lifted, when no machine on the line uses them. */
 function drainOf(e: End, foreign: string[], last: number): Jam['drain'] {
   if (foreign.some((i) => used(e, i))) return undefined;
@@ -226,7 +234,13 @@ export function judge(ends: End[]): Jam[] {
     const at = e.tail[0]!, from = e.tail[last]!;
     const partial = e.whole === false;
     const more = furtherUp(e, foreign, last), drain = partial ? undefined : drainOf(e, foreign, last);
-    out.push({ at: { x: at.x, y: at.y }, from: { x: from.x, y: from.y }, foreign, waiting, sources: sourcesOf(e, foreign), ...(more.length ? { more } : {}), ...(drain ? { drain } : {}), ...(partial ? { partial } : {}) });
+    // packs before labs have a text of their own (packJam)
+    const items = packJam({ foreign, waiting }) ? [] : foreign.filter((i) => machinesTaking(e, [i]));
+    const stay = items.length ? sourcesOf(e, items) : [];
+    const kept = new Set(stay.map((s) => tile(s)));
+    const sources = sourcesOf(e, foreign.filter((i) => !items.includes(i))).filter((s) => !kept.has(tile(s)));
+    const shared = items.length ? { shared: { items, machines: machinesTaking(e, items), sources: stay } } : {};
+    out.push({ at: { x: at.x, y: at.y }, from: { x: from.x, y: from.y }, foreign, waiting, sources, ...shared, ...(more.length ? { more } : {}), ...(drain ? { drain } : {}), ...(partial ? { partial } : {}) });
   }
   return out;
 }
@@ -239,7 +253,7 @@ export const sourceText = (s: Source[]) =>
 
 /** A lane of packs the current research does not need, in front of waiting labs: another research needs them again, so
  *  what brings them is not to be stopped, and the lasting cure is a drain. */
-export const packJam = (j: Jam) => j.waiting.every((t) => /lab$/.test(t.name)) && j.foreign.every((i) => i.endsWith('science-pack'));
+export const packJam = (j: Pick<Jam, 'foreign' | 'waiting'>) => j.waiting.every((t) => /lab$/.test(t.name)) && j.foreign.every((i) => i.endsWith('science-pack'));
 
 export const JUNK = `local P = game.get_player(A.player)
 ` + CHARTED + `local s = P.surface

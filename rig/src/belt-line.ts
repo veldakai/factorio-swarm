@@ -227,7 +227,109 @@ for _, c in ipairs(A.changes) do
     end
   end
 end
+-- what an inserter or loader that is about to be taken up is the supply of
+local BELTS = {['transport-belt'] = true, ['underground-belt'] = true, splitter = true}
+local function recipeOf(e)
+  if e.type ~= 'assembling-machine' and e.type ~= 'furnace' and e.type ~= 'rocket-silo' then return nil end
+  local r = e.get_recipe()
+  if not r and e.type == 'furnace' then local prev = e.previous_recipe r = prev and prototypes.recipe[type(prev.name) == 'string' and prev.name or prev.name.name] end
+  return r
+end
+local function brings(i)
+  local set, from = {}, nil
+  if i.type == 'inserter' then from = i.pickup_target elseif i.loader_type == 'output' then from = i.loader_container else return set end
+  if from and shown(from) then
+    if from.type == 'container' or from.type == 'logistic-container' then for _, c in ipairs(from.get_inventory(defines.inventory.chest).get_contents()) do set[c.name] = true end
+    elseif BELTS[from.type] then carried(from, set)
+    else
+      local r = recipeOf(from)
+      if r then for _, p in ipairs(r.products) do if p.type == 'item' then set[p.name] = true end end end
+      local o = from.get_output_inventory() if o then for _, c in ipairs(o.get_contents()) do set[c.name] = true end end
+    end
+  end
+  if i.type ~= 'inserter' then return set end
+  local h = i.held_stack
+  if h and h.valid_for_read then set[h.name] = true end
+  if not i.use_filters then return set end
+  local listed, white = {}, i.inserter_filter_mode ~= 'blacklist'
+  for k = 1, i.filter_slot_count do local f = i.get_filter(k) local n = f and f.name if n then listed[type(n) == 'string' and n or n.name] = true end end
+  if white then return listed end
+  for n in pairs(listed) do set[n] = nil end
+  return set
+end
+local function needs(d, n)
+  local b = d.prototype.burner_prototype
+  if b then for c in pairs(prototypes.item[n].fuel_categories or {}) do if b.fuel_categories[c] then return true end end end
+  local r = recipeOf(d)
+  if r then for _, i in ipairs(r.ingredients) do if i.type == 'item' and i.name == n then return true end end end
+  if d.type == 'lab' then return n:find('science%-pack$') ~= nil end
+  return d.type:find('turret') ~= nil and prototypes.item[n].type == 'ammo'
+end
+local function supply(m)
+  local items = brings(m)
+  if not next(items) then return nil end
+  local first
+  if m.type == 'inserter' then local p = m.drop_position first = belt(math.floor(p.x) + 0.5, math.floor(p.y) + 0.5)
+  else first = m.belt_neighbours.outputs[1] end
+  local users, other, ends, into = {}, {}, {}, nil
+  local function uses(d) for n in pairs(items) do if needs(d, n) then users[n] = users[n] or {} users[n][d.unit_number] = d.name end end end
+  local function also(i) if i ~= m then for n in pairs(brings(i)) do other[n] = true end end end
+  if first then
+    local l, seen = walk({first})
+    local past = down(l)
+    ends = past.ends
+    local all, k = {}, 1
+    for _, e in ipairs(l) do all[#all + 1] = e end
+    while all[k] do
+      local e, back = all[k], {}
+      for _, n in ipairs(e.belt_neighbours.inputs) do back[#back + 1] = n end
+      if e.type == 'underground-belt' and e.belt_to_ground_type == 'output' and e.underground_belt_neighbour then back[#back + 1] = e.underground_belt_neighbour end
+      for _, n in ipairs(back) do if budget > 0 and n ~= m and n.type ~= 'entity-ghost' and not seen[n.unit_number] and shown(n) then
+        seen[n.unit_number] = true budget = budget - 1 all[#all + 1] = n
+        if BELTS[n.type] then carried(n, other) else also(n) end
+      end end
+      k = k + 1
+    end
+    local mine = tiles(l)
+    local every, area = tiles(all)
+    for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = area}) do
+      if i ~= m and shown(i) then
+        local p, q = i.pickup_position, i.drop_position
+        local d = mine[key(p.x, p.y)] and i.drop_target
+        if d and shown(d) and d.unit_number and not BELTS[d.type] then uses(d) end
+        if every[key(q.x, q.y)] then also(i) end
+      end
+    end
+    for _, d in ipairs(s.find_entities_filtered{type = 'mining-drill', area = area}) do
+      local p = shown(d) and d.drop_position
+      if p and every[key(p.x, p.y)] and d.mining_target then other[d.mining_target.name] = true end
+    end
+  else
+    local d = m.type == 'inserter' and m.drop_target
+    if not d or not shown(d) or not d.unit_number then return nil end
+    uses(d)
+    into = {name = d.name, x = d.position.x, y = d.position.y}
+    local b = d.bounding_box
+    for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = {{b.left_top.x - 3, b.left_top.y - 3}, {b.right_bottom.x + 3, b.right_bottom.y + 3}}}) do
+      if shown(i) and i.drop_target == d then also(i) end
+    end
+  end
+  local list = {}
+  for n, who in pairs(users) do
+    local count, feeds = {}, {}
+    for _, name in pairs(who) do count[name] = (count[name] or 0) + 1 end
+    for name, c in pairs(count) do feeds[#feeds + 1] = {name = name, count = c} end
+    table.sort(feeds, function(a, b) return a.count > b.count end)
+    list[#list + 1] = {item = n, other = other[n] == true, feeds = feeds}
+  end
+  table.sort(list, function(a, b) return a.item < b.item end)
+  return {items = list, ends = ends, into = into}
+end
 local out = {asked = true}
+if A.supply then
+  local m = s.find_entities_filtered{type = {'inserter', 'loader', 'loader-1x1'}, position = {A.supply.x, A.supply.y}, limit = 1}[1]
+  if m and shown(m) then out.supply = supply(m) end
+end
 if #cutFrom > 0 then
   local l, seen = walk(cutFrom)
   local cut, t, area = down(l)
@@ -288,6 +390,28 @@ export function stakesText(s: Stakes): string | undefined {
   }
   return out.length ? out.join('. Also ') : undefined;
 }
+/** What an inserter or loader brings that machines need: per item who takes it past there, and whether it comes there another way.
+ *  into: it drops straight into that machine, not onto a belt. */
+export type Supply = { items: { item: string; other: boolean; feeds: Count[] }[]; ends: Pos[]; into?: Pos & { name: string } };
+
+/** Read-only: what taking up the inserter at this place would leave without. */
+export async function supplyStakes(b: Bridge, player: string, at: Pos): Promise<Supply | undefined> {
+  const r = await query(b, STAKES, { player, changes: [], walk: WALK, supply: { x: at.x, y: at.y } });
+  if (r?.asked !== true) throw new Error('the belt read gave nothing');
+  if (!r.supply) return undefined;
+  return { ...r.supply, ends: list<Pos>(r.supply.ends), items: list<any>(r.supply.items).map((i) => ({ ...i, feeds: list<Count>(i.feeds) })) };
+}
+
+/** The warning in words, or undefined when everything it brings to a machine also comes another way. */
+export function supplyText(name: string, s: Supply): string | undefined {
+  const only = s.items.filter((i) => !i.other && i.feeds.length);
+  if (!only.length) return undefined;
+  const items = only.map((i) => i.item).join(', ');
+  if (s.into) return `this ${name} is the only supply of ${items} into the ${s.into.name} at ${s.into.x}, ${s.into.y}: that machine would stand. The way out: leave it, or put the other supply in place first`;
+  const feeds = only.map((i) => `${i.item} for ${i.feeds.slice(0, 5).map((f) => `${f.count} ${f.name}`).join(', ')}`).join('; ');
+  return `this ${name} is the only supply of ${feeds} further down the belt${s.ends.length ? ` (end at ${s.ends.map((p) => `${p.x}, ${p.y}`).join(' and ')})` : ''}: they would stand. The way out: leave it, or put another supply of ${items} on the line first`;
+}
+
 /** The belt line through a tile, or undefined when no belt is there. */
 export async function beltLine(b: Bridge, player: string, at: Pos): Promise<BeltLine | undefined> {
   const r = await query(b, LINE, { player, x: at.x, y: at.y });

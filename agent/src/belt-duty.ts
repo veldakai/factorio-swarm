@@ -115,6 +115,24 @@ const packDrain = (j: Jam) => `put an inserter with a filter for ${j.foreign.joi
 const packCure = (j: Jam) => (j.partial ? 'Another research needs these packs again, so do not stop what brings them.' : `The lasting cure is a drain: ${packDrain(j)}.`);
 const atEnd = (j: Jam) => j.drain!.at.x === j.at.x && j.drain!.at.y === j.at.y;
 const drainPlace = (j: Jam) => (atEnd(j) ? `at the end of the belt (a free tile ahead of its last tile ${where(j)}, or beside it)` : `beside the belt at ${j.drain!.at.x}, ${j.drain!.at.y}`);
+/** Every foreign item is taken by a machine on the line: there is no source to stop. */
+const allShared = (j: Jam) => !!j.shared && j.shared.items.length === j.foreign.length;
+/** What helps when the lane is shared, and what stays. */
+function sharedText(j: Jam): string {
+  const { items, machines, sources } = j.shared!, names = items.join(', '), lacked = missing(j) || 'what it lacks';
+  const feed = machines === 1 ? '1 machine' : `${machines} machines`;
+  const stay = sources.length ? `${sourceText(sources)} ${sources.length === 1 ? 'feeds' : 'feed'} ${feed} and ${sources.length === 1 ? 'stays' : 'stay'}: do not pick up, turn or filter ${sources.length === 1 ? 'it' : 'them'}` : `What brings ${names} feeds ${feed} and stays: do not stop it`;
+  return `The lane is shared: ${feed} on this line ${machines === 1 ? 'takes' : 'take'} ${names}. The machine at the end waits for ${lacked}: give ${lacked} a lane or a belt of its own, or put a filter splitter at the end. ${stay[0]!.toUpperCase()}${stay.slice(1)}.`;
+}
+/** After the items and who waits in the board line. */
+function cause(j: Jam): string {
+  if (allShared(j)) return `. ${sharedText(j)}`;
+  if (j.drain) return `. ${drainShort(j)}.`;
+  if (packJam(j)) return `. ${packCure(j)}`;
+  if (!j.shared) return `; likely from ${sourceText(j.sources)}.`;
+  const own = j.foreign.filter((i) => !j.shared!.items.includes(i)).join(', ');
+  return `; ${own} likely from ${sourceText(j.sources)}. ${sharedText(j)}`;
+}
 /** The inserters without a filter that let it in: the one that fills the chest first, or the chest fills up with it. */
 const openOnes = (j: Jam) => j.sources.flatMap((s) => [...(s.fed ?? []), s]).filter((s) => /inserter/.test(s.name) && s.filtered !== true);
 /** What the waiting machines are short of. */
@@ -126,7 +144,7 @@ async function tell(board: TellBoard, agent: string, jams: Jam[], tick: number, 
   const jam = jams.find((j) => !sent.some((m) => String(m.text).startsWith(blocked(j)) && now - m.at < SAY_MS));
   if (!jam || !(await board.claimFuel(agent, [CLAIM_KEY], CLAIM_MS)).length) return;
   const waits = [...new Set(jam.waiting.map((t) => t.name))].join(' and ');
-  await board.message(agent, 'all', `${blocked(jam)} ${jam.foreign.join(', ')} stands there, ${waits} waits${jam.drain ? `. ${drainShort(jam)}.` : packJam(jam) ? `. ${packCure(jam)}` : `; likely from ${sourceText(jam.sources)}.`}${!jam.drain && furtherUp(jam) ? ` More of it further up on the line: ${furtherUp(jam)}.` : ''}`, tick, true);
+  await board.message(agent, 'all', `${blocked(jam)} ${jam.foreign.join(', ')} stands there, ${waits} waits${cause(jam)}${!jam.drain && !allShared(jam) && furtherUp(jam) ? ` More of it further up on the line: ${furtherUp(jam)}.` : ''}`, tick, true);
 }
 
 /** What the board says of the jobs at a place: how many are spent, when the last one failed, whether it is gone now and whether it came back.
@@ -188,7 +206,7 @@ export function beltOffer(o: BeltJobOptions): () => Promise<string | undefined> 
       if (!(await o.board.claimFuel(o.agent, [OFFER_KEY], LOOK_MS)).length) return undefined;
       await o.board.message(o.agent, 'all', `${start}to ${o.agent}.`, tick, true);
       await o.board.claimFuel(o.agent, [OFFER_KEY], 0);
-      return `Belt blocked at ${where(j)} and nobody is free: ${j.foreign.join(', ')} stands there. Your order stays first; when it allows, ${j.drain ? `cure it. ${drainShort(j)}.` : `${clearCall(j)}.${furtherUp(j) ? ` ${clearMore(j)}` : ''}${packJam(j) ? ` ${packCure(j)}` : ''}`}`;
+      return `Belt blocked at ${where(j)} and nobody is free: ${j.foreign.join(', ')} stands there. Your order stays first; when it allows, ${allShared(j) ? `see to it. ${sharedText(j)}` : j.drain ? `cure it. ${drainShort(j)}.` : `${clearCall(j)}.${furtherUp(j) ? ` ${clearMore(j)}` : ''}${packJam(j) ? ` ${packCure(j)}` : ''}${j.shared ? ` ${sharedText(j)}` : ''}`}`;
     }
     return undefined;
   };
@@ -214,6 +232,14 @@ export function jobText(j: Jam, back: boolean): string {
       last,
     ].join('\n');
   }
+  if (allShared(j)) {
+    return [
+      `See to a belt jam before your goal. You alone have this job: ${names} stands on the belt from ${j.from.x}, ${j.from.y} to ${where(j)}, and ${waits} waits.${back ? ' It jammed here before.' : ''}`,
+      sharedText(j),
+      'Clearing the belt alone does not last.',
+      last,
+    ].join('\n');
+  }
   const clear = `${clearCall(j)} (the stretch with the wrong items).`;
   return [
     `Clear a belt jam before your goal. You alone have this job: ${names} stands on the belt from ${j.from.x}, ${j.from.y} to ${where(j)}, and ${waits} waits.${back ? ' It jammed here before.' : ''}`,
@@ -223,6 +249,7 @@ export function jobText(j: Jam, back: boolean): string {
       ? `Fix the source first: ${sourceText(j.sources)} can still put ${names} on this belt. Stop that (turn, move or take up what drops it), or the jam comes back. Then ${clear}`
       : `The source was not seen. First ${clear} Then look upstream for what puts ${names} on it.`,
     ...(furtherUp(j) ? [clearMore(j)] : []),
+    ...(j.shared ? [sharedText(j)] : []),
     'Put what came off into a chest that already holds the same item (not one that feeds the belt), else keep it in your bag.',
     last,
   ].join('\n');
@@ -321,9 +348,9 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
       if (o.board && !(await o.board.claimFuel(o.agent, [CLAIM_KEY], CLAIM_MS)).length) return undefined;
       last = tick;
       const names = jam.foreign.join(', '), source = sourceText(jam.sources);
-      if (jam.drain || await lately(jam)) {
+      if (jam.drain || allShared(jam) || await lately(jam)) {
         skip.set(where(jam), tick + SKIP_TICKS);
-        const goal = jam.drain || packJam(jam) ? `Cure the jam on the belt that ends at ${where(jam)}: ${jam.waiting[0]!.name} waits. ${jam.drain ? `${drainShort(jam)}.` : packCure(jam)}` : `Stop the source of ${names} on the belt that ends at ${where(jam)}: it clogged twice in 20 minutes and ${jam.waiting[0]!.name} waits. It comes from ${source}. Change that, then clear_belt from ${jam.from.x}, ${jam.from.y} to ${where(jam)}.`;
+        const goal = allShared(jam) ? `Give ${missing(jam) || 'what is lacked'} its own way on the belt that ends at ${where(jam)}: ${jam.waiting[0]!.name} waits. ${sharedText(jam)}` : jam.drain || packJam(jam) ? `Cure the jam on the belt that ends at ${where(jam)}: ${jam.waiting[0]!.name} waits. ${jam.drain ? `${drainShort(jam)}.` : packCure(jam)}` : `Stop the source of ${names} on the belt that ends at ${where(jam)}: it clogged twice in 20 minutes and ${jam.waiting[0]!.name} waits. It comes from ${source}. Change that, then clear_belt from ${jam.from.x}, ${jam.from.y} to ${where(jam)}.`;
         const open = o.board ? (await o.board.allTasks(o.agent)).some((t) => (t.state === 'open' || t.state === 'claimed') && t.goal.includes(`ends at ${where(jam!)}:`)) : false;
         if (!open) await o.board?.post(goal, o.agent);
         return report(`Belt: ${goal}`, false, false);
@@ -342,7 +369,7 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
       const line = `${head(jam)}: took ${jam.foreign.join(', ')} off (${jam.waiting[0]!.name} was waiting); it comes from ${sourceText(jam.sources)}.`;
       if (o.board) await afterAct(o.board, 'belt unblocked', () => o.board!.message(o.agent, 'all', line, tick, true));
       let put = '';
-      if (o.hands.stow && r.gained && Object.keys(r.gained).length) put = await o.hands.stow(r.gained, jam.sources, async (p) => !o.board || (await o.board.check(o.agent, [{ x1: p.x, y1: p.y, x2: p.x, y2: p.y }], 'stash_into', { probe: true })).ok).catch((e) => `kept in the bag (${(e as Error).message.slice(0, 80)})`);
+      if (o.hands.stow && r.gained && Object.keys(r.gained).length) put = await o.hands.stow(r.gained, [...jam.sources, ...(jam.shared?.sources ?? [])], async (p) => !o.board || (await o.board.check(o.agent, [{ x1: p.x, y1: p.y, x2: p.x, y2: p.y }], 'stash_into', { probe: true })).ok).catch((e) => `kept in the bag (${(e as Error).message.slice(0, 80)})`);
       return report(put ? `${line} Then ${put}.` : line, true, true);
     } catch (e) {
       o.failed?.(e);

@@ -872,3 +872,43 @@ test('build_layout asks for the claim on the ground of every entity, as the guar
   assert.deepEqual(asked, [[{ x1: 8, y1: 18, x2: 12, y2: 22 }, { x1: -0.5, y1: 0.5, x2: 1.5, y2: 2.5 }]]);
   assert.deepEqual(got, { owner: 'a2', reason: 'claimed' });
 });
+
+/** A game where taking up the inserter leaves what `supply` says. */
+const supplied = (supply: unknown, over: Parameters<typeof fakeHands>[0] = {}) => {
+  const f = fakeHands({ pickUpEntity: async () => ({ ok: true }), ...over });
+  let reads = 0;
+  (f.hands.looks as any).p = { name: 'a1', bridge: { raw: async () => { reads++; return { ok: true, result: JSON.stringify({ asked: true, supply }) }; } } };
+  return { ...f, reads: () => reads };
+};
+const engines = [{ name: 'assembling-machine-2', count: 8 }];
+const INSERTER = { name: 'inserter', x: 13.5, y: 154.5 };
+
+test('pick_up_entity asks once before the only supply of an item is taken up; with a second source it does not', async () => {
+  const only = supplied({ items: [{ item: 'pipe', other: false, feeds: engines }], ends: [{ x: 59.5, y: 141.5 }] });
+  const first = await run('pick_up_entity', only.hands, INSERTER);
+  assert.equal(first.ok, false);
+  assert.match(first.reason, /^not done yet: this inserter is the only supply of pipe for 8 assembling-machine-2 further down the belt \(end at 59.5, 141.5\).*again within 2 minutes$/);
+  assert.equal((await run('pick_up_entity', only.hands, INSERTER)).ok, true);
+  const two = supplied({ items: [{ item: 'pipe', other: true, feeds: engines }], ends: {} });
+  assert.equal((await run('pick_up_entity', two.hands, INSERTER)).ok, true);
+});
+
+test('pick_up_entity: an inserter straight from a chest into a machine says that machine would stand', async () => {
+  const f = supplied({ items: [{ item: 'iron-plate', other: false, feeds: [{ name: 'assembling-machine-1', count: 1 }] }], ends: {}, into: { name: 'assembling-machine-1', x: 3.5, y: 4.5 } });
+  const r = await run('pick_up_entity', f.hands, { name: 'fast-inserter', x: 3.5, y: 6.5 });
+  assert.match(r.reason, /only supply of iron-plate into the assembling-machine-1 at 3.5, 4.5: that machine would stand/);
+});
+
+test('pick_up_entity: what the agent placed itself in the last 10 minutes, and chests, are not asked about', async () => {
+  const only = { items: [{ item: 'pipe', other: false, feeds: engines }], ends: {} };
+  const at = async (tick: number) => {
+    const f = supplied(only, { self: async () => ({ tick }) });
+    f.memory.remember('placed', 'inserter@13.5,154.5', { name: 'inserter', position: { x: 13.5, y: 154.5 } }, { tick: 1000, wall: 0 });
+    return { r: await run('pick_up_entity', f.hands, INSERTER), reads: f.reads() };
+  };
+  assert.deepEqual(await at(1000 + 36_000), { r: { ok: true }, reads: 0 });
+  assert.equal((await at(1000 + 36_001)).r.ok, false);
+  const chest = supplied(only);
+  assert.equal((await run('pick_up_entity', chest.hands, { ...INSERTER, name: 'iron-chest' })).ok, true);
+  assert.equal(chest.reads(), 0);
+});

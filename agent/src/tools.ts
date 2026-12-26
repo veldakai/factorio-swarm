@@ -84,7 +84,7 @@ import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines
 import { actWith, buildHands, filterItems, limitSlots, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
 import { bodiesShown, unclaimedShown } from './unclaimed.ts';
-import { beltLine, beltStakes, lineText, stakesText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
+import { beltLine, beltStakes, lineText, stakesText, supplyStakes, supplyText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import { nearTarget } from './near.ts';
@@ -1094,13 +1094,40 @@ async function tellUsers(h: Hands, changes: (BeltChange & { name: string })[]): 
 const UNTOLD = 'the belt could not be followed: who lives on it was not checked';
 const told = (r: ToolResult, u: Told): ToolResult => (u.unchecked ? { ...r, note: [(r as { note?: string }).note, UNTOLD].filter(Boolean).join('; ') } : r);
 
+const SUPPLIER = /inserter$|loader(-1x1)?$/;
+/** Before an inserter or loader is picked up: whether machines live on what it alone brings. Asked and repeated like tellUsers. */
+async function tellSupply(h: Hands, name: string, p: { x: number; y: number }): Promise<Told> {
+  const via = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } } | undefined)?.p;
+  if (!via?.bridge || !via.name) return {};
+  const asked = usersAsked.get(via.bridge) ?? new Map<string, number>();
+  usersAsked.set(via.bridge, asked);
+  const key = `supply ${Math.floor(p.x)},${Math.floor(p.y)} ${name}`;
+  if (Date.now() - (asked.get(key) ?? -Infinity) <= USERS_AGAIN_MS) return {};
+  let text: string | undefined;
+  try { const s = await supplyStakes(via.bridge, via.name, p); text = s && supplyText(name, s); } catch { return { unchecked: true }; }
+  if (!text) return {};
+  asked.set(key, Date.now());
+  return { reason: `not done yet: ${text}. To do it all the same, make the same call again within 2 minutes` };
+}
+/** What this agent placed itself in the last 10 minutes it may take up again without being asked about it. */
+const OWN_TICKS = 10 * 3600;
+async function placedLately(h: Hands, name: string, p: { x: number; y: number }): Promise<boolean> {
+  const memory = h.looks.memory, tile = (q: { x: number; y: number }) => `${Math.floor(q.x)},${Math.floor(q.y)}`;
+  const keys = memory.keys('placed').filter((k) => k.startsWith(`${name}@`));
+  if (!keys.length) return false;
+  try {
+    const clock = { tick: (await h.self()).tick, wall: Date.now() };
+    return keys.some((k) => { const f = memory.recall<Placed>('placed', k, clock); return !!f && f.ageTicks <= OWN_TICKS && tile(f.value.position) === tile(p); });
+  } catch { return false; }
+}
+
 /** Every tool that takes a building away goes through this: it asks once for the boilers' sake; a check that fails lets the removal go on and says so. */
-async function guardingPower(h: Hands, name: string, p: { x: number; y: number }, act: () => Promise<ToolResult>): Promise<ToolResult> {
+async function guardingPower(h: Hands, name: string, p: { x: number; y: number }, act: () => Promise<ToolResult>, own = false): Promise<ToolResult> {
   let ask: string | undefined, unchecked = false;
   const asked = powerAsked.has(`${name}@${p.x},${p.y}`); // told about the boilers already: not asked a second time about the same belt
   try { ask = await feedsPower(h, name, p); } catch { unchecked = true; }
   if (ask) return { ok: false, reason: ask };
-  const users = asked || !BELTLIKE.test(name) ? {} : await tellUsers(h, ownTiles(name, p).map((q) => ({ ...q, dir: null })));
+  const users = own || asked || !BELTLIKE.test(name) ? {} : await tellUsers(h, ownTiles(name, p).map((q) => ({ ...q, dir: null })));
   if (users.reason) return { ok: false, reason: users.reason };
   const r = told(await act(), users);
   return unchecked ? { ...r, note: 'the belt could not be checked: whether this fed the boilers is not known. Look at the boilers' } : r;
@@ -1110,9 +1137,15 @@ export const pickUpEntity: Tool = changing({
   name: 'pick_up_entity',
   description:
     'Pick up a building (hold the mining button on it): it goes back to your inventory with everything inside it. Use it to undo a misplaced belt, inserter or machine, or to help take a build down. ' +
-    'Fails with "not found" or "cannot be picked up". Before a belt that feeds machines is taken away it says who lives on it; the same call again acts.',
+    'Fails with "not found" or "cannot be picked up". Before a belt that feeds machines, or an inserter or loader that is the only supply of something they need, is taken away, it says who would stand; the same call again within 2 minutes acts.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y }),
-  run: (h, i) => guardingPower(h, i.name as string, { x: i.x as number, y: i.y as number }, () => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
+  async run(h, i) {
+    const name = i.name as string, position = { x: i.x as number, y: i.y as number };
+    const own = await placedLately(h, name, position);
+    const supply = own || !SUPPLIER.test(name) ? {} : await tellSupply(h, name, position);
+    if (supply.reason) return { ok: false, reason: supply.reason };
+    return told(await guardingPower(h, name, position, () => h.pickUpEntity({ name, position }), own), supply);
+  },
 }, ['inventory', 'around', 'at']);
 
 export const placeInserterTool: Tool = checkingPower(changing({
@@ -1129,6 +1162,7 @@ export const placeInserterTool: Tool = checkingPower(changing({
     const r = await placeInserter(buildHands(h) as unknown as InserterHands, { at: { x: i.x as number, y: i.y as number }, carries: i.carries as (typeof DIRS)[number], item: i.item as string });
     if (!r.ok) return r;
     unfed(h.looks.memory, r.entity); // placed anew
+    try { rememberPlaced(h.looks.memory, r.entity.name, r.entity.position, { tick: (await h.self()).tick, wall: Date.now() }); } catch { /* only a memory */ }
     return withBlindChest(h, { ok: true, name: r.entity.name, pickup_tile: r.pickupTile, drop_tile: r.dropTile, pickup_from: r.pickupFrom ?? null, drop_into: r.dropInto ?? null },
       filledChest(r.pickupFrom, r.dropInto, r.dropTile));
   },
@@ -1173,6 +1207,12 @@ export const layBeltTool: Tool = changing({
     const r = await layBelt(buildHands(h), { x: i.from_x as number, y: i.from_y as number }, { x: i.to_x as number, y: i.to_y as number },
       { maxSeconds: 80, holds });
     if (!r.ok) return r;
+    if (r.placed === r.tiles) { // all of it new: the agent's own
+      try {
+        const clock = { tick: (await h.self()).tick, wall: Date.now() };
+        for (const t of r.path) rememberPlaced(h.looks.memory, 'transport-belt', { x: t.tile.x + 0.5, y: t.tile.y + 0.5 }, clock);
+      } catch { /* only a memory */ }
+    }
     return { ok: true, tiles: r.tiles, placed: r.placed, corrected: r.corrected, seconds: r.seconds, first: r.path[0].tile, last: r.path[r.path.length - 1].tile, last_direction: r.path[r.path.length - 1].direction, ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(users.unchecked ? { note: UNTOLD } : {}) };
   },
 }, ['inventory', 'around', 'at']); // walks and builds; ore and map facts are unchanged
