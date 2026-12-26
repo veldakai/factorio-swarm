@@ -527,7 +527,8 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       }
       const takes = tool.name === 'take_from' || tool.name === 'pick_from_slot';
       const nearer = takes && far > TIMED_WALK_TILES ? await places?.nearer(to, from, i.item ? String(i.item) : undefined).catch(() => undefined) : undefined;
-      const hint = nearer ? { nearer_chest: nearer } : {};
+      // Why the job was not done from the map (ground-view.ts) and somebody walks.
+      const hint = { ...(nearer ? { nearer_chest: nearer } : {}), ...(first.not_from_map ? { not_from_map: first.not_from_map } : {}) };
       if (refuse) {
         const t = farTold.get(h);
         if (t && Date.now() - t.at < FAR_AGAIN_MS && Math.hypot(from.x - t.from.x, from.y - t.from.y) < 1 && Math.hypot(to.x - t.to.x, to.y - t.to.y) <= 10) return { ok: false, reason: 'too far, as just said' };
@@ -535,7 +536,7 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
         return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles ${refuse}; walk_to a nearer place, then try again`, distance: round(far), ...hint };
       }
       const danger = shy && far >= NEAR_LOOK_TILES ? whyOff(to, from, nestsFor(h)) ?? await whyNoTrip(h, from, to) : undefined;
-      if (danger) return { ok: false, reason: `not walked there: ${danger}. A place the map shows in sight (a roboport or radar near it brings it in sight), look_at reads without a walk`, distance: round(far) };
+      if (danger) return { ...hint, ok: false, reason: `not walked there: ${danger}. A place the map shows in sight (a roboport or radar near it brings it in sight), look_at reads without a walk`, distance: round(far) };
       recallNests(h.looks);
       const started = Date.now();
       // A short walk keeps the walk's own cap; a long one gets all of it.

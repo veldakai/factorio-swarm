@@ -1,5 +1,6 @@
 // The pad_request tool: a standing request on a cargo landing pad, delivered by the platforms in orbit (rig/src/routines/pad-request.ts).
-import { padRequest, PAD_REQUEST, type PadHands } from '../../rig/src/routines/pad-request.ts';
+import { PAD, padRequest, PAD_REQUEST, type PadHands } from '../../rig/src/routines/pad-request.ts';
+import { fromHere, GROUND_SECONDS, type GroundHands } from '../../rig/src/routines/ground-view.ts';
 import { loose, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 
@@ -13,7 +14,7 @@ export const padTool = (run: typeof padRequest = padRequest): Tool => ({
   name: 'pad_request',
   description:
     'Set a standing request on your cargo-landing-pad: space platforms over this planet then send the item down by themselves whenever the pad holds less than count (first pod lands in about 20 s). ' +
-    'Set it once, instead of calling orbital_drop again and again. Walks to the pad. Says all requests, what the pad holds and what is still needed. Empty item: only look.',
+    'Set it once, instead of calling orbital_drop again and again. Done from where you stand, on the map. Says all requests, what the pad holds and what is still needed. Empty item: only look.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'item', 'count'],
     properties: {
@@ -24,11 +25,13 @@ export const padTool = (run: typeof padRequest = padRequest): Tool => ({
   },
   routine: { name: PAD_REQUEST.name, version: PAD_REQUEST.version },
   effect: { at: 'xy' },
+  deadlineSeconds: () => GROUND_SECONDS,
   async run(h, i) {
     const item = String(i.item ?? '').trim(), count = item ? requestCount(i.count) : 0;
     if (count === null) return { ok: false, reason: '"count" must be a whole number, 0 to remove the request; nothing was changed' };
     try {
-      return await run(powerHands(h) as unknown as PadHands, { at: { x: Number(i.x), y: Number(i.y) }, item, count }) as unknown as ToolResult;
+      const at = { x: Number(i.x), y: Number(i.y) };
+      return await fromHere(powerHands(h) as unknown as PadHands & GroundHands, h.looks, { name: PAD, position: at }, (hands) => run(hands, { at, item, count })) as unknown as ToolResult;
     } finally {
       for (const k of ['inventory', 'at']) h.looks.changed(k); // opening empties the hand into the bag
     }

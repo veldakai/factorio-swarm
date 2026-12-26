@@ -4,7 +4,7 @@
 // meanwhile and leaving the view however a call ends is platform-view.ts. Nothing moves between the bag and the thing this way.
 import { platformView, Refused, type ViewHands, type ViewResult } from './platform-view.ts';
 import { readStrikeDim } from '../in-sight.ts';
-import type { StopReason } from '../cancel.ts';
+import { Cancelled, type StopReason } from '../cancel.ts';
 import type { Looks } from '../looks.ts';
 import type { Opened } from '../machines.ts';
 import type { Player } from '../player.ts';
@@ -90,7 +90,7 @@ async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLo
   };
   const closeGui = async () => (await view.shut() ? { ok: true as const } : { ok: false as const, reason: 'the window did not close' });
 
-  await view.run(async () => {
+  const work = async () => {
     await view.guard();
     // From the character's own screen, so that the map opens on its planet; what is in the hand would be drawn as a ghost by the click.
     for (const step of [() => h.closeGui(), () => h.closeMap(), () => h.clearCursor()]) { const s = await step(); if (!s.ok) view.refuse(s.reason); }
@@ -102,7 +102,9 @@ async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLo
     if ((await h.view()).render_mode !== 'chart_zoomed_in') view.refuse('the map could not be zoomed in');
     await view.emptyHand();
     got = await gesture(withHands(h, { openEntity, closeGui } as Partial<Record<keyof H, unknown>>));
-  }, GROUND_SECONDS);
+  };
+  // A read that fails is a try that failed; its words are kept as they are.
+  await view.run(() => work().catch((err: unknown) => { if (err instanceof Refused || err instanceof Cancelled) throw err; failed = (err as Error).message; }), GROUND_SECONDS);
 
   const next = res.next ? { next: res.next } : {}; // the view did not close: said, and nobody walks
   if (res.interrupted) {
