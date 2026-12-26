@@ -59,19 +59,25 @@ export function scrapOn(recipes: Record<string, Recipe>, surface: string | undef
  * The refusal when some but not all of `count` can be made: the number that can, what is short of the recipe's own ingredients, then
  * the raw parts behind them. missing: the same by item, the recipe's ingredients first.
  */
-export function partialText(recipes: Record<string, Recipe>, recipe: string, count: number, craftable: number, bag: Map<string, number>, s: Shortfall, scrap: ReadonlySet<string> = new Set()): { why: string; fix: string; missing: Record<string, number> } {
-  const direct = (recipes[recipe]?.ingredients ?? []).flatMap((i) => {
-    const have = bag.get(i.name) ?? 0, need = Math.ceil(i.amount * count - 1e-9);
-    return need > have ? [{ item: i.name, short: need - have, have, need }] : [];
+export function partialText(recipes: Record<string, Recipe>, recipe: string, count: number, craftable: number, bag: Map<string, number>, hand: Set<string>, s: Shortfall, scrap: ReadonlySet<string> = new Set()): { why: string; fix: string; missing: Record<string, number> } {
+  // a direct ingredient is short when the hand cannot cover it from the bag, ingredients tested in recipe order on shared stock
+  const top = recipes[recipe], wanted = (top?.ingredients ?? []).map((i) => ({ ...i, amount: i.amount * count }));
+  const lacking = (k: number) => shortfall({ ...recipes, [recipe]: { ...top!, ingredients: wanted.slice(0, k) } }, recipe, 1, bag, hand).short.reduce((a, n) => a + n.short, 0);
+  let before = 0;
+  const direct = wanted.flatMap((i, k) => {
+    const now = lacking(k + 1), grew = now > before;
+    before = now;
+    const have = bag.get(i.name) ?? 0, need = Math.ceil(i.amount - 1e-9);
+    return grew && need > have ? [{ item: i.name, short: need - have, have, need }] : [];
   });
   const raw = s.short.filter((n) => !direct.some((d) => d.item === n.item && d.short === n.short));
   const one = (n: { item: string; short: number; have: number; need: number }, byMachine: boolean) => `${n.short} ${pretty(n.item)} (have ${n.have}, need ${n.need}${from(n.item, byMachine, scrap)})`;
   const parts = direct.map((d) => one(d, !!s.short.find((n) => n.item === d.item)?.byMachine)).join(', ');
-  const behind = raw.length ? `; raw parts: ${raw.map((n) => one(n, n.byMachine)).join(', ')}` : '';
-  const rest = direct.length ? `short for the other ${count - craftable}: ${parts}${behind}` : 'something in the bag is short for the rest, look at the inventory';
+  const listed = [parts, raw.length ? `raw parts: ${raw.map((n) => one(n, n.byMachine)).join(', ')}` : ''].filter(Boolean).join('; ');
+  const get = (direct.length ? direct : raw).map((d) => `${d.short} more ${pretty(d.item)}`).join(' and ');
   return {
-    why: `${craftable} of ${count} can be made now, craft count ${craftable}; ${rest}`,
-    fix: `craft count ${craftable} now${direct.length ? `, then get ${direct.map((d) => `${d.short} more ${pretty(d.item)}`).join(' and ')}` : ''}`,
+    why: craftable > 0 ? `${craftable} of ${count} can be made now, craft count ${craftable}; short for the other ${count - craftable}: ${listed}` : `0 of ${count} can be made now; short: ${listed}`,
+    fix: craftable > 0 ? `craft count ${craftable} now${get ? `, then get ${get}` : ''}` : `get ${get} first, or craft fewer`,
     missing: Object.fromEntries([...direct.map((d) => [d.item, d.short] as const), ...raw.filter((n) => !direct.some((d) => d.item === n.item)).map((n) => [n.item, n.short] as const)]),
   };
 }

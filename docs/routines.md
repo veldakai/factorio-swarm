@@ -3076,9 +3076,10 @@ clicking its queue entry.
 |---|---|
 | `X is not available yet: it needs the technology T researched` | the recipe is not shown in the panel (the unlocking technology comes from the game's prototypes, as the research screen shows it) |
 | `X cannot be crafted by hand: a machine makes it` | the hand's categories do not include it (bricks, plates) |
-| `4 of 7 can be made now, craft count 4; short for the other 3: ...; raw parts: ...` | some can be made: the recipe's own ingredients that are short come first, the raw parts behind them after (unit tested, not seen live) |
+| `4 of 7 can be made now, craft count 4; short for the other 3: ...; raw parts: ...` | some can be made: the recipe's own ingredients the hand cannot cover from the bag (tested in recipe order on shared stock) come first, the raw parts behind them after (unit tested, not seen live) |
 | `...; comes out of scrap in a recycler or by hand` | on Fulgora, for anything `scrap-recycling` gives |
-| `missing for 3 inserter: 2 copper plate (have 1, need 3 counting the electronic circuit, ...)` | none can be made: the bag is short once the intermediates the bag lacks are expanded into their ingredients (recipes from `data/gamedata.json`) |
+| `0 of 3 can be made now; short: ...; raw parts: ...` | none can be made: the same list; the bag is counted through the intermediates it lacks (recipes from `data/gamedata.json`; unit tested, not seen live) |
+| `missing for 3 inserter: something in the bag is short, look at the inventory` | the game counts fewer than asked but the recipes show nothing short |
 | `the craft queue did not take X: ...` | the click queued nothing |
 | `the click queued Y instead of X; I cancelled it in the crafting queue` | a wrong cell was clicked; the entry is cancelled and the craft stops |
 | `queued Y by mistake: cancel it in the crafting queue (bottom left)` | the wrong entry could not be cancelled (queue not readable on screen, or still there): cancel it yourself |

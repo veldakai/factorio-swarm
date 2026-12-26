@@ -54,7 +54,7 @@ test('a direct ingredient is named without the intermediates (wood for a pole)',
 test('some can be made: the number first, then the nearest level short, raw parts after', () => {
   const have = bag({ 'steel-plate': 100, 'copper-plate': 100, 'advanced-circuit': 20, 'electronic-circuit': 100, 'copper-cable': 100 });
   const s = shortfall(data.recipes, 'substation', 7, have, HAND);
-  const t = partialText(data.recipes, 'substation', 7, 4, have, s);
+  const t = partialText(data.recipes, 'substation', 7, 4, have, HAND, s);
   assert.match(t.why, /^4 of 7 can be made now, craft count 4; short for the other 3: 15 advanced circuit \(have 20, need 35\); raw parts: \d+ plastic bar \(have 0, need \d+; made in a furnace, not by hand\)$/);
   assert.match(t.fix, /^craft count 4 now, then get 15 more advanced circuit$/);
   assert.deepEqual(Object.keys(t.missing), ['advanced-circuit', 'plastic-bar']);
@@ -65,6 +65,21 @@ test('what comes out of scrap is said so on Fulgora only', () => {
   const s = shortfall(data.recipes, 'recycler', 1, have, HAND);
   assert.match(missingText('recycler', 1, s, scrapOn(data.recipes, 'fulgora')), /concrete \(have 0, need 20; comes out of scrap in a recycler or by hand\)/);
   assert.doesNotMatch(missingText('recycler', 1, s, scrapOn(data.recipes, 'nauvis')), /scrap/);
+});
+
+test('an ingredient the hand can cover from the bag is not named', () => {
+  const have = bag({ 'copper-cable': 3, 'advanced-circuit': 14, 'steel-plate': 100, 'copper-plate': 200 });
+  const t = partialText(data.recipes, 'substation', 7, 2, have, HAND, shortfall(data.recipes, 'substation', 7, have, HAND));
+  assert.doesNotMatch(t.why, /copper cable/);
+  assert.doesNotMatch(t.fix, /copper cable/);
+  assert.equal(t.missing['copper-cable'], undefined);
+});
+
+test('nothing can be made: a substation with no advanced circuit names it before plastic bar', () => {
+  const have = bag({ 'steel-plate': 100, 'copper-plate': 200, 'electronic-circuit': 100, 'copper-cable': 100 });
+  const t = partialText(data.recipes, 'substation', 7, 0, have, HAND, shortfall(data.recipes, 'substation', 7, have, HAND));
+  assert.match(t.why, /^0 of 7 can be made now; short: 35 advanced circuit \(have 0, need 35\); raw parts: .*plastic bar/);
+  assert.equal(t.fix, 'get 35 more advanced circuit first, or craft fewer');
 });
 
 // ---------- the primitive, with a fake bridge ----------
@@ -109,9 +124,9 @@ test('not enough in the bag: the sentence counts through the intermediates and t
   const r = await p.craft('inserter', 3) as any;
   assert.equal(r.reason, 'missing ingredients');
   assert.equal(r.craftable, 0);
-  assert.match(r.why, /^missing for 3 inserter: 4 copper plate \(have 1, need 5 counting the electronic circuit/);
-  assert.match(r.fix, /get 4 more copper plate/);
-  assert.deepEqual(r.missing, { 'copper-plate': 4 }); // by item, for who looks where it lies
+  assert.match(r.why, /^0 of 3 can be made now; short: 3 electronic circuit \(have 0, need 3\); raw parts: 4 copper plate \(have 1, need 5; made in a furnace/);
+  assert.equal(r.fix, 'get 3 more electronic circuit first, or craft fewer');
+  assert.deepEqual(r.missing, { 'electronic-circuit': 3, 'copper-plate': 4 }); // by item, for who looks where it lies
   assert.equal(r.bag, 'copper-plate:1,iron-plate:20');
   assert.equal(clicks.length, 0); // nothing was clicked
 });

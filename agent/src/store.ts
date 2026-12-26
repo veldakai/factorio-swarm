@@ -110,6 +110,8 @@ async function placesOf(h: Hands, item: string, atLeast: number, wanted: number,
   return [v && storeAt(v, item, near) >= atLeast ? storeLine(v, item, wanted, position, netsAt(v, near)) : '', at && `chests here hold it (take_from): ${at}`].filter(Boolean).join('; ');
 }
 
+/** A place farther than this many tiles from the agent is not named to be opened. */
+const OPEN_REACH = 100;
 /** A chest or machine looked into within this many game ticks (3 minutes) is known. */
 export const OPENED_TICKS = 3 * 3600;
 /** So many places at most are named to be opened. */
@@ -118,7 +120,8 @@ type Kept = { name?: string; position?: Pos; recipe?: string; contents?: { name:
 
 /**
  * The chests and machine outputs on this planet the agent built or remembers, not looked into for OPENED_TICKS, that may hold the item:
- * it was seen in them, their recipe makes it, a recycler for what scrap gives, or a chest never looked into. The nearest, in words.
+ * it was seen in them, their recipe makes it, a recycler for what scrap gives, or a chest never looked into. The nearest within
+ * OPEN_REACH, in words. A chest never looked into is named once: that is remembered.
  */
 export function unopened(memory: Memory, item: string, from: Pos, tick: number): string {
   let recipes: ReturnType<typeof loadGameData>['recipes'] = {};
@@ -132,11 +135,16 @@ export function unopened(memory: Memory, item: string, from: Pos, tick: number):
     places.set(key, { ...was, name: v.name, position: v.position, ...(v.recipe ? { recipe: v.recipe } : {}), ...(kind === 'at' ? { seen: v, tick: f.tick, recipe: v.recipe ?? was?.recipe } : {}) });
   }
   const far = (p: Pos) => Math.hypot(p.x - from.x, p.y - from.y);
-  return [...places.values()].filter((p) => (p.tick === undefined || tick - p.tick >= OPENED_TICKS)
+  const key = (p: { name: string; position: Pos }) => `${p.name}@${p.position.x},${p.position.y}`;
+  const never = (p: { name: string; seen?: Kept }) => /chest$/.test(p.name) && !p.seen;
+  const named = new Set(memory.keys('named'));
+  const open = [...places.values()].filter((p) => (p.tick === undefined || tick - p.tick >= OPENED_TICKS)
+    && far(p.position) <= OPEN_REACH && !(never(p) && named.has(key(p)))
     && (p.seen?.contents?.some((c) => c.name === item) || gives(p.recipe)
-      || (p.name === 'recycler' && gives('scrap-recycling')) || (/chest$/.test(p.name) && !p.seen)))
-    .sort((a, b) => far(a.position) - far(b.position)).slice(0, TO_OPEN)
-    .map((p) => `the ${p.name} at ${p.position.x}, ${p.position.y}`).join(', ');
+      || (p.name === 'recycler' && gives('scrap-recycling')) || never(p)))
+    .sort((a, b) => far(a.position) - far(b.position)).slice(0, TO_OPEN);
+  for (const p of open.filter(never)) memory.remember('named', key(p), true, { tick, wall: 0 });
+  return open.map((p) => `the ${p.name} at ${p.position.x}, ${p.position.y}`).join(', ');
 }
 
 /**

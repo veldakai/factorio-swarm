@@ -115,6 +115,22 @@ test('blocked for want of what may lie in an own machine or chest not opened for
   assert.equal((await end()).ok, true);
 });
 
+test('a chest never looked into is named to one task only, also after a restart; one over 100 tiles away is not named', async () => {
+  const f = hands(() => view({})), { memory } = f.hands.looks, { tick, position } = await f.hands.self();
+  const place = (dx: number) => memory.remember('built', `c${dx}`, { name: 'iron-chest', position: { x: position.x + dx, y: position.y } }, { tick, wall: 0 });
+  const end = async (m = memory) => (await namesStore(mine(), 20).get('finish_task')!.run({ ...f.hands, looks: { ...f.hands.looks, memory: m } } as never, { status: 'blocked', reason: 'no concrete', waits_for: 'concrete 30' } as never)) as { ok: boolean; reason?: string };
+  place(300);
+  place(101);
+  assert.equal((await end()).ok, true);
+  place(100);
+  assert.match((await end()).reason!, new RegExp(`the iron-chest at ${position.x + 100}, ${position.y}\\. Open`));
+  assert.equal((await end()).ok, true, 'the second task');
+  const restarted = new Memory();
+  restarted.restore(JSON.parse(JSON.stringify(memory.snapshot())));
+  assert.equal((await end(restarted)).ok, true);
+  assert.equal(memory.keys('built').length, 3);
+});
+
 /** Two networks far from each other: 1 round 0, 0 and 2 round 500, 0. */
 const apart = (one: Record<string, number>, two: Record<string, number>): RobotView => {
   const v = view(one);

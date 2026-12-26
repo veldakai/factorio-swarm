@@ -2037,11 +2037,8 @@ export class Player {
         const data = loadGameData();
         const s = shortfall(data.recipes, recipe, count, bag, hand);
         const scrap = scrapOn(data.recipes, me.surface);
-        if (info.craftable > 0) ({ why, fix, missing } = partialText(data.recipes, recipe, count, info.craftable, bag, s, scrap));
-        else {
-          why = missingText(recipe, count, s, scrap); fix = missingFix(s);
-          if (s.short.length) missing = Object.fromEntries(s.short.map((n) => [n.item, n.short]));
-        }
+        if (s.short.length) ({ why, fix, missing } = partialText(data.recipes, recipe, count, info.craftable, bag, hand, s, scrap));
+        else { why = missingText(recipe, count, s, scrap); fix = missingFix(s); }
       } catch { /* no game data: the plain sentence stays */ }
       const queued = queuedNote((await this.self()).crafting, recipe);
       if (queued) { why = info.craftable > 0 ? `${why}. ${queued}` : `${queued}. To queue more: ${why}`; fix = `wait for the queued ${recipe}`; missing = undefined; }
