@@ -153,29 +153,44 @@ end
 o.water = (o.water or 0) + #surf.find_tiles_filtered{area = area, collision_mask = {'player', 'water_tile'}}
 end
 local function tilebox(x, y) return {{x - 0.45, y - 0.45}, {x + 0.45, y + 0.45}} end
--- what a fluid box holds or is set to; an empty pipe run takes its segment's, so one that belongs to a machine far along it counts
-local function fluidof(e, i)
-  local f = e.get_fluid(i) or e.get_fluid_filter(i)
-  if not f and e.has_fluid_segment(i) then f = e.get_fluid_segment_fluid(i) or e.get_fluid_segment_filter(i) end
-  return f
+local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
+-- The box with another fluid that a fluid box belongs to: what it, and what is joined to it by pipes and tanks, holds or is set to.
+-- A machine's input is no part of the pipes' segment (the segment has no filter from it), so the run is walked, where it is in sight.
+local function alien(entity, index, fluid)
+  local todo, seen, n = {{entity, index}}, {[entity.unit_number .. ':' .. index] = true}, 0
+  while todo[1] and n < 200 do
+    local b = table.remove(todo)
+    local e, i = b[1], b[2]
+    n = n + 1
+    local f = e.get_fluid(i) or e.get_fluid_filter(i)
+    if f and f.name ~= fluid then return e, f.name end
+    if e.type == 'pipe' or e.type == 'pipe-to-ground' or e.type == 'storage-tank' then
+      for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
+        local t = c.target
+        if t and force.is_chunk_visible(surf, chunk(t.position.x, t.position.y)) then
+          local k = t.unit_number .. ':' .. c.target_fluidbox_index
+          if not seen[k] then seen[k] = true todo[#todo+1] = {t, c.target_fluidbox_index} end
+        end
+      end
+    end
+  end
 end
 -- fluid boxes beside a tile whose connection leads onto it and that hold another fluid: a pipe there would join them
 local function foreign(x, y, fluid, out)
   for _, e in ipairs(surf.find_entities_filtered{area = {{x - 1.4, y - 1.4}, {x + 1.4, y + 1.4}}}) do
     if e.type ~= 'character' and e.type ~= 'entity-ghost' and e.fluids_count > 0 then
       for i = 1, e.fluids_count do
-        local f = fluidof(e, i)
-        if f and f.name ~= fluid then
+        local _, other = alien(e, i, fluid)
+        if other then
           for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
             local t = c.target_position
-            if c.connection_type ~= 'underground' and math.floor(t.x) == math.floor(x) and math.floor(t.y) == math.floor(y) then out[#out+1] = {name = e.name, x = e.position.x, y = e.position.y, fluid = f.name} end
+            if c.connection_type ~= 'underground' and math.floor(t.x) == math.floor(x) and math.floor(t.y) == math.floor(y) then out[#out+1] = {name = e.name, x = e.position.x, y = e.position.y, fluid = other} end
           end
         end
       end
     end
   end
 end
-local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
 -- A pipe on the pipe's tile is no obstacle: it was laid first, or a row of cells shares it. It may be a ghost; an underground one opens
 -- toward the machine; a built one and what it is joined to hold nothing or this fluid. Another fluid goes to foreign, to be named.
 local function piped(port, fluid, g)
@@ -185,15 +200,11 @@ local function piped(port, fluid, g)
     if (t ~= 'pipe' and t ~= 'pipe-to-ground') or (t == 'pipe-to-ground' and e.direction ~= open) then return false end
     return try('the pipe at ' .. e.position.x .. ', ' .. e.position.y, function()
       if e.name ~= 'entity-ghost' then
-        local boxes = {{e, 1}}
-        for _, c in ipairs(e.get_fluid_box_pipe_connections(1) or {}) do if c.target then boxes[#boxes+1] = {c.target, c.target_fluidbox_index} end end
-        for _, b in ipairs(boxes) do
-          local f = fluidof(b[1], b[2])
-          if f and f.name ~= fluid then
-            if g.foreign then g.foreign[#g.foreign+1] = {name = b[1].name, x = b[1].position.x, y = b[1].position.y, fluid = f.name} end
-            g.wrong = true
-            return true
-          end
+        local x, other = alien(e, 1, fluid)
+        if other then
+          if g.foreign then g.foreign[#g.foreign+1] = {name = x.name, x = x.position.x, y = x.position.y, fluid = other} end
+          g.wrong = true
+          return true
         end
       end
       g.piped = true

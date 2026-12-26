@@ -655,11 +655,10 @@ test('one fluid: the reads pass over a pipe on the pipe tile that may bring the 
     assert.match(read, /\(t ~= 'pipe' and t ~= 'pipe-to-ground'\) or \(t == 'pipe-to-ground' and e\.direction ~= open\) then return false/);
     assert.match(read, /local open = port\.y < -1 and 8 or port\.x > 1 and 12 or 4/);
     assert.match(read, /if e\.name ~= 'entity-ghost' then/);
-    assert.match(read, /boxes\[#boxes\+1\] = \{c\.target, c\.target_fluidbox_index\}/);
-    assert.match(read, /local f = fluidof\(b\[1\], b\[2\]\)/);
-    assert.match(read, /local f = fluidof\(e, i\)/);
-    assert.match(read, /get_fluid_segment_fluid\(i\) or e\.get_fluid_segment_filter\(i\)/);
-    assert.match(read, /g\.foreign\[#g\.foreign\+1\] = \{name = b\[1\]\.name/);
+    assert.match(read, /local x, other = alien\(e, 1, fluid\)/);
+    assert.match(read, /local _, other = alien\(e, i, fluid\)/);
+    assert.match(read, /todo\[#todo\+1\] = \{t, c\.target_fluidbox_index\}/);
+    assert.match(read, /g\.foreign\[#g\.foreign\+1\] = \{name = x\.name/);
   }
   assert.match(SITE, /ground\(tilebox\(A\.x \+ pipe\.x, A\.y \+ pipe\.y\), o, piped\(pipe, /);
   assert.match(ROOM, /clear\(tilebox\(x, y\), piped\(A\.port, A\.port\.fluid, g\), g\) and #other == 0 and not g\.wrong/);

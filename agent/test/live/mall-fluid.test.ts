@@ -67,14 +67,15 @@ async function setup(): Promise<void> {
 }
 
 /** The surface as at first: power, a roboport with robots, a provider chest with parts and ingredients, pipes in the bag. */
-async function lay(): Promise<void> {
-  await truth(`${ON} for _, e in ipairs(s.find_entities()) do if e.valid and e.type ~= 'character' then e.destroy() end end
+async function lay(concrete = false): Promise<void> {
+  await truth(`${ON} local t = {} for x = -40, 39 do for y = -30, 29 do if s.get_tile(x, y).name == 'water' then t[#t+1] = {name = 'lab-dark-1', position = {x, y}} end end end s.set_tiles(t)
+    for _, e in ipairs(s.find_entities()) do if e.valid and e.type ~= 'character' then e.destroy() end end
     local function put(n, x, y) return assert(s.create_entity{name = n, position = {x, y}, force = f, raise_built = true}, n .. ' does not stand') end
     put('electric-energy-interface', 6, -12) for _, x in ipairs{-10, 6, 22} do put('substation', x, -5) end put('radar', -14.5, -11.5)
     local r = put('roboport', -8, 2) r.insert{name = 'construction-robot', count = 30} r.insert{name = 'logistic-robot', count = 30}
     local c = put('passive-provider-chest', -5.5, -2.5)
-    for n, k in pairs{['assembling-machine-2'] = 10, ['requester-chest'] = 10, ['buffer-chest'] = 10, inserter = 20, ['stone-brick'] = 400, ['iron-ore'] = 400, concrete = 400, ['iron-stick'] = 200, ['steel-plate'] = 100, ['iron-plate'] = 200} do c.insert{name = n, count = k} end
-    P.teleport({0.5, 9.5}, s) P.cursor_stack.clear()
+    for n, k in pairs{['assembling-machine-2'] = 10, ['requester-chest'] = 10, ['buffer-chest'] = 10, inserter = 20, ['stone-brick'] = 400, ['iron-ore'] = 400, concrete = ${concrete ? 400 : 0}, ['iron-stick'] = 200, ['steel-plate'] = 100, ['iron-plate'] = 200} do if k > 0 then c.insert{name = n, count = k} end end
+    P.teleport({4.5, 8.5}, s) P.cursor_stack.clear()
     P.get_main_inventory().insert{name = 'pipe', count = 100} P.get_main_inventory().insert{name = 'pipe-to-ground', count = 20}
     f.chart(s, {{-40, -30}, {40, 30}}) return true`);
   const ready = () => truth(`${ON} local n = s.find_logistic_network_by_position({${M.x}, ${M.y}}, f)
@@ -124,7 +125,7 @@ const island = () => truth(`${ON} local G, t = helpers.json_to_table('${JSON.str
     local cx, cy = x + 0.5, y + 0.5
     local own = cx > ${M.x} + G.x1 and cx < ${M.x} + G.x2 and cy > ${M.y} + G.y1 and cy < ${M.y} + G.y2
     local pipe = cx == ${TILE.x} and cy == ${TILE.y}
-    local me = math.abs(cx - 0.5) <= 1 and math.abs(cy - 9.5) <= 1
+    local me = math.abs(cx - 4.5) <= 1 and math.abs(cy - 8.5) <= 1
     if not (own or pipe or me) then t[#t+1] = {name = 'water', position = {x, y}} end
   end end
   s.set_tiles(t, false, false) return true`);
@@ -206,7 +207,7 @@ test('mall_cell with one fluid', { timeout: 2_400_000 }, async () => {
     const t0 = Date.now();
     let note = '';
     try {
-      await lay();
+      await lay(name.startsWith('refined-concrete'));
       await run();
       // The read of the place has nothing it could not read.
       assert.deepEqual((await readMallSite(p, 'concrete', M)).unread, []);
