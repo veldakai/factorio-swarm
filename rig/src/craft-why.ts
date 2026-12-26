@@ -95,6 +95,7 @@ export function missingText(recipe: string, count: number, s: Shortfall, scrap: 
 export type InChests = { text: string; holds: Record<string, number> };
 
 const RAW_SHOWN = 6;
+const MAX_TEXT = 500;
 
 /**
  * The refusal of a craft when some of what it is short of lies ready: the calls that fetch it first, then what lies ready nowhere,
@@ -133,14 +134,23 @@ export function readyText(o: {
     raw = shortfall({ ...o.recipes, [o.recipe]: only }, o.recipe, 1, o.bag, HAND).short.filter((r) => !open.some((n) => n.item === r.item));
   }
   const part = (n: { item: string; short: number; have: number; need: number }, byMachine: boolean) => `${n.short} ${n.item} (have ${n.have}, need ${n.need}${from(n.item, byMachine, scrap)})`;
-  const more = raw.length > RAW_SHOWN ? ` and ${raw.length - RAW_SHOWN} more` : '';
-  return [
-    fetch ? `${fetch}, then craft ${o.recipe} count ${o.count}` : '',
+  // the count to craft once the ready parts are in the bag
+  const after = new Map(o.bag), add = (item: string, n: number) => after.set(item, (after.get(item) ?? 0) + n);
+  for (const n of inStore) add(n.item, n.got);
+  for (const [item, n] of Object.entries(chests.holds)) add(item, n);
+  let can = o.count;
+  while (can > o.craftable && shortfall(o.recipes, o.recipe, can, after, HAND).short.length) can--;
+  const say = (shown: number) => [
+    fetch ? `${fetch}${can > 0 ? `, then craft ${o.recipe} count ${can}` : ''}` : '',
     `${o.craftable} of ${o.count} can be made now`,
     note ?? '',
     open.length ? `${fetch ? 'ready nowhere' : 'short'}: ${open.map((n) => part(n, !!o.recipes[n.item]?.categories.includes('smelting'))).join(', ')}` : '',
-    raw.length ? `raw parts: ${raw.slice(0, RAW_SHOWN).map((n) => part(n, n.byMachine)).join(', ')}${more}` : '',
+    shown && raw.length ? `raw parts: ${raw.slice(0, shown).map((n) => part(n, n.byMachine)).join(', ')}${raw.length > shown ? ` and ${raw.length - shown} more` : ''}` : '',
   ].filter(Boolean).join('. ');
+  // fewer raw parts until it is short enough; the way out stands first
+  let shown = Math.min(RAW_SHOWN, raw.length);
+  while (shown && say(shown).length > MAX_TEXT) shown--;
+  return say(shown);
 }
 
 /** What would change the outcome of a missing-ingredients failure. */

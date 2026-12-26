@@ -23,6 +23,8 @@ function noTick(l: Chest[]): { no_tick?: string } {
 }
 
 export function robotsOut(v: RobotView): ToolResult {
+  const more = v.ports.length - MAX_PORTS; // the model reads so many; the store is noted with all
+  if (more > 0) v = { ...v, ports: v.ports.slice(0, MAX_PORTS), omitted: { ...v.omitted, ports: v.omitted.ports + more } };
   if (!v.ports.length && !v.chests.length) return { ok: true, note: 'no roboport and no logistic chest of yours on the map' };
   return {
     ok: true,
@@ -43,7 +45,7 @@ export function robotsOut(v: RobotView): ToolResult {
   };
 }
 
-export const robotsTool = (read: typeof readRobots = (b, name) => readRobots(b, name, MAX_CHESTS, MAX_PORTS), makers: typeof readMakers = readMakers): Tool => ({
+export const robotsTool = (read: typeof readRobots = (b, name) => readRobots(b, name, MAX_CHESTS), makers: typeof readMakers = readMakers): Tool => ({
   name: 'look_robots',
   description:
     'Open the map and read your robot networks: each roboport with its construction and logistic square, the robots free in each network and what its chests hold, and every logistic chest with its requests or filter. ' +

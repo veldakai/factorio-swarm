@@ -16,6 +16,7 @@ import { chestTool } from '../../src/chest-tool.ts';
 import { robotsOut, robotsTool } from '../../src/robots-tool.ts';
 import { DRAWN_WAIT_MS, drawnForRobots, lacksLine, leftToRobots, FORGET_MS, robotsHave, robotsLine, ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
 import type { Tool } from '../../src/tools.ts';
+import { lastStore } from '../../src/store.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { chestToFill, spotKey, type Chest, type RobotView } from '../../../rig/src/robots.ts';
 import { GROUND_DEADLINE_SECONDS } from '../../../rig/src/routines/ground-view.ts';
@@ -268,4 +269,18 @@ test('chest_request with radius sets only the tick, under the claims of the team
   assert.deepEqual(seen, [{ name: 'requester-chest', at: { x: 5, y: 6 }, item: 'coal', count: 4 }, { at: { x: 5, y: 6 }, radius: 20, why: 'claimed [{"x1":1,"y1":2,"x2":3,"y2":4}]' }]);
   for (const radius of [33, -1, 1.5]) assert.match((await tool.run(h, { ...at, item: '', count: 0, radius }) as { reason: string }).reason, /at most 32; nothing was changed/);
   assert.deepEqual([seen.length, tool.deadlineSeconds!({ radius: 5 }), tool.deadlineSeconds!({})], [2, 260, GROUND_DEADLINE_SECONDS]);
+});
+
+test('99 roboports: look_robots shows 60 and still records the read of the store', async () => {
+  const ports = Array.from({ length: 99 }, (_, i) => ({ ...VIEW.ports[0]!, position: { x: i * 50, y: 0 } }));
+  const bridge = { raw: async ({ code }: { code: string }) => {
+    const max = Number(/"max_ports":(\d+)/.exec(code)![1]);
+    return { ok: true, result: JSON.stringify({ ...VIEW, ports: ports.slice(0, max), chests: [], omitted: { ports: Math.max(0, ports.length - max), chests: 0 } }) };
+  } };
+  const memory = new Memory();
+  const h = { looks: { p: { bridge, name: 'a' }, memory }, openMap: async () => ({ ok: true }), closeMap: async () => {}, self: async () => ({ tick: 100 }) };
+  const r = await robotsTool().run(h as never, {}) as unknown as { roboports: unknown[]; omitted: { ports: number } };
+  assert.equal(r.roboports.length, 60);
+  assert.equal(r.omitted.ports, 39);
+  assert.equal(lastStore(memory, 100)?.v.ports.length, 99);
 });

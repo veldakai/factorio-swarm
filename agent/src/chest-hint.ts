@@ -50,6 +50,11 @@ export function lackingIn(input: Record<string, unknown>, r: ToolResult): Record
 
 /** Up to three chests, those with the most of what is lacking first, each with its place, what it held and how old the look is; "" when none is known. A chest that feeds a machine is left out. */
 export function chestsHolding(list: Chest[], lacking: Record<string, number>, from: Pos, tick: number): string {
+  return chestsText(chestsNamed(list, lacking, from), lacking, tick);
+}
+
+/** The chests chestsHolding names. */
+function chestsNamed(list: Chest[], lacking: Record<string, number>, from: Pos): Chest[] {
   const open = { ...lacking }, left = list.filter((c) => !c.feeds && Object.keys(lacking).some((i) => c.items[i])), out: Chest[] = [];
   const covers = (c: Chest) => Object.entries(open).reduce((n, [i, k]) => n + Math.min(c.items[i] ?? 0, k) / lacking[i]!, 0);
   const far = (c: Chest) => Math.hypot(c.x - from.x, c.y - from.y);
@@ -60,6 +65,10 @@ export function chestsHolding(list: Chest[], lacking: Record<string, number>, fr
     out.push(best);
     for (const i of Object.keys(open)) open[i] = Math.max(0, open[i]! - (best.items[i] ?? 0));
   }
+  return out;
+}
+
+function chestsText(out: Chest[], lacking: Record<string, number>, tick: number): string {
   return out.map((c) => `${c.name} at ${c.x}, ${c.y}: ${Object.keys(lacking).filter((i) => c.items[i]).map((i) => `${c.items[i]} ${i}`).join(' and ')} (seen ${ago((tick - c.tick) * 1000 / 60)})`).join('; ');
 }
 
@@ -90,10 +99,14 @@ function readyCraft(i: Record<string, unknown>, r: ToolResult, memory: Memory, l
   for (const s of bag) have.set(s.name, (have.get(s.name) ?? 0) + s.count);
   const chests = (lacking: Record<string, number>): InChests => {
     const holds: Record<string, number> = {};
-    for (const c of list) if (!c.feeds) for (const k of Object.keys(lacking)) holds[k] = Math.min(lacking[k]!, (holds[k] ?? 0) + (c.items[k] ?? 0));
-    return { text: chestsHolding(list, lacking, from, tick), holds };
+    const named = chestsNamed(list, lacking, from); // only what a named chest holds counts as ready
+    for (const c of named) for (const k of Object.keys(lacking)) holds[k] = Math.min(lacking[k]!, (holds[k] ?? 0) + (c.items[k] ?? 0));
+    return { text: chestsText(named, lacking, tick), holds };
   };
-  const text = readyText({ recipes, recipe: String(i.recipe), count: Number(i.count) || 1, craftable: r.craftable, bag: have, missing, chests, scrap: scrapOn(recipes, memory.surface), ...storeKnown(memory, Object.keys(missing), from, tick) });
+  const known = storeKnown(memory, Object.keys(missing), from, tick);
+  // bag-duty.ts just read what robots bring here: without anything from the last look at the store, that hint stands
+  if (/\bRobots bring /.test(said) && !Object.keys(known.store).length) return undefined;
+  const text = readyText({ recipes, recipe: String(i.recipe), count: Number(i.count) || 1, craftable: r.craftable, bag: have, missing, chests, scrap: scrapOn(recipes, memory.surface), ...known });
   return text && `${text}${r.repeat ? '. Do not repeat this craft before you have fetched them' : ''}`;
 }
 

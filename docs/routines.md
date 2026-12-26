@@ -3100,7 +3100,9 @@ the call was stopped halfway; the age said is then still that of the last real l
 
 A craft short of parts that lie ready names them first, with the calls: "the robots' store holds speed-module 50:
 bag_request speed-module 36, then craft assembling-machine-3 count 9" (the count of `bag_request` is what the bag shall then
-hold), and `take_from` for known chests. Raw parts are listed only for what lies ready nowhere. The store is the last look
+hold), and `take_from` for known chests. The craft count named is what the bag and these ready parts make. Only what the named
+chests hold counts as ready. With nothing known in the store, the robots' own `bag_request` hint stays instead. Raw parts are
+listed only for what lies ready nowhere, fewer of them when the text would pass 500 characters. The store is the last look
 at it on this planet in this run; never read, or older than 10 minutes, it says so and names `look_robots`. Unit tested only.
 
 ### Bodies as stock
