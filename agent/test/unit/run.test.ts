@@ -279,3 +279,25 @@ test('guardRejections: an unhandled rejection after the signal is ignored; befor
   assert.doesNotThrow(() => mine(new Error('halted: the run is stopping')));
   off();
 });
+
+test('the run wires the science line of the team, with the stock of the robots\' store, and refuses once to end a task for want of what lies there', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'charters'));
+    fs.writeFileSync(path.join(dir, 'charters', 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'g', title: 't', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } }] }));
+    const fh = fakeHands(), memory = new Memory(), now = { tick: 90, wall: Date.now() }, all = { free: 9, all: 9 };
+    const v = { ports: [], chests: [], omitted: { ports: 0, chests: 0 }, networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'calcite', count: 2400 }, { name: 'automation-science-pack', count: 7 }] }] };
+    (fh.hands.looks as any).p = { name: 'a1', bridge: { raw: async () => ({ ok: true, result: JSON.stringify(v) }) } };
+    memory.remember('research', 'me', { name: 'logistics', progress: 0.1 }, now);
+    memory.remember('production_10m', 'me', { frame: '10m', rows: [{ item: 'automation-science-pack', produced: 5, consumed: 9 }] }, now);
+    const seen: string[] = [], end = calls([['finish_task', { status: 'blocked', reason: 'the foundries need calcite', waits_for: 'calcite 300' }]]);
+    const answer = (request: unknown) => { seen.push(JSON.stringify(request)); return end; };
+    const t = deps(dir, new ScriptedModel([answer, answer, say('x'), say('x')] as any)), board = new Board(path.join(dir, 'board'));
+    await executeRun({ ...args, goal: undefined as any, charter: 'c', team: true, maxSteps: 8 }, { ...t.d, board, chartersDir: path.join(dir, 'charters'), connect: async () => ({ hands: fh.hands, close: () => {}, memory, tick: async () => 100 }) });
+    assert.match(seen[0]!, /science: for logistics the labs lack most automation-science-pack \(5 made, 9 used a minute, 7 in stock\)/);
+    assert.match(seen[1]!, /the task goes on: calcite is there: the robots' store on this planet holds 2,400 calcite: bag_request calcite 300/);
+    assert.equal(await board.researchRecord((r) => r.run?.name), 'logistics');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

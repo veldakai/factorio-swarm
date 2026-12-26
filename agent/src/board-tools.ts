@@ -23,6 +23,7 @@ import { chestsWith, mergeChests, ownChests, teamChests } from './chests.ts';
 import { bodiesWith } from './chest-hint.ts';
 import { askedFor, noteOffers, requestAnswer } from './request-chests.ts';
 import { journeyOf } from './passenger-tool.ts';
+import { storeAnswer } from './store.ts';
 
 /**
  * What each tool does to the world, for tools that do not declare it themselves (Tool.effect in tools.ts wins). Deny by default:
@@ -294,6 +295,7 @@ export function refusingIdleWait(reg: ToolRegistry, board: Board, agent: string,
 export function boardTools(board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): Tool[] {
   let posted = 0;
   let hinted = -Infinity; // when a request was last answered with what the agent can fetch itself
+  const inStoreSaid = new Map<string, number>(); // request, in its words -> when it was not sent because the robots' store holds it
   const sent: { key: string; at: number; text: string; request?: string }[] = []; // this agent's last three messages and requests
   /**
    * Whether the same words went out in the last three sends within REPEAT_TICKS (a plain message: numbers ignored; a request: numbers count,
@@ -380,6 +382,8 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         if (posted >= MAX_REQUESTS_PER_RUN) return { ok: false, reason: `you posted ${MAX_REQUESTS_PER_RUN} requests in this run: no more; work with what you have` };
         const chests = await requestChests(h, board, agent, gameTick, String(i.text));
         if (chests.enough && Date.now() - hinted > SEEN_MS / 5) { hinted = Date.now(); await chests.told('enough'); return { ok: false, reason: `not sent: the team's chests hold it already: ${chests.enough}. Walk there and take_from. If that is gone or too little, ask again.` }; }
+        const store = await storeAnswer(h, String(i.text)).catch(() => ({ enough: '', part: '' })), words = String(i.text).trim().toLowerCase();
+        if (store.enough && !(Date.now() - (inStoreSaid.get(words) ?? -Infinity) < SEEN_MS)) { inStoreSaid.set(words, Date.now()); return { ok: false, reason: `not sent: ${store.enough}. If that does not work, ask again.` }; }
         const lying = Date.now() - hinted > SEEN_MS / 5 ? seenLying((h as Partial<Hands>)?.looks?.memory as Memory | undefined, String(i.text)) : '';
         if (lying) { hinted = Date.now(); return { ok: false, reason: `not sent yet: you saw ${lying}. Fetching it yourself is mostly faster than asking and waiting, in chat too: walk there and take_from. If that is gone or too little, ask again.` }; }
         const bodies = await requestBodies(h, board, agent, gameTick, String(i.text));
@@ -388,7 +392,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         if (again) return { ok: false, reason: again };
         const r = await board.request(agent, tagPlaces(String(i.text)));
         if (r.ok) { posted++; noteRequest(r.request.id); if (chests.some) await chests.told('some'); } else sent.pop();
-        return r.ok ? { ok: true, request: r.request, ...(chests.some ? { in_chests: `a part of it lies here meanwhile: ${chests.some}` } : {}), ...(bodies.text && !bodies.enough ? { in_bodies: `a part of it lies in bodies of dead players (take_from character-corpse): ${bodies.text}` } : {}) } : r;
+        return r.ok ? { ok: true, request: r.request, ...(chests.some ? { in_chests: `a part of it lies here meanwhile: ${chests.some}` } : {}), ...(store.enough || store.part ? { in_store: store.enough || `a part of it is there meanwhile: ${store.part}` } : {}), ...(bodies.text && !bodies.enough ? { in_bodies: `a part of it lies in bodies of dead players (take_from character-corpse): ${bodies.text}` } : {}) } : r;
       },
     },
     {
