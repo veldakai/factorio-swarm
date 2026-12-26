@@ -14,6 +14,7 @@ import { readKind } from './launch-rocket.ts';
 import { readShip, whyWaits } from './ship-request.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import { cleanup } from '../cancel.ts';
+import { askedAgain } from '../asked-again.ts';
 import { leftPaused, loadStill, type Load, type Paused, mendGroups, readGroups, recordEmptied, recordOff, recordPaused, switchGroups, wasEmptied } from './ship-groups.ts';
 import { SLOTS_LUA, type Slot } from './request-window.ts';
 import { pickSignal, takeWire } from './wire.ts';
@@ -112,10 +113,23 @@ export const needOf = (ship: Layout | null, asked?: number, anyway = true, trip:
 
 type Eyes = Pick<Player, 'bridge' | 'name'>;
 export type GoHands = ViewHands & Pick<Player, 'type' | 'zoom' | 'wheel'>;
-export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dryRun?: boolean; minMagazines?: number; /** Depart now whatever is missing, also to a planet the ship was not proven for. The plan is the safe one all the same. */ goAnyway?: boolean; /** Only stay longer at the stop where it is: stops holds that one and its new wait. */ hold?: boolean; /** Between planets: fly back to the first stop named, when the magazines last. Without it nothing turns the ship. */ turnRound?: boolean };
+export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dryRun?: boolean; minMagazines?: number; /** Depart now whatever is missing, also to a planet the ship was not proven for. The plan is the safe one all the same. */ goAnyway?: boolean; /** Only stay longer at the stop where it is: stops holds that one and its new wait. */ hold?: boolean; /** Between planets: fly back to the first stop named, when the magazines last. Without it nothing turns the ship. */ turnRound?: boolean; /** What the team sent up by rocket lately, of every platform. */ launched?: Launched[] };
+/** One rocket: the game tick of its launch, the platform and the planet it stood over, and what it carried. */
+export type Launched = { tick: number; platform: string; over: string; items: Record<string, number> };
+/** So long a launch is looked for in the hub. */
+export const LAUNCHED_TICKS = 20 * 3600;
+/** The kinds sent to this platform over the planet where it is, not long ago, of which the hub holds none. */
+export function notAboard(launched: Launched[], platform: string, at: string, tick: number, stock: Record<string, number>): string[] {
+  const sent: Record<string, number> = {};
+  for (const l of launched) {
+    if (l.platform !== platform || l.over !== at || l.tick > tick || tick - l.tick > LAUNCHED_TICKS) continue; // a later tick: another game
+    for (const [n, k] of Object.entries(l.items)) sent[n] = (sent[n] ?? 0) + k;
+  }
+  return Object.entries(sent).filter(([n]) => !stock[n]).map(([n, k]) => `${k} ${n}`);
+}
 export type GoResult = ViewResult & {
   line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean;
-  fuel?: number; oxidizer?: number; thrusters?: Ready['thrusters']; turrets?: Ready['turrets']; hub_magazines?: number; /** What the hub must hold to leave where it is, as used in this call. */ min_magazines?: number;
+  fuel?: number; oxidizer?: number; thrusters?: Ready['thrusters']; turrets?: Ready['turrets']; hub_magazines?: number; /** With start true: what the hub holds, without the ship's critical spares. */ hub_cargo?: Record<string, number>; /** What the hub must hold to leave where it is, as used in this call. */ min_magazines?: number;
   /** The ready layout this ship is, when it is one. */ layout?: string;
   damaged?: string[]; /** What is missing or broken; line, note and reason say whether it holds the platform. */ not_ready?: string[]; note?: string;
   /** What endangers the ship: a full hub, a vital part badly damaged; each with the way out. */ warning?: string;
@@ -1007,6 +1021,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const inHub = await readHub(h), stock = totals(inHub?.stacks ?? []);
     const full = inHub && !inHub.free ? jammed(inHub, stock, totals(inHub.stacks.map((x) => ({ name: x.name, count: 1 }))), (await readKind(h, MAGAZINES[0])).stack) : '';
     ready.jammed = !!full;
+    if (o.start) res.hub_cargo = Object.fromEntries(Object.entries(stock).filter(([n]) => !(CRITICAL_SPARES as readonly string[]).includes(n)));
     if (full || hurt.length) res.warning = [full, hurtText(hurt, stock['repair-pack'] ?? 0)].filter(Boolean).join('. ');
     ready.hub_magazines = res.hub_magazines = sum(stock, MAGAZINES);
     if (ship) res.layout = ship.name;
@@ -1153,6 +1168,12 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (odd) refuse(`${odd}. Nothing was changed`);
     };
     refused();
+    const gone = o.start && now.at !== null ? notAboard(o.launched ?? [], res.platform!, now.at, below.tick, stock) : [];
+    if (gone.length) {
+      const gate = askedAgain(h.bridge, `aboard ${res.platform} ${now.at} ${gone.join()}`);
+      gate.note();
+      if (!gate.again) refuse(`not started, nothing was changed: not aboard ${res.platform}: ${gone.join(', ')}, sent up by rocket in the last ${LAUNCHED_TICKS / 3600} minutes, and the hub holds none now (the pad below may have taken it, see pad_request; a rocket still on its way takes about 35 s). To start all the same, make the same call again within 2 minutes`);
+    }
     if (wired && open.length && plain.some((x) => x.planet === HOME)) {
       await h.tap('toggle-menu');
       if (!(await until(() => readHub(h), (x) => x === null, 1500)).held) refuse(`the hub window did not close. Nothing was changed. ${again}`);

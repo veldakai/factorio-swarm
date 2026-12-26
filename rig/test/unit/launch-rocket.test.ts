@@ -68,11 +68,12 @@ test('the next step names what to bring, the pack, the platforms and the power',
 test('the destination list goes by letter, capitals alike', () => assert.deepEqual(listOrder(['zulu', 'i like trains', 'mike', 'Alpha']), ['Alpha', 'i like trains', 'mike', 'zulu']));
 
 /** Hands with a silo that never changes by itself; log holds every act. */
-function hands(o: { tick?: () => number; things?: unknown[]; open?: () => Opened; bag?: Record<string, number>; platforms?: Platform[]; none?: boolean; hub?: { stock: Record<string, number>; free: number; size: number }; alarm?: boolean; stuck?: boolean } = {}) {
+function hands(o: { tick?: () => number; things?: unknown[]; open?: () => Opened; bag?: Record<string, number>; platforms?: Platform[]; none?: boolean; hub?: { stock: Record<string, number>; free: number; size: number }; alarm?: boolean; stuck?: boolean; pads?: unknown[] } = {}) {
   // What the look into a platform's hub reads, by its Lua.
   const reply = (code: string): unknown => {
     if (code.includes('return tostring(game.tick)')) return o.tick?.() ?? 0;
     if (code.includes('physical_position')) return { health: 300, alerts: o.alarm ? [{ key: 'hit', d: 0, fresh: true, tick: 0 }] : [], now: 0 };
+    if (code.includes('cargo-landing-pad')) return o.pads ?? [];
     if (code.includes('cursor_ghost')) return { surface: 'platform-1', opened: 0, mode: 3, zoom: 1, tick: 1 };
     if (code.includes('q.surface.name')) return { name: 'platform-1' };
     if (code.includes('hub_main')) return o.hub ?? { stock: {}, free: 59, size: 59 };
@@ -317,9 +318,9 @@ const KINDS: Record<string, Kind> = {
   'space-platform-foundation': { stack: 100, weight: 20_000, lift: TON },
 };
 /** A silo whose rocket really holds what is loaded; its launch buttons are not there, so a full call ends just before the launch. */
-function loading(o: { bag: Record<string, number>; cargo?: Record<string, number>; hub?: { stock: Record<string, number>; free: number; size: number }; parts?: boolean; gone?: (item: string) => boolean }) {
+function loading(o: { pads?: unknown[]; bag: Record<string, number>; cargo?: Record<string, number>; hub?: { stock: Record<string, number>; free: number; size: number }; parts?: boolean; gone?: (item: string) => boolean }) {
   const cargo = { ...o.cargo }, bag = { ...o.bag };
-  const { h, log } = hands({ platforms: [mike], bag, hub: o.hub, open: () => { const w = silo(o.parts ? {} : { stage: 'rocket_ready', cargo }); w.inventories.cargo = inv(cargo); return w; } });
+  const { h, log } = hands({ platforms: [mike], bag, hub: o.hub, pads: o.pads, open: () => { const w = silo(o.parts ? {} : { stage: 'rocket_ready', cargo }); w.inventories.cargo = inv(cargo); return w; } });
   const raw = h.bridge.raw.bind(h.bridge);
   h.bridge.raw = (async (q: any) => {
     const item = q.code?.includes('p.stack_size') && Object.keys(KINDS).concat('unobtainium').find((n) => q.code.includes(n));
@@ -615,5 +616,30 @@ test('a full hub: no magazine fits in; a damaged thruster is named with the repa
   for (const [cargo, hub] of [[[{ item: 'repair-pack', count: 20 }], {}], [[], { 'repair-pack': 1 }]] as const) {
     const r = await launchRocket(hands({ ...toMike, things: hurt, bag: { 'repair-pack': 20 }, hub: { stock: hub, free: 50, size: 59 } }).h, { at, target: 'mike', cargo: [...cargo], dryRun: true });
     assert.match(r.warning!, /with repair-pack in it, about 12 health a second, one part after the other$/);
+  }
+});
+
+const PAD_ASKS = { x: 10, y: -4, item: 'pipe', count: 3000, has: 12 };
+const PIPES = { at, target: 'mike', cargo: { item: 'pipe', count: 100 } };
+
+test('the pad below asks for the cargo: not launched, nothing loaded, the way out named; the same call again goes through', async () => {
+  const t = loading({ bag: { pipe: 200 }, pads: [PAD_ASKS] });
+  const dry = await launchRocket(t.h, { ...PIPES, dryRun: true });
+  assert.match(dry.warning!, /at 10, -4 on nauvis asks for 3000 pipe/);
+  const r = await launchRocket(t.h, PIPES);
+  assert.equal(r.launched, false);
+  assert.match(r.reason!, /not launched, nothing was loaded: .*asks for 3000 pipe \(holds 12\).*pad_request x 10, y -4, item "pipe", count 0, then this same launch.*within 2 minutes/);
+  assert.deepEqual(t.acts(), []);
+  const again = await launchRocket(t.h, PIPES);
+  assert.doesNotMatch(again.reason ?? '', /asks for/);
+  assert.ok(t.acts().includes('insert 100 pipe'), t.acts().join());
+});
+
+test('a pad that asks for something else, and a planet without a pad, hold nothing back', async () => {
+  for (const pads of [[{ ...PAD_ASKS, item: 'iron-plate' }], []]) {
+    const t = loading({ bag: { pipe: 200 }, pads });
+    const r = await launchRocket(t.h, PIPES);
+    assert.doesNotMatch(`${r.reason} ${r.warning}`, /asks for/);
+    assert.ok(t.acts().includes('insert 100 pipe'), t.acts().join());
   }
 });

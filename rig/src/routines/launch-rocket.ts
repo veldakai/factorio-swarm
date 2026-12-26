@@ -10,6 +10,8 @@ import { platformBuild, type BuildHands } from './platform-build.ts';
 import { crowded, hubFull, hurtText, jammed, LEAST_FREE } from './platform-look.ts';
 import { MAGAZINE, PLATES_BETTER } from './platform-layout.ts';
 import { autoText, readAuto, type Auto } from './silo-auto.ts';
+import { readPadAsks, type PadAsk } from './pad-request.ts';
+import { askedAgain } from '../asked-again.ts';
 import { fromHere, type MapLook } from './ground-view.ts';
 import type { Player } from '../player.ts';
 import type { Entity, Pos } from '../senses.ts';
@@ -397,6 +399,11 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     const m = await h.openMap();
     if (!m.ok) refuse(`could not look at the list of platforms: ${m.reason}. Next: close_gui, then call again`);
     const seen = await readPlatforms(h);
+    // What the landing pad below the ship asks for: it takes that out of the hub again. Looked at while the map is open.
+    let asks: PadAsk[] = [];
+    if (o.target !== NEW_PLATFORM && seen.here) {
+      try { asks = await readPadAsks(h, seen.here); } catch (e) { res.note = `the landing pad's requests could not be read (${(e as Error).message})`; }
+    }
     await h.closeMap();
     /** The platforms in orbit here, of the list as just read. */
     const inOrbit = (now: Platforms): Platform[] => {
@@ -433,7 +440,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       }
       if (hub.plates_feed && kindsOf(o.cargo).some((c) => c.item === MAGAZINE)) res.advice = `${o.target} ${PLATES_BETTER}`;
       if (hub.slots) hubHas = { free: hub.slots.free, stock: hub.stock ?? {} };
-      else res.note = `the hub's free slots could not be read (${hub.reason ?? 'no count'})`;
+      else res.note = (res.note ? `${res.note}. ` : '') + `the hub's free slots could not be read (${hub.reason ?? 'no count'})`;
     }
 
     let s = await look();
@@ -477,7 +484,17 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       for (const [n, k] of Object.entries(items)) all[n] = (all[n] ?? 0) + k;
       warn(crowded(left, all, await slotsOf(all)));
     };
+    /** What the pad below would take straight back, in words with the way out, or ''. */
+    const padTakes = (): string => {
+      const items = cargo.length ? cargo.map((c) => c.item) : Object.keys(s.cargo);
+      const mine = asks.filter((a) => items.includes(a.item));
+      if (!mine.length || !here.some((p) => p.name === o.target)) return '';
+      const what = mine.map((a) => `the cargo-landing-pad at ${a.x}, ${a.y} on ${here[0].location} asks for ${a.count} ${a.item} (holds ${a.has})`).join(' and ');
+      const out = mine.map((a) => `pad_request x ${a.x}, y ${a.y}, item "${a.item}", count 0`).join(', then ');
+      return `${what}: what arrives on ${o.target} goes straight back down to it while it holds less. Way out: ${out}, then this same launch`;
+    };
     if (o.dryRun) {
+      warn(padTakes());
       const looked = !fresh && !LEAVING.has(s.stage) && !wrongTarget(), fault = looked ? check() : null;
       if (fault) refuse(fault);
       if (looked) await room();
@@ -492,6 +509,12 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     if (fresh && cargo.some((c) => c.item !== STARTER_PACK)) refuse(`a rocket for a new platform carries the ${STARTER_PACK} alone (it weighs the whole ton). Next: call again without cargo, then send ${names} with the next rocket to the platform by name`);
     const nowhere = wrongTarget();
     if (nowhere) refuse(nowhere);
+    const taken = padTakes();
+    if (taken) {
+      const gate = askedAgain(h.bridge, `pad ${o.target} ${at(o.at)} ${cargo.map((c) => `${c.item}:${c.count}`).join()}`);
+      gate.note();
+      if (!gate.again) refuse(`not launched, nothing was loaded: ${taken}. To send it all the same, make the same call again within 2 minutes`);
+    }
     if (!fresh && !cargo.length && !Object.keys(s.cargo).length) refuse('the rocket is empty and no cargo was named. Next: call again with cargo');
     if (LEAVING.has(s.stage)) {
       await h.closeGui();

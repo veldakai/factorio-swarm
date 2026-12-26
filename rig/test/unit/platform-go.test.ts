@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parseTree, scheduleList, scheduleNumber, schedulePane, schedulePart, type SchedulePart } from '../../src/layout.ts';
 import { readLayout, shipOf, type Layout } from '../../src/routines/platform-layout.ts';
 import { inputStop, stoppable } from '../../src/cancel.ts';
-import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, type GoOptions, type Wires, gunsUse, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop } from '../../src/routines/platform-go.ts';
+import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, type GoOptions, type Wires, gunsUse, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop, notAboard, LAUNCHED_TICKS } from '../../src/routines/platform-go.ts';
 
 const SHIPS = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ships-')), 'ships.json');
 process.env.FSWARM_SHIPS_FILE = SHIPS;
@@ -1775,4 +1775,27 @@ test('a stopped order and then another one: never a half-set plan on automatic, 
   }
   assert.ok(pairs > 100, String(pairs));
   assert.deepEqual(wrong, []);
+});
+
+test('cargo launched and gone: not started once, named as not aboard; the same call again starts it', async () => {
+  const f = fake({ stops: HERE, below: { goods: [], way: 0, tick: 90_000, waited: 0 } });
+  const launched = [{ tick: 89_000, platform: 'Pelican', over: 'nauvis', items: { 'plastic-bar': 2000 } }];
+  const input = { stops: [NAUVIS, VULCANUS], start: true, launched };
+  const r = await platformGo(f.h, input);
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /not aboard Pelican: 2000 plastic-bar.*same call again within 2 minutes/);
+  assert.ok(r.hub_cargo![MAG] > 0);
+  assert.deepEqual([f.s.automatic, f.s.history], [false, []]);
+  ended(f);
+  const again = await platformGo(f.h, input);
+  assert.equal(again.started, true, again.reason);
+});
+
+test('cargo launched and there, or launched long ago, to another ship, elsewhere or in another game: it starts and lists the hub', async () => {
+  const sent = (o: object) => ({ tick: 89_000, platform: 'Pelican', over: 'nauvis', items: { 'plastic-bar': 2000 }, ...o });
+  const f = fake({ stops: HERE, below: { goods: [], way: 0, tick: 90_000, waited: 0 } });
+  const r = await platformGo(f.h, { stops: [NAUVIS, VULCANUS], start: true, launched: [sent({ items: { [MAG]: 100 } }), sent({ tick: 90_000 - LAUNCHED_TICKS - 1 }), sent({ platform: 'Gull' }), sent({ over: 'fulgora' }), sent({ tick: 90_001 })] });
+  assert.equal(r.started, true, r.reason);
+  assert.equal(r.hub_cargo![MAG], 900);
+  assert.deepEqual(notAboard([sent({ tick: 90_000 - LAUNCHED_TICKS })], 'Pelican', 'nauvis', 90_000, {}), ['2000 plastic-bar']);
 });

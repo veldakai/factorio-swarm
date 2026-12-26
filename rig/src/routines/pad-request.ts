@@ -47,6 +47,17 @@ end
 if lp then for _, d in ipairs(lp.targeted_items_deliver) do if o.way[d.name] then o.way[d.name] = o.way[d.name] + d.count end end end
 return helpers.table_to_json(o)`;
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+/** The standing requests of your own landing pads on one planet, without opening them: what their windows show. */
+export const PAD_ASKS = SLOTS_LUA + `local P = game.get_player(A.player)
+local w, out = game.planets[A.planet], {}
+for _, z in ipairs(w and w.surface and w.surface.find_entities_filtered{name = 'cargo-landing-pad', force = P.force} or {}) do
+  local asks, has = {}, z.get_inventory(1)
+  for _, s in ipairs(z.get_logistic_sections().sections) do if s.active then for _, x in ipairs(slots(s)) do if prototypes.item[x.name] then asks[x.name] = (asks[x.name] or 0) + x.min end end end end
+  for n, k in pairs(asks) do if k > 0 then out[#out+1] = {x = z.position.x, y = z.position.y, item = n, count = k, has = has.get_item_count(n)} end end
+end
+return helpers.table_to_json(out)`;
+export type PadAsk = { x: number; y: number; item: string; count: number; has: number };
+export const readPadAsks = async (h: Pick<PadHands, 'bridge' | 'name'>, planet: string): Promise<PadAsk[]> => list<PadAsk>(await query(h.bridge, PAD_ASKS, { player: h.name, planet }));
 /** The pad window as it is open now; null when no pad is open. */
 export async function readPad(h: Pick<PadHands, 'bridge' | 'name'>): Promise<Pad | null> {
   const r = await query(h.bridge, OPEN_PAD, { player: h.name });

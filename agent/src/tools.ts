@@ -84,6 +84,7 @@ import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines
 import { actWith, buildHands, filterItems, limitSlots, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
 import { bodiesShown, unclaimedShown } from './unclaimed.ts';
+import { askedAgain } from '../../rig/src/asked-again.ts';
 import { beltLine, beltStakes, lineText, stakesText, supplyStakes, supplyText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
@@ -1074,21 +1075,18 @@ async function feedsPower(h: Hands, name: string, p: { x: number; y: number }): 
   return `not taken away yet: it belongs to the belt that keeps the BOILERS burning (${lineText(line)}). Without it the electricity goes. Put the replacement in place first; to take it all the same, call again`;
 }
 /** Who lives on a belt is told before it is cut, turned or given other items: the same call again within this time acts. */
-const USERS_AGAIN_MS = 2 * 60_000;
-const usersAsked = new WeakMap<object, Map<string, number>>();
 type Told = { reason?: string; unchecked?: true };
 async function tellUsers(h: Hands, changes: (BeltChange & { name: string })[]): Promise<Told> {
   const via = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } } | undefined)?.p;
   if (!changes.length || !via?.bridge || !via.name) return {};
-  const asked = usersAsked.get(via.bridge) ?? new Map<string, number>();
-  usersAsked.set(via.bridge, asked);
   // the change to the world alone: a model words its reason anew each time, and may take another tool
   const key = changes.map((c) => `${Math.floor(c.x)},${Math.floor(c.y)} ${c.name} ${c.dir}`).sort().join(';');
-  if (Date.now() - (asked.get(key) ?? -Infinity) <= USERS_AGAIN_MS) return {};
+  const gate = askedAgain(via.bridge, key);
+  if (gate.again) return {};
   let text: string | undefined;
   try { text = stakesText(await beltStakes(via.bridge, via.name, changes)); } catch { return { unchecked: true }; }
   if (!text) return {};
-  asked.set(key, Date.now());
+  gate.note();
   return { reason: `not done yet: ${text}. To do it all the same, make the same call again within 2 minutes` };
 }
 const UNTOLD = 'the belt could not be followed: who lives on it was not checked';
@@ -1099,14 +1097,13 @@ const SUPPLIER = /inserter$|loader(-1x1)?$/;
 async function tellSupply(h: Hands, name: string, p: { x: number; y: number }): Promise<Told> {
   const via = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } } | undefined)?.p;
   if (!via?.bridge || !via.name) return {};
-  const asked = usersAsked.get(via.bridge) ?? new Map<string, number>();
-  usersAsked.set(via.bridge, asked);
   const key = `supply ${Math.floor(p.x)},${Math.floor(p.y)} ${name}`;
-  if (Date.now() - (asked.get(key) ?? -Infinity) <= USERS_AGAIN_MS) return {};
+  const gate = askedAgain(via.bridge, key);
+  if (gate.again) return {};
   let text: string | undefined;
   try { const s = await supplyStakes(via.bridge, via.name, p, name); text = s && supplyText(name, s); } catch { return { unchecked: true }; }
   if (!text) return {};
-  asked.set(key, Date.now());
+  gate.note();
   return { reason: `not done yet: ${text}. To do it all the same, make the same call again within 2 minutes` };
 }
 /** An inserter or loader this agent placed itself in the last 10 minutes it may take up again without being asked what it supplies. */

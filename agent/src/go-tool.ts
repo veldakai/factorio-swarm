@@ -3,6 +3,7 @@
 import { platformGo, DEFAULT_WAIT, GO_SECONDS, HUB_MAGAZINES, LOAD_WAIT, PLATFORM_GO, type GoHands, type Stop } from '../../rig/src/routines/platform-go.ts';
 import { loose, zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
+import { readLaunches } from './launch-record.ts';
 
 const FORM = '{"planet": "vulcanus", "item": "plastic-bar", "count": 2000}';
 const unjson = (v: unknown): unknown => {
@@ -67,8 +68,9 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     const min = given(i.min_magazines) && Number(i.min_magazines) !== 0 ? Number(i.min_magazines) : undefined; // 0 is what a model sends for a field it does not use
     if (min !== undefined && !(Number.isInteger(min) && min >= 0)) return { ok: false, reason: '"min_magazines" must be a whole number; nothing was changed' };
     try {
+      const launched = String(i.start) === 'true' ? readLaunches(h) : [];
       return await go(powerHands(h) as unknown as GoHands, {
-        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.turn_round) === 'true' ? { turnRound: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}),
+        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.turn_round) === 'true' ? { turnRound: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}), ...(launched.length ? { launched } : {}),
       }) as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);

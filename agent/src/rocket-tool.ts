@@ -1,5 +1,7 @@
 // The launch_rocket tool: the silo's state, cargo, the launch and the platform it makes (rig/src/routines/launch-rocket.ts).
 import { launchRocket, LAUNCH, LAUNCH_SECONDS, MAX_WAIT_SECONDS, NEW_PLATFORM, STARTER_PACK, type Cargo, type LaunchHands } from '../../rig/src/routines/launch-rocket.ts';
+import * as senses from '../../rig/src/senses.ts';
+import { noteLaunch } from './launch-record.ts';
 import { powerHands } from './hands-guard.ts';
 import { loose, zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 
@@ -59,10 +61,17 @@ export const rocketTool = (watch: NonNullable<Tool['watch']>, launch: typeof lau
     const read = cargoList(i.cargo, i.count);
     if ('error' in read) return { ok: false, reason: read.error };
     try {
-      return await launch(Object.assign(powerHands(h), { looks: h.looks }) as unknown as LaunchHands, {
-        at: { x: Number(i.x), y: Number(i.y) }, target: String(i.target).trim() || NEW_PLATFORM, dryRun: i.dry_run === true,
+      const hands = Object.assign(powerHands(h), { looks: h.looks }) as unknown as LaunchHands, target = String(i.target).trim() || NEW_PLATFORM;
+      const r = await launch(hands, {
+        at: { x: Number(i.x), y: Number(i.y) }, target, dryRun: i.dry_run === true,
         cargo: read.cargo, waitSeconds: waitOf(i.wait_seconds),
-      }) as unknown as ToolResult;
+      });
+      if (r.launched && target !== NEW_PLATFORM && r.on_board) {
+        // The rocket is gone whatever the note does: a failure is said, not thrown.
+        try { noteLaunch(h, { tick: await senses.tick(hands.bridge), platform: target, over: r.platform?.location ?? '', items: r.on_board }); }
+        catch (e) { r.note = [r.note, `this launch could not be noted for platform_go (${(e as Error).message})`].filter(Boolean).join('. '); }
+      }
+      return r as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'inventory', 'map']) h.looks.changed(k);
       h.looks.memory?.invalidate('byhand');

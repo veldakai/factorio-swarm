@@ -59,7 +59,7 @@ import { readField, readPower } from './routines/kill-demolisher.ts';
 import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
-import { readPad } from './routines/pad-request.ts';
+import { readPad, readPadAsks } from './routines/pad-request.ts';
 import { readWire } from './routines/wire-sense.ts';
 import { WIRE_HAND } from './routines/wire.ts';
 import { readBag, readTrash } from './routines/bag-request.ts';
@@ -321,6 +321,7 @@ export const READS: SenseRead[] = [
   read('routines/orbital-drop.ts', 'readHub', (s) => readHub(hands(s))),
   read('routines/orbital-drop.ts', 'readLanding', (s) => readLanding(hands(s), 'nauvis')),
   read('routines/pad-request.ts', 'readPad', (s) => readPad(hands(s))),
+  read('routines/pad-request.ts', 'readPadAsks', (s) => readPadAsks(hands(s), 'nauvis')),
   read('routines/wire-sense.ts', 'readWire', (s) => readWire(hands(s), { name: 'inserter', position: { x: 2.5, y: 0.5 } }, { name: 'buffer-chest', position: { x: 3.5, y: 0.5 } }, 'red')),
   read('routines/wire.ts', 'touch', (s) => lua(s, WIRE_HAND)),
   read('routines/bag-request.ts', 'readTrash', (s) => readTrash(hands(s))),
