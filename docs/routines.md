@@ -1885,7 +1885,7 @@ that a setting is made from where the character stands. Status: proven against a
 | Rule | Detail |
 |---|---|
 | Place | may be rounded: any point on the thing will do |
-| Watch | as in [platform_build](#platform_build): an attack within 25 tiles of the character, health or shield lost during the call, or a stop ends the call at once, without a walk. Each call starts with a memory of its own |
+| Watch | as in [platform_build](#platform_build): an attack within 25 tiles of the character, health or shield lost during the call, or a stop ends the call at once, without a walk. An attack that lasts stops one call; after that only a newer, nearer one does |
 | Stopped half way | the reason says why it stopped and, when the old setting is not back, what stands now |
 | End | window closed and map left, however the call ends |
 | Time | 40 s for one try, two tries |

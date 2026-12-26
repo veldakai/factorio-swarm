@@ -185,6 +185,17 @@ test('an attack while an undo fails: both are said', async () => {
   assert.doesNotMatch(r.reason!, /stopped:/);
 });
 
+test('a lasting attack stops one call and not the next; a newer, nearer one stops again', async () => {
+  const f = fake(), call = () => fromHere(f.h, f.looks, CHEST, gesture()), alert = (x: number, d: number) => ({ key: `entity_under_attack ${x} 0`, d, fresh: true, tick: 990 });
+  f.s.alerts = [alert(20, 20)];
+  assert.equal((await call()).interrupted, 'alarm');
+  assert.deepEqual(await call(), { ok: true, set: 'steel-chest', from_map: true });
+  f.s.alerts = [alert(20, 20), alert(10, 10)];
+  assert.equal((await call()).interrupted, 'alarm');
+  assert.equal((await call()).ok, true);
+  left(f);
+});
+
 test('lower health than at the last call is no reason to refuse; health falling during a call stops it', async () => {
   const f = fake();
   assert.equal((await fromHere(f.h, f.looks, CHEST, gesture())).ok, true);

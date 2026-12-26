@@ -30,6 +30,9 @@ type Answer = { ok: boolean; reason?: string; next?: string };
 /** from_map: done from the map, the character stayed where it was. not_from_map: why it could not be, so somebody has to walk. */
 export type FromMap = { from_map?: true; not_from_map?: string; interrupted?: StopReason };
 
+/** What ground calls remember of attacks, apart from what the ship tools share: an attack that lasts stops one call, not every one. */
+const ground: Watched = new WeakMap();
+
 /** The same hands with some of them replaced. */
 export const withHands = <H extends object>(h: H, over: Partial<Record<keyof H, unknown>>): H => new Proxy(h, {
   get(target, k) {
@@ -44,7 +47,7 @@ const same = (a: { name: string; position: Pos } | null, e: Spot): boolean => !!
  * Runs a gesture on the window of an own thing: with the character's hands when it is in reach, else from the map. It is to open the
  * window by h.openEntity and close it by h.closeGui. When the place is not in sight, or the map did not work twice, the answer is the
  * one of the hands ("out of reach") with not_from_map, and the caller may walk. An attack or a stop ends the call without a walk.
- * What the character's health was and which attack stopped a call is remembered for this call only.
+ * Which attack stopped a call is remembered for the next ground calls; health and shield count only within a call.
  */
 export async function fromHere<H extends GroundHands, R extends Answer>(h: H, looks: MapLook | undefined, e: Spot, gesture: (h: H) => Promise<R>): Promise<R & FromMap> {
   // A map left open on a ship or another planet: what stands at the place there is not meant.
@@ -53,10 +56,11 @@ export async function fromHere<H extends GroundHands, R extends Answer>(h: H, lo
   if (near.ok || !looks || !TOO_FAR.some((w) => near.reason?.includes(w))) return near;
   // The place may be rounded: the thing is found as the hands find it (Player.inReach).
   const [thing = e] = await h.nearby(0.1, { center: e.position, names: [e.name], limit: 1 }).catch(() => []);
-  const watched: Watched = new WeakMap();
+  const was = ground.get(h.bridge);
+  if (was) ground.set(h.bridge, { ...was, health: null, shield: null });
   let why = '';
   for (let i = 0; i < TRIES; i++) {
-    const r = await onMap(h, looks, e, { name: thing.name, position: thing.position }, watched, gesture);
+    const r = await onMap(h, looks, e, { name: thing.name, position: thing.position }, ground, gesture);
     if ('answer' in r) return r.answer;
     why = r.why;
     if (r.unseen) break;
