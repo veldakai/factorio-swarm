@@ -10,6 +10,7 @@ import { contradicted, knownLines, knownNames, knownSignature, knownThings, stal
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import type { ScienceJob } from './science.ts';
 import type { Reflection } from './reflect-run.ts';
+import { ordersBeside } from './reflect.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import type { Chest } from './chests.ts';
 import { itemsOf, lookedLongAgo, madeItem, madeOn, noteBlocked, noteMade, restsFor, type Planets } from './planets.ts';
@@ -421,7 +422,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const drop = () => { o.signal?.removeEventListener('abort', onAbort); o.filler?.setFocus(undefined); o.filler?.setJobs?.(undefined); };
   /** A model turn (turn.ts). After a result with which the run cannot go on it ends here, the same for every kind of turn. */
   const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions & { /** The order this task is for ("ID: text"). */ order?: string; /** A wait of the task was ended or refused for a newer order. */ onNamed?: () => void; /** Nothing of the last look back stands in it. */ bare?: boolean } = {}): Promise<TurnResult> => {
-    const posted = o.posted ?? o.orders, note = orderNote, { order: own, onNamed, bare, ...rest } = opts, seen = o.stay && !bare && kind !== 'stuck_chat' ? o.reflect?.lines() ?? [] : [], full = [...(note ? [note] : []), text, ...seen].join('\n');
+    const posted = o.posted ?? o.orders, note = orderNote, { order: own, onNamed, bare, ...rest } = opts, seen = o.stay && !bare && kind !== 'stuck_chat' && !o.stay.stopped?.() ? o.reflect?.lines() ?? [] : [], full = [...(note ? [note] : []), text, ...seen].join('\n');
     orderNote = undefined;
     const r = await turns.modelTurn(kind, full, { ...rest, ...(posted ? { ordered: orderWatch({ posted, ...(o.orders ? { open: o.orders } : {}), known: knownOrders, ...(own ? { own, untried: async (xs: string[]) => (await awake(xs)).filter((x) => !pace.tried(x)).sort(byWork(xs)), ...(onNamed ? { onNamed } : {}) } : {}), ...(o.fighting ? { fighting: o.fighting } : {}) }) } : {}) });
     if (r.kind === 'ordered') orderNote = r.why;
@@ -1046,14 +1047,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const lookBack = async (): Promise<void> => {
     if (!o.reflect || !o.stay || killed) return;
     const calm = async (): Promise<boolean> => !killed && !o.fighting?.() && !await o.attack?.pending().catch(() => true) && !await urgentWaits() && !await o.powerOut?.().catch(() => true) && !await turns.deadNow();
-    await o.reflect.between({ tick: await gameTick(), calm, ...(turns.low ? { low: turns.low } : {}) });
+    let tick: number;
+    try { tick = await o.clock.tick(); } catch { return; } // a tick of before would look like an older save
+    await o.reflect.between({ tick, calm, ...(turns.low ? { low: turns.low } : {}) });
   };
-  /** What the agent decided in its look back, as a task of its own: no order is to be worked now. */
+  /** What the agent decided in its look back, as a task of its own: no order is to be worked now. None while the owner's stop holds or aboard a platform. */
   const ownTurn = async (): Promise<boolean> => {
-    const own = o.stay && !killed && !await dropped() ? o.reflect?.task() : undefined;
+    if (!o.reflect || !o.stay || killed || o.stay.stopped?.() || off()?.aboard || await dropped()) return false;
+    const own = o.reflect.task(await gameTick());
     if (!own) return false;
     own.begun();
-    const r = await modelTurn('help', [`${await identity()}${own.text}`, ...await openDuties(false)].join('\n'), { attributes: { 'swarm.reflect_task': true }, bare: true });
+    const r = await modelTurn('help', [`${await identity()}${own.text}`, ...ordersBeside(await orderTexts()), ...await openDuties(false)].join('\n'), { attributes: { 'swarm.reflect_task': true }, bare: true });
     if (ranItsCourse(r)) own.ended(r.kind === 'claim' ? r.claim : undefined);
     if (!killed) await check();
     return true;

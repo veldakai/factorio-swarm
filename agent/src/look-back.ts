@@ -62,11 +62,13 @@ export type Records = {
   /** When an agent was seen on which surface: from its first record there to the last one before it was seen elsewhere. */
   surfaces: Of<{ t: number; until: number; surface: string }>;
   deaths: { t: number; agent: string; at?: Pos }[]; nests: NestLook[]; gone: (Pos & { t: number; surface: string })[];
+  /** By order and agent ("p1 ada"): what its last task named that it waits for, and what it said at its end. */
+  asked: Map<string, { t: number; waits?: string; said?: string }>;
   orders: Map<string, Order>; removed: Map<string, number>; reports: { t: number; agent: string; id: string; status: string }[];
 };
 
 export const emptyRecords = (): Records => ({
-  calls: new Map(), tasks: new Map(), made: new Map(), answers: new Map(), surfaces: new Map(), deaths: [], nests: [], gone: [], orders: new Map(), removed: new Map(), reports: [],
+  calls: new Map(), tasks: new Map(), made: new Map(), answers: new Map(), surfaces: new Map(), deaths: [], nests: [], gone: [], asked: new Map(), orders: new Map(), removed: new Map(), reports: [],
 });
 
 const push = <T>(m: Of<T>, k: string, v: T): void => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
@@ -123,6 +125,10 @@ function toolCall(tool: string, a: Record<string, AttrValue>, start: number, end
 /** One line of the board log (events.jsonl). */
 export function takeEvent(r: Records, e: Record<string, unknown>): void {
   const t = Number(e.at), agent = String(e.agent ?? ''), surface = String(e.surface ?? 'nauvis');
+  if (e.kind === 'order_noted') { // written straight after what the same task waits for, if it named something
+    const k = `${e.plan} ${agent}`, waits = r.asked.get(k);
+    r.asked.set(k, { t, ...(waits && t - waits.t < 1000 && !waits.said ? { waits: waits.waits! } : {}), said: String(e.text ?? '') });
+  }
   if (['touch', 'message', 'order_noted', 'making'].includes(String(e.kind))) {
     const last = of(r.surfaces, agent).at(-1);
     if (last?.surface === surface) last.until = t; else push(r.surfaces, agent, { t, until: t, surface });
@@ -131,6 +137,7 @@ export function takeEvent(r: Records, e: Record<string, unknown>): void {
     if (m) r.orders.set(String(e.plan), { id: String(e.plan), to: m[1]!, t, text: m[2]! });
   } else if (e.kind === 'plan_removed') r.removed.set(String(e.plan), t);
   else if (e.kind === 'order_reported') r.reports.push({ t, agent, id: String(e.plan), status: String(e.status) });
+  else if (e.kind === 'order_waits') r.asked.set(`${e.plan} ${agent}`, { t, waits: String(e.waits_for ?? '') });
   else if (e.kind === 'attack_answer') { const at = isPos(e.x, e.y); if (at) push(r.answers, agent, { ...at, t, surface }); }
 }
 
@@ -379,14 +386,15 @@ function nestGoal(text: string): (Pos & { planet?: string }) | undefined {
   return { x: first.x, y: first.y, ...(planet ? { planet } : {}) };
 }
 
-/** The number of an order, only when it is certain: its text has one goal with a number (a rate of one item, or one nest) and the agent's own looks on that planet show it. */
-function numberOf(r: Records, agent: string, at: number, o: OrderFact): GoalNumber | undefined {
+type Look = { t: number; v: string };
+/** The number of an order with the looks that showed it, only when it is certain: its text has one goal with a number (a rate of one item, or one nest) and the agent's own looks on that planet show it. A rate has one for each window it was looked at with, the last one first. */
+function looksAt(r: Records, agent: string, at: number, o: OrderFact): { what: string; looks: Look[] }[] {
   const text = CALLED.reduce((s, [a, b]) => s.replace(a, b), o.text.toLowerCase().replace(/\s+/g, ' ')), rate = rateGoal(text), nest = nestGoal(text);
-  if (!rate === !nest) return undefined;
+  if (!rate === !nest) return [];
   // a planet the goal names, else the one the order begins with, else where its agent was: an order is for that planet (board.ts)
   const was = knownSurface(r, agent, o.given), names: string[] = text.match(new RegExp(`\\b${PLANET}\\b`, 'g')) ?? [];
   const planet = (rate ?? nest)!.planet ?? new RegExp(`^(?:now )?(${PLANET})[,:]`).exec(text)?.[1] ?? (names.length && !names.includes(was ?? '') ? undefined : was);
-  if (!planet) return undefined;
+  if (!planet) return [];
   if (nest) {
     const seen = r.nests.filter((l) => l.by === agent && l.t <= at && knownSurface(r, agent, l.t) === planet).sort((a, b) => a.t - b.t).flatMap((l) => {
       const n = l.nests.filter((n) => dist(n, nest) < SAME_NEST).sort((a, b) => dist(a, nest) - dist(b, nest))[0];
@@ -397,19 +405,17 @@ function numberOf(r: Records, agent: string, at: number, o: OrderFact): GoalNumb
       const all = last.n.spawners + last.n.worms, gone = r.gone.filter((g) => g.surface === planet && g.t > last.t && g.t <= at && dist(g, last.n) <= GONE_TILES);
       if (gone.length) seen.push({ n: last.n, t: Math.max(...gone.map((g) => g.t)), v: gone.length >= all ? 'gone' : `${gone.length} of its ${all} buildings gone` });
     }
-    const values = thenAndNow(seen, at);
-    return values && { order: o.id, what: `nest near ${nest.x},${nest.y} on ${planet}`, ...values };
+    return [{ what: `nest near ${nest.x},${nest.y} on ${planet}`, looks: seen }];
   }
   const looks = of(r.made, agent).filter((l) => l.t <= at && knownSurface(r, agent, l.t) === planet).sort((a, b) => a.t - b.t);
   const item = [rate!.item, rate!.item.replace(/s$/, '')].find((i) => looks.some((l) => i in l.perMinute));
-  if (!item) return undefined;
+  if (!item) return [];
   const shown = looks.filter((l) => item in l.perMinute); // an item the look leaves out is not zero: the list is cut
   // the same window (1m, 10m, ...) then and now, else the two cannot be compared; the one looked at last goes first
-  return best([...new Set(shown.map((l) => l.frame).reverse())].flatMap((frame): GoalNumber[] => {
-    const values = thenAndNow(shown.filter((l) => l.frame === frame).map((l) => ({ t: l.t, v: String(l.perMinute[item]!) })), at);
-    return values ? [{ order: o.id, what: `${item} made per minute on ${planet} (window ${frame})`, ...values }] : [];
-  }));
+  return [...new Set(shown.map((l) => l.frame).reverse())].map((frame) => ({ what: `${item} made per minute on ${planet} (window ${frame})`, looks: shown.filter((l) => l.frame === frame).map((l) => ({ t: l.t, v: String(l.perMinute[item]!) })) }));
 }
+const numberOf = (r: Records, agent: string, at: number, o: OrderFact): GoalNumber | undefined =>
+  best(looksAt(r, agent, at, o).flatMap((n): GoalNumber[] => { const values = thenAndNow(n.looks, at); return values ? [{ order: o.id, what: n.what, ...values }] : []; }));
 /** The first that is known then and now, else then and later, else any. */
 const best = (l: GoalNumber[]): GoalNumber | undefined => l.find((n) => n.then && n.now) ?? l.find((n) => n.then && n.last) ?? l[0];
 
@@ -455,6 +461,24 @@ export function facts(r: Records, agents: string[], at: number): Facts {
   return { at, hour: agents.map((a) => hourOf(r, a, at, all.get(a)!.spent)), repeats, misuse: wrong.filter(([, n]) => n), holes: team.flatMap((a) => holesOf(r, a, at)) };
 }
 
+/** The open orders of the lead and the players at a time, the newest first; to: whom each is for. */
+export const openOrders = (r: Records, at: number): { id: string; to: string; t: number; text: string }[] =>
+  [...r.orders.values()].filter((o) => o.t <= at && !((r.removed.get(o.id) ?? Infinity) <= at) && !r.reports.some((x) => x.id === o.id && x.agent === o.to && x.t <= at)).sort((a, b) => b.t - a.t);
+
+/** Where the agent knows a nest to be, on the surface it is on. */
+export const nestsKnown = (r: Records, agent: string, at: number): Pos[] => nestsAt(r, surfaceAt(r, agent, at), at).map((n) => ({ x: Math.round(n.x), y: Math.round(n.y) }));
+
+/** Every "x,y" in a text. */
+export const pointsIn = (text: string): Pos[] => [...text.matchAll(/(-?\d+(?:\.\d+)?), ?(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+/** Building this near (tiles) to a place a step names is work on that step. */
+const STEP_TILES = 40;
+/** Whether the agent began a step since then: it built or fought at a place the step names, or called a tool the step names, and that did not fail. */
+export function begunSince(r: Records, agent: string, step: string, from: number, at: number): boolean {
+  const places = pointsIn(step), tools: string[] = step.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
+  return of(r.calls, agent).some((c) => c.start >= from && c.end <= at && c.fail === undefined && !c.cut
+    && (tools.includes(c.tool.replace(/^tool /, '')) || ((c.kind === 'build' || c.kind === 'nest') && !!c.at && places.some((p) => dist(p, c.at!) <= STEP_TILES))));
+}
+
 // ----- one number, to be read again later -----
 
 /** goal: the number of the goal; place: agent minutes an hour the team spends on this kind of work there; fail: times an hour the same failure came; own: the agent's own minutes an hour of a kind; deaths: its own, an hour. */
@@ -475,9 +499,9 @@ export function gauge(r: Records, agent: string, g: Gauge, from: number, at: num
   const hours = (at - from) / HOUR, inside = (t: number) => t >= from && t < at;
   if (at - from < GAUGE_MIN) return undefined;
   if (g.k === 'goal') {
-    const n = hourOf(r, agent, at, []).number, text = n?.what === g.what ? n.now ?? n.last : undefined, seen = /\((\d\d):(\d\d)\)$/.exec(text ?? '');
-    const minutesAgo = seen ? (Math.floor(at / MIN) - (Number(seen[1]) * 60 + Number(seen[2])) + 1440) % 1440 : Infinity;
-    return text && minutesAgo <= (at - from) / MIN ? figure(text) : undefined;
+    const n = ordersOf(r, agent, at).slice(0, 3).flatMap((o) => looksAt(r, agent, at, o)).find((n) => n.what === g.what);
+    const seen = (n?.looks ?? []).filter((l) => inside(l.t)).flatMap((l) => figure(l.v) ?? []);
+    return !seen.length ? undefined : /^nest /.test(g.what) ? seen.at(-1) : seen.reduce((a, b) => a + b, 0) / seen.length; // a rate: the mean of the looks in this time
   }
   if (g.k === 'deaths') return r.deaths.filter((d) => d.agent === agent && inside(d.t)).length / hours;
   if (![...r.calls.values()].some((l) => l.some((c) => inside(c.end)))) return undefined; // no record is not "none"

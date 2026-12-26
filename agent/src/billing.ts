@@ -16,7 +16,7 @@ import { TwoModels } from './two-models.ts';
 
 export type Claude = {
   model: Model; reflexes: ReflexProvider; /** The next stronger model for a reflex the first gave no answer to (an owner's chat line). */ strongReflexes?: ReflexProvider; planModel?: PlanModel;
-  /** The question of the look back (reflect.ts), to the agent's everyday model. */ reflect?: AskReflect;
+  /** The question of the look back (reflect.ts), to the agent's everyday model, the full one to that of its settings. */ reflect?: AskReflect;
   /** Set while the plan has no room: Budget asks it before every step. */ hold?: BudgetHold;
   /** Fails with a clear line before anything touches the game. */ ready(): Promise<void>;
   /** For the end of the run. */ lines(): string[];
@@ -42,11 +42,10 @@ export const cliPlanModel = (c: Common, model: string = PLANNER_MODEL): PlanMode
 
 /** A look back: the agent's own model in a short process of its own, so the conversation of its task is not touched. */
 export const REFLECT_MAX_TOKENS = 4000;
-export const cliReflect = (c: Common, model: string): AskReflect => (system, user, signal) =>
+export const cliReflect = (c: Common, everyday: string): AskReflect => (system, user, signal, model = everyday) =>
   askJson({ ...c, model, effort: 'low', maxTokens: REFLECT_MAX_TOKENS, timeoutMs: ASK_MS }, { system, user, schema: REFLECT_SCHEMA }, signal);
-const apiReflect = (model: string): AskReflect => {
-  const m = new AnthropicModel({ model, effort: 'low', maxTokens: REFLECT_MAX_TOKENS, timeoutMs: ASK_MS });
-  return async (system, user, signal) => { const r = await m.call({ system: `${system}\n\nAnswer with one JSON object of this schema and nothing else: ${JSON.stringify(REFLECT_SCHEMA)}`, tools: [], messages: [{ role: 'user', content: user }] }, signal); return { text: textOf(r.content), usage: r.usage, model: r.model }; };
+const apiReflect = (everyday: string): AskReflect => async (system, user, signal, model = everyday) => {
+  const m = new AnthropicModel({ model, effort: 'low', maxTokens: REFLECT_MAX_TOKENS, timeoutMs: ASK_MS }), r = await m.call({ system: `${system}\n\nAnswer with one JSON object of this schema and nothing else: ${JSON.stringify(REFLECT_SCHEMA)}`, tools: [], messages: [{ role: 'user', content: user }] }, signal); return { text: textOf(r.content), usage: r.usage, model: r.model };
 };
 
 export function claudeFor(o: ClaudeOptions): Claude {
