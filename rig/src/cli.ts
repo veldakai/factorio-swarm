@@ -43,6 +43,10 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          runs of a play session, spans in a time window (no game, no credentials)
   swarm flow TRACE [--json]              idle share by cause, model latency, stalls and decision kinds of a recorded run
                                          (TRACE: run id, run directory or agent trace file; no game, no credentials)
+  swarm look-back AGENT [--at TIME] [--name GAME] | --team [--at TIME] [--name GAME]
+                                         the facts of an agent's (or the team's) last hour from the records: goal and its number, time per kind of
+                                         work, the team's repeats of 6 hours by cost, nests near attacked places; TIME: HH:MM (UTC) or
+                                         2026-12-26T05:00Z; reads files only (docs/team.md)
   swarm client call <agent> '<json>'       raw bridge request
   swarm calc ITEM --rate N [--machines burner|basic|electric]   machines, raw inputs, power for a rate per minute
   swarm calc --tech NAME [--upto]        science packs a technology costs; swarm data dump refreshes data/gamedata.json
@@ -482,6 +486,14 @@ async function traceCmd(target: string | undefined, rest: string[]): Promise<voi
   for (const line of traceQuery(target, sub, { name, json: a.flags.json === true, from: num('from'), to: num('to'), tracesDir: path.join(MAIN_ROOT, 'runtime', 'traces'), playDir: path.join(MAIN_ROOT, 'runtime', 'play') })) console.log(line);
 }
 
+/** swarm look-back AGENT [--at TIME] [--team] [--name GAME] */
+async function lookBackCmd(rest: string[]): Promise<void> {
+  const a = parseArgs(rest, ['team']), team = a.flags.team === true;
+  if (a.pos.length !== (team ? 0 : 1) || Object.keys(a.flags).some((k) => !['team', 'at', 'name'].includes(k))) throw new Error('usage: swarm look-back AGENT [--at TIME] [--name GAME] | --team [--at TIME] [--name GAME]');
+  const { lookBack } = await import('../../agent/src/look-back-read.ts');
+  for (const line of await lookBack({ agent: a.pos[0], team, at: flag(a, 'at'), name: flag(a, 'name'), runtime: path.join(MAIN_ROOT, 'runtime') })) console.log(line);
+}
+
 async function main(argv: string[]): Promise<void> {
   const warn = testRootWarning();
   if (warn) console.error(warn);
@@ -501,6 +513,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'agent') await agentCmd(sub, rest);
   else if (cmd === 'reflex') await reflexCmd(sub, rest);
   else if (cmd === 'flow') await flowCmd(sub, rest);
+  else if (cmd === 'look-back') await lookBackCmd(argv.slice(1));
   else if (cmd === 'trace') await traceCmd(sub, rest);
   else if (cmd === 'play') await (await import('./play-run.ts')).playCommand(sub, rest);
   else if (cmd === 'calc') (await import('./calccmd.ts')).calcCommand(argv.slice(1));

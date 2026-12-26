@@ -268,6 +268,31 @@ What agents carry by hand to the same place again and again becomes one build jo
 | End | `board_done`. Failed, or still open after 4 turns (a turn that ends in a death counts): given up, with the reason; none for the same item and kind of machine on that surface for 2 hours. Done: only new loads count there, and the next cell may get its job. Ledger and job survive a restart |
 | Turrets that refused | A gun turret that took no rounds (full, or better ones in it) is on the board as refusing. Nobody goes there with ammunition until an attack alert within 45 tiles or a look that shows it low |
 
+## Look-back: the facts of the last hour
+
+`swarm look-back AGENT` shows what an agent's last hour was, from the records alone: no model call, no
+judgement, no alarm. `--team` shows all agents. `--at 05:00` (UTC, the last one before now) or
+`--at 2026-12-26T05:00Z` shows an older hour. The game is the one played last, or `--name GAME`. Working
+on recorded play; no agent reads it yet.
+
+| Fact | Where it comes from |
+| --- | --- |
+| Goal and its number, then and now | The orders on the board. The number only when the order's text names it (an item with "a minute", a nest with its place) and the agent's own looks show it; else `unknown` |
+| Minutes per kind of work | The calls of the trace. Thinking counts for the call it led to, 5 minutes at most; the rest is "no record" |
+| Repeats of 6 hours | The whole team, by agent minutes, then deaths; the six largest. A place is a cell of 40 tiles with its neighbours. Calls of one agent there less than 10 minutes apart are one time, and one time is no repeat. Walks are not in the minutes |
+| Source of attacks | For a repeat with attacks: the two nearest nests with spawners within 400 tiles, with the time an agent last saw them. Now: from `nests.json`, the team's memory. An older hour: from the `look_threats` answers of the 6 hours before it, without those seen to be gone by then |
+| Wrong arguments | One count, not among the repeats |
+| Holes | An agent without a record for over 10 minutes: the counts are too low there |
+
+On 84 agent hours of 25 and 26 December the number of the goal was unknown in 40, known only at one end in
+8, and known then and now in 36. A task still running at the end of the hour is not in the trace yet, so
+its calls are sorted by their tool alone.
+
+Code: `agent/src/look-back.ts` (records in, facts out; no file, no clock) and
+`agent/src/look-back-read.ts` (reads only the needed end of each file, in pieces of 256 KB). Measured on
+the real files (41 MB read of 6 hours, four agents, while they played): 0.2 to 0.3 s, no stop of the thread
+over 45 ms, 160 MB at the peak for the whole command. An older hour reads the model files too: 1.3 s, 195 MB.
+
 ## New technology is used
 
 What was researched is reviewed and then put to use (`agent/src/tech-use.ts`). Unit tested, with a simulated three

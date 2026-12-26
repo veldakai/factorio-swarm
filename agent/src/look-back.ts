@@ -1,0 +1,429 @@
+// Look-back, step 1: what an agent's last hour was, as facts, from its records alone. Pure: records in, facts out. It reads no file and no
+// clock (the time is a parameter), so any past hour can be replayed. The records are folded in one by one (takeSpan, takeEvent, takeResult):
+// look-back-read.ts does it from the files. No judgement and no alarm: repeats are only counted and sorted by what they cost.
+import { direction } from '../../rig/src/threats.ts';
+import type { AttrValue } from './trace.ts';
+
+export type Kind = 'build' | 'keep' | 'nest' | 'carry' | 'look' | 'move' | 'other';
+const TITLE: Record<Kind, string> = {
+  build: 'building new', keep: 'keeping alive', nest: 'removing a cause (nests)', carry: 'carrying and crafting by hand', look: 'looking', move: 'waiting and walking',
+  other: 'other (ship, research, talk)',
+};
+/** The kinds of work that can come back at a place. */
+const WORK: readonly Kind[] = ['build', 'keep', 'nest', 'carry'];
+/** What each tool is for; one not named here is a look. */
+const TOOLS: Partial<Record<Kind, string>> = {
+  carry: 'insert_into take_from feed_lab pick_from_slot put_in_slot bag_request craft gather mine unclaimed',
+  build: 'build_plan build_ghosts place place_inserter lay_belt route_belt route_pipe long_belt rotate set_recipe set_filter upgrade build_smelter base_layout build_layout ' +
+    'platform_build chest_request limit_chest mall_cell robot_build build_mine build_assemblers build_coal_feed setup_power pick_up_entity remove_ghosts',
+  keep: 'rebuild_losses repair repair_area refuel_round fix_power gear_up clear_belt fight',
+  nest: 'laser_strike clear_nest tank_nest kill_demolisher',
+  move: 'walk_to drive_to wait_until wait drop_to_planet',
+  other: 'chat finish_task board_list board_message board_request board_done board_request_met board_claim_area board_release board_claim_task board_platform board_plan board_share ' +
+    'launch_rocket platform_go orbital_drop pad_request ship_request silo_auto start_research cancel_craft',
+};
+const KIND = new Map(Object.entries(TOOLS).flatMap(([k, names]) => names.split(' ').map((n) => [n, k as Kind] as const)));
+
+const MIN = 60_000, HOUR = 60 * MIN;
+/** Repeats are counted over so many hours. */
+export const REPEAT_HOURS = 6;
+/** Tiles: places are cells of this size, a cell with its neighbours is one place. */
+const CELL = 40;
+/** Calls of one agent at one place closer together than this are one time. */
+const MERGE = 10 * MIN;
+/** Model time counted to the call it led to, at most; more is "no record". */
+const THINK = 5 * MIN;
+/** An attack answered so long ago still explains a call. */
+const ATTACK = 5 * MIN;
+/** No record of an agent for longer than this is a hole. */
+export const HOLE = 10 * MIN;
+/** Tiles: a nest farther off than this is not named as a source. */
+const NEST_FAR = 400;
+/** Tiles: two sightings closer than this are the same nest. */
+const SAME_NEST = 25;
+/** Tiles: the buildings of a nest stand within this of its middle. */
+const GONE_TILES = 40;
+export const MAX_LINES = 45;
+
+type Pos = { x: number; y: number };
+type Call = { start: number; end: number; kind: Kind; tool: string; at?: Pos; label: string; /** Why it failed. */ fail?: string; cut?: boolean };
+type Task = { start: number; end: number; goal: string };
+type Order = { id: string; to: string; t: number; text: string };
+export type Nest = Pos & { spawners: number; worms: number };
+/** Nests an agent saw: one look, or the team's memory of all looks (by is then absent, and each nest has its own time). */
+type NestLook = { t: number; by?: string; surface: string; nests: (Nest & { seen: number })[]; /** Unlike a look, a memory holds every nest that is known. */ all?: boolean };
+type Made = { t: number; frame: string; perMinute: Record<string, number> };
+type Of<T> = Map<string, T[]>;
+
+export type Records = {
+  calls: Of<Call>; tasks: Of<Task>; made: Of<Made>; answers: Of<Pos & { t: number; surface: string }>;
+  /** When an agent was seen on which surface. */
+  surfaces: Of<{ t: number; surface: string }>;
+  deaths: { t: number; agent: string; at?: Pos }[]; nests: NestLook[]; gone: (Pos & { t: number; surface: string })[];
+  orders: Map<string, Order>; removed: Map<string, number>; reports: { t: number; agent: string; id: string; status: string }[];
+};
+
+export const emptyRecords = (): Records => ({
+  calls: new Map(), tasks: new Map(), made: new Map(), answers: new Map(), surfaces: new Map(), deaths: [], nests: [], gone: [], orders: new Map(), removed: new Map(), reports: [],
+});
+
+const push = <T>(m: Of<T>, k: string, v: T): void => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+const of = <T>(m: Of<T>, k: string): T[] => m.get(k) ?? [];
+const dist = (a: Pos, b: Pos): number => Math.hypot(a.x - b.x, a.y - b.y);
+const isPos = (x: unknown, y: unknown): Pos | undefined => (typeof x === 'number' && typeof y === 'number' ? { x, y } : undefined);
+function point(text: unknown): Pos | undefined {
+  const m = /(-?\d+(?:\.\d+)?), ?(-?\d+(?:\.\d+)?)/.exec(String(text ?? ''));
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : undefined;
+}
+const short = (text: string, n: number): string => { const s = text.replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n - 3).trimEnd() + '...'; };
+
+// ----- folding the records in -----
+
+/** The spans takeSpan uses; the others need not even be parsed. */
+export const SPANS = /"name":"(tool [a-z_]+|task|coded_trip|line_mended|turret_ammo|self_defence|upkeep|team_wait|stuck_wait|death)"/;
+
+type SpanLike = { name: string; startTimeUnixNano: string; endTimeUnixNano: string; attributes: Record<string, AttrValue> };
+
+export function takeSpan(r: Records, agent: string, s: SpanLike): void {
+  const a = s.attributes, start = Number(s.startTimeUnixNano) / 1e6, end = Number(s.endTimeUnixNano) / 1e6;
+  /** A job done by code; its seconds are in the span when that was written only at its end. */
+  const coded = (kind: Kind, label: string, at?: Pos, seconds?: AttrValue) =>
+    push(r.calls, agent, { start: seconds === undefined ? start : end - Number(seconds) * 1000, end, kind, tool: s.name, label, ...(at ? { at } : {}) });
+  if (s.name === 'task') push(r.tasks, agent, { start, end, goal: String(a['swarm.goal'] ?? '') });
+  else if (s.name === 'coded_trip') coded(a['swarm.trip'] === 'unclaimed items' ? 'carry' : 'keep', String(a['swarm.trip'] ?? ''), point(a['swarm.trip_target']), a['swarm.trip_seconds'] ?? 0);
+  else if (s.name === 'line_mended') {
+    const what = String(a['swarm.line_what'] ?? '');
+    coded('keep', what.split(' round')[0]!.replace(/\d+ /g, '').split(',')[0]!, point(what.split('round').at(-1)), a['swarm.line_seconds'] ?? 0);
+  } else if (s.name === 'turret_ammo') coded('keep', 'turret ammunition', a['swarm.ammo_refilled'] || a['swarm.ammo_changed'] ? point(a['swarm.ammo_place']) : undefined, a['swarm.ammo_seconds'] ?? 0);
+  else if (s.name === 'self_defence') coded('keep', 'self defence');
+  else if (s.name === 'upkeep') { if (a['swarm.upkeep_ran']) coded('keep', 'upkeep'); }
+  else if (s.name === 'team_wait' || s.name === 'stuck_wait') coded('move', s.name);
+  else if (s.name === 'death') { const at = isPos(a['swarm.death_x'], a['swarm.death_y']); r.deaths.push({ t: end, agent, ...(at ? { at } : {}) }); }
+  else if (s.name.startsWith('tool ')) push(r.calls, agent, toolCall(s.name.slice(5), a, start, end));
+}
+
+function toolCall(tool: string, a: Record<string, AttrValue>, start: number, end: number): Call {
+  let g: Record<string, unknown> = {};
+  try { const v: unknown = JSON.parse(String(a['swarm.tool.arguments'] ?? '{}')); if (v && typeof v === 'object') g = v as Record<string, unknown>; } catch { /* cut-off arguments: the call still counts, without a place */ }
+  let kind = KIND.get(tool) ?? 'look';
+  if ((tool === 'place' || tool === 'pick_up_entity') && ['car', 'tank'].includes(String(g.item ?? g.name))) kind = 'move'; // putting the car down or away is part of a drive
+  if (g.dry_run === true) kind = 'look';
+  let at = isPos(g.x ?? g.from_x ?? g.anchor_x, g.y ?? g.from_y ?? g.anchor_y);
+  const first = Array.isArray(g.entities) ? g.entities[0] as Record<string, unknown> | undefined : undefined;
+  if (tool === 'build_plan' || tool === 'robot_build') at = isPos(first?.x, first?.y) ?? at;
+  if (tool === 'upgrade' && g.at) at = point(Array.isArray(g.at) ? g.at[0] : g.at);
+  if (['bag_request', 'craft', 'gather'].includes(tool)) at = undefined;
+  const thing = String(g.name ?? ''), item = String(g.item ?? g.recipe ?? g.pack ?? '');
+  const failed = a['swarm.tool.ok'] === false, cut = failed && Boolean(a['swarm.tool.interrupted']);
+  return { start, end, kind, tool, label: (item && tool === 'insert_into' ? `${item} into ${thing}` : thing) || tool, ...(at ? { at } : {}), ...(cut ? { cut } : {}), ...(failed && !cut ? { fail: String(a['swarm.tool.reason'] ?? '') } : {}) };
+}
+
+/** One line of the board log (events.jsonl). */
+export function takeEvent(r: Records, e: Record<string, unknown>): void {
+  const t = Number(e.at), agent = String(e.agent ?? ''), surface = String(e.surface ?? 'nauvis');
+  if (['touch', 'message', 'order_noted', 'making'].includes(String(e.kind))) {
+    const l = of(r.surfaces, agent);
+    if (l.at(-1)?.surface !== surface) push(r.surfaces, agent, { t, surface }); // only the changes
+  } else if (e.kind === 'plan_posted' && agent.startsWith('human')) {
+    const m = /^(?:(?:NOW|URGENT)\s+)*(\w+)[:,]?\s*(?:(?:(?:NOW|URGENT)\s+)*\1[:,]\s*)?([\s\S]*)$/.exec(String(e.text ?? ''));
+    if (m) r.orders.set(String(e.plan), { id: String(e.plan), to: m[1]!, t, text: m[2]! });
+  } else if (e.kind === 'plan_removed') r.removed.set(String(e.plan), t);
+  else if (e.kind === 'order_reported') r.reports.push({ t, agent, id: String(e.plan), status: String(e.status) });
+  else if (e.kind === 'attack_answer') { const at = isPos(e.x, e.y); if (at) push(r.answers, agent, { ...at, t, surface }); }
+}
+
+/** What a look returned to the model: look_production and look_threats are recognised by their fields, anything else is passed over. */
+export function takeResult(r: Records, agent: string, t: number, text: string): void {
+  let v: Record<string, unknown>;
+  try { v = JSON.parse(text) as Record<string, unknown>; } catch { return; } // not every tool answers in JSON
+  if (!v || v.ok !== true) return;
+  const seen = t - (Number(v.age_ticks) || 0) / 60 * 1000; // a remembered look is as old as it says
+  if (v.produced_per_minute && typeof v.produced_per_minute === 'object') push(r.made, agent, { t: seen, frame: String(v.frame ?? ''), perMinute: v.produced_per_minute as Record<string, number> });
+  else if (Array.isArray(v.lines)) {
+    const nests = v.lines.flatMap((l) => {
+      const m = /^Nest at (-?\d+), (-?\d+),.*?: (\d+) spawners?, (\d+) worms?;/.exec(String(l));
+      return m ? [{ x: Number(m[1]), y: Number(m[2]), spawners: Number(m[3]), worms: Number(m[4]), seen }] : [];
+    });
+    if (nests.length) r.nests.push({ t: seen, by: agent, surface: '', nests });
+  }
+}
+
+/** The team's memory of the nests on one surface (nests.json), each with the time it was last seen. */
+export function takeNests(r: Records, surface: string, t: number, nests: (Nest & { seen: number })[]): void {
+  r.nests.push({ t, surface, all: true, nests });
+}
+/** Nest buildings the team saw to be gone, each with the time of that look. */
+export function takeGone(r: Records, surface: string, gone: (Pos & { t: number })[]): void { r.gone.push(...gone.map((g) => ({ ...g, surface }))); }
+
+// ----- what the calls were for -----
+
+function surfaceAt(r: Records, agent: string, t: number): string {
+  let s = 'nauvis';
+  for (const c of of(r.surfaces, agent)) { if (c.t > t) break; s = c.surface; }
+  return s;
+}
+
+type Work = Pos & { t: number; agent: string; kind: Kind; surface: string; ms: number; label: string; attack: boolean };
+type Spent = { t: number; kind: Kind; ms: number; call: Call };
+
+/** Each call of an agent with the time it took: from the end of the call before, so that thinking belongs to the call it led to. */
+function charge(r: Records, agent: string, at: number): { spent: Spent[]; work: Work[] } {
+  const calls = of(r.calls, agent).filter((c) => c.end <= at).sort((a, b) => a.end - b.end), spent: Spent[] = [], work: Work[] = [];
+  const tasks = of(r.tasks, agent).filter((t) => t.end <= at).sort((a, b) => a.start - b.start), answers = of(r.answers, agent).filter((a) => a.t <= at).sort((a, b) => a.t - b.t);
+  let ti = 0, ai = 0, prev: number | undefined;
+  for (const c of calls) {
+    while (ti + 1 < tasks.length && tasks[ti + 1]!.start <= c.start) ti++;
+    while (ai < answers.length && answers[ai]!.t <= c.end) ai++;
+    const task = tasks[ti], last = answers[ai - 1], attack = last && c.end - last.t <= ATTACK ? last : undefined;
+    const goal = (task && task.start <= c.start && task.end >= c.start ? task.goal : '').replace(/^You are \w+, one of the players[^\n]*\n/, '').replace(/^Your order was withdrawn[^\n]*\n/, '');
+    let kind = c.kind, place = c.at;
+    if (c.tool === 'fight' && !attack && (goal.startsWith('Combat role') || /\b(nest|strike|creep)\b/.test(goal.slice(0, 900)))) kind = 'nest';
+    if (attack && kind === 'move' && place && dist(place, attack) <= 60) kind = 'keep'; // the way to an attack
+    if (/^(Rebuild first|Turrets come first)/.test(goal) && kind !== 'nest' && kind !== 'other') {
+      kind = 'keep';
+      place ??= goal.slice(0, 400).includes(' round ') ? point(goal.split(' round ')[1]) : undefined;
+    }
+    const ms = Math.max(0, Math.min(c.end - (prev ?? c.start), Math.max(THINK, c.end - c.start + MIN)));
+    prev = Math.max(prev ?? 0, c.end);
+    spent.push({ t: c.end, kind, ms, call: c });
+    if (WORK.includes(kind) && place) work.push({ ...place, t: c.end, agent, kind, surface: surfaceAt(r, agent, c.end), ms, label: c.label, attack: c.tool === 'fight' });
+  }
+  for (const a of answers) work.push({ x: a.x, y: a.y, t: a.t, agent, kind: 'keep', surface: a.surface, ms: 0, label: 'attack answered', attack: true });
+  return { spent, work: work.sort((a, b) => a.t - b.t) };
+}
+
+// ----- repeats -----
+
+/** Times, sorted: work of one agent within MERGE of its last one is the same time. */
+function times(list: { t: number; agent: string }[]): { t: number; agent: string }[] {
+  const last = new Map<string, number>();
+  return list.filter((w) => { const l = last.get(w.agent); last.set(w.agent, w.t); return l === undefined || w.t - l > MERGE; });
+}
+const countBy = (list: string[]): [string, number][] => {
+  const n = new Map<string, number>();
+  for (const s of list) n.set(s, (n.get(s) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]);
+};
+const median = (l: number[]): number => { const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return Math.round(s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2); };
+
+export type KnownNest = Nest & { tiles: number; direction: string; ageMin: number; by?: string };
+export type Repeat = {
+  /** undefined: the same failure, wherever it happened. */
+  kind?: Kind; surface: string; at?: Pos; what: string; n: number; byAgent: [string, number][]; perHour: number[]; minutes: number; deaths: number;
+  /** Times an agent answered an attack or fought there. */
+  attacks: number; /** Only for a place with attacks; empty: none known to the agents. */ nests?: KnownNest[];
+};
+
+/** A call that named its arguments wrong says nothing about the game. */
+const MISUSE = /^(bad arguments|name one )/;
+const plain = (reason: string): string => reason.replace(/\s+/g, ' ').replace(/[a-z]+(-[a-z0-9]+)+ at (?=-?\d)/g, 'THING at ').replace(/-?\d+(\.\d+)?/g, '#').replace(/(#, )+#/g, '#').slice(0, 80);
+
+function repeatsOf(r: Records, all: Map<string, { spent: Spent[]; work: Work[] }>, at: number): Repeat[] {
+  const since = at - REPEAT_HOURS * HOUR, inside = (t: number) => t >= since && t < at, out: Repeat[] = [];
+  const cell = (p: Pos) => `${Math.floor(p.x / CELL)},${Math.floor(p.y / CELL)}`;
+  const deaths = r.deaths.filter((d) => inside(d.t) && d.at).map((d) => ({ cell: cell(d.at!), surface: surfaceAt(r, d.agent, d.t - 30_000) }));
+  const counted = (list: { t: number; agent: string }[]) => {
+    const ts = times(list), perHour = Array<number>(REPEAT_HOURS).fill(0);
+    for (const w of ts) perHour[Math.floor((w.t - since) / HOUR)]!++;
+    return { n: ts.length, byAgent: countBy(ts.map((w) => w.agent)), perHour };
+  };
+  const byPlace = (a: string, b: string) => { const [p, q] = [a.split(',').map(Number), b.split(',').map(Number)]; return p[0]! - q[0]! || p[1]! - q[1]!; }; // equally busy cells: a fixed order
+  const groups = new Map<string, Map<string, Work[]>>();
+  for (const w of [...all.values()].flatMap((a) => a.work).filter((w) => inside(w.t)).sort((a, b) => a.t - b.t)) {
+    const key = `${w.kind} ${w.surface}`, cells = groups.get(key) ?? new Map<string, Work[]>();
+    groups.set(key, cells);
+    push(cells, cell(w), w);
+  }
+  for (const cells of groups.values()) {
+    // the busiest cell takes its neighbours, then the next one that is left
+    for (const c of [...cells.keys()].sort((a, b) => cells.get(b)!.length - cells.get(a)!.length || byPlace(a, b))) {
+      if (!cells.has(c)) continue;
+      const [cx, cy] = c.split(',').map(Number) as [number, number], took: string[] = [], ws: Work[] = [];
+      for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) { const k = `${cx + i},${cy + j}`, l = cells.get(k); if (l) { took.push(k); ws.push(...l); cells.delete(k); } }
+      ws.sort((a, b) => a.t - b.t);
+      const { kind, surface } = ws[0]!;
+      out.push({ kind, surface, at: { x: median(ws.map((w) => w.x)), y: median(ws.map((w) => w.y)) }, what: countBy(ws.map((w) => w.label)).slice(0, 3).map(([l]) => l).join(', '), ...counted(ws),
+        minutes: ws.reduce((s, w) => s + w.ms, 0) / MIN, deaths: deaths.filter((d) => d.surface === surface && took.includes(d.cell)).length, attacks: times(ws.filter((w) => w.attack)).length });
+    }
+  }
+  const fails = new Map<string, { t: number; agent: string; ms: number; text: string }[]>();
+  for (const [agent, a] of all) for (const s of a.spent) {
+    if (inside(s.t) && s.call.fail !== undefined && !MISUSE.test(s.call.fail)) push(fails, `${s.call.tool}: ${plain(s.call.fail)}`, { t: s.t, agent, ms: s.ms, text: `${s.call.tool}: ${s.call.fail}` });
+  }
+  for (const f of fails.values()) {
+    f.sort((a, b) => a.t - b.t);
+    out.push({ surface: '', what: f.at(-1)!.text, ...counted(f), minutes: f.reduce((s, x) => s + x.ms, 0) / MIN, deaths: 0, attacks: 0 });
+  }
+  return out.filter((g) => g.n >= 2).sort((a, b) => Math.round(b.minutes) - Math.round(a.minutes) || b.deaths - a.deaths || b.n - a.n);
+}
+
+// ----- nests -----
+
+type Sighting = NestLook['nests'][number] & { by?: string };
+/** Whether the team saw, after this sighting, that most of the nest is gone. A look that does not list a nest does not say so: it lists only the six worst. */
+const isGone = (r: Records, surface: string, n: Sighting, at: number): boolean =>
+  r.gone.filter((g) => g.surface === surface && g.t > n.seen && g.t <= at && dist(g, n) <= GONE_TILES).length * 2 >= n.spawners + n.worms;
+/** The nests known at a time on a surface, each at its last sighting. */
+function nestsAt(r: Records, surface: string, at: number): Sighting[] {
+  let known: Sighting[] = [];
+  for (const l of r.nests.filter((l) => l.t <= at && (l.by ? surfaceAt(r, l.by, l.t) : l.surface) === surface).sort((a, b) => a.t - b.t)) {
+    if (l.all) { known = l.nests.map((n) => ({ ...n })); continue; }
+    known = known.filter((n) => !l.nests.some((m) => dist(m, n) < SAME_NEST));
+    known.push(...l.nests.map((n) => ({ ...n, by: l.by })));
+  }
+  return known.filter((n) => !isGone(r, surface, n, at));
+}
+
+const units = (n: Nest): string => `${n.spawners} spawner${n.spawners === 1 ? '' : 's'}, ${n.worms} worm${n.worms === 1 ? '' : 's'}`;
+const nearest = (known: Sighting[], from: Pos, at: number): KnownNest[] => known.filter((n) => n.spawners > 0 && dist(n, from) <= NEST_FAR) // worms alone send nobody
+  .sort((a, b) => dist(a, from) - dist(b, from)).slice(0, 2)
+  .map((n) => ({ x: Math.round(n.x), y: Math.round(n.y), spawners: n.spawners, worms: n.worms, tiles: Math.round(dist(n, from)), direction: direction(from, n), ageMin: Math.max(0, Math.round((at - n.seen) / MIN)), ...(n.by ? { by: n.by } : {}) }));
+
+// ----- the goal and its number -----
+
+/** then: at the start of the hour; now: at its end. Absent: no look of the agent shows it. */
+export type GoalNumber = { order: string; what: string; then?: string; now?: string };
+export type OrderFact = { id: string; given: number; text: string; minutes: number; end?: { t: number; how: string } };
+
+function ordersOf(r: Records, agent: string, at: number): OrderFact[] {
+  const told = new Map<string, { t: number; how: string }>(), spent = new Map<string, number>();
+  for (const x of r.reports) if (x.agent === agent && x.t <= at) told.set(x.id, { t: x.t, how: `reported ${x.status}` });
+  for (const t of of(r.tasks, agent)) {
+    const id = /from the owner's side: "(p\d+):/.exec(t.goal)?.[1];
+    if (id && t.end <= at && t.end > at - HOUR) spent.set(id, (spent.get(id) ?? 0) + (t.end - Math.max(t.start, at - HOUR)) / MIN);
+  }
+  return [...r.orders.values()].filter((o) => o.to === agent && o.t <= at).flatMap((o) => {
+    const gone = r.removed.get(o.id), said = told.get(o.id), end = gone !== undefined && gone <= at && (!said || gone < said.t) ? { t: gone, how: 'withdrawn or closed' } : said;
+    if (!spent.has(o.id) && end) return []; // over, and no work of this hour
+    return [{ id: o.id, given: o.t, text: o.text, minutes: spent.get(o.id) ?? 0, ...(end ? { end } : {}) }];
+  }).sort((a, b) => Math.round(b.minutes) - Math.round(a.minutes) || b.given - a.given);
+}
+
+/** The value at the start of the hour (the last look before it, at most an hour older, else the first one in it) and at its end. */
+function thenAndNow<T>(looks: { t: number; v: T }[], at: number, say: (x: { t: number; v: T }) => string): { then?: string; now?: string } {
+  const start = at - HOUR, now = looks.filter((l) => l.t >= start && l.t <= at).at(-1);
+  const then = looks.filter((l) => l.t < start && l.t >= start - HOUR).at(-1) ?? looks.find((l) => l.t >= start && l.t <= at);
+  return { ...(then && !(now && now.t - then.t < MIN) ? { then: say(then) } : {}), ...(now ? { now: say(now) } : {}) };
+}
+
+/** The number an order is about, only when its text names it (a nest by its place, an item with a rate) and the agent's own looks show it. */
+function numberOf(r: Records, agent: string, at: number, o: OrderFact): GoalNumber | undefined {
+  const m = /nest\D{0,60}?(-?\d+), ?(-?\d+)/i.exec(o.text);
+  if (m) {
+    const spot = { x: Number(m[1]), y: Number(m[2]) }, looks = r.nests.filter((l) => l.by === agent && l.t <= at).sort((a, b) => a.t - b.t);
+    let last: Sighting | undefined;
+    const seen = looks.flatMap((l) => {
+      const n = l.nests.filter((n) => dist(n, spot) <= 50).sort((a, b) => dist(a, spot) - dist(b, spot))[0];
+      if (n) last = n;
+      return n ? [{ t: n.seen, v: units(n) }] : [];
+    });
+    if (last && isGone(r, surfaceAt(r, agent, last.seen), last, at)) seen.push({ t: Math.max(last.seen, ...r.gone.filter((g) => g.t <= at && dist(g, last!) <= GONE_TILES).map((g) => g.t)), v: 'gone' });
+    return { order: o.id, what: `nest near ${spot.x},${spot.y}`, ...thenAndNow(seen, at, (x) => `${x.v} (${hm(x.t)})`) };
+  }
+  const text = o.text.toLowerCase().replace(/(automation|logistic|military|chemical|production|utility|space|metallurgic) (science packs?|science|packs?)/g, '$1-science-pack');
+  const rates = [...text.matchAll(/a minute|per minute|\/min/g)].map((x) => x.index);
+  const here = surfaceAt(r, agent, at), looks = of(r.made, agent).filter((l) => l.t <= at && surfaceAt(r, agent, l.t) === here).sort((a, b) => a.t - b.t);
+  let best: { d: number; item: string } | undefined;
+  for (const w of text.matchAll(/[a-z]+(?:-[a-z0-9]+)+|coal|stone|sulfur|pipe/g)) {
+    for (const x of rates) { const d = Math.abs(w.index - x); if (d <= 100 && d < (best?.d ?? Infinity) && looks.some((l) => w[0] in l.perMinute)) best = { d, item: w[0] }; }
+  }
+  if (!best) return undefined;
+  const { item } = best, shown = looks.filter((l) => item in l.perMinute); // an item the look leaves out is not zero: the list is cut
+  // the same window (1m, 10m, ...) then and now, else the two cannot be compared; the one looked at last goes first
+  const all = [...new Set(shown.map((l) => l.frame).reverse())].map((frame): GoalNumber => ({ order: o.id, what: `${item} made per minute (window ${frame})`,
+    ...thenAndNow(shown.filter((l) => l.frame === frame).map((l) => ({ t: l.t, v: l.perMinute[item]! })), at, (x) => `${x.v} (${hm(x.t)})`) }));
+  return all.find((n) => n.then && n.now) ?? all[0];
+}
+
+// ----- the facts -----
+
+export type AgentHour = { agent: string; orders: OrderFact[]; given: number; number?: GoalNumber; minutes: Record<Kind, number>; noRecord: number; cut: number; deaths: number };
+export type Facts = {
+  at: number; hour: AgentHour[]; repeats: Repeat[];
+  /** Calls of the last hours refused for a wrong argument, per agent. */ misuse: [string, number][];
+  /** Stretches without any record of an agent: the counts are too low there. */ holes: { agent: string; from: number; to: number }[];
+};
+
+function hourOf(r: Records, agent: string, at: number, spent: Spent[]): AgentHour {
+  const minutes = { build: 0, keep: 0, nest: 0, carry: 0, look: 0, move: 0, other: 0 } as Record<Kind, number>, inside = (t: number) => t >= at - HOUR && t < at;
+  const mine = spent.filter((s) => inside(s.t));
+  for (const s of mine) minutes[s.kind] += Math.min(s.ms, s.t - (at - HOUR)) / MIN;
+  const orders = ordersOf(r, agent, at), numbers = orders.slice(0, 3).flatMap((o) => numberOf(r, agent, at, o) ?? []);
+  const number = numbers.find((n) => n.then && n.now) ?? numbers.find((n) => n.then ?? n.now) ?? numbers[0];
+  return { agent, orders, given: [...r.orders.values()].filter((o) => o.to === agent && inside(o.t)).length, ...(number ? { number } : {}), minutes,
+    noRecord: Math.max(0, 60 - Object.values(minutes).reduce((a, b) => a + b, 0)), cut: mine.filter((s) => s.call.cut).length, deaths: r.deaths.filter((d) => d.agent === agent && inside(d.t)).length };
+}
+
+function holesOf(r: Records, agent: string, at: number): Facts['holes'] {
+  const out: Facts['holes'] = [], since = at - REPEAT_HOURS * HOUR;
+  let upTo = since;
+  for (const c of [...of(r.calls, agent), ...of(r.tasks, agent)].filter((c) => c.end > since && c.start < at && c.end <= at).sort((a, b) => a.start - b.start)) {
+    if (c.start - upTo > HOLE) out.push({ agent, from: upTo, to: c.start });
+    upTo = Math.max(upTo, c.end);
+  }
+  if (at - upTo > HOLE) out.push({ agent, from: upTo, to: at });
+  return out;
+}
+
+/** The facts of the hour that ends at `at` (ms), for these agents; the repeats are those of the whole team. Nothing recorded later is used. */
+export function facts(r: Records, agents: string[], at: number): Facts {
+  const team = [...new Set([...r.calls.keys(), ...r.answers.keys(), ...agents])].sort(), all = new Map(team.map((a) => [a, charge(r, a, at)]));
+  const repeats = repeatsOf(r, all, at), known = new Map<string, Sighting[]>();
+  for (const g of repeats) {
+    if (!g.at || !g.attacks) continue;
+    if (!known.has(g.surface)) known.set(g.surface, nestsAt(r, g.surface, at));
+    g.nests = nearest(known.get(g.surface)!, g.at, at);
+  }
+  const wrong = team.map((a): [string, number] => [a, all.get(a)!.spent.filter((s) => s.t >= at - REPEAT_HOURS * HOUR && MISUSE.test(s.call.fail ?? '')).length]);
+  return { at, hour: agents.map((a) => hourOf(r, a, at, all.get(a)!.spent)), repeats, misuse: wrong.filter(([, n]) => n), holes: team.flatMap((a) => holesOf(r, a, at)) };
+}
+
+// ----- as text -----
+
+const hm = (t: number): string => new Date(t).toISOString().slice(11, 16);
+const day = (t: number): string => `${new Date(t).toISOString().slice(8, 10)}. ${hm(t)}`;
+const age = (min: number): string => (min < 120 ? `seen ${min} min ago` : Number.isFinite(min) ? `seen ${Math.round(min / 60)} hours ago` : 'seen at an unknown time');
+
+const numberLine = (h: AgentHour): string => (h.number ? `${h.number.what} (order ${h.number.order}): then ${h.number.then ?? 'unknown'}, now ${h.number.now ?? 'unknown'}` : 'unknown');
+const timeLine = (h: AgentHour): string => [...Object.entries(h.minutes).map(([k, m]) => `${TITLE[k as Kind]} ${Math.round(m)}`), `no record ${Math.round(h.noRecord)}`].join('; ');
+
+function repeatLines(g: Repeat, i: number): string[] {
+  const where = g.at ? `${TITLE[g.kind!]} at ${g.surface === 'nauvis' ? '' : `${g.surface} `}${g.at.x},${g.at.y} (${short(g.what, 70)})` : `the same failure (${short(g.what, 110)})`;
+  const out = [`${i + 1}. ${where}: ${Math.round(g.minutes)} agent min, ${g.deaths} deaths; ${g.n} times (${g.byAgent.map(([a, n]) => `${a} ${n}`).join(', ')}); per hour ${g.perHour.join(' ')}`];
+  if (g.nests) {
+    out.push(`   attacks answered ${g.attacks} times; nearest nests the agents know: ` + (g.nests.map((n) => `${n.x},${n.y}, ${n.tiles} tiles ${n.direction}, ${units(n)}, ${age(n.ageMin)}${n.by ? ` by ${n.by}` : ''}`).join('; ') || 'unknown'));
+  }
+  return out;
+}
+
+function tailLines(f: Facts, agent?: string): string[] {
+  const n = f.misuse.reduce((s, [, k]) => s + k, 0), mine = agent ? f.misuse.find(([a]) => a === agent)?.[1] ?? 0 : 0;
+  const holes = f.holes.slice(0, 6).map((h) => `${h.agent} ${hm(h.from)} to ${hm(h.to)}`).join(', ') + (f.holes.length > 6 ? ` and ${f.holes.length - 6} more` : '');
+  return [`- calls refused for a wrong argument, not counted above: ${n} by the team${agent ? `, ${mine} by ${agent}` : ''}`, ...(f.holes.length ? [`- no records, so the counts are too low: ${holes}`] : [])];
+}
+
+const REPEATS = `REPEATS of the last ${REPEAT_HOURS} hours, whole team, largest cost first (per hour: oldest first)`;
+
+/** One agent's sheet. */
+export function agentLines(f: Facts): string[] {
+  const h = f.hour[0]!, repeats = f.repeats.slice(0, 6).flatMap(repeatLines);
+  return [
+    `FACTS for ${h.agent}, ${day(f.at - HOUR)} to ${hm(f.at)} UTC, from the records`, '', 'GOAL',
+    ...h.orders.slice(0, 3).map((o) => `- order ${o.id}, given ${day(o.given)}, ${o.end ? `${o.end.how} ${hm(o.end.t)}` : 'still stands'}, ${Math.round(o.minutes)} min of finished work in this hour: ${short(o.text, 190)}`),
+    ...(h.orders.length ? [] : ['- no order in this hour']),
+    `- its number: ${numberLine(h)}`, `- orders given in this hour: ${h.given}`, '',
+    'TIME, minutes of 60 (thinking belongs to the call it led to)', `- ${timeLine(h)}`, `- calls cut short by an alarm or a new order: ${h.cut}; own deaths: ${h.deaths}`, '',
+    REPEATS, ...(repeats.length ? repeats : ['- none']), ...tailLines(f, h.agent),
+  ].slice(0, MAX_LINES);
+}
+
+/** The team's sheet: a goal and a time line for each agent, and more of the repeats. */
+export function teamLines(f: Facts): string[] {
+  const repeats = f.repeats.slice(0, 10).flatMap(repeatLines);
+  return [
+    `FACTS for the team, ${day(f.at - HOUR)} to ${hm(f.at)} UTC, from the records`, '', 'GOALS',
+    ...f.hour.map((h) => `- ${h.agent}: ${h.orders[0] ? `order ${h.orders[0].id}: ${short(h.orders[0].text, 110)}` : 'no order in this hour'}; its number: ${numberLine(h)}`), '',
+    'TIME, minutes of 60', ...f.hour.map((h) => `- ${h.agent}: ${timeLine(h)}; deaths ${h.deaths}`), '',
+    REPEATS, ...(repeats.length ? repeats : ['- none']), ...tailLines(f),
+  ].slice(0, MAX_LINES);
+}

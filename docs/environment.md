@@ -246,6 +246,7 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm sense smoke [--client NAME] [name ...]` | Run the reads of `rig/src` on a running client (default `a1`): ok or the Lua error, time, size; reads only, exit 1 on a failure |
 | `swarm lab real-save [--run FILE [--only]] [--server first \| --save FILE] [--spots 8]` | Run all reads, and those of FILE, on a copy of a real save with a client of its own; names the read that desyncs; Ctrl-C, hang-up and kill stop what it started, and a run first removes what a killed one left ([bridge.md](bridge.md)) |
 | `swarm flow TRACE [--json]` | From a recorded run (run id, run directory or agent trace file): idle share by cause, model latency, longest stalls, actions per minute and the kinds of operator decision ([agents.md](agents.md#flow)); reads files only |
+| `swarm look-back AGENT [--at TIME] [--name GAME]`, `--team` instead of AGENT | The facts of the last hour of an agent, or of the team, from the records ([team.md](team.md#look-back-the-facts-of-the-last-hour)); reads files only |
 | `swarm obs up` / `load` / `check` | The Grafana dashboard and its stores (see [observability.md](observability.md)) |
 | `swarm play order \| orders \| unorder \| zone \| candidate` | Orders and zones for a running session, and the state to load into it ([play.md](play.md#orders-and-loading-into-a-running-session-lead-engineer)) |
 | `swarm work loadable ITEM yes\|no` | Reviewer's mark: the item may be loaded into a running session |
