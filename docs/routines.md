@@ -1892,6 +1892,29 @@ that a setting is made from where the character stands. Status: proven against a
 | Time after a stop | `limit_chest` and `set_recipe` have up to 9 s to put back and report (other tools 2 s): from the map the window is opened anew for that |
 | Not from the map | whatever moves items between bag and thing; `rotate`, `upgrade`; a thing on another planet |
 
+## wire
+
+`wire` lays or removes a red or green circuit wire between two own things and sets
+"enable/disable" on the first one. Proven live on 2.1.28, lab server: inserter and assembling
+machine to a buffer chest, by hand and from the map.
+
+| Input | What |
+|---|---|
+| `name`, `x`, `y` | the thing from; it takes the condition |
+| `to`, `to_x`, `to_y` | the other end |
+| `color` | `red` (default) or `green` |
+| `remove` | takes this wire away; without it a wire that stands is left and the answer says `was there` |
+| `item`, `comparator`, `count` | condition of from: works only while the signal compares so (`<` by default) |
+| `dry_run` | only what stands: wires, condition, distance and reach |
+
+Both windows are opened first (reach, and the look behind the answer). The wire is drawn with the
+shortcut (Alt+R, Alt+G), a click on each end; the condition is set in the window of from. The
+answer is read back: wire, condition, signal, whether it works or waits, distance and reach. A
+chest sends its contents by itself; when it does not, `note` says so. A call that fails or is
+stopped takes its own wire away again; a condition it had already set stays and is named. A removed
+wire leaves the condition on, which then reads 0 (`note`). Items only, no virtual signals. Not
+tried live: lamp, transport belt, alarm in the middle (a chat stop was).
+
 ## pad_request
 
 `padRequest` (`rig/src/routines/pad-request.ts`, tool `pad_request`) sets a request in the window of a cargo landing pad. From

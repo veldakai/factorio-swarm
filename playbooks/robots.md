@@ -53,6 +53,8 @@ Settings, requests, filters, recipes and ghosts are done from where you stand: c
 | buffer chest | +1, +3 | requests its own item, a full chest of it (48 stacks); contents readable on the wire |
 | inserter machine to buffer chest | +1, +2 | none |
 
+A cell built by hand, or a fluid cell (mall_cell does not build those): `wire` from the inserter chest to machine to the buffer chest, `item` the product, `count` the target.
+
 Why it is so:
 - The inserter's condition is what limits production, not the chest: never limit_chest on such a buffer chest, never lower its request.
 - The full request pulls every loose, dismantled or left-over piece back to where it is made: the base stays clean, and what came back is not made again.
