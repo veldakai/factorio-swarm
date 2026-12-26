@@ -2745,7 +2745,8 @@
           "state": "doing",
           "changed": "2026-12-26",
           "note": "fit five older tests to the new line call rule",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "154dd29cd6e9822877eabb5c9381095d50d80ff9"
         },
         {
           "id": "liquefaction-block-1",
@@ -2759,7 +2760,14 @@
           "title": "build_layout: one short call builds a ready-made plan group by group",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "review and lab run of build_layout"
+          "note": "round 2: ghosts for robots, missing parts, board effect, relay, look retry"
+        },
+        {
+          "id": "playbook-yaml-1",
+          "title": "Playbook headers are valid YAML, so previews can read them",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "quote playbook front matter so YAML previews work"
         }
       ]
     },
