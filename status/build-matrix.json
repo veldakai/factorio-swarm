@@ -2753,21 +2753,27 @@
           "title": "Coal liquefaction block: exact layout measured on a copy of the save",
           "state": "done",
           "changed": "2026-12-26",
-          "note": "layout measured on a lab copy and committed (phase recorded late)"
+          "note": "layout measured on a lab copy and committed (phase recorded late)",
+          "loadable": true,
+          "loadableAt": "8e1e9eeac30087a6acc9a90bcf121be70a5de987"
         },
         {
           "id": "build-layout-tool-1",
           "title": "build_layout: one short call builds a ready-made plan group by group",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "build_layout: skip ghosts inside teammates' claims, check bag before trunk belt swap"
+          "note": "build_layout: skip ghosts inside teammates' claims, check bag before trunk belt swap",
+          "loadable": true,
+          "loadableAt": "8e1e9eeac30087a6acc9a90bcf121be70a5de987"
         },
         {
           "id": "playbook-yaml-1",
           "title": "Playbook headers are valid YAML, so previews can read them",
           "state": "done",
           "changed": "2026-12-26",
-          "note": "quote playbook front matter so YAML previews work"
+          "note": "quote playbook front matter so YAML previews work",
+          "loadable": true,
+          "loadableAt": "8e1e9eeac30087a6acc9a90bcf121be70a5de987"
         },
         {
           "id": "refinery-block-1",
