@@ -66,13 +66,38 @@ test('what a landing checked needs no second check: same checks, same files, the
   commit(w, 'c.txt', 'c\n');
   put(r.main, STATUS_FILES[0], 'live\n');
   assert.equal((await land({ cwd: w, checks: OK })).ok, true);
-  assert.equal(checkedBefore(r.main, OK), git(w, 'rev-parse', 'HEAD')); // main is one status commit further
+  assert.deepEqual(checkedBefore(r.main, OK), { commit: git(w, 'rev-parse', 'HEAD'), alone: [] }); // main is one status commit further
+  const record = path.join(r.main, '.git/fswarm-land/checked.json'), was = fs.readFileSync(record, 'utf8');
+  fs.writeFileSync(record, was.replace(process.version, 'v1.0.0'));
+  assert.equal(checkedBefore(r.main, OK), undefined); // checked with another Node
+  fs.writeFileSync(record, was);
   assert.equal(checkedBefore(r.main, [{ cmd: 'true', args: ['other'] }]), undefined);
   commit(w, 'a.txt', 'bad\n');
   assert.equal((await land({ cwd: w, checks: [{ cmd: 'false', args: [] }] })).ok, false); // a failed landing records nothing
   assert.equal(checkedBefore(w, OK), undefined);
   commit(r.main, 'b.txt', 'direct\n');
   assert.equal(checkedBefore(r.main, OK), undefined); // a direct commit was never checked
+});
+
+test('a landing that passed beside ignored source files leaves no record for the candidate', async () => {
+  const r = repo(); const w = r.wt('f1');
+  fs.appendFileSync(path.join(r.main, '.git/info/exclude'), '*.log\n');
+  commit(w, 'c.txt', 'c\n'); put(w, 'rig/helps.log', 'x');
+  const res = await land({ cwd: w, checks: OK });
+  assert.equal(res.ok, true, res.reason);
+  assert.equal(checkedBefore(r.main, OK), undefined);
+});
+
+test('what changed in the worktree while the checks ran does not land', async () => {
+  const r = repo(); const w = r.wt('f1');
+  commit(w, 'c.txt', 'c\n');
+  const before = git(r.main, 'rev-parse', 'HEAD');
+  const during = (script: string) => land({ cwd: w, checks: [{ cmd: 'sh', args: ['-c', script] }] });
+  const moved = await during('echo d > d.txt; git add d.txt; git commit -q -m unchecked');
+  assert.equal(moved.ok, false); assert.match(moved.reason!, /changed while the checks ran \(f1 moved from/);
+  const edited = await during('echo new > c.txt');
+  assert.equal(edited.ok, false); assert.match(edited.reason!, /files edited/); assert.deepEqual(edited.files, ['c.txt']);
+  assert.equal(git(r.main, 'rev-parse', 'HEAD'), before);
 });
 
 test('conflict: stops, aborts the rebase, leaves the branch intact and names the files', async () => {
@@ -166,6 +191,7 @@ test('a test that fails in the whole run and passes alone does not block the lan
   assert.equal(good.ok, true, good.reason);
   assert.match(good.notes.join('\n'), /failed in the whole run, passed alone .*a\.test\.ts:3 {2}slow/);
   assert.deepEqual(asked, [['a.test.ts'], ['a.test.ts']]);
+  assert.deepEqual(checkedBefore(r.main, checks('true'))?.alone, ['a.test.ts:3  slow']); // the candidate says it again
 });
 
 test('waiting for a test slot takes nothing from the time limit of the checks', async () => {

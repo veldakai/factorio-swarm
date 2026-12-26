@@ -2,7 +2,7 @@
 // not cleared for loading (swarm work loadable), checked with tsc and the unit tests. Every git call has a timeout.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CHECK_MS, checkedBefore, defaultChecks, run, LAND_NOTES, type Check, type Out } from './land.ts';
+import { aloneText, CHECK_MS, checkedBefore, defaultChecks, run, LAND_NOTES, type Check, type Out } from './land.ts';
 import type { Item } from './matrix.ts';
 import { writeJson } from './paths.ts';
 import { failedTests, failureText, filesAgain } from './run-check.ts';
@@ -116,7 +116,8 @@ export function buildCandidate(o: CandidateOpts): Candidate {
     throw new Error(`revert conflict: ${commit.hash.slice(0, 7)} of ${item} (${commit.subject}) in ${files.join(', ')}; clear ${item}, or leave out the items that build on it (--without)`);
   }
   const checks = o.checks ?? defaultChecks(o.main), landed = checkedBefore(o.tree, checks);
-  if (landed) log(`the same files passed at the last landing (${landed.slice(0, 7)}): checks not run again`);
+  if (landed) log(`the same files passed at the last landing (${landed.commit.slice(0, 7)}): checks not run again`);
+  if (landed?.alone.length) warnings.push(aloneText(landed.alone));
   for (const c of landed ? [] : checks) {
     const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
     log(`running ${label}`);
@@ -127,7 +128,7 @@ export function buildCandidate(o: CandidateOpts): Candidate {
       const first = failedTests(r.out);
       log(`${first.length} test(s) failed; running their files once more, alone: ${files.join(' ')}`);
       r = check(c.again!(files));
-      if (r.ok) warnings.push(`failed in the whole run, passed alone (they depend on time or load, mend them): ${first.join('; ')}`);
+      if (r.ok) warnings.push(aloneText(first));
     }
     if (!r.ok) throw new Error(`${label} failed on the candidate:\n${failureText(r.out)}`);
   }

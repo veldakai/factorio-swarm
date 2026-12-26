@@ -51,17 +51,18 @@ export const LAND_NOTES = 'swarm-land';
 /** What the checks of the last landing were run on: the same content needs them only once (candidate.ts). */
 const labels = (cs: Check[]): string[] => cs.map((c) => [path.basename(c.cmd), ...c.args].join(' '));
 const checkedFile = (tree: string): string => path.join(git(tree, ['rev-parse', '--path-format=absolute', '--git-common-dir']).out, 'fswarm-land', 'checked.json');
-function recordChecked(tree: string, checks: Check[]): void {
+function recordChecked(tree: string, commit: string, checks: Check[], alone: string[]): void {
   const file = checkedFile(tree);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  writeJson(file, { commit: git(tree, ['rev-parse', 'HEAD']).out, checks: labels(checks) });
+  if (ignoredFiles(tree).other.length) fs.rmSync(file, { force: true }); // they may have helped the checks to pass, and are nowhere else
+  else writeJson(file, { commit, checks: labels(checks), node: process.version, alone });
 }
-/** The commit of the last landing whose checks passed, when these are the same checks and tree holds the same files, the status files aside. */
-export function checkedBefore(tree: string, checks: Check[]): string | undefined {
-  let was: { commit?: string; checks?: string[] };
+/** The last landing whose checks passed, when these are the same checks and tree holds the same files, the status files aside; alone: its tests that passed only alone. */
+export function checkedBefore(tree: string, checks: Check[]): { commit: string; alone: string[] } | undefined {
+  let was: { commit?: string; checks?: string[]; node?: string; alone?: string[] };
   try { was = JSON.parse(fs.readFileSync(checkedFile(tree), 'utf8')) as typeof was; } catch { return undefined; }
-  if (!was.commit || labels(checks).join('\n') !== was.checks?.join('\n')) return undefined;
-  return git(tree, ['diff', '--quiet', was.commit, 'HEAD', '--', '.', ...STATUS_FILES.map((f) => `:(exclude)${f}`)]).ok ? was.commit : undefined;
+  if (!was.commit || was.node !== process.version || labels(checks).join('\n') !== was.checks?.join('\n')) return undefined;
+  return git(tree, ['diff', '--quiet', was.commit, 'HEAD', '--', '.', ...STATUS_FILES.map((f) => `:(exclude)${f}`)]).ok ? { commit: was.commit, alone: was.alone ?? [] } : undefined;
 }
 
 export type Check = { cmd: string; args: string[]; /** The same check for these test files only, one after the other. */ again?: (files: string[]) => Check };
@@ -70,6 +71,9 @@ export function defaultChecks(main: string): Check[] {
   const tsc = path.join(main, 'node_modules/.bin/tsc');
   return [fs.existsSync(tsc) ? { cmd: tsc, args: ['--noEmit', '-p', '.'] } : { cmd: 'npx', args: ['tsc', '--noEmit', '-p', '.'] }, { cmd: 'npm', args: ['test'], again: (files) => ({ cmd: 'npm', args: ['test', '--', '--test-concurrency=1', ...files] }) }];
 }
+
+/** What is said about tests that needed a run of their own. */
+export const aloneText = (tests: string[]): string => `failed in the whole run, passed alone (they depend on time or load, mend them): ${tests.join('; ')}`;
 
 export type LandResult = { ok: boolean; reason?: string; files?: string[]; range?: string; commits?: string[]; notes: string[] };
 
@@ -154,6 +158,7 @@ export async function land(o: LandOpts): Promise<LandResult> {
 
     const outFile = path.join(git(main, ['rev-parse', '--path-format=absolute', '--git-common-dir']).out, 'fswarm-land', `${b.replaceAll('/', '-')}.log`);
     fs.rmSync(outFile, { force: true }); // the last landing of this branch
+    const tip = git(tree, ['rev-parse', 'HEAD']).out, alone: string[] = [];
     for (const c of o.checks ?? defaultChecks(main)) {
       const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
       log(`running ${label}; output in ${outFile}`);
@@ -164,12 +169,15 @@ export async function land(o: LandOpts): Promise<LandResult> {
         const first = failedTests(r.out);
         log(`${first.length} test(s) failed; running their files once more, alone: ${files.join(' ')}`);
         r = await check(c.again!(files));
-        if (r.ok) notes.push(`warning: failed in the whole run, passed alone (they depend on time or load, mend them): ${first.join('; ')}`);
+        if (r.ok) { alone.push(...first); notes.push(`warning: ${aloneText(first)}`); }
       }
       if (!r.ok) return refuse(`${label} failed on the rebased branch; main is untouched (${b} is rebased)\n${failureText(r.out)}\nwhole output: ${outFile}`);
     }
 
-    recordChecked(tree, o.checks ?? defaultChecks(main));
+    // Only what the checks saw lands: they take minutes, and somebody may have worked in the tree meanwhile.
+    const now = git(tree, ['rev-parse', b]).out, touched = dirtyFiles(tree);
+    if (now !== tip || git(tree, ['rev-parse', 'HEAD']).out !== tip || touched.length) return refuse(`the worktree changed while the checks ran (${touched.length ? 'files edited' : `${b} moved from ${tip.slice(0, 7)} to ${now.slice(0, 7)}`}): land again`, touched);
+    recordChecked(tree, tip, o.checks ?? defaultChecks(main), alone);
 
     const late = overlap();
     if (late) return late;

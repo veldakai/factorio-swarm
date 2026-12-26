@@ -85,7 +85,7 @@ export function filesAgain(output: string): string[] {
   const text = output.replace(/\x1b\[[\d;]*m/g, '');
   const count = (what: string): number => Number([...text.matchAll(new RegExp(`^ℹ ${what} (\\d+)$`, 'gm'))].at(-1)?.[1] ?? NaN);
   const at = text.lastIndexOf('\n✖ failing tests:');
-  if (at < 0 || count('cancelled') !== 0 || /^(\(timed out|ended by|test gate: the run took)/m.test(text.slice(text.lastIndexOf('\nℹ tests ')))) return [];
+  if (at < 0 || count('cancelled') !== 0 || /^test gate: the run took/m.test(text) || /^(\(timed out|ended by) /m.test(text.slice(at))) return [];
   const named = [...text.slice(at).matchAll(/^test at (.+):\d+:\d+\n✖ /gm)].map((m) => m[1]);
   const files = [...new Set(named)];
   return named.length >= count('fail') && files.length <= AGAIN_FILES ? files : [];

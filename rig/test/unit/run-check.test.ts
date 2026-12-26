@@ -109,7 +109,8 @@ test('run once more alone: only a run that came to its end, with every failure n
   assert.deepEqual(filesAgain(out(six)), []);
   assert.deepEqual(filesAgain(out(['a.test.ts'], { fail: 2 })), []); // a failure without a name
   assert.deepEqual(filesAgain(out(['a.test.ts'], { cancelled: 1 })), []);
-  for (const end of ['(timed out after 1500 s)', 'test gate: the run took more than 24 min, ending it', 'ended by SIGTERM']) assert.deepEqual(filesAgain(out(['a.test.ts'], { end })), []);
+  for (const end of ['(timed out after 1500 s)', 'ended by SIGTERM']) assert.deepEqual(filesAgain(out(['a.test.ts'], { end })), []);
+  assert.deepEqual(filesAgain('test gate: the run took more than 24 min, ending it\n' + out(['a.test.ts'])), []); // printed at the limit, before the summary
   assert.deepEqual(filesAgain('x.ts(1,2): error TS1'), []);
 });
 
