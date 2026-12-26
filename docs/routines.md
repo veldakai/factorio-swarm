@@ -3098,6 +3098,11 @@ that are on the board. A chest that feeds a machine is left out. This goes for e
 are used. After `take_from` and `insert_into` a chest is remembered with what is left in it, also when the look afterwards fails or
 the call was stopped halfway; the age said is then still that of the last real look. Unit tested only.
 
+A craft short of parts that lie ready names them first, with the calls: "the robots' store holds speed-module 50:
+bag_request speed-module 36, then craft assembling-machine-3 count 9" (the count of `bag_request` is what the bag shall then
+hold), and `take_from` for known chests. Raw parts are listed only for what lies ready nowhere. The store is the last look
+at it on this planet in this run; never read, or older than 10 minutes, it says so and names `look_robots`. Unit tested only.
+
 ### Bodies as stock
 
 A body does not expire in this game, so what lies in one is stock too. The same answers name up to three bodies that hold

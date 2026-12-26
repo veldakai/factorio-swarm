@@ -6,8 +6,6 @@ import type { Recipe } from './gamedata.ts';
 export type Need = { item: string; short: number; have: number; need: number; byMachine: boolean; direct: boolean };
 export type Shortfall = { short: Need[]; via: string[] };
 
-const pretty = (s: string) => s.replace(/-/g, ' ');
-
 /**
  * What a hand craft of `count` x `recipe` lacks. Bag items are used first, an intermediate the bag lacks is expanded into its own
  * ingredients when the hand can craft it (categories in `hand`), everything else is a raw need. via: the intermediates counted.
@@ -46,6 +44,9 @@ export function shortfall(recipes: Record<string, Recipe>, recipe: string, count
   return { short: out, via: via.filter((v) => v !== recipe) };
 }
 
+/** What a hand crafts, for the raw parts behind some of a recipe's ingredients (the character's own list comes from the game). */
+export const HAND = new Set(['crafting', 'hand-crafting', 'advanced-crafting']);
+
 /** Where a lacking item comes from, when that is worth a word. scrap: what comes out of scrap where the agent stands. */
 const from = (item: string, byMachine: boolean, scrap: ReadonlySet<string>) =>
   scrap.has(item) ? '; comes out of scrap in a recycler or by hand' : byMachine ? '; made in a furnace, not by hand' : '';
@@ -71,10 +72,10 @@ export function partialText(recipes: Record<string, Recipe>, recipe: string, cou
     return grew && need > have ? [{ item: i.name, short: need - have, have, need }] : [];
   });
   const raw = s.short.filter((n) => !direct.some((d) => d.item === n.item && d.short === n.short));
-  const one = (n: { item: string; short: number; have: number; need: number }, byMachine: boolean) => `${n.short} ${pretty(n.item)} (have ${n.have}, need ${n.need}${from(n.item, byMachine, scrap)})`;
+  const one = (n: { item: string; short: number; have: number; need: number }, byMachine: boolean) => `${n.short} ${n.item} (have ${n.have}, need ${n.need}${from(n.item, byMachine, scrap)})`;
   const parts = direct.map((d) => one(d, !!s.short.find((n) => n.item === d.item)?.byMachine)).join(', ');
   const listed = [parts, raw.length ? `raw parts: ${raw.map((n) => one(n, n.byMachine)).join(', ')}` : ''].filter(Boolean).join('; ');
-  const get = (direct.length ? direct : raw).map((d) => `${d.short} more ${pretty(d.item)}`).join(' and ');
+  const get = (direct.length ? direct : raw).map((d) => `${d.short} more ${d.item}`).join(' and ');
   return {
     why: craftable > 0 ? `${craftable} of ${count} can be made now, craft count ${craftable}; short for the other ${count - craftable}: ${listed}` : `0 of ${count} can be made now; short: ${listed}`,
     fix: craftable > 0 ? `craft count ${craftable} now${get ? `, then get ${get}` : ''}` : `get ${get} first, or craft fewer`,
@@ -84,15 +85,67 @@ export function partialText(recipes: Record<string, Recipe>, recipe: string, cou
 
 /** "missing for 3 inserter: 2 copper-plate (have 1, need 3 counting the electronic circuit)". */
 export function missingText(recipe: string, count: number, s: Shortfall, scrap: ReadonlySet<string> = new Set()): string {
-  if (!s.short.length) return `missing for ${count} ${pretty(recipe)}: something in the bag is short, look at the inventory`;
-  const counting = (n: Need) => (s.via.length && !n.direct ? ` counting the ${s.via.map(pretty).join(', ')}` : '');
-  const parts = s.short.map((n) => `${n.short} ${pretty(n.item)} (have ${n.have}, need ${n.need}${counting(n)}${from(n.item, n.byMachine, scrap)})`);
-  return `missing for ${count} ${pretty(recipe)}: ${parts.join(', ')}`;
+  if (!s.short.length) return `missing for ${count} ${recipe}: something in the bag is short, look at the inventory`;
+  const counting = (n: Need) => (s.via.length && !n.direct ? ` counting the ${s.via.join(', ')}` : '');
+  const parts = s.short.map((n) => `${n.short} ${n.item} (have ${n.have}, need ${n.need}${counting(n)}${from(n.item, n.byMachine, scrap)})`);
+  return `missing for ${count} ${recipe}: ${parts.join(', ')}`;
+}
+
+/** One chest (or several) that holds some of what is short, as chest-hint.ts words it. */
+export type InChests = { text: string; holds: Record<string, number> };
+
+const RAW_SHOWN = 6;
+
+/**
+ * The refusal of a craft when some of what it is short of lies ready: the calls that fetch it first, then what lies ready nowhere,
+ * with the raw parts behind that alone. missing: by item, as partialText gives it. store: what the robots' store holds of each, {} when
+ * nothing or not known. chests: asked for what the store does not cover. note: why the store is not known. undefined: nothing to add.
+ */
+export function readyText(o: {
+  recipes: Record<string, Recipe>; recipe: string; count: number; craftable: number; bag: Map<string, number>; missing: Record<string, number>;
+  store: Record<string, number>; chests: (lacking: Record<string, number>) => InChests; note?: string; where?: string; scrap?: ReadonlySet<string>;
+}): string | undefined {
+  const top = (o.recipes[o.recipe]?.ingredients ?? []).flatMap((i) => {
+    const need = Math.ceil(i.amount * o.count - 1e-9), have = o.bag.get(i.name) ?? 0;
+    return o.missing[i.name] && need > have ? [{ item: i.name, short: Math.min(o.missing[i.name]!, need - have), have, need }] : [];
+  });
+  const list = top.length ? top : Object.entries(o.missing).map(([item, short]) => ({ item, short, have: o.bag.get(item) ?? 0, need: (o.bag.get(item) ?? 0) + short }));
+  const inStore = list.filter((n) => (o.store[n.item] ?? 0) > 0).map((n) => ({ ...n, got: Math.min(n.short, o.store[n.item]!) }));
+  const covered = (item: string) => inStore.find((n) => n.item === item)?.got ?? 0;
+  const rest = Object.fromEntries(list.filter((n) => n.short > covered(n.item)).map((n) => [n.item, n.short - covered(n.item)]));
+  const chests = Object.keys(rest).length ? o.chests(rest) : { text: '', holds: {} as Record<string, number> };
+  // what neither covers
+  const open = list.flatMap((n) => {
+    const short = (rest[n.item] ?? 0) - (chests.holds[n.item] ?? 0);
+    return short > 0 ? [{ ...n, short }] : [];
+  });
+  const note = open.length ? o.note : undefined;
+  if (!inStore.length && !chests.text && !note) return undefined;
+  const scrap = o.scrap ?? new Set<string>();
+  // bag_request's count is what the bag shall then hold, not what is brought
+  const fetch = [
+    inStore.length ? `the robots' store holds ${inStore.map((n) => `${n.item} ${o.store[n.item]}`).join(', ')}: ${inStore.map((n) => `bag_request ${n.item} ${n.have + n.got}`).join(' and ')}${o.where ? ` (${o.where})` : ''}` : '',
+    chests.text ? `take_from ${chests.text}` : '',
+  ].filter(Boolean).join('; ');
+  let raw: Need[] = [];
+  if (open.length) {
+    const only = { name: o.recipe, categories: [], time: 0, results: [], ingredients: open.map((n) => ({ name: n.item, amount: n.short + n.have })) };
+    raw = shortfall({ ...o.recipes, [o.recipe]: only }, o.recipe, 1, o.bag, HAND).short.filter((r) => !open.some((n) => n.item === r.item));
+  }
+  const part = (n: { item: string; short: number; have: number; need: number }, byMachine: boolean) => `${n.short} ${n.item} (have ${n.have}, need ${n.need}${from(n.item, byMachine, scrap)})`;
+  const more = raw.length > RAW_SHOWN ? ` and ${raw.length - RAW_SHOWN} more` : '';
+  return [
+    fetch ? `${fetch}, then craft ${o.recipe} count ${o.count}` : '',
+    `${o.craftable} of ${o.count} can be made now`,
+    note ?? '',
+    open.length ? `${fetch ? 'ready nowhere' : 'short'}: ${open.map((n) => part(n, !!o.recipes[n.item]?.categories.includes('smelting'))).join(', ')}` : '',
+    raw.length ? `raw parts: ${raw.slice(0, RAW_SHOWN).map((n) => part(n, n.byMachine)).join(', ')}${more}` : '',
+  ].filter(Boolean).join('. ');
 }
 
 /** What would change the outcome of a missing-ingredients failure. */
 export function missingFix(s: Shortfall): string {
-  return s.short.length ? `get ${s.short.map((n) => `${n.short} more ${pretty(n.item)}`).join(' and ')} first, or craft fewer` : 'look at the inventory, then craft fewer';
+  return s.short.length ? `get ${s.short.map((n) => `${n.short} more ${n.item}`).join(' and ')} first, or craft fewer` : 'look at the inventory, then craft fewer';
 }
 
 /** Where each listed recipe sits in the panel's grid (the widget's index in its table): every subgroup starts a new row, `cols` cells to a row. */

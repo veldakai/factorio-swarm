@@ -1887,7 +1887,7 @@ export const craft: Tool = changing({
   name: 'craft',
   description:
     'Hand-craft an item from your inventory (opens the character screen, searches the recipe and clicks it). Crafting continues in the background; ' +
-    'use look_crafting and look_inventory to see when it is finished. A failure says why: how many of the count can be made now (craft that number), the technology a recipe needs, or what is short counting the intermediates the game crafts for you (an inserter needs a circuit, a gear and a plate: plates are counted), or why the queue did not take it (a wrong item the click queued is cancelled in the queue for you, or named when it could not be). ' +
+    'use look_crafting and look_inventory to see when it is finished. A failure says why: how many of the count can be made now (craft that number), the technology a recipe needs, or what is short counting the intermediates the game crafts for you (an inserter needs a circuit, a gear and a plate: plates are counted), or why the queue did not take it (a wrong item the click queued is cancelled in the queue for you, or named when it could not be). What lies ready in the robots\' store or a known chest is named first, with the call that fetches it. ' +
     'The queue runs in order: the result says in ready_in_seconds when this craft is done, and a note says what stands in front or that a long craft holds up everything queued after it. What is queued is not lost: cancel_craft takes it out.',
   input_schema: schema({ recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' }, count: bounded({ type: 'integer', description: 'How many. Default 1.' }, 1, 100) }, ['recipe']),
   run: async (h, i) => {

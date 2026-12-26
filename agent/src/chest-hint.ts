@@ -1,5 +1,7 @@
 // A craft, a build or a nest tool that lacks goods says which chests and which bodies of dead players held them: the agent's own looks (also
 // old ones, with their age), and those of teammates the board records. run.ts puts it round every tool of a task.
+import { readyText, scrapOn, type InChests } from '../../rig/src/craft-why.ts';
+import { loadGameData } from '../../rig/src/gamedata.ts';
 import { BODY } from '../../rig/src/machines.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { HOME } from '../../rig/src/place.ts';
@@ -9,6 +11,7 @@ import { bodiesHolding, dropGone, mergeBodies, noteTaken, ownBodies, teamBodies 
 import { allTeamChests, mergeChests, ownChests, type Chest } from './chests.ts';
 import { knownNests, TeamNests } from './losses-nests.ts';
 import { ago } from './seen-lying.ts';
+import { lastStore, netsAt } from './store.ts';
 import { ToolRegistry, type ToolResult } from './tools.ts';
 
 const SHOWN = 3;
@@ -58,6 +61,40 @@ export function chestsHolding(list: Chest[], lacking: Record<string, number>, fr
     for (const i of Object.keys(open)) open[i] = Math.max(0, open[i]! - (best.items[i] ?? 0));
   }
   return out.map((c) => `${c.name} at ${c.x}, ${c.y}: ${Object.keys(lacking).filter((i) => c.items[i]).map((i) => `${c.items[i]} ${i}`).join(' and ')} (seen ${ago((tick - c.tick) * 1000 / 60)})`).join('; ');
+}
+
+/** A look at the robots' store older than this (10 minutes) says nothing about it now. */
+export const STORE_OLD_TICKS = 10 * 3600;
+
+/** What the last look at the robots' store says of the lacking items: what it holds, where to stand for it, or why it is not known. */
+export function storeKnown(memory: Memory, lacking: string[], from: Pos, tick: number): { store: Record<string, number>; where?: string; note?: string } {
+  const last = lastStore(memory, tick);
+  if (!last) return { store: {}, note: "the robots' store was not read here yet: look_robots shows it" };
+  const logistic = last.v.networks.filter((n) => n.logistic.all > 0);
+  if (tick - last.tick > STORE_OLD_TICKS) return { store: {}, note: `the robots' store was last read ${ago((tick - last.tick) * 1000 / 60)}: look_robots shows it now` };
+  const count = (n: (typeof logistic)[number], item: string) => n.items.reduce((s, i) => s + (i.name === item ? i.count : 0), 0);
+  // one network: a request is served by the one the agent stands in; else the one that holds the most kinds
+  const kinds = (n: (typeof logistic)[number]) => lacking.filter((i) => count(n, i) > 0).length;
+  const near = netsAt(last.v, [from]).filter(kinds), net = [...(near.length ? near : logistic)].sort((a, b) => kinds(b) - kinds(a))[0];
+  if (!net) return { store: {} };
+  const port = near.length ? undefined : last.v.ports.find((p) => p.network === net.id)?.position;
+  return { store: Object.fromEntries(lacking.map((i) => [i, count(net, i)]).filter(([, n]) => (n as number) > 0)), ...(port ? { where: `stand in that network, roboport at ${port.x}, ${port.y}` } : {}) };
+}
+
+/** The craft's refusal with what lies ready first; undefined: the tool's own answer stands. */
+function readyCraft(i: Record<string, unknown>, r: ToolResult, memory: Memory, list: Chest[], from: Pos, tick: number, bag: { name: string; count: number }[]): string | undefined {
+  const said = String(r.reason), missing = r.missing as Record<string, number> | undefined;
+  // robots are on their way already (bag-duty.ts said so): that answer stands
+  if (r.ok || typeof r.craftable !== 'number' || !missing || /robots (are bringing|brought|would bring)/i.test(said)) return undefined;
+  const { recipes } = loadGameData(), have = new Map<string, number>();
+  for (const s of bag) have.set(s.name, (have.get(s.name) ?? 0) + s.count);
+  const chests = (lacking: Record<string, number>): InChests => {
+    const holds: Record<string, number> = {};
+    for (const c of list) if (!c.feeds) for (const k of Object.keys(lacking)) holds[k] = Math.min(lacking[k]!, (holds[k] ?? 0) + (c.items[k] ?? 0));
+    return { text: chestsHolding(list, lacking, from, tick), holds };
+  };
+  const text = readyText({ recipes, recipe: String(i.recipe), count: Number(i.count) || 1, craftable: r.craftable, bag: have, missing, chests, scrap: scrapOn(recipes, memory.surface), ...storeKnown(memory, Object.keys(missing), from, tick) });
+  return text && `${text}${r.repeat ? '. Do not repeat this craft before you have fetched them' : ''}`;
 }
 
 /** What bodies are asked with: the hands' life read, when there is one, tells which own bodies the map still marks. */
@@ -121,11 +158,14 @@ export function namesChests(reg: ToolRegistry, team?: { board: Board; agent: str
         const { tick, position } = me;
         // A busy board, or a call that was stopped: the own looks do.
         const shared = team && !ctx?.signal.aborted ? await inTime(allTeamChests(team.board, team.agent, memory, tick)) : undefined;
-        const at = chestsHolding(mergeChests(shared ?? [], ownChests(memory, true), tick, Infinity), lacking, position, tick);
+        const chests = mergeChests(shared ?? [], ownChests(memory, true), tick, Infinity);
+        let ready: string | undefined;
+        try { if (name === 'craft') ready = readyCraft(i, r, memory, chests, position, tick, me.inventory); } catch { /* no game data: the plain answer */ }
+        const at = ready ? '' : chestsHolding(chests, lacking, position, tick);
         const lie = await bodyPlaces(h, memory, me, lacking, ctx?.signal.aborted ? undefined : team, inTime).catch(() => '');
-        if (!at && !lie) return r;
+        if (!ready && !at && !lie) return r;
         if (r.ok) return { ...r, ...(at ? { in_chests: at } : {}), ...(lie ? { in_bodies: lie } : {}) };
-        return { ...r, reason: [r.reason, at && `In chests: ${at}. Fetch it with take_from`, lie && `In bodies of dead players (take_from ${BODY}): ${lie}`].filter(Boolean).join('. ') };
+        return { ...r, reason: [ready ?? r.reason, at && `In chests: ${at}. Fetch it with take_from`, lie && `In bodies of dead players (take_from ${BODY}): ${lie}`].filter(Boolean).join('. ') };
       } catch { return r; } finally { clearTimeout(timer); } // the tool's own answer stands
     } });
   }

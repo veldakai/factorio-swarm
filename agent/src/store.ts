@@ -35,6 +35,8 @@ export function noteStore(memory: Memory | undefined, v: RobotView, tick: number
   if (memory && !v.omitted?.ports) looked.set(memory, { v, tick, surface: memory.surface });
 }
 const young = (memory: Memory | undefined, tick: number): RobotView | undefined => { const l = memory && looked.get(memory); return l && l.surface === memory!.surface && tick >= l.tick && tick - l.tick < STORE_TICKS ? l.v : undefined; };
+/** The last look at this planet's store, however old, with its tick; undefined: not read in this run. */
+export const lastStore = (memory: Memory, tick: number): { v: RobotView; tick: number } | undefined => { const l = looked.get(memory); return l && l.surface === memory.surface && tick >= l.tick ? l : undefined; };
 /** The networks for an answer to the agent: the last look on this planet when it is younger than STORE_TICKS, else one with the map open. */
 async function seenOrLook(h: StoreHands, tick: number, read: typeof readRobots = readRobots): Promise<RobotView | undefined> {
   const memory = (h.looks as { memory?: Memory } | undefined)?.memory, seen = young(memory, tick);
