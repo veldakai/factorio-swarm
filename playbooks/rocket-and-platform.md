@@ -1,6 +1,6 @@
 ---
 name: rocket-and-platform
-version: 20
+version: 21
 description: "Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, the two ships to Vulcanus as ready layouts, and what comes after."
 applies: starter-base-60, builder
 ---
@@ -10,6 +10,14 @@ Silo: 1000 steel-plate, 1000 concrete, 200 processing-unit, 200 electric-engine-
 2. Feed processing-unit, low-density-structure and rocket-fuel by inserter, from belts or requester chests (hand only to bridge the first rocket), 50 of each a rocket, productivity modules in the 4 slots; the silo holds one stack of each (100, 50, 20), so top up rocket fuel. 50 parts take 150 s.
 3. `launch_rocket`, target "new", `dry_run` true: whether a finished rocket stands in the silo ("ready: launch now"), else the parts made and missing, next step. "N of 50 parts for the next rocket" beside a finished one is no reason to wait. Then `dry_run` false with the starter pack in your bag; when it says when to come back, do other work and call again; for the last minutes give `wait_seconds` up to 300: it stands there, loads and launches by itself. "new" always founds ANOTHER platform: cargo for one you have goes to its name. The silo then builds the next rocket. **Cargo that goes up again and again you do not carry: robots load it and the rocket starts by itself.** Build once, in this order: a roboport (45 advanced-circuit, 45 steel-plate, 45 iron-gear-wheel) within 25 tiles of the silo with 10 to 20 logistic-robot; in its 50 x 50 square, close to the silo, one passive-provider-chest per item, filled by an inserter at the end of the item's belt, a full ton in it (500 coal, 1000 iron-plate); `silo_auto` on "true"; `ship_request` once per item with count and the planet it comes from. `next` names what is missing. Leave `smallest_load` 0: the tool sets a third of a load, without which the last ones of a count wait below until the chests hold a full ton again; a rocket brings a ton when they do, requests from one planet share it, and it needs that room in the hub (a ton of coal or iron-plate 10 of 59 slots). Ticking the box throws cargo loaded by hand into the silo's trash: send the half-loaded rocket first, or take the cargo out. While it is on, `launch_rocket` loads nothing by hand: "false", launch, "true". Down on Nauvis: `pad_request` for the same item. Tested for two hours with nobody acting, cargo-ship: coal 1000 and iron-plate 1000 from vulcanus (the plates become its magazines), `pad_request` coal, `platform_go` with the stops vulcanus coal 1000, nauvis 300 s: 1000 coal a round.
 4. The new platform has a hub, 100 foundation tiles, 10 foundation in the hub, no power, no defence. One rocket lifts one ton: 50 foundation, 10 asteroid-collector, 10 crusher, 50 solar-panel, 50 inserter, 50 gun-turret, 100 firearm-magazine, 5 thruster.
+## Artillery supply
+Tungsten-plate and calcite come from Vulcanus; shells (4 tungsten-plate, 8 explosives, 1 calcite, 1 radar, 15 s) are made on
+Nauvis. 5 shells a minute: 2 assembling-machine-2, 40 explosives a minute, 5 radars. Before you choose a cargo, compare the
+product with its parts. `mall_cell` for shells: give `target` (stack of 1, so the default stock is one shell).
+
+| One rocket takes | 10 artillery-shell | 250 tungsten-plate (62 shells) | 500 calcite | 5 artillery-turret |
+| --- | --- | --- | --- | --- |
+
 ## Space science on the platform
 Makes space science packs about 2 minutes after it stands (tested over Nauvis). No belts: inserters pass everything to and from the hub; the furnace feeds the assembler directly. To bare platform: 171 foundation (4 rockets), then in 2 mixed rockets 13 solar-panel, 2 asteroid-collector, 3 crusher, 12 inserter, 1 electric-furnace, 1 assembling-machine-2. Foundation first, then solar.
 1. Load: `launch_rocket`, target the platform's name, cargo the item, count 0 (what your bag has, one ton a rocket). Mixed cargo saves rockets: cargo as a list of item and count, `dry_run` says its weight; it flies only when the hub has room for all. First space-platform-foundation, 50 a rocket. Wait for the arrival. A full hub takes no rocket: `orbital_drop` frees it, one item kind per call (a mixed hub needs one call per kind).

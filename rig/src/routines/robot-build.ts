@@ -239,8 +239,8 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
       if (/(underground-belt|pipe-to-ground)$/.test(e.name) || /rail/.test(e.name)) return fault('undergrounds and rails are not drawn by this tool: route_belt or build_plan by hand');
       if (e.direction !== undefined && !isDir(e.direction)) return fault('direction is north, east, south or west');
       const facing = (e.direction ?? 'north') as Dir, position = snap(proto, facing, e);
-      // the way a gun or laser turret looks first does not matter
-      const rotates = proto.supportsDirection && !(e.direction === undefined && /^(gun|laser)-turret$/.test(e.name));
+      // the way a gun, laser or artillery turret looks first does not matter
+      const rotates = proto.supportsDirection && !(e.direction === undefined && /^(gun|laser|artillery)-turret$/.test(e.name));
       return [{ name: e.name, ...(e.recipe ? { recipe: e.recipe } : {}), index, proto, position, ...position, box: boxAt(proto, position, facing), turns: rotates, rotates, dir: rotates ? DIRECTIONS[facing] : 0, item: itemOf(e.name) }];
     });
     for (const [j, i] of planOverlaps(parts.map((p) => p.box))) bad.push(`${spot(parts[j]!)}: overlaps ${spot(parts[i]!)} of this list`);

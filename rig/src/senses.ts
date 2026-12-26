@@ -368,7 +368,7 @@ export type Hovered = {
   contents?: Item[]; // chests and bodies: their items; crafting machines: "Contents" = ingredients and products together, a silo's cargo with them
   recipe?: string; // assembling machines and furnaces: the recipe the panel and the icon on the machine show
   fuel?: Item[]; // burner machines
-  ammo?: Item[]; // ammo turrets
+  ammo?: Item[]; // ammo and artillery turrets
   drop_target?: { name: string; position: Pos }; // mining drills: what the output arrow points at (a furnace, a chest), nothing when it drops on the ground
   mining_target?: { name: string; position: Pos }; // mining drills: the ore tile under the drill's mining area that it works
   /**
@@ -480,8 +480,8 @@ elseif t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' then
     end
   end
   if #order > 0 then contents = {}; for _, k in ipairs(order) do contents[#contents+1] = m[k] end end
-elseif t == 'ammo-turret' then
-  ammo = items(e.get_inventory(defines.inventory.turret_ammo))
+elseif t == 'ammo-turret' or t == 'artillery-turret' then
+  ammo = items(e.get_inventory(t == 'ammo-turret' and defines.inventory.turret_ammo or defines.inventory.artillery_turret_ammo))
 end
 local filter
 if P.game_view_settings.show_entity_info then filter = shownFilter(e) end

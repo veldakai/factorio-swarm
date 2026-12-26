@@ -11,6 +11,7 @@ import type { Chest } from '../../src/robots.ts';
 const box = (r: number) => ({ left_top: { x: -r, y: -r }, right_bottom: { x: r, y: r } });
 const PROTOS: Record<string, Proto> = Object.fromEntries(([
   ['laser-turret', 2, 0.7, { wireReach: 9 }], ['gun-turret', 2, 0.7, {}], ['transport-belt', 1, 0.4, { supportsDirection: true }], ['medium-electric-pole', 1, 0.15, { supplyArea: 3.5, wireReach: 9 }],
+  ['artillery-turret', 3, 1.45, { supportsDirection: true }],
 ] as const).map(([name, w, r, more]) => [name, { name, item: name, supportsDirection: false, box: box(r), tileWidth: w, tileHeight: w, fluidboxes: [], ...more }]));
 const part = (name: string, x: number, y: number, dir = 0): Part => {
   const proto = PROTOS[name]!, b = proto.box;
@@ -161,6 +162,13 @@ test('draws each once the right way round, tells the team first, sees it built a
   f.state.sent.length = 0;
   const again = await robotBuild(f.h, { entities: BELTS, watchSeconds: 5 });
   assert.deepEqual([again.ok, again.finished, f.state.sent.includes('click')], [true, true, false]);
+});
+
+test('an artillery turret with no direction asked is drawn as the hand holds it, not turned with R', async () => {
+  const f = fake({ hand: 'artillery-turret', dir: 4 });
+  const r = await robotBuild(f.h, { entities: [{ name: 'artillery-turret', x: 10.5, y: 0.5 }], watchSeconds: 5 });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(f.things.map((t) => [t.name, t.dir]), [['artillery-turret', 4]]);
 });
 
 test('what the robots have not built when the time is over is said, and to leave it to them', async () => {

@@ -1,7 +1,7 @@
 ---
 name: combat
-version: 2
-description: Load when you hold the combat role or are to clear a biter nest (tank_nest, clear_nest).
+version: 3
+description: Load when you hold the combat role or are to clear a biter nest (tank_nest, clear_nest, artillery).
 applies: starter-base-60, builder
 ---
 # Combat
@@ -11,6 +11,19 @@ The holder of the combat role attacks the nests in and beside the pollution clou
 Once construction robots and laser-turret are there, use `laser_strike` (creep for large nests) for any size instead: `tank_nest` only before that.
 
 For you this playbook replaces the section "Clearing a small nest" of playbook defence.
+
+## Artillery (needs research artillery)
+Better than lasers or walking when many nests or big worms stand around ground you hold, and shells arrive: one gun kills
+nests and worms (not biters) within 224 tiles with nobody there. For one near nest without shells, `laser_strike`.
+- Where: inside standing roboports, lasers and power, behind the front line, not on it; as many nests as possible in range.
+  Turret (60 tungsten-plate, 60 refined-concrete, 10 processing-unit, 40 iron-gear-wheel), 3x3: `place` or `robot_build`.
+- Nests that are hit send their biters: lasers full and power sure before the first shell, and start by day.
+- Feed it without a hand: requester chest and inserter into the gun. Shells stack to 1: `chest_request` a few (5), no more.
+  `insert_into` with artillery-shell and a count loads the first ones.
+- Working: `look_at` the gun or chest shows shells used up; `look_threats` shows fewer nests, but only nests in sight (radar).
+  A gun firing nothing has no nest left in range, or no shell.
+- Then queue artillery-shell-range and artillery-shell-speed with spare science packs, or move or add a gun toward the next nests.
+- Clear away what is no longer needed: take back the gun, chest, inserter and lasers that guard nothing now (owner).
 
 ## The kit for `tank_nest`
 Counted by spawners and worms together. `dry_run` names what is lacking.
