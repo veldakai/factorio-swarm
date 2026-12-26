@@ -1824,3 +1824,5 @@
 {"at":"2026-12-26T02:01:43.150Z","item":"attack-call-range-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"second part: round only within 200 tiles"}
 {"at":"2026-12-26T02:11:27.318Z","item":"attack-call-range-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 93d1b516 + 133dd4a5"}
 {"at":"2026-12-26T02:15:11.829Z","item":"attack-call-range-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"round of repair far off where nobody mends; docs; attackLook timing"}
+{"at":"2026-12-26T03:23:39.338Z","item":"strike-power-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"laser_strike power check: burst and lasting conditions"}
+{"at":"2026-12-26T03:25:42.241Z","item":"strike-power-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing laser_strike power conditions"}

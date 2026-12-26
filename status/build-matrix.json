@@ -2664,15 +2664,48 @@
         {
           "id": "attack-call-range-1",
           "title": "An agent at far work is not called to an attack that turrets hold; the nearest free one goes",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "round of repair far off where nobody mends; docs; attackLook timing"
+          "note": "round of repair far off where nobody mends; docs; attackLook timing",
+          "loadable": true,
+          "loadableAt": "f654d33f8d233994853886f0273b5b789406a4fe"
         },
         {
           "id": "give-up-place-1",
           "title": "The lead or an agent can give up an outpost: its losses call nobody and are not rebuilt",
           "state": "todo",
           "changed": "2026-12-26"
+        },
+        {
+          "id": "acid-line-uranium-1",
+          "title": "Note: uranium mine lives on acid barrels by hand; replace the carry",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "strike-storage-1",
+          "title": "laser_strike asks for a storage chest at the front, else robots cannot put lasers back and are lost",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "research-sees-pad-1",
+          "title": "start_research refuses a technology although 800 of its packs lie in the landing pad: count the pad as seen stock",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "wait-breaks-on-order-1",
+          "title": "A new NOW order ends a running wait_until (otto idled 150 s at the front while an order with work for that time lay open)",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "strike-power-1",
+          "title": "laser_strike counts the lasers' full draw for as long as a block really fires, not for the whole strike",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "reviewing laser_strike power conditions"
         }
       ]
     },
