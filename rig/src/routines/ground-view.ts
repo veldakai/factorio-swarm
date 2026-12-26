@@ -131,7 +131,8 @@ async function onMap<H extends GroundHands, R extends Answer>(h: H, looks: MapLo
     if (got?.ok) return { answer: { ...got, from_map: true, ...(interrupted === 'alarm' ? { next: reason } : {}), ...next } };
     const plain = new Cancelled(interrupted).message, said = got?.reason ?? (inside ? 'the call was given up in the window: look at the thing' : '');
     const more = (said.startsWith(plain) ? said.slice(plain.length) : said).replace(/^[;\s]+/, '');
-    return { answer: { ...got, ok: false, reason: more && !reason?.includes(more) ? `${reason}; ${more}` : reason, interrupted, ...next } as R & FromMap };
+    const why = interrupted === 'alarm' ? `${reason}. A thing in reach can still be set: walk_to it, then call again` : reason;
+    return { answer: { ...got, ok: false, reason: more && !reason?.includes(more) ? `${why}; ${more}` : why, interrupted, ...next } as R & FromMap };
   }
   if (got && (got.ok || !failed)) return { answer: { ...got, from_map: true, ...next } };
   const why = failed || res.reason || 'the map did not work';

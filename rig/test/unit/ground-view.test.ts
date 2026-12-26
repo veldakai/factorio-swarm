@@ -148,6 +148,7 @@ test('an attack near the body in the middle ends the call at once, closed up, an
   const f = fake(), r = await fromHere(f.h, f.looks, CHEST, gesture(async () => { f.s.attacked = true; for (let i = 0; i < 100; i++) { const c = inputStop(); if (c) throw c; await new Promise((x) => setTimeout(x, 100)); } }));
   assert.deepEqual([r.ok, r.interrupted, r.not_from_map, f.s.maps], [false, 'alarm', undefined, 1]);
   assert.match(r.reason!, /your character is in danger.*get safe/);
+  assert.match(r.reason!, /it goes on where it was\. A thing in reach can still be set: walk_to it, then call again$/);
   assert.doesNotMatch(r.reason!, /out of reach|off screen/);
   left(f);
   const before = fake(); before.s.attacked = true; // already under attack
