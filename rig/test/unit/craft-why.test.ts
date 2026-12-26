@@ -147,10 +147,13 @@ test('names that are prefixes of others or share a search, from the real recipe 
 test('the search types the words the game shows: names whose words differ are found', () => {
   assert.equal(shownName('long-handed-inserter'), 'long-handed inserter');
   assert.equal(shownName('stone-wall'), 'wall');
+  assert.equal(shownName('uranium-235'), 'uranium-235'); // chest_request looked for "uranium 235" and found nothing
+  assert.equal(shownName('uranium-238'), 'uranium-238');
   assert.equal(shownName('fast-inserter'), 'fast inserter');
   assert.equal(shownName('teslagun'), 'tesla gun');
   assert.equal(shownName('fluoroketone-cooling'), 'cooling hot fluoroketone');
-  for (const n of Object.keys(SHOWN_NAMES)) assert.ok(data.recipes[n], n);
+  const products = new Set(Object.values(data.recipes).flatMap((r) => r.results.map((p) => p.name))); // uranium-235 comes out of a recipe of another name
+  for (const n of Object.keys(SHOWN_NAMES)) assert.ok(data.recipes[n] ?? products.has(n), n);
 });
 
 const COLS = 10;

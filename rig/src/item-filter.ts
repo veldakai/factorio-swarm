@@ -72,12 +72,9 @@ export function guessCell(list: ItemRow[], groups: Record<string, string>, item:
   return { tab: orders.indexOf(me.g), cell: inOrder(list.filter((r) => r.g === me.g && (r.shown || r === me))).indexOf(me) };
 }
 
-// The two items whose shown name keeps its hyphen (English, 2.1.25).
-const WORDS: Record<string, string> = { ...SHOWN_NAMES, 'uranium-235': 'uranium-235', 'uranium-238': 'uranium-238' };
-const wordsOf = (item: string) => WORDS[item] ?? shownName(item);
 /** Reads ITEMS for a search text and the names asked for. */
 export const readItems = async (h: Pick<FilterHands, 'bridge' | 'name'>, text: string, names: string[]): Promise<{ list: ItemRow[]; groups: Record<string, string>; unknown: string[] }> => {
-  const r = await query(h.bridge, ITEMS, { player: h.name, text, names, shown: WORDS });
+  const r = await query(h.bridge, ITEMS, { player: h.name, text, names, shown: SHOWN_NAMES });
   return { list: Array.isArray(r.list) ? r.list : [], groups: r.groups ?? {}, unknown: Array.isArray(r.unknown) ? r.unknown : [] };
 };
 
@@ -112,7 +109,7 @@ export async function setItemFilter(h: FilterHands, e: { name: string; position:
 
   /** Chooses the item for a slot in the selection window; a reason when it did not come out. */
   const choose = async (slot: Rect, i: number, item: string): Promise<string | undefined> => {
-    const text = wordsOf(item), { list, groups } = await readItems(h, text, []);
+    const text = shownName(item), { list, groups } = await readItems(h, text, []);
     const order = inOrder(list), place = (n: string) => order.findIndex((r) => r.n === n), me = place(item);
     const at = guessCell(list, groups, item);
     if (!at) return `the selection window has no ${item}`;
