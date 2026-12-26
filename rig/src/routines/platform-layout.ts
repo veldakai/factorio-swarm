@@ -10,9 +10,10 @@ import type { Surface, Thing } from './platform-look.ts';
 
 /** groups: in building order, foundation first. hub: what the hub holds before the ship can live from its own work. spares: for repairs on the way.
  *  A ship also has depart, the magazines in the hub for a round trip, depart_fluid, the fuel and the oxidizer for it, per_minute, what it makes of each
- *  fluid and of magazines over a planet (below 0: its guns use more than it makes), and proven, the planets it was flown between in the lab without a loss. */
+ *  fluid and of magazines over a planet (below 0: its guns use more than it makes), proven, the planets it was flown between in the lab without a loss,
+ *  and no_supply, those of them where nothing can be sent up to it, with the magazines a round trip there leaves Nauvis with. */
 export type Rate = { fluid: number; magazines?: number };
-export type Layout = { name: string; depart?: number; depart_fluid?: number; per_minute?: Record<string, Rate>; proven?: string[]; hub: Record<string, number>; spares: Record<string, number>; groups: { name: string; rows: Entry[] }[] };
+export type Layout = { name: string; depart?: number; depart_fluid?: number; per_minute?: Record<string, Rate>; proven?: string[]; no_supply?: Record<string, { depart: number }>; hub: Record<string, number>; spares: Record<string, number>; groups: { name: string; rows: Entry[] }[] };
 export const LAYOUT_DIR = fileURLToPath(new URL('../../data/platforms/', import.meta.url));
 export const layoutNames = (dir = LAYOUT_DIR): string[] => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
 export function readLayout(name: string, dir = LAYOUT_DIR): Layout | { error: string } {
