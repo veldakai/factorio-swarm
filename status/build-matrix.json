@@ -2826,7 +2826,7 @@
           "title": "Projects that remove a cause and hold, instead of short jobs that end as blocked",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "projects step 2, round 2: give-ups return by time only, done has a limit, safe texts, waiting mall wishes",
+          "note": "round 3: a project given up for want of an item returns when it arrives; no wished mall item lost",
           "loadable": true,
           "loadableAt": "fd320944e0e000c9501aff73c89252193c1bcacd"
         },
@@ -2841,7 +2841,7 @@
           "title": "Hourly look-back per agent, team review, and a review of the review process",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "Step 2: the agents' own reflection every 15 minutes",
+          "note": "step 2 round 2: limits, honest before and after, own-task bounds, team goals in the question",
           "loadable": true,
           "loadableAt": "fd320944e0e000c9501aff73c89252193c1bcacd"
         },
@@ -2856,12 +2856,25 @@
           "title": "Team review facts: lab use against target, scarcest pack, what runs out, what lies still",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "round 3: labs-wait answers, forecast from the whole store"
+          "note": "round 3 review of science-gap-1c"
         },
         {
           "id": "artillery-know-how-1",
           "title": "Artillery: playbook part (range, site, cover, shells, feed by robots), supply line Vulcanus to Nauvis, remote firing if a client can do it",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "reviewing artillery playbooks and sense"
+        },
+        {
+          "id": "ship-cargo-not-asked-1",
+          "title": "A ship says which cargo aboard no landing pad at the next planet asks for",
           "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "remote-hands-1",
+          "title": "Settings, requests, filters, recipes and ghosts from the map instead of walking there",
+          "state": "doing",
           "changed": "2026-12-26"
         }
       ]

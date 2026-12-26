@@ -1883,3 +1883,10 @@
 {"at":"2026-12-26T13:04:54.561Z","item":"look-back-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"Step 2: the agents' own reflection every 15 minutes"}
 {"at":"2026-12-26T13:15:20.161Z","item":"look-back-gap-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"round 2: replaying eight times against raw looks"}
 {"at":"2026-12-26T13:21:13.182Z","item":"look-back-gap-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"round 3: labs-wait answers, forecast from the whole store"}
+{"at":"2026-12-26T13:27:48.772Z","item":"projects-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"step 2 round 2: what changed since 3f4484ec"}
+{"at":"2026-12-26T13:27:48.987Z","item":"artillery-know-how-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"artillery playbook text and tool gap check"}
+{"at":"2026-12-26T13:31:23.670Z","item":"artillery-know-how-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing artillery playbooks and sense"}
+{"at":"2026-12-26T13:31:23.974Z","item":"look-back-gap-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"round 3 review of science-gap-1c"}
+{"at":"2026-12-26T13:32:55.850Z","item":"projects-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"round 3: a project given up for want of an item returns when it arrives; no wished mall item lost"}
+{"at":"2026-12-26T13:33:42.878Z","item":"look-back-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"step 2: the agents' own reflection every 15 minutes"}
+{"at":"2026-12-26T13:45:14.891Z","item":"look-back-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"step 2 round 2: limits, honest before and after, own-task bounds, team goals in the question"}
