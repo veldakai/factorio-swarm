@@ -20,6 +20,7 @@ type Set = {
   held?: (b: Blueprint) => void; down?: (b: Blueprint) => void; shift?: number; noUndo?: boolean;
   /** Cells that stand; places the ground is free at, besides none; the poles of the network. */
   stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; /** Spots with a pipe on the pipe's tile. */ laid?: (p: { x: number; y: number }) => boolean; /** Spots whose pipe run was not fully read. */ cut?: (p: { x: number; y: number }) => boolean; poles?: Pole[]; /** Turrets and machines round the place. */ ring?: Ring | 'fails';
+  /** Free slots of the bag at each look, the last one kept: [1, 0] is a bag that fills up in between. */ room?: number[];
   /** Runs before every input op. */
   input?: (what: string) => void;
 };
@@ -28,7 +29,7 @@ function game(o: Set = {}) {
     list: false, field: false, search: '', onBar: o.onBar ?? o.first ?? false, listOpens: 0, dialog: false, text: '', focus: '', hand: null as Blueprint | null, map: false,
     ghosts: [] as { name: string; x: number; y: number }[], shown: [] as { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }[], cells: {} as Record<string, CellState>, pasted: 0, placed: 0, undone: 0, alt: true, keys: new Set<string>(), typed: [] as string[], seen: [] as string[],
   };
-  const me = { ...(o.me ?? ME) };
+  const me = { ...(o.me ?? ME) }, room = [...(o.room ?? [5])];
   const act = (what: string) => { s.seen.push(what); o.input?.(what); };
   const names = () => (s.search ? ['import string'].filter((n) => n.includes(s.search)) : ['alt mode', 'undo', 'import string']);
   const gui = () => {
@@ -111,6 +112,7 @@ function game(o: Set = {}) {
     closeMap: async () => { s.map = false; return { ok: true }; },
     closeGui: async () => ({ ok: true }), clearCursor: async () => { act('clear'); s.hand = null; return { ok: true }; }, ensureAltMode: async () => (s.alt = true),
     standForClick: async () => ({ ok: true, moved: false }), walkTo: async (p: { x: number; y: number }) => { Object.assign(me, p); return { ok: true, position: p }; },
+    freeSlots: async () => (room.length > 1 ? room.shift()! : room[0]!),
     moveMouse: async () => { act('move'); }, click: async (p: { x: number; y: number }) => { act('click'); press(p.x, p.y); }, tap: async (k: string) => { act(`tap ${k}`); },
     type: async (t: string) => { act('type'); s.typed.push(t); if (s.focus === 'search') s.search += t; else s.text += t; },
     seq: async (steps: { op: string; key?: string; down?: boolean }[]) => {
@@ -818,4 +820,50 @@ test('one fluid: the walk says when it did not read the whole run, at the limit 
     // a box that does not lead onto the tile is not walked
     assert.deepEqual(walkLua(lua, `run(50) ask(7.5) print(reads)`), ['- false', '0']);
   }
+});
+
+test('a full bag: nothing is taken into the hand, nothing is placed', async () => {
+  const g = game({ room: [0] });
+  const r = await run(g);
+  assert.deepEqual([r.ok, r.reason, g.s.placed, g.s.typed.length], [false, 'nothing was placed: your bag is full: put something into a chest first', 0, 0]);
+  tidy(g);
+});
+
+test('a bag that fills up on the way: the string is not typed either', async () => {
+  const g = game({ room: [1, 0] });
+  const r = await run(g);
+  assert.deepEqual([r.ok, g.s.placed, g.s.typed.length], [false, 0, 0]);
+  assert.match(r.reason!, /your bag is full/);
+  tidy(g);
+});
+
+test('the bag fills up while the cell comes down: the answer begins with the blueprint in the hand', async () => {
+  const g = game();
+  g.h.clearCursor = async () => (g.s.hand ? { ok: false, reason: 'cursor not cleared: the bag is full' } : { ok: true });
+  const r = await run(g);
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.line!, /^your hand still holds the blueprint \(cursor not cleared: the bag is full\)\. the cell of laser-turret is placed/);
+  assert.match(r.next!, /^put something from the bag into a chest/);
+  const bad = game({ noUndo: true, down: (b) => { b.entities.pop(); } });
+  bad.h.clearCursor = async () => (bad.s.hand ? { ok: false, reason: 'cursor not cleared: the bag is full' } : { ok: true });
+  assert.match((await run(bad)).reason!, /^your hand may still hold the blueprint/);
+});
+
+test('a failure looks at the place: what stands there all the same is named', async () => {
+  const g = vulcanus();
+  const r = await three(g, { draw: async () => { // as it happened: the clicks of the pole drawing stamped the cell
+    const at = { x: 101.5, y: 118.5 };
+    g.s.ghosts.push({ name: 'assembling-machine-2', x: at.x, y: at.y }, { name: 'buffer-chest', x: at.x + 5, y: at.y }, { name: 'medium-electric-pole', x: at.x + 2, y: at.y });
+    return { ok: false, reason: 'the game did not take the ghost there' };
+  } });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /^no cell was placed: its poles could not be drawn: .*\. Of the cell there stands or is a ghost all the same: assembling-machine-2 at 101\.5, 118\.5; buffer-chest at 106\.5, 118\.5$/);
+});
+
+test('the same item again, with a cell of it drawn: refused with its place until cells asks for one more', async () => {
+  const g = game();
+  assert.equal((await run(g)).ok, true);
+  const r = await run(g, { at: { x: 40, y: 10 } });
+  assert.deepEqual([r.ok, g.s.placed], [false, 1]);
+  assert.match(r.reason!, /laser-turret already has a cell: assembling-machine-2 at 20\.5, 10\.5/);
 });

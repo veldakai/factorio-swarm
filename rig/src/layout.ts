@@ -134,6 +134,10 @@ const dialog = (t: Tree, test: (cls: string) => boolean): Widget | null =>
 /** Can a player see and click it: on screen, inside every scrolled area. */
 const shown = (w: Widget): boolean => !!w.clip && w.clip.w >= w.rect.w / 2 && w.clip.h >= w.rect.h / 2;
 
+/** Whether a click there goes to a window, or to a button or slot of the HUD, and not to the world. */
+export const onGui = (t: Tree, p: { x: number; y: number }): boolean => t.widgets.some((w) => !!w.clip && p.x >= w.clip.x && p.y >= w.clip.y && p.x <= w.clip.x + w.clip.w && p.y <= w.clip.y + w.clip.h
+  && (w.depth === 1 ? !HUD.has(w.cls) : /Slot|Button|CheckBox|TextField|SearchBar|Tab$/.test(w.cls)));
+
 /** The game's own menu and its screens (settings, save, load): a stray Escape opens it, and it takes every key until Escape closes it, one level a press. */
 export const isMenu = (cls: string): boolean => /(Menu|Settings|SaveGame|SaveMap|LoadMap|LoadGame)Gui$/.test(cls);
 

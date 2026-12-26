@@ -18,7 +18,7 @@ import { KEYS, MOUSE, type Control } from './keys.ts';
 import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
 import { chestFeeds, chestNote, chestRefusal, mayGoIn } from './feed-chest.ts';
-import { bodySlots, readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
+import { bodySlots, readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, onGui, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
@@ -212,6 +212,11 @@ const GUN_RESERVE = 10; // magazines the slot of the gun in hand keeps, always, 
 const SELECT_OFFSETS: [number, number][] = [[0, -0.6], [0, -1.2], [-0.4, -0.6], [0.4, -0.6], [0, -1.8], [-0.4, 0], [0.4, 0], [-0.4, -1.2], [0.4, -1.2]];
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Free ground is looked for here, in tiles from the body, to drop a blueprint. */
+const DROP_SPOTS: [number, number][] = [[1.5, 0.5], [-1.5, 0.5], [0, 2], [0, -2], [2.5, -1.5], [-2.5, -1.5], [2.5, 2.5], [-2.5, 2.5]];
+/** The name of what builds or marks at every click, else undefined. */
+const planIn = (name?: string | null): string | undefined => (name && /^(blueprint|blueprint-book|deconstruction-planner|upgrade-planner)$/.test(name) ? name : undefined);
+const flat = (s: Step): Step[] => (s.op === 'seq' ? ((s.steps ?? []) as Step[]).flatMap(flat) : [s]);
 /** Mouse buttons and keys pressed by one request; a key held for a click (Ctrl, Shift) belongs to that click. */
 const presses = (s: Step): number => (s.op === 'seq' ? ((s.steps ?? []) as Step[]).reduce((n, x) => n + presses(x), 0)
   : s.down === true && (s.op === 'mouse_button' || (s.op === 'key' && !/Ctrl|Shift|Alt/.test(String(s.key)))) ? 1 : 0);
@@ -440,6 +445,36 @@ export class Player {
   private heldKeys = new Set<string>();
   private heldButtons = new Set<number>();
 
+  /** The blueprint or planner in the hand, by the last self() or life() read: the guard of a click asks no query of its own. */
+  private inHand?: string;
+  /** Where the mouse was sent last. */
+  private pointer?: Pos;
+
+  /**
+   * A left click on the world with a blueprint or planner in the hand stamps or marks something. One that a tool did not mean
+   * (the step's `plan` names what it means) first empties the hand; when that fails nothing is clicked. A click on a window or a
+   * button passes. No query while the last look at the hand showed neither: life() reads it before input, at least once a second.
+   */
+  private async handFits(req: Step): Promise<void> {
+    const before = this.pointer, clicks: { at?: Pos; plan?: string }[] = [];
+    let alone = false; // a click where the mouse already is
+    for (const s of flat(req)) {
+      if (s.op === 'mouse_move') this.pointer = { x: Number(s.x), y: Number(s.y) };
+      else if (s.op === 'mouse_button' && s.down && s.button === MOUSE.left) { clicks.push({ at: this.pointer, plan: s.plan as string | undefined }); if (this.pointer === before) alone = true; }
+    }
+    if (!this.inHand || clicks.every((c) => c.plan === this.inHand)) return;
+    await this.self();
+    const plan = this.inHand, stray = clicks.filter((c) => c.plan !== plan);
+    if (!plan || !stray.length) return;
+    const t = await readTree(this.bridge, this.window.pxPerPt).catch(() => null), after = this.pointer;
+    if (t && stray.every((c) => c.at && onGui(t, c.at))) return;
+    const c = await this.clearCursor();
+    if (!c.ok) throw new Error(`nothing was clicked: your hand holds a ${plan}, and a click would build or mark with it. ${c.reason}`);
+    if (c.closed) throw new Error(`nothing was clicked: your hand held a ${plan}. It is free now (${c.note}): call again`);
+    if (alone && before) await this.moveMouse(before);
+    this.pointer = after;
+  }
+
   private track(steps: Step[], when: 'before' | 'after'): void {
     for (const s of steps) {
       if (s.op === 'seq') { this.track(s.steps as Step[], when); continue; }
@@ -490,6 +525,7 @@ export class Player {
     const bad = badMouse(req);
     if (bad) throw new Error(`bridge ${req.op}: ${bad}; nothing was sent`);
     if (!READ_ONLY.has(req.op) && !inCleanup()) { await this.aliveOrThrow(); this.gate(req.op); } // asked again: the call may have been stopped during the read
+    if (!READ_ONLY.has(req.op)) { await this.handFits(req); this.gate(req.op); }
     this.track([req], 'before');
     const cost = READ_ONLY.has(req.op) || !this.cost?.began ? undefined : this.cost, sent = Date.now();
     if (cost) cost.actions += presses(req);
@@ -515,8 +551,10 @@ export class Player {
   // ---------- life ----------
 
   /** What the screen shows about being alive: a character, or after a death the respawn countdown. One read. */
-  life(detail = false): Promise<senses.Life> {
-    return senses.life(this.bridge, this.name, detail);
+  async life(detail = false): Promise<senses.Life> {
+    const l = await senses.life(this.bridge, this.name, detail);
+    this.inHand = planIn(l.hand);
+    return l;
   }
   private lifeAt = 0;
   /**
@@ -538,8 +576,10 @@ export class Player {
 
   // ---------- senses ----------
 
-  self(): Promise<SelfState> {
-    return senses.self(this.bridge, this.name);
+  async self(): Promise<SelfState> {
+    const s = await senses.self(this.bridge, this.name);
+    this.inHand = planIn(s.cursor?.name);
+    return s;
   }
   /**
    * The windows that cover the game right now (research screen, recipe picker, game menu), read from the widget tree like a
@@ -659,11 +699,12 @@ export class Player {
   async moveMouse(p: Pos): Promise<void> {
     await this.call({ op: 'mouse_move', x: p.x, y: p.y });
   }
-  async click(p: Pos, button: number = MOUSE.left, holdMs = 40): Promise<void> {
+  /** plan: the blueprint or planner in the hand that this click is meant to use (handFits). */
+  async click(p: Pos, button: number = MOUSE.left, holdMs = 40, plan?: string): Promise<void> {
     await this.seq([
       { op: 'mouse_move', x: p.x, y: p.y },
       { op: 'wait', ms: 30 },
-      { op: 'mouse_button', button, down: true },
+      { op: 'mouse_button', button, down: true, ...(plan ? { plan } : {}) },
       { op: 'wait', ms: holdMs },
       { op: 'mouse_button', button, down: false },
     ]);
@@ -1407,15 +1448,42 @@ export class Player {
     return s.opened === 'none' ? { ok: true } : { ok: false, reason: 'gui still open', opened: s.opened };
   }
 
-  /** Puts the cursor back into the inventory (Q). */
-  async clearCursor(): Promise<Result> {
-    if (!(await this.self()).cursor) return { ok: true };
-    for (let i = 0; i < 2; i++) {
+  /**
+   * Puts the cursor back into the inventory (Q). A full bag takes nothing: a blueprint or planner is then dropped on the ground
+   * (note says so; closed: the map or a window was closed for it), anything else stays in the hand.
+   */
+  async clearCursor(): Promise<Result<{ note?: string; closed?: boolean }>> {
+    const held = (await this.self()).cursor;
+    if (!held) return { ok: true };
+    let full = false;
+    for (let i = 0; i < 2 && !full; i++) {
       await this.tap('clear-cursor');
       if ((await this.until(() => this.self(), (s) => !s.cursor, 1000)).held) return { ok: true };
+      full = (await this.freeSlots().catch(() => undefined)) === 0;
+      if (full && planIn(held.name)) return this.dropPlan(held.name);
       await this.closeMenu(); // the key did nothing: the game menu may have it
     }
-    return { ok: false, reason: 'cursor not cleared' };
+    return { ok: false, reason: full ? `cursor not cleared: your hand holds ${held.count} ${held.name} and ${BAG_FULL}` : 'cursor not cleared' };
+  }
+
+  /** Drops the blueprint or planner in the hand on free ground beside the body (Z): over a belt or a chest it would go in there. */
+  private async dropPlan(name: string): Promise<Result<{ note: string; closed?: boolean }>> {
+    const fail = (why: string) => ({ ok: false as const, reason: `cursor not cleared: the bag is full, so Q cannot put the ${name} away, and ${why}: put something from the bag into a chest` });
+    let s = await this.self();
+    const closed = s.render_mode !== 'game' || s.opened !== 'none';
+    if (s.render_mode !== 'game' && !(await this.closeMap()).ok) return fail('the map did not close');
+    if (closed && !(await this.closeGui()).ok) return fail('a window did not close');
+    const v = await this.view();
+    for (const [x, y] of DROP_SPOTS) {
+      await this.moveMouse(this.toScreen({ x: v.position.x + x, y: v.position.y + y }, v));
+      await new Promise((r) => setTimeout(r, 150)); // the hover follows a few frames later
+      s = await this.self();
+      if (s.cursor?.name !== name) return s.cursor ? fail(`the hand holds ${s.cursor.name} now`) : { ok: true, note: `the ${name} is gone from the hand`, ...(closed ? { closed } : {}) };
+      if (s.selected) continue; // something stands there
+      await this.tap('drop-cursor');
+      if ((await this.until(() => this.self(), (n) => !n.cursor, 1000)).held) return { ok: true, note: `the bag was full: the ${name} was dropped on the ground`, ...(closed ? { closed } : {}) };
+    }
+    return fail('it could not be dropped here');
   }
 
   /** Takes a whole stack of item into the hand by clicking its slot in the character screen: the first, or the one of least cost. */

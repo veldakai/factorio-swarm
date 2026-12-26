@@ -9,7 +9,9 @@ import { pause, refuse } from './request-window.ts';
 import type { BlueprintEntity, Wire } from '../blueprint.ts';
 import type { Player } from '../player.ts';
 
-export type ImportHands = Pick<Player, 'bridge' | 'name' | 'window' | 'click' | 'tap' | 'type' | 'until' | 'closeGui' | 'clearCursor' | 'ensureAltMode'>;
+export type ImportHands = Pick<Player, 'bridge' | 'name' | 'window' | 'click' | 'tap' | 'type' | 'until' | 'closeGui' | 'clearCursor' | 'freeSlots' | 'ensureAltMode'>;
+/** The blueprint lies in the bag when the hand is emptied: without a free slot it would stay in the hand and come down at every click. */
+export const NO_ROOM = 'your bag is full: put something into a chest first';
 const SEARCH = 'import string';
 /** One text op carries this much: 236 characters in one went through on 2.1.25. */
 const PIECE = 200;
@@ -115,6 +117,7 @@ export async function importString(h: ImportHands, text: string): Promise<Held> 
     if (!none.ok) refuse(none.reason);
     const empty = await h.clearCursor();
     if (!empty.ok) refuse(empty.reason);
+    if (!await h.freeSlots()) refuse(NO_ROOM);
     await open();
     await pause(250); // the text box holds the keyboard when the dialog opens (measured), a frame after it shows
     for (let i = 0; i < text.length; i += PIECE) await h.type(text.slice(i, i + PIECE));

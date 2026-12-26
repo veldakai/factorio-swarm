@@ -143,6 +143,8 @@ const LIFE = PRE + `
 local c = P.character
 local alive = c ~= nil and c.valid
 local out = {alive = alive, tick = game.tick, position = P.position, respawn = (not alive and P.ticks_to_respawn) or N, body = alive and c.unit_number or N, corpses = {}}
+local hand = P.cursor_stack
+out.hand = hand and hand.valid_for_read and hand.name or N
 if A.detail then -- what the map shows about a death: the corpses of this player (the marker the game shows its owner)
   for _, e in ipairs(P.surface.find_entities_filtered{name = 'character-corpse'}) do
     if e.character_corpse_player_index == P.index then out.corpses[#out.corpses + 1] = {position = e.position, tick = e.character_corpse_tick_of_death} end
@@ -155,11 +157,11 @@ return J(out)`;
  * Whether this player has a character (and which body: a respawn is a new one), the respawn countdown while dead. With detail:
  * the corpses of this player, newest first (what caused the death is not read: the death message is not exposed to a read). Reads only.
  */
-export type Life = { alive: boolean; tick: number; position: Pos; respawnTicks: number | null; body: number | null; corpses: { position: Pos; tick: number }[] };
+export type Life = { alive: boolean; tick: number; position: Pos; respawnTicks: number | null; body: number | null; corpses: { position: Pos; tick: number }[]; /** The name of what the hand holds. */ hand?: string | null };
 export async function life(b: Bridge, player: string, detail = false): Promise<Life> {
   const s = await query(b, LIFE, { player, detail });
   return { alive: s.alive !== false, tick: Number(s.tick) || 0, position: s.position, respawnTicks: typeof s.respawn === 'number' ? s.respawn : null,
-    body: typeof s.body === 'number' ? s.body : null, corpses: Array.isArray(s.corpses) ? s.corpses : [] };
+    body: typeof s.body === 'number' ? s.body : null, hand: typeof s.hand === 'string' && s.hand !== '\0' ? s.hand : null, corpses: Array.isArray(s.corpses) ? s.corpses : [] };
 }
 
 /** Whether alt mode (the detailed entity info overlay) is on in this player's own view. Reads only. */

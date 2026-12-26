@@ -1,0 +1,131 @@
+// A blueprint left in the hand comes down once more at every click on the world. The real Player against a fake client: its clicks on the
+// ground and the map empty the hand first or are refused, a full bag drops the blueprint, and the usual click asks nothing more.
+import './skip-waits.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Player } from '../../src/player.ts';
+import { MOUSE } from '../../src/keys.ts';
+
+type World = { hand?: string; count?: number; full?: boolean; map?: boolean; window?: boolean; /** Under the mouse stands something, wherever it is. */ crowded?: boolean; /** The gui op fails. */ blind?: boolean };
+/** The client: Q needs room in the bag for what is no throw-away, Z drops, a left click on the world stamps what the hand holds. */
+function game(o: World = {}) {
+  const s = { hand: o.hand, full: !!o.full, map: !!o.map, window: !!o.window, mouse: { x: 640, y: 360 }, stamps: [] as { x: number; y: number }[], clicks: [] as { x: number; y: number }[], keys: [] as string[], ground: [] as string[], reads: [] as string[] };
+  const onWindow = () => s.window && s.mouse.x >= 400 && s.mouse.x <= 800 && s.mouse.y >= 100 && s.mouse.y <= 400;
+  const onBar = () => s.mouse.y > 680 && s.mouse.x > 400 && s.mouse.x < 440;
+  const act = (q: Record<string, any>) => {
+    if (q.op === 'seq') { for (const x of q.steps) act(x); return; }
+    if (q.op === 'mouse_move') s.mouse = { x: q.x, y: q.y };
+    if (q.op === 'mouse_button' && q.down && q.button === MOUSE.left) { s.clicks.push({ ...s.mouse }); if (s.hand && !onWindow() && !onBar()) s.stamps.push({ ...s.mouse }); }
+    if (q.op !== 'key' || !q.down) return;
+    s.keys.push(q.key);
+    if (q.key === 'Q' && !s.full) s.hand = undefined;
+    if (q.key === 'Z' && s.hand && !s.map) { s.ground.push(s.hand); s.hand = undefined; }
+    if (q.key === 'M') s.map = !s.map;
+    if (q.key === 'Escape') s.window = false;
+  };
+  const lua = (code: string): unknown => {
+    if (code.includes('crafting_queue_progress')) { s.reads.push('self'); return { position: { x: 0, y: 0 }, render_mode: s.map ? 'chart' : 'game', opened: s.window ? 'controller' : 'none', cursor: s.hand ? { name: s.hand, count: o.count ?? 1 } : null, selected: o.crowded ? { name: 'transport-belt', type: 'transport-belt', position: { x: 0, y: 0 } } : null, inventory: [], walking: { walking: false }, crafting: [] }; }
+    if (code.includes('ticks_to_respawn')) { s.reads.push('life'); return { alive: true, tick: 1, position: { x: 0, y: 0 }, hand: s.hand ?? '\0' }; }
+    if (code.includes('physical_surface.name')) { s.reads.push('view'); return { position: { x: 0, y: 0 }, zoom: 1, density: 1, render_mode: s.map ? 'chart' : 'game' }; }
+    if (code.includes('return tostring(#game')) { s.reads.push('size'); return 3; }
+    if (code.includes('get_main_inventory()')) { s.reads.push('slots'); return s.full ? [[1, 'coal', 50], [2, 'coal', 50], [3, 'coal', 50]] : []; }
+    s.reads.push('other'); return {};
+  };
+  const gui = () => {
+    s.reads.push('gui');
+    if (o.blind) return { ok: false, error: 'busy' };
+    return { ok: true, widgets: [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['N4agui6WindowE', 0, 0, 1280, 720, 1, 0, 0], ['8ItemSlot', 400, 680, 40, 40, 2, 0, 1], ...(s.window ? [['12CharacterGui', 400, 100, 400, 300, 1, 0, 0]] : [])] };
+  };
+  const bridge = { raw: async (q: Record<string, any>) => { if (q.op === 'lua') return { ok: true, result: JSON.stringify(lua(q.code)) }; if (q.op === 'gui') return gui(); act(q); return { ok: true }; }, close() {} };
+  const p = new Player(bridge as any, 'a');
+  p.window = { w: 1280, h: 720, pxPerPt: 1 };
+  return { p, s };
+}
+const GROUND = { x: 300, y: 300 };
+
+test('a click with an empty hand asks nothing but the life read there always was', async () => {
+  const { p, s } = game();
+  await p.click(GROUND);
+  await p.click(GROUND);
+  await p.ctrlClick(GROUND);
+  assert.deepEqual([s.reads, s.clicks.length], [['life'], 3]);
+});
+
+test('an ordinary item in the hand is the tool\'s own business: no look, the click goes', async () => {
+  const { p, s } = game({ hand: 'inserter' });
+  await p.click(GROUND);
+  assert.deepEqual([s.reads, s.clicks.length, s.keys], [['life'], 1, []]);
+});
+
+for (const hand of ['blueprint', 'blueprint-book', 'deconstruction-planner', 'upgrade-planner']) test(`a ${hand} nobody meant leaves the hand before the first click`, async () => {
+  const { p, s } = game({ hand });
+  await p.click(GROUND);
+  assert.deepEqual([s.stamps, s.clicks, s.hand, s.keys], [[], [GROUND], undefined, ['Q']]);
+});
+
+test('the click a tool means to stamp with goes without a look; the next one of another kind does not', async () => {
+  const { p, s } = game({ hand: 'blueprint' });
+  await p.click(GROUND, MOUSE.left, 40, 'blueprint');
+  assert.deepEqual([s.stamps.length, s.reads, s.keys], [1, ['life'], []]);
+  await p.click(GROUND);
+  assert.deepEqual([s.stamps.length, s.hand], [1, undefined]);
+  const q = game({ hand: 'deconstruction-planner' });
+  await q.p.click(GROUND, MOUSE.left, 40, 'blueprint');
+  assert.equal(q.s.stamps.length, 0, 'a mark for a blueprint does not pass a planner');
+});
+
+test('a full bag: the blueprint is dropped on free ground, the click goes where it was meant', async () => {
+  const { p, s } = game({ hand: 'blueprint', full: true });
+  await p.seq([{ op: 'mouse_move', ...GROUND }]);
+  await p.seq([{ op: 'mouse_button', button: MOUSE.left, down: true }]);
+  await p.releaseAll();
+  assert.deepEqual([s.stamps, s.ground, s.clicks], [[], ['blueprint'], [GROUND]], 'the mouse went back before a press without a move');
+});
+
+test('nowhere to drop it: no click, and the reason names the thing and what frees it', async () => {
+  for (const o of [{ crowded: true }, { crowded: true, blind: true }]) {
+    const { p, s } = game({ hand: 'blueprint', full: true, ...o });
+    await assert.rejects(p.click(GROUND), /nothing was clicked: your hand holds a blueprint.*bag is full.*put something from the bag into a chest/);
+    await assert.rejects(p.ctrlClick(GROUND), /nothing was clicked/);
+    assert.deepEqual([s.clicks, s.ground, s.hand], [[], [], 'blueprint']);
+  }
+});
+
+test('the drag that pans the open map (look_at): Q frees the hand and the map stays; with a full bag the map closes and the drag is refused', async () => {
+  const drag = [{ op: 'mouse_move', ...GROUND }, { op: 'mouse_button', button: MOUSE.left, down: true }, { op: 'mouse_move', x: 400, y: 300 }, { op: 'mouse_button', button: MOUSE.left, down: false }];
+  const a = game({ hand: 'blueprint', map: true });
+  await a.p.seq(drag);
+  assert.deepEqual([a.s.stamps, a.s.clicks.length, a.s.map], [[], 1, true]);
+  const b = game({ hand: 'blueprint', map: true, full: true });
+  await assert.rejects(b.p.seq(drag), /nothing was clicked: your hand held a blueprint. It is free now.*dropped on the ground.*call again/);
+  assert.deepEqual([b.s.stamps, b.s.clicks, b.s.hand, b.s.ground], [[], [], undefined, ['blueprint']]);
+  await b.p.seq(drag);
+  assert.deepEqual([b.s.stamps, b.s.clicks.length], [[], 1]);
+});
+
+test('a click on a window or on a slot of the hotbar passes with the blueprint in the hand', async () => {
+  const { p, s } = game({ hand: 'blueprint', full: true, window: true });
+  await p.click({ x: 500, y: 200 });
+  await p.click({ x: 420, y: 700 });
+  assert.deepEqual([s.clicks.length, s.stamps, s.hand, s.keys], [2, [], 'blueprint', []]);
+  await p.click(GROUND).catch(() => {});
+  assert.deepEqual(s.stamps, [], 'beside the window is the world');
+});
+
+test('insert_into and open with a blueprint in the hand and a full bag stamp nothing', async () => {
+  const { p, s } = game({ hand: 'blueprint', full: true });
+  await p.insertInto({ name: 'iron-chest', position: { x: 2, y: 2 } }, 'coal', 5).catch(() => {});
+  await p.openEntity({ name: 'iron-chest', position: { x: 2, y: 2 } }).catch(() => {});
+  assert.deepEqual(s.stamps, []);
+});
+
+test('clearCursor: says what it dropped; an item of value stays in the hand with the reason', async () => {
+  const a = game({ hand: 'blueprint', full: true }), r = await a.p.clearCursor();
+  assert.deepEqual([r.ok, (r as { note?: string }).note, a.s.ground], [true, 'the bag was full: the blueprint was dropped on the ground', ['blueprint']]);
+  const b = game({ hand: 'laser-turret', count: 7, full: true }), q = await b.p.clearCursor();
+  assert.equal(q.ok, false);
+  assert.match((q as { reason: string }).reason, /^cursor not cleared: your hand holds 7 laser-turret and your bag is full/);
+  assert.deepEqual([b.s.ground, b.s.keys.includes('Z'), b.s.hand], [[], false, 'laser-turret']);
+  const c = game({ hand: 'blueprint' });
+  assert.deepEqual([await c.p.clearCursor(), c.s.keys], [{ ok: true }, ['Q']]);
+});

@@ -80,7 +80,7 @@ export function ghostHands(h: GhostHands, own: Own) {
   /** One drag; with Shift it takes crosses off. */
   const drag = ({ a, b }: Stroke, shift: boolean) => {
     const key = (down: boolean) => (shift ? [{ op: 'key' as const, key: 'Left Shift', down }, { op: 'wait' as const, ms: 50 }] : []);
-    return [...key(true), { op: 'mouse_move' as const, x: a.x, y: a.y }, { op: 'wait' as const, ms: 60 }, { op: 'mouse_button' as const, button: MOUSE.left, down: true }, { op: 'wait' as const, ms: 60 },
+    return [...key(true), { op: 'mouse_move' as const, x: a.x, y: a.y }, { op: 'wait' as const, ms: 60 }, { op: 'mouse_button' as const, button: MOUSE.left, down: true, plan: PLANNER }, { op: 'wait' as const, ms: 60 },
       { op: 'mouse_move' as const, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { op: 'wait' as const, ms: 60 }, { op: 'mouse_move' as const, x: b.x, y: b.y }, { op: 'wait' as const, ms: 60 }, { op: 'mouse_button' as const, button: MOUSE.left, down: false }, { op: 'wait' as const, ms: 60 }, ...key(false)];
   };
   const withPlanner = async (work: () => Promise<void>): Promise<void> => {

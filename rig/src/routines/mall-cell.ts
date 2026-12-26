@@ -7,7 +7,7 @@
 import { query, type Box, type Pos } from '../senses.ts';
 import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, REQUESTER, BUFFER, type CellFluid, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
 import { cleanup, endWanted, runningSignal } from '../cancel.ts';
-import { importString, readHand, type ImportHands } from './import-string.ts';
+import { importString, NO_ROOM, readHand, type ImportHands } from './import-string.ts';
 import { allSpots, choose, darkText, formNote, gridSpots, groundOf, isLit, makes, noTick, openText, openTo, planPoles, poleBox, POLES, ofOneCraft, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Dark, type Kinds, type Pole, type PoleKind, type Rate, type Ring, type Standing } from './mall-more.ts';
 import { chestRequest } from './chest-request.ts';
 import { robotBuild, type RobotBuildHands } from './robot-build.ts';
@@ -629,7 +629,18 @@ function report(res: MallResult, cell: CellState, at: Pos, s: Site, p: MallPlan,
 export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult> {
   const res: MallResult = { ok: false }, item = o.item.trim(), snapped = (p: Pos): Pos => ({ x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 }); // a machine of 3 tiles has its middle on a tile's middle
   const given = o.at && snapped(o.at);
-  let clicked = false, busy = false, shown: Pos | undefined;
+  let clicked = false, busy = false, shown: Pos | undefined, emptied: { ok: boolean; reason?: string; note?: string } = { ok: true };
+  /** Set when the first thing is about to be placed: the places, the kinds of parts, and the ghosts that lay round the first place. */
+  let tried: { places: Pos[]; kinds: string[]; before: Thing[] } | undefined;
+  /** After a failure: what of the cell stands or is a ghost all the same, but for the cells reported as placed. */
+  const leftBehind = async (): Promise<Thing[]> => {
+    const out: Thing[] = [], { places, kinds, before } = tried!;
+    for (const [i, at] of places.entries()) {
+      const c = await readCell(h, at), parts = PARTS.flatMap((k) => (c.cell[k] ? [{ name: c.cell[k]!.name, x: at.x + CELL[k].x, y: at.y + CELL[k].y }] : []));
+      out.push(...[...parts, ...(i ? [] : c.near.filter((g) => kinds.includes(g.name) && !before.some((b) => same(b, g))))].filter((t) => !out.some((b) => same(b, t)) && !res.placed?.includes(`${t.name} ${t.x}, ${t.y}`)));
+    }
+    return out;
+  };
   /** The map panned to a place. It stays open until the looks are done. */
   const show = async (at: Pos): Promise<void> => {
     if (shown && Math.max(Math.abs(shown.x - at.x), Math.abs(shown.y - at.y)) <= PANNED) return;
@@ -788,6 +799,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       return res;
     }
 
+    if (!await h.freeSlots()) refuse(`nothing was placed: ${NO_ROOM}`);
     const me = (await h.self()).position;
     if (Math.hypot(me.x - at.x, me.y - at.y) > NEAR) {
       if (at === given) { res.reason = 'out of reach'; return res; } // the wrapper walks there and calls again
@@ -798,13 +810,13 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     const taken = async (b: Box, at: Pos) => { const why = await o.claimed?.(b); if (why) refuse(`nothing was placed: ${spotOf(at)}: ${why}. Next: call again`); };
     for (const q of places) await taken(askedOf(q, spec!.fluid), q);
     for (const q of poles) await taken(poleBox(q, q.name === 'substation' ? 2 : 1), q);
+    tried = { places, kinds: Object.values(partNames(spec!.machine)), before: s.near };
     if (poles.length) { // power first: a cell without it is what nobody notices
       const r = await (o.draw ?? robotBuild)(h, { entities: poles, watchSeconds: 0, ...(o.drawing ? { drawing: o.drawing } : {}) });
       if (!r.ok) { if (r.next) res.next = r.next; refuse(`no cell was placed: its poles could not be drawn: ${r.reason}`); }
       if (r.bring?.length) (res.notes ??= []).push(`for the poles bring ${r.bring.join('; ')}`);
     }
     const stands: string[] = [], waits: string[] = [], unfinished: string[] = [];
-    let emptied: { ok: boolean; reason?: string } = { ok: true };
     const fed: Feed[] = [];
     for (const [k, at] of places.entries()) {
       const middle = { x: at.x + MIDDLE.x, y: at.y + MIDDLE.y };
@@ -830,7 +842,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       const v = await h.view(); // the camera follows the body, so the point is worked out again right before the click
       if (v.render_mode !== 'game') refuse('nothing was placed: the map is open. Next: close_map, then call again');
       clicked = true;
-      await h.click(h.toScreen(middle, v));
+      await h.click(h.toScreen(middle, v), MOUSE.left, 40, 'blueprint');
       const kinds = Object.values(partNames(spec!.machine)); // what a teammate draws near meanwhile is not taken for ours
       const fresh = (n: Pick<Site, 'near'>) => n.near.filter((g) => kinds.includes(g.name) && !now.near.some((b) => same(b, g)));
       const got = await h.until(() => readCell(h, at), (c) => PARTS.every((q) => !!c.cell[q]) || fresh(c).length >= PARTS.length, 2500, 100);
@@ -839,7 +851,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       const is = await readCell(h, at), faults = cellFaults(is.cell, spec!);
       if (is.unread.length) (res.notes ??= []).push(`not read, look at it yourself: ${is.unread.join('; ')}`);
       if (faults.length) {
-        if (!last) { await h.clearCursor(); busy = false; }
+        if (!last) { emptied = await h.clearCursor(); busy = false; }
         const mine = fresh(is), built = PARTS.filter((q) => is.cell[q]).length;
         if (!mine.length && !built) refuse('the game did not place the cell (something is in the way that was not seen). Nothing stands there. Next: another place');
         const left = await undo(h, at, now.near);
@@ -862,7 +874,8 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     count(s, places, spec!.machine);
     if (unfinished.length) { res.unfinished = unfinished; res.next = `${res.next}, then call again at ${spotOf(places[0]!)} with cells ${total} and dry_run true: it says what has no power`; }
     res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are ${limit}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}${unfinished.length ? `. Not finished yet: ${unfinished.join('; ')}` : ''}${spec!.fluid ? `. ${pipeText(fed, spec!.fluid)}` : ''}`;
-    if (!emptied.ok) res.next = `clear the hand (${emptied.reason}), then ${res.next}`;
+    if (emptied.note) (res.notes ??= []).push(emptied.note);
+    if (!emptied.ok) { res.line = `your hand still holds the blueprint (${emptied.reason}). ${res.line}`; res.next = `put something from the bag into a chest, then ${res.next}`; }
   } catch (e) {
     res.ok = false;
     res.reason = (e as Error).message;
@@ -870,7 +883,15 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     if (res.placed?.length) res.reason = `placed so far: ${res.placed.length / PARTS.length} (see placed), then: ${res.reason}`;
   } finally {
     // A stopped call leaves no blueprint in the hand and no map open; the dialog was closed where it was opened.
-    if (!res.ok && busy) await cleanup(async () => { await h.releaseAll(); await h.clearCursor(); }, closing()).catch(() => { res.next = 'the hand may still hold a blueprint: call close_gui, then clear the hand'; });
+    if (!res.ok && (busy || !emptied.ok)) {
+      const c = await cleanup(async () => { await h.releaseAll(); return h.clearCursor(); }, closing()).catch((e: Error) => ({ ok: false as const, reason: e.message }));
+      if (!c.ok) res.reason = `your hand may still hold the blueprint (${c.reason}). ${res.reason}`;
+      else if (c.note) (res.notes ??= []).push(c.note);
+    }
+    if (!res.ok && tried && !/ still there: /.test(res.reason!)) { // the undo has told it
+      const left = await leftBehind().catch((e: Error) => { (res.notes ??= []).push(`not read what stands at the place: ${e.message}`); return []; });
+      if (left.length) res.reason += `. Of the cell there stands or is a ghost all the same: ${spots(left)}`;
+    }
   }
   return res;
 }
