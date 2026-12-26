@@ -45,7 +45,7 @@ export function onOff(v: unknown): boolean | undefined | null {
 export const siloAutoTool = (run: typeof siloAuto = siloAuto): Tool => ({
   name: 'silo_auto',
   description:
-    'Tick or untick "Automatic requests from space platforms" of your rocket-silo. On: the silo has logistic robots bring what a platform overhead requests (ship_request) and starts the rocket by itself when the load is in; by hand (launch_rocket) no cargo goes in then. Walks to the silo. Says what the silo is filling and whether a roboport or robots are missing.',
+    'Tick or untick "Automatic requests from space platforms" of your rocket-silo. On: the silo has logistic robots bring what a platform overhead requests (ship_request) and starts the rocket by itself when the load is in; by hand (launch_rocket) no cargo goes in then. Done from where you stand, on the map. Says what the silo is filling and whether a roboport or robots are missing.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'on'],
     properties: {
@@ -60,7 +60,7 @@ export const siloAutoTool = (run: typeof siloAuto = siloAuto): Tool => ({
     const on = onOff(i.on);
     if (on === null) return { ok: false, reason: '"on" is "true", "false" or "look"; nothing was changed' };
     try {
-      return await run(powerHands(h) as unknown as SiloHands, { at: { x: Number(i.x), y: Number(i.y) }, on }) as unknown as ToolResult;
+      return await run(Object.assign(powerHands(h), { looks: h.looks }) as unknown as SiloHands, { at: { x: Number(i.x), y: Number(i.y) }, on }) as unknown as ToolResult;
     } finally { changed(h); }
   },
 });

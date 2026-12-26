@@ -13,6 +13,7 @@ import { CHASE_TICKS, chasing } from './drive-to.ts';
 import { CIRCLE_LUA } from '../request-why.ts';
 import type { Looks } from '../looks.ts';
 import type { Player } from '../player.ts';
+import { fromHere, type FromMap, type GroundHands } from './ground-view.ts';
 import { editRequest, MAX_REQUEST, pause, refuse, searchAndClick, SLOTS_LUA, stepToward, waitFor, type RequestHands, type Section } from './request-window.ts';
 
 export const CHEST_REQUEST = { name: 'chest_request', version: 2 } as const;
@@ -178,7 +179,7 @@ export async function readOff(h: Pick<RequestHands, 'bridge' | 'name'>, b: Box):
   return { list: list<Off>(r.list), dark: r.dark ?? 0 };
 }
 
-export type TickHands = RequestHands & Pick<Player, 'self' | 'walkTo' | 'closeMap'> & { looks: Pick<Looks, 'map'> };
+export type TickHands = RequestHands & GroundHands & Pick<Player, 'self' | 'walkTo' | 'closeMap'> & { looks: Pick<Looks, 'map'> };
 export type TickResult = { ok: boolean; reason?: string; line?: string; next?: string; ticked?: string[]; /** Chests left as they are on purpose, each with why. */ kept?: string[]; /** Chests that should have it and did not get it, each with why. */ failed?: string[]; left?: number };
 /**
  * The tick on every requester chest round a place that asks for something and has it not: the nearest first, one window each. It stops
@@ -220,10 +221,21 @@ export async function tickChests(h: TickHands, o: { at: Pos; radius: number; cla
       const far = (c: Pos) => Math.hypot(c.x - me.x, c.y - me.y);
       const c = todo.sort((a, b) => far(a) - far(b))[0]!;
       const why = await o.claimed?.({ left_top: { x: c.x - 0.5, y: c.y - 0.5 }, right_bottom: { x: c.x + 0.5, y: c.y + 0.5 } });
-      const w = !why && far(c) > REACH ? await h.walkTo({ x: c.x, y: c.y + 2 }, 3, WALK_MS) : { ok: true as const };
-      const one: ChestResult = { ok: false, reason: why ?? (w.ok ? undefined : w.reason) };
-      if (!one.reason) await editRequest<ChestWindow>(h, { noun: 'chest', name: c.name, at: { x: c.x, y: c.y }, item: '', count: 0, read: () => readChest(h), tell, last: (x: ChestResult, p) => setTick(h, x, p) }, one);
+      let one: ChestResult & FromMap = { ok: false, reason: why };
+      if (!why) {
+        const tick = async (x: RequestHands): Promise<ChestResult> => {
+          const r: ChestResult = { ok: false };
+          await editRequest<ChestWindow>(x, { noun: 'chest', name: c.name, at: { x: c.x, y: c.y }, item: '', count: 0, read: () => readChest(x), tell, last: (y: ChestResult, p) => setTick(x, y, p) }, r);
+          return r;
+        };
+        one = far(c) > REACH ? await fromHere(h, h.looks, { name: c.name, position: { x: c.x, y: c.y } }, tick) : await tick(h);
+        if (one.not_from_map) {
+          const w = await h.walkTo({ x: c.x, y: c.y + 2 }, 3, WALK_MS);
+          one = w.ok ? await tick(h) : { ok: false, reason: w.reason };
+        }
+      }
       if (!one.ok && runningSignal()?.aborted) { stop = 'something else came first'; break; }
+      if (one.interrupted === 'alarm') { stop = 'enemies are near or come'; break; }
       todo.shift();
       if (why) claims++;
       if (one.from_buffers) res.ticked!.push(spot(c)); else (one.ok || why ? res.kept : res.failed)!.push(`${spot(c)}: ${one.reason ?? one.line}`);

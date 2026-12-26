@@ -60,6 +60,44 @@ test('limit_chest far off reads and sets in the window on the map', async () => 
   assert.deepEqual([r.ok, r.open_slots, r.from_map, f.walks(), f.s.map], [true, 4, true, 0, false], r.reason);
 });
 
+test('set_recipe and set_filter far off reach the window on the map', async () => {
+  const f = far('assembling-machine-1');
+  (f.hands.looks as any).setRecipe = async (m: object, recipe: string, from: any) => from(f.hands, async (p: any) => { const o = await p.openEntity(m); if (!o.ok) return o; await p.closeGui(); return { ok: true, recipe }; });
+  const r = await run('set_recipe', f.hands, { name: 'assembling-machine-1', ...AT, recipe: 'pipe' });
+  assert.deepEqual([r.ok, r.recipe, r.from_map, f.walks(), f.s.map, f.s.open], [true, 'pipe', true, 0, false, false], r.reason);
+  const g = far('inserter', { window: { type: 'inserter', filter: { slots: ['coal', null, null, null, null], on: true, mode: 'whitelist' } } });
+  const s = await run('set_filter', g.hands, { name: 'inserter', ...AT, items: ['coal'], mode: 'whitelist', side: '', reason: '' });
+  // This fake draws no window tree: the gesture gets as far as its window, opened on the map, and clicks nothing in it.
+  assert.deepEqual([s.from_map, g.walks(), g.s.map, g.s.open], [true, 0, false, false], s.reason);
+  assert.match(s.reason, /cannot find the filter in the inserter window/);
+});
+
+test('silo_auto far off looks on the map; where nobody sees it walks and says why', async () => {
+  for (const dark of [false, true]) {
+    const f = far('rocket-silo', { dark }), raw = (f.hands.bridge as any).raw;
+    (f.hands as any).nearby = async () => [{ name: 'rocket-silo', position: AT, reachable: false }];
+    (f.hands.bridge as any).raw = async (q: { op: string; code?: string }) => (q.code?.includes('use_transitional_requests')
+      ? { ok: true, result: JSON.stringify(f.s.open ? { ...AT, on: false, asks: {}, cargo: {}, trash: {}, covered: true, robots: 5 } : {}) } : raw(q));
+    const r = await run('silo_auto', f.hands, { ...AT, on: 'look' });
+    assert.deepEqual([r.ok, r.automatic, r.from_map, f.walks(), f.s.map, f.s.open], [true, false, dark ? undefined : true, dark ? 1 : 0, false, false], r.reason);
+    if (dark) assert.match(r.not_from_map, /no radar, roboport or teammate sees/); else assert.equal(r.not_from_map, undefined);
+  }
+});
+
+test('launch_rocket: a dry run looks into the silo on the map, a real one walks there', async () => {
+  for (const dry of [true, false]) {
+    const f = far('rocket-silo', { window: { type: 'rocket-silo', recipe: 'rocket-part', progress: 0, rocket: { parts: 3, parts_needed: 50, stage: 'building_rocket' }, inventories: { input: { size: 3, items: [] }, cargo: { size: 10, items: [] } } } }), raw = (f.hands.bridge as any).raw;
+    (f.hands as any).nearby = async () => [{ name: 'rocket-silo', position: AT, reachable: false }];
+    (f.hands.bridge as any).raw = async (q: { op: string; code?: string }) => {
+      const c = q.code ?? '', own = c.includes('use_transitional_requests') ? {} : c.includes('return tostring(game.tick)') ? 5 : c.includes('force.platforms') ? { here: 'nauvis', list: [] }
+        : c.includes('cursor_ghost') || c.includes('physical_position') || c.includes('is_chunk_visible') || q.op === 'gui' ? undefined : [{ name: 'rocket-fuel', amount: 1, stack: 20 }];
+      return own === undefined ? raw(q) : { ok: true, result: JSON.stringify(own) };
+    };
+    const r = await run('launch_rocket', f.hands, { ...AT, target: 'new', cargo: [], count: 0, dry_run: dry, wait_seconds: 0 });
+    assert.deepEqual([r.silo?.parts, r.from_map, f.walks(), f.s.map, r.launched], [3, dry ? true : undefined, dry ? 0 : 1, false, false], JSON.stringify(r));
+  }
+});
+
 test('look_at that walks after all says why the map did not do', async () => {
   const f = far('steel-chest'), at = { ok: true, value: { name: 'steel-chest', type: 'container', position: AT }, tick: 1, ageTicks: 0, remembered: false };
   (f.hands.looks as any).at = async () => (f.s.walked ? at : { ok: false, reason: 'off screen' });

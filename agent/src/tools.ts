@@ -2126,11 +2126,15 @@ export const startResearch: Tool = changing({
 export const setRecipe: Tool = changing({
   name: 'set_recipe',
   description:
-    'Choose what an assembling machine in reach makes: opens its window, opens the recipe picker, searches the recipe and clicks it, then closes the window. ' +
-    'Afterwards put the ingredients in with insert_into and collect the product with take_from. Changing a recipe returns the old contents to your inventory. ' +
-    'Walks within reach first when it is farther (up to 250 tiles; no need to walk_to before).' + REACH_NOTE + ' Fails with "unknown recipe", "recipe not researched", "... cannot make this recipe" or the walk\'s reason.',
+    'Choose what an assembling machine makes: opens its window, opens the recipe picker, searches the recipe and clicks it, then closes the window. ' +
+    'Works from where you stand: a machine out of reach is set on the map ("from_map"). It walks only where the map does not show the place now ("not_from_map" says why). ' +
+    'Afterwards put the ingredients in with insert_into and collect the product with take_from. Changing a recipe beside the machine returns the old contents to your inventory. Fails with "unknown recipe", "recipe not researched", "... cannot make this recipe" or the walk\'s reason.',
   input_schema: schema({ ...target, recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' } }),
-  run: (h, i) => h.looks.setRecipe({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.recipe as string),
+  deadlineSeconds: () => GROUND_SECONDS,
+  run: (h, i) => {
+    const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
+    return h.looks.setRecipe(e, i.recipe as string, (p, set) => fromHere(p, h.looks, e, set));
+  },
 }, ['inventory', 'at']); // the machine's hover panel shows its recipe; around lists names and positions only
 
 export const feedLab: Tool = changing({

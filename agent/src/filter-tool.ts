@@ -1,11 +1,12 @@
 // set_filter: the item filter of an inserter or splitter as a tool (the gesture is rig/src/item-filter.ts; the guard checks it in hands-guard.ts).
 import type { FilterWish } from '../../rig/src/item-filter.ts';
 import { actWith, filterItems } from './hands-guard.ts';
+import { GROUND_SECONDS } from '../../rig/src/routines/ground-view.ts';
 import type { Tool } from './tools.ts';
 
 export const setFilterTool: Tool = {
   name: 'set_filter',
-  description: 'Item filter of an inserter or splitter, for a mixed belt or chest. Does not clear a belt.',
+  description: 'Item filter of an inserter or splitter, for a mixed belt or chest, set from where you stand. Does not clear a belt.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['name', 'x', 'y', 'items', 'mode', 'side', 'reason'],
     properties: {
@@ -17,6 +18,7 @@ export const setFilterTool: Tool = {
     },
   },
   effect: { at: 'xy' },
+  deadlineSeconds: () => GROUND_SECONDS,
   async run(h, i) {
     // No enum in the schema: it is sent with every request. An empty string, or none, is not given.
     const word = (v: unknown) => { const s = String(v ?? '').trim().toLowerCase(); return s === 'none' ? '' : s; };

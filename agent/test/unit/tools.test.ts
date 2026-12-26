@@ -408,7 +408,7 @@ test('research tools: look_technologies lists the queue and what can be started;
   assert.equal((await run('look_technologies', hands)).remembered, false); // starting research makes the screen stale
   assert.deepEqual(calls.find((c) => c[0] === 'looks.startResearch')!.slice(1), [['lamp', 'automation-2']]);
   const r = await run('set_recipe', hands, { name: 'assembling-machine-1', x: 3, y: 4, recipe: 'iron-gear-wheel' });
-  assert.deepEqual(calls.find((c) => c[0] === 'looks.setRecipe')!.slice(1), [{ name: 'assembling-machine-1', position: { x: 3, y: 4 } }, 'iron-gear-wheel']);
+  assert.deepEqual(calls.find((c) => c[0] === 'looks.setRecipe')!.slice(1, 3), [{ name: 'assembling-machine-1', position: { x: 3, y: 4 } }, 'iron-gear-wheel']);
   assert.equal(r.recipe, 'iron-gear-wheel');
   const l = await run('feed_lab', hands, { name: 'lab', x: 5, y: 6, pack: 'automation-science-pack', count: 10 });
   assert.deepEqual(calls.find((c) => c[0] === 'looks.feedLab')!.slice(1), [{ name: 'lab', position: { x: 5, y: 6 } }, 'automation-science-pack', 10]);

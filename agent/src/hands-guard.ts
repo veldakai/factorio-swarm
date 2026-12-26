@@ -365,7 +365,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     const looks = raw.looks ? wrapObj(raw.looks, lookWrappers) : raw.looks;
     // The red X of a chest (limitSlots below): a change like the others. No method of the Player, so it is added here.
     const limit = gate('set_limit_on', 'changing')((e: Ent, slots: number | 'none') => limitFromHere(raw as Hands, e, slots));
-    const filter = gate('set_filter_on', 'changing')((e: Ent, wish: FilterWish) => setItemFilter(buildHands(raw as Hands) as unknown as FilterHands, e, wish));
+    const filter = gate('set_filter_on', 'changing')((e: Ent, wish: FilterWish) => filterFromHere(raw as Hands, e, wish));
     // A car is recorded where it stands, and after a drive it stands somewhere else.
     /** A walk got out of a car (after a killed call, or among enemies): its record names where it stands now. */
     const stepped = () => {
@@ -449,7 +449,7 @@ export function buildHands(h: Hands): BeltHands & InserterHands { return bindAll
 /** set_filter: as limitSlots below. */
 export function filterItems(h: Hands, e: { name: string; position: Pos }, wish: FilterWish): Promise<FilterResult> {
   const own = (h as any).setItemFilter as ((e: unknown, wish: unknown) => Promise<FilterResult>) | undefined;
-  return own ? own(e, wish) : setItemFilter(buildHands(h) as unknown as FilterHands, e, wish);
+  return own ? own(e, wish) : filterFromHere(h, e, wish);
 }
 /** limit_chest: guarded hands carry their own, checked like every change; hands of a run without a board run the gesture as they are. */
 export function limitSlots(h: Hands, e: { name: string; position: Pos }, slots: number | 'none'): Promise<LimitResult> {
@@ -457,6 +457,7 @@ export function limitSlots(h: Hands, e: { name: string; position: Pos }, slots: 
   return own ? own(e, slots) : limitFromHere(h, e, slots);
 }
 /** In reach by hand, else from the map (ground-view.ts). */
+const filterFromHere = (h: Hands, e: Ent, wish: FilterWish): Promise<FilterResult> => fromHere(buildHands(h) as unknown as FilterHands & GroundHands, h.looks, e, (x) => setItemFilter(x, e, wish));
 const limitFromHere = (h: Hands, e: Ent, slots: number | 'none'): Promise<LimitResult> => fromHere(buildHands(h) as unknown as LimitHands & GroundHands, h.looks, e, (x) => limitChest(x, e, slots));
 /** The same hands, routines' full set included, that tell of every item they put down. */
 export function watchPlace(h: Hands, placed: (item: string, at: { x: number; y: number }) => Promise<void>, pickedUp?: (e: { name: string; position: { x: number; y: number } }) => Promise<void>): Hands {

@@ -10,6 +10,7 @@ import { platformBuild, type BuildHands } from './platform-build.ts';
 import { crowded, hubFull, hurtText, jammed, LEAST_FREE } from './platform-look.ts';
 import { MAGAZINE, PLATES_BETTER } from './platform-layout.ts';
 import { autoText, readAuto, type Auto } from './silo-auto.ts';
+import { fromHere, type MapLook } from './ground-view.ts';
 import type { Player } from '../player.ts';
 import type { Entity, Pos } from '../senses.ts';
 
@@ -56,7 +57,7 @@ export type ShownSilo = Omit<SiloState, 'parts' | 'parts_needed'> & { parts?: nu
 export type Platform = { index: number; name: string; location: string | null; state: string; hub: boolean };
 export type Platforms = { here: string | null; list: Platform[] };
 
-export type LaunchHands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'openEntity' | 'opened' | 'insertInto' | 'putInSlot' | 'clearCursor' | 'closeGui' | 'openMap' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'> & BuildHands;
+export type LaunchHands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'openEntity' | 'opened' | 'insertInto' | 'putInSlot' | 'clearCursor' | 'closeGui' | 'openMap' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'> & BuildHands & { /** With them a dry run opens the silo from the map. */ looks?: MapLook };
 /** One kind of cargo. count: how many are in the rocket at the end; 0 or omitted: all that fits. */
 export type Cargo = { item: string; count?: number };
 /** What the item's own description says of it, and what the silo's rocket lifts; weights in grams. */
@@ -87,6 +88,8 @@ export type LaunchResult = {
   advice?: string;
   /** The silo's box for automatic requests is ticked: what it does by itself (silo-auto.ts). */
   automatic?: string;
+  /** A dry run looked into the silo from the map; or why it could not and walked. */
+  from_map?: true; not_from_map?: string;
   /** What endangers the ship: a full or nearly full hub, a vital part badly damaged. */
   warning?: string;
   put_in?: Counts; platform?: Platform; platforms?: Omit<Platform, 'index'>[]; next?: string; note?: string;
@@ -330,16 +333,23 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     if (Number.isFinite(tick)) counted.set(key, countParts(counted.get(key) ?? [], tick, s.parts, s.parts_needed));
     return counted.get(key) ?? [];
   };
-  /** Opens the silo's window (or finds it open) and reads it. */
+  const goThere = async (): Promise<void> => {
+    const w = await h.walkTo(silo!.position, 8, 60_000);
+    if (!w.ok) refuse(`could not walk to the silo: ${w.reason}. Next: walk_to a place beside it, then call again`);
+  };
+  /** Opens the silo's window (or finds it open) and reads it: a dry run from the map when the silo is out of reach. */
   const look = async (): Promise<SiloState> => {
-    const r = await h.openEntity(silo!);
+    const open = async (hands: Pick<LaunchHands, 'openEntity'>) => { const w = await hands.openEntity(silo!); if (w.ok) auto = await readAuto(h); return w; };
+    let r = await fromHere(h, o.dryRun ? h.looks : undefined, silo!, open);
+    if (!r.ok && r.interrupted) { const stop = new Cancelled(r.interrupted); stop.message = r.reason; throw stop; }
+    if (r.from_map) res.from_map = true;
+    if (r.not_from_map) { res.not_from_map = r.not_from_map; await goThere(); r = await open(h); }
     if (!r.ok) return refuse(`the silo's window did not open: ${r.reason}. Next: close_gui, then call again`);
     if (!r.opened.rocket) return refuse('the silo window shows no rocket progress. Next: look_at the silo');
     recipe ??= await readPart(h, r.opened.recipe ?? 'rocket-part');
     shown = r.opened;
     const s = siloState(r.opened, recipe);
     last = s;
-    auto = await readAuto(h);
     if (auto?.on) res.automatic = autoText(auto); else delete res.automatic;
     res.silo = { ...shownSilo(s), x: silo!.position.x, y: silo!.position.y };
     res.line = describe(s);
@@ -382,10 +392,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
   const run = async (): Promise<void> => {
     [silo] = await h.nearby(4, { center: o.at, names: [SILO], limit: 1, reach: true });
     if (!silo) refuse(`no rocket silo stands at ${at(o.at)}. Next: find it with look_around, or place one (9 x 9 tiles, needs electricity)`);
-    if (!silo!.reachable) {
-      const w = await h.walkTo(silo!.position, 8, 60_000);
-      if (!w.ok) refuse(`could not walk to the silo: ${w.reason}. Next: walk_to a place beside it, then call again`);
-    }
+    if (!silo!.reachable && !(o.dryRun && h.looks)) await goThere();
     // The list of surfaces beside the remote view names the platforms.
     const m = await h.openMap();
     if (!m.ok) refuse(`could not look at the list of platforms: ${m.reason}. Next: close_gui, then call again`);

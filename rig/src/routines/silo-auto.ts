@@ -4,6 +4,7 @@
 import { query, type Pos } from '../senses.ts';
 import { centre, readTree, siloBox } from '../layout.ts';
 import { cleanup } from '../cancel.ts';
+import { fromHere, type FromMap, type GroundHands, type MapLook } from './ground-view.ts';
 import type { Player } from '../player.ts';
 
 export const SILO_AUTO = { name: 'silo_auto', version: 1 } as const;
@@ -41,26 +42,41 @@ export function autoText(a: Omit<Auto, 'trash'>): string {
   return `the silo fills a request of ${a.for} by itself: ${words(a.cargo) || 'nothing'} in the rocket${Object.keys(a.asks).length ? ` of ${words(a.asks)}` : ''}, it starts when that is in`;
 }
 
-export type SiloHands = Pick<Player, 'nearby' | 'walkTo' | 'openEntity' | 'closeGui' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'>;
+export type SiloHands = Pick<Player, 'nearby' | 'walkTo' | 'openEntity' | 'closeGui' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'> & { /** With them a silo out of reach is opened from the map. */ looks?: MapLook };
 /** on: true ticks the box, false unticks it, undefined only looks. */
 export type SiloAutoOptions = { at: Pos; on?: boolean };
-export type SiloAutoResult = { ok: boolean; reason?: string; line?: string; next?: string; automatic?: boolean; /** What this call moved from the rocket into the silo's trash. */ to_trash?: Record<string, number> };
+export type SiloAutoResult = { ok: boolean; reason?: string; line?: string; next?: string; automatic?: boolean; /** What this call moved from the rocket into the silo's trash. */ to_trash?: Record<string, number> } & FromMap;
 
 class Refused extends Error {}
 const refuse = (why: string): never => { throw new Refused(why); };
 
-/** Leaves no window open, however it ends. */
+/** From where the character stands, on the map; it walks only when the map does not do it, and says why. Leaves no window open, however it ends. */
 export async function siloAuto(h: SiloHands, o: SiloAutoOptions): Promise<SiloAutoResult> {
-  const res: SiloAutoResult = { ok: false };
   try {
     const ground = await h.closeMap();
     if (!ground.ok) refuse(`the remote view is still open (${ground.reason}). Next: close_map, then call again`);
     const [silo] = await h.nearby(4, { center: o.at, names: [SILO], limit: 1, reach: true });
     if (!silo) refuse(`no rocket silo stands at ${o.at.x}, ${o.at.y}. Next: find it with look_around`);
+    let why: { not_from_map?: string } = {};
     if (!silo.reachable) {
+      if (h.looks) {
+        const r = await fromHere(h as SiloHands & GroundHands, h.looks, silo, (x) => inWindow(x, silo, o));
+        if (!r.not_from_map) return r;
+        why = { not_from_map: r.not_from_map };
+      }
       const w = await h.walkTo(silo.position, 8, 60_000);
-      if (!w.ok) refuse(`could not walk to the silo: ${w.reason}. Next: walk_to a place beside it, then call again`);
+      if (!w.ok) return { ok: false, reason: `could not walk to the silo: ${w.reason}. Next: walk_to a place beside it, then call again`, ...why };
     }
+    return { ...await inWindow(h, silo, o), ...why };
+  } catch (e) {
+    return { ok: false, reason: (e as Error).message };
+  }
+}
+
+/** Opens the silo's window, sets the box, says what stands there and closes the window. */
+async function inWindow(h: SiloHands, silo: { name: string; position: Pos }, o: SiloAutoOptions): Promise<SiloAutoResult> {
+  const res: SiloAutoResult = { ok: false };
+  try {
     const e = await h.openEntity(silo);
     if (!e.ok) refuse(`the silo's window did not open: ${e.reason}. Next: close_gui, then call again`);
     const read = async (): Promise<Auto> => (await readAuto(h)) ?? refuse('the silo window closed during the call. Next: call again');

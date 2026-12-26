@@ -487,9 +487,9 @@ export class Looks {
     return research.startResearchAll(this.p, names, { ...place, made: judged ? async () => ({ ok: true as const, packs: new Set<string>() }) : () => this.availablePacks() });
   }
 
-  /** Motor: sets an assembling machine's recipe through its window and the recipe picker. */
-  async setRecipe(machine: { name: string; position: Pos }, recipe: string) {
-    const r = await recipes.setRecipe(this.p, machine, recipe);
+  /** Motor: sets an assembling machine's recipe through its window and the recipe picker. from: how a machine out of reach is got at (ground-view.ts). */
+  async setRecipe(machine: { name: string; position: Pos }, recipe: string, from: (p: Player, set: (p: Player) => ReturnType<typeof recipes.setRecipe>) => ReturnType<typeof recipes.setRecipe> = (p, set) => set(p)) {
+    const r = await from(this.p, (p) => recipes.setRecipe(p, machine, recipe));
     // Remembered for the team's layout (agent/src/details.ts): a machine destroyed later is rebuilt with it.
     if (r.ok) {
       const position = r.position ?? machine.position;
