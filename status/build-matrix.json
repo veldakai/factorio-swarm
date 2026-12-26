@@ -2679,7 +2679,7 @@
         {
           "id": "acid-line-uranium-1",
           "title": "Note: uranium mine lives on acid barrels by hand; replace the carry",
-          "state": "todo",
+          "state": "doing",
           "changed": "2026-12-26"
         },
         {
@@ -2828,7 +2828,7 @@
           "changed": "2026-12-26",
           "note": "round 3: a project given up for want of an item returns when it arrives; no wished mall item lost",
           "loadable": true,
-          "loadableAt": "fd320944e0e000c9501aff73c89252193c1bcacd"
+          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
         },
         {
           "id": "retro-trial-1",
@@ -2841,9 +2841,9 @@
           "title": "Hourly look-back per agent, team review, and a review of the review process",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "step 2 round 2: limits, honest before and after, own-task bounds, team goals in the question",
+          "note": "round 2 of step 2: own cases on the seven fixes",
           "loadable": true,
-          "loadableAt": "fd320944e0e000c9501aff73c89252193c1bcacd"
+          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
         },
         {
           "id": "upgrade-whole-line-1",
@@ -2856,14 +2856,18 @@
           "title": "Team review facts: lab use against target, scarcest pack, what runs out, what lies still",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "round 3 review of science-gap-1c"
+          "note": "round 3 review of science-gap-1c",
+          "loadable": true,
+          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
         },
         {
           "id": "artillery-know-how-1",
           "title": "Artillery: playbook part (range, site, cover, shells, feed by robots), supply line Vulcanus to Nauvis, remote firing if a client can do it",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "reviewing artillery playbooks and sense"
+          "note": "reviewing artillery playbooks and sense",
+          "loadable": true,
+          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
         },
         {
           "id": "ship-cargo-not-asked-1",
@@ -2875,7 +2879,43 @@
           "id": "remote-hands-1",
           "title": "Settings, requests, filters, recipes and ghosts from the map instead of walking there",
           "state": "doing",
+          "changed": "2026-12-26",
+          "note": "third review: five fixes on remote-hands-1c"
+        },
+        {
+          "id": "artillery-protected-1",
+          "title": "An artillery turret gets shells only when protected on every side",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "review artillery protection guard",
+          "loadable": true,
+          "loadableAt": "b19068076347003163c540cd185155f1a9566922"
+        },
+        {
+          "id": "wait-sees-robots-1",
+          "title": "wait_until says nothing delivers an item while robots bring what bag_request asked for; it should name the request, how many are on the way and whether the agent stands inside the network",
+          "state": "todo",
           "changed": "2026-12-26"
+        },
+        {
+          "id": "craft-names-yield-1",
+          "title": "craft counts recipes, not items: its answer should say how many items came out (kit held 9 fuel cells and believed in 1)",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "wire-tool-1",
+          "title": "wire: lay or take away a red, green or copper wire between two things, set or read the condition of an inserter, machine or lamp, by hand or from the map (owner 26 Dec: Juno could not wire the concrete cell)",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "wire tool: routine, agent tool, live proof"
+        },
+        {
+          "id": "mall-cell-fluid-1",
+          "title": "mall_cell takes a recipe with one fluid (concrete, refined concrete) and names the tile for the pipe",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "mall_cell accepts one-fluid recipes"
         }
       ]
     },

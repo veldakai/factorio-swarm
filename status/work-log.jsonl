@@ -1890,3 +1890,16 @@
 {"at":"2026-12-26T13:32:55.850Z","item":"projects-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"round 3: a project given up for want of an item returns when it arrives; no wished mall item lost"}
 {"at":"2026-12-26T13:33:42.878Z","item":"look-back-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"step 2: the agents' own reflection every 15 minutes"}
 {"at":"2026-12-26T13:45:14.891Z","item":"look-back-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"step 2 round 2: limits, honest before and after, own-task bounds, team goals in the question"}
+{"at":"2026-12-26T14:11:24.532Z","item":"look-back-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"round 2 of step 2: own cases on the seven fixes"}
+{"at":"2026-12-26T14:13:39.252Z","item":"remote-hands-1","phase":"build","agent":"rig-engineer","note":"from the map: looks, requests, limit, recipe, filter, silo"}
+{"at":"2026-12-26T14:13:59.739Z","item":"artillery-protected-1","phase":"build","agent":"game-ts-developer","model":"claude-sonnet-5-6","note":"artillery cover check: refuse shells into unprotected guns"}
+{"at":"2026-12-26T14:14:18.306Z","item":"artillery-protected-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review artillery protection guard"}
+{"at":"2026-12-26T14:19:45.610Z","item":"remote-hands-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing step 1: settings from the map"}
+{"at":"2026-12-26T14:27:09.485Z","item":"remote-hands-1","phase":"fix","agent":"ts-developer","model":"claude-opus-5-6","note":"round 2: truthful reasons, own health memory, rounded positions, own planet, live check script"}
+{"at":"2026-12-26T14:53:21.211Z","item":"remote-hands-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second round review of remote-hands-1b"}
+{"at":"2026-12-26T15:01:19.460Z","item":"remote-hands-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"third round: attack memory, alarm text, live test guard, time limits, 1x1 search"}
+{"at":"2026-12-26T15:05:58.575Z","item":"remote-hands-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"third round done on remote-hands-1c, not landed, not live-checked"}
+{"at":"2026-12-26T15:06:02.607Z","item":"remote-hands-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"correction: the build line just before was recorded by mistake; third-round fixes done on remote-hands-1c, not landed"}
+{"at":"2026-12-26T15:06:38.743Z","item":"remote-hands-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"third review: five fixes on remote-hands-1c"}
+{"at":"2026-12-26T15:10:57.997Z","item":"wire-tool-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"wire tool: routine, agent tool, live proof"}
+{"at":"2026-12-26T15:10:58.835Z","item":"mall-cell-fluid-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"mall_cell accepts one-fluid recipes"}
