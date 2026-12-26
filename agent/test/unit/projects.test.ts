@@ -472,14 +472,17 @@ test('a carry said to be done again and again while the loads go on, or come bac
 });
 
 test('an upgrade stopped before there were projects: no count where nobody knows how many are to be swapped, and the reason stays the last word, with the nest', async () => {
-  const s = setup(), old = JSON.parse(fs.readFileSync(FIXTURE, 'utf8')), why = old.techs.uses[0].why;
+  const s = setup(), old = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+  // as an agent wrote it in a played game: 4 suits, not 20
+  const why = 'waits for steel-plate, needed by heavy-armor for fighters: I carry 20 steel and 235 copper, 4 suits need 200 steel and 400 copper; the steel chest at -20.5,133.5 is 430 tiles away past a nest, and my ';
+  Object.assign(old.techs.uses[0], { text: 'USE heavy-armor: worn by fighters at raided sites; instead of none; 4 suits = 400 copper, 200 steel from chests; bag holds 1 suit now', why });
   delete old.techs.review; old.tasks = []; old.carry.jobs = []; old.carry.cells = []; old.chests[0].tick = 1;
   s.clock.t = old.seen.kit; fs.writeFileSync(s.file, JSON.stringify(old));
   await s.board.newTech('juno', ['automation'], () => ({ stands: new Map() }), () => data);
   const [p] = s.board.projects();
-  assert.deepEqual([p!.key, p!.state, p!.needs, p!.last], ['use>heavy-armor', 'open', { kind: 'item', what: 'steel-plate', fetched: 1 }, why]);
+  assert.deepEqual([p!.key, p!.state, p!.needs, p!.last], ['use>heavy-armor', 'open', { kind: 'item', what: 'steel-plate', fetched: 1 }, why.trim()]);
   const j = (await s.board.carryJob('juno', true))!;
-  assert.match(j.text, /Next step: fetch steel-plate, they lie in chests: 300 in the steel-chest at -20\.5, 133\.5\./);
+  assert.match(j.text, /Next step: fetch steel-plate, they lie in chests: 300 in the steel-chest at 60\.5, 70\.5\./);
   assert.doesNotMatch(j.text, /950|1000/);
   assert.match(j.text, /LAST \(data\): "waits for steel-plate.*past a nest/); assert.match(j.text, /CARE: Nests and biters there are for the agent with the combat role/);
   s.end();

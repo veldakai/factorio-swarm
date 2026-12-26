@@ -35,8 +35,8 @@
  "chests": [
   {
    "name": "steel-chest",
-   "x": -20.5,
-   "y": 133.5,
+   "x": 60.5,
+   "y": 70.5,
    "items": {
     "steel-plate": 300
    },
@@ -158,9 +158,9 @@
   "uses": [
    {
     "tech": "heavy-armor",
-    "text": "USE heavy-armor: worn at raided places; 4 suits = 400 copper, 200 steel from chests",
+    "text": "USE heavy-armor: worn at the wall; two suits",
     "item": "heavy-armor",
-    "why": "waits for steel-plate, needed by heavy-armor: I carry 20 steel and 235 copper, 4 suits need 200 steel and 400 copper; the steel chest at -20.5,133.5 is 430 tiles away past a nest, and my way is cut",
+    "why": "waits for steel-plate for the suits; the chest with it is far",
     "rest": 3603600000
    }
   ]
