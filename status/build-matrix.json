@@ -2964,7 +2964,7 @@
           "title": "A tool never clicks the world with a leftover blueprint in the hand",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "review fixes: tooltips in the guard, one refused drop, note after a drop, merge main, lab with a full bag"
+          "note": "reviewing fixes 70d8199e 2aecbfc4 and the rebase"
         },
         {
           "id": "red-circuit-belt-1",
