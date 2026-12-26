@@ -1,6 +1,7 @@
 // The chest_request tool: requests of requester and buffer chests and the filter of storage chests (rig/src/routines/chest-request.ts).
 import { chestRequest, CHEST_REQUEST, MAX_RADIUS, REQUEST_CHESTS, tickChests, TICKING_MS, type TickHands } from '../../rig/src/routines/chest-request.ts';
 import type { RequestHands } from '../../rig/src/routines/request-window.ts';
+import { fromHere, GROUND_SECONDS, type GroundHands } from '../../rig/src/routines/ground-view.ts';
 import { loose, zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 import { powerHands, type GuardedHands } from './hands-guard.ts';
 import { requestCount } from './pad-tool.ts';
@@ -9,7 +10,7 @@ export const chestTool = (run: typeof chestRequest = chestRequest, tick: typeof 
   name: 'chest_request',
   description:
     'Set a standing request on a requester or buffer chest (logistic robots then fill it up to count), or the filter of a storage chest (count above 0 sets it to item). count 0 takes the request or filter away. ' +
-    'Walks to the chest. Says what it requests or filters and what it holds. Empty item: only look. ' +
+    'Done from where you stand, on the map. Says what it requests or filters and what it holds. Empty item: only look. ' +
     'A requester chest also gets the tick to take from buffer chests, where the mall cells keep what they make; radius above 0 sets only that tick, on every requester chest round x, y that lacks it.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['name', 'x', 'y', 'item', 'count', 'radius'],
@@ -23,7 +24,7 @@ export const chestTool = (run: typeof chestRequest = chestRequest, tick: typeof 
   },
   routine: { name: CHEST_REQUEST.name, version: CHEST_REQUEST.version },
   effect: { at: 'xy' },
-  deadlineSeconds: (i) => (Number(i.radius) > 0 ? TICKING_MS / 1000 + 60 : 0),
+  deadlineSeconds: (i) => (Number(i.radius) > 0 ? TICKING_MS / 1000 + 60 : GROUND_SECONDS),
   async run(h, i) {
     const radius = Number(i.radius || 0), { claimOn } = h as Partial<GuardedHands>;
     if (!Number.isInteger(radius) || radius < 0 || radius > MAX_RADIUS) return { ok: false, reason: `"radius" is a whole number, at most ${MAX_RADIUS}; nothing was changed` };
@@ -36,7 +37,8 @@ export const chestTool = (run: typeof chestRequest = chestRequest, tick: typeof 
     const item = String(i.item ?? '').trim(), count = item ? requestCount(i.count) : 0;
     if (count === null) return { ok: false, reason: '"count" must be a whole number, 0 to remove; nothing was changed' };
     try {
-      return await run(powerHands(h) as unknown as RequestHands, { name: String(i.name), at: { x: Number(i.x), y: Number(i.y) }, item, count }) as unknown as ToolResult;
+      const name = String(i.name), at = { x: Number(i.x), y: Number(i.y) };
+      return await fromHere(powerHands(h) as unknown as RequestHands & GroundHands, h.looks, { name, position: at }, (hands) => run(hands, { name, at, item, count })) as unknown as ToolResult;
     } finally {
       for (const k of ['inventory', 'at']) h.looks.changed(k); // opening empties the hand into the bag
     }

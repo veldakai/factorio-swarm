@@ -266,5 +266,5 @@ test('chest_request with radius sets only the tick, under the claims of the team
   await tool.run(h, { ...at, item: '', count: 0, radius: 20 });
   assert.deepEqual(seen, [{ name: 'requester-chest', at: { x: 5, y: 6 }, item: 'coal', count: 4 }, { at: { x: 5, y: 6 }, radius: 20, why: 'claimed [{"x1":1,"y1":2,"x2":3,"y2":4}]' }]);
   for (const radius of [33, -1, 1.5]) assert.match((await tool.run(h, { ...at, item: '', count: 0, radius }) as { reason: string }).reason, /at most 32; nothing was changed/);
-  assert.deepEqual([seen.length, tool.deadlineSeconds!({ radius: 5 }), tool.deadlineSeconds!({})], [2, 260, 0]);
+  assert.deepEqual([seen.length, tool.deadlineSeconds!({ radius: 5 }), tool.deadlineSeconds!({})], [2, 260, 40]);
 });
