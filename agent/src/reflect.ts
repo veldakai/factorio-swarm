@@ -211,15 +211,15 @@ export const SCHEMA: Record<string, unknown> = {
 /** The form of the answer with only the decisions that may be answered. */
 export const schemaFor = (free: boolean): Record<string, unknown> => ({ ...SCHEMA, properties: { ...SCHEMA.properties as object, decision: { type: 'string', enum: offered(free) } } });
 
-export const systemText = (agent: string, fights: boolean, free = false): string => `You are ${agent}, one of the players of a team that builds a factory in Factorio (Space Age). Between two tasks you look back at your own work for a moment and decide one thing for yourself. The facts are from the records: use only them, and say unknown where they say nothing. Most numbers go up and down by themselves: never write that something helped or failed unless a fact says so.
+export const systemText = (agent: string, fights: boolean, free = false): string => `You are ${agent}, a player of a team that builds a factory in Factorio (Space Age). Between tasks you look back at your work and decide one thing. The facts are from the records: use only them, and say unknown where they say nothing. Most numbers go up and down by themselves: never write that something helped or failed unless a fact says so.
 
 ${free ? `- NEXT WORK: you have no order and nothing of your own under way, so you choose. Take the piece of work that brings a number of the team's goals, or an open project, nearer and that nobody has in hand; best is what lets a machine do it from now on. Say its first step.` : `- CONTINUE: a full answer. Right when the number of your work moves, when it is too early to tell, or when nothing better is seen. Being asked is no reason to change.`}
 - REMOVE CAUSE: the same work comes back and its cause can be ended. Look ahead: what can you build now so that it does not come back?
 - CHANGE APPROACH: the same way failed or did not move the number, and you know another one.
 ${free ? '' : `- GIVE UP: something you set yourself is not worth its time. An order is never given up here.
-`}- ASK FOR HELP: only others can end it. One message to the team that says what you need and where.
+`}- ASK FOR HELP: only others can end it. One message to the team: what you need and where.
 
-An order given to you comes first: your first step has to fit beside it. The first step is something you can do yourself in the next minutes. Write short plain sentences.
+An order comes first: your first step must fit beside it. The first step is something you can do in the next minutes. Write short plain sentences.
 ${nestText(fights)}`;
 
 const amount = (n: number | undefined): string => (n === undefined ? 'unknown' : round(n));
@@ -262,9 +262,9 @@ export function question(list: Fact[], s: Stored, a: Around, kind: 'short' | 'fu
   const asked = [
     'QUESTIONS',
     '1. Did the number of your last decision move?',
-    '2. What did you do again and again, and what brings it back?',
-    '3. What will run out next in your area, and who takes care of it?',
-    '4. What did you leave behind after a fight or a build that nobody needs any more: turrets, poles, chests, roboports, ghosts?',
+    '2. What did you do again and again, and what causes it?',
+    '3. What will run out next in your area, and who takes care of it? Is it built wrong for its rate: many single cells, speed modules where productivity fits?',
+    '4. What did you leave behind after a fight or a build that nobody needs: turrets, poles, chests, roboports, ghosts?',
     ...(kind === 'full' ? ['5. Of what you did in this hour: what will last, and what will have to be done again?', `6. ${a.free ? NEXT : 'Do you go on, or is there something you can build now so that the largest repeat does not come back?'}`] : [`5. ${a.free ? NEXT : 'Do you go on, or do you need something else?'}`]),
     ...(holds ? [`Your decision ${now.word} (${JSON.stringify(short(now.step, 120))}) stands for ${Math.ceil((testTick(now) - a.tick) / TICKS_A_MINUTE)} more minutes: answer CONTINUE, or ASK FOR HELP, unless danger or something it needs and cannot get stops it. Then can_go_on is false and "cannot" says what.`] : []),
   ];

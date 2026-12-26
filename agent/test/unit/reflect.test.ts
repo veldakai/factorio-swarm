@@ -186,6 +186,7 @@ test('the question: the last decision and its number stand first, 20 lines of fa
   assert.match(ask(75 * MIN), /Nothing in the records shows that you began it/);
   assert.doesNotMatch(ask(75 * MIN), /in the last hour/);
   assert.match(ask(75 * MIN), /4\. What did you leave behind after a fight or a build.*turrets, poles, chests, roboports, ghosts/);
+  for (const kind of ['short', 'full'] as const) assert.match(ask(75 * MIN, kind), /3\. What will run out next.*Is it built wrong for its rate: many single cells, speed modules where productivity fits\?/);
   assert.match(ask(75 * MIN, 'full'), /what will last/);
   const long = Array.from({ length: 60 }, () => ({ text: 'x'.repeat(300) })); // the longest it can get, and the first facts stay
   for (const kind of ['short', 'full'] as const) {

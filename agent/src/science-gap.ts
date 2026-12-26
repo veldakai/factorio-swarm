@@ -12,7 +12,7 @@ type Flow = Look & { frame: string; made: Amounts; used: Amounts; floor: number 
 /** One look at a lab, a machine or a chest; only the fields that look showed. */
 type Sight = Look & {
   name: string; x: number; y: number; type?: string; status?: string; items?: Amounts; /** Taken from or put into, and what is left was not shown. */ changed?: boolean;
-  makes?: string[]; /** Parts whose way to the machine is broken for certain. */ broken?: string[]; modules?: string[];
+  makes?: string[]; /** Parts whose way to the machine is broken for certain. */ broken?: string[]; /** Ingredients the look itself named as missing. */ lacks?: string[]; modules?: string[];
 };
 /** One look at several labs: how many, their states, what they wait for and the feed that stands. */
 type LabLook = Look & { n: number; states: Amounts; waits: string[]; feed?: string; /** So many labs wait for them, when the look said it. */ waiting?: number };
@@ -113,11 +113,26 @@ function takeRows(r: GapRecords, look: Look, rows: string[]): void {
   r.labs.push({ ...look, n, states: { ...states, ...(rest ? { 'working or on low power': rest } : {}) }, waits: [...new Set(wait.flatMap((w) => w.waits))], ...(wait[0]?.feed ? { feed: wait[0].feed } : {}), waiting });
 }
 
+/** The rows of mall_cell, also of a refusal: every cell of the item that stands, "MACHINE at X, Y: up to N a minute, STATE". Cells only drawn, or planned by a dry run, are no machines yet. */
+function takeCells(r: GapRecords, look: Look, args: Record<string, any>, v: Record<string, any>): void {
+  const makes = String(obj(v.cell).recipe ?? args.item ?? '').trim();
+  if (!makes) return;
+  for (const row of list(v.cells).map(String)) {
+    const m = /^([a-z0-9-]+) at (-?[\d.]+), (-?[\d.]+): up to [\d.]+ a minute, (.*)$/s.exec(row), state = m?.[4] ?? '';
+    if (!m || state.startsWith('drawn and not built yet')) continue;
+    const none = /^has no material: the network holds no ([^;]+)/.exec(state)?.[1]?.split(', ');
+    const status = none ? 'item_ingredient_shortage' : state.startsWith('at work') ? 'working' : state.startsWith('waits for robots') ? 'waiting_for_robots' : state.startsWith('has reached its target') ? 'target_reached'
+      : /^(?:is not finished|has no power)/.test(state) ? 'no_power' : state.startsWith('has too little power') ? 'low_power' : /^has no \S+:/.test(state) ? 'fluid_ingredient_shortage' : 'state_unknown';
+    sight(r, { ...look, name: m[1]!, x: Number(m[2]), y: Number(m[3]), type: 'assembling-machine', status, makes: [makes], ...(none ? { lacks: none } : {}) });
+  }
+}
+
 /** What a tool answered to an agent. t: when the look was made; a remembered look is as old as it says. */
 export function takeAnswer(r: GapRecords, look: Look, tool: string, args: Record<string, any>, v: Record<string, any>): void {
   const at: Look = { ...look, t: look.t - (Number(v.age_ticks) || 0) / 60 * 1000 };
   const type = chestType(String(args.name ?? '')), chest = (left: unknown) => sight(r, { ...at, name: String(args.name ?? ''), x: Number(args.x), y: Number(args.y), ...(type ? { type } : {}), ...(left === undefined ? { changed: true } : { items: amounts(left) }) });
   if (tool === 'start_research' && Array.isArray(v.queue)) r.screens.push({ t: at.t, by: at.by, queue: v.queue.map(String), ...(v.current?.name ? { current: String(v.current.name), progress: Number(v.current.progress) } : {}) });
+  if (tool === 'mall_cell') takeCells(r, at, args, v);
   if (v.ok !== true) return;
   if (tool === 'look_production') {
     const made = amounts(v.produced_per_minute), used = amounts(v.consumed_per_minute), all = [...new Set([...Object.keys(made), ...Object.keys(used)])];
@@ -243,6 +258,7 @@ function machinesOf(r: GapRecords, planet: string, item: string, depth: number, 
   for (const { l: all, s, m } of l) {
     states[s.status!] = (states[s.status!] ?? 0) + 1;
     if (!/shortage|no_ingredients/.test(s.status!)) continue;
+    for (const i of s.lacks ?? []) lacks.add(i);
     const recipe = data.recipes[m.makes!.find((x) => data.recipes[x])!];
     if (s.items) for (const i of recipe?.ingredients ?? []) if (!i.fluid && (s.items[i.name] ?? 0) < i.amount) lacks.add(i.name);
     if (!s.items) for (const b of newest(all.filter((x) => x.broken))?.broken ?? []) broken.add(b.split(':')[0]!);

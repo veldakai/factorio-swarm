@@ -468,3 +468,17 @@ test('command: wrong arguments are refused with the usage', () => {
   assert.match(run('ada').stderr, /usage: swarm science-gap \[--at TIME\] \[--target N\] \[--name GAME\] \[--json\]/);
   assert.notEqual(run('--target', 'many').status, 0);
 });
+
+test('mall_cell tells the machines of a recipe: those that stand, also in a refusal; drawn and planned ones are none yet', () => {
+  const r = emptyGap(), row = (x: number, state: string) => `assembling-machine-2 at ${x}, -4.5: up to 0.5 a minute, ${state}`;
+  labs(r, 3, 10, () => 'missing_science_packs');
+  screen(r, 2, ['mining-productivity-3']);
+  takeAnswer(r, on(3), 'look_by_hand', {}, waitRow(10, 10, PURPLE));
+  takeAnswer(r, on(20), 'mall_cell', { item: PURPLE }, { ok: false, reason: 'already has 3 cells', cells: [row(0.5, 'at work'), row(5.5, 'has no material: the network holds no rail; its requester chest does not take from buffer chests'), row(10.5, 'waits for robots to bring rail')] });
+  takeAnswer(r, on(10), 'mall_cell', { item: 'x' }, { ok: true, cell: { recipe: PURPLE }, cells: [row(0.5, 'at work; its requester chest asks for only 3 rail (30 keep it at work)'), row(15.5, 'drawn and not built yet'), 'no row of a cell'] });
+  const m = facts(r).behind.find((b) => b.item === PURPLE)!;
+  assert.deepEqual([m.n, m.states, m.lacks], [3, { working: 1, item_ingredient_shortage: 1, waiting_for_robots: 1 }, ['rail']]);
+  const before = r.sights.size;
+  takeAnswer(r, on(5), 'mall_cell', {}, { ok: false, reason: 'name the item: nothing was placed' });
+  assert.equal(r.sights.size, before);
+});
