@@ -100,7 +100,7 @@ model). Each task's prompt ends with a state line: `Research: automation-2 40%, 
 what this agent saw at its last look at the technology screen (left out of the line when not known). When
 nothing is researched, or nothing is queued behind the current one, one agent (a board claim of its own, which
 fuel rounds leave alone) opens the technology screen and the production window and gets a job: queue up to 4 of
-the technologies startable with the science packs being made. Technologies finished by an action are always
+the technologies startable with the science packs to be had (made now, or 50 and more in known chests and labs on any planet). Technologies finished by an action are always
 named with what they need. The job comes between model steps, or as a turn of its own in stay mode; again
 after 90 s if still open. The job and `start_research` go by one rule for which science packs can be had: made or
 used in the last 10 minutes or the last hour (production window) or seen so earlier in this game, or held by a

@@ -183,7 +183,7 @@ target rate -> calculator (recipes from the game's own data dump, so mods and ve
 
 ### Research that nothing can feed
 
-When nothing startable is left with the science packs being made, the team gets one line,
+When nothing startable is left with the science packs to be had, the team gets one line,
 on the board and in one model's prompt, again every 20 minutes: `no research left with red
 and green: 29 labs idle; next pack: chemical (opens 14 technologies), military (6)`. The
 science line and job name that pack as the step. The packs counted are those seen in the last
