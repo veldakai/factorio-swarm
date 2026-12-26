@@ -12,7 +12,7 @@ test('a count: number or text; missing, parts and words are none', () => {
 test('the arguments reach the routine, the remembered looks go stale; a wrong count calls nothing, a look needs none', async () => {
   const got: unknown[] = [], stale: string[] = [];
   const t = padTool((async (_h: unknown, o: unknown) => { got.push(o); return { ok: true }; }) as never);
-  const hands = { looks: { changed: (k: string) => stale.push(k) } } as never;
+  const hands = { closeMap: async () => ({ ok: true }), looks: { changed: (k: string) => stale.push(k) } } as never;
   const input = { x: 30, y: 31, item: ' space-science-pack ', count: '50' };
   assert.equal(validateInput(t.input_schema, input), null);
   await t.run(hands, input);

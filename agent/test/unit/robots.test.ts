@@ -18,6 +18,7 @@ import { DRAWN_WAIT_MS, drawnForRobots, lacksLine, leftToRobots, FORGET_MS, robo
 import type { Tool } from '../../src/tools.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { chestToFill, spotKey, type Chest, type RobotView } from '../../../rig/src/robots.ts';
+import { GROUND_DEADLINE_SECONDS } from '../../../rig/src/routines/ground-view.ts';
 
 const VIEW: RobotView = {
   ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1, on: true, robots: { construction: 4, logistic: 0 }, charging: 1, waiting: 0, repair_packs: 3 }],
@@ -266,5 +267,5 @@ test('chest_request with radius sets only the tick, under the claims of the team
   await tool.run(h, { ...at, item: '', count: 0, radius: 20 });
   assert.deepEqual(seen, [{ name: 'requester-chest', at: { x: 5, y: 6 }, item: 'coal', count: 4 }, { at: { x: 5, y: 6 }, radius: 20, why: 'claimed [{"x1":1,"y1":2,"x2":3,"y2":4}]' }]);
   for (const radius of [33, -1, 1.5]) assert.match((await tool.run(h, { ...at, item: '', count: 0, radius }) as { reason: string }).reason, /at most 32; nothing was changed/);
-  assert.deepEqual([seen.length, tool.deadlineSeconds!({ radius: 5 }), tool.deadlineSeconds!({})], [2, 260, 40]);
+  assert.deepEqual([seen.length, tool.deadlineSeconds!({ radius: 5 }), tool.deadlineSeconds!({})], [2, 260, GROUND_DEADLINE_SECONDS]);
 });
