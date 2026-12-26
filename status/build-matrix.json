@@ -3028,7 +3028,7 @@
         {
           "id": "layout-settings-1",
           "title": "build_layout sets the filters, requests, chest limits and modules its rows carry",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "second review of layout-settings-2",
           "loadable": true,
@@ -3039,7 +3039,9 @@
           "title": "Science line from the running research, stock named in requests, blocked orders rest",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "second review of goal-line-2 40602dbf"
+          "note": "second review of goal-line-2 40602dbf",
+          "loadable": true,
+          "loadableAt": "348cbede68317e2cc9de3389cfd4efdfc333d6e1"
         },
         {
           "id": "stops-seen-1",
@@ -3061,7 +3063,7 @@
           "title": "build_mine takes medium poles where no small ones are",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "build_mine: medium poles where no small ones"
+          "note": "review of 3bc340fd"
         }
       ]
     },
