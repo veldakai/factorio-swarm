@@ -1,4 +1,25 @@
 # Layouts
+A layout is a JSON file: `surface` and `groups`, each with a `name`, sometimes a `note`, and `entities` in build
+order (at most 60 a group). `build_layout` builds the rows and sets what they carry. One row is one entity:
+
+| Field | On | Meaning |
+|---|---|---|
+| `name`, `x`, `y` | every row | entity and its centre |
+| `direction` | what turns | the entity direction; an inserter: the side it picks from |
+| `recipe` | machines | |
+| `type` | underground belts | `input` or `output` |
+| `filter` | inserters | one item name: the inserter takes only this |
+| `slots` | chests | open slots, the red X after them |
+| `modules` | machines | module names with counts: `{"productivity-module": 2}` |
+| `requests` | requester and buffer chests | item names with counts: `{"ice": 50}` |
+
+A file may give settings once for all its rows instead: `modules` by machine name, `chest_requests` (`x`, `y`,
+`request`) and `chest_limits` (`x`, `y`, `slots`) by place. A field in the row wins. As a text, `chest_requests`
+is only a remark. `area`, `conventions` and `parts` are for the reader.
+
+The plan wins over what somebody set later: another filter, limit or count is set back at the next call. Requests for other
+items stay, and so do module slots that are full with other modules.
+
 `liquefaction-nauvis.json`: coal liquefaction on Nauvis at x -212..-178, y 68..94, every entity
 in build order (groups of at most 18), with its water, coal and priming lines. Built and run
 on a lab copy of the live save (game 2.1.28). Agents build it with the tool `build_layout`
