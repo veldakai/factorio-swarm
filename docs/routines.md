@@ -2743,6 +2743,8 @@ A line that begins with, or directly addresses ("hey kit, ..."), another agent's
 all, both, everyone, team or agents does not interrupt; the next normal poll still hears it. The cached answer is cleared
 when a poll takes the line (and by handled and failed), so a routine started right after is not cut at once.
 `wait_until` also ends when a teammate answers (`Ears.answered()`, [agent-runtime.md](agent-runtime.md#rulebook)).
+In an order's task, `wait_until` "seconds" or "research" ends at once, or while it runs, when a newer order for this agent is
+open and has had no task: the answer names it. Once per order and task; other waits and a fight are not affected.
 It reads the console at most once a second and never throws; a failing read is no signal. Fuel alarms are unchanged.
 
 A heard line is handled only after a model call that had it in its prompt completed. After a failed or stopped call it is

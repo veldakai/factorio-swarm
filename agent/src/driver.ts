@@ -415,7 +415,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions & { /** The order this task is for ("ID: text"). */ order?: string } = {}): Promise<TurnResult> => {
     const posted = o.posted ?? o.orders, note = orderNote, { order: own, ...rest } = opts;
     orderNote = undefined;
-    const r = await turns.modelTurn(kind, note ? `${note}\n${text}` : text, { ...rest, ...(posted ? { ordered: orderWatch({ posted, ...(o.orders ? { open: o.orders } : {}), known: knownOrders, ...(own ? { own } : {}), ...(o.fighting ? { fighting: o.fighting } : {}) }) } : {}) });
+    const r = await turns.modelTurn(kind, note ? `${note}\n${text}` : text, { ...rest, ...(posted ? { ordered: orderWatch({ posted, ...(o.orders ? { open: o.orders } : {}), known: knownOrders, ...(own ? { own, untried: async (x: string) => !pace.tried(x) && (await awake([x])).length > 0 } : {}), ...(o.fighting ? { fighting: o.fighting } : {}) }) } : {}) });
     if (r.kind === 'ordered') orderNote = r.why;
     else if (note && !r.steps) orderNote = note; // the model was not called: still to be said
     taskEnded = true;

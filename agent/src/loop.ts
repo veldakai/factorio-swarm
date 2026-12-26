@@ -51,7 +51,7 @@ export type RunTaskOptions = {
   /** Playbooks in the system prompt, as name@version#hash; recorded on the task span. */
   playbooks?: string[];
   /** Asked before every step and while a tool runs (agent/src/order-watch.ts): a line means the task ends, with that line as its detail. */
-  ordered?: (inFight?: boolean) => Promise<string | undefined>;
+  ordered?: (inFight?: boolean, idle?: boolean) => Promise<string | undefined>;
   /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
   beforeStep?: (signal: AbortSignal) => Promise<string | undefined>;
   /** For tools marked nearOnly: made anew for each call, true when an enemy is close or the body was hit. Absent: such a tool is stopped like any other. */
@@ -415,6 +415,10 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
   const { defence, meanwhile, near, ordered, farWaitMs = FAR_WAIT_MS, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) && !tool.ownAlarm ? defence : undefined;
   const close = tool.nearOnly ? near?.() : undefined, alarm = close ?? (guard ? () => guard.alarm() : undefined);
   const through = SEEN_THROUGH.has(tool.name), order = through || NOT_INTERRUPTED.has(tool.name) ? undefined : ordered, urgent = through ? ordered : undefined;
+  // A wait on nothing but time is not stood through while a newer order waits to be begun (order-watch.ts).
+  const timed = tool.name === 'wait_until' && (input.until === 'seconds' || input.until === 'research') ? order : undefined;
+  const waits = await timed?.(false, true);
+  if (waits) return { result: { ok: false, reason: waits }, heeded: true };
   let endSoon: false | EndWish = false, farAt: number | undefined, cutFor: string | undefined, said: string | undefined;
   const watch = own || alarm || during || order || urgent ? async (): Promise<StopReason | { why: StopReason; words: string } | undefined> => {
     during?.();
@@ -429,6 +433,7 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
     }
     if (!why && (cutFor = await urgent?.(true))) return 'takeover';
     const news = why ? undefined : await order?.();
+    if (!news && !why && (cutFor = await timed?.(false, true))) return 'takeover';
     if (!news) return why;
     if (!PLACES.has(tool.name)) return 'takeover';
     endSoon = saysUrgent(news) ? 'urgent' : 'order';
