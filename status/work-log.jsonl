@@ -1803,3 +1803,13 @@
 {"at":"2026-12-26T00:37:49.176Z","item":"robots-short-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 7ff9207c"}
 {"at":"2026-12-26T00:39:29.699Z","item":"robots-short-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"network stock counts as known parts"}
 {"at":"2026-12-26T00:40:51.817Z","item":"robots-short-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 7392b9a6"}
+{"at":"2026-12-26T00:48:27.225Z","item":"bait-alarm-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"quiet bait-block attack calls"}
+{"at":"2026-12-26T00:55:37.681Z","item":"bait-alarm-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing abbb3a1e"}
+{"at":"2026-12-26T00:58:42.463Z","item":"bait-alarm-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"rework: only the living bait of a running strike is silent"}
+{"at":"2026-12-26T01:01:56.478Z","item":"bait-alarm-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 3a573881: bait alarm silencing, loss call"}
+{"at":"2026-12-26T01:03:32.998Z","item":"bait-alarm-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review done: REJECT 3a573881, way-back poles silent and no loss; rebuilt unseen counted lost"}
+{"at":"2026-12-26T01:03:45.197Z","item":"bait-alarm-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"verdict ACCEPT WITH FIXES; the previous line saying REJECT was wrong"}
+{"at":"2026-12-26T01:05:57.197Z","item":"bait-alarm-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"small fixes committed: 58c0302e (recorded late)"}
+{"at":"2026-12-26T01:06:12.136Z","item":"bait-alarm-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 58c0302e"}
+{"at":"2026-12-26T01:09:25.438Z","item":"bait-alarm-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 084d9624: mended bait block"}
+{"at":"2026-12-26T01:13:46.427Z","item":"research-other-planet-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"start_research counts known science pack stock across surfaces"}
