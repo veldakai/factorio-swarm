@@ -69,6 +69,7 @@ import { readChest, readOff } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
 import { readBare, readCell, readMallRoom, readMallSite, readRing } from './routines/mall-cell.ts';
 import { readNow, readReach } from './routines/robot-build.ts';
+import { readRows } from './routines/build-layout.ts';
 import { readStrikeDim } from './in-sight.ts';
 import { readStrikeNear, readStrikeNow, readStrikePower, readStrikeSite } from './routines/laser-strike.ts';
 import { readGhostsIn, readHeld } from './routines/remove-ghosts.ts';
@@ -167,6 +168,10 @@ export const READS: SenseRead[] = [
   read('routines/chest-request.ts', 'readChest', (s) => readChest(hands(s)), () => 'the open logistic chest, if any'),
   read('routines/chest-request.ts', 'readOff', (s) => readOff(hands(s), { left_top: { x: s.pos.x - 32, y: s.pos.y - 32 }, right_bottom: { x: s.pos.x + 32, y: s.pos.y + 32 } }), () => 'the requester chests without the tick near, if any'),
   read('routines/import-string.ts', 'readHand', (s) => readHand(hands(s)), () => 'the blueprint in the hand, if any'),
+  read('routines/build-layout.ts', 'readRows', async (s) => {
+    const chests = await senses.nearby(s.b, s.player, 32, { types: ['container', 'logistic-container'], limit: 40 });
+    return readRows(hands(s), [s.inserter, s.machine, ...(Array.isArray(chests) ? chests : [])].flatMap((e) => (e ? [{ name: e.name, ...e.position }] : [])));
+  }, () => 'inserters, machines and chests near'),
   read('routines/mall-cell.ts', 'readMallSite', async (s) => {
     const at = s.machine?.position ?? s.pos, r = await readMallSite(hands(s), 'inserter', { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 });
     if (!r.recipe || !r.full || r.unread.length) throw new Error(`readMallSite gave ${JSON.stringify({ recipe: r.recipe, full: r.full, unread: r.unread })}`);

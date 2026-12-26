@@ -81,7 +81,7 @@ import { tankNestTool } from './tank-nest-tool.ts';
 import { demolisherTool } from './demolisher-tool.ts';
 import { repairTool } from './repair.ts';
 import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines/upgrade.ts';
-import { actWith, buildHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
+import { actWith, buildHands, filterItems, limitSlots, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
 import { bodiesShown, unclaimedShown } from './unclaimed.ts';
 import { beltLine, beltStakes, lineText, stakesText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
@@ -1299,7 +1299,8 @@ export const buildLayoutTool = (interrupted?: () => Promise<boolean>, build: typ
   description:
     'Build a large ready-made plan (a file of docs/layouts): use it instead of build_plan when an order names a layout. ' +
     'Groups in reach of a powered roboport\'s network are drawn as ghosts for the construction robots; the rest, and all undergrounds, splitters and boilers, you build by hand from your bag, starting with the power. ' +
-    'What stands already is skipped, so call it again with the same name until open is none; drawn groups are the robots\' work. ' +
+    'It also sets the filters, chest limits, modules (from your bag) and requests the plan names, each group\'s before the next: do not set them by hand. ' +
+    'What stands or is set already is skipped, so call it again with the same name until open is none and settings.open is 0 (settings.not_set names what could not be set and why); drawn groups are the robots\' work. ' +
     'Start with dry_run true: parts is what your bag must hold (ask with bag_request), network is what the robots\' chests lack. Read the note of the next group: some carry a condition. An unknown name lists the layouts.',
   input_schema: schema({
     name: { type: 'string', description: 'Layout name, for example liquefaction-nauvis.' },
@@ -1318,6 +1319,7 @@ export const buildLayoutTool = (interrupted?: () => Promise<boolean>, build: typ
   async run(h, i, ctx) {
     const { claimOn } = h as Partial<GuardedHands>; // a run without a board has none
     const r = await build(planHands(h) as LayoutHands, { name: String(i.name ?? ''), from: String(i.from ?? ''), groups: Number(i.groups) || 0, dryRun: i.dry_run === true, drawing: (ghosts) => drawnForRobots(h.looks, ghosts), ...ctx,
+      setFilter: (e, item) => filterItems(h, e, { items: [item], mode: 'whitelist' }), limit: (e, slots) => limitSlots(h, e, slots),
       // the ghost clicks are not gated: the ground of each entity is asked for here, as the guard does for robot_build
       ...(claimOn ? { claimed: (list: PlanEntry[]) => claimOn(list.map((e) => { const half = sizeOf(e.name) / 2 + 0.5; return { x1: e.x - half, y1: e.y - half, x2: e.x + half, y2: e.y + half }; })) } : {}) });
     const { failed, ...rest } = r;

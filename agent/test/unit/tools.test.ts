@@ -847,6 +847,19 @@ test('look_at a waiting silo names each part the next rocket part lacks and wher
   assert.deepEqual([hand.stands, hand.wrong_chest], [undefined, 'robots do not take from the requester-chest it puts into, and nothing else does: use a passive-provider-chest there']);
 });
 
+test('build_layout sets filters and chest limits through the guarded hands', async () => {
+  const did: unknown[] = [];
+  const tool = buildLayoutTool(undefined, (async (_h: unknown, o: any) => {
+    await o.setFilter({ name: 'fast-inserter', position: { x: 1.5, y: 2.5 } }, 'ice');
+    await o.limit({ name: 'steel-chest', position: { x: 3.5, y: 2.5 } }, 2);
+    return { ok: true, settings: { set: 2, open: 0 } };
+  }) as never);
+  const { hands } = fakeHands();
+  const r = await tool.run(Object.assign(hands, { setItemFilter: async (e: any, w: unknown) => { did.push([e.name, w]); return { ok: true }; }, limitChest: async (e: any, n: unknown) => { did.push([e.name, n]); return { ok: true }; } }), { name: 'fulgora-scrap' });
+  assert.deepEqual(did, [['fast-inserter', { items: ['ice'], mode: 'whitelist' }], ['steel-chest', 2]]);
+  assert.deepEqual((r as any).settings, { set: 2, open: 0 });
+});
+
 test('build_layout asks for the claim on the ground of every entity, as the guard does for robot_build', async () => {
   const asked: unknown[] = [];
   let got: unknown;
