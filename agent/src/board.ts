@@ -25,6 +25,8 @@ import type { Planets } from './planets.ts';
 import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
 import { HOME } from '../../rig/src/place.ts';
+import type { FinishClaim } from './loop.ts';
+import type { Need, NeedRule } from './needs.ts';
 import type { OwnerWord, PostOrder, WordState } from './owner-words.ts';
 import { BAIT_CALL_TILES, countBait, covers, living, LOST_TOLD_MS, MEND_TICKS, revive } from './bait-call.ts';
 import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
@@ -316,9 +318,11 @@ const RESOLVED = /\b(did|do|does)(n['’]t| not) (need|have) to\b|\b(no longer|n
 /** A reason that says an order, or part of it, is still to do. */
 const NOT_DONE = /\b(not (yet|all|every)|not (been )?(started|done|finished|built|placed|complete|completed|carried out)|(did|do|does|could|was|were|is|are|has|have|had)(n['’]t| not)|can(not|['’]t)|unable|failed to|ran out|partly|partially|only \d+ of|(?<!\b(no|none|nothing|0) (\w+ )?)remain(s|ing)?|left to (do|build|place|swap|craft)|blocked|wait(s|ing)?|still (needs?|missing|to do)|half[- ](built|done|finished|placed)|nothing ((was|has been|got|is) )?(placed|built))\b/i;
 const MAX_NOTES = 3;
+const needOf = (p: Plan, agent: string): Need | undefined => (p.notes?.length ? p.needs?.[agent] : undefined);
 /** A plan as a human reads it, with the agents' reports on it. */
 export const planText = (p: Plan): string => [`${p.id} ${p.by.replace(HUMAN_PREFIX, '')}: ${p.text}`,
   ...(p.notes ?? []).map((n) => `note by ${n.by}: ${n.line}`),
+  ...(p.notes?.length ? Object.entries(p.needs ?? {}) : []).map(([by, n]) => `${by} waits for: ${n.count ? `${n.count} ` : ''}${n.what} (named ${n.times} times)`),
   ...(p.reports ?? []).map((r) => `reported by ${r.by} ${new Date(r.at).toTimeString().slice(0, 5)}: ${r.state === 'failed' ? 'cannot be done: ' : ''}${r.line}`)].join(' | ');
 const distTo = (r: Rect, p: Pos) => Math.hypot(Math.max(r.x1 - p.x, 0, p.x - r.x2), Math.max(r.y1 - p.y, 0, p.y - r.y2));
 /** The places a plan names: its area and every "x, y" in its text. */
@@ -394,7 +398,7 @@ export type AssaultSpot = { x: number; y: number; until?: number; name?: string 
 export const ALERT_MS = 30_000;
 export type LossBook = { now: number; list: Loss[]; /** The long belts (long-ways.ts). */ ways?: LongWay[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; /** Those that need power, by the last look. */ lasers?: LaserNote[]; /** The game tick of the latest power outage that is on: power seen before it says nothing of now. */ outage?: number; assault: AssaultSpot[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; /** What the team knows to be working, by name and place. */ works?: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean; /** The place is in the zone of another agent that plays now. */ foreign?: (agent: string, p: Pos) => boolean; /** An open order of a human to this agent names a place at or near p. */ ordered?: (agent: string, p: Pos) => boolean };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
-export type Plan = { id: string; by: string; text: string; rect?: Rect; /** Where its places are, when not on Nauvis: where the agent was that posted it, or, for an order by name, the agent it is for. */ surface?: string; at: number; /** What agents said of a NOW order. */ reports?: OrderReport[]; /** Lines on an order that is still open. */ notes?: { by: string; at: number; line: string }[]; /** When nobody has the order to do any more (ms, board clock). */ closedAt?: number; /** When each agent's first task for the order began. */ began?: Record<string, number>; /** While its agent has this order to do, alarms call it only to places in these areas (see barred). */ alarms?: Rect[] };
+export type Plan = { id: string; by: string; text: string; rect?: Rect; /** Where its places are, when not on Nauvis: where the agent was that posted it, or, for an order by name, the agent it is for. */ surface?: string; at: number; /** What agents said of a NOW order. */ reports?: OrderReport[]; /** Lines on an order that is still open. */ notes?: { by: string; at: number; line: string }[]; /** What it waits for, by agent (needs.ts). A need goes with a note: without notes it is of an older text of the order (need). */ needs?: Record<string, Need>; /** When nobody has the order to do any more (ms, board clock). */ closedAt?: number; /** When each agent's first task for the order began. */ began?: Record<string, number>; /** While its agent has this order to do, alarms call it only to places in these areas (see barred). */ alarms?: Rect[] };
 export type OrderReport = { by: string; at: number; state: 'done' | 'failed'; line: string };
 /** An order of a human holds its agent from far broken lines this long after it was posted. */
 export const ORDER_HELD_MS = 60 * 60_000;
@@ -2795,12 +2799,16 @@ export class Board {
     if (to !== 'all') agentName(to);
     return this.withLock((s, emit) => {
       this.touch(s, from);
-      const m: Msg = { id: ++s.seq, from, to, text: String(text).slice(0, 500), tick, at: this.now(), ...(quiet ? { quiet } : {}) };
-      s.messages.push(m);
-      if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
-      emit({ kind: 'message', agent: from, to, text: m.text, tick });
-      return m;
+      return this.putMessage(s, emit, from, to, text, tick, quiet);
     });
+  }
+
+  private putMessage(s: State, emit: (e: Omit<BoardEvent, 'at'>) => void, from: string, to: string, text: string, tick: number | null = null, quiet = false): Msg {
+    const m: Msg = { id: ++s.seq, from, to, text: String(text).slice(0, 500), tick, at: this.now(), ...(quiet ? { quiet } : {}) };
+    s.messages.push(m);
+    if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
+    emit({ kind: 'message', agent: from, to, text: m.text, tick });
+    return m;
   }
 
   // ----- reading -----
@@ -2926,7 +2934,7 @@ export class Board {
       if (p.by !== by && !by.startsWith(HUMAN_PREFIX)) return { ok: false, reason: `plan ${id} is ${p.by.replace(HUMAN_PREFIX, '')}'s: only its poster or a human changes it` };
       p.text = p.by.startsWith(HUMAN_PREFIX) ? said.text : said.text.slice(0, PLAN_CHARS); // a human editing an agent's plan keeps it short
       if (rect) p.rect = rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 });
-      delete p.reports; delete p.notes; delete p.closedAt; delete p.began; // a changed order is a new one
+      delete p.reports; delete p.notes; delete p.needs; delete p.closedAt; delete p.began; // a changed order is a new one
       if (orderOf(p) !== undefined) { delete p.surface; Object.assign(p, this.orderedOn(s, p)); }
       keepGoal(s, p, this.now());
       emit({ kind: 'plan_edited', agent: by, plan: id, text: p.text });
@@ -3013,6 +3021,7 @@ export class Board {
       if (!p || !orderFor(agent)(p)) return { ok: false, reason: `${id} is no open NOW order of yours` };
       if (was !== undefined && p.text !== was) return { ok: false, reason: `${id} was changed meanwhile` };
       (p.reports ??= []).push({ by: agent, at: this.now(), state, line: said });
+      this.setNeed(p, agent, undefined);
       if (state === 'done') this.endClaimsFor(s, emit, agent, id);
       const active = s.agents.filter((a) => a !== 'operator' && this.now() - (s.seen?.[a] ?? -Infinity) < PRESENCE_MS), atHome = active.filter((a) => !s.away?.[a]);
       const waiting = !orderOf(p) && (atHome.length ? atHome : active).some((a) => !p.reports!.some((r) => r.by === a));
@@ -3023,13 +3032,19 @@ export class Board {
   }
 
   /** A line on an open order of this agent; the order stays open. The last MAX_NOTES are kept. */
-  async note(id: string, agent: string, line: string, was?: string): Promise<Res> {
+  async note(id: string, agent: string, line: string, was?: string, /** What the order waits for now (needs.ts needRule). */ needs?: NeedRule): Promise<Res> {
     const said = String(line).replace(/\s+/g, ' ').trim().slice(0, NOTE_CHARS);
     return this.withLock((s, emit) => {
       this.touch(s, agent);
       const p = (s.plans ?? []).find((x) => x.id === id);
       if (!p || !orderFor(agent)(p)) return { ok: false, reason: `${id} is no open NOW order of yours` };
       if (was !== undefined && p.text !== was) return { ok: false, reason: `${id} was changed meanwhile` };
+      if (needs) {
+        const { need, tell } = needs(needOf(p, agent), this.now());
+        this.setNeed(p, agent, need);
+        if (need) emit({ kind: 'order_waits', agent, plan: id, waits_for: need.what, times: need.times });
+        if (tell) this.putMessage(s, emit, agent, 'all', tell);
+      }
       if (p.notes?.some((n) => n.by === agent && n.line === said)) return { ok: true };
       p.notes = [...(p.notes ?? []), { by: agent, at: this.now(), line: said }].slice(-MAX_NOTES);
       emit({ kind: 'order_noted', agent, plan: id, text: said });
@@ -3037,9 +3052,20 @@ export class Board {
     });
   }
 
+  private setNeed(p: Plan, agent: string, need: Need | undefined): void {
+    const { [agent]: _, ...others } = p.needs ?? {}, all = need ? { ...others, [agent]: need } : others;
+    if (Object.keys(all).length) p.needs = all; else delete p.needs;
+  }
+
+  /** What this order waits for by the last task this agent had for it. Without the lock. */
+  need(id: string, agent: string): Need | undefined {
+    const p = this.peek().find((x) => x.id === id);
+    return p && structuredClone(needOf(p, agent));
+  }
+
   /** The task made for this order ended with finish_task: "done" reports the order, unless the reason says part of it is not; else it stays open with a note. `was` is the text the task had: a changed order is left alone. */
-  async orderTaskEnded(id: string, agent: string, claim: { status: 'done' | 'blocked'; reason: string }, was?: string): Promise<Res> {
-    return claim.status === 'done' && !NOT_DONE.test(claim.reason.replace(RESOLVED, '')) ? this.report(id, agent, 'done', claim.reason, was) : this.note(id, agent, claim.reason, was);
+  async orderTaskEnded(id: string, agent: string, claim: FinishClaim, was?: string, needs?: NeedRule): Promise<Res> {
+    return claim.status === 'done' && !NOT_DONE.test(claim.reason.replace(RESOLVED, '')) ? this.report(id, agent, 'done', claim.reason, was) : this.note(id, agent, claim.reason, was, needs);
   }
 
   /** The board's clock (ms). */

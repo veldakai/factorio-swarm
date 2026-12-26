@@ -295,7 +295,7 @@ Only the agent's own looks and placements are read; nothing else.
 **A kill.** SIGINT or SIGTERM of `swarm agent run --charter` writes one last `evaluate` span and ends the run as
 `stopped (interrupted)`, exit code 130 or 143; the task in flight is abandoned and the keys it held are released.
 
-**Done detection.** The operator ends a task with the tool `finish_task` (status `done` or `blocked`, and a
+**Done detection.** The operator ends a task with the tool `finish_task` (status `done`, `blocked` or `goes_on`, and a
 reason). The loop stops at that call. In a charter run the claim is recorded next to the check verdict taken right
 after the task: a `done` that the checks do not confirm is told so in the next attempt, and `blocked` is one attempt (the next one is shown the reason; three on one goal end the run as `blocked`; with `--stay` see [blocked goals](agent-runtime.md#blocked-goals)), unless it denies that an entity kind exists (or says only one does) while Memory or a done goal holds it ("no drill spots left" does not count): that claim is refused once per goal, and the next attempt is shown the list of what was built (`swarm.claim_refused` on its `claim` span, `refusedBlocked` in the result). The same claim again stands when the list has not changed since; at most 3 refusals per run. In a single `--goal` task the claim is the outcome (`done: REASON` or `problem reported: REASON`).
 A task that reaches `--max-steps` is recorded as capped; in a charter run it is one more attempt. `swarm agent run` exits 1 for a blocked or stuck charter and for any stop except the step cap, and prints

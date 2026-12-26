@@ -285,7 +285,7 @@ export function planDue(ev: PlanEvent, lastPlanTick: number | undefined, tick: n
 
 // ---------- input ----------
 
-export type TaskOutcome = { goal: string; status: 'done' | 'blocked' | 'capped' | 'ended'; reason: string };
+export type TaskOutcome = { goal: string; status: 'done' | 'blocked' | 'goes_on' | 'capped' | 'ended'; reason: string };
 
 /** What the look Memory knows, in a few lines: each kind with its age, and what was never looked at. Nothing else about the world. */
 export function worldSummary(memory: Memory, tick: number): string {

@@ -60,7 +60,7 @@ export function orderWatch(o: OrderWatchOptions): (inFight?: boolean, idle?: boo
     if (!x || named.has(textOf(x))) return undefined;
     named.add(textOf(x));
     o.onNamed?.();
-    return `A newer order for you is open and not begun: ${JSON.stringify(headline(x))}. Do not wait. Call finish_task now (status done if your order ${idOf(own)} is done, else blocked) and you get your orders next.`;
+    return `A newer order for you is open and not begun: ${JSON.stringify(headline(x))}. Do not wait. Call finish_task now (status done if your order ${idOf(own)} is done, else goes_on) and you get your orders next.`;
   };
   return async (inFight, idle) => {
     if (idle) return o.own && o.untried && !o.fighting?.() ? notBegun(o.own) : undefined;

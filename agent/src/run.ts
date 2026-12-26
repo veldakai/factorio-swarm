@@ -143,7 +143,7 @@ export function failedRun(firstLine: string): string | undefined {
 /** The lines printed after a task. */
 export function describeOutcome(o: Outcome, traceFile: string): string[] {
   const head = o.kind === 'done'
-    ? (o.claim?.status === 'blocked' ? `blocked: ${o.text}` : `${o.problem ? 'problem reported' : 'done'}: ${o.text}`)
+    ? (o.claim?.status === 'blocked' ? `blocked: ${o.text}` : o.claim?.status === 'goes_on' ? `goes on: ${o.text}` : `${o.problem ? 'problem reported' : 'done'}: ${o.text}`)
     : o.reason === 'max_steps' ? `capped (max_steps): ${o.detail}` : `stopped (${o.reason}): ${o.detail}`;
   return [head, `steps ${o.steps}, cost $${o.costUsd.toFixed(4)}`, `trace ${traceFile}`];
 }
@@ -746,7 +746,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); }, ...(team_ ? { share: async () => teamBodies(team_, a.agent, conn.memory!, await conn.tick!()) } : {}) }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async () => (where.aboard ? undefined : (await dry.job().catch(() => undefined)) ?? falls?.job().catch(fallTold)) } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text, needs) => board!.orderTaskEnded(id, a.agent, claim, text, needs), orderNeed: (id) => board!.need(id, a.agent), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async () => (where.aboard ? undefined : (await dry.job().catch(() => undefined)) ?? falls?.job().catch(fallTold)) } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
         away: () => where.away(),
         ...(fighter ? { combat: fighter } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
@@ -767,8 +767,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     }
     const out = await one(a.goal!, tracer);
     if (out.kind === 'stopped' && out.reason === 'model_error') firstCallFailed(out.detail, out.steps);
-    const ok = out.kind === 'done' && !out.problem;
-    return [...describeOutcome(out, file), ...touchLine(hands), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' ? 'blocked' : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
+    const ok = out.kind === 'done' && !out.problem && out.claim?.status !== 'goes_on';
+    return [...describeOutcome(out, file), ...touchLine(hands), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' || out.claim?.status === 'goes_on' ? out.claim.status : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
   } finally {
     unwatch?.();
     // A killed run may have a primitive in flight that holds a key or has the map open: put the client back to the plain game

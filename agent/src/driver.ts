@@ -23,6 +23,7 @@ import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
 import { goOnText, gotSomethingDone, OrderPace, placesOf, refuseBlocked, sameReason, type Seen } from './order-pace.ts';
+import { cameSince, FIRST, isMet, needLine, needRule, type Known, type Need, type NeedRule } from './needs.ts';
 import { headline, type Msg } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { stillAboard, type Away } from './whereabouts.ts';
@@ -127,7 +128,9 @@ export type DriverOptions = {
   /** Whether there is a fight or a fall-back: orders end no task meanwhile. */
   fighting?: () => boolean;
   /** The task made for an order (its plan id) ended with finish_task (Board.orderTaskEnded). */
-  orderEnded?: (id: string, claim: FinishClaim, text: string) => Promise<unknown>;
+  orderEnded?: (id: string, claim: FinishClaim, text: string, /** What the order waits for after it. */ needs: NeedRule) => Promise<unknown>;
+  /** What this order (its plan id) waits for by its last task (Board.need). */
+  orderNeed?: (id: string) => Need | undefined;
   /** A task for this order begins (its plan id), or has ended (undefined): Board.orderRunning. */
   orderRunning?: (id?: string) => Promise<unknown>;
   /** The notes on this order (its plan id) on the board, the newest last: what its tasks reported. */
@@ -162,7 +165,7 @@ export type DriverOptions = {
 export type GoalLine = { id: string; title: string; depth: number; status: Verdict['status']; reason: string };
 
 /** What the operator declared with finish_task, next to what the checks said right after that task. */
-export type Claim = { goal: string; status: 'done' | 'blocked'; reason: string; check: Verdict['status']; checkReason: string };
+export type Claim = { goal: string; status: FinishClaim['status']; reason: string; check: Verdict['status']; checkReason: string };
 
 export type CharterResult = {
   /** blocked: the operator declared a goal blocked. stopped: budget, timeout, refusal or model error (a task that hit its step cap is not one; in stay mode those are waited out, turn.ts). */
@@ -896,8 +899,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const goodsNow = (): Omit<Seen, 'mail'> => ({ bag: bagNames(), goods: new Map(memory.keys('at').map((k) => [k, (memory.recall<{ contents?: { name: string }[] }>('at', k, { tick: 0, wall: 0 })?.value.contents ?? []).map((i) => i.name)])) });
   const mail = async (): Promise<Msg[]> => (await o.team?.['board'].list(o.agent).catch(() => undefined))?.messages.filter((m) => !m.quiet) ?? [];
   const notesOf = (x: string): string[] => { try { return o.orderNotes?.(idOf(x)) ?? []; } catch { return []; } };
+  const needOf = (x: string): Need | undefined => { try { return o.orderNeed?.(idOf(x)); } catch { return undefined; } };
+  /** What a need is judged by. The team's chests are read from the board only for a task (with). */
+  const knownNow = async (chests = false): Promise<Known> => {
+    const bag = new Map<string, number>();
+    for (const s of own<{ name: string; count: number }[]>('inventory') ?? []) bag.set(s.name, (bag.get(s.name) ?? 0) + s.count);
+    return { bag, researched: researched(), chests: chests ? await o.chests?.().catch(() => []) ?? [] : [] };
+  };
+  const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
+  const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && cameSince(n, await knownNow()); };
   /** What the last report on this order said was missing has come since: in the bag, in a machine or chest, or a teammate writes of it. */
-  const newsFor = async (x: string): Promise<boolean> => pace.gotNew(x, goodsNow()) || (await mail()).some((m) => m.id > pace.mail(x) && pace.isAbout(x, m.text));
+  const newsFor = async (x: string): Promise<boolean> => await needCame(x) || pace.gotNew(x, goodsNow()) || (await mail()).some((m) => m.id > pace.mail(x) && pace.isAbout(x, m.text));
   /**
    * An order that had a task goes on: at once when that task got something done, else after its wait or when there is news for it. In flight only
    * an arrival, news or another task that ended counts: the time alone changes nothing there.
@@ -928,20 +940,23 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     for (const x of open) knownOrders.add(x); // what is open now was weighed here: it does not stop this task
     const running = async (now?: string) => { try { await o.orderRunning?.(now); } catch { /* the board is busy: this order holds as one not begun */ } };
     await running(id);
+    const need = needOf(text), knows = need && await knownNow(true), met = !!need && isMet(need, knows!), notes = notesOf(text);
+    if (need && met) cameFor.set(text, need.at);
+    const waits = need ? needLine(need, knows!, await o.where?.().catch(() => undefined), start, notes.at(-1)) : '';
     workingOrder = text;
     let refused = false; // once per task; never after a wait named a newer order, which the task has to end for
-    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}.${placeNote(text)}${doubt}${goOnText(notesOf(text), several)} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
+    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}.${placeNote(text)}${doubt}${goOnText(notes, several, waits.startsWith(FIRST))}${waits} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for, the one thing that must come first in waits_for: it stays open. If it is only not finished yet, status goes_on.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
       { attributes: { 'swarm.order': id }, order: text, onNamed: () => { refused = true; }, finish: (claim, step, maxSteps) => { const no = refused ? undefined : refuseBlocked(text, claim, step, maxSteps); refused ||= !!no; return no; } }).finally(() => { workingOrder = undefined; return running(); });
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
     arrivedFor.delete(text);
-    pace.ended(text, { start, tick: await gameTick(), did: gotSomethingDone(r.messages, text, pace.been(text)), places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
+    pace.ended(text, { start, tick: await gameTick(), did: (r.kind === 'claim' && r.claim.status === 'goes_on') || gotSomethingDone(r.messages, text, pace.been(text)), places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
     if (early) { doubted.set(text, early); pace.forget(text); } // not reported: it gets one more task at once
     // The same order posted again meanwhile has another id: the report goes to the one that stands now.
     else if (r.kind === 'claim') try {
       const now = await orderTexts(), at = now.includes(text) ? text : now.find((x) => textOf(x) === textOf(text)) ?? text;
-      await o.orderEnded?.(idOf(at), r.claim, textOf(at));
+      await o.orderEnded?.(idOf(at), r.claim, textOf(at), needRule(r.claim, textOf(at), await knownNow(r.claim.status !== 'done'), met));
     } catch { /* the order stays open and comes again */ }
     if (!killed) await check();
     return true;
@@ -1330,7 +1345,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           continue;
         }
         restUntold(goal);
-        reports.set(goal.id, v.status === 'done' ? claim.reason.slice(0, REPORT_CHARS)
+        reports.set(goal.id, v.status === 'done' || claim.status === 'goes_on' ? claim.reason.slice(0, REPORT_CHARS)
           : `you declared this done, but the check says ${v.status}: ${v.reason}${v.look ? ` (${v.look} would settle it)` : ''}`);
         continue;
       }

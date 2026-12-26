@@ -18,7 +18,7 @@ import type { Defence } from './self-defence.ts';
 export type StopCause = 'budget' | 'max_steps' | 'task_limit' | 'tool_timeout' | 'refusal' | 'model_down' | 'model_error' | 'interrupted' | 'order';
 
 /** What the operator declared with finish_task. */
-export type FinishClaim = { status: 'done' | 'blocked'; reason: string };
+export type FinishClaim = { /** goes_on: not finished, and nothing stops it. */ status: 'done' | 'blocked' | 'goes_on'; reason: string; /** What it waits for (needs.ts readWaitsFor); absent when nothing was named. */ waits_for?: string };
 
 export type Outcome =
   /** claim is set when the operator ended the task with finish_task; text is then its reason and problem is true for blocked. */
@@ -188,7 +188,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
       task.setAttributes({ 'swarm.stop_reason': out.reason, 'swarm.stop_detail': out.detail });
       if (!capped && !ordered) task.setStatus('ERROR', `${out.reason}: ${out.detail}`);
     } else {
-      if (out.claim) task.setAttributes({ 'swarm.claim_status': out.claim.status, 'swarm.claim_reason': out.claim.reason.slice(0, 500) });
+      if (out.claim) task.setAttributes({ 'swarm.claim_status': out.claim.status, 'swarm.claim_reason': out.claim.reason.slice(0, 500), ...(out.claim.waits_for ? { 'swarm.claim_waits_for': out.claim.waits_for.slice(0, 200) } : {}) });
       task.setStatus('OK');
     }
     task.end();
@@ -332,7 +332,8 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
         }
       }
       if (call.name === FINISH_TOOL && !r.is_error) { // the operator ends the task: later calls in this turn do not run
-        claim = { status: call.input.status as FinishClaim['status'], reason: String(call.input.reason).trim() };
+        const waits = String(call.input.waits_for ?? '').trim();
+        claim = { status: call.input.status as FinishClaim['status'], reason: String(call.input.reason).trim(), ...(waits ? { waits_for: waits } : {}) };
         for (const rest of calls.slice(results.length)) results.push({ type: 'tool_result', tool_use_id: rest.id, content: JSON.stringify({ ok: false, reason: 'skipped: the task ended' }), is_error: true });
         break;
       }

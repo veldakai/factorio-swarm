@@ -570,9 +570,15 @@ and on another planet). Code: `agent/src/order-pace.ts` and `orderTurn` in `agen
 | Teammates' requests | After the needs above, open requests of teammates get one turn between two of its tasks: at once for a new one, again after 4 more order tasks for one that was not met (also when it is made again in the same words). After 2 turns that met nothing within 8 order tasks there is none for anybody until the older one is 8 tasks ago. On another planet or a platform only what was asked there counts. The cap of 8 help turns for requests does not count these, and no unit is taken |
 | Several orders | Those without a task yet, then urgent ones, then the one whose last task is longest ago. One that waits does not hold up the others |
 | What its next task hears | The last three notes on the order (what its tasks reported), not to repeat what is done, to begin with the lines not begun, and to work another line while a machine needs time |
+| It waits for something | A task that ends `blocked` names it in `waits_for`: an item with a count, a machine, a technology or a place to be cleared; without the field it is read from the reason. The next task is told to get that first: from a chest the team saw it in, else to ask, make it or build what makes it. When the bag holds it, or the technology is researched, the order itself goes on (this ends a wait too) |
+| The same need 3 times | With no change (none more in the bag or the chests, no fewer lacking) the lead and the team get one message, and the agent is told to work another part of the order, until a chest holds it |
+| `finish_task` `goes_on` | Not finished, but nothing stops it: a note stays, the order goes on at once and nothing is counted. It ends what the order waited for, unless `waits_for` names it |
 | `finish_task` blocked too early | Refused once per task when the order has several lines, less than half of the steps are used, and the reason leaves lines out or calls one not begun without saying what it waits for. The answer lists the lines |
 
-Counts and waits are kept for one run, not over a restart. A platform that arrives over the planet
+What an order waits for is kept with it on the board (`needs`, one for each agent; rules in
+`agent/src/needs.ts`), over a restart too; the same order posted anew starts without. Each blocked
+end writes `order_waits` with the count to `events.jsonl`. The other
+counts and waits are kept for one run, not over a restart. A platform that arrives over the planet
 the agent stands on is not noticed. Model calls in a simulated hour with one order nobody can do
 (6 calls a task, 4 for any other):
 

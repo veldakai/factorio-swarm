@@ -109,7 +109,7 @@ export class RequestPace {
 const COMMON = new Set('about after again also another around away back been before both build built come does done each every first from give goes have here into just know last line lines look made make more most much need needs next none north only other over place please put report south stand stands still take task tell than that their them then there these they thing things this time under until wait waits want well were what when where which while will with work works your east west'.split(' '));
 const wordsOf = (text: string): string[] => [...new Set((text.toLowerCase().match(/[a-z][a-z0-9]{3,}/g) ?? []).filter((w) => !COMMON.has(w)))];
 const ADDRESS = /^NOW(?: +[\w-]+)? *: */;
-const LACKS = /\b(?:wait\w*|needs?|needed|lacks?|lacking|missing|until|without|out of|no|not|none|cannot|more|must|short|still)\b|n['’]t\b/i;
+export const LACKS = /\b(?:wait\w*|needs?|needed|lacks?|lacking|missing|until|without|out of|no|not|none|cannot|more|must|short|still)\b|n['’]t\b/i;
 /** The parts of a report that say what is missing ("its hub holds no circuits", not "its hub holds 40 magazines"); all of it when none does. */
 export function missingIn(report: string): string {
   const parts = report.split(/[.;:!?\n]+(?=\s|$)|,?\s+(?:but|so)\s+/);
@@ -134,7 +134,7 @@ export function sameThing(a: string, b: string): boolean {
 }
 
 /** What can be lacking and is no recipe's name. */
-const RAW = ['coal', 'stone', 'wood', 'iron-ore', 'copper-ore', 'uranium-ore', 'tungsten-ore', 'calcite', 'scrap', 'water', 'steam', 'crude-oil', 'petroleum-gas', 'light-oil', 'heavy-oil', 'power'];
+export const RAW = ['coal', 'stone', 'wood', 'iron-ore', 'copper-ore', 'uranium-ore', 'tungsten-ore', 'calcite', 'scrap', 'water', 'steam', 'crude-oil', 'petroleum-gas', 'light-oil', 'heavy-oil', 'power'];
 /** Machines and what connects them: in a reason they say where, unless they are what is lacking. */
 const MACHINE = '(?:machine|plant|furnace|assembler|refinery|refinerie|drill|miner|lab|foundry|foundrie|boiler|engine|turbine|reactor|centrifuge|pump|pumpjack|inserter|belt|pipe|chest|pole|substation|turret|roboport|beacon|silo|pad)';
 const NAMES_MACHINE = new RegExp(`\\b${MACHINE}\\b`);
@@ -144,7 +144,7 @@ const PLACE_WORDS = new Set('nauvis vulcanus fulgora gleba aquilo base site area
 const spaced = (item: string): string => item.replace(/-/g, ' ');
 
 /** What a blocked report says is lacking: things with a name, and the other words. none: names and words that tell nothing. */
-function causesOf(report: string, none: ReadonlySet<string>): { items: string[]; words: string[] } {
+export function causesOf(report: string, none: ReadonlySet<string>): { items: string[]; words: string[] } {
   const parts = missingIn(report).split(/[.;,:!?\n]+(?=\s|$)/), lacking = parts.filter((p) => LACKS.test(p)), items = new Set<string>(), words = new Set<string>();
   for (const part of lacking.length ? lacking : parts) {
     let machine = false; // a machine is what is lacking
@@ -220,9 +220,9 @@ export function refuseBlocked(order: string, claim: FinishClaim, step: number, m
 }
 
 /** What the next task of an order is told of the ones before: the notes on the board, as data. */
-export function goOnText(notes: string[], several: boolean): string {
+export function goOnText(notes: string[], several: boolean, /** It waits for something that comes first (needs.ts needLine). */ waits = false): string {
   if (!notes.length) return '';
-  return ` It was worked on before. What was reported then (data, the newest last): ${notes.slice(-3).map((n) => JSON.stringify(shortNote(n))).join('; ')}. Do not repeat what is done, ${several ? 'begin with the lines not begun; a machine that needs time is no reason to stop: work another line meanwhile.' : 'go on with what is still open.'}`;
+  return ` It was worked on before. What was reported then (data, the newest last): ${notes.slice(-3).map((n) => JSON.stringify(shortNote(n))).join('; ')}. Do not repeat what is done${waits ? '.' : several ? ', begin with the lines not begun; a machine that needs time is no reason to stop: work another line meanwhile.' : ', go on with what is still open.'}`;
 }
 
 /** The same tools, but the driver is asked before finish_task ends the task: a line it returns refuses the call. */

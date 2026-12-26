@@ -187,7 +187,7 @@ function bounded<T extends Prop>(p: T, min: number, max: number): T {
 const looseProps = new WeakSet<Prop>();
 export const loose = <T extends Prop>(p: T): T => { looseProps.add(p); return p; };
 
-/** Properties the schema requires (the budget of optional ones is spent) whose absence the tool reads as 0: a call without one passes. */
+/** Properties the schema requires (the budget of optional ones is spent) whose absence the tool reads as 0 or "": a call without one passes. */
 const zeroProps = new WeakSet<Prop>();
 export const zeroWhenMissing = <T extends Prop>(p: T): T => { zeroProps.add(p); return p; };
 
@@ -2226,10 +2226,12 @@ export const finishTask: Tool = {
   description:
     'End your task and say how it went. status "done": you believe the goal is met (the run still checks it against what you looked at, so look first). ' +
     'status "blocked": this goal cannot be reached now; the reason says what stops you and what you tried. Having done something else first (a wish of a player, fuel) is no block: go on with the goal. ' +
+    'status "goes_on": not finished, but nothing stops you. ' +
     'The task stops at once, so call it alone, last.',
   input_schema: schema({
-    status: { type: 'string', description: 'done or blocked.', enum: ['done', 'blocked'] },
+    status: { type: 'string', description: 'done, blocked or goes_on.', enum: ['done', 'blocked', 'goes_on'] },
     reason: { type: 'string', description: 'One or two sentences: what you did and saw, or what stops you.' },
+    waits_for: zeroWhenMissing({ type: 'string', description: 'For blocked, the one thing it waits for: "stone-brick 400", "foundry 2", "technology rocket-silo" or "clear 120,-340". Your next task is to get it. Else "".' }),
   }),
   async run(_h, i) {
     const reason = String(i.reason ?? '').trim();

@@ -41,7 +41,7 @@ evaluate charter from Memory -> all done? finish -> else next goal -> one task -
 | Latch | A goal that was once done stays done for the run; the driver records a `goal_done` event with tick and id |
 | Stuck | The same goal handed out three times without becoming done ends the run as `stuck`, with the last report. With `--stay` the goal is set aside instead: see [Blocked goals](#blocked-goals) |
 | Capped | A task that uses all its `--max-steps` is an attempt like any other (the next one is told so), not an error. With `--stay` so is a task that ran out of time (`task_limit`) or whose tool did (`tool_timeout`) |
-| Claim | A task that ends with `finish_task` is a claim, `done` or `blocked` with a reason. It is recorded next to what the checks say right after the task. A false `done` is told so in the next attempt; `blocked` is one attempt too (shown to the next one), and the attempt limit ends the run as `blocked` |
+| Claim | A task that ends with `finish_task` is a claim, `done`, `blocked` or `goes_on` (not finished, nothing stops it) with a reason. It is recorded next to what the checks say right after the task. A false `done` is told so in the next attempt; `blocked` is one attempt too (shown to the next one), and the attempt limit ends the run as `blocked` |
 | Looks inside a task | After every `look_*` tool the driver evaluates the charter and latches what is done (`afterTool` hook of the loop); when the task's goal turns done the task ends there (no claim) |
 | Final check | When no goal is left, a coded sequence (refuel round, production look, evaluate) re-reads the goals whose check is only true now (fuel, working, drop target, chest contents, spent drills); only what is still open goes to the model, in at most two `final-check` tasks, the sequence running after each |
 | Refused claim | A `blocked` claim that says an entity is missing while Memory holds it is not a verdict: it is refused with the list of what was built, as one attempt |
@@ -158,7 +158,7 @@ Trace: a `stage_change` span (`swarm.stage_from`, `swarm.stage_to`, `swarm.stage
 
 | Outcome | Meaning |
 | --- | --- |
-| `done` | The model gave a final answer, or called `finish_task` (then `claim` holds status and reason, and `problem` is true for `blocked`). `problem` is also true for a text answer that is a structured `PROBLEM` report (tried / saw / need) |
+| `done` | The model gave a final answer, or called `finish_task` (then `claim` holds status, reason and `waits_for` when one was named, and `problem` is true for `blocked`). `problem` is also true for a text answer that is a structured `PROBLEM` report (tried / saw / need) |
 | `stopped: budget` | Spend cap reached; the reason says when it can continue. Never continues silently |
 | `stopped: max_steps` | Step limit reached. Recorded on the span as `swarm.outcome` = `capped` with no error status; `swarm agent run` prints `capped (max_steps)` and exits 0 |
 | `stopped: task_limit` | The task used up its time |
@@ -618,7 +618,7 @@ and how: [observability.md](observability.md#game-agent-live). `swarm agent run`
 `FSWARM_OTLP` sets the endpoint (default `http://127.0.0.1:4318`). The model's text also goes to Loki.
 
 A task span also carries `swarm.outcome` (`done`, `capped` for the step limit, `stopped`) and, after `finish_task`,
-`swarm.claim_status` and `swarm.claim_reason`.
+`swarm.claim_status`, `swarm.claim_reason` and, when it named one, `swarm.claim_waits_for`.
 
 ### Model sidecar (for replay)
 
