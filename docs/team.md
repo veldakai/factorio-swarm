@@ -389,7 +389,14 @@ Nobody when the turrets hold, for a lone turret, or at a [laser front](#laser-fr
 safe way, within 200 tiles, or from any distance once a turret or a building with a purpose fell. A
 second when the first asks for help, falls back, dies or does not get there in time, when the damage
 goes on 30 s after it got there, or at once for more than 40 enemies. After it the one who went does
-one round of repair there and goes back to its order. The table is in
+one round of repair there and goes back to its order.
+
+From over 200 tiles a fallen turret or building does not count where turrets and robots deal with it: 8 working turrets
+still reach something hit or fallen there, and a known roboport of ours covers the place (its 110 tile construction square).
+The call stays with fewer turrets, more lost than [a held place](#a-place-held-by-turrets) may lose, 6 buildings fallen, more
+enemies than the turrets beat, a power outage, no known roboport, a character hit, or somebody asking for help. One line on
+the board says that nobody walks, and why. The board knows a roboport only when an agent saw it near an attack; whether its
+network has construction robots it does not know. Unit tested, not tried in a game. The table is in
 [agent-runtime.md](agent-runtime.md) (**Attack notice**). Unit tested and replayed, not tried in a game.
 
 ## A place held by turrets

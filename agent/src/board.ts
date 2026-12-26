@@ -164,6 +164,8 @@ export const GUARD_LOOK_MS = 3 * 60_000;
 export const LASER_TILES = 24;
 /** Below this share of its health, without armour, or FIT_BACK_MS after a death an agent is not whole: others are sent first. */
 export const WHOLE_HEALTH = 0.95;
+/** A roboport's robots build in a square this far to each side of it (data/base). */
+export const BUILD_TILES = 55;
 /** A turret with nothing else of the team this near calls nobody. */
 export const LONE_TILES = 25;
 /** Turrets guard this far: something that works this near one of them keeps the place (also the lone turret's). */
@@ -1734,9 +1736,10 @@ export class Board {
   /**
    * Near enough to be called. From anywhere when a turret or a building with a purpose fell, for an attack that sent somebody back, killed
    * the answerer, hit a character or made somebody ask for help, for a place a human names, and with zones for the agent of the zone.
+   * A loss alone does not count where turrets and robots deal with it (see tended).
    */
   private inReach(s: State, a: Attack, w: Pos): boolean {
-    return near(w, a) <= CALL_TILES || (a.lost ?? []).some((l) => !LINE.test(l.b)) || !!a.all || !!a.help || !!a.danger || this.wanted(s, a) || (s.sentBack ?? []).some((e) => near(e, a) <= ATTACK_TILES) || this.zoneOf(s, a) !== undefined;
+    return near(w, a) <= CALL_TILES || ((a.lost ?? []).some((l) => !LINE.test(l.b)) && !this.tended(s, a)) || !!a.all || !!a.help || !!a.danger || this.wanted(s, a) || (s.sentBack ?? []).some((e) => near(e, a) <= ATTACK_TILES) || this.zoneOf(s, a) !== undefined;
   }
 
   /** Those of the list who are in reach; nobody when all of them are under an urgent order and one farther off is not. */
@@ -1763,7 +1766,7 @@ export class Board {
     const list = this.reachable(s, a, this.alive(s, a).filter(([n]) => !this.turnedAway(s, a, n))).filter(([n, w]) => (a.holding ? this.byBlock(s, a, n, w) : !held || (near(w, a) <= ONE_TILES && !(s.plans ?? []).some(orderFor(n)) && !this.onRole(s, n))));
     const best = this.wholeFirst(this.spareBare(s, a, list)).sort(([n, v], [m, w]) => Number(this.spared(s, a, n)) - Number(this.spared(s, a, m)) || this.lastCalled(s, a, n, v) - this.lastCalled(s, a, m, w) || Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || Number(near(v, a) > CALL_TILES) - Number(near(w, a) > CALL_TILES))[0];
     if (a.unpicked && isOver(a, this.now())) return; // nobody is sent to what has ended: see roundOf
-    if (!best) { a.unpicked = true; return; } // also with everybody too far off: judged again at every look
+    if (!best) { a.unpicked = true; this.sayTended(s, a, emit); return; } // also with everybody too far off: judged again at every look
     a.by = best[0]; a.walk = walkMs(best[1], a);
     delete a.arrivedAt;
     if (a.unpicked) a.later = true;
@@ -1813,6 +1816,35 @@ export class Board {
     const dead = (s.lasers ?? []).filter((l) => l.dead && now - l.at <= GUARD_LOST_MS && near(l, a) <= LASER_TILES).length;
     if (dead > Math.max(GUARD_FALL, (n + dead) / 4)) return 0;
     return Math.max(a.worth ?? 0, a.foes ?? 0) > n * TURRET_WORTH ? 0 : n;
+  }
+
+  /**
+   * The working turrets that still reach something of an attack that robots mend, 0 when it is not so: under GUARD_TURRETS, losses as
+   * heavy as those that end `guarded`, BREAK_BUILDINGS things fallen, more enemies than they beat, a power outage, or no known roboport
+   * whose construction square holds the place. Whether that network has construction robots the board does not know.
+   */
+  private tended(s: State, a: Attack): number {
+    const gone = (a.lost ?? []).map((l) => l.b), spots = [...this.spots(a), ...gone.map((b) => spotOf(b))], now = this.now();
+    const n = this.guns(s, a).filter((t) => spots.some((p) => near(t, p) <= t.tiles)).length;
+    if (n < GUARD_TURRETS || buildings(gone) >= BREAK_BUILDINGS || Math.max(a.worth ?? 0, a.foes ?? 0) > n * TURRET_WORTH || Object.values(s.power ?? {}).some((p) => p.out)) return 0;
+    if ((s.felled ?? []).filter((f) => now - f.at <= GUARD_FALL_MS && near(f, a) <= ATTACK_TILES).length > Math.max(GUARD_FALL, n / 4)) return 0;
+    const dead = (s.lasers ?? []).filter((l) => l.dead && now - l.at <= GUARD_LOST_MS && near(l, a) <= LASER_TILES).length;
+    if (dead > Math.max(GUARD_FALL, (n + dead) / 4)) return 0;
+    const ports = [...(a.stands ?? []), ...(a.hurt ?? []), ...Object.keys(s.works ?? {})].filter((t) => t.startsWith('roboport@') && !gone.includes(t)).map(spotOf);
+    return ports.some((p) => Math.abs(p.x - a.x) <= BUILD_TILES && Math.abs(p.y - a.y) <= BUILD_TILES) ? n : 0;
+  }
+
+  /** One line to the team when only tended keeps somebody from a walk, the same place not again within SAID_MS. */
+  private sayTended(s: State, a: Attack, emit: (e: Omit<BoardEvent, 'at'>) => void) {
+    if (!(a.lost ?? []).some((l) => !LINE.test(l.b)) || !this.alive(s, a).some(([, w]) => near(w, a) > CALL_TILES && !this.inReach(s, a, w))) return;
+    const n = this.tended(s, a);
+    s.said = (s.said ?? []).filter((p) => this.now() - p.at < SAID_MS);
+    if (!n || s.said.some((p) => near(p, a) <= LONE_TILES)) return;
+    s.said.push({ x: a.x, y: a.y, at: this.now() });
+    const text = `Nobody walks more than ${CALL_TILES} tiles to the attack at ${Math.round(a.x)}, ${Math.round(a.y)}: ${n} working turrets still reach it, and a roboport of ours covers it so its robots can mend.`;
+    s.messages.push({ id: ++s.seq, from: 'board', to: 'all', text, tick: null, at: this.now(), quiet: true });
+    if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
+    emit({ kind: 'message', agent: 'board', to: 'all', text, tick: null });
   }
 
   /** Nobody has seen these turrets lately. */
