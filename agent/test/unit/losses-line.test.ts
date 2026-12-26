@@ -18,7 +18,7 @@ import { callTool } from '../../src/loop.ts';
 import { createTracer } from '../../src/trace.ts';
 import { LEASH_TILES, Trips } from '../../src/trips.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
-import { callFor, KEEP_NEAR_MS, KEEP_NEAR_TILES, NO_WAY_MS, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, PRESS_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, NEARER_TILES, CALLS_ON_MAX, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
+import { callFor, KEEP_NEAR_MS, KEEP_NEAR_TILES, NO_WAY_MS, NO_WAY_PRESS_MS, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, CALLS_MAX, CALLS_MS, LEFT_SAY_MS, PRESS_MS, lineAlarm, SURVEY_MS, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, NEARER_TILES, CALLS_ON_MAX, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
 
 const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'small-electric-pole': 'electric-pole', pumpjack: 'mining-drill', 'stone-wall': 'wall' };
 const lost = (name: string, x: number, y: number, at: number, more: Partial<Loss> = {}): Loss => ({ name, kind: KIND[name] ?? name, x, y, tick: 1, at, direction: 0, near: true, ...more });
@@ -885,4 +885,65 @@ test('an order under an hour old holds its agent from a far line also after it w
     assert.equal(await s.call('kit') !== undefined, goes, `${ms} ${x}`);
     s.end();
   }
+});
+
+/** A fast belt at 100.5 whose loss stops machines. */
+const stopping = (t: number) => lost('fast-transport-belt', 100.5, 0.5, t, { kind: 'transport-belt', cut: { id: 'c1', x: 100.5, y: 0.5, line: 'belt', gone: { 'fast-transport-belt': 1 }, behind: { 'steel-furnace': 34 }, spots: [], since: t } });
+
+test('stale nests beside a cut that stops machines, or across the way: it is still called, the map is looked at and it is mended', async () => {
+  const wall = Array.from({ length: 41 }, (_, i) => ({ x: 50, y: (i - 20) * 20 }));
+  for (const stale of [[{ x: 100, y: 5 }], wall]) {
+  const s = setup(), t0 = s.clock.t, nests = new TeamNests(s.board.dir, s.board.surface);
+  nests.saw(stale.map((p) => ({ name: 'spitter-spawner', worm: false, ...p })), 1);
+  await s.lose(stopping(t0));
+  s.clock.t = t0 + PRESS_MS;
+  const h = carrying({ x: 0, y: 0.5 }, BAG());
+  const trips = new Trips({ agent: 'kit', tracer: createTracer({ sink: () => {} }), hands: {}, now: () => s.clock.t,
+    read: async () => ({ tick: 0, position: { ...h.me }, health: 250, enemies: [], alerts: [], turrets: [] }) as never,
+    orders: async () => [], nests: () => nests.list(), recheck: async () => { nests.drop(nests.list(), 2); } });
+  trips.guard(h);
+  // trips.ts barred beyond the turrets, by a remembered nest near the way
+  const k = mender(s, 'kit', h, { now: () => s.clock.t, drive: async () => {}, barred: async () => 'not walked to 101, 1: it lies 80 tiles beyond the outermost loaded turrets; missing for that: a gun' });
+  await s.stand('kit', { x: 0, y: 0.5 });
+  await look(s, 'kit', k.m);
+  assert.equal(k.m.called(), true);
+  const r = await trips.run('line mender', () => k.m.step());
+  assert.match(r.value!, /have just mended it/, String(h.did));
+  assert.deepEqual(nests.list(), []);
+  s.end();
+  }
+});
+
+test('a walk that ends by the walker\'s own trouble closes the place for nobody: another agent is called within 60 seconds', async () => {
+  for (const [reason, shut] of [['enclosed at 1.0,0.0 by stone-wall', false], ['stuck near you', false], ['walled in, no path: the ring round you is stone-wall', false],
+    ['no way 40 tiles off the demolisher at 50,0 was found, and a body in its way dies: wait', false], ['stuck near you; no way there keeps 30 tiles from the nests and worms', true]] as const) {
+    const s = setup(), t0 = s.clock.t;
+    await s.lose(lost('pipe', 100.5, 0.5, t0 - CALL_QUIET_MS));
+    const h = hands({ x: 0, y: 0 }, { pipe: 5 });
+    h.walkTo = async () => ({ ok: false, reason }) as never;
+    const k = mender(s, 'kit', h, { now: () => s.clock.t });
+    await s.stand('kit', { x: 0, y: 0 });
+    assert.match((await k.turn())!, /could not walk there/);
+    s.clock.t = t0 + 60_000;
+    await s.stand('mira', { x: 0, y: 0 });
+    assert.deepEqual(await s.call('mira'), shut ? undefined : ['pipe'], reason);
+    s.end();
+  }
+});
+
+test('a cut that stops machines, closed for a nest, is tried again after NO_WAY_PRESS_MS by one agent', async () => {
+  const s = setup(), t0 = s.clock.t;
+  await s.lose({ ...stopping(t0 - CALL_QUIET_MS) });
+  const h = hands({ x: 0, y: 0 }, BAG());
+  h.walkTo = async () => ({ ok: false, reason: 'no way round the nest at 50,0 was found' }) as never;
+  const k = mender(s, 'kit', h, { now: () => s.clock.t });
+  await s.stand('kit', { x: 0, y: 0 });
+  assert.match((await k.turn())!, /could not walk there/);
+  const both = async () => { const got: string[] = []; for (const a of ['kit', 'mira']) { await s.stand(a, { x: 0, y: 0 }); if (await s.call(a)) got.push(a); } return got; };
+  s.clock.t = t0 + NO_WAY_PRESS_MS - 1;
+  assert.deepEqual(await both(), []);
+  assert.match((await s.board.list('mira')).messages[0]!.text, /for 5 minutes: could not walk there/);
+  s.clock.t = t0 + NO_WAY_PRESS_MS;
+  assert.deepEqual(await both(), ['mira']);
+  s.end();
 });

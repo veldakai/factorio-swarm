@@ -52,9 +52,13 @@ const SAID_PLACES = 3;
 export const NEARER_TILES = 100, CALLS_ON_MAX = 4;
 /** A connected agent within this of a cut keeps it for KEEP_NEAR_MS: nobody farther off is called in that time. */
 export const KEEP_NEAR_TILES = 80, KEEP_NEAR_MS = 5 * 60_000;
-/** A walk that ends at a nest or finds no way closes the place for every agent this long. */
-export const NO_WAY_MS = 30 * 60_000;
-const NO_WAY = /^could not walk there: .*(nest|worm|no way|no path|walled in|enclosed|stuck)/i;
+/** A walk that ends at a nest or finds no way closes the place for every agent this long; a cut that stops machines only NO_WAY_PRESS_MS. */
+export const NO_WAY_MS = 30 * 60_000, NO_WAY_PRESS_MS = 5 * 60_000;
+const NO_WAY = /^could not walk there: .*(nest|worm|no way|no path)/i;
+/** The walker's own trouble closes the place for nobody, unless the walk also found no way that keeps off the nests. */
+const OWN_TROUBLE = /stuck|enclosed|walled in|a body in its way/i, NEST_WAY = /; no way there keeps /;
+/** trips.ts barred: the one refusal that hangs on the remembered nests. */
+const BY_NESTS = /; missing for that: /;
 /** A coded call: inside the loop's own limit for what runs before a model step (90 s). */
 export const MEND_MS = 75_000;
 const NEAR_TILES = 6;
@@ -288,7 +292,8 @@ export function lineMender(o: LineMenderOptions) {
         // round the nests the team knows; the walk itself keeps clear of them only when it is long and has the time
         const walk = async () => {
           const why = await goClear(h, (await h.self()).position, p, new TeamNests(board.dir, board.surface).list(), signal);
-          return why ? { ok: false as const, reason: why } : h.walkTo({ x: p.x, y: p.y }, tiles, MEND_MS - 25_000);
+          // on a pressing call a way the remembered nests block is left to the walk, which looks at them on the map first
+          return why && !(st.far && why.startsWith('no way there keeps clear')) ? { ok: false as const, reason: why } : h.walkTo({ x: p.x, y: p.y }, tiles, MEND_MS - 25_000);
         };
         return await (st.far ? anyDistance(walk) : walk()); // the way points may lie as far off as the line
       } finally { st.walking = false; }
@@ -325,8 +330,11 @@ export function lineMender(o: LineMenderOptions) {
     async survey(): Promise<void> {
       if (busy()) return;
       const stale = now() - surveyed >= SURVEY_MS;
+      /** Cuts that stop machines and have stood: no remembered nest keeps anybody from them, the walk looks for itself. */
+      const press = new Set<Loss[]>();
       const due = await board.losses(agent, (book) => groups(book.list.filter((l) => open(book, l)))
-        .filter((g) => callable(book, g, agent) && readyAt(book, g) !== Infinity && (stale || g.some((l) => { const f = l.fits?.[agent]; return !f || book.now - f.at >= FIT_MS; }))), { read: true });
+        .filter((g) => callable(book, g, agent) && readyAt(book, g) !== Infinity && (stale || g.some((l) => { const f = l.fits?.[agent]; return !f || book.now - f.at >= FIT_MS; })))
+        .map((g) => { if (pressing(book, g)) press.add(g); return g; }), { read: true });
       if (!due.length) return;
       if (stale) {
         surveyed = now();
@@ -349,12 +357,13 @@ export function lineMender(o: LineMenderOptions) {
         const missing = had?.no;
         let no = missing ? `the parts are missing: ${missing}` : undefined;
         if (!no && o.barred && away(g, me.position) > NEAR_TILES * 2) {
+          const barred = async (p: Pos) => { const why = await o.barred!(p, combat); return press.has(g) && why && BY_NESTS.test(why) ? undefined : why; };
           const chestsNo: (string | undefined)[] = [];
-          for (const c of had?.from ?? []) chestsNo.push(await o.barred(c, combat));
+          for (const c of had?.from ?? []) chestsNo.push(await barred(c));
           if (chestsNo.length && chestsNo.every(Boolean)) no = chestsNo[0];
-          no ??= await o.barred(near, combat);
+          no ??= await barred(near);
         }
-        if (!no && away(g, me.position) > NEAR_TILES * 2) no = nestBar(me.position, near, nests, turrets.some((t) => dist(t, near) <= COVER_TILES));
+        if (!no && !press.has(g) && away(g, me.position) > NEAR_TILES * 2) no = nestBar(me.position, near, nests, turrets.some((t) => dist(t, near) <= COVER_TILES));
         found.push({ g, ...(no ? { no } : {}), ...(missing ? { missing } : {}) });
       }
       await board.losses(agent, (book) => {
@@ -433,8 +442,8 @@ export function lineMender(o: LineMenderOptions) {
       const after = before === undefined ? undefined : await off();
       const key = g.find((l) => l.cut)?.cut!.id ?? `${g[0]!.x},${g[0]!.y},${g[0]!.at}`;
       const nearer = after !== undefined && before! - after >= NEARER_TILES && (wentOn.get(key) ?? 0) < CALLS_ON_MAX;
-      let goesOn = false, shut = false;
-      const noWay = !st.hot && !!r && !r.ok && NO_WAY.test(r.reason);
+      let goesOn = false, shut = 0;
+      const noWay = !st.hot && !!r && !r.ok && NO_WAY.test(r.reason) && (!OWN_TROUBLE.test(r.reason) || NEST_WAY.test(r.reason));
       const still = await board.losses(agent, (book) => {
         // the list may have been replaced by a newer read: the losses are known by name and place
         const here = book.list.filter((l) => !l.done && g.some((x) => x.name === l.name && dist(x, l) < 0.5));
@@ -457,8 +466,9 @@ export function lineMender(o: LineMenderOptions) {
           if (!better && !l.callFailed?.includes(agent)) l.callFailed = [...l.callFailed ?? [], agent];
         }
         if (noWay && here.length) { // the way is no better for anybody else
-          shut = !here.some((l) => ((l as Shut).shut ?? 0) > book.now);
-          for (const l of here) { l.callRest = (l as Shut).shut = book.now + NO_WAY_MS; }
+          const ms = Math.min(...here.map(lineRank)) < 0 ? NO_WAY_PRESS_MS : NO_WAY_MS;
+          if (!here.some((l) => ((l as Shut).shut ?? 0) > book.now)) shut = ms;
+          for (const l of here) { l.callRest = (l as Shut).shut = book.now + ms; }
         }
         return here;
       }).catch(() => g);
@@ -466,7 +476,7 @@ export function lineMender(o: LineMenderOptions) {
       called = false; // a read during the call saw it running: the next tool is not cut for it
       if (shut) {
         const p = still[0] ?? g[0]!;
-        await board.message(agent, 'all', `Nobody is called for the broken line at ${Math.round(p.x)}, ${Math.round(p.y)} for ${NO_WAY_MS / 60_000} minutes: ${(r as { reason: string }).reason}`, null, true).catch(() => {});
+        await board.message(agent, 'all', `Nobody is called for the broken line at ${Math.round(p.x)}, ${Math.round(p.y)} for ${shut / 60_000} minutes: ${(r as { reason: string }).reason}`, null, true).catch(() => {});
       }
       if (c.why === 'alarm') await o.defend?.();
       const why = st.hot ? st.hot : c.why === 'alarm' ? 'biters came at you' : c.why === 'takeover' ? 'an urgent order came in' : c.why ? 'it took too long' : r ? (r.ok ? '' : r.reason) : String((c.error as Error | undefined)?.message ?? 'it did not work').slice(0, 200);
