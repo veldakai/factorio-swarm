@@ -3001,14 +3001,14 @@
           "title": "Fulgora: the ship flies there and back safely, measured on a copy",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "Fulgora stop always ends: 900 s, 440 magazines or fewer, or cargo aboard; texts and tests"
+          "note": "second review of the fixes 3246fad4 ec8f0467 ef968806"
         },
         {
           "id": "fulgora-base-1",
           "title": "Fulgora: first base with exact places, layouts, cargo lists and playbook",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "scouting Fulgora on a copy of the save"
+          "note": "review of playbook and layouts"
         },
         {
           "id": "nauvis-foundry-1",
@@ -3016,6 +3016,13 @@
           "state": "doing",
           "changed": "2026-12-26",
           "note": "reading the iron smelters on a copy of the newest save"
+        },
+        {
+          "id": "layout-settings-1",
+          "title": "build_layout sets the filters, requests, chest limits and modules its rows carry",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "build_layout applies filters, limits, modules and requests of a layout"
         }
       ]
     },
