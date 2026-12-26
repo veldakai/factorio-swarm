@@ -21,6 +21,7 @@ The run's charter and goal tree, the episode level (1 action, 2 behaviour, 3 mil
 - Stale beliefs: acting on a fact that was looked at long ago.
 - Hand-fed links (debt) older than the phase allows.
 - Wrong bottleneck: fixing something that was not the first shortage in the recipe tree.
+- Wrong form for the rate: more than 4 robot-fed cells of one recipe, over 450 items a minute carried by robots, or speed modules where the recipe takes productivity. Belt-fed rows are right there; a cell is a bridge.
 - Owner instructions misread, applied outside their scope, or ignored.
 - Unnatural play: reading a fact without the visible gesture, GUIs flashing, cursor teleporting oddly.
 - Cost outliers: one decision or task far above its usual cost.
