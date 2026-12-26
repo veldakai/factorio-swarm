@@ -1857,3 +1857,7 @@
 {"at":"2026-12-26T08:33:28.958Z","item":"build-layout-tool-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"round 2 review of build_layout"}
 {"at":"2026-12-26T08:33:30.511Z","item":"refinery-block-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"measuring a second refinery block on a lab copy"}
 {"at":"2026-12-26T08:36:11.743Z","item":"build-layout-tool-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"build_layout: skip ghosts inside teammates' claims, check bag before trunk belt swap"}
+{"at":"2026-12-26T08:55:20.785Z","item":"stream-grafana-1","phase":"build","agent":"stream-engineer","model":"claude-opus-5-6","note":"reading the Code scene; Grafana scene and button follow"}
+{"at":"2026-12-26T09:09:44.674Z","item":"red-circuit-block-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"measuring a red circuit block on a lab copy"}
+{"at":"2026-12-26T09:10:25.682Z","item":"stream-grafana-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing Grafana scene safety"}
+{"at":"2026-12-26T09:14:03.489Z","item":"stream-grafana-1","phase":"fix","agent":"stream-engineer","model":"claude-opus-5-6","note":"raise of the Grafana window expires with its opening; stable test; docs"}

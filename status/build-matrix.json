@@ -2780,7 +2780,24 @@
           "title": "Second refinery block: exact layout for the crude of the big oil field, measured on a copy",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "measuring a second refinery block on a lab copy"
+          "note": "measuring a second refinery block on a lab copy",
+          "loadable": true,
+          "loadableAt": "447dc170ad0aec25c2a0323e741edb3e6fc3aa15"
+        },
+        {
+          "id": "stream-grafana-1",
+          "title": "Stream: Grafana button and scene, a live window the owner clicks through",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "raise of the Grafana window expires with its opening; stable test; docs",
+          "loadable": false
+        },
+        {
+          "id": "red-circuit-block-1",
+          "title": "Red-circuit block: exact layout for 150 a minute, measured on a copy",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "measuring a red circuit block on a lab copy"
         }
       ]
     },
