@@ -1929,3 +1929,15 @@
 {"at":"2026-12-26T16:38:03.043Z","item":"remote-hands-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"remote-hands-1e: lab faults fixed and unit tested, not live checked (labs busy 30 min), not landed"}
 {"at":"2026-12-26T16:38:04.459Z","item":"stuck-blueprint-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"guard on world clicks, full-bag way to free the hand, mall_cell looks at its own ghosts"}
 {"at":"2026-12-26T17:03:33.859Z","item":"border-guard-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"second review: fixes of the border guard"}
+{"at":"2026-12-26T17:15:21.211Z","item":"border-guard-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"second round: progress count, unseen windows, killed nests, half-built protection"}
+{"at":"2026-12-26T17:18:00.001Z","item":"remote-hands-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"live proof on lab rh: remote-hands whole 19/19, repeats 10/10 (recorded after the run)"}
+{"at":"2026-12-26T17:18:00.175Z","item":"wire-tool-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"live proof on lab rh: wire cases passed, sense smoke 175 ok (recorded after the run)"}
+{"at":"2026-12-26T17:21:46.506Z","item":"border-guard-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"short review of f50db0f1: the four fixes"}
+{"at":"2026-12-26T17:25:55.613Z","item":"red-circuit-belt-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"belt-fed advanced circuit block: calculation, layout, lab measurement"}
+{"at":"2026-12-26T17:27:02.063Z","item":"right-form-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"advice on the right form for a rate: mall_cell, playbooks, gap record, reflection"}
+{"at":"2026-12-26T17:29:46.794Z","item":"stuck-blueprint-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of 5ca8df9b, 29fea5d6, c6159e74"}
+{"at":"2026-12-26T17:34:55.966Z","item":"right-form-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: belt-row advice conditions and wording"}
+{"at":"2026-12-26T17:44:44.724Z","item":"fulgora-flight-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"measure ship flights to Fulgora in lab ful1"}
+{"at":"2026-12-26T17:44:46.842Z","item":"fulgora-base-1","phase":"build","agent":"builder","model":"claude-opus-5-6","note":"scouting Fulgora on a copy of the save"}
+{"at":"2026-12-26T17:47:43.116Z","item":"stuck-blueprint-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review fixes: tooltips in the guard, one refused drop, note after a drop, merge main, lab with a full bag"}
+{"at":"2026-12-26T17:57:25.822Z","item":"nauvis-foundry-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"reading the iron smelters on a copy of the newest save"}
