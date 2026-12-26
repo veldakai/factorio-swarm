@@ -1,6 +1,6 @@
 ---
 name: automation
-version: 8
+version: 9
 description: "Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, what to upgrade to what and when it is worth it, modules, chest limits, taking down dead builds."
 applies: starter-base-60, builder
 ---
@@ -61,14 +61,14 @@ Spare things go into a chest nothing takes from. Machines wait beside a full che
 ## Modules and beacons
 | Module (5 green, 5 red circuit) | Effect | Put it |
 | --- | --- | --- |
-| speed-module | +20 % speed, +50 % power | the bottleneck |
+| speed-module | +20 % speed, +50 % power | the bottleneck, see 1 below |
 | productivity-module | +4 % output, -5 % speed, +40 % power | labs, costly intermediates (packs, circuits, engines, frames, rocket parts); not buildings or belts |
 | efficiency-module | -30 % power (never below 20 %) | where power is short, electric drills first |
 
 Slots: lab, pumpjack, centrifuge 2; electric drill, chemical plant, refinery 3; silo, foundry 4; electromagnetic plant 5; others above. AM1, stone and steel furnaces: none.
 Fill: `insert_into` the machine with the module's name, no count (further ones in `also`); a higher module takes the place of a lower one of its kind; or `put_in_slot` with role "modules". On a platform: `platform_build` `modules`.
 Empty slots: `look_around` names them by kind (`module_slots`), `look_at` for one machine. The first modules go:
-1. speed into the bottleneck: the machine that works all the time while the next step waits, until it keeps up.
+1. speed into the bottleneck, unless its recipe takes productivity: then productivity, and more machines or a beacon with speed.
 2. productivity into labs, then the rocket silo, then pack machines. When they fall behind, add a machine or a beacon with speed.
 3. The first few by hand; the supply is a `mall_cell` for each module in use.
 Beacon (20 green, 20 red, 10 steel-plate, 10 copper-cable; 480 kW): 2 modules, speed or efficiency only, at 1.5 strength to machines in its 9x9; with n beacons on a machine each counts 1/√n.

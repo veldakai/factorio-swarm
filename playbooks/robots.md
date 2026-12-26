@@ -43,7 +43,7 @@ Settings, requests, filters, recipes and ghosts are done from where you stand: c
 
 ## Then the mall by logistic chests: the owner's cell
 
-`mall_cell` builds it, inside one roboport's 50 x 50; one makes too few: `cells` 3 (`target`: their stock together). A recipe with one fluid (concrete) too: then lay the pipe with `route_pipe` to the `pipe_tile` it names. By hand copy it exactly, from the middle of the machine:
+`mall_cell` builds it, inside one roboport's 50 x 50; one makes too few: `cells` 3 (`target`: their stock together), for small numbers (limit below). A recipe with one fluid (concrete) too: then lay the pipe with `route_pipe` to the `pipe_tile` it names. By hand copy it exactly, from the middle of the machine:
 
 | Part | At | Setting |
 | --- | --- | --- |
@@ -67,7 +67,8 @@ Why it is so:
 - Storage chest: chest_request sets its filter; one without a filter takes what has no cell yet.
 - Requester and buffer chests need the research logistic-system (space science; our team has it). Until a game has it, inserters and belts do that work.
 - Your own needs: robots keep building parts in your bag by themselves; `bag_request` asks for more or others. No walk to chests.
-- Logistic robots cost power and are slow over distance: bulk goes by belt. Never feed smelting, ore, coal or plates for science by robots.
+- Cells are for small numbers. A 5th machine of one recipe, or over 450 items a minute carried (ingredients plus product): build belt-fed rows (`build_assemblers`, 12 machines at most each), cable made beside them, productivity modules inside. Never feed smelting, ore, coal or plates for science by robots.
+- Modules: speed into the bottleneck, unless its recipe takes productivity: then productivity, and more machines or a beacon with speed.
 
 ## Check
 
