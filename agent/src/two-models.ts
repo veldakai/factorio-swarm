@@ -1,14 +1,15 @@
-// Two models for one agent: the everyday one, and a stronger one for the tasks where precision pays (the owner's first job, a goal that
-// failed before). The stronger one has its own hourly limit; when that is used up or a call to it fails, the everyday model answers the
+// Two models for one agent: the everyday one, and a stronger one for the tasks where precision pays (an order of the owner's side, a goal
+// that failed before). The stronger one has its own hourly limit; when that is used up or a call to it fails, the everyday model answers the
 // same request, so a task never stops for it.
 import type { Budget } from './budget.ts';
 import { costUsd } from './budget.ts';
 import { ModelError, type Model, type ModelRequest, type ModelResponse } from './model.ts';
+import { HARD_STARTS } from './order-texts.ts';
 
 /** The stronger model is left alone this long after a call to it failed. */
 export const REST_MS = 10 * 60_000;
-/** The goal texts (driver.ts) that get the stronger model: an owner's first job stands in it, or the goal was tried and failed. */
-const HARD = /^Your FIRST job, before your goal|^This was tried and did not work/m;
+/** The goal texts that get the stronger model (order-texts.ts): they carry an order, or the goal was tried and failed. */
+const HARD = new RegExp(`^(?:${HARD_STARTS.join('|')})`, 'm');
 
 export class TwoModels implements Model {
   private strongOn = false;

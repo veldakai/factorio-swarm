@@ -3,6 +3,7 @@
 // is no change and one order never stops twice. Nothing is stopped while there is a fight, except that a running fight call ends for a new
 // URGENT order.
 import { headline } from './board.ts';
+import { CHANGED_ORDER, NEW_ORDER, URGENT_ORDER } from './order-texts.ts';
 
 export const textOf = (order: string): string => order.slice(order.indexOf(':') + 2);
 export const idOf = (order: string): string => order.slice(0, order.indexOf(':'));
@@ -70,12 +71,12 @@ export function orderWatch(o: OrderWatchOptions): (inFight?: boolean, idle?: boo
     const own = o.own;
     if (own && !inFight && !now.some((x) => textOf(x) === textOf(own))) {
       const edited = now.find((x) => idOf(x) === idOf(own));
-      return said = edited ? `Your order was changed to: ${JSON.stringify(headline(edited))}. Stop what you did for the old one.` : 'Your order was withdrawn. Stop what you did for it.';
+      return said = edited ? `${CHANGED_ORDER}: ${JSON.stringify(headline(edited))}. Stop what you did for the old one.` : 'Your order was withdrawn. Stop what you did for it.';
     }
     o.known.keep(open);
     const all = open.filter((x) => !o.known.has(x) && (inFight || o.urgentOnly ? URGENT.test(textOf(x)) && textOf(x) !== textOf(own ?? '') : !own || urgentOrder(x))), fresh = all.findLast(urgentOrder) ?? all[0];
     if (!fresh) return undefined;
     for (const x of all) if (x === fresh || urgentOrder(x)) o.known.add(x); // an older urgent one does not stop the newest one's task
-    return said = own || inFight ? `An urgent order came in from the owner's side: ${JSON.stringify(headline(fresh))}. It goes first${own ? `; your order ${idOf(own)} stays open` : ''}.` : `A new order from the owner's side: ${JSON.stringify(headline(fresh))}.`;
+    return said = own || inFight ? `${URGENT_ORDER}: ${JSON.stringify(headline(fresh))}. It goes first${own ? `; your order ${idOf(own)} stays open` : ''}.` : `${NEW_ORDER}: ${JSON.stringify(headline(fresh))}.`;
   };
 }

@@ -11,6 +11,7 @@ import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import type { ScienceJob } from './science.ts';
 import type { Reflection } from './reflect-run.ts';
 import { ordersBeside } from './reflect.ts';
+import { FIRST_JOB, ORDER_TASK, TRIED_BEFORE } from './order-texts.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { namedItems, type Chest } from './chests.ts';
 import { PLAIN_CHEST, placesIn } from './store.ts';
@@ -270,7 +271,7 @@ function completeText({ nodes }: Beliefs): string {
 export function unblockLines(memory: Memory, tick: number, goals: Goal[], view: Results, fails: string[], from?: Pos): string[] {
   const names = [...new Set(goals.flatMap((g) => (g.check?.kind === 'state' ? [...('entity' in g.check ? entityNames(g.check) : []), ...('into' in g.check ? g.check.into : [])] : [])))];
   const things = knownThings(memory, { tick, wall: 0 }, from).filter((k) => names.includes(k.name)).slice(0, 12);
-  return ['This was tried and did not work, so do not repeat it: find out why the check fails, then fix that.',
+  return [`${TRIED_BEFORE}, so do not repeat it: find out why the check fails, then fix that.`,
     ...goals.map((g) => `Failing check: "${g.title}" counts as done ${howChecked(g)}. It reads now: ${view.get(g.id)?.reason ?? 'not looked at'}.`),
     ...(things.length ? [`The entities it is about: ${things.map((k) => k.line).join('; ')}.`] : names.length ? [`You know of no ${names.join(' or ')} yet.`] : []),
     `What the last tries reported: ${fails.map((f) => JSON.stringify(f)).join('; ')}.`,
@@ -670,7 +671,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const firstJobs = async (): Promise<string[]> => {
     const texts = await awake((await orderTexts()).map((x) => (ordersSeen.add(x), knownOrders.add(x), x))), next = [...texts].sort(byWork(texts))[0];
     const shown = (x: string): string => (x === next || headline(x) === x ? JSON.stringify(x) : JSON.stringify(headline(x)) + ' (read the whole order with board_list before you do it)');
-    return texts.map((x) => `Your FIRST job, before your goal, from the owner's side: ${shown(x)}.${placeNote(x)} Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
+    return texts.map((x) => `${FIRST_JOB}, from the owner's side: ${shown(x)}.${placeNote(x)} Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
   };
   /**
    * The project (projects.ts) or review of this agent, for an agent without an order it could work now: it takes the
@@ -1010,7 +1011,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const begun = Date.now();
     workingOrder = text;
     let refused = false; // once per task; never after a wait named a newer order, which the task has to end for
-    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}.${placeNote(text)}${doubt}${goOnText(notes, several, waits.startsWith(FIRST))}${waits} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for, the one thing that must come first in waits_for: it stays open. If it is only not finished yet, status goes_on.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
+    const r = await modelTurn('help', [`${await identity()}${ORDER_TASK}: ${JSON.stringify(text)}.${placeNote(text)}${doubt}${goOnText(notes, several, waits.startsWith(FIRST))}${waits} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for, the one thing that must come first in waits_for: it stays open. If it is only not finished yet, status goes_on.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
       { attributes: { 'swarm.order': id }, order: text, onNamed: () => { refused = true; }, finish: (claim, step, maxSteps) => { const no = refused ? undefined : refuseBlocked(text, claim, step, maxSteps); refused ||= !!no; return no; } }).finally(() => { workingOrder = undefined; return running(); });
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;

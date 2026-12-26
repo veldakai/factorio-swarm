@@ -55,10 +55,11 @@ About a minute later the agents are at work.
 | `--name play` | play | Names the session and its server; the same name reuses its map |
 
 Every agent plays on Claude Haiku 5.5 with the burner-city playbook. Two kinds of task go to
-Claude Sonnet 5.6 at low effort: a first job from you (a `NOW NAME:` plan, see
-[team.md](team.md)) and a goal that failed before (`agent/src/two-models.ts`). Sonnet has its
-own limit of 0.60 USD per agent and hour; when that is used up, or a call to it fails, Haiku
-goes on in the same task.
+Claude Sonnet 5.6 at low effort: a task that carries an order from you (a `NOW NAME:` plan,
+see [team.md](team.md): as a first job, as the order's own task, or after it cut another task
+short) and a goal that failed before (`agent/src/two-models.ts`). Sonnet has its own limit of
+0.60 USD per agent and hour; when that is used up, or a call to it fails, Haiku goes on in the
+same task.
 
 **Jev (optional).** Shadow mode asks Jev beside Claude about each chat line the agents
 hear, only to compare; Claude's answer is the one used. It sends those lines, with the
