@@ -47,6 +47,29 @@ test('the start holds no roboport: build_layout builds a group with one before a
   assert.ok(!raw[0]!.groups.some((g) => g.entities.some((e) => e.name === 'roboport')));
 });
 
+test('what is built first of the scrap line has power: each roboport and station lies in the supply area of a substation the playbook builds before it', () => {
+  const [start, scrap] = [raw[0]!, raw[1]!];
+  const call = (layout: string, from: number) => playbook.indexOf(`\`build_layout\` ${layout}, \`from\` "${from}"`);
+  const first = call('fulgora-scrap', 1);
+  assert.ok(first > 0);
+  const calls = [...playbook.slice(0, first).matchAll(/`from` "(\d+)", `groups` (\d+)/g)]; // before it only fulgora-start is built
+  const built = new Set(calls.flatMap((m) => Array.from({ length: Number(m[2]) }, (_, k) => Number(m[1]) + k)));
+  assert.deepEqual([...built].sort(), start.groups.map((_, k) => k + 1), 'the playbook builds every group of fulgora-start, before the roboport');
+  const REACH = 9; // tiles from the centre of a substation to the edge of its square (supply_area_distance)
+  const substations = start.groups.flatMap((g) => g.entities).filter((e) => e.name === 'substation');
+  const powered = (e: Row) => { const [w, h] = size(e); return substations.some((s) => Math.abs(e.x - s.x) < REACH + w / 2 && Math.abs(e.y - s.y) < REACH + h / 2); };
+  const users = scrap.groups.filter((g) => g.name === 'roboport' || g.name === 'stations').flatMap((g) => g.entities).filter((e) => e.name === 'roboport' || e.name === 'fast-inserter');
+  assert.equal(users.length, 17);
+  for (const e of users) assert.ok(powered(e), `${e.name} at ${e.x}, ${e.y}`);
+});
+
+test('the spare recycler stands on its place in the scrap line and drops into its chest, where the mine belt comes', () => {
+  assert.ok(playbook.includes('recycler at -78, 57, direction east, the chest at -75.5, 56.5'));
+  const scrap = raw[1]!.groups.flatMap((g) => g.entities);
+  assert.ok(scrap.some((e) => e.name === 'recycler' && e.x === -78 && e.y === 57 && e.direction === 'east'));
+  assert.ok(scrap.some((e) => e.name === 'fast-transport-belt' && e.x === -75.5 && e.y === 56.5));
+});
+
 test('16 filters, one item each, in the order the playbook gives', () => {
   const at = (y: number) => rows.filter((e) => e.filter && e.y === y).sort((a, b) => a.x - b.x).map((e) => e.filter).join(', ');
   assert.equal(rows.filter((e) => e.filter).length, 16);

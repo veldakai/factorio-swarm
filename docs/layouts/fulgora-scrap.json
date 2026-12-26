@@ -113,7 +113,7 @@
    {"name":"fast-transport-belt","x":-90.5,"y":42.5,"direction":"south"},
    {"name":"fast-transport-belt","x":-90.5,"y":43.5,"direction":"south"}
   ]},
-  {"name": "mine belt", "note": "pick up the steel-chest at -75.5, 52.5 first", "entities": [
+  {"name": "mine belt", "note": "pick up the steel-chests at -75.5, 51.5, at -75.5, 52.5 and at -75.5, 56.5 first", "entities": [
    {"name":"fast-transport-belt","x":-75.5,"y":69.5,"direction":"north"},
    {"name":"fast-transport-belt","x":-75.5,"y":68.5,"direction":"north"},
    {"name":"fast-transport-belt","x":-75.5,"y":67.5,"direction":"north"},

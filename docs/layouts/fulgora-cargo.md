@@ -66,6 +66,26 @@ batteries, 600 holmium plates and about half an hour of hand crafting; the silo 
 processing units more. Two recyclers alone would need about an hour for the processing units (table below), so make more
 recyclers first: each takes 20 steel, 40 gears, 6 processing units, 20 concrete.
 
+## Iron plates and green circuits before the scrap line runs (reckoned from the recipes)
+
+Scrap gives neither. A recycler gives half an iron plate for a gear, and five green circuits and half a red one for a
+processing unit.
+
+| For | Iron plates | Green circuits |
+|---|---|---|
+| 26 fast inserters | 78 | 78 |
+| 89 fast belts | 45 | |
+| 16 provider chests, 1 storage chest | | 51 |
+| 81 accumulators | 162 | |
+| **Needed** | **285** | **129** |
+| Sent and left over | 60 | 0 (the 60 go into the first 12 modules) |
+| Made in the spare recycler | 200, from 400 gears | 150, from 30 processing units |
+
+The 25 plates still short, and about 300 plates and 170 green circuits for the science block, come from the sort
+chests. The gear chest is limited to 5 slots for that: without a limit it would swallow 4,800 gears before the surplus
+recyclers get one. The spare recycler stands at -78, 57, a place of `fulgora-scrap`, so nothing has to be moved but its
+chest at -75.5, 56.5, where the mine belt comes. **Not tested in the game.**
+
 ## The base, measured
 
 | Run (lab, game 2.1.28) | Result |
