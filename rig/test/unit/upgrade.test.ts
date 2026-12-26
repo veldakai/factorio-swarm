@@ -165,3 +165,37 @@ test('upgrade line: at places, an underground there is taken with its tier', asy
   const r = await upgrade(h, { item: fast, name: 'transport-belt', points: [{ x: 1.5, y: 0.5 }] });
   assert.deepEqual(clicked, ['fast-underground-belt@1.5', 'fast-underground-belt@6.5'], JSON.stringify(r));
 });
+
+test('upgrade line: a side branch that joins further down is not named', async () => {
+  const branch = [1.5, 2.5].map((y) => ({ ...east('transport-belt', 3.5, { direction: 0 }), position: { x: 3.5, y } }));
+  const world = [...[0.5, 1.5, 2.5, 3.5, 4.5].map((x) => east('transport-belt', x)), ...branch];
+  const { h } = lineFake({ [fast]: 1 }, world);
+  const r = await upgrade(h, { item: fast, area: { x1: 0, y1: 0, x2: 1, y2: 1 } });
+  assert.equal(r.slower?.count, 4, JSON.stringify(r));
+  assert.ok(r.slower!.named.every((n) => n.endsWith(', 0.5')), r.slower!.named.join());
+});
+
+test('upgrade line: places too far apart to look at the line, ok false only when the splitter is short', async () => {
+  for (const [splitters, ok] of [[0, false], [1, true]] as const) {
+    const { h } = lineFake({ [fast]: 1, 'fast-splitter': splitters }, [east('transport-belt', 0.5), east('splitter', 300.5)]);
+    const r = await upgrade(h, { item: fast, points: [{ x: 0.5, y: 0.5 }, { x: 300.5, y: 0.5 }] });
+    assert.equal(r.ok, ok, JSON.stringify(r));
+    assert.match(r.reason!, /the line was not looked at for slower pieces: the places span more than 200 tiles/);
+    if (!ok) assert.match(r.reason!, /Short: 1 fast-splitter/);
+  }
+});
+
+test('upgrade line: a braided pair with the target tier between its ends is left and named', async () => {
+  const world = [
+    east('underground-belt', 1.5, { end: 'input', pair: { x: 5.5, y: 0.5 } }),
+    east('fast-underground-belt', 3.5, { end: 'input', pair: { x: 7.5, y: 0.5 } }),
+    east('underground-belt', 5.5, { end: 'output', pair: { x: 1.5, y: 0.5 } }),
+    east('fast-underground-belt', 7.5, { end: 'output', pair: { x: 3.5, y: 0.5 } }),
+  ];
+  const { h, clicked } = lineFake({ 'fast-underground-belt': 2 }, world);
+  const r = await upgrade(h, { item: fast, area: { x1: 0, y1: 0, x2: 9, y2: 1 } });
+  assert.deepEqual(clicked, [], JSON.stringify(r));
+  assert.equal(r.swapped.length, 0);
+  assert.deepEqual(r.not.map((n) => n.x).sort(), [1.5, 5.5]);
+  assert.match(r.not[0]!.reason, /a fast-underground-belt at 3\.5, 0\.5 faces the same way between the two ends/);
+});

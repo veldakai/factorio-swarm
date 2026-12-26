@@ -133,12 +133,14 @@ function lineOf(all: Found[], seeds: Found[]): Found[] {
     }
   }
   const found = new Set(seeds.map((s) => by.get(tilesOf(s)[0]!)).filter((f): f is Found => !!f));
+  const line = new Set(found);
+  // both walks start at the seeds only: from a piece found downstream the backward walk would climb a side branch
   for (const way of [next, prev]) {
     const queue = [...found], seen = new Set(queue);
     for (let f = queue.shift(); f; f = queue.shift()) for (const g of way.get(f)!) if (!seen.has(g)) { seen.add(g); queue.push(g); }
-    for (const f of seen) found.add(f);
+    for (const f of seen) line.add(f);
   }
-  return [...found];
+  return [...line];
 }
 
 /** The slower pieces that stand in the area (or at the points) and before and after it on the same line. A read only. */
@@ -164,25 +166,38 @@ function shortText(m: Missing, data: GameData | null): string {
 async function endLine(h: UpgradeHands, o: UpgradeOptions, res: UpgradeResult): Promise<UpgradeResult> {
   const target = piece(o.item)?.tier;
   if (!target || !res.to || o.dryRun) return res;
+  const short = [res.missing, ...(res.also_missing ?? [])].filter((m): m is Missing => !!m && piece(m.item)?.part !== 'transport-belt');
+  let data: GameData | null = null;
+  try { data = loadGameData(); } catch { /* the message goes without rates and recipes */ }
+  const shorts = () => `Short: ${short.map((m) => shortText(m, data)).join('; ')}`;
   let left: Found[];
   try { left = await slowerLeft(h, o, target); }
-  catch (e) { return { ...res, reason: [res.reason, `slower pieces in the line could not be looked for: ${(e as Error).message}`].filter(Boolean).join('; ') }; }
+  catch (e) {
+    const why = `the line was not looked at for slower pieces: ${(e as Error).message}`;
+    if (!short.length) return { ...res, reason: [res.reason, why].filter(Boolean).join('; ') };
+    return { ...res, ok: false, reason: [`${why}. ${shorts()}`, res.reason].filter(Boolean).join('. ') };
+  }
   if (!left.length) return res;
   const named = left.slice(0, LINE_NAMED).map((f) => `${f.name} at ${f.position.x}, ${f.position.y}`);
   const out = { ...res, slower: { count: left.length, named } };
-  const short = [res.missing, ...(res.also_missing ?? [])].filter((m): m is Missing => !!m && piece(m.item)?.part !== 'transport-belt');
   if (!short.length) return out;
-  let data: GameData | null = null;
-  try { data = loadGameData(); } catch { /* the message goes without rates and recipes */ }
   const lane = Math.min(...left.map((f) => data?.belts[TIERS[piece(f.name)!.tier] + 'transport-belt'] ?? Infinity));
   const line = `${left.length} slower pieces are left in this line${Number.isFinite(lane) ? `, they hold it at ${lane * 120} a minute` : ''}: ${named.join('; ')}` +
-    `${left.length > named.length ? ` and ${left.length - named.length} more` : ''}. Short: ${short.map((m) => shortText(m, data)).join('; ')}`;
+    `${left.length > named.length ? ` and ${left.length - named.length} more` : ''}. ${shorts()}`;
   return { ...out, ok: false, reason: [line, res.reason].filter(Boolean).join('. ') };
 }
 
 const at = (p: Pos) => `${p.x},${p.y}`;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const no = (f: { position: Pos }, reason: string): NotSwapped => ({ x: f.position.x, y: f.position.y, reason });
+
+/** An underground of the target tier, facing the same way, between the two ends of a pair: with one tier the ends would connect to it. */
+async function inTheWay(h: UpgradeHands, item: string, end: Found, other: Pos): Promise<Found | undefined> {
+  const n = Math.round(dist(end.position, other));
+  if (n < 2) return undefined;
+  const points = Array.from({ length: n - 1 }, (_, i) => ({ x: end.position.x + (other.x - end.position.x) * (i + 1) / n, y: end.position.y + (other.y - end.position.y) * (i + 1) / n }));
+  return (await lookUpgrade(h, { item, points })).list.find((q) => q.already && piece(q.name)?.part === 'underground-belt' && q.direction === end.direction);
+}
 
 /** What the swap should have kept and did not. */
 function lost(before: Found, after: Found): string | null {
@@ -260,6 +275,11 @@ async function swap(h: UpgradeHands, o: UpgradeOptions): Promise<UpgradeResult> 
       const pair = mate && !mate.already ? mate : undefined;
       const n = pair ? 2 : 1;
       const drop = () => { const j = pair ? todo.findIndex((t) => at(t.position) === at(pair.position)) : -1; return j < 0 ? undefined : todo.splice(j, 1)[0]; };
+      const block = pair ? await inTheWay(h, f.item, now, pair.position) : undefined;
+      if (block) {
+        for (const e of [f, drop()]) if (e) res.not.push(no(e, `a ${block.name} at ${block.position.x}, ${block.position.y} faces the same way between the two ends: with one tier they would connect to it instead, so neither end swapped`));
+        continue;
+      }
       if (have < n || limit - res.swapped.length < n) {
         const why = have < n ? `you carry ${have} ${f.item}` : `count leaves ${limit - res.swapped.length}`;
         for (const e of [f, drop()]) if (e) res.not.push(no(e, `an underground belt pair takes 2 and ${why}: neither end swapped`));
