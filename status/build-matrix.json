@@ -2685,9 +2685,11 @@
         {
           "id": "strike-storage-1",
           "title": "laser_strike asks for a storage chest at the front, else robots cannot put lasers back and are lost",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "round 2: two unit tests covering ALL_CHESTS call sites"
+          "note": "round 2: two unit tests covering ALL_CHESTS call sites",
+          "loadable": true,
+          "loadableAt": "f5cffc74cd0a196225fb2b2690f4bbe06505dd90"
         },
         {
           "id": "research-sees-pad-1",
@@ -2727,6 +2729,15 @@
           "note": "reviewing pole retry in laser_strike",
           "loadable": true,
           "loadableAt": "5526ea5d1853e236c3ae879e39049fc307769e7f"
+        },
+        {
+          "id": "line-call-1",
+          "title": "A broken line far away no longer pulls agents out of urgent orders",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "round 3: kept hold on far calls",
+          "loadable": true,
+          "loadableAt": "f5cffc74cd0a196225fb2b2690f4bbe06505dd90"
         }
       ]
     },
