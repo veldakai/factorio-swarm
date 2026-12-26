@@ -6,7 +6,7 @@ import type { Color, Thing } from './wire.ts';
 export type End = { x: number; y: number; type: string; wires: { red: string[]; green: string[] } };
 export type WireState = {
   from?: End; to?: End;
-  wired: boolean; reach: boolean; distance: number; longest: number;
+  wired: boolean; /** The wire of the other colour joins the two directly. */ other?: boolean; reach: boolean; distance: number; longest: number;
   condition?: { on: boolean; item?: string; comparator: string; count: number; /** The second signal, when it compares with one instead of the number. */ second?: string };
   /** Whether from has an enable/disable condition at all (a chest has none). */ switchable?: boolean;
   /** The value of the condition's signal on the wires of from. */ signal?: number;
@@ -20,7 +20,7 @@ local ids = {red = D.wire_connector_id.circuit_red, green = D.wire_connector_id.
 -- The things whose window has "enable/disable"; chests, walls, speakers and rail signals have none.
 local SWITCH = {inserter=true, ['assembling-machine']=true, furnace=true, lamp=true, ['transport-belt']=true, ['mining-drill']=true, pump=true, ['offshore-pump']=true,
   ['ammo-turret']=true, ['electric-turret']=true, ['fluid-turret']=true, ['artillery-turret']=true, turret=true, ['train-stop']=true, boiler=true, loader=true,
-  ['loader-1x1']=true, ['land-mine']=true, ['asteroid-collector']=true, ['agricultural-tower']=true}
+  ['loader-1x1']=true, ['land-mine']=true, ['asteroid-collector']=true, ['agricultural-tower']=true, ['power-switch']=true}
 local function signal(s) if s and s.name then return (s.type or 'item') == 'item' and s.name or s.type .. ':' .. s.name end end
 local function find(t)
   local q = {name = t.name, position = {t.x, t.y}, force = P.force, limit = 1}
@@ -59,7 +59,7 @@ if a then
 end
 if a and b then
   o.to = end_(b)
-  for _, x in ipairs(links(a, ids[A.color])) do if x == b then o.wired = true end end
+  for c, id in pairs(ids) do for _, x in ipairs(links(a, id)) do if x == b then o[c == A.color and 'wired' or 'other'] = true end end end
   o.reach = a.can_wires_reach(b)
   o.distance = math.floor(((a.position.x - b.position.x)^2 + (a.position.y - b.position.y)^2)^0.5 * 10 + 0.5) / 10
   o.longest = math.min(a.prototype.get_max_circuit_wire_distance(a.quality), b.prototype.get_max_circuit_wire_distance(b.quality))

@@ -211,11 +211,16 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
   const bare = o.condition && !s.switchable ? `${o.from.name} has no enable/disable condition (a chest sends its contents by itself): give item "" and count 0, or set the condition on an inserter or machine` : undefined;
   /** The answer with the condition that stood before, and word of it when this call changes it. */
   const told = (r: WireResult, word?: string): WireResult => ({ ...r, ...(was ? { was } : {}), ...(word ? { note: r.note ? `${word}; ${r.note}` : word } : {}) });
+  const stand: Color = color === 'red' ? 'green' : 'red';
+  // A second wire beside it would put the same contents on the signal twice (400 is reached at 200).
+  const twice = !o.remove && !s.wired && s.other ? `a ${stand} wire already joins ${o.from.name} and ${o.to.name}: a ${color} one beside it would count ${o.to.name} twice, so none is added. ${s.switchable
+    ? `Only the condition has to be set: call wire again with color "${stand}", remove false and the item, comparator and count` : 'Nothing has to be added'}` : undefined;
   if (o.dryRun) {
-    const word = bare ?? (differs ? `a condition stands already: ${was}; the call without dry_run replaces it` : undefined);
+    const word = bare ?? twice ?? (differs ? `a condition stands already: ${was}; the call without dry_run replaces it` : undefined);
     return told({ ...report(s, o.to, s.wired ? 'there' : 'not there'), ...(s.condition ? { condition: words(s.condition) } : {}), wires: { from: s.from.wires, to: s.to.wires } }, word);
   }
   if (bare) return { ok: false, reason: bare };
+  if (twice) return told({ ok: false, reason: twice });
   if (o.remove && s.wired && tankAndHub(s.from.type, s.to.type)) return { ok: false, reason: 'this wire joins a tank to the hub: platform_go needs it, so it is not taken away' };
   const want = !o.remove, ends = [{ x: s.from.x, y: s.from.y }, { x: s.to.x, y: s.to.y }];
   const change = s.wired !== want;

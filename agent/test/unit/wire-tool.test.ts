@@ -14,21 +14,29 @@ import { fakeHands } from './helpers.ts';
 const input = (over: Record<string, unknown> = {}) => ({ name: 'inserter', x: 2.5, y: 0.5, to: 'buffer-chest', to_x: 3.5, to_y: 0.5, color: 'red', remove: false, item: '', comparator: '<', count: 0, dry_run: false, reason: '', ...over });
 const OLD = { on: true, item: 'iron-plate', comparator: '<', count: 50 };
 
+/** The circuit part of an open window, as the gui read gives it: class, x, y, w, h, depth, index, parent. */
+const WINDOW = [['agui::Window', 0, 0, 100, 100, 1, 0, -1], ['ControlCheckBox', 10, 10, 10, 10, 2, 0, 0], ['ControlCircuitCondition', 0, 30, 100, 40, 2, 1, 0],
+  ['ChooseButton', 10, 40, 10, 10, 3, 0, 2], ['agui::DropDown', 30, 40, 10, 10, 3, 1, 2], ['ChooseSignalOrNumberButton', 50, 40, 10, 10, 3, 2, 2]];
+const TICK = { x: 15, y: 15 };
+
 /** Two things and the wire between them as the game would answer: a click on the second end lays the wire or takes it away. */
-function rig(o: { wired?: boolean; condition?: object; switchable?: boolean; types?: [string, string]; openFails?: number; sticks?: boolean } = {}) {
+function rig(o: { wired?: boolean; condition?: { on: boolean; [k: string]: unknown }; other?: boolean; switchable?: boolean; types?: [string, string]; openFails?: number; sticks?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wireguard-'));
   const board = new Board(dir), said: string[] = [];
   let wired = o.wired ?? false, hand = '', at = { x: 0, y: 0 }, clicks = 0, opens = 0;
   const state = () => {
     const end = (x: number, type: string) => ({ x, y: 0.5, type, wires: { red: wired ? ['other'] : [], green: [] } });
-    return { from: end(2.5, o.types?.[0] ?? 'inserter'), to: end(3.5, o.types?.[1] ?? 'container'), wired, reach: true, distance: 1, longest: 9, switchable: o.switchable ?? true, ...(o.condition ? { condition: o.condition } : {}), status: 'working', hand };
+    return { from: end(2.5, o.types?.[0] ?? 'inserter'), to: end(3.5, o.types?.[1] ?? 'container'), wired, other: o.other, reach: true, distance: 1, longest: 9, switchable: o.switchable ?? true, ...(o.condition ? { condition: o.condition } : {}), status: 'working', hand };
   };
   const f = fakeHands({ openEntity: async () => (++opens > (o.openFails ?? 99) ? { ok: false, reason: 'no window' } : { ok: true }) });
   Object.assign(f.hands, {
     name: 'juno', window: { w: 1280, h: 720, pxPerPt: 1 }, toScreen: (p: unknown) => p,
-    bridge: { raw: async (q: { code: string }) => ({ ok: true, result: JSON.stringify(q.code.includes('get_wire_connector') ? state() : q.code.includes('cursor_stack') ? { hand, ...at, alt: false } : {}) }) },
+    bridge: { raw: async (q: { op?: string; code: string }) => q.op === 'gui' ? { ok: true, widgets: WINDOW } : ({ ok: true, result: JSON.stringify(q.code.includes('get_wire_connector') ? state() : q.code.includes('cursor_stack') ? { hand, ...at, alt: false } : {}) }) },
     seq: async () => { hand = 'red-wire'; }, moveMouse: async (p: typeof at) => { at = p; },
-    click: async () => { if (++clicks % 2 === 0 && !o.sticks) wired = !wired; },
+    click: async (p: typeof at) => {
+      if (p.x === TICK.x && p.y === TICK.y) { o.condition = { ...o.condition!, on: true }; return; }
+      if (++clicks % 2 === 0 && !o.sticks) wired = !wired;
+    },
     tap: async () => { hand = ''; },
     until: async (read: () => Promise<unknown>, ok: (v: unknown) => boolean) => { const value = await read(); return { value, held: ok(value) }; },
   });
@@ -117,4 +125,18 @@ test("a teammate's thing at the far end: one chat line and one record name both 
   assert.match(r.said[0], /^juno: set the wire between the .*inserter.* and the .*buffer-chest.*, mall cell$/);
   const touches = r.board.events('touch');
   assert.deepEqual(touches.map((e: any) => [e.act, e.owner, e.entity, e.other.entity]), [['set_wire', 'pax', 'buffer-chest', 'inserter']]);
+});
+
+test('the other colour joining the two refuses a second wire; the condition is then set over the wire that stands in one call', async () => {
+  const off = { ...OLD, on: false }, want = { item: 'iron-plate', count: 50 };
+  const r = rig({ other: true, condition: off });
+  const calls: Record<string, unknown>[] = [{ color: 'green', ...want }, { color: 'green' }, { color: 'green', ...want, dry_run: true }];
+  for (const over of calls) {
+    const res = await run(r.h, over);
+    assert.match(res.reason ?? res.note, /a red wire already joins inserter and buffer-chest.*Only the condition has to be set: call wire again with color "red"/);
+    assert.equal(res.ok, !!over.dry_run);
+  }
+  assert.deepEqual([r.clicks(), r.wired()], [0, false]);
+  const set = await run(rig({ wired: true, condition: off }).h, want);
+  assert.deepEqual([set.ok, set.wire, set.condition], [true, 'was there', 'works while iron-plate < 50']);
 });
