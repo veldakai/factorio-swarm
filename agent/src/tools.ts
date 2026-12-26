@@ -89,6 +89,7 @@ import { nearTarget } from './near.ts';
 import { limitChestTool } from './limit-tool.ts';
 import { setFilterTool } from './filter-tool.ts';
 import { robotsTool } from './robots-tool.ts';
+import { BLIND_CHEST, blindChestLine, downgradeRefusal } from './blind-chest.ts';
 import { chestTool } from './chest-tool.ts';
 import { bagTool } from './bag-tool.ts';
 import { mallTool } from './mall-tool.ts';
@@ -992,7 +993,14 @@ export const place: Tool = changing({
     i = { ...i, direction: i.direction || undefined };
     const raw = rawDirection(String(i.item), i);
     if ('reason' in raw) return { ok: false, reason: raw.reason };
+    const down = await downgradeRefusal(h, String(i.item), pos, i.reason);
+    if (down) return { ok: false, reason: down };
     const act = async () => stillQueued(h, i.item as string, await placeMakingRoom(h, i.item as string, pos, raw.direction));
+    if (BLIND_CHEST.test(String(i.item))) {
+      const r = await act(), e = (r as { entity?: { position?: { x: number; y: number } } }).entity;
+      const line = r.ok ? await blindChestLine(h, [{ name: String(i.item), ...(e?.position ?? pos) }]) : undefined;
+      return line ? { ...r, blind_chest: line } : r;
+    }
     if (isInserter(i.item)) return carried(await act(), i.carries as string);
     if (!BELTLIKE.test(String(i.item))) return withOpening(h, await act(), String(i.item), pos, (i.direction ?? 'north') as (typeof DIRS)[number]);
     const dir = i.direction as BeltChange['dir'] | undefined;
@@ -1239,6 +1247,8 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
         for (const e of r.placed) rememberPlaced(h.looks.memory, e.name, e.position, clock);
       } catch { /* they stand; the note is only a memory */ }
     }
+    const blind = i.dry_run === true ? undefined : await blindChestLine(h, r.placed.map((e) => ({ name: e.name, ...e.position })),
+      given.entries.map((e) => ({ ...e, x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) })));
     const openings: string[] = [];
     if (i.dry_run !== true) for (const e of [...r.placed, ...r.rotated].filter((e) => e.name === 'pipe-to-ground').slice(0, MAX_LISTED)) {
       const said = await openingAt(h, e.position);
@@ -1251,7 +1261,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     const some = (o: Record<string, number>) => Object.keys(o).length > 0;
     return {
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}), placed: names(r.placed), already_there: r.already.length,
-      ...moves, ...(r.belt_gaps ? { belt_gaps: r.belt_gaps } : {}), ...(openings.length ? { openings } : {}),
+      ...(blind ? { blind_chest: blind } : {}), ...moves, ...(r.belt_gaps ? { belt_gaps: r.belt_gaps } : {}), ...(openings.length ? { openings } : {}),
       ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
       ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
       ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(r.fed_by ? { fed_by: r.fed_by } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),

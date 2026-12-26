@@ -5,6 +5,7 @@ import { MAX_ENTRIES } from '../../rig/src/routines/build-plan.ts';
 import { powerHands, sizeOf } from './hands-guard.ts';
 import { rawEntries } from './inserter-plan.ts';
 import { drawnForRobots } from './robots-wait.ts';
+import { blindChestLine } from './blind-chest.ts';
 import { loose, rememberPlaced, type Tool, type ToolResult } from './tools.ts';
 
 const unjson = (v: unknown): unknown => {
@@ -57,15 +58,18 @@ export const robotBuildTool = (watch: Tool['watch'], build: typeof robotBuild = 
   async run(h, i): Promise<ToolResult> {
     const read = robotRows(i.entities);
     if ('reason' in read) return { ok: false, reason: read.reason };
+    const dry = i.dry_run === true || String(i.dry_run) === 'true';
     try {
       const { built, ...r } = await build(Object.assign(powerHands(h), { looks: h.looks }) as unknown as RobotBuildHands, {
-        entities: read.rows, dryRun: i.dry_run === true || String(i.dry_run) === 'true', drawing: (ghosts) => drawnForRobots(h.looks, ghosts),
+        entities: read.rows, dryRun: dry, drawing: (ghosts) => drawnForRobots(h.looks, ghosts),
       });
       if (built?.length) try { // like build_plan: the agent knows what was built for it
         const clock = { tick: (await h.self()).tick, wall: Date.now() };
         for (const e of built) rememberPlaced(h.looks.memory, e.name, { x: e.x, y: e.y }, clock);
       } catch { /* they stand; the note is only a memory */ }
-      return r as unknown as ToolResult;
+      // drawn ghosts count: the robots will put the chest up
+      const blind = !dry && (r.ok || r.placed) ? await blindChestLine(h, read.rows, read.rows) : undefined;
+      return { ...r, ...(blind ? { blind_chest: blind } : {}) } as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'around', 'map']) h.looks.changed(k);
     }
