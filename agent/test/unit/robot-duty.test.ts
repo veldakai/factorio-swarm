@@ -126,6 +126,12 @@ test('a queue last read over 30 minutes ago: bag readings ask for no robots unti
   assert.match((await r.jobs())[0]!.goal, /logistic robots/);
 });
 
+test('a stock that changes at every look does not push the older queue readings out', async (t) => {
+  const r = rig(t);
+  for (let i = 0; i <= 40; i++) await r.read({ ...queue, free: 60, stock: { 'advanced-circuit': 1000 + i } }, i * 0.1);
+  assert.match((await r.jobs())[0]!.goal, /roboport/);
+});
+
 test('a queue counts from 10 waiting', async (t) => {
   const nine = rig(t), ten = rig(t);
   for (const m of [0, 2, 4]) {

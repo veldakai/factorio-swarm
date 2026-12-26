@@ -69,7 +69,7 @@ export function addReading(book: RobotBook, r: NetReading, tick: number): NetBoo
   const before = net.samples.at(-1);
   if (before && tick >= before.tick && tick - before.tick < MERGE_TICKS && r.free === before.free && r.all === before.all
     && (r.waiting === undefined || (r.waiting === before.waiting && (r.charging ?? 0) === before.charging))
-    && (!r.stock || JSON.stringify(r.stock) === JSON.stringify(net.stock?.items))) return net;
+    && (!r.stock || (net.stock && tick >= net.stock.tick && tick - net.stock.tick < MERGE_TICKS) || JSON.stringify(r.stock) === JSON.stringify(net.stock?.items))) return net;
   if (r.stock) net.stock = { tick, items: r.stock };
   if (net.posted !== undefined && net.posted > tick) delete net.posted;
   net.samples = net.samples.filter((s) => s.tick <= tick && tick - s.tick <= OLD_TICKS);
