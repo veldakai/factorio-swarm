@@ -391,6 +391,17 @@ second when the first asks for help, falls back, dies or does not get there in t
 goes on 30 s after it got there, or at once for more than 40 enemies. After it the one who went does
 one round of repair there and goes back to its order.
 
+The round after it:
+
+| Who would do it | Told |
+| --- | --- |
+| within 200 tiles of the place, free | do one round there |
+| over 200 tiles away, called or not, also one that never got there | no round |
+| in a laser_strike or another tool that is not cut (noted in the last 30 s), or holding an open NOW order | no round |
+
+With no round, what fell stays in the list of losses and the [rebuild job](#rebuilding-after-an-attack) gives it to
+whoever is near and free. The call itself and the fight tool's advice still name the round.
+
 From over 200 tiles a fallen turret or building does not count where turrets and robots deal with it: 8 working turrets
 still reach something hit or fallen there, and a known roboport of ours covers the place (its 110 tile construction square).
 The call stays with fewer turrets, more lost than [a held place](#a-place-held-by-turrets) may lose, 6 buildings fallen, more

@@ -291,12 +291,12 @@ test('the round goes to one that was sent back before a nearer one, and not to o
   await b.standing('mira', { ...by(0, 480), foes: true, enemies: 25 });
   await b.standing('mira', { ...by(0, 480), alive: false });
   clock.t += 12_000;
-  await b.standing('mira', { ...by(0, 300), ...few });
+  await b.standing('mira', { ...by(0, 350), ...few });
   await b.sentBack('kit', { x: 0, y: 500 });
   clock.t += ANSWER_MS + OVER_MS;
-  await b.standing('kit', { ...at(1000), ...few });
+  await b.standing('kit', { ...by(0, 320), ...few });
   const told = async (n: string, me: Parameters<Board['attackLook']>[2]) => (await b.attackLook(n, [], me)).calls.filter((c) => c.alert.y === 500).map((c) => [c.verdict.over, c.verdict.lost, c.verdict.round]);
-  assert.deepEqual([await told('mira', { ...by(0, 300), ...few }), await told('kit', { ...at(1000), ...few })], [[[true, undefined, undefined]], [[true, true, true]]]);
+  assert.deepEqual([await told('mira', { ...by(0, 350), ...few }), await told('kit', { ...by(0, 320), ...few })], [[[true, undefined, undefined]], [[true, true, true]]]);
 }));
 
 /** kit is called to a fallen turret at 180, 0 and killed there by 30. The others have too few magazines to be called: juno is unarmed, mira is nearer than ned. */
@@ -314,7 +314,7 @@ const killed = (f: (w: { clock: { t: number }; b: Board; look: (n: string, x: nu
 
 test('a crowd killed the answerer: nobody is told of the round for UNSEEN_MS, then the nearest with a gun that is not in another fight', async () => {
   for (const seconds of [0, 170]) await killed(async ({ clock, look }) => {
-    const all = async () => [await look('juno', 150, { armed: false }), await look('mira', 480, { fighting: true, foes: true }), await look('ned', 600)];
+    const all = async () => [await look('juno', 150, { armed: false }), await look('mira', 280, { fighting: true, foes: true }), await look('ned', 340)];
     await all();
     clock.t += 12_000;
     assert.deepEqual(await all(), [[], [], []], '12 s after the death');
@@ -326,57 +326,57 @@ test('a crowd killed the answerer: nobody is told of the round for UNSEEN_MS, th
 });
 
 test('after a death a quiet look at the place is enough for the round', () => killed(async ({ b, clock, look }) => {
-  await look('ned', 600);
+  await look('ned', 340);
   clock.t += 12_000;
-  assert.deepEqual(await look('ned', 600), []);
+  assert.deepEqual(await look('ned', 340), []);
   assert.equal(await b.placeSeen('ned', { x: 180, y: 0 }, { enemies: 0, worth: 0, loaded: [], weak: [] }), 'quiet');
-  assert.deepEqual(await look('ned', 600), ['round']);
+  assert.deepEqual(await look('ned', 340), ['round']);
 }));
 
 const other = (tick: number, type: 'entity_destroyed' | typeof HIT = HIT) => [{ x: 480, y: 0, name: 'gun-turret', type, tick, ageMs: 0 }];
 test('a dead agent that says so again does not die again: the round is told UNSEEN_MS after the death', () => killed(async ({ b, clock, look }) => {
-  await look('ned', 600);
+  await look('ned', 340);
   for (let s = 5; s < UNSEEN_MS / 1000; s += 5) {
     clock.t += 5000;
     await b.standing('kit', { ...at(170, 0, false), armed: false });
-    assert.deepEqual(await look('ned', 600), [], `${s} s after the death`);
+    assert.deepEqual(await look('ned', 340), [], `${s} s after the death`);
   }
   clock.t += 5000;
   await b.standing('kit', { ...at(170, 0, false), armed: false });
-  assert.deepEqual(await look('ned', 600), ['round']);
+  assert.deepEqual(await look('ned', 340), ['round']);
 }));
 
 test('one that was sent back from another live attack is free for the round', () => killed(async ({ b, clock, look }) => {
-  for (let s = 0; s < UNSEEN_MS / 1000; s += 5) { await look('mira', 400, { magazines: 200 }, other(5000 + s * 60, 'entity_destroyed')); clock.t += 5000; }
-  assert.deepEqual(await look('mira', 400, {}, other(9000)), []); // it answers the other attack
+  for (let s = 0; s < UNSEEN_MS / 1000; s += 5) { await look('mira', 360, { magazines: 200 }, other(5000 + s * 60, 'entity_destroyed')); clock.t += 5000; }
+  assert.deepEqual(await look('mira', 360, {}, other(9000)), []); // it answers the other attack
   await b.sentBack('mira', { x: 480, y: 0 });
-  assert.deepEqual(await look('mira', 400, {}, other(9060)), ['over, do the round']); // it had been called there too when kit died
+  assert.deepEqual(await look('mira', 360, {}, other(9060)), ['over, do the round']); // it had been called there too when kit died
 }));
 
 test('one back from death without a gun hears of the end first: the round is still there for the next that is free', () => killed(async ({ clock, look }) => {
   const fighting = { fighting: true, foes: true };
-  await look('ned', 600, fighting);
+  await look('ned', 340, fighting);
   clock.t += UNSEEN_MS;
-  assert.deepEqual([await look('ned', 600, fighting), await look('kit', -200, { armed: false })], [[], ['over']]);
+  assert.deepEqual([await look('ned', 340, fighting), await look('kit', -200, { armed: false })], [[], ['over']]);
   clock.t += ANSWERED_MS;
-  assert.deepEqual(await look('ned', 600), ['round']);
+  assert.deepEqual(await look('ned', 340), ['round']);
 }));
 
 test('one called to the place that answers another live attack does not keep the round from one that is free', () => killed(async ({ clock, look }) => {
-  await look('mira', 400, { magazines: 200 }, other(5000, 'entity_destroyed'));
-  for (let s = 5; s <= UNSEEN_MS / 1000; s += 5) { clock.t += 5000; await look('mira', 400, {}, other(5000 + s * 60)); }
-  assert.deepEqual([await look('ned', 600), await look('ned', 600)], [['round'], ['round']]);
-  assert.deepEqual(await look('mira', 400), ['over']);
+  await look('mira', 360, { magazines: 200 }, other(5000, 'entity_destroyed'));
+  for (let s = 5; s <= UNSEEN_MS / 1000; s += 5) { clock.t += 5000; await look('mira', 360, {}, other(5000 + s * 60)); }
+  assert.deepEqual([await look('ned', 340), await look('ned', 340)], [['round'], ['round']]);
+  assert.deepEqual(await look('mira', 360), ['over']);
 }));
 
 test('the round goes past one that answers another live attack, and to it when that is over; one back from death without a gun is not told to do it', () => killed(async ({ clock, look }) => {
-  await look('mira', 400, { magazines: 200 }, other(5000, 'entity_destroyed'));
-  for (let s = 5; s <= UNSEEN_MS / 1000; s += 5) { clock.t += 5000; await look('mira', 400, {}, other(5000 + s * 60)); }
-  assert.deepEqual([await look('mira', 400), await look('kit', -200, { armed: false })], [[], ['over']]);
+  await look('mira', 360, { magazines: 200 }, other(5000, 'entity_destroyed'));
+  for (let s = 5; s <= UNSEEN_MS / 1000; s += 5) { clock.t += 5000; await look('mira', 360, {}, other(5000 + s * 60)); }
+  assert.deepEqual([await look('mira', 360), await look('kit', -200, { armed: false })], [[], ['over']]);
   clock.t += OVER_MS - 1;
-  assert.deepEqual(await look('mira', 400), []);
+  assert.deepEqual(await look('mira', 360), []);
   clock.t += 1;
-  assert.deepEqual(await look('mira', 400), ['over, do the round']); // it had been called there too when kit died
+  assert.deepEqual(await look('mira', 360), ['over, do the round']); // it had been called there too when kit died
 }));
 
 test('enemies an agent sees at the place from farther than ATTACK_TILES keep the attack on; those it sees elsewhere do not', async () => {
