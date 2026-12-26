@@ -124,14 +124,15 @@ function sharedText(j: Jam): string {
   const stay = sources.length ? `${sourceText(sources)} ${sources.length === 1 ? 'feeds' : 'feed'} ${feed} and ${sources.length === 1 ? 'stays' : 'stay'}: do not pick up, turn or filter ${sources.length === 1 ? 'it' : 'them'}` : `What brings ${names} feeds ${feed} and stays: do not stop it`;
   return `The lane is shared: ${feed} on this line ${machines === 1 ? 'takes' : 'take'} ${names}. The machine at the end waits for ${lacked}: give ${lacked} a lane or a belt of its own, or put a filter splitter at the end. ${stay[0]!.toUpperCase()}${stay.slice(1)}.`;
 }
+/** The items whose source is to be stopped: not those machines on the line take. */
+const stoppable = (j: Jam) => j.foreign.filter((i) => !j.shared?.items.includes(i)).join(', ');
 /** After the items and who waits in the board line. */
 function cause(j: Jam): string {
   if (allShared(j)) return `. ${sharedText(j)}`;
   if (j.drain) return `. ${drainShort(j)}.`;
   if (packJam(j)) return `. ${packCure(j)}`;
   if (!j.shared) return `; likely from ${sourceText(j.sources)}.`;
-  const own = j.foreign.filter((i) => !j.shared!.items.includes(i)).join(', ');
-  return `; ${own} likely from ${sourceText(j.sources)}. ${sharedText(j)}`;
+  return `; ${stoppable(j)} likely from ${sourceText(j.sources)}. ${sharedText(j)}`;
 }
 /** The inserters without a filter that let it in: the one that fills the chest first, or the chest fills up with it. */
 const openOnes = (j: Jam) => j.sources.flatMap((s) => [...(s.fed ?? []), s]).filter((s) => /inserter/.test(s.name) && s.filtered !== true);
@@ -226,9 +227,9 @@ export function jobText(j: Jam, back: boolean): string {
       packJam(j)
         ? 'Do not stop or filter what brings the packs: another research needs them again.'
         : openOnes(j).length
-        ? `The source: ${sourceText(j.sources)}. With set_filter let ${openOnes(j).slice(0, 4).map((s) => `the ${s.name} at ${s.x}, ${s.y}`).join(' and ')} pass only what this line needs${missing(j) ? ` (${missing(j)} is missing)` : ''}; begin with one that fills a chest, and take the ${names} out of that chest.`
-        : j.sources.length ? `The source: ${sourceText(j.sources)}. Stop it (turn, move or take up what drops ${names}).`
-        : `The source was not seen: look upstream for an inserter without a filter that puts ${names} on this line, or fills a chest that feeds it, and give it a filter with set_filter for what the line needs${missing(j) ? ` (${missing(j)} is missing)` : ''}.`,
+        ? `The source: ${sourceText(j.sources)}. With set_filter let ${openOnes(j).slice(0, 4).map((s) => `the ${s.name} at ${s.x}, ${s.y}`).join(' and ')} pass only what this line needs${missing(j) ? ` (${missing(j)} is missing)` : ''}; begin with one that fills a chest, and take the ${stoppable(j)} out of that chest.`
+        : j.sources.length ? `The source: ${sourceText(j.sources)}. Stop it (turn, move or take up what drops ${stoppable(j)}).`
+        : `The source was not seen: look upstream for an inserter without a filter that puts ${stoppable(j)} on this line, or fills a chest that feeds it, and give it a filter with set_filter for what the line needs${missing(j) ? ` (${missing(j)} is missing)` : ''}.`,
       last,
     ].join('\n');
   }
@@ -246,8 +247,8 @@ export function jobText(j: Jam, back: boolean): string {
     packJam(j)
       ? `First ${clear} ${packCure(j)}`
       : j.sources.length
-      ? `Fix the source first: ${sourceText(j.sources)} can still put ${names} on this belt. Stop that (turn, move or take up what drops it), or the jam comes back. Then ${clear}`
-      : `The source was not seen. First ${clear} Then look upstream for what puts ${names} on it.`,
+      ? `Fix the source first: ${sourceText(j.sources)} can still put ${stoppable(j)} on this belt. Stop that (turn, move or take up what drops it), or the jam comes back. Then ${clear}`
+      : `The source was not seen. First ${clear} Then look upstream for what puts ${stoppable(j)} on it.`,
     ...(furtherUp(j) ? [clearMore(j)] : []),
     ...(j.shared ? [sharedText(j)] : []),
     'Put what came off into a chest that already holds the same item (not one that feeds the belt), else keep it in your bag.',
@@ -350,7 +351,7 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
       const names = jam.foreign.join(', '), source = sourceText(jam.sources);
       if (jam.drain || allShared(jam) || await lately(jam)) {
         skip.set(where(jam), tick + SKIP_TICKS);
-        const goal = allShared(jam) ? `Give ${missing(jam) || 'what is lacked'} its own way on the belt that ends at ${where(jam)}: ${jam.waiting[0]!.name} waits. ${sharedText(jam)}` : jam.drain || packJam(jam) ? `Cure the jam on the belt that ends at ${where(jam)}: ${jam.waiting[0]!.name} waits. ${jam.drain ? `${drainShort(jam)}.` : packCure(jam)}` : `Stop the source of ${names} on the belt that ends at ${where(jam)}: it clogged twice in 20 minutes and ${jam.waiting[0]!.name} waits. It comes from ${source}. Change that, then clear_belt from ${jam.from.x}, ${jam.from.y} to ${where(jam)}.`;
+        const goal = allShared(jam) ? `Give ${missing(jam) || 'what is lacked'} its own way on the belt that ends at ${where(jam)}: ${jam.waiting[0]!.name} waits. ${sharedText(jam)}` : jam.drain || packJam(jam) ? `Cure the jam on the belt that ends at ${where(jam)}: ${jam.waiting[0]!.name} waits. ${jam.drain ? `${drainShort(jam)}.` : packCure(jam)}` : `Stop the source of ${stoppable(jam)} on the belt that ends at ${where(jam)}: it clogged twice in 20 minutes and ${jam.waiting[0]!.name} waits. It comes from ${source}. Change that, then clear_belt from ${jam.from.x}, ${jam.from.y} to ${where(jam)}.`;
         const open = o.board ? (await o.board.allTasks(o.agent)).some((t) => (t.state === 'open' || t.state === 'claimed') && t.goal.includes(`ends at ${where(jam!)}:`)) : false;
         if (!open) await o.board?.post(goal, o.agent);
         return report(`Belt: ${goal}`, false, false);

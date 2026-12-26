@@ -912,3 +912,12 @@ test('pick_up_entity: what the agent placed itself in the last 10 minutes, and c
   assert.equal((await run('pick_up_entity', chest.hands, { ...INSERTER, name: 'iron-chest' })).ok, true);
   assert.equal(chest.reads(), 0);
 });
+
+test('pick_up_entity: a belt the agent placed itself is still asked about for who lives on it', async () => {
+  const f = fakeHands({ pickUpEntity: async () => ({ ok: true }), self: async () => ({ tick: 2000 }) });
+  const stakes = { asked: true, cut: { at: { x: 13.5, y: 154.5 }, feeds: [{ name: 'stone-furnace', count: 4 }], ends: {}, items: ['coal'], other: {} } };
+  (f.hands.looks as any).p = { name: 'a1', bridge: { raw: async () => ({ ok: true, result: JSON.stringify(stakes) }) } };
+  f.memory.remember('placed', 'transport-belt@13.5,154.5', { name: 'transport-belt', position: { x: 13.5, y: 154.5 } }, { tick: 1000, wall: 0 });
+  const r = await run('pick_up_entity', f.hands, { ...INSERTER, name: 'transport-belt' });
+  assert.match(r.reason, /^not done yet: machines live on the belt/);
+});

@@ -355,3 +355,24 @@ test('an item no machine on the line takes is foreign as before, and only its so
   assert.doesNotMatch(job!.text, /shared|13.5, 154.5/);
   r.end();
 });
+
+test('a jam of foreign and shared items at once, also repeated, names only the foreign ones as something to stop', async () => {
+  const r = rig();
+  // a line not known whole is judged as a dead end: the copper and what the engine units take stand there together
+  const jam = [{ ...shared(['copper-ore']), whole: false }];
+  r.world.ends = jam;
+  await r.agent('a1', 59.5)(); // the report
+  r.pass(LOOK_MS);
+  const job = r.agent('a2', 59.5);
+  const first = await job();
+  r.world.ends = [];
+  await first!.done();
+  r.world.ends = jam;
+  r.pass(LOOK_MS);
+  const second = await job();
+  for (const t of [first!.text, second!.text]) {
+    assert.match(t, /can still put copper-ore on this belt\. Stop that/);
+    assert.match(t, /The lane is shared: 3 machines on this line take iron-gear-wheel, pipe\./);
+  }
+  r.end();
+});

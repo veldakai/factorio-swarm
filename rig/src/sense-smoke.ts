@@ -7,7 +7,7 @@ import * as build from './build.ts';
 import { pipeEnd, PIPES } from './routines/pipe-route.ts';
 import { lookUpgrade } from './routines/upgrade.ts';
 import { REPLACEABLE } from './build.ts';
-import { beltLine, beltStakes } from './belt-line.ts';
+import { beltLine, beltStakes, supplyStakes } from './belt-line.ts';
 import { beltEnds } from './belt-junk.ts';
 import { chestFeeds, feedBack, fuelWay } from './feed-chest.ts';
 import { ghostGaps } from './ghost-gaps.ts';
@@ -143,6 +143,7 @@ export const READS: SenseRead[] = [
   read('build.ts', 'shoreSpots', (s) => build.shoreSpots(s.b, s.player, s.box, s.pos)),
   read('belt-line.ts', 'beltLine', (s) => beltLine(s.b, s.player, spot(s)), noBelt),
   read('belt-line.ts', 'beltStakes', (s) => beltStakes(s.b, s.player, [{ ...spot(s), dir: null }, { ...spot(s), dir: 'north' }]), noBelt),
+  read('belt-line.ts', 'supplyStakes', (s) => { const e = sample(s, s.inserter, 'inserter'); return supplyStakes(s.b, s.player, e.position, e.name); }, no('inserter')),
   read('belt-junk.ts', 'beltEnds', (s) => beltEnds(s.b, s.player)),
   read('feed-chest.ts', 'chestFeeds', async (s) => {
     const c = (await senses.nearby(s.b, s.player, 10, { types: ['container'], limit: 1 }))[0];

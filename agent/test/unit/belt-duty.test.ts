@@ -147,3 +147,15 @@ test('clearing on, a lane packed over 13 tiles: a team task for the drain, once,
   assert.equal((await r.board.allTasks('bj1')).filter((t) => t.state === 'open').length, 1);
   fs.rmSync(r.dir, { recursive: true, force: true });
 });
+
+test('a repeated jam of foreign and shared items: the team task says to stop only what brings the foreign one', async () => {
+  const r = rig();
+  // a line not known whole is judged as a dead end: the ore and what the machine further up takes stand there together
+  const mixed: End = { dead: true, whole: false, tail: [{ x: 0.5, y: -58, items: ['iron-ore', 'pipe'], lanes: [['iron-ore', 'pipe'], []] }, { x: 1.5, y: -58, items: ['iron-ore'], lanes: [['iron-ore'], []] }, { x: 2.5, y: -58, items: ['coal'], lanes: [['coal'], []] }],
+    takers: [{ name: 'boiler', x: 0, y: -56, takes: ['coal'], waiting: true, on: 1 }, { name: 'assembling-machine-2', x: 5, y: -56, takes: ['pipe'], waiting: false }], sources: jam.sources };
+  r.hands.ends = async () => [mixed];
+  await r.duty();
+  r.pass(GAP_TICKS);
+  assert.match((await r.duty())!.line, /Stop the source of iron-ore on the belt/);
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});

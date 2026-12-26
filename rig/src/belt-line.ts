@@ -137,6 +137,7 @@ end
 local function carried(e, into) for i = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(i).get_contents()) do into[c.name] = true end end end
 local function names(set) local l = {} for n in pairs(set) do l[#l + 1] = n end table.sort(l) return l end
 local budget = A.walk
+local outran = false -- a walk left a piece unread for lack of budget
 local function walk(from)
   local seen, l, k = {}, {}, 1
   for _, e in ipairs(from) do if not seen[e.unit_number] and budget > 0 then seen[e.unit_number] = true budget = budget - 1 l[#l + 1] = e end end
@@ -144,7 +145,9 @@ local function walk(from)
     local e, next = l[k], {}
     for _, n in ipairs(e.belt_neighbours.outputs) do next[#next + 1] = n end
     if e.type == 'underground-belt' and e.belt_to_ground_type == 'input' and e.underground_belt_neighbour then next[#next + 1] = e.underground_belt_neighbour end
-    for _, n in ipairs(next) do if budget > 0 and n.type ~= 'entity-ghost' and not seen[n.unit_number] and shown(n) then seen[n.unit_number] = true budget = budget - 1 l[#l + 1] = n end end
+    for _, n in ipairs(next) do if n.type ~= 'entity-ghost' and not seen[n.unit_number] and shown(n) then
+      if budget > 0 then seen[n.unit_number] = true budget = budget - 1 l[#l + 1] = n else outran = true end
+    end end
     k = k + 1
   end
   return l, seen
@@ -259,7 +262,7 @@ local function brings(i)
 end
 local function needs(d, n)
   local b = d.prototype.burner_prototype
-  if b then for c in pairs(prototypes.item[n].fuel_categories or {}) do if b.fuel_categories[c] then return true end end end
+  if b then for _, c in pairs(prototypes.item[n].fuel_categories or {}) do if b.fuel_categories[c] then return true end end end
   local r = recipeOf(d)
   if r then for _, i in ipairs(r.ingredients) do if i.type == 'item' and i.name == n then return true end end end
   if d.type == 'lab' then return n:find('science%-pack$') ~= nil end
@@ -284,9 +287,11 @@ local function supply(m)
       local e, back = all[k], {}
       for _, n in ipairs(e.belt_neighbours.inputs) do back[#back + 1] = n end
       if e.type == 'underground-belt' and e.belt_to_ground_type == 'output' and e.underground_belt_neighbour then back[#back + 1] = e.underground_belt_neighbour end
-      for _, n in ipairs(back) do if budget > 0 and n ~= m and n.type ~= 'entity-ghost' and not seen[n.unit_number] and shown(n) then
-        seen[n.unit_number] = true budget = budget - 1 all[#all + 1] = n
-        if BELTS[n.type] then carried(n, other) else also(n) end
+      for _, n in ipairs(back) do if n ~= m and n.type ~= 'entity-ghost' and not seen[n.unit_number] and shown(n) then
+        if budget > 0 then
+          seen[n.unit_number] = true budget = budget - 1 all[#all + 1] = n
+          if BELTS[n.type] then carried(n, other) else also(n) end
+        else outran = true end
       end end
       k = k + 1
     end
@@ -314,6 +319,8 @@ local function supply(m)
       if shown(i) and i.drop_target == d then also(i) end
     end
   end
+  -- a second supply may sit on what was not read: then nothing is called the only one
+  if outran then return nil end
   local list = {}
   for n, who in pairs(users) do
     local count, feeds = {}, {}
@@ -327,8 +334,15 @@ local function supply(m)
 end
 local out = {asked = true}
 if A.supply then
-  local m = s.find_entities_filtered{type = {'inserter', 'loader', 'loader-1x1'}, position = {A.supply.x, A.supply.y}, limit = 1}[1]
-  if m and shown(m) then out.supply = supply(m) end
+  -- found as pick_up_entity finds it: the nearest of that name whose box comes within 0.6 of the place
+  local x, y, m, best = A.supply.x, A.supply.y, nil, 0.36
+  for _, e in ipairs(s.find_entities_filtered{type = {'inserter', 'loader', 'loader-1x1'}, name = A.supply.name, area = {{x - 0.6, y - 0.6}, {x + 0.6, y + 0.6}}}) do
+    local b = e.bounding_box
+    local dx, dy = math.max(b.left_top.x - x, 0, x - b.right_bottom.x), math.max(b.left_top.y - y, 0, y - b.right_bottom.y)
+    local d2 = dx * dx + dy * dy
+    if shown(e) and d2 <= best then m, best = e, d2 end
+  end
+  if m then out.supply = supply(m) end
 end
 if #cutFrom > 0 then
   local l, seen = walk(cutFrom)
@@ -395,8 +409,8 @@ export function stakesText(s: Stakes): string | undefined {
 export type Supply = { items: { item: string; other: boolean; feeds: Count[] }[]; ends: Pos[]; into?: Pos & { name: string } };
 
 /** Read-only: what taking up the inserter at this place would leave without. */
-export async function supplyStakes(b: Bridge, player: string, at: Pos): Promise<Supply | undefined> {
-  const r = await query(b, STAKES, { player, changes: [], walk: WALK, supply: { x: at.x, y: at.y } });
+export async function supplyStakes(b: Bridge, player: string, at: Pos, name?: string): Promise<Supply | undefined> {
+  const r = await query(b, STAKES, { player, changes: [], walk: WALK, supply: { x: at.x, y: at.y, name } });
   if (r?.asked !== true) throw new Error('the belt read gave nothing');
   if (!r.supply) return undefined;
   return { ...r.supply, ends: list<Pos>(r.supply.ends), items: list<any>(r.supply.items).map((i) => ({ ...i, feeds: list<Count>(i.feeds) })) };
