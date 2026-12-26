@@ -2803,15 +2803,43 @@
         {
           "id": "context-panel-1",
           "title": "Grafana: LLM context size per agent, percent of the window and its parts",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "guard context meter, one series per agent for context gauges"
+          "note": "guard context meter, one series per agent for context gauges",
+          "loadable": true,
+          "loadableAt": "d014c2592337405a64637e70391ef6b72600c49f"
         },
         {
           "id": "context-breakdown-1",
           "title": "What fills the starting context of 95k tokens, and what can be cut",
           "state": "done",
           "changed": "2026-12-26"
+        },
+        {
+          "id": "deep-play-review-1",
+          "title": "Deep review: repeated mistakes and late repairs instead of building ahead",
+          "state": "done",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "projects-1",
+          "title": "Projects that remove a cause and hold, instead of short jobs that end as blocked",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "round 2: checking the fixes of needs.ts"
+        },
+        {
+          "id": "retro-trial-1",
+          "title": "Trial: hourly look-back per agent and team, on yesterday's recordings",
+          "state": "done",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "look-back-1",
+          "title": "Hourly look-back per agent, team review, and a review of the review process",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "step 1: facts of the last hour from the records"
         }
       ]
     },
