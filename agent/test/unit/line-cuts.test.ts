@@ -13,7 +13,7 @@ import { gapsTaken, ghostSweep, takeGap } from '../../src/ghost-sweep.ts';
 import { cutLine, cutLines, LINE_CHARS } from '../../src/cut-line.ts';
 import { AGAIN_MS, cutBehind, cutLook, LOOK_MS, namesCuts, noteCuts, pieces, stillSeen, type CutHands } from '../../src/line-cuts.ts';
 import { claimGroup, JOB_TURNS, KEEP_MS, lossTracker, MAX_KEPT, noteLosses, noteRefusals, planOf, rebuildText, REST_MS, trimLosses, type Crew, type Cut, type Loss } from '../../src/losses.ts';
-import { callFor, CALL_QUIET_MS } from '../../src/losses-line.ts';
+import { callFor, CALL_QUIET_MS, PRESS_MS } from '../../src/losses-line.ts';
 import { judgePlaces, type Marked, type Nest } from '../../src/losses-nests.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
 
@@ -223,10 +223,20 @@ test('nobody saw it fall: one agent of the team looks each minute at the next pi
   assert.deepEqual(kit.looks[0]!.spots.map((x) => x.name), ['pipe-to-ground', 'pipe-to-ground'], 'a drawing is no gap');
   assert.equal((await s.open()).filter((l) => l.cut).length, 2);
   assert.match(String(said(s)[0]![1]), /^Pipe line cut at -170, 151/);
-  s.clock.t += CALL_QUIET_MS; await s.stand('kit', 0, 0);
+  s.clock.t += CALL_QUIET_MS; await s.stand('kit', -40, 100); // within the trip leash: farther off it waits PRESS_MS (next test)
   assert.equal((await s.call('kit'))?.length, 2, 'and it is mended by the call for broken lines');
   s.clock.t += LOOK_MS - CALL_QUIET_MS; await mira.step(); s.clock.t += LOOK_MS; await mira.step();
   assert.equal(mira.looks.at(-1)!.x, 160, 'then the next piece of the base');
+  s.end();
+});
+
+test('a cut that nobody saw fall, past the trip leash: called for once it has stood PRESS_MS and stops machines', async () => {
+  const s = setup();
+  await s.note(read([crude]));
+  s.clock.t += PRESS_MS - 1; await s.stand('kit', 0, 0);
+  assert.equal(await s.call('kit'), undefined);
+  s.clock.t += 1; await s.stand('kit', 0, 0);
+  assert.equal((await s.call('kit'))?.length, 2);
   s.end();
 });
 

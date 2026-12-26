@@ -307,7 +307,7 @@ for (const [there, name] of [[VULCANUS, 'Nauvis'], [HOME, 'Vulcanus']] as const)
     const t = team('juno', 'kit'), [juno, kit] = t.boards as [Board, Board];
     await t.go(there === HOME ? 0 : 1, VULCANUS);
     await breakLine(juno, 'juno', t.clock.t - 60_000);
-    await juno.standing('juno', armed(300, 0)); await kit.standing('kit', armed(50, 1));
+    await juno.standing('juno', armed(190, 0)); await kit.standing('kit', armed(50, 1));
     assert.equal(await callOf(kit, 'kit'), undefined);
     assert.deepEqual(await callOf(juno, 'juno'), ['transport-belt'], 'the only one there goes, at once');
     t.end();
@@ -317,7 +317,7 @@ for (const [there, name] of [[VULCANUS, 'Nauvis'], [HOME, 'Vulcanus']] as const)
 test('a call for a broken line is given back whole by the agent that leaves, and the next one is called', async () => {
   const t = team('juno', 'kit'), [juno, kit] = t.boards as [Board, Board];
   await breakLine(juno, 'juno', t.clock.t - 60_000);
-  await juno.standing('juno', armed(300, 0)); await kit.standing('kit', armed(50, 1));
+  await juno.standing('juno', armed(190, 0)); await kit.standing('kit', armed(50, 1));
   assert.deepEqual(await callOf(kit, 'kit'), ['transport-belt']);
   assert.deepEqual([t.file().losses[0].by, t.file().losses[0].call], ['kit', true]);
   await t.go(1, SHIP);

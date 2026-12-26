@@ -455,12 +455,13 @@ test('second round, 4: build_ghosts, rebuild_losses and the call to a broken lin
   assert.ok(walked.length > 1 && clearOf(walked, SOUTH, from) > 41);
   // the coded call to a broken line
   await s.board.losses('mira', (b) => { b.list = [{ ...lost('pipe', far.x, far.y), at: s.clock.t - 60_000, near: true } as Loss]; });
-  await s.board.standing('mira', { ...from, alive: true });
-  walked.length = 0; Object.assign(me, from);
+  const start = { x: -143, y: 288 }; // within the trip leash of far, and still a bow round the nest
+  await s.board.standing('mira', { ...start, alive: true });
+  walked.length = 0; Object.assign(me, start);
   const mender = lineMender({ board: s.board, agent: 'mira', hands: { ...h, releaseAll: async () => {} } as never, say: async () => {}, build, now: () => s.clock.t });
   await s.board.losses('mira', (b) => mender.judge(b));
   assert.match((await mender.step())!, /have just mended it/);
-  assert.ok(walked.length > 1 && clearOf(walked, SOUTH, from) > 41);
+  assert.ok(walked.length > 1 && clearOf(walked, SOUTH, start) > 41);
   s.end();
 });
 
