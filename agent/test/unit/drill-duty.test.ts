@@ -110,6 +110,27 @@ test('a stay run takes the job as a model turn, also on another planet', async (
   assert.equal(done, 1);
 });
 
+test('the job of an agent whose order waits stands before that order; a new order that cuts it off gives the job back', async () => {
+  const prompts: string[] = [], ctl = new AbortController(), orders = ['p1: NOW mira: send the ship'], waits: boolean[] = [];
+  const charter = { name: 'c', version: 1, text: 'Wood.', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 } }] } as unknown as Charter;
+  const model = new ScriptedModel(Array.from({ length: 9 }, () => calls([['finish_task', { status: 'blocked', reason: 'no rocket fuel', waits_for: 'rocket-fuel' }]])));
+  let tick = 100, done = 0, left = 0;
+  await runCharter({
+    agent: 'mira', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 10) }, signal: ctl.signal,
+    stay: { chatWaiting: async () => false, helpEveryMs: 1e12, waitMs: 0 }, sleep: async () => {}, away: () => ({ surface: 'vulcanus', aboard: false, text: 'You are on Vulcanus.' }), orders: async () => [...orders],
+    drills: async (w) => { waits.push(w); return { text: 'Bring back the coal: THE JOB', done: async () => { done++; }, left: async () => { left++; ctl.abort(); } }; },
+    runOne: async (goal, t, hooks) => {
+      prompts.push(goal); if (prompts.length > 6) ctl.abort();
+      if (/^Bring back the coal/.test(goal)) orders.push('p2: NOW mira: come home');
+      return runTask({ agent: 'mira', goal, system: 'S', model, tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 2, timeoutMs: 5000, ...(hooks?.ordered ? { ordered: hooks.ordered } : {}) });
+    },
+  } as Parameters<typeof runCharter>[0]);
+  assert.match(prompts[0]!, /Your task now is this order.*send the ship/);
+  assert.match(prompts[1]!, /^Bring back the coal: THE JOB\nYour open orders stand/);
+  assert.doesNotMatch(prompts[1]!, /Your FIRST job/);
+  assert.deepEqual([waits[0], done, left], [true, 0, 1]);
+});
+
 test('build_mine with move_empty runs move_drills: with no character it says so and builds nothing', async () => {
   const f = fakeHands(), hands = f.hands;
   (hands as { self: unknown }).self = async () => ({ tick: 1, position: { x: 0, y: 0 }, reach: null, inventory: [], opened: 'none' });

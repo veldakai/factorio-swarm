@@ -50,7 +50,8 @@ export type DrillDutyOptions = {
   /** Who is at that place for the fall of its ore (fall-duty.ts): the field is not given to a second one. */
   taken?: (at: Pos) => string | undefined;
 };
-export type DrillJob = { text: string; done(): Promise<void> };
+/** left: the task was cut off (an order, a death) before it ran its course. */
+export type DrillJob = { text: string; done(): Promise<void>; left?(): Promise<void> };
 
 const LINE = /^Empty drills at (-?[\d.]+), (-?[\d.]+): (.*)$/;
 /** Whether this duty named empty drills within so many tiles of a place lately: it hands them out itself. */
@@ -77,7 +78,7 @@ export const jobText = (f: EmptyField): string => [
   'Then call finish_task with status done, or failed with the reason.',
 ].join('\n');
 
-export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due and this agent is the one to take it. No model call and no walking here. */ job(): Promise<DrillJob | undefined>; /** For an agent under an order: one line about a field nobody took for OFFER_MS. The first call of a run instead tells of a move that a restart cut off, whoever gave the work. */ offer(): Promise<string | undefined>;
+export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due and this agent is the one to take it. waits: its open orders all wait, so it has nothing else to do. No model call and no walking here. */ job(waits?: boolean): Promise<DrillJob | undefined>; /** For an agent under an order: one line about a field nobody took for OFFER_MS. The first call of a run instead tells of a move that a restart cut off, whoever gave the work. */ offer(): Promise<string | undefined>;
   /** The agent is on another surface: the drills it knew are not there. */ moved(): void } {
   const trouble = o.trouble ?? recentTrouble, now = o.now ?? Date.now;
   let known: DrillSeen[] = [], looked = -Infinity, trips = 0, asked = false;
@@ -114,20 +115,23 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
     return { fields: out, tick };
   };
   return {
-    job: async () => {
-      if (trouble() || now() - looked < LOOK_MS || (await o.board.orders(o.agent)).length || underAttack(await o.hands.combat())) return undefined;
+    job: async (waits = false) => {
+      if (trouble() || now() - looked < LOOK_MS) return undefined;
+      const orders = await o.board.orders(o.agent);
+      if (orders.length && (!waits || orders.some((p) => FIGHT.test(p.text))) || underAttack(await o.hands.combat())) return undefined;
       const { fields: [x], tick } = await due(0);
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
       const say = (rest: string) => o.board.message(o.agent, 'all', `Empty drills at ${place(x.f.at)}: ${rest}`, tick, true);
       await say(`${o.agent} moves them (try ${x.tries + 1} of ${TRIES}).`);
       const trip = trips;
-      return { text: jobText(x.f), done: async () => {
+      const end = async () => {
         try {
           if (trip !== trips) return; // on another planet now, whose board page this is not: the claim lapses by itself
           const still = (await look()).find((f) => f.ore === x.f.ore && Math.hypot(f.at.x - x.f.at.x, f.at.y - x.f.at.y) <= SAME_TILES);
           await afterAct(o.board, 'drill job over', () => say(!still ? 'moved.' : `${still.drills.length} still there after try ${x.tries + 1}${x.tries + 1 < TRIES ? '' : '; left for an hour'}.`));
         } finally { await o.board.claimFuel(o.agent, [JOB_KEY], 0).catch(() => []); } // it lapses by itself
-      } };
+      };
+      return { text: jobText(x.f), done: end, left: end }; // cut off or not: what still stands there is said, and the field is free for the next try
     },
     offer: async () => {
       if (trouble()) return undefined;

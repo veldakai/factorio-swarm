@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ASK_MS, fallDuty, fallWorker, type FallHands, AGAIN_MS, REST_MS, SAY_MS, WATCH_MS } from '../../src/fall-duty.ts';
+import { ASK_MS, BACK_MS, fallDuty, fallWorker, type FallHands, AGAIN_MS, HOUR_MS, REST_MS, SAY_MS, THERE_TILES, TURNS, WATCH_MS } from '../../src/fall-duty.ts';
 import { MS_PER_TILE, OFFER_MS } from '../../src/belt-duty.ts';
 import { drillDuty, LOOK_MS } from '../../src/drill-duty.ts';
 import { Board } from '../../src/board.ts';
@@ -465,7 +465,7 @@ test('two hours with two coal fields 33 tiles apart, two agents: the second stop
   const field = (x: number, y: number, stop: number): Mine[] => Array.from({ length: 10 }, (_, i) => ({ name: 'electric-mining-drill', x: x + 3 * (i % 5), y: y + 4 * Math.floor(i / 5), ores: minute() < stop || i > 6 ? ['coal'] : [], seen: minute() < stop || i > 6 ? 'other' as const : 'empty' as const }));
   r.world.flows = { coal: runs, calcite: steady(130) };
   const agent = (name: 'a1' | 'a2') => {
-    const memory = memories[name], hands: FallHands = { flows: async () => r.world.flows, why: async () => undefined, wanted: async () => true, packs: () => [], self: async () => ({ position: { x: 0, y: 0 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never,
+    const memory = memories[name], hands: FallHands = { flows: async () => r.world.flows, why: async () => undefined, wanted: async () => true, packs: () => [], self: async () => ({ position: { x: -75, y: 55 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never, // at both fields: a job done there is not given again
       mines: async () => fieldFalls({ mines: [...field(-94.5, 42.5, stopped.west), ...field(-68, 63.5, stopped.east)], tick: 1 }, memory, 1), said: async (f) => fieldSaid(memory, f, { tick: 1, wall: 1 }),
       fields: (g, gate, only) => gate(`${g} ${only![0]!.x}`, async () => { const l = only!.filter((d) => !d.ore); return [{ state: 'dry', name: l[0]!.name, at: { x: l[0]!.x, y: l[0]!.y }, count: l.length, of: only!.length }]; }) };
     const board = Object.assign(Object.create(r.board), { stocks: async (_: string, f: (b: object) => unknown) => f({ list: [], hot: [] }) }) as Board;
@@ -521,4 +521,124 @@ test('a whole run: the window is opened for the graph, the map at the field, and
     assert.equal(graphs.length, 1);
     assert.ok(calls.some(([c]) => c === 'looks.map') && calls.some(([c]) => c === 'closeMap'));
   } finally { clearTimeout(stop); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+/** Steel as on Nauvis on 2026-12-26 at 19:46: 102 a minute, 332 at best. */
+const STEEL = { chain: [{ good: 'steel-plate', makers: machines('input', [51, -17], 'steel-furnace', ['iron-plate']) }, { good: 'iron-plate', makers: machines('input', [52, 80], 'stone-furnace', ['iron-ore']) }], missing: 'iron-ore', from: { x: -301.5, y: 137.5, full: false } } as Why;
+const steelFell = (now = 102): Flow => ({ made: hour(n(10, now), n(1, 332)), used: n(60, 300) });
+/** The steel line is on the board and an agent far off has its job. */
+async function taken(by = 'kit', x = 400) {
+  const r = rig(), a = r.agent(by, x), goes = () => r.texts().filter((t) => / goes there\.$/.test(t)).map((t) => t.split(' ').at(-3));
+  r.world.flows = { coal: runs, 'steel-plate': steelFell() }; r.world.why = { 'steel-plate': STEEL };
+  await a.job(); r.pass(2 * ASK_MS);
+  const job = (await a.job())!;
+  assert.match(r.texts()[0]!, /^Product fall, steel-plate: 102 a minute, 332 at best .*it is made at -301\.5, 137\.5 and too little does arrive\.$/);
+  assert.deepEqual(goes(), [by]);
+  return { ...r, a, job, goes };
+}
+
+test('a job that an order cut off, with nobody there and the number as low: 5 minutes after it was taken it is a teammate\'s, then the first one\'s again', async () => {
+  const r = await taken();
+  r.pass(40_000); await r.job.left!();
+  assert.equal(r.texts().at(-1), 'Product fall, steel-plate: kit left it undone.');
+  r.pass(BACK_MS - 40_000 - 1);
+  assert.equal(await r.agent('otto', 0).job(), undefined, 'not a moment before');
+  r.pass(1);
+  assert.equal(await r.agent('kit', 0).job(), undefined, 'a teammate first');
+  const second = (await r.agent('otto', 400).job())!;
+  assert.match(second.text, /^Bring back the steel plate before your goal/);
+  await second.done(); // a report without a visit and without more steel is no end either
+  r.pass(BACK_MS - 1);
+  assert.equal(await r.agent('kit', 0).job(), undefined);
+  r.pass(1);
+  assert.ok(await r.agent('kit', 0).job());
+  assert.deepEqual(r.goes(), ['kit', 'otto', 'kit']);
+  r.end();
+});
+
+test('nobody else is free: the same one has it again after twice the time; the holder of the fighter\'s role comes after the others too', async () => {
+  const r = await taken();
+  await r.job.left!(); r.pass(2 * BACK_MS - 1);
+  assert.equal(await r.agent('kit').job(), undefined);
+  r.pass(1);
+  assert.ok(await r.agent('kit').job());
+  r.end();
+  const q = await taken('otto');
+  await q.board.setCombat('kit');
+  await q.job.left!(); q.pass(BACK_MS);
+  assert.equal(await q.agent('kit').job(), undefined);
+  assert.ok(await q.agent('juno').job());
+  q.end();
+});
+
+test('somebody was at the machines, or where the ore is made: it does not come back before the next line; one tile too far is not there', async () => {
+  for (const [x, y, again] of [[52, 80 + THERE_TILES, false], [-301.5 + THERE_TILES, 137.5, false], [52, 80 + THERE_TILES + 1, true]] as const) {
+    const r = await taken(), at = { x: 400, y: 0 }, view = Object.assign(Object.create(r.board), { stocks: async (_: string, f: (b: object) => unknown) => f({ list: [], hot: [] }) }) as Board;
+    await r.job.left!(); r.pass(BACK_MS);
+    const c = fallDuty({ agent: 'juno', board: view, now: r.now, trouble: () => false, tick: async () => 1, hands: { flows: async () => r.world.flows, why: async () => STEEL, wanted: async () => true, packs: () => [], fields: async () => [], mines: async () => r.world.mines, said: async () => {}, self: async () => ({ position: { ...at } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never } });
+    const job = (await c.job())!;
+    await c.offer();
+    assert.ok(!r.texts().some((t) => / is there\.$/.test(t)));
+    Object.assign(at, { x, y }); await c.offer(); await c.offer();
+    assert.equal(r.texts().filter((t) => /: juno is there\.$/.test(t)).length, again ? 0 : 1);
+    Object.assign(at, { x: 400, y: 0 }); await job.done(); r.pass(BACK_MS);
+    assert.equal(!!await r.agent('otto', 0).job(), again);
+    r.end();
+  }
+});
+
+test('the number rises by a quarter of what was lost: the job does not come back; by less it does', async () => {
+  for (const [rate, again] of [[160, false], [159, true]] as const) {
+    const r = await taken();
+    await r.job.left!(); r.world.flows = { coal: runs, 'steel-plate': steelFell(rate) }; r.pass(BACK_MS);
+    assert.equal(!!await r.agent('otto', 0).job(), again);
+    assert.equal(r.texts().includes('Product fall, steel-plate: it rises, 160 a minute.'), !again);
+    r.end();
+  }
+});
+
+test('while its task goes on a job is nobody else\'s; after a restart of its agent it is open again', async () => {
+  const r = await taken();
+  r.pass(2 * BACK_MS);
+  assert.equal(await r.agent('otto', 0).job(), undefined);
+  await r.a.offer();
+  assert.ok(!r.texts().some((t) => /left it undone/.test(t)), 'its own steps do not end it');
+  await r.agent('kit').offer(); // a new process
+  assert.equal(r.texts().filter((t) => /kit left it undone\.$/.test(t)).length, 1);
+  assert.ok(await r.agent('otto', 0).job());
+  r.end();
+});
+
+test('all under orders after the job was cut off: one of them gets the line, once', async () => {
+  const r = await taken(), otto = r.agent('otto', 0);
+  await r.board.addPlan('human:pat', 'NOW: build a wall in the north');
+  await r.job.left!(); r.pass(BACK_MS);
+  assert.match((await otto.offer())!, /^Steel plate: 102 a minute.* Your order stays first/);
+  r.pass(BACK_MS);
+  assert.equal(await otto.offer(), undefined);
+  r.end();
+});
+
+test('an agent whose orders all wait takes the job, one with an order to fight or one that may go on does not; drills the same', async () => {
+  for (const [order, waits, gets] of [['send the ship', true, true], ['send the ship', false, false], ['attack the nest', true, false]] as const) {
+    const r = rig(), a = r.agent('mira');
+    await r.board.addPlan('human:pat', `NOW: ${order}`);
+    await a.job(waits); await a.offer(); r.pass(ASK_MS);
+    assert.equal(!!await a.job(waits), gets, order);
+    const dry = drillDuty({ agent: 'mira', board: r.board, now: r.now, trouble: () => false, tick: async () => 1, hands: { self: async () => ({ position: { x: 0, y: 0 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never,
+      drills: async () => Array.from({ length: 4 }, (_, i) => ({ name: 'electric-mining-drill', x: 3 * i, y: 0, drop: { x: 3 * i, y: 2 }, empty: true, ore: 'calcite' })) } });
+    await r.board.message('juno', 'all', 'Empty drills at 4.5, 0: 4 of 4 calcite drills stand on ground with no ore left.', 1, true); r.pass(ASK_MS);
+    assert.equal(!!await dry.job(waits), gets, `${order}, drills`);
+    r.end();
+  }
+});
+
+test('two hours with a fall that nobody can end and nobody goes to: TURNS jobs in an hour for the whole team, never two in BACK_MS', async () => {
+  const r = rig(), team = ['kit', 'otto', 'juno'].map((a) => r.agent(a, 400)), at: number[] = [], start = r.now();
+  r.world.flows = { coal: runs, 'steel-plate': steelFell() }; r.world.why = { 'steel-plate': STEEL };
+  for (; r.now() - start < 2 * HOUR_MS; r.pass(30_000)) for (const d of team) { const job = await d.job(true); if (job) { at.push(r.now()); await job.done(); } }
+  assert.ok(at.length <= 2 * TURNS && at.length > TURNS, String(at.length));
+  assert.ok(at.every((t, i) => !i || t - at[i - 1]! >= BACK_MS));
+  assert.ok(at.every((t) => at.filter((u) => u >= t && u - t < HOUR_MS).length <= TURNS));
+  r.end();
 });

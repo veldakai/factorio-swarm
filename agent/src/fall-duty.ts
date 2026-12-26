@@ -3,7 +3,8 @@
 // in the hour before, the map is opened at the field, or at the machines and up the recipe to the first step that is short; also when one field
 // stops while the others still make up for it. At most STEP_LOOKS looks at the map in one go, the rest before the next step. One board line says what is
 // wrong and where, and the nearest free agent gets the job; who is under an order gets one line. Without power there is one line about the power and no
-// job here. What was said is on the board: it holds over a restart.
+// job here. What was said is on the board: it holds over a restart. A job that ended, or was cut off, without anybody at the place and without the number
+// rising is given again, to somebody else first.
 // Drills without ore that somebody can see are the drill duty's (drill-duty.ts); neither takes a field the other has.
 import { fallsOf, fieldFalls, fieldSaid, GOODS, judgeField, lookAtFields, rateNow, readMines, type Digger, type Fall, type FieldFall, type FieldHands, type FieldLook, type Gate } from '../../rig/src/ore-falls.ts';
 import { isWanted, productFall, productNow, PRODUCTS, whyFell, type Steps, type Why } from '../../rig/src/product-falls.ts';
@@ -37,6 +38,15 @@ export const STEP_LOOKS = 2;
 export const REST_MS = 10 * 60_000;
 /** A field that stands is said again after this, while a machine stands for want of the good and no new field delivers; so many times. */
 export const AGAIN_MS = 20 * 60_000, AGAIN = 3;
+/** So long after somebody took a job, and nobody was at the place and the number did not rise, it is given again: first to another agent that does not hold
+ *  the fighter's role, after twice the time to whoever is free. While its task goes on it is that agent's (the claim). */
+export const BACK_MS = 5 * 60_000;
+/** One good or field is a job at most so often in an hour, whoever takes it and however often it is said. */
+export const TURNS = 3, HOUR_MS = 60 * 60_000;
+/** This near to the machines or drills of the line, or to where it says the missing thing is made, is there. */
+export const THERE_TILES = 40;
+/** The number rose when this share of what was lost is back. */
+export const RISE = 0.25;
 /** At this share of the old rate a product is back. */
 const BACK = 0.75;
 const RAW = new Set([...GOODS.items, ...GOODS.fluids]);
@@ -68,7 +78,7 @@ export const fallHandsOf = (p: FieldHands & Pick<Player, 'self'>, flows: FallHan
   },
   said: async (f) => { if (memory) fieldSaid(memory, f, { tick: (await p.self()).tick, wall: Date.now() }); },
 });
-type FallBoard = Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders' | 'stocks'>;
+type FallBoard = Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders' | 'stocks' | 'combat'>;
 export type FallDutyOptions = { agent: string; hands: FallHands; board: FallBoard; tick: () => Promise<number>; trouble?: () => boolean; now?: () => number };
 
 /** What a line is about: a good, one field of a good, everything at once, the power. */
@@ -94,8 +104,8 @@ function whyLine(w: Why, room = Infinity): string {
 }
 
 /** cause: the good that is short in the end, itself for a raw one. text: of a product, how it hangs together. */
-type Report = { at: number; before: number; cause: string; text?: string; field?: { at: Pos; count: number; of: number; name: string; state: string; guess: boolean; rest: string } };
-type Story = { report?: Report; /** How often it was said since it was over, and first when. */ times: number; first: number; /** When it was over. */ ended?: number; /** Who went there for that report and has not said that he is done. */ on?: { agent: string; at: number }; went: boolean; offered: boolean; over: boolean };
+type Report = { at: number; /** The rate a minute when it was said; undefined: the line names none of its own. */ now?: number; before: number; cause: string; text?: string; field?: { at: Pos; count: number; of: number; name: string; state: string; guess: boolean; rest: string } };
+type Story = { report?: Report; /** How often it was said since it was over, and first when. */ times: number; first: number; /** When it was over. */ ended?: number; /** Who went there for that report and has not said that he is done. */ on?: { agent: string; at: number }; went: boolean; /** Since it was last taken: somebody was at the place, the number rose. */ there: boolean; rises: boolean; /** Everybody who took it, the last one last. */ turns: { agent: string; at: number }[]; offered: boolean; over: boolean };
 /** The state that a line tells of. */
 const stateOf = (text: string) => Object.keys(SAYS).find((k) => text.startsWith(SAYS[k]!)) ?? 'other';
 /** What the board says, by what it is about. */
@@ -104,14 +114,16 @@ function stories(board: Pick<Board, 'events'>): Map<string, Story> {
   for (const m of board.events('message')) {
     const x = String(m.text).match(LINE);
     if (!x) continue;
-    const key = x[1] ?? POWER, text = x[3]!, s = all.get(key) ?? { times: 0, first: 0, went: false, offered: false, over: false };
+    const key = x[1] ?? POWER, text = x[3]!, s = all.get(key) ?? { times: 0, first: 0, went: false, there: false, rises: false, turns: [], offered: false, over: false };
     all.set(key, s);
     const f = text.match(FIELD);
     if (/^over/.test(text)) { s.over = true; s.ended = m.at; }
-    else if (/ goes there\.$/.test(text)) { s.on = { agent: text.slice(0, -' goes there.'.length), at: m.at }; s.went = true; }
-    else if (/ is done there\.$/.test(text)) delete s.on;
+    else if (/ goes there\.$/.test(text)) { s.on = { agent: text.slice(0, -' goes there.'.length), at: m.at }; s.turns.push(s.on); s.went = true; s.there = s.rises = s.offered = false; }
+    else if (/ is done there\.$| left it undone\.$/.test(text)) delete s.on;
+    else if (/ is there\.$/.test(text)) s.there = true;
+    else if (/^it rises, /.test(text)) s.rises = true;
     else if (/^offered to /.test(text)) s.offered = true;
-    else Object.assign(s, { times: s.over ? 1 : s.times + 1, first: s.over || !s.times ? m.at : s.first, over: false, went: false, offered: false, report: { at: m.at, before: Number(text.match(/, (\d+) (?:before|at best)/)?.[1] ?? 0), cause: text.match(CAUSE)?.[1] ?? goodOf(key), ...(CAUSE.test(text) ? { text } : {}),
+    else Object.assign(s, { times: s.over ? 1 : s.times + 1, first: s.over || !s.times ? m.at : s.first, over: false, went: false, there: false, rises: false, offered: false, report: { at: m.at, ...(/^\d+ a minute, /.test(text) ? { now: parseInt(text) } : {}), before: Number(text.match(/, (\d+) (?:before|at best)/)?.[1] ?? 0), cause: text.match(CAUSE)?.[1] ?? goodOf(key), ...(CAUSE.test(text) ? { text } : {}),
       ...(f ? { field: { at: { x: +f[1]!, y: +f[2]! }, count: +f[3]!, of: +f[4]!, name: f[5]!, state: stateOf(f[6]!), guess: /nobody knows/.test(f[6]!), rest: f[6]! } } : {}) } });
   }
   return all;
@@ -144,7 +156,7 @@ const jobText = (good: string, r: Report & { field: NonNullable<Report['field']>
   `Look at production (look_production, 1m) at the end: ${plain(good)} was ${r.before} a minute before. Then call finish_task with status done, or failed with the reason.`,
 ].join('\n');
 
-export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and this agent is the one to take it. No model call and no walking here. */ job(): Promise<DrillJob | undefined>;
+export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and this agent is the one to take it. waits: its open orders all wait, so it has nothing else to do. No model call and no walking here. */ job(waits?: boolean): Promise<DrillJob | undefined>;
   /** Before a step: looks when the team is due to, and gives an agent under an order one line about a fall nobody took for OFFER_MS. */ offer(): Promise<string | undefined>;
   /** The agent is on another surface. */ moved(): void } {
   const trouble = o.trouble ?? recentTrouble, now = o.now ?? Date.now;
@@ -152,9 +164,27 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
   /** Falls that are none (the users stand, the belt is full, nobody lacks it), by good: until when the map is not opened for them again. */
   const quiet = new Map<string, number>();
   const rest = (key: string, ms: number) => { quiet.set(key, now() + ms); };
+  /** The job this agent's task is about now, and the places where it is there. */
+  let mine: { key: string; places: Pos[]; there: boolean } | undefined, checked = false;
   const say = async (key: string, text: string) => { await o.board.message(o.agent, 'all', `${key === POWER ? 'Power down' : `${key === ALL || RAW.has(goodOf(key)) ? 'Ore' : 'Product'} fall, ${key}`}: ${text}`, await o.tick(), true); };
   const attackSince = async (minutes: number, near?: Pos) => (await o.board.stocks(o.agent, (b) => b.hot.map((h) => ({ ...h }))))
     .find((h) => now() - h.at <= (minutes + 2) * 60_000 && (!near || Math.hypot(h.x - near.x, h.y - near.y) <= ATTACK_TILES));
+  /** Says once that this agent is at the place of its job. */
+  const arrived = async () => {
+    if (!mine || mine.there) return;
+    const me = (await o.hands.self()).position;
+    if (!mine.places.some((p) => Math.hypot(p.x - me.x, p.y - me.y) <= THERE_TILES)) return;
+    await say(mine.key, `${o.agent} is there.`);
+    mine.there = true;
+  };
+  /** A job that this agent had when its process ended, or when it left the planet, is nobody's: it is open again. */
+  const letGo = async () => {
+    if (checked) return;
+    const had = [...stories(o.board)].filter(([, s]) => s.on?.agent === o.agent && now() - s.on.at < JOB_MS);
+    for (const [key] of had) await say(key, `${o.agent} left it undone.`);
+    if (had.length) await o.board.claimFuel(o.agent, [JOB_KEY], 0);
+    checked = true;
+  };
   const running = (s: Story | undefined, ms = SAY_MS) => !!s?.report && !s.over && now() - s.report.at < ms;
   const due = (key: string) => !running(stories(o.board).get(key)) && now() >= (quiet.get(key) ?? 0);
 
@@ -200,12 +230,14 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     const { falls, together } = fallsOf(Object.fromEntries(Object.entries(graph).filter(([good]) => !products.includes(good))));
     const less = products.flatMap((good) => (graph[good] && productFall(good, graph[good].made)) ?? []).sort((a, b) => b.minutes - a.minutes);
     for (const [key, s] of stories(o.board)) {
-      if (!s.report || s.over || falls.some((f) => f.good === key)) continue;
-      const f = graph[key], at = s.report.field?.at;
+      if (!s.report || s.over) continue;
+      const f = graph[key], at = s.report.field?.at, { now: low, before } = s.report, rate = f ? (products.includes(key) ? productNow(f.made) : rateNow(f)) : 0;
+      if (s.went && !s.there && !s.rises && low !== undefined && rate < before * BACK && rate >= low + (before - low) * RISE) { await say(key, `it rises, ${Math.round(rate)} a minute.`); continue; }
+      if (falls.some((x) => x.good === key)) continue;
       if (key === POWER) { if (!mines.dark && !falls.length && !less.length) await say(key, 'over.'); }
       else if (key === ALL) { if (!falls.length) await say(key, 'over.'); }
       else if (key !== goodOf(key)) { if (at && mines.runs.some((r) => r.good === goodOf(key) && Math.hypot(r.x - at.x, r.y - at.y) <= SAME_FIELD)) await say(key, 'over, the field delivers.'); }
-      else if (f && products.includes(key) ? productNow(f.made) >= s.report.before * BACK : f && rateNow(f) >= s.report.before / 2) await say(key, `over, ${Math.round(products.includes(key) ? productNow(f!.made) : rateNow(f))} a minute.`);
+      else if (f && rate >= before * (products.includes(key) ? BACK : 0.5)) await say(key, `over, ${Math.round(rate)} a minute.`);
     }
     const story = (key: string) => stories(o.board).get(key), since = (at: number | undefined) => at !== undefined && now() - at < REST_MS;
     /** The power is down, or came back a moment ago: what still falls hangs on it. */
@@ -298,9 +330,11 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
   /** The falls this agent may take now, the nearest first. */
   const open = async (wait: number) => {
     const me = (await o.hands.self()).position, near = (a: Pos) => Math.hypot(a.x - me.x, a.y - me.y);
+    const fighter = o.board.combat()?.by; // also when he takes the team's work meanwhile: an attack calls him away first
     return [...stories(o.board)].flatMap(([key, s]) => {
-      const f = s.report?.field, good = goodOf(key);
-      if (!f || ['other', 'power'].includes(f.state) || s.over || s.went || (s.on && now() - s.on.at < JOB_MS)) return [];
+      const f = s.report?.field, good = goodOf(key), last = s.turns.at(-1);
+      if (last && now() - last.at < BACK_MS * (s.went && [last.agent, fighter].includes(o.agent) ? 2 : 1)) return [];
+      if (!f || ['other', 'power'].includes(f.state) || s.over || (s.went && (s.there || s.rises)) || (s.on && now() - s.on.at < JOB_MS)) return [];
       const age = now() - s.report!.at;
       if (age < wait + near(f.at) * MS_PER_TILE || age > SAY_MS + WATCH_MS || (/dry|unseen/.test(f.state) && fieldNamed(o.board, f.at, SAME_FIELD, now()))) return [];
       const name = `${plain(good)[0]!.toUpperCase()}${plain(good).slice(1)}`, rest = `Field at ${place(f.at)}: ${f.count} of ${f.of} ${f.name} ${f.rest}`;
@@ -308,19 +342,31 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     }).sort((a, b) => near(a.report.field.at) - near(b.report.field.at));
   };
   return {
-    job: async () => {
-      if (trouble() || (!task && now() - asked < ASK_MS) || (await o.board.orders(o.agent)).length || underAttack(await o.hands.combat())) return undefined;
+    job: async (waits = false) => {
+      await letGo();
+      if (trouble() || (!task && now() - asked < ASK_MS)) return undefined;
+      const orders = await o.board.orders(o.agent);
+      if (orders.length && (!waits || orders.some((p) => FIGHT.test(p.text))) || underAttack(await o.hands.combat())) return undefined;
       asked = now();
       await watch();
-      const x = (await open(0))[0];
+      const x = (await open(0)).find((y) => y.s.turns.filter((t) => now() - t.at < HOUR_MS).length < TURNS);
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
       const trip = trips;
       await say(x.key, `${o.agent} goes there.`);
-      return { text: jobText(x.good, x.report, x.line), done: async () => {
-        try { if (trip === trips) await afterAct(o.board, 'fall job over', () => say(x.key, `${o.agent} is done there.`)); } finally { await o.board.claimFuel(o.agent, [JOB_KEY], 0).catch(() => []); } // it lapses by itself
-      } };
+      const from = x.report.field.rest.match(/ (?:made|enough) at (-?[\d.]+), (-?[\d.]+)/);
+      mine = { key: x.key, places: [x.report.field.at, ...(from ? [{ x: +from[1]!, y: +from[2]! }] : [])], there: false };
+      const end = async (how: string) => {
+        try {
+          if (trip !== trips) return; // on another planet now, whose board page this is not
+          await arrived().catch(() => {}); // dead, or nothing to read: then nobody was seen there
+          await afterAct(o.board, 'fall job over', () => say(x.key, `${o.agent} ${how}.`));
+        } finally { mine = undefined; await o.board.claimFuel(o.agent, [JOB_KEY], 0).catch(() => []); } // it lapses by itself
+      };
+      return { text: jobText(x.good, x.report, x.line), done: () => end('is done there'), left: () => end('left it undone') };
     },
     offer: async () => {
+      await letGo();
+      await arrived();
       if (trouble() || (!task && now() - stepped < ASK_MS) || underAttack(await o.hands.combat())) return undefined;
       stepped = now();
       await watch();
@@ -332,6 +378,6 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       await o.board.claimFuel(o.agent, [JOB_KEY], 0);
       return `${x.line} Nobody is free. Your order stays first; when it allows: ${cure(x.report.cause, x.report.field)}`;
     },
-    moved: () => { trips++; quiet.clear(); task = undefined; watched = asked = stepped = -Infinity; },
+    moved: () => { trips++; quiet.clear(); task = mine = undefined; checked = false; watched = asked = stepped = -Infinity; },
   };
 }

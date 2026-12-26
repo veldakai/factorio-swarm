@@ -459,8 +459,9 @@ and gives one agent's model the job (`agent/src/drill-duty.ts`, `rig/src/dry-dri
 | Another planet | The drills known of the one left are forgotten; a job that ends elsewhere says nothing |
 | Says | One board line per field in 30 minutes: how many of how many drills, which ore, where |
 | Job (`--stay`) | The nearest free agent on that planet, 0.2 s per tile after the line. The text names the call: `build_mine` with `move_empty`, first as a dry run |
+| Orders that all wait | An agent whose open orders all wait, none of them a fight, takes the job before it stands or parks |
 | Nobody free | After 5 minutes one line before a step of an agent under an order that is no fight, once in 30 minutes. The order stays first |
-| At most | One such job on a planet at a time, held for 45 minutes (a task ends after 30) or until its turn is over; two tries for a field in an hour |
+| At most | One such job on a planet at a time, held for 45 minutes (a task ends after 30) or until its turn is over or cut off; two tries for a field in an hour |
 | Restart in the middle of a move | The agent is told once, before a step: how many drills of the move are in its bag, where they stood, and the call that goes on |
 | Never above | An attack, a rebuild, a belt jam, an order |
 
@@ -483,7 +484,9 @@ out of sight and is then seen, and the line about the power, are proven on a lab
 | Power | Drills or machines of a fall have low or no power: one line for all goods, no line of an ore, no job here. Goods that still fall in the 10 minutes after it are not said |
 | All at once | Every steady good fell within 2 minutes: one line names the attack, or that the cause was not seen; no job |
 | Job (`--stay`) | The nearest free agent, 0.2 s per tile after the line. No ore: `build_mine` with `move_empty`. Full output while the users go short: follow the belt or pipe, `clear_belt`. Out of sight: walk there and look; when the drills are then seen empty, a new line and the job of moving them |
-| Nobody free | After 5 minutes one line before a step of an agent under an order that is no fight |
+| Orders that all wait | An agent whose open orders all wait, none of them a fight, takes such a job before it stands or parks. The orders stand beside the job in the prompt |
+| Nobody went | The job ended or was cut off (a new order, a death, a restart), nobody came within 40 tiles of the place or of where the missing thing is made, and the number did not win back a quarter of the loss: 5 minutes after it was taken it is given again. First to another agent that does not hold the fighter's role, after 10 minutes also to the first one or the fighter. While its task goes on it stays with that agent. At most 3 jobs in an hour for one line |
+| Nobody free | After 5 minutes one line before a step of an agent under an order that is no fight; once more after a job that nobody went to |
 | Beside the drill duty | A field one of the two has given out is not given out by the other |
 | Not seen | A field that runs dry under the fog while no machine in sight lacks its ore. A product whose users nobody sees. A dip shorter than 3 minutes can fall between two looks |
 

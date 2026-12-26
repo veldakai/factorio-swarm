@@ -119,8 +119,9 @@ export type DriverOptions = {
   gaps?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
   /** The job of clearing a reported belt jam (agent/src/belt-duty.ts), when it is this agent's. Stay mode only. */
   jam?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
-  /** The job of moving drills off mined-out ground (agent/src/drill-duty.ts), when it is this agent's; on every planet. Stay mode only. */
-  drills?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
+  /** The job of moving drills off mined-out ground (agent/src/drill-duty.ts) or of a good that fell (fall-duty.ts), when it is this agent's; on every planet.
+   *  waits: every open order of the agent waits, so the job is taken before it stands. left: the task was cut off. Stay mode only. */
+  drills?: (waits: boolean) => Promise<{ text: string; done(): Promise<void>; left?(): Promise<void> } | undefined>;
   /** The team's job for the step that holds science back (agent/src/science.ts), when it is this agent's. Stay mode only. */
   science?: () => Promise<ScienceJob | undefined>;
   /** The job of filling the research queue (agent/src/research-duty.ts), when it is this agent's turn. Stay mode only. */
@@ -1038,8 +1039,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
 
   /** A turn for the team, as Team.helpTurn or Team.waitTurn gave it. */
-  const assist = async (kind: 'help' | 'wait_work', job: Extract<HelpTurn, { kind: 'model' }>, attributes: Attrs): Promise<TurnResult> => {
-    const r = await modelTurn(kind, [...await firstJobs(), job.text, ...await openDuties(false)].join('\n'), { // the owner's order stands first
+  const assist = async (kind: 'help' | 'wait_work', job: Extract<HelpTurn, { kind: 'model' }>, attributes: Attrs, /** The orders wait: they stand beside the job, not before it. */ beside = false): Promise<TurnResult> => {
+    const r = await modelTurn(kind, [...(beside ? [] : await firstJobs()), job.text, ...(beside ? ordersBeside(await orderTexts()) : []), ...await openDuties(false)].join('\n'), { // the owner's order stands first
       attributes: { ...attributes, 'swarm.team_help_job': job.job, 'swarm.team_help_turn': ++helpTurns },
       ...(job.free ? { free: { state: kind === 'help' ? 'idle' : 'waiting', ...job.free } } : {}) });
     const died = r.kind === 'died' && job.job === 'carry'; // a try of that job, which would else come back for ever
@@ -1071,8 +1072,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (text) { await assist('help', { kind: 'model', job: 'generic', text }, { 'swarm.team_rebuild': true }); return true; }
     const jam = o.stay && !killed ? await o.jam?.().catch(() => undefined) : undefined;
     if (jam) { await assist('help', { kind: 'model', job: 'generic', text: jam.text, done: () => jam.done() }, { 'swarm.team_belt_jam': true }); return true; }
-    const dry = o.stay && !killed ? await o.drills?.().catch(() => undefined) : undefined;
-    if (dry) { await assist('help', { kind: 'model', job: 'generic', text: dry.text, done: () => dry.done() }, { 'swarm.team_dry_drills': true }); return true; }
+    const waits = !!o.drills && !!o.stay && !killed && !await orderDue(), dry = o.stay && !killed ? await o.drills?.(waits).catch(() => undefined) : undefined;
+    if (dry) {
+      const r = await assist('help', { kind: 'model', job: 'generic', text: dry.text, done: () => dry.done() }, { 'swarm.team_dry_drills': true }, waits);
+      if (!ranItsCourse(r) && !killed) await dry.left?.().catch(() => {}); // a new order, a death: nobody is on it now
+      return true;
+    }
     const research = o.stay && !killed ? await o.research?.().catch(() => undefined) : undefined;
     if (research) await assist('help', { kind: 'model', job: 'generic', text: research }, { 'swarm.team_research_queue': true });
     return !!research;
