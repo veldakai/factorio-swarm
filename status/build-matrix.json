@@ -3117,9 +3117,11 @@
         {
           "id": "keep-only-supply-1",
           "title": "Picking up an inserter that is the only supply of machines warns first; the belt-blocked notice no longer points at it",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "second review of keep-only-supply-2"
+          "note": "second review of keep-only-supply-2",
+          "loadable": true,
+          "loadableAt": "dcebde9d79a29f0070670790b1c9e6f49219a867"
         },
         {
           "id": "craft-ready-parts-1",
