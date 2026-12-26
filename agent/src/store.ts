@@ -26,27 +26,72 @@ export async function lookAtStore(h: StoreHands, read: typeof readRobots = readR
   try { return await networksOf(h, read); } finally { await h.closeMap?.(); }
 }
 
-const holds = (n: RobotView['networks'][number], item: string): number => n.items.reduce((s, i) => s + (i.name === item ? i.count : 0), 0);
+/** So long the numbers of a look serve the code that asks beside other work, and so long it opens no map again (game ticks). */
+export const STORE_TICKS = 5 * 3600;
+const looked = new WeakMap<Memory, { v: RobotView; tick: number; surface: string }>();
+/** Keeps what a look with the map open showed (look_robots too), for this run only. One that left roboports out does not show who reaches a place. */
+export function noteStore(memory: Memory | undefined, v: RobotView, tick: number): void {
+  if (memory && !v.omitted?.ports) looked.set(memory, { v, tick, surface: memory.surface });
+}
+const young = (memory: Memory | undefined, tick: number): RobotView | undefined => { const l = memory && looked.get(memory); return l && l.surface === memory!.surface && tick >= l.tick && tick - l.tick < STORE_TICKS ? l.v : undefined; };
+/** The networks for an answer to the agent: the last look on this planet when it is younger than STORE_TICKS, else one with the map open. */
+async function seenOrLook(h: StoreHands, tick: number, read: typeof readRobots = readRobots): Promise<RobotView | undefined> {
+  const memory = (h.looks as { memory?: Memory } | undefined)?.memory, seen = young(memory, tick);
+  if (seen) return seen;
+  const v = await lookAtStore(h, read).catch(() => undefined);
+  if (v) noteStore(memory, v, tick);
+  return v;
+}
+/** The same for code that asks beside other work: the last look, else one with the map open, at most one in that time. quiet runs a look when hands and screen are free. */
+export function storeEyes(o: { hands: StoreHands; memory: Memory; tick: () => Promise<number>; quiet: (look: () => Promise<void>) => Promise<void> }, read: typeof readRobots = readRobots): () => Promise<RobotView | undefined> {
+  let opened = -Infinity, under: Promise<void> | undefined;
+  const last = (tick: number) => young(o.memory, tick);
+  return async () => {
+    const tick = await o.tick(), seen = last(tick);
+    if (seen || (!under && tick >= opened && tick - opened < STORE_TICKS)) return seen;
+    await (under ??= o.quiet(async () => {
+      opened = tick;
+      const v = await lookAtStore(o.hands, read);
+      if (v) noteStore(o.memory, v, tick);
+    }).finally(() => { under = undefined; }));
+    return last(tick);
+  };
+}
+
+type Net = RobotView['networks'][number];
+/** Never below 0: a network's list can say less than nothing. */
+const holds = (n: Net, item: string): number => Math.max(0, n.items.reduce((s, i) => s + (i.name === item ? i.count : 0), 0));
 /** A chest that no robot network counts. */
 export const PLAIN_CHEST = /^(wooden|iron|steel)-chest$/;
 /** How many of the item all networks together hold. */
 export const inStore = (v: RobotView, item: string): number => v.networks.reduce((s, n) => s + holds(n, item), 0);
+/** The places a text gives as x, y. */
+export const placesIn = (text: string): Pos[] => [...text.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+/** The networks whose logistic robots come to one of these places: it lies in the logistic square of a roboport of theirs that is not known to be off. */
+export function netsAt(v: RobotView, places: Pos[]): Net[] {
+  const ids = new Set(v.ports.filter((p) => p.on !== false && places.some((q) => Math.abs(p.position.x - q.x) <= p.logistic && Math.abs(p.position.y - q.y) <= p.logistic)).map((p) => p.network));
+  return v.networks.filter((n) => n.logistic.all > 0 && ids.has(n.id));
+}
+const most = (nets: Net[], item: string): Net | undefined => [...nets].sort((a, b) => holds(b, item) - holds(a, item))[0];
+/** How many of the item robots can bring to these places: what the one network holds that has most of it. */
+export const storeAt = (v: RobotView, item: string, places: Pos[]): number => { const net = most(netsAt(v, places), item); return net ? holds(net, item) : 0; };
 
-/** Where to get the item from the robots: the network that holds the most of it, and its roboport nearest to the agent. */
-export function storeLine(v: RobotView, item: string, count: number, from: Pos): string {
-  const net = v.networks.filter((n) => n.logistic.all > 0).sort((a, b) => holds(b, item) - holds(a, item))[0], n = net ? holds(net, item) : 0;
+/** Where to get the item from the robots: of these networks (else those that reach the agent) the one that holds the most of it, and its roboport nearest to the agent. */
+export function storeLine(v: RobotView, item: string, count: number, from: Pos, nets = netsAt(v, [from])): string {
+  const net = most(nets, item), n = net ? holds(net, item) : 0;
   if (!n) return '';
   const far = (p: Pos) => Math.hypot(p.x - from.x, p.y - from.y), port = v.ports.filter((p) => p.network === net!.id).sort((a, b) => far(a.position) - far(b.position))[0]?.position;
-  return `the robots' store on this planet holds ${n.toLocaleString('en-US')} ${item}: bag_request ${item} ${Math.min(n, count)}, robots bring it while you stand in that network${port ? ` (its roboport nearest to you is at ${port.x}, ${port.y})` : ''}`;
+  return `the robots' store on this planet holds ${n.toLocaleString('en-US')} ${item}: bag_request ${item} ${Math.max(1, Math.min(n, count))}, robots bring it while you stand in that network${port ? ` (its roboport nearest to you is at ${port.x}, ${port.y})` : ''}`;
 }
 
-/** What a request asks for and the store holds. enough: all of it; part: some of it. "" when nothing. */
+/** What a request asks for and the store can bring to the agent or to a place the request names. enough: one network holds all of it; part: some is there. "" when nothing. */
 export async function storeAnswer(h: StoreHands & Pick<Hands, 'self'>, text: string, read: typeof readRobots = readRobots): Promise<{ enough: string; part: string }> {
-  const v = await lookAtStore(h, read).catch(() => undefined);
+  const { position: from, tick } = await h.self(), v = await seenOrLook(h, tick, read);
   if (!v) return { enough: '', part: '' };
-  const asked = Object.entries(askedFor(text, v.networks.flatMap((n) => n.items.map((i) => i.name)))), from = (await h.self()).position;
-  const lines = asked.map(([item, n]) => storeLine(v, item, n, from)).filter(Boolean).join('; ');
-  return asked.length && asked.every(([item, n]) => inStore(v, item) >= n && storeLine(v, item, n, from)) ? { enough: lines, part: '' } : { enough: '', part: lines };
+  const asked = Object.entries(askedFor(text, v.networks.flatMap((n) => n.items.map((i) => i.name))));
+  const nets = netsAt(v, [from, ...placesIn(text)]), all = nets.find((n) => asked.every(([item, k]) => holds(n, item) >= Math.max(1, k)));
+  const lines = asked.map(([item, n]) => storeLine(v, item, n, from, all ? [all] : nets)).filter(Boolean).join('; ');
+  return asked.length && all ? { enough: lines, part: '' } : { enough: '', part: lines };
 }
 
 /** So much of an ore in store is worth a word before a mine for it is built. */
@@ -54,12 +99,12 @@ export const ORE_WORTH = 100;
 /** So few of an item are no answer to a task that ends for want of it, unless it wants no more. */
 const FEW = 5;
 
-/** The robots' store and the team's chests on this planet that hold at least so many of the item, in words; "" when none. */
-async function placesOf(h: Hands, item: string, atLeast: number, wanted: number, team?: { board: Board; agent: string }): Promise<string> {
-  const { position, tick } = await h.self(), memory = h.looks.memory as Memory, v = await lookAtStore(h as unknown as StoreHands);
+/** The robots' store that reaches the agent or a place of the text and the team's chests on this planet, where they hold at least so many of the item, in words; "" when none. */
+async function placesOf(h: Hands, item: string, atLeast: number, wanted: number, team?: { board: Board; agent: string }, text = ''): Promise<string> {
+  const { position, tick } = await h.self(), memory = h.looks.memory as Memory, v = await seenOrLook(h as unknown as StoreHands, tick), near = [position, ...placesIn(text)];
   const chests = team ? await allTeamChests(team.board, team.agent, memory, tick).catch(() => ownChests(memory)) : mergeChests([], ownChests(memory), tick);
   const at = chestsWith(chests, item.replace(/-/g, ' '), position, tick, atLeast);
-  return [v && inStore(v, item) >= atLeast ? storeLine(v, item, wanted, position) : '', at && `chests here hold it (take_from): ${at}`].filter(Boolean).join('; ');
+  return [v && storeAt(v, item, near) >= atLeast ? storeLine(v, item, wanted, position, netsAt(v, near)) : '', at && `chests here hold it (take_from): ${at}`].filter(Boolean).join('; ');
 }
 
 /**
@@ -75,7 +120,7 @@ export function namesStore(reg: ToolRegistry, maxSteps: number, team?: { board: 
       used++;
       if (name === FINISH_TOOL && i.status === 'blocked' && !refused && used * 2 < maxSteps && String(i.reason ?? '').trim()) {
         const want = needIn(i as unknown as FinishClaim), n = want?.count ?? FEW;
-        const at = want?.kind === 'item' ? await placesOf(h, want.what, Math.min(n, FEW), n, team).catch(() => '') : '';
+        const at = want?.kind === 'item' ? await placesOf(h, want.what, Math.min(n, FEW), n, team, `${i.reason} ${i.waits_for ?? ''}`).catch(() => '') : '';
         if (at) { refused = true; return { ok: false, reason: `the task goes on: ${want!.what} is there: ${at}. Get it and go on; if you cannot, call finish_task again and say why.` }; }
       }
       const r = await tool.run(h, i, ctx);

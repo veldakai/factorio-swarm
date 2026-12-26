@@ -13,7 +13,7 @@ import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { calls } from '../../src/model.ts';
 import { Ownership } from '../../src/ownership.ts';
-import { gotSomethingDone, linesLeft, MAX_ORDER_TASKS, missingIn, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, sameThing } from '../../src/order-pace.ts';
+import { gotSomethingDone, linesFree, linesLeft, MAX_ORDER_TASKS, missingIn, namesGoal, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, sameThing } from '../../src/order-pace.ts';
 import { executeRun } from '../../src/run.ts';
 import { madeAChange, Team } from '../../src/team.ts';
 import { LOOK_TOOLS, WORK_TOOLS } from '../../src/tool-work.ts';
@@ -207,7 +207,7 @@ test('tasks that get nothing done: the next after 1, 2, 5 and 5 minutes, then th
   assert.ok(r.spans.some((s) => /order p1 goes on in 2 min, sooner when there is news for it/.test(String(s.attributes['swarm.team_wait_reason']))));
 });
 
-test('what the block named ends its rest: a new item in the bag, a product in a machine; other things and messages do not', async (t) => {
+test('what the block named ends its rest: a new item in the bag, a product in a machine, a message that names the order; other things do not', async (t) => {
   const waited = async (news: (w: World, board: Board) => void) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
     try {
@@ -226,9 +226,10 @@ test('what the block named ends its rest: a new item in the bag, a product in a 
   assert.ok(await waited(say('I build walls in the west')) >= 10, 'a message about something else');
   assert.ok(await waited(put('inventory', 'me', [{ name: 'lubricant-barrel', count: 1 }])) < 4.5, 'the bag');
   assert.ok(await waited(put('at', 'foundry@1,1', { name: 'foundry', contents: [{ name: 'iron-plate', count: 5 }] })) < 4.5, 'the machine');
-  assert.ok(await waited(say('the lubricant is in the chest at 5, 5')) >= 10, 'a message is not the thing');
+  assert.ok(await waited(say('the lubricant is in the chest at 5, 5')) < 4.5, 'a message on what the order is about');
+  assert.ok(await waited(say('I make iron plates and circuits')) >= 10, 'a message on what it only lacks is not the thing');
   assert.ok(await waited(put('inventory', 'me', [{ name: 'electronic-circuit', count: 1 }])) < 4.5, 'an item named in short');
-  assert.ok(await waited(say('p1 can go on')) >= 10, 'nor one that names the order');
+  assert.ok(await waited(say('p1 can go on')) < 4.5, 'a message that names the order');
   assert.ok(await waited(put('inventory', 'me', [{ name: 'copper-plate', count: 1 }])) >= 10, 'another plate');
   assert.ok(await waited(put('at', 'foundry@1,1', { name: 'foundry', contents: [{ name: 'steel-plate', count: 5 }] })) >= 10, 'a product nobody waits for');
 });
@@ -486,4 +487,78 @@ test('while its order rests the agent is told of the other work, in its order; w
   assert.ok(one.length);
   assert.match(one[0]!.prompt, /Order p1 rests until 20 processing-unit is there, at most 10 min\. Do not work on it now\. Other work comes in this order: 1\. an attack on the base, guns without magazines; 2\. what runs out next: steel-plate \(116 made, 283 used a minute\); 3\. the pack the labs lack most\./);
   assert.ok((await go(['craft 2 foundry', 'lay the belt'])).of('p2').every((x) => !/rests until/.test(x.prompt)));
+});
+
+/** A blocked order from minute 1 on, and what is told from minute 3 on: the minutes its tasks begin. */
+async function toldAt3(t: { mock: { method: any } }, tell: (b: Board) => Promise<unknown>, chat?: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
+  try {
+    const board = new Board(dir, { now: () => Date.now() });
+    let told = false;
+    await board.message('lead', 'all', 'p1 and the foundry: read before the block', null);
+    const r = await play(t, { orders: ['craft 2 foundry'], minutes: 12, act: (order) => (order ? UNITS : { s: 5 }), meanwhile: async (w) => { if (w.min >= 3 && !told) { told = true; await tell(board); } },
+      over: (w) => ({ team: new Team({ board, agent: 'mira', charter }), inStore: async () => 0, ...(chat ? { humansSaid: async (since) => (w.min >= 3 && since < 180 ? [{ tick: 180, text: chat }] : []) } : {}) }) });
+    return r.of('p1').map((x) => x.from);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+test('a message in minute 3 that names the resting order gives it its next task in minute 3, once: of the lead, a teammate, a human in chat', async (t) => {
+  const none = async () => {};
+  for (const [who, tell, chat] of [
+    ['lead, number', (b: Board) => b.message('lead', 'mira', 'p1: take the units from the red chest', null)], ['teammate, goal', (b: Board) => b.message('juno', 'all', 'I have a foundry left over', null)],
+    ['human in chat, goal', none, 'mira the foundries can be crafted now'], ['human in chat, number', none, 'mira, p1 can go on'],
+  ] as [string, (b: Board) => Promise<unknown>, string?][]) {
+    const at = await toldAt3(t, tell, chat);
+    assert.equal(at.length, 2, `${who}: ${at}`);
+    assert.ok(at[1]! >= 3 && at[1]! < 4, `${who}: minute ${at[1]}`);
+  }
+  for (const [who, tell, chat] of [['other work', (b: Board) => b.message('juno', 'all', '100 processing units a minute are the goal', null)], ['chat on other things', none, 'nice wall in the west']] as [string, (b: Board) => Promise<unknown>, string?][])
+    assert.ok((await toldAt3(t, tell, chat)).every((x) => x < 3 || x >= 11), who);
+});
+
+test('when a message names the goal of an order', () => {
+  const x = 'p1: NOW mira: 1. Lay the belt from the smelter to the mall\n2. Craft 2 foundry';
+  for (const [text, is] of [['the foundries are ready', true], ['the belt to the mall is free of the smelter dust', true], ['I lay a pipe', false], ['mira, come here', false], ['a belt', false]] as const) assert.equal(namesGoal(x, text), is, text);
+  assert.deepEqual([namesGoal('p2: NOW mira: build a wall', 'the wall is gone'), namesGoal('p2: NOW mira: go there', 'go there')], [true, false], 'one word is enough when it has only one, none is none');
+});
+
+test('which orders are a journey or work with a ship', () => {
+  for (const [text, is] of [['travel to vulcanus', true], ['URGENT: Fly to Vulcanus with the ship Test Ship', true], ['get power up, then fly the ship to Gleba', true], ['unload the ship', true], ['unload Lab', true], ['send the platform to fulgora', true],
+    ['unload the train at the smelter', false], ['craft 2 foundry', false], ['send steel to the smelter', false], ['lay a belt', false]] as const) assert.equal(ofShip(`p1: NOW mira: ${text}`), is, text);
+});
+
+test('an order to travel or on a ship never rests after a block, on the ground either: it waits 1, 2 and 5 minutes as before', async (t) => {
+  for (const order of ['fly the ship to gleba', 'unload the ship into the chest at 5,5', 'travel to vulcanus']) {
+    const g = gaps((await play(t, { orders: [order], place: VULCANUS, minutes: 14, act: (o) => (o ? { s: 20, claim: ['blocked', 'the ship has no fuel', 'rocket-fuel 50'] } : { s: 5 }) })).of('p1'));
+    assert.ok(g.length >= 3 && g[0]! < 1.5 && g[1]! < 2.5 && g[2]! < 5.5, `${order}: ${g}`);
+  }
+});
+
+test('an hour aboard with a blocked order that names something missing: it does not rest, every arrival it may wait for gives it a task', async (t) => {
+  const over: Place = { surface: 'platform-1', platform: 'Lab', over: 'nauvis' }, flying: Place = { surface: 'platform-1', platform: 'Lab' };
+  const run = async (order: string, start: Place, board = 0) => {
+    let leg = 0;
+    const r = await play(t, { orders: [order], place: start, minutes: 60, act: () => ({ s: 30, steps: 6, claim: ['blocked', 'no steel plates in the hub', 'steel-plate 100'] }), over: () => ({ inStore: async () => { throw new Error('no map is opened aboard'); } }),
+      each: (w) => { const now = Math.floor((w.min - board) / 4); if (w.min >= board && now !== leg) { leg = now; w.at.now(leg % 2 ? flying : over); } } }); // 4 minutes on the way, 4 over the planet
+    t.diagnostic(`${order}: ${r.of('p1').length} blocks, ${r.calls} model calls, idle ${(60 - r.tasks.reduce((n, x) => n + x.to - x.from, 0)).toFixed(0)} min`);
+    return r.of('p1').map((x) => Math.round(x.from));
+  };
+  const lab = await run('build the solar panels of Lab', over);
+  assert.deepEqual(lab.slice(0, 5), [0, 8, 16, 24, 32], 'each arrival, until MAX_ORDER_TURNS as on main');
+  assert.deepEqual(await run('make 200 gears', over), [0], 'an order that waits for no arrival: once, as on main');
+  const later = await run('build the solar panels of Lab', HOME, 2); // blocked at home in minute 0, aboard from minute 2
+  assert.ok(later.slice(0, 3).some((x) => x > 2 && x <= 10), `the block of before does not hold aboard: ${later}`);
+});
+
+test('an order with several lines rests only when every open line waits for something missing', async (t) => {
+  const go = async (claim: Act['claim'], did: boolean) => gaps((await play(t, { orders: [FOUR], place: VULCANUS, minutes: 14, act: (o) => (o ? { s: 20, did, claim } : { s: 5 }), over: () => ({ inStore: async () => 0 }) })).of('p1'));
+  const all = 'Line 1 is done. Lines 2 and 3 wait for concrete, line 4 needs a tank.';
+  assert.ok((await go(['blocked', all, 'concrete 1000'], true))[0]! >= 10);
+  assert.ok((await go(['blocked', all, 'concrete 1000'], false))[0]! >= 10);
+  const some = 'Line 1 is done. Line 2 waits for concrete.';
+  const again = await go(['blocked', some, 'concrete 1000'], true);
+  assert.ok(again.length > 5 && again.every((x) => x === 0), `the same need named again: ${again}`);
+  const idle = await go(['blocked', some, 'concrete 1000'], false);
+  assert.ok(idle[0]! < 1.5 && idle[1]! < 2.5, `after a task without work: ${idle}`);
+  assert.ok((await go(['blocked', 'Line 1 is half built. Lines 2 to 4 wait for concrete.', 'concrete 1000'], false))[0]! < 1.5, 'line 1 can go on');
+  assert.deepEqual([linesFree(FOUR, all), linesFree(FOUR, 'Line 1 is half built. Lines 2 to 4 wait for concrete.').map((l) => l.n), linesFree(FOUR, 'All four lines wait for steel'), linesFree(FOUR, some).map((l) => l.n)], [[], [1], [], [3, 4]]);
 });

@@ -264,7 +264,7 @@ test('the third time gives one message, also over a restart, and the agent works
   try {
     await orderOf(dir, 'mira', 'upgrade the furnaces\nthen lay the belt');
     const act = () => ({ claim: blocked('Still no bricks, the belt waits for them.', 'stone-brick 400') });
-    const a = await play(t, dir, 'mira', { minutes: 40, act }), b = await play(t, dir, 'mira', { minutes: 40, act });
+    const a = await play(t, dir, 'mira', { minutes: 5, act }), b = await play(t, dir, 'mira', { minutes: 8, act });
     assert.ok(a.tasks.length > NAMED_ENOUGH && b.tasks.length > NAMED_ENOUGH, `${a.tasks.length} ${b.tasks.length}`);
     const said = await messages(dir);
     assert.equal(said.length, 1, said.join(' | '));
@@ -386,7 +386,12 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
     const fh = fakeHands(), memory = new Memory(), all = { free: 9, all: 9 };
     memory.moveTo('vulcanus');
     memory.remember('production_10m', 'me', { frame: '10m', rows: [{ item: 'steel-plate', produced: 116, consumed: 283 }] }, { tick, wall: Date.now() });
-    (fh.hands.looks as any).p = { name: 'mira', bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ ports: [], chests: [], networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'stone-brick', count: bricks }] }] }) }) } };
+    let map = false, quiet = 0;
+    const opened: number[] = [];
+    const self = fh.hands.self.bind(fh.hands);
+    Object.assign(fh.hands, { self: async () => ({ ...(await self()), tick }), openMap: async () => { map = true; opened.push(tick); return { ok: true, render_mode: 'chart' }; }, closeMap: async () => { map = false; return { ok: true }; } });
+    (fh.hands.looks as any).memory = memory; // as in Looks
+    (fh.hands.looks as any).p = { name: 'mira', bridge: { raw: async (q: { code?: string }) => { if (q.code?.includes('get_contents') && !map) quiet++; return { ok: true, result: JSON.stringify({ ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1 }], chests: [], networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'stone-brick', count: bricks }] }] }) }; } } };
     const orders = () => sent.filter((x) => /Your task now is this order/.test(x.text));
     const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
       sent.push({ text: JSON.stringify(req.messages[0]), tick });
@@ -403,6 +408,35 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
     const [first, second] = orders();
     assert.ok(second, `${sent.length} prompts`);
     assert.ok(second!.tick - first!.tick < 36_000, `after ${second!.tick - first!.tick} ticks`);
+    assert.equal(quiet, 0, 'the store is read with the map open only');
+    assert.ok(opened.length >= 2 && opened.slice(1).every((x, i) => x - opened[i]! >= 18_000), `the map was opened at ${opened}`);
     assert.match(sent[1]!.text, /rests until 400 stone-brick is there.*2\. what runs out next: steel-plate \(116 made, 283 used a minute\)/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a whole run: a human who names the resting order in chat gets it its next task; a teammate\'s chat line does not', { timeout: 60_000 }, async () => {
+  const waited = async (from: string): Promise<number> => {
+    const dir = tmp(), boardDir = path.join(dir, 'board'), ctl = new AbortController(), orders: number[] = [];
+    try {
+      await orderOf(boardDir, 'mira', 'upgrade the furnaces');
+      fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ ...charter, name: 'c' }));
+      let tick = 100, n = 0;
+      const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
+        if (/Your task now is this order/.test(JSON.stringify(req.messages[0]))) orders.push(tick);
+        if (orders.length > 1 || ++n > 30) ctl.abort();
+        const r = calls([['finish_task', { status: 'blocked', reason: 'Only 3 of 27 stand.', waits_for: 'stone-brick 400' }]]);
+        return { ...r, content: r.content.map((b) => ({ ...b, id: `call${n}` })), model: 'claude-sonnet-5-5' };
+      } } as never;
+      const stop = setTimeout(() => ctl.abort(), 20_000);
+      await executeRun({ agent: 'mira', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 50 }, {
+        model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(boardDir), agentNames: ['mira', 'juno'],
+        connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => (tick += 20), place: async () => ({ surface: 'vulcanus' }), onPlace: () => {},
+          heard: async (since: number) => [{ tick: 10_000, kind: 'chat', from, text: 'mira, the furnaces can go on', pings: [] }].filter((l) => tick >= 10_000 && l.tick > since) }) } as any);
+      clearTimeout(stop);
+      return (orders[1] ?? Infinity) - orders[0]!;
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  };
+  const human = await waited('hana'), mate = await waited('juno');
+  assert.ok(human >= 9000 && human < 20_000, `a human: after ${human} ticks`);
+  assert.ok(mate >= 36_000, `a teammate: after ${mate} ticks`);
 });

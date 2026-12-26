@@ -7,7 +7,9 @@ import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { withBoard } from '../../src/board-tools.ts';
 import type { Chest } from '../../src/chests.ts';
-import { inStore, lookAtStore, namesStore, ORE_WORTH, storeLine } from '../../src/store.ts';
+import { inStore, lookAtStore, namesStore, netsAt, noteStore, ORE_WORTH, STORE_TICKS, storeAt, storeEyes, storeLine } from '../../src/store.ts';
+import { robotsTool } from '../../src/robots-tool.ts';
+import { Memory } from '../../../rig/src/memory.ts';
 import { finishTask, ToolRegistry, type ToolResult } from '../../src/tools.ts';
 import type { RobotView } from '../../../rig/src/robots.ts';
 import { fakeHands } from './helpers.ts';
@@ -15,7 +17,7 @@ import { fakeHands } from './helpers.ts';
 const robots = (all: number) => ({ free: all, all });
 const view = (items: Record<string, number>, logistic = 20): RobotView => ({
   networks: [{ id: 1, construction: robots(5), logistic: robots(logistic), items: Object.entries(items).map(([name, count]) => ({ name, count })) }, { id: 2, construction: robots(5), logistic: robots(5), items: [{ name: 'calcite', count: 3 }] }],
-  ports: [{ name: 'roboport', position: { x: 100, y: 0 }, construction: 55, logistic: 25, network: 1 }, { name: 'roboport', position: { x: 40, y: 8 }, construction: 55, logistic: 25, network: 1 }, { name: 'roboport', position: { x: 2, y: 2 }, construction: 55, logistic: 25, network: 2 }],
+  ports: [{ name: 'roboport', position: { x: 100, y: 0 }, construction: 55, logistic: 25, network: 1 }, { name: 'roboport', position: { x: 20, y: 8 }, construction: 55, logistic: 25, network: 1 }, { name: 'roboport', position: { x: 2, y: 2 }, construction: 55, logistic: 25, network: 2 }],
   chests: [], omitted: { ports: 0, chests: 0 },
 });
 /** Hands whose client answers a read of the networks with this view. */
@@ -29,7 +31,7 @@ const read = (v: RobotView) => (async () => v) as never;
 test('the store says how many, how to get them and the nearest roboport of the network that has most', () => {
   const v = view({ calcite: 2400 });
   assert.equal(inStore(v, 'calcite'), 2403);
-  assert.equal(storeLine(v, 'calcite', 200, { x: 0, y: 0 }), "the robots' store on this planet holds 2,400 calcite: bag_request calcite 200, robots bring it while you stand in that network (its roboport nearest to you is at 40, 8)");
+  assert.equal(storeLine(v, 'calcite', 200, { x: 0, y: 0 }), "the robots' store on this planet holds 2,400 calcite: bag_request calcite 200, robots bring it while you stand in that network (its roboport nearest to you is at 20, 8)");
   assert.match(storeLine(v, 'calcite', 9000, { x: 0, y: 0 }), /bag_request calcite 2400,/);
   assert.equal(storeLine(v, 'coal', 5, { x: 0, y: 0 }), '');
   assert.match(storeLine(view({ calcite: 2400 }, 0), 'calcite', 5, { x: 0, y: 0 }), /holds 3 calcite/, 'a network without logistic robots brings nothing');
@@ -60,8 +62,8 @@ test('board_request: not sent while the store holds all of it; in the same words
   assert.equal(no.ok, false);
   assert.match(no.reason, /^not sent: the robots' store on this planet holds 2,400 calcite: bag_request calcite 500/);
   assert.equal(await open(), 0);
-  const other = await ask.run(f.hands, { text: 'need: 2403 calcite at the foundries' });
-  assert.equal(other.ok, false, 'exactly all there is');
+  const other = await ask.run(f.hands, { text: 'need: 2400 calcite at the foundries' });
+  assert.equal(other.ok, false, 'exactly all the one network holds');
   const again = await ask.run(f.hands, { text: 'need: 500 calcite at the foundries' }) as ToolResult & { in_store: string };
   assert.equal(again.ok, true);
   assert.match(again.in_store, /2,400 calcite/);
@@ -98,3 +100,57 @@ test('finish_task blocked for want of what lies there is refused once a task, no
   await board.chests('juno', () => [{ ...chest({ 'steel-plate': 400 }), tick: 1 }]);
   assert.match((await end({ status: 'blocked', reason: 'x', waits_for: 'steel-plate 100' }, namesStore(mine(), 20, team))).reason!, /chests here hold it \(take_from\): 400 steel-plate in the steel-chest at 9, 0/);
 }));
+
+/** Two networks far from each other: 1 round 0, 0 and 2 round 500, 0. */
+const apart = (one: Record<string, number>, two: Record<string, number>): RobotView => {
+  const v = view(one);
+  v.networks[1]!.items = Object.entries(two).map(([name, count]) => ({ name, count }));
+  v.ports = [{ ...v.ports[0]!, position: { x: 0, y: 0 }, network: 1 }, { ...v.ports[0]!, position: { x: 500, y: 0 }, network: 2 }];
+  return v;
+};
+
+test('only a network whose robots come to the agent or to the place counts, up to the edge of the logistic square; never below 0', () => {
+  const v = apart({ coal: 40 }, { coal: 900 });
+  assert.deepEqual([[0, 0], [25, 25], [25.5, 0], [500, 0]].map(([x, y]) => storeAt(v, 'coal', [{ x: x!, y: y! }])), [40, 40, 0, 900]);
+  assert.equal(storeAt(v, 'coal', [{ x: 0, y: 0 }, { x: 490, y: 0 }]), 900, 'the most one of them holds, no sum');
+  assert.deepEqual(netsAt({ ...v, ports: v.ports.map((p) => ({ ...p, on: false })) }, [{ x: 0, y: 0 }]), [], 'a roboport without power');
+  const less = apart({ 'iron-plate': -30 }, {});
+  assert.deepEqual([storeAt(less, 'iron-plate', [{ x: 0, y: 0 }]), inStore(less, 'iron-plate'), storeLine(less, 'iron-plate', 5, { x: 0, y: 0 })], [0, 0, '']);
+});
+
+test('board_request is held back only when one network that comes there holds all that is asked', () => withTeam(async (board) => {
+  const go = async (v: RobotView, text: string) => await withBoard(new ToolRegistry(), board, 'mira', async () => T).tools.get('board_request')!.run(hands(() => v).hands, { text }) as { ok: boolean; reason?: string; in_store?: string };
+  const far = await go(apart({}, { calcite: 900 }), 'need: 500 calcite at the foundries');
+  assert.deepEqual([far.ok, far.in_store], [true, undefined], 'the network is 500 tiles away');
+  assert.match((await go(apart({}, { calcite: 900 }), 'need: 501 calcite in the chest at 490.5,3.5')).reason!, /^not sent: .*holds 900 calcite: bag_request calcite 501/, 'it comes to the chest asked for');
+  const halves = await go(apart({ calcite: 300 }, { calcite: 300 }), 'need: 502 calcite in the chest at 490.5,3.5');
+  assert.equal(halves.ok, true, 'two halves in two networks');
+  assert.match(halves.in_store!, /^a part of it is there meanwhile: .*300 calcite/);
+  const two = await go(apart({ calcite: 900 }, { coal: 900 }), 'need: 503 calcite and 503 coal in the chest at 490.5,3.5');
+  assert.equal(two.ok, true, 'each network holds one of the two items');
+  const none = await go(apart({ 'iron-plate': -30 }, {}), 'need: 30 iron plates');
+  assert.deepEqual([none.ok, none.in_store], [true, undefined]);
+}));
+
+test('for code beside other work the map is opened once in five minutes at most, not when look_robots was used, and not while hands or screen are busy', async () => {
+  let tick = 100, n = 7, busy = false;
+  const memory = new Memory(), f = hands(() => apart({ coal: n }, {})), opens = () => f.calls.filter((c) => c[0] === 'openMap').length, coal = async () => { const v = await eyes(); return v && storeAt(v, 'coal', [{ x: 0, y: 0 }]); };
+  (f.hands.looks as any).memory = memory; // the hands of an agent keep what they look at here
+  const eyes = storeEyes({ hands: f.hands as never, memory, tick: async () => tick, quiet: async (look) => { if (!busy) await look(); } });
+  assert.deepEqual([await coal(), opens()], [7, 1]);
+  assert.deepEqual(f.calls.map((c) => c[0]), ['openMap', 'closeMap'], 'the gesture, and closed again');
+  n = 9; tick += STORE_TICKS - 1;
+  assert.deepEqual([await coal(), opens()], [7, 1]);
+  tick++; busy = true;
+  assert.deepEqual([await coal(), opens()], [undefined, 1], 'busy: not known, and no map');
+  busy = false;
+  assert.deepEqual([await Promise.all([coal(), coal()]), opens()], [[9, 9], 2], 'two that ask at once share one look');
+  tick += STORE_TICKS;
+  await robotsTool(async () => apart({ coal: 50 }, {})).run({ ...f.hands, looks: f.hands.looks, self: async () => ({ tick }) } as never, {});
+  const before = opens();
+  assert.deepEqual([await coal(), opens()], [50, before], 'look_robots has shown it');
+  memory.moveTo('vulcanus');
+  assert.deepEqual([await coal(), opens()], [9, before + 1], 'another planet is another store');
+  noteStore(memory, { ...apart({ coal: 1 }, {}), omitted: { ports: 3, chests: 0 } }, tick);
+  assert.equal(await coal(), 9, 'a look that left roboports out does not say who comes to a place');
+});

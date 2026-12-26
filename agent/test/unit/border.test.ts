@@ -514,7 +514,7 @@ test('in the driver: an order that waits after a task without effect gives the b
       agent: 'a1', charter: { name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] },
       memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => Math.floor(clock.ms * 0.06) }, signal: ac.signal, stay: {}, sleep: pass, combat: w.loop,
       orders: async () => ['p1: NOW a1: send steel to the moon'], orderNotes: () => [], orderEnded: async () => {},
-      runOne: async (prompt: string) => { tasks.push(/Your task now is this order/.test(prompt) ? 'order' : prompt.startsWith('Combat role') ? 'border' : 'other'); await pass(60_000); return { kind: 'done', steps: 3, costUsd: 0, text: '', claim: { status: 'blocked', reason: 'no steel' }, messages }; },
+      runOne: async (prompt: string) => { tasks.push(/Your task now is this order/.test(prompt) ? 'order' : prompt.startsWith('Combat role') ? 'border' : 'other'); await pass(60_000); return { kind: 'done', steps: 3, costUsd: 0, text: '', claim: did ? { status: 'goes_on', reason: 'half of it is sent' } : { status: 'blocked', reason: 'no steel' }, messages }; },
     } as unknown as DriverOptions);
     return tasks;
   };

@@ -466,8 +466,8 @@ test('driver: an agent whose only order rests takes the job; before that it does
   const turns = await simulate(s, ['pax'], { turnMs: 2 * MIN, forMs: 60 * MIN, order: true });
   const orders = turns.filter((t) => t.what === 'order'), first = turns.find((t) => t.what === 'job')!;
   assert.ok(first, turns.map((t) => t.what).join());
-  assert.equal(orders.filter((t) => t.at < first.at).length, 5, turns.map((t) => t.what).join());
-  const rests = orders[4]!.at + 2 * MIN;
+  assert.equal(orders.filter((t) => t.at < first.at).length, 1, turns.map((t) => t.what).join()); // its task ends as blocked
+  const rests = orders[0]!.at + 2 * MIN;
   assert.ok(first.at >= rests && first.at < rests + ORDER_REST_TICKS / 60 * 1000);
   s.end();
 });

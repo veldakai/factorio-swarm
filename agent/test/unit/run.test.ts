@@ -286,7 +286,7 @@ test('the run wires the science line of the team, with the stock of the robots\'
     fs.mkdirSync(path.join(dir, 'charters'));
     fs.writeFileSync(path.join(dir, 'charters', 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'g', title: 't', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } }] }));
     const fh = fakeHands(), memory = new Memory(), now = { tick: 90, wall: Date.now() }, all = { free: 9, all: 9 };
-    const v = { ports: [], chests: [], omitted: { ports: 0, chests: 0 }, networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'calcite', count: 2400 }, { name: 'automation-science-pack', count: 7 }] }] };
+    const v = { ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1 }], chests: [], omitted: { ports: 0, chests: 0 }, networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'calcite', count: 2400 }, { name: 'automation-science-pack', count: 7 }] }] };
     (fh.hands.looks as any).p = { name: 'a1', bridge: { raw: async () => ({ ok: true, result: JSON.stringify(v) }) } };
     memory.remember('research', 'me', { name: 'logistics', progress: 0.1 }, now);
     memory.remember('production_10m', 'me', { frame: '10m', rows: [{ item: 'automation-science-pack', produced: 5, consumed: 9 }] }, now);

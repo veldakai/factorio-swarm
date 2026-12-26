@@ -31,7 +31,7 @@ import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
 import { bodyPlaces, namesChests } from './chest-hint.ts';
 import { bagDuty, robotsBring } from './bag-duty.ts';
-import { inStore, namesStore, networksOf, PLAIN_CHEST } from './store.ts';
+import { inStore, namesStore, networksOf, PLAIN_CHEST, storeAt, storeEyes, type StoreHands } from './store.ts';
 import { BagLog, teamBodies } from './bodies.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
@@ -393,6 +393,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
   const quietLook = (look: (f: Frame) => Promise<void>) => productionLook({ self: () => hands.self(), routine: () => routines > 0, trouble: () => recentTrouble(), ...(read ? { combat: read } : {}), look });
   const coldLook = quietLook(async (f) => { await hands.looks.production(f, { refresh: true }); });
+  // The robots' store for an order that rests: the last look at it, else one with the map open, when hands and screen are free.
+  const storeSeen = conn.memory && conn.tick ? storeEyes({ hands: hands as unknown as StoreHands, memory: conn.memory, tick: conn.tick, quiet: (look) => quietLook(look)(['10m']) }) : undefined;
   let science: ScienceDuty | undefined;
   if (a.team && d.board && conn.memory && conn.tick) {
     const recipes = loadGameData().recipes;
@@ -765,7 +767,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         where: async () => (await hands.self()).position,
         outgrown: async () => Math.max(stageOfBase(chain, memory, await tick()), d.agentDir && gameId && a.team ? teamStage(d.agentDir, (d.agentNames ?? []).filter((n) => n !== a.agent), gameId, chain) : 0) > stage,
         ...(team_ ? { chests: async () => allTeamChests(team_, a.agent, memory, await tick()) } : {}),
-        inStore: async (item) => { const v = await networksOf(hands); return v && inStore(v, item); }, ...(science ? { runsOut: () => science!.runsOut() } : {}),
+        ...(storeSeen ? { inStore: async (item, places) => { const v = await storeSeen(); return v && storeAt(v, item, [(await hands.self()).position, ...places]); } } : {}),
+        ...(conn.heard ? { humansSaid: async (since) => (await conn.heard!(since)).filter((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(science ? { runsOut: () => science!.runsOut() } : {}),
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); }, ...(team_ ? { share: async () => teamBodies(team_, a.agent, conn.memory!, await conn.tick!()) } : {}) }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),

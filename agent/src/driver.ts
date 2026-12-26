@@ -13,7 +13,7 @@ import type { Reflection } from './reflect-run.ts';
 import { ordersBeside } from './reflect.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { namedItems, type Chest } from './chests.ts';
-import { PLAIN_CHEST } from './store.ts';
+import { PLAIN_CHEST, placesIn } from './store.ts';
 import { itemsOf, lookedLongAgo, madeItem, madeOn, noteBlocked, noteMade, restsFor, type Planets } from './planets.ts';
 import { DRILLS_SEEN, DRILLS_TICKS, entityNames, evaluate, rateFrames, STOCK_MINUTES, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
@@ -25,8 +25,8 @@ import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
-import { goOnText, gotSomethingDone, linesLeft, OrderPace, placesOf, refuseBlocked, sameReason, type Seen } from './order-pace.ts';
-import { FIRST, isMet, needIn, needLine, needRule, needWords, sameNeed, type Known, type Need, type NeedRule } from './needs.ts';
+import { goOnText, gotSomethingDone, linesFree, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, sameReason, type Seen } from './order-pace.ts';
+import { FIRST, isMet, needIn, needLine, needRule, needWords, type Known, type Need, type NeedRule } from './needs.ts';
 import type { Wanted } from './projects.ts';
 import { headline, type Msg } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
@@ -97,8 +97,10 @@ export type DriverOptions = {
   where?: () => Promise<Pos | undefined>;
   /** What the whole team saw in chests (chests.ts allTeamChests): a product they hold plenty of needs no more making. */
   chests?: () => Promise<Chest[]>;
-  /** How many of an item the robots' store on this planet holds; undefined: it could not be read. Quiet. */
-  inStore?: (item: string) => Promise<number | undefined>;
+  /** How many of an item the robots can bring to the agent or to one of these places; undefined: not known now. It may open the map, seldom (store.ts storeEyes). */
+  inStore?: (item: string, places: Pos[]) => Promise<number | undefined>;
+  /** The chat lines of humans after this tick of the chat's clock, oldest first. */
+  humansSaid?: (since: number) => Promise<{ tick: number; text: string }[]>;
   /** What is used up next on this planet, in words (science.ts). */
   runsOut?: () => Promise<string | undefined>;
   /** The refuel round (tops up every remembered burner machine and hovers it). Run by the final sequence when a final check is open and there is no upkeep (with upkeep, upkeep.supply is the one code path); its result goes on the span. */
@@ -649,7 +651,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const awake = async (texts: string[]): Promise<string[]> => {
     const tick = await gameTick();
     pace.wake(tick);
-    for (const x of texts) if (pace.blocked(x) && await cameSince(x, tick)) pace.come(x);
+    for (const x of texts) if (pace.blocked(x)) { if (off()?.aboard) pace.unrest(x); else if (await spokenOf(x) || await cameSince(x, tick)) pace.come(x); }
     return texts.filter((x) => !pace.resting(x));
   };
   const ordersSeen = new Set<string>(); // orders that stood in a prompt of this run
@@ -894,7 +896,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const waitedFor = (order: string, here: Away): boolean => {
     const text = textOf(order), ship = /space platform ("(?:[^"\\]|\\.)*")/.exec(here.text)?.[1];
     if (names(text, [here.over!])) return true;
-    return (!pace.resting(order) || pace.blocked(order)) && (tellsToTravel(text) || (!!ship && names(text, [JSON.parse(ship) as string])));
+    return !pace.resting(order) && (tellsToTravel(text) || (!!ship && names(text, [JSON.parse(ship) as string])));
   };
   const doubted = new Map<string, string>(); // order text -> what its next task is told, because it was reported done aboard; once per order and process
   const wakeDue = (): boolean => !!o.stay && Date.now() - turns.lastAt >= (o.stay.helpEveryMs ?? STAND_BY_MS);
@@ -922,13 +924,16 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     for (const s of own<{ name: string; count: number }[]>('inventory') ?? []) bag.set(s.name, (bag.get(s.name) ?? 0) + s.count);
     return { bag, researched: researched(), chests: chests ? await o.chests?.().catch(() => []) ?? [] : [], now: Date.now(), fights: !!o.combat?.held?.(), madeOn: (item) => madeOn(planets, off()?.surface ?? HOME, item) };
   };
-  /** What an order that rests after a block waits for: want, how many there were then (had), the machines its report speaks of that did not work. looked: the tick of the last count. */
-  type Block = { tick: number; looked: number; want?: Wanted; had?: number; broken: string[] };
+  /** What an order that rests after a block waits for: want, how many there were then (had), the machines its report speaks of that did not work. looked: the tick of the last count. places: where it may be brought to. chat: the newest line of a human then. */
+  type Block = { tick: number; looked: number; places: Pos[]; chat: number; want?: Wanted; had?: number; broken: string[] };
   const blockOf = new Map<string, Block>();
   const fetched = new Set<string>(); // order text and item: a block for want of it, while it lay there, had its one task at once
+  /** Since the block the lead, a human or a teammate wrote or said something that names the order: its number or its goal. */
+  const spokenOf = async (x: string): Promise<boolean> => (await mail()).some((m) => m.id > pace.mail(x) && pace.names(x, m.text))
+    || (await o.humansSaid?.(blockOf.get(x)?.chat ?? 0).catch(() => []) ?? []).some((l) => pace.names(x, l.text));
   /** In the bag, the chests the team saw and the robots' store. Undefined: the store could not be read. */
-  const stockOf = async (item: string): Promise<number | undefined> => {
-    const { bag, chests } = await knownNow(true), store = o.inStore ? await o.inStore(item).catch(() => undefined) : 0;
+  const stockOf = async (item: string, places: Pos[]): Promise<number | undefined> => {
+    const { bag, chests } = await knownNow(true), store = o.inStore ? await o.inStore(item, places).catch(() => undefined) : 0;
     if (store === undefined) return undefined;
     // a chest of a robot network is in the store's count
     return (bag.get(item) ?? 0) + store + chests.reduce((n, c) => n + (c.feeds || (o.inStore && !PLAIN_CHEST.test(c.name)) ? 0 : c.items[item] ?? 0), 0);
@@ -936,7 +941,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const lookedAt = (key: string) => memory.recall<{ name?: string; type?: string; status?: string; position?: Pos }>('at', key, { tick: 0, wall: 0 });
   /** The machines a report speaks of, by their place when it gives one, else by name, that did not work when looked at. With an item named only machines of that name. */
   const brokenIn = (report: string, want?: Wanted): string[] => {
-    const at = [...report.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) })), named = namedItems(report, []);
+    const at = placesIn(report), named = namedItems(report, []);
     return memory.keys('at').filter((k) => { const v = lookedAt(k)?.value; return !!v?.status && v.status !== 'working' && !!v.position && (want?.kind !== 'item' || want.what === v.name) && (at.length ? at.some((p) => Math.hypot(p.x - v.position!.x, p.y - v.position!.y) <= 2) : named.has(v.name ?? '')); });
   };
   /** The thing the block named is there now, and was not then: enough of the item, the technology, or the machine works. What was there already ends no rest: it was no help. */
@@ -947,7 +952,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (b.want?.kind === 'technology') return researched().includes(b.want.what);
     if (b.want?.kind !== 'item' || (tick >= b.looked && tick - b.looked < CHESTS_EVERY_TICKS)) return false;
     b.looked = tick;
-    const n = await stockOf(b.want.what), enough = b.want.count ?? 1, had = b.had;
+    const n = await stockOf(b.want.what, b.places), enough = b.want.count ?? 1, had = b.had;
     if (n !== undefined) b.had ??= n;
     return n !== undefined && had !== undefined && had < enough && n >= enough;
   };
@@ -1006,13 +1011,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (r.kind !== 'claim' && waits.startsWith(FIRST)) triedFor.set(text, begun);
     const did = (r.kind === 'claim' && r.claim.status === 'goes_on') || gotSomethingDone(r.messages, text, pace.been(text)), over = await gameTick();
     const claim = r.kind === 'claim' && r.claim.status === 'blocked' ? r.claim : undefined, want = claim && needIn(claim, need);
-    // Work was done, lines of it are left and it is not stopped by the same thing again: only a part is blocked, the order goes on.
-    const part = did && !!claim && linesLeft(text, claim.reason).length > 0 && !(want && need && sameNeed(want, need));
+    // A block that is no reason to rest: a line of the order can go on or nothing is named as missing for its lines, a journey or work with a ship, or the agent is aboard one.
+    const goes = !!claim && ((orderLines(text).length > 0 && (!want || linesFree(text, claim.reason).length > 0)) || ofShip(text) || !!off()?.aboard), rests = !!claim && !goes;
     // What it waits for lies there already: the next task is told to fetch it (needLine), once.
-    const had = want?.kind === 'item' ? await stockOf(want.what).catch(() => undefined) : undefined, there = had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
-    const blocked = !!claim && !part && !(there && !fetched.has(key));
+    const places = placesIn(`${text} ${claim?.reason ?? ''} ${claim?.waits_for ?? ''}`), had = rests && want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined, there = had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
+    const blocked = rests && !(there && !fetched.has(key));
     if (there) fetched.add(key);
-    if (blocked) blockOf.set(text, { tick: over, looked: over, ...(want ? { want } : {}), broken: brokenIn(`${claim.reason} ${claim.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) });
+    if (blocked) blockOf.set(text, { tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim.reason} ${claim.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) });
     pace.ended(text, { start, tick: over, did, blocked, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
     if (early) { doubted.set(text, early); pace.forget(text); } // not reported: it gets one more task at once

@@ -1,12 +1,13 @@
 // When an open order that had a task gets its next one, and what that task is told. An order on which work goes forward goes on at once;
 // after a task that got nothing done it waits longer each time, then rests; something new that its last report said was missing ends
-// the wait. After a task that ended as blocked it rests at once: until the thing it named is there, or ORDER_REST_TICKS. Kept for this run only. The driver (driver.ts, orderTurn) asks.
+// the wait. After a task that ended as blocked it rests at once: until the thing it named is there, somebody writes of the order, or ORDER_REST_TICKS. Kept for this run only. The driver (driver.ts, orderTurn) asks.
 import type { Message } from './model.ts';
 import { shortNote } from './board.ts';
 import type { FinishClaim } from './loop.ts';
 import { namedItems } from './chests.ts';
 import { idOf, textOf } from './order-watch.ts';
 import { MAGAZINES } from './stocks.ts';
+import { tellsToTravel } from './passenger-tool.ts';
 import { okCalls } from './team.ts';
 import { didWork } from './tool-work.ts';
 import { FINISH_TOOL, ToolRegistry, type ToolResult } from './tools.ts';
@@ -54,7 +55,9 @@ export class OrderPace {
   /** It rests because its last task ended as blocked. */
   blocked(x: string): boolean { return this.resting(x) && !!this.of.get(x)!.blocked; }
   forget(x: string): void { this.of.delete(x); }
-  /** What it waited for is there: it goes on at once. */
+  /** It does not rest after its block any more: from now on it waits like one whose task got nothing done. */
+  unrest(x: string): void { const t = this.of.get(x); if (t?.blocked) t.until = undefined; }
+  /** What it waited for is there, or somebody writes of it: it goes on at once. */
   come(x: string): void { const t = this.of.get(x); if (t) { t.until = undefined; t.come = true; } }
   /** Ends the rests that are over: such an order starts again with a clean count. After a block the time alone met nothing: the count stays, and aboard it is no reason to go on. */
   wake(tick: number): void { for (const t of this.of.values()) if (t.until !== undefined && tick >= t.until) { t.until = undefined; if (!t.blocked) t.idle = 0; } }
@@ -85,6 +88,8 @@ export class OrderPace {
   }
   /** A teammate's message names this order, or a thing its last report said was missing. */
   isAbout(x: string, message: string): boolean { return message.split(/[^\w-]+/).includes(idOf(x)) || sameThing(message, this.of.get(x)?.lacks ?? ''); }
+  /** A message names this order: its number or its goal. */
+  names(x: string, message: string): boolean { return message.split(/[^\w-]+/).includes(idOf(x)) || namesGoal(x, message); }
   /** The newest message there was when its last task ended. */
   mail(x: string): number { return this.of.get(x)?.mail ?? 0; }
 }
@@ -137,6 +142,20 @@ export function sameThing(a: string, b: string): boolean {
   const inShort = (items: string[], words: Set<string>): boolean => items.some((i) => i.split('-').some((w) => words.has(single(w))));
   return x.items.some((i) => y.items.includes(i)) || [...x.words].some((w) => y.words.has(w)) || inShort(x.items, y.words) || inShort(y.items, x.words);
 }
+
+/** What an order tells to do, not what it is about. */
+const DOING = new Set('bring craft fetch finish lay load mine move place remove repair replace research send unload upgrade'.split(' '));
+/** A message speaks of what an order is about: an item the order names, or half of the words of one of its lines, two at least when it has them. */
+export function namesGoal(order: string, message: string): boolean {
+  const things = (text: string) => thingsOf(text.replace(/(\w{3})ies\b/gi, '$1y')), said = things(message); // foundries: foundry
+  return textOf(order).replace(ADDRESS, '').split('\n').some((line) => {
+    const { items, words } = things(line), about = [...words].filter((w) => !DOING.has(w)), hits = about.filter((w) => said.words.has(w)).length;
+    return items.some((i) => said.items.includes(i)) || (hits >= Math.min(2, about.length) && hits > 0 && hits * 2 >= about.length);
+  });
+}
+
+/** An order to travel, or to fly or unload a ship: it goes on by where the ship stands, so it never rests after a block. */
+export const ofShip = (order: string): boolean => { const text = textOf(order).replace(ADDRESS, ''); return tellsToTravel(text) || text.split(/[.;:!?\n]+/).some((c) => /\b(?:fly|unload|platform_go)\b|\bsend\b.*\b(?:ship|platform)\b/i.test(c) && !/\b(?:train|wagon|car)s?\b/i.test(c)); };
 
 /** What can be lacking and is no recipe's name. */
 export const RAW = ['coal', 'stone', 'wood', 'iron-ore', 'copper-ore', 'uranium-ore', 'tungsten-ore', 'calcite', 'scrap', 'water', 'steam', 'crude-oil', 'petroleum-gas', 'light-oil', 'heavy-oil', 'power'];
@@ -195,10 +214,11 @@ export function orderLines(order: string): OrderLine[] {
 const MENTION = /\b(?:lines?|steps?|points?)\s+(\d+(?:\s*(?:,\s*and|,|and|&|to|-)\s*(?:(?:lines?|steps?|points?)\s+)?\d+)*)/gi;
 const NOT_BEGUN = /(?:\bnot|n['’]t)\s+(?:yet\s+)?(?:been\s+)?(?:begun|started|touched)\b|\bopen work\b/i;
 const WAITS = /\b(?:wait\w*|needs?|lacks?|missing|until|without|out of)\b/i;
-/** The lines a blocked reason leaves out, or only calls not begun without saying what they wait for. */
-export function linesLeft(order: string, reason: string): OrderLine[] {
-  const lines = orderLines(order);
-  if (!lines.length || /\b(?:all|every|each|none)\b(?: \w+){0,3} lines?\b/i.test(reason)) return [];
+/** Finished, and not only in part. */
+const LINE_DONE = /\b(?:done|finished|completed?|stands?|built|placed|laid|runs?|works?)\b/i, IN_PART = /\b(?:part|partly|half|nearly|almost|only|not)\b|n['’]t\b/i;
+const EVERY_LINE = /\b(?:all|every|each|none)\b(?: \w+){0,3} lines?\b/i;
+/** What a reason says of the lines it names by their number. */
+function toldOf(lines: OrderLine[], reason: string): Map<number, string> {
   const told = new Map<number, string>(), hits = [...reason.matchAll(MENTION)];
   for (const [i, h] of hits.entries()) {
     const after = reason.slice(h.index, hits[i + 1]?.index);
@@ -209,10 +229,24 @@ export function linesLeft(order: string, reason: string): OrderLine[] {
       last = n;
     }
   }
+  return told;
+}
+/** The lines a blocked reason leaves out, or only calls not begun without saying what they wait for. */
+export function linesLeft(order: string, reason: string): OrderLine[] {
+  const lines = orderLines(order);
+  if (!lines.length || EVERY_LINE.test(reason)) return [];
+  const told = toldOf(lines, reason);
   if (told.size) return lines.filter((l) => { const said = told.get(l.n); return said === undefined || (NOT_BEGUN.test(said) && !WAITS.test(said)); });
   // no line by its number: by a word that only this line has
   const said = new Set(wordsOf(reason));
   return lines.filter((l) => { const others = new Set(lines.flatMap((x) => (x === l ? [] : wordsOf(x.text)))); return !wordsOf(l.text).some((w) => !others.has(w) && said.has(w)); });
+}
+
+/** The lines that can go on after a block: those linesLeft names, and those said to be under way without a word of what they wait for. */
+export function linesFree(order: string, reason: string): OrderLine[] {
+  const left = new Set(linesLeft(order, reason).map((l) => l.n)), lines = orderLines(order), told = EVERY_LINE.test(reason) ? new Map<number, string>() : toldOf(lines, reason);
+  const underWay = (said: string): boolean => !WAITS.test(said) && !/\b(?:no|cannot)\b/i.test(said) && (IN_PART.test(said) || !LINE_DONE.test(said));
+  return lines.filter((l) => left.has(l.n) || (told.has(l.n) && underWay(told.get(l.n)!)));
 }
 
 /** Why a task may not end as blocked yet: its reason leaves out lines of its order and less than half of its steps are used. The driver asks until it refused once. */
