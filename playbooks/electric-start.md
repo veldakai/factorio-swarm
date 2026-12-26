@@ -1,7 +1,7 @@
 ---
 name: electric-start
 version: 7
-description: Load after steam power and automation: electric mining drills, a first assembling machine, an inserter and science packs made by a machine.
+description: "Load after steam power and automation: electric mining drills, a first assembling machine, an inserter and science packs made by a machine."
 applies: electric-start, builder
 ---
 # Electric start

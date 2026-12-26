@@ -1,7 +1,7 @@
 ---
 name: rocket-and-platform
 version: 20
-description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, the two ships to Vulcanus as ready layouts, and what comes after.
+description: "Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, the two ships to Vulcanus as ready layouts, and what comes after."
 applies: starter-base-60, builder
 ---
 # From the silo to the first platform (2.1.28, no modules)

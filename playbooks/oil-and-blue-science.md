@@ -1,7 +1,7 @@
 ---
 name: oil-and-blue-science
 version: 2
-description: Load before anything with oil: pumpjacks, refinery, plastic, sulfur, advanced (red) circuits, engines, chemical (blue) science. Numbers for 30 and 60 packs a minute and three layouts to paste with build_plan.
+description: "Load before anything with oil: pumpjacks, refinery, plastic, sulfur, advanced (red) circuits, engines, chemical (blue) science. Numbers for 30 and 60 packs a minute and three layouts to paste with build_plan."
 applies: starter-base-60, builder
 ---
 # Oil to blue science

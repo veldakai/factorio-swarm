@@ -35,7 +35,16 @@ export function loadPlaybook(name: string, dir: string = PLAYBOOKS_DIR): Playboo
     if (!line.trim()) continue;
     const i = line.indexOf(':');
     if (i < 1) throw bad(`front matter line is not "key: value": ${line.slice(0, 60)}`);
-    fm[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    const key = line.slice(0, i).trim();
+    let value = line.slice(i + 1).trim();
+    if (value.startsWith('"')) {
+      try {
+        value = JSON.parse(value) as string; // double quotes keep the front matter valid YAML
+      } catch {
+        throw bad(`front matter value of ${key.slice(0, 40)} starts with a double quote but is not a quoted string`);
+      }
+    }
+    fm[key] = value;
   }
   for (const k of ['name', 'version', 'description']) if (!fm[k]) throw bad(`front matter has no ${k}`);
   if (fm.name !== name) throw bad(`front matter name "${fm.name}" does not match the file name`);

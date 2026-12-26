@@ -1,7 +1,7 @@
 ---
 name: build-standards
 version: 6
-description: Load whenever you place buildings: how to lay out a small base that humans can read and extend.
+description: "Load whenever you place buildings: how to lay out a small base that humans can read and extend."
 applies: burner-city, builder
 ---
 # Build standards (burner phase)

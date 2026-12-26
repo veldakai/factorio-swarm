@@ -1,7 +1,7 @@
 ---
 name: vulcanus-base
 version: 12
-description: Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, plastic (a small group or a block of 60 to 180 a minute), structures and rocket fuel from Vulcanus coal, where not to build (demolishers, lava), and where the cargo lists are.
+description: "Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, plastic (a small group or a block of 60 to 180 a minute), structures and rocket fuel from Vulcanus coal, where not to build (demolishers, lava), and where the cargo lists are."
 applies: starter-base-60, builder
 ---
 # The first base on Vulcanus (2.1.28)

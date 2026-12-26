@@ -1,6 +1,6 @@
 ---
 name: work-reviewer
-description: Independently reviews a finished change against its brief: reads the diff, re-runs the checks, verifies the fair-play and safety rules, and returns a verdict with evidence. Use after every implementation task, before accepting it.
+description: "Independently reviews a finished change against its brief: reads the diff, re-runs the checks, verifies the fair-play and safety rules, and returns a verdict with evidence. Use after every implementation task, before accepting it."
 model: sonnet
 tools: Read, Grep, Glob, Bash
 skills:

@@ -1,6 +1,6 @@
 ---
 name: delivery
-description: How a builder or reviewer in factorio-swarm delivers a task: recording its own phases for the dashboard, working in its own git worktree, landing its work on main with swarm land, and reporting. Load at the start of every implementation or review task.
+description: "How a builder or reviewer in factorio-swarm delivers a task: recording its own phases for the dashboard, working in its own git worktree, landing its work on main with swarm land, and reporting. Load at the start of every implementation or review task."
 ---
 
 # Delivering a task

@@ -205,3 +205,33 @@ test('the rates in the playbook tables are those of the row calculation', () => 
   assert.equal(tableRow(road, '| Red science')[2], String(count('red', 60)));
   assert.equal(tableRow(road, '| Green science')[2], String(count('green', 60)));
 });
+
+/** What strict YAML refuses in a value without quotes: a reserved first character, ": " or a final ":", and " #". */
+const yamlRefuses = (v: string) => /^[-?:,[\]{}#&*!|>'"%@`]|:(\s|$)|\s#/.test(v);
+
+test('every playbook front matter value is quoted or valid plain YAML', () => {
+  for (const v of ['a: b', 'ends:', 'a #b', '@x', '[x', "'x"]) assert.ok(yamlRefuses(v), v);
+  for (const v of ['a:b', 'a#b', 'plain (red), text']) assert.ok(!yamlRefuses(v), v);
+  for (const f of fs.readdirSync(PLAYBOOKS_DIR).filter((n) => n.endsWith('.md'))) {
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(path.join(PLAYBOOKS_DIR, f), 'utf8'))![1];
+    for (const line of fm.split(/\r?\n/).filter((l) => l.trim())) {
+      const v = line.slice(line.indexOf(':') + 1).trim();
+      if (v.startsWith('"')) assert.doesNotThrow(() => JSON.parse(v), `${f}: ${line}`);
+      else assert.ok(!yamlRefuses(v), `${f} needs double quotes: ${line}`);
+    }
+  }
+});
+
+test('a quoted and an unquoted description load to the same text; a broken quote is a one-line error', () => {
+  const text = 'Load for this: the "first" step';
+  const dir = tmp({
+    plain: pb('plain').replace('when to use plain', text),
+    quoted: pb('quoted').replace('when to use quoted', JSON.stringify(text)),
+    broken: pb('broken').replace('when to use broken', '"no end'),
+  });
+  try {
+    assert.equal(loadPlaybook('plain', dir).description, text);
+    assert.equal(loadPlaybook('quoted', dir).description, text);
+    assert.throws(() => loadPlaybook('broken', dir), /^Error: playbook "broken": front matter value of description starts with a double quote but is not a quoted string$/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

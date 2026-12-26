@@ -1,7 +1,7 @@
 ---
 name: burner-power
 version: 5
-description: Load after the burner base runs: steam power for one lab with setup_power, then research.
+description: "Load after the burner base runs: steam power for one lab with setup_power, then research."
 applies: burner-city-3, builder
 ---
 # Burner power

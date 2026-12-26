@@ -1,7 +1,7 @@
 ---
 name: road-to-the-edge
 version: 14
-description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
+description: "Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute."
 applies: electric-start-1, starter-base-60, builder
 ---
 # Road to the edge

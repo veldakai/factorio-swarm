@@ -498,7 +498,7 @@ The know-how, written for the model.
 
 | Part | Behaviour |
 | --- | --- |
-| Loader | `agent/src/playbooks.ts`: `loadPlaybook(name)`, `listPlaybooks()`. Returns name, version, description, applies, body and a short content hash. A missing file, missing or unclosed front matter, a bad version or a name that differs from the file name is a one-line error, raised before the game is touched. The directory is a parameter |
+| Loader | `agent/src/playbooks.ts`: `loadPlaybook(name)`, `listPlaybooks()`. Returns name, version, description, applies, body and a short content hash. A front matter value in double quotes is read as the string inside; quote a value that holds `: ` or ` #`, so that it stays valid YAML. A missing file, missing or unclosed front matter, a broken quoted value, a bad version or a name that differs from the file name is a one-line error, raised before the game is touched. The directory is a parameter |
 | System prompt | Operator prompt, then a catalogue (one line per playbook that is available and not already loaded; left out when none), then each loaded playbook, sorted by name. The same set gives the same bytes, so the prompt-cache prefix holds between runs |
 | Trace | The `task` span records `swarm.playbooks`, a list of `name@version#hash` (empty when none). The hash tells apart two edits that kept the same version |
 

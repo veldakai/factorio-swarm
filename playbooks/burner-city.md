@@ -1,7 +1,7 @@
 ---
 name: burner-city
 version: 13
-description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
+description: "Load for the burner phase: from an empty start to a small self-fuelling burner base and first research."
 applies: burner-city, builder
 ---
 # Burner city

@@ -1,6 +1,6 @@
 ---
 name: observability
-description: Architecture and working rules for factorio-swarm's observability stack (OpenTelemetry, Prometheus, Loki, Tempo, Postgres, Grafana in podman): what goes into which store, how code emits it, how dashboards are kept as code and how to verify. Load before any work in obs/ or on telemetry emitted by rig/ or agent/.
+description: "Architecture and working rules for factorio-swarm's observability stack (OpenTelemetry, Prometheus, Loki, Tempo, Postgres, Grafana in podman): what goes into which store, how code emits it, how dashboards are kept as code and how to verify. Load before any work in obs/ or on telemetry emitted by rig/ or agent/."
 ---
 
 # Observability
