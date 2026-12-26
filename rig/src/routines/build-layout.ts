@@ -22,11 +22,15 @@ import type { Looks } from '../looks.ts';
 import { dirOf, type Dir } from '../build.ts';
 import type { Player } from '../player.ts';
 
-export const BUILD_LAYOUT = { name: 'build_layout', version: 3 } as const;
+export const BUILD_LAYOUT = { name: 'build_layout', version: 4 } as const;
 export const DEFAULT_GROUPS = 6;
 /** The largest area (tiles) whose ghosts one robot_build call draws: it has to fit on one map picture. */
 const BATCH_SPAN = 50;
 const LIST = 8;
+/** What lies in every plan in numbers: counted, but no places are named for it. */
+const PLENTY = /(belt|splitter|inserter|pole|chest|rail|pipe|pipe-to-ground)$|^substation$/;
+const PLACES_NAMED = 8;
+const GHOSTS_FIRST = 'first look at your ghosts and at what stands already (stands_at): construction robots may have set parts from the landing pad or the chests into them. Only then fetch or craft what is still missing';
 /** robot_build draws no undergrounds and no rails. */
 const BY_HAND = /(underground-belt|pipe-to-ground)$|rail/;
 /** Built by hand also in a robot group: what robot_build does not draw, a splitter (it goes into a standing belt), and a boiler
@@ -209,6 +213,8 @@ export type LayoutResult = {
   /** Priming groups that are not built because both refineries work. */ left_out?: string;
   /** Groups two looks could not read; nothing was done there. */ not_seen?: string;
   /** What drawn ghosts wait for, as robot_build says it. */ waits?: string[]; notes?: string[];
+  /** Only for a layout that stands in part: how many of each kind stand and do not (a ghost or nothing: this call does not tell them apart), and where the machines stand. */
+  stands?: Record<string, number>; not_standing?: Record<string, number>; stands_at?: string[]; next_step?: string;
   /** Entities placed by this call, by name. */ placed?: Record<string, number>;
   at_group?: GroupAt; failed?: Problem[]; missing?: Record<string, number>;
   /** What the bag must hold for the open groups built by hand, for each item it is short of (bag_request item and count). */
@@ -365,10 +371,22 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
     const ks = all.filter((k) => !leftOut.has(k)), on = ks.filter((k) => standing.has(k)).flatMap((k) => openSettings(k).map((s) => wordsOf(k, s)));
     return { settings: { ...(settled ? { set: settled } : {}), open: ks.flatMap(openSettings).length, ...(on.length ? { not_set: [...on.slice(0, LIST), ...(on.length > LIST ? [`and ${on.length - LIST} more`] : [])] } : {}) } };
   };
+  /** What of the plan stands, when it stands in part; groups that were not seen are not counted. lacking: the result names missing parts. */
+  const partly = (lacking: boolean): Partial<LayoutResult> => {
+    const there: PlanEntry[] = [], not: string[] = [];
+    for (const k of all.filter((k) => !leftOut.has(k) && !unseen.has(k))) groups[k]!.entities.forEach((e, i) => { if (stands[k]?.has(i)) there.push(e); else not.push(e.name); });
+    if (!there.length || !not.length) return {};
+    const count = tally(there.map((e) => e.name));
+    // the rarest kind first, one of each in turn: a few foundries are not hidden behind many furnaces
+    const kinds = Object.keys(count).filter((n) => !PLENTY.test(n)).sort((a, b) => count[a]! - count[b]!).map((n) => there.filter((e) => e.name === n));
+    const at: string[] = [];
+    for (let i = 0; at.length < PLACES_NAMED && kinds.some((l) => i < l.length); i++) for (const l of kinds) if (i < l.length && at.length < PLACES_NAMED) at.push(`${l[i]!.name} at ${l[i]!.x}, ${l[i]!.y}`);
+    return { stands: count, not_standing: tally(not), ...(at.length ? { stands_at: at } : {}), ...(lacking ? { next_step: GHOSTS_FIRST } : {}) };
+  };
   const result = (more: Partial<LayoutResult>): LayoutResult => {
     const open = all.filter((k) => !standing.has(k) && !leftOut.has(k)), ghosts = [...drawn].filter((k) => !standing.has(k));
     const reason = notRead && !more.reason?.includes(notRead) ? [more.reason, `the settings could not be read: ${notRead}`].filter(Boolean).join('; ') : more.reason;
-    return { ok: true, standing: said(standing), open: said(open),
+    return { ok: true, standing: said(standing), open: said(open), ...partly(!!(more.parts?.length || more.missing || network.length)),
       ...(ghosts.length ? { drawn: said(ghosts) } : {}), ...(leftOut.size ? { left_out: said(leftOut) } : {}), ...(unseen.size ? { not_seen: said(unseen) } : {}),
       ...(waits.length ? { waits: waits.slice(0, LIST) } : {}), ...(network.length ? { network } : {}), ...(held.size ? { claimed: [...held.values()] } : {}), ...(notes.length ? { notes } : {}),
       ...(placed.length ? { placed: tally(placed) } : {}), ...settingsNow(), ...(open.length ? { next: info(open.find((k) => k >= start) ?? open[0]!) } : {}), ...more, ...(reason ? { reason } : {}) };
@@ -533,7 +551,10 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
           if (filters(k)) break;
           continue;
         }
-        if (!r.ok || r.failed.length || r.left || r.interrupted) return stop(whole);
+        if (!r.ok || r.failed.length || r.left || r.interrupted) {
+          for (const p of [...r.placed, ...r.already, ...r.rotated]) stands[k]!.add(g.entities.indexOf(entries[p.index]!));
+          return stop(whole);
+        }
         for (const e of entries) stands[k]!.add(g.entities.indexOf(e));
       }
       if (robot && stands[k]!.size < g.entities.length) {
@@ -581,6 +602,7 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
       for (const k of batch) {
         if (spots(k).every((e) => built.has(`${e.name}@${e.x},${e.y}`)) && missingOf(k).length === spots(k).length) standing.add(k);
         else if (r.ok || r.placed) drawn.add(k);
+        groups[k]!.entities.forEach((e, i) => { if (built.has(`${e.name}@${e.x},${e.y}`)) stands[k]!.add(i); });
       }
       if (interrupted) break;
       for (const k of batch) {

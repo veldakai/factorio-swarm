@@ -11,7 +11,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 |---|---|---|
 | `gather` | 7 | working; calcite, rocks and ash trees live tested on Vulcanus (see below); the older live tests pass on a peaceful map with version 6, except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 4 | working; live tests pass (see below); the warning about poles is unit tested only |
-| `build_layout` | 3 | robots and hand; unit tests and lab runs (see below) |
+| `build_layout` | 4 | robots and hand; unit tests and lab runs (see below) |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 7 | working; unit and live tests pass (see below) |
 | `long_belt` | 2 | working; unit tests pass and live runs over 1000 tiles of natural ground (see [long_belt](#long_belt)) |
@@ -375,6 +375,7 @@ after the last filter; 4 requests and 2 modules of other rows. Not yet run: a wh
 | Splitter into a standing belt | The belt is taken up, the splitter set at once; on failure, stop or new order the belt is laid again. No splitter in the bag, or no free bag slot: the belt stays |
 | About 7 minutes used | Nothing further is started: call again |
 | Unknown name | Lists the layouts |
+| Layout standing in part | `stands` and `not_standing` count each kind (a ghost and an empty place are not told apart), `stands_at` names up to 8 places of machines. With parts missing, `next_step` says to look at the ghosts first: robots may have set them |
 
 A part removed on purpose later makes its group open again.
 

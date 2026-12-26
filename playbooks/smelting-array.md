@@ -1,12 +1,12 @@
 ---
 name: smelting-array
-version: 4
+version: 5
 description: "The owner's standard smelting array: one module of 48 stone furnaces fed with ore and coal by belt, copied southwards. Load when plates are to be made in quantity."
 applies: starter-base-60, builder
 ---
 # Smelting array (shown by the owner)
 
-One module turns a full belt of ore (900 a minute) into plates; nobody carries anything to it. Built once, checked, then copied.
+One module turns a full yellow belt of ore (900 a minute; a red belt carries 1,800) into plates; nobody carries anything to it. Built once, checked, then copied.
 When the owner drew it as ghosts, build exactly those with `build_ghosts`, one module at a time (give its area), the one nearest the coal first:
 a finished module makes the plates for the next one.
 

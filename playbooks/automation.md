@@ -1,6 +1,6 @@
 ---
 name: automation
-version: 9
+version: 10
 description: "Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, what to upgrade to what and when it is worth it, modules, chest limits, taking down dead builds."
 applies: starter-base-60, builder
 ---
@@ -30,6 +30,7 @@ applies: starter-base-60, builder
 ## Find the bottleneck, scale only that
 1. `look_production`, then `gap_report`: the first item short while all it is made of is fine. `look_by_hand`: what hands still feed.
 2. `look_at` its machines: waiting for input means widen the step before; all working means add machines or modules here. A step that is not short only fills chests.
+3. A rate flat within 1 % for 30 minutes while drills or machines before it wait is a full belt (yellow 900, red 1,800, blue 2,700 a minute): lay a second line, more upgrades of this one do nothing.
 
 ## Upgrades
 | Older | Newer | Gain | Costs (each) | Worth it |

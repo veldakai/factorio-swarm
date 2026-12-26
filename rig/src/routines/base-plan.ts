@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { boxAt, DIR_NUM, DIRS, snap, vec, type Dir, type Proto } from '../build.ts';
 import type { Box, Pos } from '../senses.ts';
 import type { PlanEntry } from './build-plan.ts';
+import { layoutNames } from './build-layout.ts';
 
 /** x, y: tiles from the middle of the anchor tile. type: an underground belt's end. An inserter's direction is the side it takes from. */
 export type Row = { name: string; x: number; y: number; direction?: Dir; recipe?: string; type?: 'input' | 'output'; filters?: string[];
@@ -29,7 +30,12 @@ export const baseNames = (dir = BASE_DIR): string[] => fs.readdirSync(dir).filte
 /** The file by name; an empty name is the only one there is. */
 export function readBase(name: string, dir = BASE_DIR): Base | { error: string } {
   const known = baseNames(dir), pick = name || (known.length === 1 ? known[0]! : '');
-  if (!known.includes(pick)) return { error: `${name ? `no base is called "${name}"; there is` : 'name a layout'}: ${known.join(', ')}` };
+  if (!known.includes(pick)) {
+    if (!name) return { error: `name a layout: ${known.join(', ')}` };
+    const builds = layoutNames();
+    if (builds.includes(name)) return { error: `"${name}" is a build layout, not a ready base: call build_layout with name ${name}` };
+    return { error: `no base is called "${name}"; there is: ${known.join(', ')} (base_layout). No build layout is called that either; build_layout has: ${builds.join(', ')}` };
+  }
   const base = JSON.parse(fs.readFileSync(path.join(dir, pick + '.json'), 'utf8')) as Base, all = base.stages.flatMap((s) => s.groups);
   for (const g of all) if (g.like) g.rows = all.find((o) => o.name === g.like)!.rows;
   return base;

@@ -242,3 +242,26 @@ test('claims that lie elsewhere change nothing', async () => {
 });
 
 test('ranges', () => assert.equal(ranges([1, 2, 3, 5, 7, 8]), '1-3, 5, 7-8'));
+
+test('a layout that stands in part: counts by kind, places of the machines only, and the ghosts come before fetching', async () => {
+  const all = layout.groups.flatMap((g) => g.entities), machine = all.find((e) => e.name === 'oil-refinery')!, boiler = all.find((e) => e.name === 'boiler')!;
+  const pipes = all.filter((e) => e.name === 'pipe').slice(0, 20);
+  const r = await world({ standing: [machine, boiler, ...pipes] }).run({ dryRun: true });
+  assert.deepEqual([r.stands!['oil-refinery'], r.stands!.boiler, r.stands!.pipe], [1, 1, 20]);
+  assert.equal(r.not_standing!['oil-refinery'], 1);
+  assert.deepEqual(r.stands_at!.filter((s) => /^pipe /.test(s)), []);
+  assert.ok(r.stands_at!.includes(`oil-refinery at ${machine.x}, ${machine.y}`) && r.stands_at!.length <= 8);
+  assert.match(r.next_step!, /^first look at your ghosts/);
+  assert.ok(Object.keys(r).indexOf('next_step') < Object.keys(r).indexOf('parts'));
+  const none = await world().run({ dryRun: true });
+  assert.deepEqual([none.stands, none.stands_at, none.next_step], [undefined, undefined, undefined]);
+});
+
+test('a real run counts what it placed, and names at most 8 places', async () => {
+  const w = world();
+  w.refuse.add(key(layout.groups[1]!.entities[2]!));
+  const r = await w.run({ groups: 4 });
+  assert.equal(Object.values(r.stands!).reduce((a, b) => a + b, 0), w.stands.size);
+  const many = await world({ standing: layout.groups.flatMap((g) => g.entities).slice(0, -1) }).run({ dryRun: true });
+  assert.equal(many.stands_at!.length, 8);
+});

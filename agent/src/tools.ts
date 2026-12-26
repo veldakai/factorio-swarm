@@ -1301,7 +1301,7 @@ export const buildLayoutTool = (interrupted?: () => Promise<boolean>, build: typ
     'Groups in reach of a powered roboport\'s network are drawn as ghosts for the construction robots; the rest, and all undergrounds, splitters and boilers, you build by hand from your bag, starting with the power. ' +
     'It also sets the filters, chest limits, modules (from your bag) and requests the plan names, each group\'s before the next: do not set them by hand. ' +
     'What stands or is set already is skipped, so call it again with the same name until open is none and settings.open is 0 (settings.not_set names what could not be set and why); drawn groups are the robots\' work. ' +
-    'Start with dry_run true: parts is what your bag must hold (ask with bag_request), network is what the robots\' chests lack. Read the note of the next group: some carry a condition. An unknown name lists the layouts.',
+    'Start with dry_run true: parts is what your bag must hold (ask with bag_request), network is what the robots\' chests lack. On a layout that stands in part, stands, not_standing and stands_at say what is there already: look at your ghosts before you fetch a missing part, robots may have set it. Read the note of the next group: some carry a condition. An unknown name lists the layouts.',
   input_schema: schema({
     name: { type: 'string', description: 'Layout name, for example liquefaction-nauvis.' },
     from: { type: 'string', description: 'Group number or name to start at. Empty: the first group not standing.' },
