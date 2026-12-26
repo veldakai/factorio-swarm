@@ -2059,7 +2059,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `damaged` | health bars, cracked foundation |
 | `not_ready` | what is missing or broken: the table below, and the number of damaged foundation tiles |
 | `layout` | the ready layout this ship is, known by the places of its thrusters |
-| `note` | what is short although it flies; low fuel; critical spares the hub has none of; a planet without a measured flight; magazines over Vulcanus; a stop too short to load; a plan that is not safe |
+| `note` | what is short although it flies; low fuel; critical spares the hub has none of; a planet without a measured flight; magazines over Vulcanus; a stop too short to load; a plan that is not safe, or has only one stop |
 | `warning` | the hub is full and no firearm-magazine fits in, with the largest stock no flight needs; thruster, hub, magazine machine or chemical plants under half of their health. In every answer, also of a look or a refusal |
 | `next` | a step that can be done where the platform is |
 
@@ -2080,7 +2080,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 A first flight is one to a planet that is neither in the plan the platform has nor where it stands. Once `go_anyway` has let such a
 plan through, the same plan needs it no more, also after a restart: the plan in the hub window is the memory. The way home is never
 held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare. cargo-ship is proven for
-Fulgora too, and the tables here hold there as over Vulcanus ([ship.md](ship.md#to-fulgora)).
+Fulgora too. That planet is under `no_supply` in its file: nothing holds it there and its stop ends by itself, unlike the tables here ([ship.md](ship.md#to-fulgora)).
 
 When it is held for fluids or magazines, `reason` says in one sentence how much is missing and in about how many minutes the ship makes
 it, at the rate in `per_minute` of its layout file; for any other ship at that of the slower measured ship. Away from Nauvis with parts that

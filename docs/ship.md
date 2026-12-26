@@ -408,12 +408,23 @@ Over Vulcanus filling from empty is slow and uncertain, and the ship shoots more
 |---|---|---|
 | Nauvis, a ready layout | `depart_fluid` of its file: 22,000, cargo-ship 13,000. At its latest time by the plan 12,000 | the way out and back; 12,000 are one leg and about the 6,000 it leaves Vulcanus with. From 10,000 it arrives with 4,600: at the rates above the rest takes 13 minutes, and 500 magazines are under 400 after 12.5, so it could never leave (reckoned, not flown) |
 | Nauvis, any other ship | 12,000 | the most one way out took |
-| Vulcanus, a ready layout (Fulgora: cargo-ship) | 6,000, and 400 magazines in the hub, 10 in each turret | it makes its own there, and below that it may hang there: a leg used up to 5,400. Not the 9,000 of a fast way back: over Vulcanus the tanks fill ever slower, and the turrets shoot up to 23 magazines a minute |
+| Vulcanus, a ready layout | 6,000, and 400 magazines in the hub, 10 in each turret | it makes its own there, and below that it may hang there: a leg used up to 5,400. Not the 9,000 of a fast way back: over Vulcanus the tanks fill ever slower, and the turrets shoot up to 23 magazines a minute |
+| Fulgora, cargo-ship | anything | nothing can be sent up there, waiting only uses up magazines: see [To Fulgora](#to-fulgora) |
 | Any other planet, or a ship that is no ready layout | anything, with a warning | nobody has seen it make fuel there: held, it could be locked in |
 
 ## To Fulgora
 
-**Status:** cargo-ship is safe there and back when it leaves Fulgora with 400 magazines. Flown on a copy of a real save (game 2.1.28, the ship as our team
+We have no silo on Fulgora, so its layout file names it under `no_supply`, and `platform_go` never holds the ship there:
+
+| `platform_go` | Rule |
+|---|---|
+| Leaves Nauvis for Fulgora and back | with 600 magazines and 13,000 of each fluid, the start of the measured trips. With 600 it arrives with 423 to 459 and turns round at once or within minutes; 800 give it time to unload |
+| The stop over Fulgora ends | after 900 s, or at 440 magazines or fewer, or with its cargo on board, whichever comes first. A longer `wait_seconds` or `hold` is cut to 900 |
+| Start for home, `nauvis` as the first stop | at once, without `go_anyway`, whatever it has on board; only goods the pad below still asks for hold it, and not at 440 or fewer |
+| A single stop over Fulgora | refused: it would stay until its guns are empty |
+| A round that goes to Vulcanus too | leaves Nauvis with 800, as for Vulcanus |
+
+**Measured:** cargo-ship is safe there and back when it leaves Fulgora with 400 magazines. Flown on a copy of a real save (game 2.1.28, the ship as our team
 built it: 317 tiles, 8 solar panels, 103 t; bullet damage 6, shooting speed 5), on a server without a client. vulcanus-ship is not measured there.
 
 Seven round trips in a row, each from the same start: 13,000 of each fluid, in the hub 600 magazines, 1000 iron-plate, 50 repair packs, a spare thruster,
@@ -446,7 +457,7 @@ Seven round trips in a row, each from the same start: 13,000 of each fluid, in t
 | Three round trips with only the 3 solar panels of the layout file | nothing lost, no damage, turrets never under 8 |
 |---|---|
 | Magazines made in 10 minutes over Fulgora | 121 to 137 instead of 229 to 272 |
-| Left in the hub, leaving Fulgora and at home | 354 to 409, 97 to 212. From 600 it would be held at times: start with the 800 `platform_go` asks for |
+| Left in the hub, leaving Fulgora and at home | 354 to 409, 97 to 212. Better start with 800 |
 
 Gleba, four round trips from the same start, 10 minutes there: nothing lost, one hit of 100 on a tank; 196 to 252 magazines out, 214 to 291 back,
 427 to 473 in the hub on arrival. It is not in `proven` yet: `platform_go` still refuses it.
