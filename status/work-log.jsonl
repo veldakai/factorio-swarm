@@ -1989,3 +1989,11 @@
 {"at":"2026-12-26T21:48:25.108Z","item":"upgrade-whole-line-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review: upgrade line walks, span, braids"}
 {"at":"2026-12-26T21:49:41.461Z","item":"upgrade-whole-line-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"upgrade: never cut an enclosing target-tier underground pair"}
 {"at":"2026-12-26T21:50:46.491Z","item":"upgrade-whole-line-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 4919a573: nested underground pairs"}
+{"at":"2026-12-26T22:03:17.246Z","item":"keep-only-supply-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"belt duty line and pick_up_entity supply warning"}
+{"at":"2026-12-26T22:11:05.004Z","item":"keep-only-supply-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 10fc4c54"}
+{"at":"2026-12-26T22:12:39.845Z","item":"craft-ready-parts-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"craft names ready parts before raw parts"}
+{"at":"2026-12-26T22:14:37.599Z","item":"keep-only-supply-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fixing six review findings"}
+{"at":"2026-12-26T22:18:59.225Z","item":"craft-ready-parts-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 096d083b"}
+{"at":"2026-12-26T22:20:06.698Z","item":"keep-only-supply-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of keep-only-supply-2"}
+{"at":"2026-12-26T22:23:25.329Z","item":"craft-ready-parts-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"four review findings on ready parts naming"}
+{"at":"2026-12-26T22:25:11.174Z","item":"craft-ready-parts-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of craft-ready-parts-2 at 7ed60058"}

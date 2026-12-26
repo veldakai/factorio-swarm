@@ -2848,9 +2848,11 @@
         {
           "id": "upgrade-whole-line-1",
           "title": "upgrade a belt line as a whole: undergrounds, splitters and single tiles too, and say what is still slow",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "review of 4919a573: nested underground pairs"
+          "note": "review of 4919a573: nested underground pairs",
+          "loadable": true,
+          "loadableAt": "0374d6eca90c84adfc587eadad3c8305f1dcf027"
         },
         {
           "id": "look-back-gap-1",
@@ -3089,11 +3091,11 @@
         {
           "id": "notice-again-1",
           "title": "An accepted notice comes back until somebody was there; jammed ore lines are named with their slow belt",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
           "note": "review of 531eb4ba: pan stops on trouble",
           "loadable": true,
-          "loadableAt": "70b3e11da4275ff6af45c3be99901c2065608a98"
+          "loadableAt": "0374d6eca90c84adfc587eadad3c8305f1dcf027"
         },
         {
           "id": "recycler-front-1",
@@ -3106,9 +3108,25 @@
         {
           "id": "layout-finds-own-parts-1",
           "title": "Layouts: wrong tool names the right one; build_layout says which parts robots have set since; playbook line for a full belt",
+          "state": "done",
+          "changed": "2026-12-26",
+          "note": "review of dd1f2d20",
+          "loadable": true,
+          "loadableAt": "0374d6eca90c84adfc587eadad3c8305f1dcf027"
+        },
+        {
+          "id": "keep-only-supply-1",
+          "title": "Picking up an inserter that is the only supply of machines warns first; the belt-blocked notice no longer points at it",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "review of dd1f2d20"
+          "note": "second review of keep-only-supply-2"
+        },
+        {
+          "id": "craft-ready-parts-1",
+          "title": "craft names ready parts in the robots' store before raw parts",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "second review of craft-ready-parts-2 at 7ed60058"
         }
       ]
     },
