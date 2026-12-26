@@ -416,7 +416,7 @@ Over Vulcanus filling from empty is slow and uncertain, and the ship shoots more
 **Status:** cargo-ship is safe there and back when it leaves Fulgora with 400 magazines. Flown on a copy of a real save (game 2.1.28, the ship as our team
 built it: 317 tiles, 8 solar panels, 103 t; bullet damage 6, shooting speed 5), on a server without a client. vulcanus-ship is not measured there.
 
-Seven round trips, each from the same start: 13,000 of each fluid, in the hub 600 magazines, 1000 iron-plate, 50 repair packs, a spare thruster,
+Seven round trips in a row, each from the same start: 13,000 of each fluid, in the hub 600 magazines, 1000 iron-plate, 50 repair packs, a spare thruster,
 20 foundation; 10 minutes over Fulgora.
 
 | | Out | Over Fulgora, 600 s | Back |
@@ -433,6 +433,7 @@ Seven round trips, each from the same start: 13,000 of each fluid, in the hub 60
 |---|---|
 | Iron plates in the hub | gone after 8 minutes, the hub is at its highest then (508) |
 | After that | about 8 magazines a minute more used than made; under 400 after 22 minutes, 129 after 58 |
+| Left with just 400, no plates on board, five trips | 116 to 181 were left at home, no damage |
 | One hour, left with 136 | the hub ran empty on the way home: 15 parts and 84 tiles lost |
 | Fuel over Fulgora | 50 to 600 a minute, about 300 in the mean: 6,000 for the way home were always there |
 
@@ -441,6 +442,14 @@ Seven round trips, each from the same start: 13,000 of each fluid, in the hub 60
 | Asteroids | the same metallic ones; more carbonic and oxide ones, about a tenth more in all on the way, a quarter over the planet |
 | Sun in space | 120 percent; Nauvis 300, Vulcanus 600. The ship's machines were short of power in up to half of the looks, the guns stayed loaded (never under 9) |
 | Where it is hit | from behind, while it stands: the turrets are ahead, the thruster and tanks at the stern are 18 to 20 tiles from them. One hit takes 100 of the thruster's 300 |
+
+| Three round trips with only the 3 solar panels of the layout file | nothing lost, no damage, turrets never under 8 |
+|---|---|
+| Magazines made in 10 minutes over Fulgora | 121 to 137 instead of 229 to 272 |
+| Left in the hub, leaving Fulgora and at home | 354 to 409, 97 to 212. From 600 it would be held at times: start with the 800 `platform_go` asks for |
+
+Gleba, four round trips from the same start, 10 minutes there: nothing lost, one hit of 100 on a tank; 196 to 252 magazines out, 214 to 291 back,
+427 to 473 in the hub on arrival. It is not in `proven` yet: `platform_go` still refuses it.
 
 The earlier vulcanus-ship has its thruster still further from its guns, 26 tiles, out of their reach of 18, and had no spare on board. That fits
 its loss; what it met is not recorded.
