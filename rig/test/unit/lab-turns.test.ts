@@ -190,7 +190,7 @@ test('first come, first served: a new start does not overtake one that waits, bu
 });
 
 test('two starts at the same moment, in one process and in two, never both take the last place', { timeout: 60_000 }, async () => {
-  // the process list is a file; a start is slow to look and adds itself to it
+  // the process list is a file; a start is slow to look and adds itself to it. Its own queue: real lab starts wait in the machine's one while a landing runs this
   const run = async (tag: string, many: (list: string) => Promise<string[]>) => {
     const list = path.join(tmp, tag);
     fs.writeFileSync(list, JSON.stringify([server('a', 2)]));
@@ -200,7 +200,7 @@ test('two starts at the same moment, in one process and in two, never both take 
   };
   const code = `import fs from 'node:fs'; import { labTurn } from ${JSON.stringify(path.join(ROOT, 'rig/src/lab-turns.ts'))};
 export const go = (list, pid) => { let late = 0; return labTurn('n' + pid, () => { const l = JSON.parse(fs.readFileSync(list, 'utf8')); l.push({ ...l[0], pid }); fs.writeFileSync(list, JSON.stringify(l)); return 'started'; },
-  { procs: async () => { const l = JSON.parse(fs.readFileSync(list, 'utf8')); await new Promise((r) => setTimeout(r, 200)); return l; }, isPlay: () => false, holder: () => undefined, serverLog: () => '', say: () => {}, sleep: async () => { late = 1e9; }, now: () => Date.now() + late }).catch(() => 'no'); };
+  { procs: async () => { const l = JSON.parse(fs.readFileSync(list, 'utf8')); await new Promise((r) => setTimeout(r, 200)); return l; }, isPlay: () => false, holder: () => undefined, serverLog: () => '', queue: list + '.queue', say: () => {}, sleep: async () => { late = 1e9; }, now: () => Date.now() + late }).catch(() => 'no'); };
 if (process.argv[2]) console.log(await go(process.argv[2], Number(process.argv[3])));`;
   const script = path.join(tmp, 'go.ts');
   fs.writeFileSync(script, code);
