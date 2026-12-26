@@ -180,7 +180,8 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   /** The one chat line about an act on another's build. */
   const sayAct = async (verb: string, e: Ent, why: string, ends: Ent[] = [e]) => {
     const named = ends.map((x) => `the ${richLine('{entity:' + x.name + '}', { known: new Set([x.name]) })} at ${gpsTag({ ...x.position, surface: o.board.surface })}`);
-    const line = `${o.agent}: ${verb.replace(/_/g, ' ')} ${named.join(' and ')}${why ? ', ' + tagPlaces(why) : ''}`;
+    const did = ends.length > 1 ? 'set the wire between' : `${verb.replace(/_/g, ' ')} the`;
+    const line = `${o.agent}: ${did} ${named.join(' and ')}${why ? ', ' + tagPlaces(why) : ''}`;
     try { await o.say?.(clipChat(line, 200)); } catch { /* chat is a courtesy */ }
   };
 

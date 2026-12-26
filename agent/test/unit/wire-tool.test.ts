@@ -114,7 +114,7 @@ test("a teammate's thing at the far end: one chat line and one record name both 
   r.pax.record('buffer-chest', { x: 3.5, y: 0.5 });
   assert.equal((await run(r.h, { reason: 'mall cell' })).ok, true);
   assert.equal(r.said.length, 1);
-  assert.match(r.said[0], /^juno: set wire the .*inserter.* and the .*buffer-chest.*, mall cell$/);
+  assert.match(r.said[0], /^juno: set the wire between the .*inserter.* and the .*buffer-chest.*, mall cell$/);
   const touches = r.board.events('touch');
   assert.deepEqual(touches.map((e: any) => [e.act, e.owner, e.entity, e.other.entity]), [['set_wire', 'pax', 'buffer-chest', 'inserter']]);
 });
