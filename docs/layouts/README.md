@@ -123,3 +123,9 @@ hand, the rest by robots. Not yet built in a play session.
 - It sets no requests, chest limits or modules: do `chest_requests`, `chest_limits` and `modules` of the
   file afterwards. It has no field for modules or beacon modules; this layout has no beacons.
 - The numbers above come from the script-built block. The one built by the tool was not run.
+
+`fulgora-start.json`, `fulgora-scrap.json`, `fulgora-science.json`: the first base on Fulgora at
+x -98..-51, y 36..90, in this order: rods, first power and two drills by hand; sorting of the scrap by
+robots; holmium, electromagnetic science (about 10 a minute) and the silo. Built with `build_layout` in a
+lab copy, not yet in a play session. Steps: `playbooks/fulgora-base.md`. Place, cargo, measurements and
+what is set by hand: `fulgora-cargo.md`.

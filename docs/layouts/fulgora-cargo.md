@@ -1,7 +1,9 @@
-# Fulgora: place, dangers and cargo
+# Fulgora: place, dangers, cargo and measurements
 
 The first base on Fulgora of the running game (seed 3315576535 there), read on a lab copy of the save
-of 26 Dec 2026, 18:43 (game 2.1.28). **Status:** place, dangers and trip 1 are measured; nobody has landed yet.
+of 26 Dec 2026, 18:43 (game 2.1.28). **Status:** tested in a lab; nobody has landed
+in the running game yet. The steps are in `playbooks/fulgora-base.md`, the layouts are `fulgora-start.json`,
+`fulgora-scrap.json` and `fulgora-science.json`.
 
 ## Place
 
@@ -21,20 +23,21 @@ A rocket-silo fits on both isles (it weighs 10 t, so it is made there).
 | Danger | Measured |
 |---|---|
 | Lightning | Every night, 82 s of each 180 s day. A strike does 100 damage; a character left without a rod near it was dead after five nights. It breaks chests, belts, poles and machines too |
-| What protects | A lightning-rod: nothing was struck within 21 tiles of one. The four rods below guard the whole scrap isle |
-| The walk | Cross the oil with full health and without a stop; about 40 s. Then stay within 20 tiles of a rod |
+| What protects | A lightning-rod: nothing was struck within 21 tiles of one. The five rods below guard the whole scrap isle and the pump |
+| The walk | Cross the oil with full health and without a stop: 19 s with `walk_to`. Then stay within 20 tiles of a rod |
 | Power at night only | Rods give power only while it storms. Without accumulators all stands still for 98 s of each day: 20 accumulators for each MW |
 
-Four rods, places kept free by all later layouts: **-88.5, 49.5; -62.5, 49.5; -88.5, 75.5; -62.5, 75.5**.
+Five rods: **-88.5, 49.5; -62.5, 49.5; -88.5, 75.5; -62.5, 75.5; -74.5, 88.5**. Without the fifth the pump at
+the south shore was destroyed.
 
 ## Trip 1: one rocket, 985 kg
 
 | Item | Count | kg | For |
 |---|---|---|---|
-| accumulator | 20 | 400 | with four rods: 2 drills and 2 recyclers day and night (0.96 MW, reckoned; with 4 recyclers, 1.3 MW, they were empty after 67 of 98 s) |
+| accumulator | 20 | 400 | with the rods: 2 drills and 2 recyclers day and night (0.96 MW, reckoned; with 4 recyclers, 1.3 MW, they were empty after 67 of 98 s) |
 | big-mining-drill | 2 | 100 | made on Vulcanus only |
 | substation | 3 | 60 | |
-| steel-plate | 40 | 100 | four rods and one spare, 8 each |
+| steel-plate | 40 | 100 | five rods, 8 each |
 | copper-cable | 60 | 15 | 12 each |
 | stone-brick | 20 | 40 | 4 each |
 | processing-unit | 12 | 40 | 2 recyclers, 6 each |
@@ -50,5 +53,46 @@ The rest lies there: the ruins of the scrap isle give about 330 steel-plate, 330
 recycled by hand (`craft` scrap-recycling, 156 s) gave 161 gears, 42 concrete, 32 steel, 16 processing units, 35 batteries,
 15 holmium ore: enough for two recyclers (each 20 steel, 40 gears, 6 processing units, 20 concrete).
 
-Have made now, for the later trips: 6 more big-mining-drill and 1 foundry on Vulcanus; 2 roboport, 10
-construction-robot, 20 logistic-robot, 6 chemical-plant, 2 assembling-machine-2, 6 substation on Nauvis.
+## Trips 2 and 3
+
+| Trip | Load | kg | For |
+|---|---|---|---|
+| 2 | 6 big-mining-drill, 1 foundry, 10 construction-robot, 14 logistic-robot | 980 | robots build the rest; drills and foundry come from Vulcanus |
+| 3 | 200 electric-engine-unit, 200 steel-plate | 1000 | the silo; its other parts come out of the scrap |
+
+All else is made there: roboports, chests, belts, inserters, chemical plants, accumulators, substations, modules.
+The parts of all three layouts take, reckoned, 960 steel, 1,220 gears, 280 processing units, 210 red circuits, 600
+batteries, 600 holmium plates and about half an hour of hand crafting; the silo 1,000 steel, 1,000 concrete and 200
+processing units more. Two recyclers give a quarter of what eight give (about 48 steel, 240 gears, 72 concrete, 36 red
+circuits, 24 processing units a minute, reckoned): make more recyclers first.
+
+## The base, measured
+
+| Run (lab, game 2.1.28) | Result |
+|---|---|
+| Built by the tools with a real client, 101 to 107 accumulators, 78 efficiency modules, 12 minutes over four nights | 9.6 packs a minute, 900 scrap a minute, never dark, lowest charge 202 of 535 MJ, nothing lost |
+| Built by script, 119 accumulators, 78 efficiency modules, 10 minutes from empty accumulators | 12.7 packs a minute; never dark after the first night |
+| The same without modules, 198 accumulators | 11.4 packs a minute, load about 10 MW, dark for a part of each day |
+| All sort chests full | goes on: the surplus is recycled to nothing |
+| Rocket from local parts | ready 23 minutes after the silo stood, science going on |
+
+Holmium ore (1 % of the scrap) sets the pace, and it comes by chance. In the run with the tools the landing, the walk,
+`fulgora-start`, the vault, the recyclers and every setting were done by tool calls; what trips 2 and 3 bring and
+most parts of the two robot layouts were given by script. **Not measured:** the time an agent needs to craft those
+parts from two recyclers, the orbital drop over Fulgora, and the ride home.
+
+## Technologies
+
+| Technology | The act that opens it |
+|---|---|
+| recycling | mine the vault |
+| holmium-processing | the first holmium ore out of scrap |
+| electromagnetic-plant | 50 holmium plates cast |
+| electromagnetic-science-pack | the first supercapacitor |
+
+## What `build_layout` does not do
+
+The rows of the layouts carry `filter`, `requests` and `slots` as a note for the reader; the tool ignores them. The
+playbook lists each one to set by hand. A group with a roboport is always built before all others, so the start is
+its own file without one. The tiles x -89 to -86, y 51 to 64 stay free for two mall cells (electromagnetic plants,
+efficiency modules), and x -63.5 at the pipe rows is the only way on foot between north and south.

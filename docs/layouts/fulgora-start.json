@@ -1,0 +1,58 @@
+{
+ "name": "fulgora-start",
+ "surface": "fulgora",
+ "area": {"left_top":[-100,37],"right_bottom":[-54,92]},
+ "conventions": "x,y = entity centre. direction = the entity direction: inserter = side it picks from; pipe-to-ground = side of its open end; belt = way of travel; recycler and drill = side they put out. filter, requests, slots: set by hand after building (set_filter, chest_request, limit_chest); build_layout does not set them.",
+ "parts": {"lightning-rod":5,"substation":10,"accumulator":20,"big-mining-drill":2,"recycler":2},
+ "groups": [
+  {"name": "rods", "note": "first of all: nothing else is safe without them", "entities": [
+   {"name":"lightning-rod","x":-88.5,"y":49.5},
+   {"name":"lightning-rod","x":-62.5,"y":49.5},
+   {"name":"lightning-rod","x":-88.5,"y":75.5},
+   {"name":"lightning-rod","x":-62.5,"y":75.5},
+   {"name":"lightning-rod","x":-74.5,"y":88.5}
+  ]},
+  {"name": "first power", "note": "three substations and 20 accumulators: full after the first night", "entities": [
+   {"name":"substation","x":-78,"y":54},
+   {"name":"substation","x":-90,"y":58},
+   {"name":"substation","x":-60,"y":56},
+   {"name":"accumulator","x":-95,"y":50},
+   {"name":"accumulator","x":-95,"y":52},
+   {"name":"accumulator","x":-95,"y":54},
+   {"name":"accumulator","x":-95,"y":56},
+   {"name":"accumulator","x":-95,"y":58},
+   {"name":"accumulator","x":-95,"y":60},
+   {"name":"accumulator","x":-95,"y":62},
+   {"name":"accumulator","x":-95,"y":64},
+   {"name":"accumulator","x":-93,"y":50},
+   {"name":"accumulator","x":-93,"y":52},
+   {"name":"accumulator","x":-93,"y":54},
+   {"name":"accumulator","x":-93,"y":56},
+   {"name":"accumulator","x":-93,"y":58},
+   {"name":"accumulator","x":-93,"y":60},
+   {"name":"accumulator","x":-93,"y":62},
+   {"name":"accumulator","x":-93,"y":64},
+   {"name":"accumulator","x":-91,"y":50},
+   {"name":"accumulator","x":-91,"y":52},
+   {"name":"accumulator","x":-91,"y":54},
+   {"name":"accumulator","x":-93,"y":66}
+  ]},
+  {"name": "first drill and recycler", "note": "place a steel-chest at -75.5, 52.5 by hand: both recyclers drop into it. Pick it up before the mine belt is built", "entities": [
+   {"name":"big-mining-drill","x":-82.5,"y":52.5,"direction":"east"},
+   {"name":"recycler","x":-78,"y":52,"direction":"east"}
+  ]},
+  {"name": "second drill and recycler", "entities": [
+   {"name":"recycler","x":-73,"y":52,"direction":"west"},
+   {"name":"big-mining-drill","x":-68.5,"y":52.5,"direction":"west"}
+  ]},
+  {"name": "more substations", "entities": [
+   {"name":"substation","x":-78,"y":65},
+   {"name":"substation","x":-73,"y":47},
+   {"name":"substation","x":-85,"y":40},
+   {"name":"substation","x":-86,"y":80},
+   {"name":"substation","x":-71,"y":80},
+   {"name":"substation","x":-60,"y":70},
+   {"name":"substation","x":-57,"y":45}
+  ]}
+ ]
+}
