@@ -352,6 +352,9 @@ Measured (Factorio 2.1.25, background client, three runs, the last on a client t
 hand (`build_plan`) for the rest.
 Lab run (2.1.28, copy of the live save, all parts in stock): 29 of 29 groups stood after 6 calls,
 about 7 minutes of tool time; 85 entities by hand, 259 by robots. Not yet used in a play session.
+Settings, lab run on a copy of the live save (2.1.28): the stations of `fulgora-scrap`, 32 entities by hand with 16 filters and
+3 limits, in 60 s; by robots, stopped twice (once in the middle of a filter) and finished by the next call, the belts only
+after the last filter; 4 requests and 2 modules of other rows. Not yet run: a whole layout with modules.
 
 | Case | What happens |
 |---|---|
