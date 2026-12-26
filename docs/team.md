@@ -430,15 +430,16 @@ A creep's block under a nest is bait, meant to be shot at, so nobody goes. Code:
 
 ## Bait of a laser strike
 
-A block that a `laser_strike` holds or is building is meant to be shot at. Code: `agent/src/bait-call.ts`. Unit
-tested with the positions of 2026-12-26; not tried in a game.
+A block that a creep noted as bait is meant to be shot at. Code: `agent/src/bait-call.ts`. Unit tested with the
+positions of 2026-12-26; not tried in a game.
 
 | What | Rule |
 | --- | --- |
-| The block | Its box and 15 tiles round it, for 60 minutes after the strike last had it. A character hit there is an attack as anywhere |
-| While it stands | Hits and single parts destroyed call nobody, the striker neither. One line says why |
-| Lost | Its substation or a roboport there destroyed, or more than half of its turrets within 2 minutes |
-| Then | One call, once: the striker; with the striker dead or not seen, the nearest within 150 tiles |
+| Silent | Only bait that runs or holds (at most 60 minutes since its strike), not lost, nest not reported dead. One line says why |
+| What is silent | Its lasers, substation or poles, at their noted places. A drill, belt, gun turret, roboport hit or chest near it alerts as usual. Blocks may overlap: each counts |
+| Lost | A pole or substation of it destroyed, or a roboport within 15 tiles of it, or more than half of its lasers fallen, however long apart. A rebuilt laser is off the count; the team learns of it by a hit on it or a look at it |
+| Then | One call, once: the striker when alive, else the nearest within 150 tiles. Who was called is kept: nobody else is. Later attacks there call as anywhere |
+| Nest dead | `laser_strike` reports it: the blocks within 100 tiles of the nest are ordinary guards from then on |
 | In the creep itself | Alerts of its own bait do not end the call while the body has full health and no enemy that moves is within 25 tiles of it. A hit on the body, falling health and every other alert end it as before |
 
 ## Turrets that need nobody

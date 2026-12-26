@@ -113,6 +113,7 @@ export type StrikeResult = ViewResult & {
   /** Where the body may stand. */ stay?: string;
   /** The store has no guard: the lasers and poles that make one round its roboport. */ guard?: { at: Pos; spots: Thing[] };
   /** The call was stopped, but enough lasers stand with power: the block stays, its ghosts are its mending. */ holds?: boolean;
+  /** No worm or spawner of the nest at x, y is left. */ dead?: boolean;
 };
 
 type PortRead = Pos & { half: number; on: boolean; /** Repair packs in it: robots carry them there from the chests and take them from there. */ packs?: number; net?: number; grid?: number };
@@ -859,6 +860,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       ? `forward: laser_strike at ${round(next)}, a new block nearer to what is left${last.left.some((e) => p.lasers.some((l) => dist(l, e) <= LASER_RANGE)) ? ' (this one still shoots at some of it: look again in half a minute first)' : ''}; when that stands, take this one back: action take_back at ${at}`
       : `the nest is dead. Forward: laser_strike at the next nest look_threats names; then, or when none is left, take this block back: action take_back at ${at}, or action outpost there: ${OUTPOST} lasers stay as an outpost, the rest comes back`;
     res.ok = res.clean = true;
+    if (!next) res.dead = true;
   };
 
   /** A call that was stopped: enough lasers stood with power at the last look, so the block stays. */
@@ -1007,7 +1009,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       return;
     }
     if (over === 'dead') {
-      res.clean = true;
+      res.clean = res.dead = true;
       delete res.held;
       res.line = `the nest is dead: no worm or spawner is left within ${NEST_TILES} tiles of ${round(aim)}`;
       res.next = `action outpost at ${blocks.at(-1)}: ${OUTPOST} lasers stay there as an outpost${blocks.length > 1 ? `; action take_back at ${blocks.slice(0, -1).join(', then at ')}: robots bring those back for the next nest` : ', the rest comes back'}`;

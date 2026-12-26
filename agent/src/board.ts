@@ -26,7 +26,7 @@ import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
 import { HOME } from '../../rig/src/place.ts';
 import type { OwnerWord, PostOrder, WordState } from './owner-words.ts';
-import { BAIT_CALL_TILES, inBlock, lost, LOST_TOLD_MS, standing } from './bait-call.ts';
+import { BAIT_CALL_TILES, countBait, covers, living, LOST_TOLD_MS } from './bait-call.ts';
 import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import type { LongWay } from './long-ways.ts';
@@ -1347,38 +1347,39 @@ export class Board {
 
   // ----- bait: the laser block of a strike (bait-call.ts) -----
 
-  /** For each alert the strike whose block it belongs to: such a one opens no attack. A character hit there is an attack as anywhere. */
+  /** For each alert the strike whose bait it is a part of: such a one opens no attack. Every block is looked at: they may overlap. */
   private takeBait(s: State, alerts: (AttackPlace & { type: AlertKind })[], emit: (e: Omit<BoardEvent, 'at'>) => void): (StrikeNote | undefined)[] {
-    const now = this.now(), blocks = (s.strikes ?? []).filter((n) => standing(n, now));
-    const of = alerts.map((p) => (p.name === 'character' ? undefined : blocks.find((n) => inBlock(n.box, p))));
-    const destroyed = alerts.filter((p, i) => of[i] && p.type === 'entity_destroyed');
-    for (const p of destroyed) {
-      if (p.name === 'gun-turret') this.fell(s, p, p.tick ?? 0);
-      if (/turret$/.test(p.name ?? '')) this.fellHere(s, p, now);
-    }
-    for (const n of blocks) if (n.lostAt === undefined && of.includes(n) && lost(n, s.felled ?? [], destroyed, now, GUARD_FALL_MS)) {
-      n.lostAt = now; n.lostTick = Math.max(...destroyed.map((p) => p.tick ?? 0), 0);
+    const now = this.now(), strikes = s.strikes ?? [], blocks = strikes.filter((n) => living(n, now));
+    for (const n of blocks) {
+      if (!countBait(n, alerts, s.lasers ?? [])) continue;
+      n.lostAt = now; n.lostTick = Math.max(0, ...alerts.filter((a) => a.type === 'entity_destroyed' && covers(n, a)).map((a) => a.tick ?? 0));
       emit({ kind: 'bait_lost', agent: n.by, x: n.box.left_top.x, y: n.box.left_top.y });
     }
+    for (const p of alerts) if (p.type === 'entity_destroyed' && p.name === 'laser-turret' && blocks.some((n) => covers(n, p))) this.fellHere(s, p, now);
     this.dropBait(s);
-    return of;
+    // what fell with a lost block is told by its loss, to every agent that still has the alert; what happens there later is an attack as any
+    return alerts.map((p) => strikes.find((n) => n.lostAt !== undefined && (p.tick ?? 0) <= n.lostTick! && covers(n, p)) ?? blocks.find((n) => living(n, now) && covers(n, p)));
   }
 
-  /** Attacks written down at a block that stands, before it did or from beside it, are dropped. */
+  /** Attacks of nothing but parts of living bait, written down before it was noted, are dropped. */
   private dropBait(s: State) {
-    const now = this.now(), blocks = (s.strikes ?? []).filter((n) => standing(n, now));
+    const now = this.now(), blocks = (s.strikes ?? []).filter((n) => living(n, now));
     if (!blocks.length || !s.attacks) return;
-    const at = (h: string) => { const [x = 0, y = 0] = (h.split('@')[1] ?? '').split(',').map(Number); return { x, y }; };
-    s.attacks = s.attacks.filter((a) => a.danger || !blocks.some((n) => inBlock(n.box, a) && (a.hurt ?? []).every((h) => inBlock(n.box, at(h)))));
+    const part = (h: string) => { const [name = '', at = ''] = h.split('@'), [x = 0, y = 0] = at.split(',').map(Number); return blocks.some((n) => covers(n, { name, x, y, type: 'entity_under_attack' })); };
+    s.attacks = s.attacks.filter((a) => a.danger || !a.hurt?.length || !a.hurt.every(part));
   }
 
-  /** While the block stands nobody is called. Once it is lost: the striker, else the nearest living armed one within BAIT_CALL_TILES. */
+  /** While the bait lives nobody is called. Once it is lost one is, and stays the only one: the striker, else the nearest armed within BAIT_CALL_TILES. */
   private baitVerdict(s: State, n: StrikeNote, agent: string): AttackVerdict {
     const gone = n.lostAt !== undefined, bait = { of: n.by, lost: gone };
-    const can = (m: string) => { const w = s.where?.[m]; return !!w?.alive && w.armed !== false && this.now() - w.at <= POSITION_FRESH_MS; };
-    const mid = { x: (n.box.left_top.x + n.box.right_bottom.x) / 2, y: (n.box.left_top.y + n.box.right_bottom.y) / 2 };
-    const by = !gone ? '' : can(n.by) ? n.by : Object.keys(s.where ?? {}).filter((m) => can(m) && near(s.where![m]!, mid) < BAIT_CALL_TILES)
-      .sort((a, b) => near(s.where![a]!, mid) - near(s.where![b]!, mid) || (a < b ? -1 : 1))[0] ?? '';
+    if (gone && !n.lostBy) {
+      const lives = (m: string) => { const w = s.where?.[m]; return !!w?.alive && this.now() - w.at <= POSITION_FRESH_MS; };
+      const mid = { x: (n.box.left_top.x + n.box.right_bottom.x) / 2, y: (n.box.left_top.y + n.box.right_bottom.y) / 2 };
+      const by = lives(n.by) ? n.by : Object.keys(s.where ?? {}).filter((m) => lives(m) && s.where![m]!.armed !== false && near(s.where![m]!, mid) < BAIT_CALL_TILES)
+        .sort((a, b) => near(s.where![a]!, mid) - near(s.where![b]!, mid) || (a < b ? -1 : 1))[0];
+      if (by) n.lostBy = by;
+    }
+    const by = gone ? n.lostBy ?? '' : '';
     return { by, call: by === agent, others: true, id: `bait ${n.id}${gone ? ' lost' : ''}`, bait, ...(by ? {} : { nobody: 'bait' as const }) };
   }
 

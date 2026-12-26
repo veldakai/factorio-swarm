@@ -4,7 +4,7 @@ import { laserStrike, LASER_CREEP_SECONDS, LASER_STRIKE, LASER_STRIKE_SECONDS, O
 import { powerHands } from './hands-guard.ts';
 import { nestTeam } from './losses-nests.ts';
 import { drawnForRobots } from './robots-wait.ts';
-import { forgetHeld, heldNear, noteStrike } from './strike-note.ts';
+import { forgetHeld, heldNear, nestDead, noteStrike } from './strike-note.ts';
 import { rememberPlaced, type Tool, type ToolResult } from './tools.ts';
 
 const ACTIONS = ['strike', 'creep', 'take_back', 'outpost'] as const, DRAWS = ['strike', 'creep'];
@@ -52,6 +52,7 @@ export const laserStrikeTool = (watch: Tool['watch'], strike: typeof laserStrike
       });
       how = { clean, remains, holds };
       held = each;
+      if (r.dead && team && strikes) await nestDead({ strikes }, team.agent, { x, y }).catch(() => undefined);
       if (r.ok && !dryRun && !DRAWS.includes(action) && team && strikes) await forgetHeld({ strikes }, team.agent, { x, y }).catch(() => undefined);
       if (built?.length) try { // like robot_build: the agent knows what was built for it
         const clock = { tick: (await h.self()).tick, wall: Date.now() };

@@ -1,4 +1,4 @@
-// An attack on the laser block of a strike, bait, calls nobody (bait-call.ts). The numbers are of 2026-12-26: otto's front block round
+// An attack on a part of the living laser bait of a strike calls nobody, all else does (bait-call.ts). The numbers are of 2026-12-26: otto's front block round
 // -556, -242, and kit at home at -188, 152, called to it again and again.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,11 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { Board, type AlertKind, type Standing } from '../../src/board.ts';
 import { attackText } from '../../src/fight-tool.ts';
-import { STRIKE_KEPT_MS, type StrikeNote } from '../../src/strike-note.ts';
+import { nestDead, STRIKE_KEPT_MS, type StrikeNote } from '../../src/strike-note.ts';
 
 const HIT = 'entity_under_attack', FELL = 'entity_destroyed';
 const LASERS = [-239, -242, -245].flatMap((y) => [{ x: -554, y }, { x: -557, y }]);
-const at: Record<string, { x: number; y: number }> = { otto: { x: -420, y: -200 }, kit: { x: -188, y: 152 }, juno: { x: -500, y: -200 } };
+const at: Record<string, { x: number; y: number }> = { otto: { x: -420, y: -200 }, kit: { x: -188, y: 152 }, juno: { x: -500, y: -200 }, mo: { x: -100, y: 200 } };
 const stand = (n: string): Standing => ({ ...at[n]!, alive: true, armed: true, armour: true, health: 1 });
 type Alert = { type: AlertKind; name: string; x: number; y: number; tick: number };
 const hit = (tick: number, x = -554, y = -239, name = 'laser-turret', type: AlertKind = HIT): Alert => ({ type, name, x, y, tick });
@@ -28,53 +28,97 @@ async function world(f: (w: { b: Board; clock: { t: number }; look: (n: string, 
 }
 const calls = async (look: (n: string, a: Alert[]) => Promise<Awaited<ReturnType<Board['attackLook']>>>, a: Alert[]) =>
   Object.fromEntries(await Promise.all(Object.keys(at).map(async (n) => [n, (await look(n, a)).verdicts.some((v) => v.call)] as const)));
-const NOBODY = { otto: false, kit: false, juno: false };
+const NOBODY = { otto: false, kit: false, juno: false, mo: false };
 
-test('hits and single turrets destroyed on a standing block call nobody, however long they go on; the verdict says why', () => world(async ({ clock, look, b }) => {
+const SUB = () => hit(7, -559, -242, 'substation', FELL);
+const fall = (tick: number, i: number) => hit(tick, LASERS[i]!.x, LASERS[i]!.y, 'laser-turret', FELL);
+/** How many of the four, looking at once, are called. */
+const called = async (look: Parameters<typeof calls>[0], a: Alert[]) => Object.values(await calls(look, a)).filter(Boolean).length;
+
+test('hits and single lasers destroyed on living bait call nobody, however long they go on; the verdict says why', () => world(async ({ clock, look, b }) => {
   for (let i = 0; i < 12; i++) {
     clock.t += 30_000;
-    assert.deepEqual(await calls(look, [hit(100 + i), hit(100 + i, -564, -235)]), NOBODY);
+    assert.deepEqual(await calls(look, [hit(100 + i), hit(100 + i, -559, -242, 'substation')]), NOBODY);
   }
-  assert.deepEqual(await calls(look, [hit(500, -554, -239, 'laser-turret', FELL), hit(500, -557, -239, 'laser-turret', FELL), hit(500, -554, -242, 'laser-turret', FELL)]), NOBODY, 'half is not more than half');
+  assert.deepEqual(await calls(look, [fall(500, 0), fall(500, 1), fall(500, 2)]), NOBODY, 'half is not more than half');
   const v = (await look('kit', [hit(600)])).verdicts[0]!;
   assert.equal(attackText(hit(600), { tick: 600, enemies: [] }, 'kit', v), "Attack at -554, -239: otto's laser bait block, meant to be hit; nobody goes. Keep on with your work.");
-  assert.deepEqual((await b.attackCalls('kit', stand('kit'))), []);
+  assert.deepEqual(await b.attackCalls('kit', stand('kit')), []);
 }));
 
-test('an attack written down before the block stood is dropped, not called on', () => world(async ({ b, look, clock }) => {
+test('a drill, belt or gun turret 10 tiles off calls as usual at minute 50, and a character too', async () => {
+  for (const [name, x, y] of [['electric-mining-drill', -570, -242], ['transport-belt', -554, -228], ['gun-turret', -543, -239], ['character', -554, -239]] as const) await world(async ({ clock, look }) => {
+    clock.t += 50 * 60_000;
+    for (const n of Object.keys(at)) await look(n, []);
+    assert.equal(await called(look, [hit(1, x, y, name)]), 1, name);
+  });
+});
+
+test('a block that is no bait, is given up, too old or whose nest is dead is an ordinary guard', async () => {
+  for (const [note, later] of [[{ bait: false }, 0], [{ given_up: 'x' }, 0], [{}, STRIKE_KEPT_MS + 1]] as const) await world(async ({ clock, look }) => {
+    clock.t += later;
+    for (const n of Object.keys(at)) await look(n, []);
+    assert.equal(await called(look, [hit(1)]), 1, JSON.stringify(note));
+  }, note);
+  await world(async ({ b, look }) => {
+    await nestDead(b, 'otto', { x: -600, y: -250 });
+    assert.equal(await called(look, [hit(1)]), 1);
+  });
+});
+
+test('an attack written down before the bait was noted is dropped, not called on', () => world(async ({ b, look, clock }) => {
   await b.strikes('otto', (book) => { book.list[0]!.given_up = 'x'; });
-  assert.equal((await calls(look, [hit(10)])).juno, true, 'no standing block: an attack as any');
+  assert.equal(await called(look, [hit(10)]), 1);
   await b.strikes('otto', (book) => { delete book.list[0]!.given_up; book.list[0]!.asleep = clock.t; });
   assert.deepEqual(await calls(look, [hit(20)]), NOBODY);
 }));
 
-test('outside the block and 15 tiles, after an hour, or a character hit there: an attack as anywhere', async () => {
-  for (const [a, later] of [[hit(1, -576, -242), 0], [hit(1), STRIKE_KEPT_MS + 1], [hit(1, -554, -239, 'character'), 0]] as const) await world(async ({ clock, look }) => {
-    clock.t += later;
-    for (const n of Object.keys(at)) await look(n, []);
-    for (const n of Object.keys(at)) await look(n, [a]);
-    assert.ok(Object.values(await calls(look, [a])).some(Boolean), `${a.name} at ${a.x} after ${later}`);
+test('one laser every 3 minutes: the fourth of six is the loss, across a restart; one call, the striker, also when he dies after it', () => world(async ({ b, clock, look }) => {
+  for (let i = 0; i < 3; i++) {
+    clock.t += 3 * 60_000;
+    for (const n of Object.keys(at)) await b.standing(n, stand(n));
+    assert.deepEqual(await calls(look, [fall(100 + i, i)]), NOBODY, `laser ${i}`);
+  }
+  clock.t += 3 * 60_000;
+  const again = new Board(b.dir, { now: () => clock.t });
+  for (const n of Object.keys(at)) await again.standing(n, stand(n));
+  const see = (n: string, a: Alert[]) => again.attackLook(n, a, stand(n));
+  assert.deepEqual(await calls(see, [fall(200, 3)]), { ...NOBODY, otto: true });
+  const v = (await see('otto', [fall(200, 3)])).verdicts[0]!;
+  assert.match(attackText(fall(200, 3), { tick: 200, enemies: [] }, 'otto', v), /^ATTACK at .* bait block of your laser_strike is lost/);
+  await again.standing('otto', { ...stand('otto'), alive: false });
+  for (const n of ['kit', 'juno']) assert.equal((await see(n, [fall(200, 3)])).verdicts[0]!.call, false, n);
+  for (const n of ['kit', 'juno']) assert.deepEqual(await again.attackCalls(n, stand(n)), []);
+  assert.equal(await called(see, [hit(900)]), 1, 'after the loss, as anywhere');
+}));
+
+test('a rebuilt laser is off the count, by a hit on it or by a look', async () => {
+  for (const by of ['hit', 'look'] as const) await world(async ({ b, look }) => {
+    await look('kit', [fall(100, 0), fall(100, 1), fall(100, 2)]);
+    if (by === 'hit') await look('kit', [hit(200, LASERS[0]!.x, LASERS[0]!.y)]);
+    else await b.laserLooks('kit', [{ ...LASERS[0]!, tick: 200, power: true }]);
+    assert.deepEqual(await calls(look, [fall(300, 3)]), NOBODY, by);
+    assert.deepEqual(await calls(look, [fall(400, 0)]), { ...NOBODY, otto: true }, 'it falls again');
   });
 });
 
-test('the block lost calls the striker once: substation or roboport destroyed, or more than half the turrets within 2 minutes', async () => {
-  for (const a of [[hit(7, -559, -242, 'substation', FELL)], [hit(7, -568, -244, 'roboport', FELL)], LASERS.slice(0, 4).map((p) => hit(7, p.x, p.y, 'laser-turret', FELL))]) await world(async ({ look }) => {
-    assert.deepEqual(await calls(look, a), { ...NOBODY, otto: true });
-    const v = (await look('otto', a)).verdicts[0]!;
-    assert.match(attackText(a[0]!, { tick: 7, enemies: [] }, 'otto', v), /^ATTACK at .* bait block of your laser_strike is lost/);
-    assert.equal(v.id, (await look('otto', [hit(9)])).verdicts[0]!.id, 'the same call, so told once');
-    assert.equal((await look('kit', a)).verdicts[0]!.call, false);
+test('substation or roboport destroyed is the loss; with the striker dead the nearest within 150 tiles, else nobody', async () => {
+  for (const a of [SUB(), hit(7, -568, -244, 'roboport', FELL)]) await world(async ({ look }) => {
+    assert.deepEqual(await calls(look, [a]), { ...NOBODY, otto: true });
   });
-  await world(async ({ look, clock }) => {
-    await look('kit', LASERS.slice(0, 3).map((p) => hit(7, p.x, p.y, 'laser-turret', FELL)));
-    clock.t += 2 * 60_000 + 1;
-    assert.deepEqual(await calls(look, [hit(9000, -557, -245, 'laser-turret', FELL)]), NOBODY, 'the first three are older than 2 minutes');
+  await world(async ({ b, look }) => {
+    await b.standing('otto', { ...stand('otto'), alive: false });
+    assert.deepEqual([(await look('kit', [SUB()])).verdicts[0]!.call, (await look('juno', [SUB()])).verdicts[0]!.call], [false, true]);
+    await b.standing('otto', stand('otto'));
+    assert.deepEqual(await b.attackCalls('otto', stand('otto')), [], 'juno was called, nobody else is');
+    assert.equal((await b.attackCalls('juno', stand('juno'))).length, 1);
   });
 });
 
-test('a lost block whose striker is gone calls only one nearer than 150 tiles; the striker who has no alert of it is told', () => world(async ({ b, look }) => {
-  await b.standing('otto', { ...stand('otto'), alive: false });
-  const a = [hit(7, -559, -242, 'substation', FELL)];
-  assert.deepEqual([(await look('kit', a)).verdicts[0]!.call, (await look('juno', a)).verdicts[0]!.call], [false, true]);
-  assert.equal((await b.attackCalls('otto', stand('otto'))).length, 1);
+test('overlapping blocks: the second one\'s substation destroyed calls, the first stays silent', () => world(async ({ b, clock, look }) => {
+  const lasers = [{ x: -550, y: -239 }, { x: -550, y: -242 }];
+  await b.strikes('otto', (book) => { book.list.push({ ...book.list[0]!, id: 'otto 2', seen: clock.t, box: { left_top: { x: -556, y: -246 }, right_bottom: { x: -546, y: -238 } }, lasers, poles: [{ name: 'substation', x: -546, y: -242 }] }); });
+  assert.deepEqual(await calls(look, [hit(5, -550, -239), hit(5)]), NOBODY);
+  assert.deepEqual(await calls(look, [hit(7, -546, -242, 'substation', FELL)]), { ...NOBODY, otto: true });
+  assert.deepEqual(await calls(look, [hit(9)]), NOBODY, 'the first still lives');
 }));

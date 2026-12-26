@@ -29,7 +29,8 @@ export const STRIKE_KEPT_MS = 60 * 60_000;
 export type StrikeNote = StrikePlace & {
   id: string; by: string; pid: number; /** Game tick of the first ghost: on an older save there are none. */ tick: number; /** Last sign of life (ms, board clock). */ seen: number;
   /** The call has ended and its ghosts may wait. */ left?: boolean; taker?: { by: string; pid: number; at: number }; /** Sweeps that left ghosts. */ tries?: number;
-  /** As bait it was lost: when, at which game tick (see bait-call.ts). */ lostAt?: number; lostTick?: number;
+  /** As bait it was lost: when, at which game tick, and who was called to it, once (see bait-call.ts). */ lostAt?: number; lostTick?: number; lostBy?: string;
+  /** Lasers of the bait that fell, by the tick of the fall; up: rebuilt since. */ fallen?: { x: number; y: number; tick: number; up?: boolean }[];
   /** No ghost waits, but lasers of it stand: since when (ms, board clock). */ asleep?: number;
   /** Enough of its lasers stood with power when somebody last looked: its ghosts are its mending and stay. It wakes only when more than a third fell. */ holds?: boolean;
   /** So many sweeps left ghosts that nobody tries again: why the last one did. Such a note sleeps and no loss wakes it. */ given_up?: string;
@@ -97,6 +98,10 @@ const HELD_TILES = 100;
 export const heldNear = (board: Pick<Board, 'strikes'>, agent: string, at: { x: number; y: number }): Promise<StrikePlace[]> =>
   board.strikes(agent, (book) => book.list.filter((n) => n.holds && n.asleep !== undefined && Math.hypot((n.box.left_top.x + n.box.right_bottom.x) / 2 - at.x, (n.box.left_top.y + n.box.right_bottom.y) / 2 - at.y) <= HELD_TILES)
     .map(({ box, lasers, poles, ways, bait, robots }) => ({ box, lasers, poles, ways, ...(bait ? { bait } : {}), ...(robots === undefined ? {} : { robots }) })));
+
+/** The nest at the point is dead: no block round it is bait any more, an attack on it calls as on any guard. */
+export const nestDead = (board: Pick<Board, 'strikes'>, agent: string, at: { x: number; y: number }): Promise<void> =>
+  board.strikes(agent, (book) => { for (const n of book.list) if (Math.hypot((n.box.left_top.x + n.box.right_bottom.x) / 2 - at.x, (n.box.left_top.y + n.box.right_bottom.y) / 2 - at.y) <= HELD_TILES) delete n.bait; });
 
 /** The block round the point is taken back: nothing goes on from it any more. */
 export const forgetHeld = (board: Pick<Board, 'strikes'>, agent: string, at: { x: number; y: number }): Promise<void> =>

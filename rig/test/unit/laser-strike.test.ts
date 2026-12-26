@@ -281,6 +281,7 @@ test('the nest too strong for one block falls by creep in one call or several: t
   r = await v.call({ creepSeconds: 3000 });
   assert.equal(r.ok, true, r.reason);
   assert.match(r.line!, /the nest is dead/);
+  assert.equal(r.dead, true);
   assert.match(r.next!, /action outpost at .*; action take_back at /);
   assert.deepEqual([v.w.foes.length, r.held, r.clean], [0, undefined, true]);
   assert.equal(v.w.places.length * 2, v.w.batches.length);
@@ -363,6 +364,7 @@ test('a block that worms outrange is bait: the next wave is drawn in its cover w
   const v = bait(3, {}, () => { waited++; }), r = await v.call({ creepSeconds: 3000 }); // 9 of 12 stand: more than two thirds, never whole
   assert.equal(r.ok, true, r.reason);
   assert.match(r.line!, /the nest is dead/);
+  assert.equal(r.dead, true);
   assert.ok(waited <= 2, `${waited} looks at the bait before the next wave`);
   const [, second, third] = v.w.places as [StrikePlace, StrikePlace, StrikePlace];
   assert.ok(outranged(second.lasers, STRONG as never).length > 0 && !STRONG.some((e) => shotAt(second.lasers, e)), 'only damaged where it stands');
@@ -612,6 +614,7 @@ test('repair packs never refuse or stop a creep, nor take its bait back; the ans
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.taken, undefined);
   assert.match(r.line!, /the nest is dead/);
+  assert.equal(r.dead, true);
 });
 
 test('between two stages a creep waits for idle robots, not for ever and not in a network of fewer than 10', async () => {
