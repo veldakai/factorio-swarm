@@ -418,11 +418,14 @@ We have no silo on Fulgora, so its layout file names it under `no_supply`, and `
 
 | `platform_go` | Rule |
 |---|---|
-| Leaves Nauvis for Fulgora and back | with 600 magazines and 13,000 of each fluid, the start of the measured trips. With 600 it arrives with 423 to 459 and turns round at once or within minutes; 800 give it time to unload |
+| Leaves Nauvis for Fulgora and back | with 600 magazines and 13,000 of each fluid, the start of the measured trips. With 600 and iron-plate in the hub it arrives with 423 to 459 and turns round at once or within minutes, so little or nothing goes down: `min_magazines` 800 gives it time to unload |
 | The stop over Fulgora ends | after 900 s, or at 440 magazines or fewer, or with its cargo on board, whichever comes first. A longer `wait_seconds` or `hold` is cut to 900 |
 | Start for home, `nauvis` as the first stop | at once, without `go_anyway`, whatever it has on board; only goods the pad below still asks for hold it, and not at 440 or fewer |
 | A single stop over Fulgora | refused: it would stay until its guns are empty |
 | A round that goes to Vulcanus too | leaves Nauvis with 800, as for Vulcanus |
+
+Flown once with a client, the plan set by `platform_go` with `wait_seconds` 3600: left with 617 and no iron-plate, came with 364, turned round within 3 s
+by itself, 78 left at home, nothing lost. So 600 without plates is the least there is.
 
 **Measured:** cargo-ship is safe there and back when it leaves Fulgora with 400 magazines. Flown on a copy of a real save (game 2.1.28, the ship as our team
 built it: 317 tiles, 8 solar panels, 103 t; bullet damage 6, shooting speed 5), on a server without a client. vulcanus-ship is not measured there.
