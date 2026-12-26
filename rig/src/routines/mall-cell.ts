@@ -292,7 +292,7 @@ end
 for _, r in pairs(force.recipes) do look(r) end
 if pick then
   local q = {name = pick.name, enabled = pick.enabled, machines = machines(pick), fluid = false, fluids = {}, spills = false, products = #pick.products, ingredients = {}, built = (item.place_result or item.place_as_equipment_result or item.type == 'module' or item.type == 'armor' or item.type == 'gun') and true or false, rate = {energy = pick.energy, amount = 1, bonus = pick.productivity_bonus or 0}}
-  q.productive = try('modules of ' .. pick.name, function() local e = pick.prototype.allowed_effects return e ~= nil and e.productivity == true end)
+  q.productive = try('modules of ' .. pick.name, function() local effects = pick.prototype.allowed_effects return effects ~= nil and effects.productivity == true end)
   for _, i in ipairs(pick.ingredients) do if i.type == 'fluid' then q.fluid = true q.fluids[#q.fluids+1] = {name = i.name, amount = i.amount} else q.ingredients[#q.ingredients+1] = {name = i.name, amount = i.amount} end end
   for _, p in ipairs(pick.products) do if p.type == 'fluid' then q.fluid, q.spills = true, true elseif p.name == A.item then q.rate.amount = (p.amount or (p.amount_min + p.amount_max) / 2) * (p.probability or 1) end end
   if #q.fluids == 1 and not q.spills then
