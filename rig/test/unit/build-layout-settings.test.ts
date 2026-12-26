@@ -89,13 +89,13 @@ test('lacks: full slots count as right, a missing tick for buffer chests does no
   assert.equal(lacks({ entry: 0, kind: 'slots', count: 0 }, { limit: 0 }), 0);
 });
 
-test('not reachable: every open setting is named with the reason, the group counts as built, the next call tries again', async () => {
+test('not reachable: every open setting is named with the reason, the group counts as built, no belt follows, the next call tries again', async () => {
   const w = world({ at: { x: 100, y: 0 }, walks: false });
   const r = await w.run();
-  assert.deepEqual([r.ok, r.open, said(r).open, w.log.filter((l) => l === 'walk').length], [true, 'none', 6, 2], JSON.stringify(r));
+  assert.deepEqual([r.ok, r.open, said(r).open, w.log.filter((l) => l === 'walk').length], [false, '2-3', 6, 2], JSON.stringify(r));
   assert.match(said(r).not_set!.join('\n'), /^fast-inserter at 1\.5, 0\.5: filter ice \(not reached: water all round\)$/m);
-  assert.match(said(r).not_set!.join('\n'), /^requester-chest at 9\.5, 0\.5: request 50 ice \(not reached\)$/m);
-  assert.match(r.reason!, /settings/);
+  assert.match(said(r).not_set!.join('\n'), /^passive-provider-chest at 3\.5, 0\.5: limit 2 slots \(not reached\)$/m);
+  assert.match(r.reason!, /^fast-inserter at 1\.5, 0\.5: filter ice \(not reached: water all round\)/);
   Object.assign(w.me, { x: 5, y: 0 });
   assert.deepEqual((await w.run()).settings, { set: 6, open: 0 });
 });
@@ -116,7 +116,7 @@ test('a gesture that fails, and one that says ok but does not show, are both nam
   w.refuse.set('filter ice', 'ice was not found in the selection window');
   const r = await w.run({ limit: async () => ({ ok: true }) });
   assert.deepEqual(said(r).not_set, ['passive-provider-chest at 3.5, 0.5: limit 2 slots (it does not show after it was set)', 'fast-inserter at 1.5, 0.5: filter ice (ice was not found in the selection window)']);
-  assert.equal(r.open, 'none');
+  assert.equal(r.open, '2-3');
 });
 
 test('stopped half way by a new order: it says so, builds nothing more, and the next call does only the rest', async () => {
@@ -160,7 +160,81 @@ test('a teammate\'s ground is left alone and named', async () => {
 test('settings that cannot be read are not touched, and the answer says why', async () => {
   const w = world();
   const r = await w.run({ rows: async () => { throw new Error('no key get_bar'); } });
-  assert.deepEqual([w.acts(), r.settings], [['build 3', 'build 2', 'build 1'], { not_read: 'no key get_bar' }]);
+  assert.deepEqual([w.acts(), r.settings], [['build 3'], { not_read: 'no key get_bar' }]);
+  assert.deepEqual([r.ok, r.open, r.at_group?.group], [false, '2-3', 1]);
+  assert.match(r.reason!, /^fast-inserter at 1\.5, 0\.5; fast-inserter at 0\.5, 0\.5: group 1 has filters that could not be read: no key get_bar/);
+});
+
+test('the read fails only after the filters were set: they are not known to be right, so nothing follows', async () => {
+  const w = world();
+  const r = await w.run({ rows: async (rows) => { if (w.log.includes('filter ice')) throw new Error('gone'); return w.opts.rows!(rows); } });
+  assert.deepEqual([w.acts(), r.ok, r.open], [['build 3', ...EVERY.slice(0, 3)], false, '2-3'], JSON.stringify(r));
+  assert.match(r.reason!, /^fast-inserter .* could not be read: gone/);
+});
+
+test('settings that cannot be read hold up no plan without filters, but the reason says it', async () => {
+  const w = world(), layout = { ...PLAN, groups: PLAN.groups.slice(1) }, rows = async () => { throw new Error('no key get_bar'); };
+  const r = await w.run({ layout, rows });
+  assert.deepEqual([w.acts(), r.ok, r.open, r.reason], [['build 2', 'build 1'], true, 'none', 'the settings could not be read: no key get_bar'], JSON.stringify(r));
+  assert.equal((await w.run({ layout, rows, dryRun: true })).reason, 'the settings could not be read: no key get_bar');
+});
+
+test('a filter that fails: no later group is built by hand, the reason starts with the inserter, and the call after goes on', async () => {
+  const w = world();
+  w.refuse.set('filter ice', 'the window did not open');
+  const r = await w.run();
+  assert.deepEqual([w.acts(), r.ok, r.open, r.at_group?.group], [['build 3', ...EVERY.slice(0, 3)], false, '2-3', 1], JSON.stringify(r));
+  assert.match(r.reason!, /^fast-inserter at 1\.5, 0\.5: filter ice \(the window did not open\)\. .*group 2 was not begun/);
+  w.refuse.clear();
+  w.log.length = 0;
+  assert.equal((await w.run()).open, 'none');
+  assert.deepEqual(w.acts(), ['filter ice', 'build 2', ...EVERY.slice(3), 'build 1']);
+});
+
+test('the other settings hold up nothing: a request that fails is named and the belt is built', async () => {
+  const w = world();
+  for (const s of ['request 50 ice', 'slots 2']) w.refuse.set(s, 'no window');
+  const r = await w.run();
+  assert.deepEqual([r.ok, r.open, said(r).open], [true, 'none', 2], JSON.stringify(r));
+  assert.match(r.reason!, /settings/);
+});
+
+test('from a later group: requests open on an earlier group that stands are set', async () => {
+  const w = world();
+  await w.run({ groups: 1 });
+  for (const e of PLAN.groups[1]!.entities) w.stands.add(key(e)); // the robots finished it after the call
+  w.log.length = 0;
+  const r = await w.run({ from: '3' });
+  assert.deepEqual([w.acts(), r.open, r.settings, r.reason], [[...EVERY.slice(3), 'build 1'], 'none', { set: 3, open: 0 }, undefined], JSON.stringify(r));
+});
+
+test('from a later group: an earlier group with filters that does not stand, was not seen or is claimed holds it up; settings of standing groups go on', async () => {
+  const w = world();
+  for (const e of PLAN.groups[1]!.entities) w.stands.add(key(e));
+  const none = await w.run({ from: '3' });
+  assert.deepEqual([w.acts(), none.ok, none.open], [EVERY.slice(3), false, '1, 3'], JSON.stringify(none));
+  assert.match(none.reason!, /^fast-inserter at 1\.5, 0\.5; .*: group 1 does not stand yet\. .*call again with from "1"$/);
+  const blind = world();
+  const seen = await blind.run({ build: (async (h: never, p: { entities: PlanEntry[] }) => { if (p.entities.length === 3) throw new Error('no picture'); return blind.opts.build!(h, p as never); }) as LayoutOptions['build'] });
+  assert.deepEqual([blind.acts(), seen.ok, seen.not_seen], [[], false, '1'], JSON.stringify(seen));
+  assert.match(seen.reason!, /^fast-inserter .*: group 1 was not seen/);
+  const theirs = world();
+  for (const e of PLAN.groups[0]!.entities) theirs.stands.add(key(e));
+  const r = await theirs.run({ from: 'makers', claimed: async (l) => (l.some((e) => e.x < 5 && e.y < 1) ? { owner: 'a2' } : undefined) });
+  assert.deepEqual([theirs.acts(), r.ok], [[], false], JSON.stringify(r));
+  assert.match(r.reason!, /^fast-inserter .*filter ice \(a teammate's ground: a2\)/);
+});
+
+test('the time limit is kept with the walk counted: a slow walk and a slow gesture still end in time', async () => {
+  for (let used = LAYOUT_SECONDS - 60; used <= LAYOUT_SECONDS; used += 5) {
+    const w = world({ standing: true, at: { x: 100, y: 0 } });
+    let t = 0;
+    const slow = <A extends unknown[], R>(f: (...a: A) => R) => (...a: A): R => { t += 45_000; return f(...a); }; // 30 s of walk, 15 s of gesture
+    const r = await w.run({ now: () => t, rows: async (rows) => { t ||= used * 1000; return w.opts.rows!(rows); }, setFilter: slow(w.opts.setFilter!), limit: slow(w.opts.limit!) });
+    assert.ok(t <= LAYOUT_SECONDS * 1000, `${used}: ${t}`);
+    assert.equal(w.acts().length, used <= LAYOUT_SECONDS - 45 ? 1 : 0, `${used}`);
+    assert.match(r.reason!, /time for one call is used up/);
+  }
 });
 
 /** The robots reach everything. builds: what is drawn stands when the call looks at it. */
@@ -196,6 +270,26 @@ test('robots: a group with filters is waited for, and no later group is drawn be
   assert.deepEqual([w.acts(), third.open, third.settings], [['draw 3', ...EVERY.slice(3)], 'none', { set: 3, open: 0 }], JSON.stringify(third));
 });
 
+test('robots: a filter that fails, or cannot be read, and no later group is drawn, in this call and the next', async () => {
+  const w = world(), r = robots(w, () => true);
+  w.refuse.set('filter ice', 'the window did not open');
+  for (const acts of [['draw 3', ...EVERY.slice(0, 3)], ['filter ice']]) {
+    w.log.length = 0;
+    const got = await w.run(r.more);
+    assert.deepEqual([w.acts(), got.ok, got.open], [acts, false, '2-3'], JSON.stringify(got));
+    assert.match(got.reason!, /^fast-inserter at 1\.5, 0\.5: filter ice \(the window did not open\)/);
+  }
+  const u = world(), blind = await u.run({ ...robots(u, () => true).more, rows: async () => { throw new Error('no key get_bar'); } });
+  assert.deepEqual([u.acts(), blind.ok, blind.open], [['draw 3'], false, '2-3'], JSON.stringify(blind));
+  assert.match(blind.reason!, /^fast-inserter .*could not be read: no key get_bar/);
+});
+
+test('robots: a claimed group with filters holds up the groups after it', async () => {
+  const w = world(), r = await w.run({ ...robots(w, () => true).more, claimed: async (l) => (l.some((e) => e.x < 5 && e.y < 1) ? { owner: 'a2' } : undefined) });
+  assert.deepEqual([w.acts(), r.ok], [[], false], JSON.stringify(r));
+  assert.match(r.reason!, /^fast-inserter .*: group 1 is a teammate's ground: a2/);
+});
+
 test('a plan without settings is not read for any and its answer has no settings', async () => {
   const plain = parseLayout({ surface: 'nauvis', groups: FILE.groups.map((g) => ({ name: g.name, entities: g.entities.map(({ name, x, y }) => ({ name, x, y })) })) }, 'p');
   const w = world();
@@ -206,8 +300,9 @@ test('a plan without settings is not read for any and its answer has no settings
 test('the fields of the files: rows, and the lists of a whole file by place and by machine', () => {
   const scrap = loadLayout('fulgora-scrap')!, science = loadLayout('fulgora-science')!;
   const kinds = (l: typeof scrap) => l.groups.flatMap((g) => g.settings ?? []).reduce<Record<string, number>>((n, s) => ({ ...n, [s.kind]: (n[s.kind] ?? 0) + 1 }), {});
-  assert.deepEqual(kinds(scrap), { filter: 16, slots: 3 });
-  assert.equal(kinds(science).slots, 2);
+  assert.deepEqual(kinds(scrap), { filter: 16, slots: 4 });
+  assert.equal(kinds(science).slots, 4);
+  assert.deepEqual(kinds(loadLayout('foundry-iron-nauvis')!), { requests: 4 });
   assert.ok(kinds(science).requests! >= 13);
   assert.deepEqual(kinds(loadLayout('red-circuits-belt-nauvis')!), { modules: 35, slots: 3, requests: 9 });
   const listed = parseLayout({ surface: 'nauvis', chest_requests: [{ x: 1.5, y: 0.5, request: { ice: 200 } }], chest_limits: [{ x: 0.5, y: 0.5, slots: 2 }], modules: { 'assembling-machine-2': { 'productivity-module': 2 } },

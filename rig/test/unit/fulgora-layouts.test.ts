@@ -78,13 +78,8 @@ test('16 filters, one item each, on as many inserters', () => {
 test('the playbook names every group of the science block and leaves to build_layout what it sets', () => {
   for (const g of raw[2]!.groups) assert.ok(playbook.includes(g.name), g.name);
   for (const e of rows.filter((r) => r.requests)) assert.equal(e.name, 'requester-chest');
-  assert.doesNotMatch(playbook, /`(set_filter|chest_request)`/);
-  // only the limits the rows do not carry are named for the hand
-  const byHand = [...playbook.matchAll(/`limit_chest` ([^|]*?) to \d/g)].flatMap((m) => m[1]!.split(' and '));
-  assert.ok(byHand.length > 0);
-  for (const at of byHand) {
-    const e = rows.find((r) => `${r.x}, ${r.y}` === at);
-    assert.ok(e && e.slots === undefined, at);
-  }
+  assert.doesNotMatch(playbook, /`(set_filter|chest_request|limit_chest)`/);
+  const slots = (at: string) => rows.find((r) => `${r.x}, ${r.y}` === at)?.slots;
+  assert.deepEqual(['-82.5, 42.5', '-60.5, 47.5', '-64.5, 47.5'].map(slots), [5, 1, 1]);
   assert.ok(playbook.split(/\s+/).length < 900);
 });

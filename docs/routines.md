@@ -363,10 +363,13 @@ after the last filter; 4 requests and 2 modules of other rows. Not yet run: a wh
 | By hand | First the group with the roboport, then groups out of reach, and in robot groups every underground, splitter and boiler. All of it before the first ghost |
 | Teammate's claim | A robot group with any entity on claimed ground is left alone, looked at again right before each draw: no ghosts, no hand parts. The answer lists `claimed` with group and owner. Hand groups are judged act by act by the guarded hands |
 | `from` empty | Starts at the first group not standing; `groups` 0: at most 6 groups wholly by hand, every robot group |
+| `from` a later group | Nothing before it is built; open settings of groups that stand before it are still set |
 | A hand group fails | The call stops and names group, entries and reasons; call again. In a robot group the other groups go on |
 | `dry_run` | `settings.open`, and two lists: `parts` the bag is short of (hand, and modules) and `network` (robots). Before the power stands everything may count for the bag |
 | Settings of the rows (`filter`, `slots`, `modules`, `requests`; fields in `docs/layouts/README.md`) | Read all at once with the map open; what is right costs no click. The rest is set in this order right after the group stands, before the next group, with the gestures of `set_filter`, `limit_chest`, `insert_into` and `chest_request`, each from within 9 tiles, and read back. The answer has `settings`: `set`, `open` (all of the plan, also for what does not stand yet) and `not_set` (entity, setting, reason) |
-| A setting cannot be made | No way there, no module in the bag, a teammate's claim: named in `not_set`, the group counts as built, the next call tries again |
+| A limit, module or request cannot be set | No way there, no module in the bag, a teammate's claim: named in `not_set`, the group counts as built and the next groups go on, the next call tries again |
+| A filter is not known to be right | Its group does not stand, was not seen or is claimed, the filter could not be set or read: no later group is built or drawn (but the one with the roboport). `ok: false`, the reason starts with the inserters and why |
+| The settings cannot be read | None is set. `settings.not_read` and the reason say why; without filters in the plan the building goes on |
 | Robot group with filters | Watched for up to 45 s; no later group is begun before it stands and its filters were set. The other settings of robot groups are set by the call that finds the group standing |
 | Priming pipe | With `from` empty, left out (`left_out`) when both refineries stand and work |
 | Splitter into a standing belt | The belt is taken up, the splitter set at once; on failure, stop or new order the belt is laid again. No splitter in the bag, or no free bag slot: the belt stays |

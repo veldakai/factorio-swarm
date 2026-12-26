@@ -28,14 +28,14 @@ All else comes out of scrap. **Every load**: as soon as the ship is overhead, `o
 9. `craft` 7 substation. `build_layout` fulgora-start, `from` "5", `groups` 1: they power roboport and stations. `craft` 1 roboport, 1 storage-chest, 1 cargo-landing-pad.
 ## B. Robots, with rocket 2
 1. `build_layout` fulgora-scrap, `from` "1", `groups` 1: one roboport. `insert_into` it the robots. `place` storage-chest at -67.5, 45.5: robots build from there: put all parts in, also the 6 drills.
-2. `craft` 26 fast-inserter, 16 passive-provider-chest. `from` "2", `groups` 2: landing pad and stations. The tool also sets the 16 filters and three chest limits. **Before any belt runs** call it again until group 3 stands and `settings` has no `not_set`.
-3. By hand only `limit_chest` -82.5, 42.5 to 5. The rest becomes iron-plate, green circuits, copper, plastic.
+2. `craft` 26 fast-inserter, 16 passive-provider-chest. `from` "2", `groups` 2: landing pad and stations. The tool also sets the 16 filters and four chest limits, and lays no belt before the filters are right. **Before any belt runs** call it again until group 3 stands and `settings` has no `not_set`.
+3. What the full chests do not take becomes iron-plate, green circuits, copper, plastic.
 4. `craft` 89 fast-transport-belt, 5 recycler. With these in the storage-chest `pick_up_entity` the three steel-chests, then `build_layout` with `from` "" and `groups` 0. Then `craft` 5 more recycler and 81 accumulator, and call it again until nothing is open.
 ## C. Science
 `build_layout` fulgora-science with `dry_run` true lists the missing parts. `craft` them from the sort chests into the storage-chest; keep pipe-to-ground in your bag, only you lay it. Then for each group `from` its name, `groups` 1. The tool sets requests and limits too: call it again while `settings` has `not_set`. By hand is only what stands here:
 - two more roboports: one after the other.
 - holmium: machines (foundry of rocket 2), then holmium: pipes.
-- accumulator makers: `limit_chest` -60.5, 47.5 and -64.5, 47.5 to 1.
+- accumulator makers.
 - heavy oil and light oil; refined concrete: put 160 iron-stick into the chest at -58.5, 88.5.
 - `mall_cell` electromagnetic-plant at x -87.5, y 52.5, target 4: opened by 50 cast holmium-plate.
 - electromagnetic plants, electrolyte pipes.

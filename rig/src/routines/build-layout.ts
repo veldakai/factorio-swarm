@@ -5,6 +5,7 @@
 // hand, all of it before the first ghost, so that the robots' pipes never wall the body in. The plan comes from the repository,
 // never from the game. A row may carry settings (filter, slots, modules, requests): they are set right after the entities of its group
 // stand, by the same gestures as the single tools; one that is right already costs no click, so the next call does what is open.
+// No group is begun while a filter of an earlier one is not known to be right; the other settings hold up nothing.
 import { readdirSync, readFileSync } from 'node:fs';
 import { buildPlan, planSeconds, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 import { FILTER_LUA, nearby, query, type Box, type Item, type Pos, type ShownFilter } from '../senses.ts';
@@ -42,10 +43,10 @@ const DIR = new URL('../../../docs/layouts/', import.meta.url);
 
 /** How long one call waits for the robots at a group whose filters come before the next group. */
 const FILTER_WATCH = 45;
-/** The longest one setting may take, the walk to it included. */
-const SETTING_SECONDS = 15;
 /** Within this many tiles a click opens the entity without a walk; a walk to it may take so long, and after so many failed ones no further is tried. */
 const REACH = 9, WALK_MS = 30_000, WALKS = 2;
+/** The longest one setting may take: the walk to it, then 15 s for the gesture. */
+const SETTING_SECONDS = WALK_MS / 1000 + 15;
 
 /** In the order they are set within a group. */
 const KINDS = ['filter', 'slots', 'modules', 'requests'] as const;
@@ -215,7 +216,7 @@ export type LayoutResult = {
   /** What the robot network lacks for the open groups the robots build. */
   network?: Part[];
   /** Only for a plan with settings. set: done by this call. open: all that are not right yet, those of entities that do not stand included.
-   *  not_set: the open ones on standing groups, by name with the reason. not_read: why nothing is known of them and none was touched. */
+   *  not_set: the open ones on standing groups, by name with the reason. not_read: why nothing is known of them. */
   settings?: { set?: number; open: number; not_set?: string[] } | { not_read: string };
   next?: GroupAt; interrupted?: string;
 };
@@ -228,6 +229,7 @@ export function ranges(n: number[]): string {
   }
   return out.join(', ') || 'none';
 }
+const textOf = (e: unknown): string => (e instanceof Error ? e.message : String(e)) || 'unknown error';
 const tally = (names: string[], into: Record<string, number> = {}) => { for (const n of names) into[n] = (into[n] ?? 0) + 1; return into; };
 /** The two tiles a splitter covers. */
 const tilesOf = (e: PlanEntry): Pos[] => (e.direction === 'east' || e.direction === 'west'
@@ -283,7 +285,7 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
   const rowOf = (k: number, s: Setting) => groups[k]!.entities[s.entry]!;
   const lack = (k: number, s: Setting): number => { const now = states.get(rowOf(k, s)); return now ? lacks(s, now) : s.count || 1; };
   const openSettings = (k: number): Setting[] => (groups[k]!.settings ?? []).filter((s) => lack(k, s) > 0);
-  /** The filters of a group are set before the next group is begun: no belt may run past an inserter that takes everything. */
+  /** The filters of a group are set before the next group is begun (waitsFor): no belt may run past an inserter that takes everything. */
   const filters = (k: number) => !!groups[k]!.settings?.some((s) => s.kind === 'filter');
   const readStates = async (ks: number[]): Promise<void> => {
     const rows = [...new Set(ks.flatMap((k) => (groups[k]!.settings ?? []).map((s) => rowOf(k, s))))];
@@ -317,10 +319,26 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
     const r = await h.insertInto(it, s.item!, Math.min(need, have));
     return r.ok && have < need ? { ok: false, reason: `only ${have} in your bag: bag_request` } : r;
   };
+  /** Why group k may not be begun: the inserters of earlier groups whose filter is not known to be right. The power is free of this: it is built first and carries no belt. */
+  const waitsFor = (k: number): { at: number; reason: string } | undefined => {
+    const words: string[] = [];
+    let at: number | undefined;
+    for (const j of all.filter((j) => j < k && !isPower(k) && filters(j) && !leftOut.has(j))) {
+      const owner = held.get(j)?.owner;
+      const whole = unseen.has(j) ? 'was not seen' : !standing.has(j) ? (held.has(j) ? `is a teammate's ground${owner ? `: ${owner}` : ''}` : 'does not stand yet') : notRead ? `has filters that could not be read: ${notRead}` : '';
+      const list = (whole ? groups[j]!.settings! : openSettings(j)).filter((s) => s.kind === 'filter');
+      if (!list.length) continue;
+      at ??= j;
+      const more = list.length > LIST ? [`${list.length - LIST} more`] : [];
+      words.push(whole ? `${[...list.slice(0, LIST).map((s) => rowOf(j, s)).map((e) => `${e.name} at ${e.x}, ${e.y}`), ...more].join('; ')}: group ${j + 1} ${whole}` : [...list.slice(0, LIST).map((s) => wordsOf(j, s)), ...more].join('; '));
+    }
+    return at === undefined ? undefined : { at, reason: `${words.join('; ')}. No belt may run past an unset filter: group ${k + 1} was not begun. Mend that, then call again${at < start && !standing.has(at) ? ` with from "${at + 1}"` : ''}` };
+  };
   /** Sets what is open in a group that stands. One that cannot be set is named and stays for the next call. Why it ended early, if it did. */
   const settle = async (k: number): Promise<StopReason | 'time' | undefined> => {
     if (notRead || !groups[k]!.settings) return undefined;
-    await readStates([k]);
+    const read = async () => { try { await readStates([k]); } catch (e) { notRead = textOf(e); } return !notRead; };
+    if (!await read()) return stopped();
     const tried: Setting[] = [];
     let end: StopReason | 'time' | undefined;
     for (const kind of KINDS) {
@@ -337,7 +355,7 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
         if (!r.ok) whyNot.set(s, r.reason ?? 'not set');
       }
     }
-    if (tried.length) await readStates([k]);
+    if (tried.length && !await read()) return end ?? stopped();
     for (const s of tried) if (!lack(k, s)) { settled++; whyNot.delete(s); } else if (!whyNot.has(s)) whyNot.set(s, states.has(rowOf(k, s)) ? 'it does not show after it was set' : 'not in sight after it was set');
     return end ?? stopped();
   };
@@ -349,10 +367,11 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
   };
   const result = (more: Partial<LayoutResult>): LayoutResult => {
     const open = all.filter((k) => !standing.has(k) && !leftOut.has(k)), ghosts = [...drawn].filter((k) => !standing.has(k));
+    const reason = notRead && !more.reason?.includes(notRead) ? [more.reason, `the settings could not be read: ${notRead}`].filter(Boolean).join('; ') : more.reason;
     return { ok: true, standing: said(standing), open: said(open),
       ...(ghosts.length ? { drawn: said(ghosts) } : {}), ...(leftOut.size ? { left_out: said(leftOut) } : {}), ...(unseen.size ? { not_seen: said(unseen) } : {}),
       ...(waits.length ? { waits: waits.slice(0, LIST) } : {}), ...(network.length ? { network } : {}), ...(held.size ? { claimed: [...held.values()] } : {}), ...(notes.length ? { notes } : {}),
-      ...(placed.length ? { placed: tally(placed) } : {}), ...settingsNow(), ...(open.length ? { next: info(open.find((k) => k >= start) ?? open[0]!) } : {}), ...more };
+      ...(placed.length ? { placed: tally(placed) } : {}), ...settingsNow(), ...(open.length ? { next: info(open.find((k) => k >= start) ?? open[0]!) } : {}), ...more, ...(reason ? { reason } : {}) };
   };
   /** The entries of a group that do not stand. */
   const missingOf = (k: number) => groups[k]!.entities.filter((_, i) => !stands[k]!.has(i));
@@ -425,7 +444,7 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
           right_bottom: { x: Math.max(...list.map((e) => e.x)) + 2, y: Math.max(...list.map((e) => e.y)) + 2 } }, { refresh: true, keepOpen: true }); // the gesture the read goes with
         if (!m.ok) notRead = `the map did not show the place: ${m.reason}`;
         else await readStates(all);
-      } catch (e) { notRead = e instanceof Error ? e.message : String(e); } finally { await h.closeMap(); }
+      } catch (e) { notRead = textOf(e); } finally { await h.closeMap(); }
     }
 
     if (o.dryRun) {
@@ -438,11 +457,12 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
       return result({ parts: short(need, bag) });
     }
 
-    const todo = all.filter((k) => k >= start && !unseen.has(k) && (open.includes(k) || (standing.has(k) && !notRead && openSettings(k).length > 0)));
+    // from holds for building only: what is open on a group that stands before it is set too
+    const todo = all.filter((k) => !unseen.has(k) && (standing.has(k) ? !notRead && openSettings(k).length > 0 : k >= start && open.includes(k)));
     const asked = o.groups && o.groups > 0 ? o.groups : 0;
     const byRobots: number[] = [];
     let handled = 0, byHand = 0, failures: Problem[] = [], failedAt: number | undefined, reason = '';
-    let looked = false, barrier: number | undefined;
+    let looked = false, barrier: number | undefined, blocked: ReturnType<typeof waitsFor>;
     const TIME = 'time for one call is used up: call again', cutShort = (why: StopReason) => result({ reason: 'stopped while settings were made: call again', interrupted: why });
     // ----- by hand: the power first, then everything the robots will not draw -----
     for (const k of [...todo.filter(isPower), ...todo.filter((k) => !isPower(k))]) {
@@ -456,6 +476,7 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
         if (end) return cutShort(end);
         continue;
       }
+      if (blocked ??= waitsFor(k)) continue; // of the later groups only settings
       if (!robot && !asked && byHand >= DEFAULT_GROUPS) { if (filters(k)) break; continue; }
       if (robot && await claimedNow(k)) continue;
       const hand = robot ? missingOf(k).filter((e) => byHandOnly(e.name)) : g.entities;
@@ -567,9 +588,12 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
         if (end === 'time') reason ||= TIME; else if (end) return cutShort(end);
       }
     }
-    if (barrier !== undefined && todo.some((k) => k > barrier!)) {
+    const after = barrier === undefined ? undefined : todo.find((k) => k > barrier! && !standing.has(k) && !isPower(k));
+    if (barrier !== undefined && after !== undefined) {
+      if (reason !== TIME && (standing.has(barrier) || held.has(barrier))) blocked = waitsFor(after);
       reason ||= standing.has(barrier) ? `the filters of group ${barrier + 1} came first: call again for the groups after it` : `the robots build group ${barrier + 1}, its filters come before the next groups: call again`;
     }
+    if (blocked && !interrupted) { failedAt ??= blocked.at; reason = [blocked.reason, reason].filter(Boolean).join('; '); }
     const unset = !notRead && all.some((k) => standing.has(k) && !leftOut.has(k) && openSettings(k).length > 0);
     const pending = [...drawn].some((k) => !standing.has(k));
     return result({

@@ -2,7 +2,7 @@
  "name": "fulgora-scrap",
  "surface": "fulgora",
  "area": {"left_top":[-101,34],"right_bottom":[-50,77]},
- "conventions": "x,y = entity centre. direction = the entity direction: inserter = side it picks from; pipe-to-ground = side of its open end; belt = way of travel; recycler and drill = side they put out. filter, requests, slots: set by hand after building (set_filter, chest_request, limit_chest); build_layout does not set them.",
+ "conventions": "x,y = entity centre. direction = the entity direction: inserter = side it picks from; pipe-to-ground = side of its open end; belt = way of travel; recycler and drill = side they put out. filter, requests, slots: build_layout sets them once the group stands.",
  "parts": {"roboport":1,"cargo-landing-pad":1,"fast-inserter":26,"passive-provider-chest":16,"recycler":11,"fast-transport-belt":89,"big-mining-drill":6,"accumulator":81},
  "groups": [
   {"name": "roboport", "note": "one is enough to build everything: each new one takes 100 MJ before it works, three at once empty 20 accumulators for days. Robots into it; a storage-chest with the parts beside it, at -67.5, 45.5", "entities": [
@@ -11,7 +11,7 @@
   {"name": "landing pad", "note": "cargo then comes down here, not at 0, 0", "entities": [
    {"name":"cargo-landing-pad","x":-60,"y":62}
   ]},
-  {"name": "stations", "note": "before any belt runs: set_filter on each of the 16 inserters, or they take whatever comes", "entities": [
+  {"name": "stations", "note": "build_layout sets the 16 filters and begins no later group before all are right: without them the inserters take whatever comes", "entities": [
    {"name":"fast-inserter","x":-88.5,"y":43.5,"direction":"south","filter":"holmium-ore"},
    {"name":"passive-provider-chest","x":-88.5,"y":42.5},
    {"name":"fast-inserter","x":-88.5,"y":45.5,"direction":"north","filter":"ice"},
@@ -37,7 +37,7 @@
    {"name":"fast-inserter","x":-83.5,"y":45.5,"direction":"north","filter":"plastic-bar"},
    {"name":"passive-provider-chest","x":-83.5,"y":46.5},
    {"name":"fast-inserter","x":-82.5,"y":43.5,"direction":"south","filter":"iron-gear-wheel"},
-   {"name":"passive-provider-chest","x":-82.5,"y":42.5},
+   {"name":"passive-provider-chest","x":-82.5,"y":42.5,"slots":5},
    {"name":"fast-inserter","x":-82.5,"y":45.5,"direction":"north","filter":"solid-fuel"},
    {"name":"passive-provider-chest","x":-82.5,"y":46.5},
    {"name":"fast-inserter","x":-81.5,"y":43.5,"direction":"south","filter":"advanced-circuit"},
