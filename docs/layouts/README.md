@@ -33,3 +33,95 @@ plants, 6 plastic plants, 1 sulfur plant, no modules. Built on a lab copy of the
   wells' pipeline at -280.5,163.5: no pump for this branch, the new field's line needs one.
 - Product chests are not emptied by the block: full chests stop the plants.
 - Not tested: walking between the pipe rows while building.
+
+`red-circuits-belt-nauvis.json`: 200 advanced circuits a minute on belts, at x -182..-130,
+y 187..214, with its copper line (from y 157) and plastic line (from x -234). 28 circuit machines round
+7 cable machines, all assembling machine 2 with 2 productivity modules, no beacons.
+
+One unit (6 tiles wide, 7 of them side by side; the tile rows are y 197 to 213):
+
+```
+197  < < < < < <   advanced circuits, to the chests at the south-east
+198  < < < < < <   shared belt: electronic circuits on one lane, plastic bars on the other
+199  l f . l f .   l long-handed inserter to the outer belt, f fast inserter from the shared belt
+200  A A A B B B
+201  A A A B B B   A B C D advanced circuit machines
+202  A A A B B B
+203  . f . f . .   cable goes over by inserter
+204  u K K K f u   u underground belt with copper plate: comes up beside each cable machine
+205  . K K K s s   K copper cable machine
+206  . K K K s s   s substation, in every third unit
+207  . f . f . .
+208  C C C D D D
+209  C C C D D D
+210  C C C D D D
+211  l f . l f .
+212  > > > > > >   the shared belt, come round the west end
+213  > > > > > >   advanced circuits, come round the west end
+```
+
+How the inputs arrive, and what the block takes at 200 a minute with all modules:
+
+| Input | a minute | From | Enough today? |
+|---|---|---|---|
+| copper plate | 343 | by belt from the two foundries at -173.5 and -167.5, y 163.5, which stood on full output; 3 requester chests top up | only while calcite comes: 1 calcite gives about 112 plates, so about 3 a minute for the block. The copy held 55 calcite and used 9 a minute |
+| plastic bar | 370 | by belt from the full chests of the refinery block; 2 requester chests top up | yes: 5 of its 6 plants stood on full output |
+| electronic circuit | 370 (made from 370 iron plate and 555 copper plate) | 4 requester chests, filled by robots | no: about 240 a minute short |
+
+No electronic circuits are to spare anywhere: about 430 a minute are made and 520 to 630 used, and the
+circuit machines mostly wait for iron plate (network stock 0). The place for a belt is kept free: x -168..-162,
+y 190..196; it goes north into the shared belt at -163.5,189.5 and fills the right lane.
+
+Measured on a lab copy of the live save (game 2.1.28), 5 game minutes each, after 6 or more minutes
+of running in. Built by script; modules put in by script; the lab emptied the output chests.
+
+| Run | Advanced circuits a minute | What waits |
+|---|---|---|
+| no modules, old cells on, electronic circuits from stock | 210 | nothing. The stock of electronic circuits fell by 515 a minute |
+| modules, old cells off, 237 electronic circuits a minute added by the lab | 204, all 28 machines working | nothing; cable machines 60 percent busy |
+| modules, old cells off, electronic circuits as made, calcite added by the lab | 110 | 14 of 28 machines, for electronic circuits; their stock is 0, so other users wait too |
+| the same, calcite used up | 104 | 14 of 28 machines, for copper plate; the network's copper plate is 0 too |
+
+- Turn the old single cells off when the block starts: with both on the stock of electronic circuits is gone
+  in minutes. At the same output the block takes 7 percent fewer of each input than cells without productivity modules.
+- For the full 200: about 240 more electronic circuits a minute, which take 240 iron plate and 360 copper plate.
+  Until then build 3 or 4 units (29 a minute each), so that the block does not take what others need.
+- Full output chests stop the block (limit 2 slots each, 1200 together), so it makes no more than is used.
+- Power about 9 MW with modules, computed from machine ratings and the share of machines working, inserters
+  left out. The grid carried it (124 to 134 MW in all, full satisfaction).
+
+Why not few machines with beacons (calculated, 200 a minute):
+
+| | 28 + 7 assembling machine 2, 2 productivity modules each | 7 + 3 assembling machine 3, 4 productivity modules each, 4 beacons at each |
+|---|---|---|
+| Productivity | 8 percent | 16 percent |
+| Inputs a minute: circuits, plastic, copper | 370, 370, 343 | 345, 345, 297 |
+| Speed modules | 0 | 40 in the machines' recipe and at least 16 in beacons; 50 in store, hardly any made |
+| Productivity modules (5 a minute made, 0 in store) | 70: 14 minutes | 40: 8 minutes |
+| Without modules in the machines | 210 a minute | 87 a minute, and no machine 3 can be made without speed modules |
+| Power | about 9 MW | about 21 MW |
+
+Better later: assembling machine 3 with 4 productivity modules on the same places gives about 325 a minute
+or, for 200, needs 5 units; no change to belts or inserters.
+
+| Part | Needed | In the network on the copy of 18:22 |
+|---|---|---|
+| assembling machine 2 | 35 | 34 |
+| fast inserter | 85 | 5 |
+| long-handed inserter | 28 | 3 |
+| fast belt, fast underground belt | 390, 20 | 5263, 40 |
+| substation | 4 | 87 |
+| requester chest, passive provider chest | 9, 3 | 35, 68 |
+| productivity module | 70 | 0 |
+
+Built once with `build_layout` on the copy (parts laid into the network and the bag by the lab): all 574
+entities stood with the right direction and recipe after 3 calls, about 7 minutes; 20 undergrounds by
+hand, the rest by robots. Not yet built in a play session.
+
+- The tool reads at most 60 roboports and the base has 99, so it took groups that robots do reach for hand work
+  and asked the bag for their parts. The run above was given the full list by the lab. Until `MAX_PORTS`
+  in `rig/src/robots.ts` is raised, the first dry run asks for 4 substations, 20 assemblers, 45 fast and
+  16 long-handed inserters, 252 belts and 9 chests in the bag (besides the 20 undergrounds).
+- It sets no requests, chest limits or modules: do `chest_requests`, `chest_limits` and `modules` of the
+  file afterwards. It has no field for modules or beacon modules; this layout has no beacons.
+- The numbers above come from the script-built block. The one built by the tool was not run.

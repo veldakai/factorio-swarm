@@ -4,6 +4,8 @@
  "area": {"left_top":[-234,157],"right_bottom":[-130,214]},
  "conventions": "x,y = entity centre. direction of an inserter = side it picks from, of a belt = where it goes.",
  "parts": {"substation":4,"assembling-machine-2":35,"fast-inserter":85,"long-handed-inserter":28,"fast-underground-belt":20,"fast-transport-belt":390,"passive-provider-chest":3,"requester-chest":9},
+ "needs_a_minute": {"at":"200 advanced-circuit, all modules in","electronic-circuit":370,"plastic-bar":370,"copper-plate":343,"note":"the electronic circuits take 370 iron-plate and 555 copper-plate where they are made; about 240 electronic-circuit a minute are missing today, see README.md"},
+ "by_hand": "build_layout sets no chest_requests, chest_limits or modules: do these after building",
  "chest_requests": [
   {"x":-160.5,"y":187.5,"request":{"electronic-circuit":200}},
   {"x":-159.5,"y":187.5,"request":{"electronic-circuit":200}},
