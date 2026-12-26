@@ -2685,8 +2685,9 @@
         {
           "id": "strike-storage-1",
           "title": "laser_strike asks for a storage chest at the front, else robots cannot put lasers back and are lost",
-          "state": "todo",
-          "changed": "2026-12-26"
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "round 2: two unit tests covering ALL_CHESTS call sites"
         },
         {
           "id": "research-sees-pad-1",
@@ -2701,7 +2702,7 @@
           "changed": "2026-12-26",
           "note": "re-review 9be78619..60d3d8e6",
           "loadable": true,
-          "loadableAt": "5526ea5d1853e236c3ae879e39049fc307769e7f"
+          "loadableAt": "14769030265b3b28c04d76495689a33488962ba3"
         },
         {
           "id": "strike-power-1",

@@ -1832,3 +1832,6 @@
 {"at":"2026-12-26T05:13:02.891Z","item":"wait-breaks-on-order-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing wait ends on newer order"}
 {"at":"2026-12-26T05:16:04.799Z","item":"wait-breaks-on-order-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: blocked finish after named order, name the order handed out next"}
 {"at":"2026-12-26T05:18:45.841Z","item":"wait-breaks-on-order-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 9be78619..60d3d8e6"}
+{"at":"2026-12-26T05:57:04.081Z","item":"strike-storage-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"take_back finds storage-chest beyond the 60-chest read cap"}
+{"at":"2026-12-26T05:58:36.946Z","item":"strike-storage-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing strike-storage-1"}
+{"at":"2026-12-26T06:01:12.183Z","item":"strike-storage-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"round 2: two unit tests covering ALL_CHESTS call sites"}
