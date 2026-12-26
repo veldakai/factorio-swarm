@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "states": [
     "todo",
     "doing",
@@ -3058,8 +3058,9 @@
         {
           "id": "pad-takes-ship-cargo-1",
           "title": "Landing pad takes cargo meant for another planet out of the waiting ship; go_anyway does not lift its hold",
-          "state": "todo",
-          "changed": "2026-12-26"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "fourth review: record wipe only after a real cargo check"
         },
         {
           "id": "mine-pole-choice-1",
@@ -3126,9 +3127,18 @@
         {
           "id": "craft-ready-parts-1",
           "title": "craft names ready parts in the robots' store before raw parts",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-26",
-          "note": "second review of craft-ready-parts-2 at 7ed60058"
+          "note": "second review of craft-ready-parts-2 at 7ed60058",
+          "loadable": true,
+          "loadableAt": "c3476190e7c0e085ce29d068b1212c3999bcc145"
+        },
+        {
+          "id": "now-order-strong-1",
+          "title": "orders that interrupt get the stronger model, as first jobs do",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "reviewing NOW orders get the stronger model"
         }
       ]
     },

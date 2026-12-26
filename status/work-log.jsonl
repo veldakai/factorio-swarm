@@ -1997,3 +1997,12 @@
 {"at":"2026-12-26T22:20:06.698Z","item":"keep-only-supply-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of keep-only-supply-2"}
 {"at":"2026-12-26T22:23:25.329Z","item":"craft-ready-parts-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"four review findings on ready parts naming"}
 {"at":"2026-12-26T22:25:11.174Z","item":"craft-ready-parts-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of craft-ready-parts-2 at 7ed60058"}
+{"at":"2026-12-26T22:47:17.321Z","item":"pad-takes-ship-cargo-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"warn before launching cargo a landing pad takes back"}
+{"at":"2026-12-26T22:52:56.272Z","item":"pad-takes-ship-cargo-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 23345d3f"}
+{"at":"2026-12-26T22:57:27.060Z","item":"pad-takes-ship-cargo-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings: partly gone cargo, repeat pad hold, filled request, slow lift-off record (committed c4dabaf8)"}
+{"at":"2026-12-26T22:57:39.783Z","item":"pad-takes-ship-cargo-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of pad-takes-ship-cargo-2 fixes"}
+{"at":"2026-12-26T23:01:04.337Z","item":"pad-takes-ship-cargo-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"two false holds left in platform_go cargo check"}
+{"at":"2026-12-26T23:01:23.552Z","item":"now-order-strong-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"orders that interrupt get the stronger model"}
+{"at":"2026-12-26T23:02:32.004Z","item":"pad-takes-ship-cargo-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"third review of pad-takes-ship-cargo-3 2d541fcb"}
+{"at":"2026-12-26T23:07:16.475Z","item":"now-order-strong-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing NOW orders get the stronger model"}
+{"at":"2026-12-26T23:08:07.146Z","item":"pad-takes-ship-cargo-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"fourth review: record wipe only after a real cargo check"}
