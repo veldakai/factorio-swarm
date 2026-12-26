@@ -19,12 +19,12 @@ const SETS: readonly Word[] = ['CHANGE APPROACH', 'REMOVE CAUSE'];
 /** GAME/reflect/settings.json, read before every look back, so a change needs no restart. off_for: agents that do none. full_model: who answers the full one; the short ones go to the agent's everyday model. */
 export type Settings = { on: boolean; minutes: number; full_every: number; full_model: string; off_for: string[] };
 export const DEFAULTS: Settings = { on: true, minutes: 15, full_every: 4, full_model: 'claude-haiku-5-5', off_for: [] };
-/** What the file says; anything it does not say, or says wrongly, is the default. */
+/** What the file says; anything it does not say, or says wrongly, is the default. What is no JSON, or says anything but true for on, switches it off: somebody meant to. */
 export function settingsOf(text: string | undefined): Settings {
   let v: Partial<Record<keyof Settings, unknown>> = {};
-  try { v = Object(JSON.parse(text ?? '{}')) as typeof v; } catch { /* broken: the defaults */ }
+  try { v = Object(JSON.parse(text ?? '{}')) as typeof v; } catch { v = { on: false }; }
   const whole = (x: unknown, least: number, other: number): number => (typeof x === 'number' && Number.isFinite(x) && x >= least ? Math.round(x) : other);
-  return { on: typeof v.on === 'boolean' ? v.on : DEFAULTS.on, minutes: whole(v.minutes, 5, DEFAULTS.minutes), full_every: whole(v.full_every, 1, DEFAULTS.full_every),
+  return { on: v.on === undefined ? DEFAULTS.on : v.on === true, minutes: whole(v.minutes, 5, DEFAULTS.minutes), full_every: whole(v.full_every, 1, DEFAULTS.full_every),
     full_model: /^claude-/.test(String(v.full_model)) && String(v.full_model) in PRICES ? String(v.full_model) : DEFAULTS.full_model, off_for: Array.isArray(v.off_for) ? v.off_for.map(String) : [] };
 }
 
@@ -228,6 +228,8 @@ const pastLine = (d: Decision, tick: number): string => {
 
 /** 2.5 characters make a token, and system text, answer form and the program take 1,550 tokens (measured on four live questions): with this the whole stays near 3,000. */
 export const MAX_QUESTION_CHARS = 3600;
+/** The lines goalLines writes of orders that are not the agent's present goal. */
+const GOAL_LINE = /^(?:Goal of|You have as well)/;
 /** The question. Its first lines are what became of the last decision. */
 export function question(list: Fact[], s: Stored, a: Around, kind: 'short' | 'full'): string {
   const last = s.decisions.at(-1), now = standing(s), holds = now && !testDue(now, a.tick), past = (kind === 'full' ? s.decisions.slice(-4) : [last, now].filter((d, i, l) => d && l.indexOf(d) === i) as Decision[]);
@@ -244,10 +246,12 @@ export function question(list: Fact[], s: Stored, a: Around, kind: 'short' | 'fu
     ...(kind === 'full' ? ['5. Of what you did in this hour: what will last, and what will have to be done again?', '6. Do you go on, or is there something you can build now so that the largest repeat does not come back?'] : ['5. Do you go on, or do you need something else?']),
     ...(holds ? [`Your decision ${now.word} (${JSON.stringify(short(now.step, 120))}) stands for ${Math.ceil((testTick(now) - a.tick) / TICKS_A_MINUTE)} more minutes: answer CONTINUE, or ASK FOR HELP, unless danger or something it needs and cannot get stops it. Then can_go_on is false and "cannot" says what.`] : []),
   ];
-  const whole = (n: number): string => ['FACTS', ...before, ...sheet.slice(0, n), ...ended, ...around, '', ...asked].join('\n');
-  let n = Math.min(room, sheet.length);
-  while (n > 0 && whole(n).length > MAX_QUESTION_CHARS) n--; // the smallest repeats stand last
-  return whole(n);
+  const kept = [...sheet], whole = (): string => ['FACTS', ...before, ...kept, ...ended, ...around, '', ...asked].join('\n');
+  while (kept.length && (kept.length > room || whole().length > MAX_QUESTION_CHARS)) { // first the goals of others beyond two, then what stands last: the smallest repeats
+    const goals = kept.filter((l) => GOAL_LINE.test(l));
+    kept.splice(goals.length > 2 ? kept.lastIndexOf(goals.at(-1)!) : kept.length - 1, 1);
+  }
+  return whole();
 }
 
 // ----- the answer -----

@@ -392,7 +392,7 @@ agent on live records; not yet played.
 | File in `runtime/games/GAME/reflect/` | Content |
 | --- | --- |
 | `AGENT.json` | The last 12 decisions with their numbers; survives a restart, not used for another map |
-| `settings.json` (yours to write) | `{"on": true, "minutes": 15, "full_every": 4, "full_model": "claude-haiku-5-5", "off_for": ["kit"]}`. Read before every look back, no restart needed. Without the file: as here, off for nobody. `full_model` answers the full one, the agent's everyday model the short ones |
+| `settings.json` (yours to write) | `{"on": true, "minutes": 15, "full_every": 4, "full_model": "claude-haiku-5-5", "off_for": ["kit"]}`. Read before every look back, no restart needed. Without the file: as here, off for nobody. A slip in the file switches it off. `full_model` answers the full one, the agent's everyday model the short ones |
 
 Board log: `reflect_begun`, `reflect_skipped`, `reflect_failed`, `reflect_answer` (time, tokens),
 `reflect_dropped`, `reflect_older_save`, `reflect_decision`, `reflect_result`, `reflect_ended`. Trace: a

@@ -43,11 +43,12 @@ test('a short one asks nothing when no task ended, no number got worse and nothi
   assert.deepEqual([skips('short', 1, false, false), skips('short', 0, true, false), skips('short', 0, false, true), skips('full', 0, false, false)], [false, false, false, false]);
 });
 
-test('settings: what the file says, else the defaults, also when it is broken', () => {
+test('settings: what the file says, else the defaults; a slip in it switches off, never on', () => {
   assert.deepEqual(settingsOf('{"on":false,"minutes":30,"full_every":2,"off_for":["kit"]}'), { ...DEFAULTS, on: false, minutes: 30, full_every: 2, off_for: ['kit'] });
   assert.equal(DEFAULTS.full_model, 'claude-haiku-5-5');
   assert.deepEqual(['claude-sonnet-5-6', 'jev-1.16.0', 'claude-nonsense', 7].map((full_model) => settingsOf(JSON.stringify({ full_model })).full_model), ['claude-sonnet-5-6', DEFAULTS.full_model, DEFAULTS.full_model, DEFAULTS.full_model]);
-  for (const bad of [undefined, '{', 'null', '7', '{"on":"no","minutes":1,"full_every":0,"off_for":3}']) assert.deepEqual(settingsOf(bad), DEFAULTS);
+  for (const bad of [undefined, 'null', '7', '{"minutes":1,"full_every":0,"off_for":3}']) assert.deepEqual(settingsOf(bad), DEFAULTS);
+  for (const slip of ['{', '{on:false}', '{"on":"no"}', '{"on":0}']) assert.deepEqual(settingsOf(slip), { ...DEFAULTS, on: false });
 });
 
 test('judge: only half of the lowest or twice the highest of the five hours before, and 3 away from it, is a change; what was never begun is not tried', () => {
@@ -192,6 +193,10 @@ test('the question: the last decision and its number stand first, 20 lines of fa
     assert.ok(q.length <= MAX_QUESTION_CHARS && q.length > MAX_QUESTION_CHARS - 400, String(q.length));
     assert.match(q, /xxx[\s\S]*QUESTIONS\n1/);
   }
+  const goals = Array.from({ length: 6 }, (_, i) => ({ text: `Goal of bob (p${i}): ${'g'.repeat(150)}` })), repeats = Array.from({ length: 7 }, (_, i) => ({ text: `[r${i + 1}] came back: ${'r'.repeat(180)}` }));
+  const cut = question([...goals, ...repeats], s, { agent: 'ada', fights: false, ended: Array(3).fill('y'.repeat(300)), tick: 75 * MIN }, 'full'); // goals of others beyond two go before any repeat
+  assert.ok(cut.match(/^Goal of bob/gm)!.length < 6 && cut.length <= MAX_QUESTION_CHARS);
+  assert.equal(cut.match(/^\[r\d\]/gm)!.length, 7);
   assert.match(systemText('ada', false), /CONTINUE: a full answer.*Being asked is no reason to change/);
   assert.deepEqual((SCHEMA.required as string[]).sort(), Object.keys(SCHEMA.properties as object).sort());
 });
