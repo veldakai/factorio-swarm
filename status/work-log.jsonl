@@ -1870,3 +1870,16 @@
 {"at":"2026-12-26T11:40:59.305Z","item":"projects-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"step 1 round 2: review findings on order needs (truth of texts, expiry, escalation)"}
 {"at":"2026-12-26T11:48:19.920Z","item":"projects-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"round 2: checking the fixes of needs.ts"}
 {"at":"2026-12-26T11:53:31.233Z","item":"look-back-1","phase":"build","agent":"builder","model":"claude-opus-5-6","note":"step 1: facts of the last hour from the records"}
+{"at":"2026-12-26T11:56:26.477Z","item":"projects-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"step 2: projects on the board, build jobs move in"}
+{"at":"2026-12-26T12:05:09.549Z","item":"look-back-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing step 1: facts sheet"}
+{"at":"2026-12-26T12:11:18.341Z","item":"look-back-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"goal numbers only when certain, team sheet reads all agents, age of a look, unknown agent, death counted once"}
+{"at":"2026-12-26T12:20:28.053Z","item":"look-back-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"step 1 round 2 review"}
+{"at":"2026-12-26T12:20:59.379Z","item":"look-back-gap-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"science gap from the agents' own looks"}
+{"at":"2026-12-26T12:46:04.391Z","item":"look-back-gap-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing swarm science-gap against raw looks"}
+{"at":"2026-12-26T12:46:05.080Z","item":"projects-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"Review of step 2: build jobs become projects"}
+{"at":"2026-12-26T12:50:59.243Z","item":"look-back-gap-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"round 2: no wrong brake, no forecast from outdated looks, unknown instead"}
+{"at":"2026-12-26T12:58:16.928Z","item":"projects-1","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"projects step 2, round 2: give-ups return by time only, done has a limit, safe texts, waiting mall wishes"}
+{"at":"2026-12-26T13:03:34.587Z","item":"look-back-gap-1","phase":"review","agent":"rig-engineer","model":"claude-opus-5-6","note":"round 2 built on science-gap-1b, ready for the reviewer; not landed"}
+{"at":"2026-12-26T13:04:54.561Z","item":"look-back-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"Step 2: the agents' own reflection every 15 minutes"}
+{"at":"2026-12-26T13:15:20.161Z","item":"look-back-gap-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"round 2: replaying eight times against raw looks"}
+{"at":"2026-12-26T13:21:13.182Z","item":"look-back-gap-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"round 3: labs-wait answers, forecast from the whole store"}

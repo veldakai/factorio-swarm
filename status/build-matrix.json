@@ -2826,7 +2826,9 @@
           "title": "Projects that remove a cause and hold, instead of short jobs that end as blocked",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "round 2: checking the fixes of needs.ts"
+          "note": "projects step 2, round 2: give-ups return by time only, done has a limit, safe texts, waiting mall wishes",
+          "loadable": true,
+          "loadableAt": "fd320944e0e000c9501aff73c89252193c1bcacd"
         },
         {
           "id": "retro-trial-1",
@@ -2839,7 +2841,28 @@
           "title": "Hourly look-back per agent, team review, and a review of the review process",
           "state": "doing",
           "changed": "2026-12-26",
-          "note": "step 1: facts of the last hour from the records"
+          "note": "Step 2: the agents' own reflection every 15 minutes",
+          "loadable": true,
+          "loadableAt": "fd320944e0e000c9501aff73c89252193c1bcacd"
+        },
+        {
+          "id": "upgrade-whole-line-1",
+          "title": "upgrade a belt line as a whole: undergrounds, splitters and single tiles too, and say what is still slow",
+          "state": "todo",
+          "changed": "2026-12-26"
+        },
+        {
+          "id": "look-back-gap-1",
+          "title": "Team review facts: lab use against target, scarcest pack, what runs out, what lies still",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "round 3: labs-wait answers, forecast from the whole store"
+        },
+        {
+          "id": "artillery-know-how-1",
+          "title": "Artillery: playbook part (range, site, cover, shells, feed by robots), supply line Vulcanus to Nauvis, remote firing if a client can do it",
+          "state": "todo",
+          "changed": "2026-12-26"
         }
       ]
     },
