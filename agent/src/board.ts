@@ -3096,6 +3096,9 @@ export class Board {
     return Object.entries(s.where ?? {}).filter(([n, w]) => w.alive && now - w.at <= POSITION_FRESH_MS && !isAbsent(s.seen?.[n], now)).map(([name, w]) => ({
       name, x: w.x, y: w.y, busy: !!w.busy, fighting: w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS,
       ...(w.gun === undefined || w.magazines === undefined ? {} : { arms: { gun: w.gun, magazines: w.magazines } }),
+      role: this.onRole(s, name),
+      holds: (s.plans ?? []).some((p) => orderFor(name)(p) && urgentOrder(`${p.id}: ${p.text}`)),
+      named: (s.plans ?? []).flatMap((p) => (orderFor(name)(p) && this.planHere(p) ? placesOf(p).map((q) => ({ x: (q.x1 + q.x2) / 2, y: (q.y1 + q.y2) / 2 })) : [])),
       urgent: this.onRole(s, name) || (s.plans ?? []).some((p) => orderFor(name)(p) && urgentOrder(`${p.id}: ${p.text}`) && (p.began?.[name] === undefined || (s.orderNow?.[name] === p.id && now - p.began[name]! < URGENT_HOLD_MS))),
       attacks: (s.attacks ?? []).filter((a) => (a.by === name || a.helper === name) && !isOver(a, now) && now - (a.hitLast ?? a.at) < LIVE_MS).map((a) => ({ x: a.x, y: a.y })),
     }));

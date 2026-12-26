@@ -1,6 +1,6 @@
 // A broken line stops everything behind it: belts, undergrounds, splitters, pipes, pumps, poles, drills, pumpjacks and inserters that
-// biters took are mended at once. As soon as the attack there is over (or its turrets hold) the nearest agent that is not fighting and
-// not under an urgent order is called; its running tool ends, coded steps craft the parts, walk there and build, with no model call, and
+// biters took are mended at once. As soon as the attack there is over (or its turrets hold) the nearest agent that is not fighting is
+// called (one with an open urgent order, or whose order leads it elsewhere, only to a line near it: fit); its running tool ends, coded steps craft the parts, walk there and build, with no model call, and
 // one line tells the model what was done. Its order goes on. What still stands broken after STANDS_MS is said once in the game chat.
 // Nobody is called out of a rocket launch or a platform job (UNCUT), and nobody builds where biters are: the call is given back.
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
@@ -18,6 +18,7 @@ import { byRobots, dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank
 import { buildBack, underAttack, type BuildBack } from './rebuild.ts';
 import { ToolRegistry, type Hands, type Tool } from './tools.ts';
 import { ROBOT_WAIT_MS, robotsHave } from './robots-wait.ts';
+import { LEASH_ORDER_TILES } from './trips.ts';
 import { TURRETS_HOLD, TURRET_TILES } from './under-fire.ts';
 
 /** The attack counts as over this long after the last loss, hit or biter seen near the place. */
@@ -27,7 +28,7 @@ export { TURRETS_HOLD, TURRET_TILES };
 /** The nearest agent is called first; when it takes no notice, after each such time the next nearest may go too. */
 export const NEXT_AGENT_MS = 15_000;
 /** Pauses after a call that mended nothing: the first, the second and so on. After the last one the place is left to the rebuild job. */
-export const CALL_RESTS_MS = [15, 30, 60, 120, 300].map((s) => s * 1000);
+export const CALL_RESTS_MS = [15, 60, 300].map((s) => s * 1000);
 /** One agent is called out of its work this often in CALLS_MS; a line that stops machines now (lineRank under 0) is not counted out. */
 export const CALLS_MAX = 3;
 export const CALLS_MS = 10 * 60_000;
@@ -68,8 +69,17 @@ export function readyAt(book: Book, g: Loss[]): number {
   return at <= book.now ? at : Infinity;
 }
 
-/** Who may be called: not fighting, not at a tool of UNCUT, no urgent order, at no other broken line, and not building now. */
-const fit = (book: Book, w: Worker): boolean => !w.fighting && !w.busy && !w.urgent && !book.absent(w.name) && !book.list.some((l) => !l.done && l.by === w.name && (l.call || l.running));
+/**
+ * Whether its orders let it go there: always to a line within LEASH_ORDER_TILES and to one an order names. Farther off not with an urgent
+ * order open (until it is reported), nor when an order names a nearer place: the coded walk would refuse the way (trips.ts).
+ */
+const reach = (book: Book, w: Worker, g: Loss[]): boolean => {
+  const far = away(g, w);
+  return far <= LEASH_ORDER_TILES || g.some((l) => book.ordered?.(w.name, l)) || (!w.holds && !w.named?.some((p) => dist(w, p) < far));
+};
+
+/** Who may be called: not fighting, not at a tool of UNCUT, not holding the combat role, free to go there (reach), at no other broken line, and not building now. */
+const fit = (book: Book, w: Worker, g: Loss[]): boolean => !w.fighting && !w.busy && !w.role && reach(book, w, g) && !book.absent(w.name) && !book.list.some((l) => !l.done && l.by === w.name && (l.call || l.running));
 
 const lately = (book: Book, at: number | undefined): boolean => at !== undefined && book.now - at < FIT_MS;
 /** It found lately that it cannot mend this group now, or it was called often enough. */
@@ -82,7 +92,7 @@ export function callFor(book: Book, agent: string): Loss[] | undefined {
   const mine = book.list.filter((l) => l.by === agent && l.call && !l.done);
   if (mine.length) {
     const me = book.who?.find((w) => w.name === agent);
-    if (mine.some((l) => l.running) || (me && !me.fighting && !me.busy && !me.urgent && !unfit(book, mine, agent))) return mine;
+    if (mine.some((l) => l.running) || (me && !me.fighting && !me.busy && !me.role && reach(book, me, mine) && !unfit(book, mine, agent))) return mine;
     mine.forEach(release); // held up: the next one goes
     return undefined;
   }
@@ -98,7 +108,7 @@ export function callFor(book: Book, agent: string): Loss[] | undefined {
     if (book.now - from < STANDS_MS && book.who?.some((w) => w.urgent && g.some((l) => book.ordered?.(w.name, l)))) continue;
     const failed = (w: Worker) => Number(g.some((l) => l.callFailed?.includes(w.name)));
     const elsewhere = (w: Worker) => Number(w.attacks.some((a) => away(g, a) > HOT_TILES)); // called to an attack at another place
-    const order = (book.who ?? []).filter((w) => fit(book, w) && !taken.has(w.name) && !unfit(book, g, w.name))
+    const order = (book.who ?? []).filter((w) => fit(book, w, g) && !taken.has(w.name) && !unfit(book, g, w.name))
       .sort((a, b) => failed(a) - failed(b) || elsewhere(a) - elsewhere(b) || away(g, a) - away(g, b) || a.name.localeCompare(b.name));
     const turn = order.findIndex((w) => w.name === agent), since = book.now - Math.max(from, ...g.map((l) => Math.max(l.callRest ?? 0, l.robots?.fell === l.at ? l.robots.until : 0)));
     if (turn >= 0 && since >= turn * NEXT_AGENT_MS) {

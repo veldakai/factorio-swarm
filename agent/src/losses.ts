@@ -618,7 +618,7 @@ export function rebuildText(group: Loss[], still?: string, lasers?: LaserJob): s
 }
 
 /** An agent as the board knows it now. fighting: in the last seconds; urgent: an urgent order runs or waits; attacks: the live ones it is called to. */
-export type Worker = Pos & { name: string; fighting: boolean; urgent: boolean; /** Flies a rocket or builds a platform. */ busy?: boolean; arms?: Arms; attacks: Pos[] };
+export type Worker = Pos & { name: string; fighting: boolean; urgent: boolean; /** An urgent order of the lead or the owner is open and not reported. */ holds?: boolean; /** It holds the combat role and others live here. */ role?: boolean; /** The places its open orders name. */ named?: Pos[]; /** Flies a rocket or builds a platform. */ busy?: boolean; arms?: Arms; attacks: Pos[] };
 export type Crew = { who?: Worker[] };
 
 export type LossFailure = 'read' | 'board' | 'job';

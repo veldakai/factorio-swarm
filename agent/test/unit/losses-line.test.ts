@@ -130,7 +130,7 @@ test('one agent goes: the nearest that is not fighting, dead or under an urgent 
   assert.ok((await s.board.postHuman('human:lead', 'kit', ['URGENT, put the pole back at 0.5, 0.5.'])).ok);
   assert.equal(await s.call('zoe'), undefined, 'kit is sent to this very pole');
   assert.ok((await s.board.postHuman('human:lead', 'kit', ['Build the mall.'])).ok);
-  await s.stand('mira', { x: 5, y: 0 });
+  await s.stand('mira', { x: 200, y: 0 });
   await s.stand('juno', { x: 10, y: 0 }, { fighting: true });
   await s.stand('otto', { x: 12, y: 0 }, { alive: false });
   await s.stand('kit', { x: 80, y: 0 });
@@ -593,5 +593,67 @@ test('when every agent was called out CALLS_MAX times the place is named to a mo
   s.clock.t = t0 + CALL_QUIET_MS;
   for (let i = 0; i < CALLS_MAX + 4; i++, s.clock.t += 1000) await turn();
   assert.equal(lines.join(' ').match(/left to the rebuild job[^.]*called out 3 times/g)?.length, 1, lines.join('\n'));
+  s.end();
+});
+
+/** A lost pole at 0.5, 0.5, ready for a call; the agents stand where told, with the order given. */
+async function poleAndOrder(order: string | undefined, at: Record<string, number>) {
+  const s = setup();
+  await s.lose(lost('small-electric-pole', 0.5, 0.5, s.clock.t - CALL_QUIET_MS));
+  if (order) assert.ok((await s.board.postHuman('human:lead', 'kit', [order])).ok);
+  const stand = async () => { for (const [n, x] of Object.entries(at)) await s.stand(n, { x, y: 0.5 }); };
+  await stand();
+  return { ...s, stand };
+}
+
+test('an open urgent order holds its agent from a far line until it is reported, also after its first task; a free one goes', async () => {
+  const s = await poleAndOrder('URGENT, build the mall.', { kit: 400, zoe: 420 });
+  const id = (await s.board.orders('kit'))[0]!.id;
+  await s.board.orderRunning('kit', id); // its first task on it has ended since
+  await s.board.orderRunning('kit');
+  await s.stand();
+  assert.equal(await s.call('kit'), undefined);
+  assert.deepEqual(await s.call('zoe'), ['small-electric-pole']);
+  s.end();
+});
+
+test('with an urgent order open an agent still goes to a line 60 tiles off or less, and to one the order names', async () => {
+  for (const [order, x, goes] of [['URGENT, build the mall.', 30, true], ['URGENT, build the mall.', 60.5, true], ['URGENT, build the mall.', 61, false]] as const) {
+    const s = await poleAndOrder(order, { kit: x });
+    assert.deepEqual(await s.call('kit'), goes ? ['small-electric-pole'] : undefined, `${order} ${x}`);
+    s.end();
+  }
+});
+
+test('an order that names the place: its agent is on the way by itself, and is called only when the line still stands after STANDS_MS', async () => {
+  const s = await poleAndOrder('URGENT, put the pole back at 0.5, 0.5.', { kit: 400 });
+  assert.equal(await s.call('kit'), undefined);
+  s.clock.t += STANDS_MS;
+  await s.stand();
+  assert.deepEqual(await s.call('kit'), ['small-electric-pole']);
+  s.end();
+});
+
+test('an order that names a nearer place keeps a far line from its agent: the walk there would be refused', async () => {
+  const s = await poleAndOrder('Fetch gears at 390, 0.', { kit: 400, zoe: 420 });
+  assert.equal(await s.call('kit'), undefined);
+  assert.deepEqual(await s.call('zoe'), ['small-electric-pole']);
+  s.end();
+});
+
+test('a place that every agent failed at rests longer each time and after CALL_RESTS_MS is left to the rebuild job', async () => {
+  const s = setup(), names = ['juno', 'kit', 'mira'];
+  await s.lose(lost('pipe', 100.5, 0.5, s.clock.t - CALL_QUIET_MS));
+  const all = names.map((n) => mender(s, n, hands({ x: 0, y: 0 }, {}, false), { now: () => s.clock.t }));
+  const t0 = s.clock.t, at: number[] = [];
+  for (; s.clock.t < t0 + 50 * 60_000; s.clock.t += 5000) {
+    for (const [i, a] of all.entries()) {
+      await s.stand(names[i]!, { x: 0, y: 0 });
+      if ((await a.turn())?.includes('You were called')) at.push(s.clock.t - t0);
+    }
+  }
+  assert.equal(at.length, 4, String(at));
+  assert.equal(at[0], 0);
+  assert.ok(at[3]! - at[2]! >= 300_000, String(at));
   s.end();
 });
