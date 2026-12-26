@@ -14,6 +14,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from '../../../rig/test/live/fixture.ts';
 import { Looks } from '../../../rig/src/looks.ts';
+import { GROUND } from '../../../rig/src/blueprint.ts';
 import { readMallSite } from '../../../rig/src/routines/mall-cell.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
 import { callTool } from '../../src/loop.ts';
@@ -33,7 +34,11 @@ async function truth(lua: string): Promise<any> {
     return await Promise.race([ask(lua), new Promise((_, no) => { timer = setTimeout(() => no(new Error('no answer by RCON within 30 s')), 30_000); })]);
   } finally { clearTimeout(timer); }
 }
-const alone = async () => { if ((await truth('return #game.connected_players')) !== 1) throw new Error('somebody else is on this server: this check runs on a lab server of its own'); };
+/** The one player on the server is this check's own client. */
+const alone = async () => {
+  const on = await truth('local l = {} for _, q in ipairs(game.connected_players) do l[#l+1] = q.name end return table.concat(l, ",")');
+  if (on !== process.env.FSWARM_PLAYER) throw new Error(`on this server: ${on || 'nobody'}; this check runs on a lab server with ${process.env.FSWARM_PLAYER} alone`);
+};
 await alone();
 const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any), tools = defaultTools({});
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -111,12 +116,39 @@ async function produces(x = M.x): Promise<void> {
 const placed = async (item: string, r: Answer) => { assert.ok(r.ok, r.reason); const m = await built(); assert.deepEqual([m.recipe, m.direction], [item, 0]); };
 const named = (r: Answer) => assert.equal(r.cell?.pipe_tile, `${TILE.x}, ${TILE.y}`);
 const laidThere = (r: Answer) => { assert.match(r.line ?? '', /a pipe is there already/); assert.doesNotMatch(`${r.line} ${r.next}`, /route_pipe/); };
-/** The place named is refused with why; the tool may then offer another one, so this is asked as a dry run. */
+/** What stands or is drawn, without the robots, which come and go. */
+const things = () => truth(`${ON} local n = {} for _, e in ipairs(s.find_entities()) do if e.type ~= 'character' and not e.type:find('robot') then n[#n+1] = (e.name == 'entity-ghost' and e.ghost_name or e.name) .. ' ' .. e.position.x .. ' ' .. e.position.y end end table.sort(n) return table.concat(n, ';')`);
+/** Water all round the ground of the cell at M: there is no other place the tool could take. */
+const island = () => truth(`${ON} local G, t = helpers.json_to_table('${JSON.stringify(GROUND)}'), {}
+  for x = -40, 39 do for y = -30, 29 do
+    local cx, cy = x + 0.5, y + 0.5
+    local own = cx > ${M.x} + G.x1 and cx < ${M.x} + G.x2 and cy > ${M.y} + G.y1 and cy < ${M.y} + G.y2
+    local pipe = cx == ${TILE.x} and cy == ${TILE.y}
+    local me = math.abs(cx - 0.5) <= 1 and math.abs(cy - 9.5) <= 1
+    if not (own or pipe or me) then t[#t+1] = {name = 'water', position = {x, y}} end
+  end end
+  s.set_tiles(t, false, false) return true`);
+/** A real call for the place is refused with why, and nothing is placed. */
 const refused = async (why: RegExp) => {
+  await island();
+  await sleep(1000);
+  const before = await things();
+  const r = await mall('concrete');
+  assert.equal(r.ok, false);
+  assert.match(r.reason ?? '', /nothing was placed/);
+  assert.match(r.reason ?? '', why);
+  await sleep(2000);
+  assert.equal(await things(), before, 'something was placed or taken');
+};
+/** A standing dry cell, then `put` on its pipe tile: the answer says what is there. */
+const standing = async (put: () => Promise<unknown>, why: RegExp) => {
+  await placed('concrete', await mall('concrete'));
+  await put();
+  await sleep(5000);
   const r = await dry('concrete');
-  assert.match(r.ok ? (r.notes ?? []).join(';') : r.reason ?? '', why);
-  if (r.ok) assert.match((r.notes ?? []).join(';'), new RegExp(`${M.x}, ${M.y} was not taken`));
-  assert.equal(await machines(), 0, 'something was placed');
+  assert.equal(r.ok, false);
+  assert.match(r.reason ?? '', why);
+  assert.doesNotMatch(r.reason ?? '', /no pipe brings it/);
 };
 
 const CASES: [string, () => Promise<void>][] = [
@@ -140,7 +172,15 @@ const CASES: [string, () => Promise<void>][] = [
   }],
   ['a pipe with another fluid', async () => { await source('crude-oil'); await pipes(TILE.x); await refused(/would join another fluid: crude-oil/); }],
   ['an underground pipe facing the machine', async () => { await under('south'); const r = await mall('concrete'); laidThere(r); await placed('concrete', r); }],
-  ['an underground pipe facing away', async () => { await under('north'); await refused(/not free: pipe-to-ground/); }],
+  ['an underground pipe facing away', async () => { await under('north'); await refused(/pipe-to-ground/); }],
+  // The other machine's lubricant is several pipes away from the tile, and no drop of it is in them.
+  ['an empty run that belongs to another fluid', async () => {
+    await truth(`${ON} local m = assert(s.create_entity{name = 'assembling-machine-2', position = {${SOURCE.x}, ${M.y}}, force = f}) m.set_recipe('electric-engine-unit')
+      for i = ${SOURCE.x}, ${TILE.x} do assert(s.create_entity{name = 'pipe', position = {i, ${TILE.y}}, force = f}) end return true`);
+    await refused(/would join another fluid: lubricant/);
+  }],
+  ['a standing cell with a pipe of another fluid', () => standing(async () => { await source('crude-oil'); await pipes(TILE.x); }, /is a pipe that belongs to crude-oil/)],
+  ['a standing cell with an underground pipe facing away', () => standing(() => under('north'), /is a pipe-to-ground that does not open toward the machine/)],
   ['a standing cell, dry and then fed', async () => {
     await placed('concrete', await mall('concrete'));
     await sleep(5000);

@@ -25,6 +25,7 @@ export type Standing = {
   /** Parts that stand without power, each with the nearest pole of a line. */ dark?: Dark[];
   /** The recipe's fluid, when the machine holds less than one craft of it. */ dry?: string;
   /** Of a dry cell: a pipe is on its pipe tile. */ piped?: boolean;
+  /** Of a dry cell: what is on that tile instead, a pipe run of another fluid or a thing that brings none. */ wrong?: { fluid?: string; name?: string; ghost?: boolean };
 };
 export type Dark = { part: 'machine' | 'feeder' | 'taker'; x: number; y: number; /** A pole reaches it, but its line gives none. */ plugged?: boolean; pole?: { name: string; x: number; y: number } };
 export type Rate = { energy: number; amount: number; bonus: number };
@@ -63,6 +64,11 @@ export function standsStill(c: Standing, s: Work): { why: string; next: string }
   if (DARK.includes(c.status ?? '')) return { why: c.status === 'low_power' ? 'has too little power' : 'has no power', next: `fix_power with ${c.name} at ${spotOf(c)}` };
   if (c.dry) {
     const p = s.recipe?.port, at = p ? spotOf({ x: c.x + p.x, y: c.y + p.y }) : undefined;
+    const w = c.wrong;
+    if (w && at) {
+      const there = w.fluid ? `a pipe that belongs to ${w.fluid}` : `${w.ghost ? 'a ghost of ' : ''}${w.name === 'pipe-to-ground' ? 'a pipe-to-ground that does not open toward the machine' : w.name}`;
+      return { why: `has no ${c.dry}: on its pipe tile ${at} is ${there}`, next: `take up what is at ${at}${w.fluid ? ` or part it from the ${w.fluid}` : ''}, then route_pipe ${c.dry} to the tile ${at}` };
+    }
     if (c.piped && at) return { why: `has no ${c.dry}: the pipe at ${at} brings none`, next: `join the pipe at ${at} to a source of ${c.dry}` };
     return { why: `has no ${c.dry}: no pipe brings it${at ? ` to ${at}` : ''}`, next: at ? `route_pipe ${c.dry} to the tile ${at}` : `bring ${c.dry} to it by pipe` };
   }

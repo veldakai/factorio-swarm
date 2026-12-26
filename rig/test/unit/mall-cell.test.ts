@@ -656,7 +656,9 @@ test('one fluid: the reads pass over a pipe on the pipe tile that may bring the 
     assert.match(read, /local open = port\.y < -1 and 8 or port\.x > 1 and 12 or 4/);
     assert.match(read, /if e\.name ~= 'entity-ghost' then/);
     assert.match(read, /boxes\[#boxes\+1\] = \{c\.target, c\.target_fluidbox_index\}/);
-    assert.match(read, /get_fluid\(b\[2\]\) or b\[1\]\.get_fluid_filter\(b\[2\]\)/);
+    assert.match(read, /local f = fluidof\(b\[1\], b\[2\]\)/);
+    assert.match(read, /local f = fluidof\(e, i\)/);
+    assert.match(read, /get_fluid_segment_fluid\(i\) or e\.get_fluid_segment_filter\(i\)/);
     assert.match(read, /g\.foreign\[#g\.foreign\+1\] = \{name = b\[1\]\.name/);
   }
   assert.match(SITE, /ground\(tilebox\(A\.x \+ pipe\.x, A\.y \+ pipe\.y\), o, piped\(pipe, /);
@@ -703,4 +705,20 @@ test('one fluid: a standing dry cell with a pipe there is told to join it to the
   const r = await run(g, { dryRun: true, at: { x: 40, y: 10 } });
   assert.match(r.reason!, /has no water: the pipe at 20\.5, 8\.5 brings none/);
   assert.equal(r.next, 'join the pipe at 20.5, 8.5 to a source of water');
+});
+
+test('one fluid: a standing dry cell with something else on its pipe tile says what is there', async () => {
+  const cases: [NonNullable<Standing['wrong']>, RegExp][] = [
+    [{ fluid: 'crude-oil' }, /on its pipe tile 20\.5, 8\.5 is a pipe that belongs to crude-oil/],
+    [{ name: 'pipe-to-ground', ghost: false }, /on its pipe tile 20\.5, 8\.5 is a pipe-to-ground that does not open toward the machine/],
+    [{ name: 'iron-chest', ghost: true }, /on its pipe tile 20\.5, 8\.5 is a ghost of iron-chest/],
+  ];
+  for (const [wrong, want] of cases) {
+    const g = game({ stand: [{ name: 'assembling-machine-2', x: AT.x, y: AT.y, ghost: false, status: 'fluid_ingredient_shortage', dry: 'water', wrong, have: 0, target: 50 }], site: { recipe: WET } });
+    const r = await run(g, { dryRun: true, at: { x: 40, y: 10 } });
+    assert.match(r.reason!, want);
+    assert.doesNotMatch(r.reason!, /no pipe brings it/);
+    assert.match(r.next!, /^take up what is at 20\.5, 8\.5.*, then route_pipe water to the tile 20\.5, 8\.5$/);
+  }
+  assert.match(SITE, /q\.wrong = \{fluid = other\.fluid\}/);
 });

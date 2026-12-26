@@ -153,12 +153,18 @@ end
 o.water = (o.water or 0) + #surf.find_tiles_filtered{area = area, collision_mask = {'player', 'water_tile'}}
 end
 local function tilebox(x, y) return {{x - 0.45, y - 0.45}, {x + 0.45, y + 0.45}} end
+-- what a fluid box holds or is set to; an empty pipe run takes its segment's, so one that belongs to a machine far along it counts
+local function fluidof(e, i)
+  local f = e.get_fluid(i) or e.get_fluid_filter(i)
+  if not f and e.has_fluid_segment(i) then f = e.get_fluid_segment_fluid(i) or e.get_fluid_segment_filter(i) end
+  return f
+end
 -- fluid boxes beside a tile whose connection leads onto it and that hold another fluid: a pipe there would join them
 local function foreign(x, y, fluid, out)
   for _, e in ipairs(surf.find_entities_filtered{area = {{x - 1.4, y - 1.4}, {x + 1.4, y + 1.4}}}) do
     if e.type ~= 'character' and e.type ~= 'entity-ghost' and e.fluids_count > 0 then
       for i = 1, e.fluids_count do
-        local f = e.get_fluid(i) or e.get_fluid_filter(i)
+        local f = fluidof(e, i)
         if f and f.name ~= fluid then
           for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
             local t = c.target_position
@@ -182,7 +188,7 @@ local function piped(port, fluid, g)
         local boxes = {{e, 1}}
         for _, c in ipairs(e.get_fluid_box_pipe_connections(1) or {}) do if c.target then boxes[#boxes+1] = {c.target, c.target_fluidbox_index} end end
         for _, b in ipairs(boxes) do
-          local f = b[1].get_fluid(b[2]) or b[1].get_fluid_filter(b[2])
+          local f = fluidof(b[1], b[2])
           if f and f.name ~= fluid then
             if g.foreign then g.foreign[#g.foreign+1] = {name = b[1].name, x = b[1].position.x, y = b[1].position.y, fluid = f.name} end
             g.wrong = true
@@ -358,9 +364,12 @@ if pick then
         if i.type == 'fluid' and e.status ~= defines.entity_status.working and e.get_fluid_count(i.name) < i.amount then
           q.dry = i.name
           if pipe and force.is_chunk_visible(surf, chunk(x + pipe.x, y + pipe.y)) then
-            local g = {blocks = {}, ores = {}, ghosts = {}}
+            local g = {blocks = {}, ores = {}, ghosts = {}, foreign = {}}
             ground(tilebox(x + pipe.x, y + pipe.y), g, piped(pipe, i.name, g))
             q.piped = g.piped
+            -- what is there instead of a pipe that can bring it
+            local other, thing = g.foreign[1], g.blocks[1] or g.ghosts[1]
+            if other then q.wrong = {fluid = other.fluid} elseif thing then q.wrong = {name = thing.name, ghost = g.blocks[1] == nil} end
           end
         end
       end
