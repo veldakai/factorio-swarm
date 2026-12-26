@@ -344,7 +344,7 @@ export function lacking(n: number, poles: number, kind: string, trees: number, h
   if (keys.some((k) => have[k] < least[k])) out.push(`bring in one trip into ${where.chest}: ${keys.map((k) => `${names[k]} needed ${least[k]}, there ${there(k)}, missing ${Math.max(0, least[k] - there(k))} (whole nest ${Math.max(least[k], job.whole?.[k] ?? 0)})`).join('; ')}`);
   if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}: half of the ${stage} parts of one stage, at least 10; more are not needed, fewer only take longer): insert_into the roboport more, or wait until they have charged`);
   const later = have.watts < n * have.each ? have.sun?.(n * have.each - have.watts) : null;
-  if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): ${later ? `wait about ${later.minutes} minutes, the sun then brings ${mw(later.watts)} MW` : 'add generators first'}`);
+  if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (the network can feed ${mw(Math.max(0, have.watts))} MW of them, ${n} lasers draw ${mw(n * have.each)} MW while they fire): ${later ? `wait about ${later.minutes} minutes, the sun then brings ${mw(later.watts)} MW` : 'add generators first'}`);
   return out;
 }
 /** What the window of a pole says of its network: watts, and joules in the accumulators. */

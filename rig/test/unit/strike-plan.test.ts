@@ -87,7 +87,7 @@ test('what is missing, at the exact number and one below it', () => {
   const many = (robots: number) => lacking(33, 4, 'medium-electric-pole', 0, { ...have, lasers: 33, packs: 33, robots, watts: 33 * LASER_WATTS }, { chest: 'the chest' });
   assert.deepEqual(many(17), []);
   assert.match(many(16)[0]!, /\(16 of 17/);
-  assert.match(say({ watts: 14e6 })[0]!, /^10 MW power \(14 MW to spare, 20 lasers draw 24 MW/);
+  assert.match(say({ watts: 14e6 })[0]!, /^10 MW power \(the network can feed 14 MW of them, 20 lasers draw 24 MW/);
   assert.equal(say({ lasers: 0, poles: 0, packs: 0, robots: 0, watts: -5 }).length, 3);
   assert.deepEqual(lacking(20, 14, 'medium-electric-pole', 0, { ...have, packs: 0 }, { chest: 'the chest' }, { least: { packs: 0 } }), [], 'no pack asked for: none is missing');
   assert.equal(carried(20, 14, 0, have), 20);
@@ -233,7 +233,7 @@ test('power for a strike: by night with 300 MJ and 10 MW to spare it is refused,
   const p = { satisfaction: 1, steady: 30e6, solar: 0, demand: 20e6, stored: 300e6, day: clock(0.5) };
   assert.equal(fireWatts(p, 350), 20e6);
   const say = (peak: number) => short(fireWatts(p, 350), undefined, (w) => sunFor({ ...p, peak }, 350, w))[0]!;
-  assert.match(say(42e6), /^56\.8 MW power \(20 MW to spare, 20 lasers draw 76\.8 MW while they fire\): add generators first$/);
+  assert.match(say(42e6), /^56\.8 MW power \(the network can feed 20 MW of them, 20 lasers draw 76\.8 MW while they fire\): add generators first$/);
   assert.match(say(100e6), /: wait about \d+ minutes, the sun then brings 100 MW$/);
   const sun = sunFor({ ...p, peak: 100e6 }, 350, 56.8e6)!;
   assert.ok(fireWatts({ ...p, solar: 100e6, day: clock(0.5 + (sun.minutes * 3600) / 25000) }, 350) >= 76.8e6);
