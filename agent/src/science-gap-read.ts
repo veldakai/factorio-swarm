@@ -6,7 +6,7 @@ import { loadGameData } from '../../rig/src/gamedata.ts';
 import { HOME } from '../../rig/src/place.ts';
 import { emptyRecords, knownSurface, takeEvent } from './look-back.ts';
 import { eachLine, eventTime, modelTime, newestGame, parseAt, runStart, spanTime, type ReadStats } from './look-back-read.ts';
-import { emptyGap, gapFacts, gapLines, HISTORY_HOURS, takeAnswer, takeChest, takeFact, type GapRecords, type Unused } from './science-gap.ts';
+import { emptyGap, gapFacts, gapLines, HISTORY_HOURS, takeAnswer, takeChest, takeFact, type GapFacts, type GapRecords, type Unused } from './science-gap.ts';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 /** An answer reaches the model file with the agent's next call. */
@@ -85,12 +85,12 @@ export async function readGap(o: GapReadOpts): Promise<{ records: GapRecords; st
   return { records: g, stats, team: [...team].sort() };
 }
 
-/** swarm science-gap [--at TIME] [--target N] [--name GAME] */
-export async function scienceGap(o: { at?: string; target?: string; name?: string; runtime: string; now?: number }): Promise<string[]> {
+/** swarm science-gap [--at TIME] [--target N] [--name GAME] [--json]. An agent runs the command as a process of its own: reading a memory file stops the thread. */
+export async function scienceGap(o: { at?: string; target?: string; name?: string; runtime: string; now?: number }): Promise<{ lines: string[]; facts: GapFacts; unread: string[] }> {
   const now = o.now ?? Date.now(), at = parseAt(o.at, now), target = o.target === undefined ? undefined : Number(o.target), games = path.join(o.runtime, 'games'), gameDir = path.join(games, o.name ?? newestGame(games));
   if (target !== undefined && !(target > 0)) throw new Error('--target takes packs a minute, such as 40');
   if (!fs.existsSync(path.join(gameDir, 'events.jsonl'))) throw new Error(`no board log of a game ${o.name}`);
   const { records, stats } = await readGap({ gameDir, tracesDir: path.join(o.runtime, 'traces'), agentsDir: path.join(o.runtime, 'agents'), at, now });
-  const lines = gapLines(gapFacts(records, at, loadGameData(), target === undefined ? {} : { target }));
-  return stats.unread.length ? [`${lines[0]}; could not be read: ${stats.unread.join(', ')}`, ...lines.slice(1)] : lines;
+  const facts = gapFacts(records, at, loadGameData(), target === undefined ? {} : { target }), lines = gapLines(facts), unread = stats.unread;
+  return { lines: unread.length ? [`${lines[0]}; could not be read: ${unread.join(', ')}`, ...lines.slice(1)] : lines, facts, unread };
 }

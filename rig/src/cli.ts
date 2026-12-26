@@ -47,9 +47,9 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          the facts of an agent's (or the team's) last hour from the records: goal and its number, time per kind of
                                          work, the team's repeats of 6 hours by cost, nests near attacked places; TIME: HH:MM (UTC) or
                                          2026-12-26T05:00Z; reads files only (docs/team.md)
-  swarm science-gap [--at TIME] [--target N] [--name GAME]
+  swarm science-gap [--at TIME] [--target N] [--name GAME] [--json]
                                          are the labs on target, which pack is the brake, what is behind it, what runs out next and lies still, from
-                                         what the agents saw, with the looks that are missing; reads files only (docs/team.md)
+                                         what the agents saw, with the looks that are missing; --json: lines and facts for a program; reads files only (docs/team.md)
   swarm client call <agent> '<json>'       raw bridge request
   swarm calc ITEM --rate N [--machines burner|basic|electric]   machines, raw inputs, power for a rate per minute
   swarm calc --tech NAME [--upto]        science packs a technology costs; swarm data dump refreshes data/gamedata.json
@@ -497,12 +497,13 @@ async function lookBackCmd(rest: string[]): Promise<void> {
   for (const line of await lookBack({ agent: a.pos[0], team, at: flag(a, 'at'), name: flag(a, 'name'), runtime: path.join(MAIN_ROOT, 'runtime') })) console.log(line);
 }
 
-/** swarm science-gap [--at TIME] [--target N] [--name GAME] */
+/** swarm science-gap [--at TIME] [--target N] [--name GAME] [--json] */
 async function scienceGapCmd(rest: string[]): Promise<void> {
-  const a = parseArgs(rest);
-  if (a.pos.length || Object.keys(a.flags).some((k) => !['at', 'target', 'name'].includes(k))) throw new Error('usage: swarm science-gap [--at TIME] [--target N] [--name GAME]');
+  const a = parseArgs(rest, ['json']);
+  if (a.pos.length || Object.keys(a.flags).some((k) => !['at', 'target', 'name', 'json'].includes(k))) throw new Error('usage: swarm science-gap [--at TIME] [--target N] [--name GAME] [--json]');
   const { scienceGap } = await import('../../agent/src/science-gap-read.ts');
-  for (const line of await scienceGap({ at: flag(a, 'at'), target: flag(a, 'target'), name: flag(a, 'name'), runtime: path.join(MAIN_ROOT, 'runtime') })) console.log(line);
+  const { lines, facts, unread } = await scienceGap({ at: flag(a, 'at'), target: flag(a, 'target'), name: flag(a, 'name'), runtime: path.join(MAIN_ROOT, 'runtime') });
+  console.log(a.flags.json === true ? JSON.stringify({ lines, facts, unread }) : lines.join('\n'));
 }
 
 async function main(argv: string[]): Promise<void> {

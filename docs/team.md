@@ -308,10 +308,11 @@ An older hour reads 6 hours of the model files: 0.9 s, 207 MB.
 `swarm science-gap` says, from what the agents themselves saw, whether the labs are on target, which pack is
 the brake, what is behind it, what runs out next and what lies still. At most 40 lines, no model call, no
 server. `--target 40` sets the packs a minute (without it the first of 20, 40, 82 not yet held for an hour);
-`--at` and `--name` are those of the look-back. Working on recorded play; no agent reads it yet.
+`--at` and `--name` are those of the look-back. `--json` prints one line with `lines`, `facts` and `unread`
+for a program. Working on recorded play; no agent reads it yet.
 
-Every fact carries the age and the planet of its look. A fact without a look is `unknown`, and what is
-concluded from numbers instead of seen says `likely`.
+Every fact carries the age and the planet of its look. A fact without a look, or with looks that contradict
+each other, is `unknown`. What is reckoned says `calculated, not seen`.
 
 | Fact | The looks that give it | Usual age |
 | --- | --- | --- |
@@ -327,19 +328,23 @@ concluded from numbers instead of seen says `likely`.
 
 | Rule | Value |
 | --- | --- |
-| Brake for certain | Half or more of the labs of one look stood, and what they waited for was named, at most 10 minutes ago |
-| Brake likely | The pack of the running technology that the next hour can bring least of (made there, plus store seen) |
-| Brake unknown | That pack may come from a store nobody saw in 6 hours, or the packs allow over 1.5 times what the labs use: then the feed into the labs may be at fault |
-| Too old | Production 60 min, a network's list 3 h, machines 3 h, chests for a forecast 6 h; all else 24 h |
+| Brake | Half or more of all labs stood and waited for one pack, seen at most 10 minutes ago. Several packs: all are named, none as the one |
+| No brake any more | Since that look the labs used the pack again, were seen working, or research something else |
+| Brake unknown | All else. The pack that is reckoned to be the least is not named: on recorded play that was the wrong one |
+| Running technology | Seen at most 5 minutes ago. Unknown when the packs used since are not its packs, or when it can be finished by now. The packs used in the last minute tell it when only one technology of the queue takes just these |
+| Reckoned with | Production 10 min, a network's list 15 min, chests 1 h. Older looks are printed as last seen, with their age |
+| Runs out | Store seen, less what was used beyond what was made since the look, at the newest rate. At zero it says so and asks for a look |
+| Unknown store | Counts as nothing. A pack left out of a cut network list: at most the least amount listed |
+| Printed no more | Machines after 3 h, all else after 24 h |
 | Looks missing | At most five gestures, tool and place, that would make the answer sure |
 
 An older time (`--at`) lacks what only the memory files held and was looked at again since, so it knows less
 than the sheet of that time would have.
 
 Code: `agent/src/science-gap.ts` (looks in, facts out; no file, no clock) and `agent/src/science-gap-read.ts`.
-Measured on the real files (6 hours, four agents, while they played, load average 28): 185 MB read,
-1.8 s of processor time, 4 s until read, longest stop of the thread 0.1 to 0.2 s (a memory file is parsed in
-one piece); the whole command 7 s, 319 MB at the peak.
+An agent runs it as a process of its own, because parsing a memory file stops the thread for 0.1 to 0.3 s:
+`node --max-semi-space-size=2 rig/src/cli.ts science-gap --json`. Measured on the real files (6 hours, four
+agents, while they played, load average 11): 0.6 s, 188 MB at the peak, 262 MB without the option.
 
 ## New technology is used
 

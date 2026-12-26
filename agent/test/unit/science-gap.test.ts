@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { COUNTED, emptyGap, gapFacts, gapLines, LAB_NOW, MAX_LINES, takeAnswer, takeChest, takeFact, type Data, type GapRecords } from '../../src/science-gap.ts';
+import { COUNTED, FLOW_NOW, NET_NOW, RUN_NOW, emptyGap, gapFacts, gapLines, LAB_NOW, MAX_LINES, takeAnswer, takeChest, takeFact, type Data, type GapRecords } from '../../src/science-gap.ts';
 import { scienceGap } from '../../src/science-gap-read.ts';
 
 const MIN = 60_000, HOUR = 60 * MIN, AT = Date.UTC(2099, 0, 2, 12);
@@ -21,7 +21,7 @@ const DATA = { labs: { lab: { speed: 1, watts: 1, inputs: [] } }, recipes: {
 const on = (min: number, planet = 'nauvis', by = 'ada') => ({ t: t(min), by, planet });
 const flow = (r: GapRecords, min: number, made: object, used: object, frame = '10m', planet = 'nauvis', more: object = {}) =>
   takeAnswer(r, on(min, planet), 'look_production', { frame }, { ok: true, frame, produced_per_minute: made, consumed_per_minute: used, ...more });
-const tech = (name: string, seconds: number, ...packs: string[]) => ({ name, units: 100, seconds, packs: Object.fromEntries(packs.map((p) => [p, 1])) });
+const tech = (name: string, seconds: number, ...packs: string[]) => ({ name, units: 1000, seconds, packs: Object.fromEntries(packs.map((p) => [p, 1])) });
 const screen = (r: GapRecords, min: number, queue: string[]) => takeAnswer(r, on(min), 'look_technologies', {}, { ok: true, current: { name: queue[0], progress: 0.5 }, queue,
   available: [tech('mining-productivity-3', 60, RED, PURPLE), tech('braking-force-3', 30, RED), tech('research-speed-6', 30, RED, GREEN)] });
 /** What look_by_hand leaves in the memory for each lab. */
@@ -31,11 +31,11 @@ const facts = (r: GapRecords, o = {}) => gapFacts(r, AT, DATA, o), text = (r: Ga
 
 test('no look at all: everything is unknown, no number is made up, and the looks that are missing are named', () => {
   const s = text(emptyGap());
-  assert.match(s, /- stand: unknown\n- running: unknown; full use a minute: unknown\n- use a minute: unknown\n- last 6 hours: unknown\n- target 20 a minute, held for an hour: unknown\n- lost to what: unknown, no agent looked at a lab in 6 hours/);
+  assert.match(s, /- stand: unknown\n- running: unknown; full use a minute, calculated, not seen: unknown\n- use a minute: unknown\n- last 6 hours: unknown\n- target 20 a minute, held for an hour: unknown\n- lost to what: unknown, no agent looked at a lab in 6 hours/);
   assert.match(s, /BRAKE\n- unknown/);
   assert.match(s, /QUEUE[^\n]*\n- unknown\nRESEARCHED, NOT USED\n- unknown/);
   assert.match(s, /- look_production 10m on the planet with the labs/);
-  assert.doesNotMatch(s.split('\n').slice(1).join('\n').replace(/last 6 hours|in 6 hours|target 20|10m|radius 40/g, ''), /\d/);
+  assert.doesNotMatch(s.split('\n').slice(1).join('\n').replace(/last 6 hours|in 6 hours|last 10 min|target 20|10m|radius 40/g, ''), /\d/);
 });
 
 test('labs: how many stand, their speed with research and modules, full use for each technology, use, target and gap', () => {
@@ -50,7 +50,7 @@ test('labs: how many stand, their speed with research and modules, full use for 
   assert.ok(Math.abs(f.labs!.speed! - 2.8) < 1e-9, 'research-speed-5 gives 1.9, two productivity modules take 0.1');
   assert.deepEqual(f.full.map((x) => [x.tech, Math.round(x.perMinute)]), [['mining-productivity-3', 28], ['braking-force-3', 56]]);
   assert.deepEqual([f.target, f.use.map((u) => [u.frame, u.v])], [20, [['10m', 14], ['1h', 11]]]);
-  assert.match(text(r), /missed by 9 over 1h; lab time lost there: 61 %/);
+  assert.match(text(r), /missed by 9 over 1h; lab time lost if mining-productivity-3 ran all of it: 61 %, calculated, not seen/);
   assert.match(text(r, { target: 11 }), /target 11 a minute, held for an hour: reached over 1h/);
   assert.match(text(r), /- stand: 10 on nauvis \(last seen 40 min ago by ada\)/);
 });
@@ -59,7 +59,7 @@ test('labs: without the research screen their speed and full use are unknown, no
   const r = emptyGap();
   labs(r, 40, 3, () => 'working');
   assert.equal(facts(r).labs!.speed, undefined);
-  assert.match(text(r), /speed unknown\n- running: unknown; full use a minute: unknown/);
+  assert.match(text(r), /speed unknown\n- running: unknown; full use a minute, calculated, not seen: unknown/);
 });
 
 test('use over the hours: windows that overlap are not counted twice', () => {
@@ -87,14 +87,12 @@ test('packs: made and used on two planets, store in plain chests and with the ro
   screen(r, 5, ['mining-productivity-3']);
   flow(r, 4, { [RED]: 10 }, { [RED]: 20, [PURPLE]: 1 });
   flow(r, 8, { [PURPLE]: 7 }, {}, '10m', 'vulcanus');
-  takeAnswer(r, on(30), 'look_at', { name: 'iron-chest', x: 1, y: 1 }, { ok: true, name: 'iron-chest', type: 'container', position: { x: 1, y: 1 }, status: 'normal', contents: [{ name: RED, count: 100 }] });
-  takeAnswer(r, on(60), 'look_robots', {}, { ok: true, networks: [{ id: 1, items: { [RED]: 200, more_kinds: 4 } }, { id: 2, items: { [RED]: 50 } }] });
+  takeAnswer(r, on(10), 'look_at', { name: 'iron-chest', x: 1, y: 1 }, { ok: true, name: 'iron-chest', type: 'container', position: { x: 1, y: 1 }, status: 'normal', contents: [{ name: RED, count: 100 }] });
+  takeAnswer(r, on(10), 'look_robots', {}, { ok: true, networks: [{ id: 1, items: { coal: 5 } }, { id: 2, items: { [RED]: 250 } }] });
   takeAnswer(r, on(20, 'vulcanus', 'bo'), 'open_entity', { name: 'buffer-chest', x: 7, y: 7 }, { ok: true, opened: { name: 'buffer-chest', type: 'logistic-container', position: { x: 7, y: 7 }, inventories: { contents: { items: [{ name: PURPLE, count: 200 }, { name: PURPLE, count: 171 }] } } } });
-  const red = facts(r).packs.find((p) => p.pack === RED)!;
-  assert.equal(red.lasts, 35, '350 in store, 10 a minute more used than made');
-  assert.match(text(r), /- automation: nauvis made 10, used 20 \(10m, 4 min ago\), 100 in plain chests \(seen 30 min ago\), 250 with the robots \(seen 60 min ago\)/);
-  assert.match(text(r), /- production: nauvis made 0, used 1 \(10m, 4 min ago\), store unknown; vulcanus made 7 \(10m, 8 min ago\), 371 with the robots \(seen 20 min ago\)/);
-  assert.match(text(r), /RUNS OUT NEXT[^\n]*\n- automation-science-pack on nauvis: in 35 min \(350 seen 60 min ago\)/);
+  assert.match(text(r), /- automation: nauvis made 10, used 20 \(10m, 4 min ago\), 100 in plain chests \(seen 10 min ago\), 250 with the robots \(seen 10 min ago\)/);
+  assert.match(text(r), /- production: nauvis made 0, used 1 \(10m, 4 min ago\), 0 with the robots \(seen 10 min ago\); vulcanus made 7 \(10m, 8 min ago\), 371 with the robots \(seen 20 min ago\)/);
+  assert.match(text(r), /RUNS OUT NEXT[^\n]*\n- automation-science-pack on nauvis: in 25 min \(350 seen 10 min ago, 10 a minute more used than made\)/, '100 of the 350 are gone since the look');
   assert.match(text(r), /LIES ELSEWHERE\n- 371 production on vulcanus \(seen 20 min ago\)/);
 });
 
@@ -109,34 +107,171 @@ test('a chest somebody took from without seeing the rest is unknown again, until
   assert.match(text(r), /420 production on vulcanus \(seen 10 min ago\)/);
 });
 
-test('no forecast from a store seen too long ago: exactly the limit still counts', () => {
-  for (const [age, lasts] of [[COUNTED / MIN, 100], [COUNTED / MIN + 1, undefined]] as const) {
+test('no forecast from a store or a flow seen too long ago: exactly the limit still counts, an older one is printed as last seen', () => {
+  const none = /RUNS OUT NEXT[^\n]*\n- none seen/;
+  for (const [chest, min, forecast] of [[true, COUNTED / MIN, 'in 60 min'], [true, COUNTED / MIN + 1, ''], [false, NET_NOW / MIN, 'in 105 min'], [false, NET_NOW / MIN + 1, '']] as const) {
     const r = emptyGap();
     labs(r, 5, 1, () => 'working');
     screen(r, 5, ['braking-force-3']);
     flow(r, 1, {}, { [RED]: 10 });
-    takeChest(r, on(age), { name: 'iron-chest', x: 1, y: 1, items: { [RED]: 1000 } });
-    const p = facts(r).packs.find((p) => p.pack === RED)!;
-    assert.equal(p.lasts, lasts);
-    takeChest(r, on(10), { name: 'iron-chest', x: 9, y: 1, items: { [RED]: 6 } });
-    assert.match(text(r), lasts ? /in 101 min \(1,006 seen 6 h ago\)/ : /RUNS OUT NEXT[^\n]*\n- none seen/);
-    assert.equal(p.more, lasts === undefined ? true : undefined);
-    assert.match(text(r), /1,006 in plain chests/, 'but it is printed with its age');
+    if (chest) takeChest(r, on(min), { name: 'iron-chest', x: 1, y: 1, items: { [RED]: 1200 } });
+    else takeAnswer(r, on(min), 'look_robots', {}, { ok: true, networks: [{ id: 1, items: { [RED]: 1200 } }] });
+    assert.match(text(r), forecast ? new RegExp(`- ${RED} on nauvis: ${forecast} \\(1,200 seen`) : none);
+    assert.match(text(r), new RegExp(`1,200 ${chest ? 'in plain chests' : 'with the robots'} \\(${forecast ? 'seen' : 'last seen'} `), 'but it is printed with its age');
+    assert.equal(facts(r).packs.find((p) => p.pack === RED)!.can, forecast ? (chest ? 10 : 1050 / 60) : 0);
+  }
+  for (const [min, known] of [[FLOW_NOW / MIN, true], [FLOW_NOW / MIN + 1, false]] as const) {
+    const r = emptyGap();
+    labs(r, 5, 1, () => 'working');
+    screen(r, 5, ['braking-force-3']);
+    flow(r, min, {}, { [RED]: 10 });
+    takeChest(r, on(2), { name: 'iron-chest', x: 1, y: 1, items: { [RED]: 1000 } });
+    assert.equal(facts(r).ends.length, known ? 1 : 0);
+    assert.equal(facts(r).packs.find((p) => p.pack === RED)!.can === undefined, !known);
+    assert.match(text(r), new RegExp(`used 10 \\(10m, ${min} min ago\\)`));
   }
 });
 
-test('brake for certain: labs seen to wait, with the feed that stands; one minute past the limit it is only likely', () => {
-  for (const [min, sure] of [[LAB_NOW / MIN, true], [LAB_NOW / MIN + 1, false]] as const) {
+test('a cut list of the robots that leaves a pack out caps an older look at it: at most the least one listed, and no forecast', () => {
+  const r = emptyGap();
+  labs(r, 5, 1, () => 'working');
+  screen(r, 5, ['braking-force-3']);
+  flow(r, 1, { [RED]: 7.8 }, { [RED]: 9.8 });
+  takeAnswer(r, on(14), 'look_robots', {}, { ok: true, networks: [{ id: 1, items: { coal: 900, [RED]: 378, more_kinds: 9 } }] });
+  assert.equal(facts(r).ends.length, 1);
+  takeAnswer(r, on(3), 'look_robots', {}, { ok: true, networks: [{ id: 1, items: { coal: 900, stone: 306, more_kinds: 9 } }, { id: 2, items: { coal: 1 } }] });
+  const p = facts(r).packs.find((p) => p.pack === RED)!;
+  assert.deepEqual([p.can, p.dark, facts(r).ends.length], [7.8, true, 0], 'not 7.8 + 378 / 60');
+  assert.match(text(r), /at most 306 with the robots \(left out of the list seen 3 min ago\)/);
+  assert.doesNotMatch(text(r), /378/);
+});
+
+test('a store nobody saw counts as nothing in the forecast of the queue and is printed as unknown', () => {
+  const r = emptyGap();
+  labs(r, 5, 1, () => 'working');
+  screen(r, 5, ['braking-force-3', 'research-speed-6']);
+  flow(r, 1, { [RED]: 3 }, { [RED]: 40 });
+  assert.match(text(r), /- automation: nauvis made 3, used 40 \(10m, 1 min ago\), store unknown/);
+  assert.match(text(r), /\n- braking-force-3 3 \(automation, store unknown\); research-speed-6 0 \(logistic, store unknown\)/);
+  assert.match(text(r), /RUNS OUT NEXT[^\n]*\n- none seen/);
+  assert.match(text(r), /- look_robots on nauvis: the store of automation, logistic, which nobody saw lately/);
+});
+
+test('a pack used far faster than made with a known store is in the list, also when no technology is known; used up by now asks for a look', () => {
+  const r = emptyGap(), rows = (min: number) => { flow(r, min, {}, { [RED]: 92, 'military-science-pack': 93 }, '1m'); };
+  labs(r, 5, 1, () => 'working');
+  rows(2);
+  takeAnswer(r, on(3), 'look_robots', {}, { ok: true, networks: [{ id: 10, items: { 'military-science-pack': 1408, coal: 400, more_kinds: 3 } }] });
+  assert.match(text(r), /- military-science-pack on nauvis: in 12 min \(1,408 seen 3 min ago, 93 a minute more used than made\)/);
+  const e = emptyGap();
+  labs(e, 5, 1, () => 'working');
+  flow(e, 2, {}, { [RED]: 50 }, '1m');
+  takeAnswer(e, on(10), 'look_robots', {}, { ok: true, networks: [{ id: 10, items: { [RED]: 500 } }] });
+  assert.match(text(e), /calculated, not seen\n- automation-science-pack on nauvis: what was seen should be used up by now, a look is needed \(500 seen 10 min ago/);
+  assert.match(text(e), /- look_robots on nauvis: whether automation is used up/);
+  const c = emptyGap();
+  labs(c, 5, 1, () => 'working');
+  flow(c, 2, {}, { [RED]: 50 }, '1m');
+  takeChest(c, on(30), { name: 'iron-chest', x: 7, y: 8, items: { [RED]: 500 } });
+  assert.match(text(c), /- look_at the iron-chest at 7,8 on nauvis: whether automation is used up/);
+});
+
+test('packs of a technology that ended before the last look at the research run out no more', () => {
+  const r = emptyGap();
+  labs(r, 5, 1, () => 'working');
+  flow(r, 4, {}, { [RED]: 50, [PURPLE]: 50 }, '1m');
+  takeChest(r, on(5), { name: 'iron-chest', x: 7, y: 8, items: { [RED]: 5000, [PURPLE]: 5000 } });
+  screen(r, 2, ['braking-force-3']);
+  assert.deepEqual(facts(r).ends.map((e) => e.item), [RED]);
+});
+
+test('running technology: exactly 5 minutes old still counts; an older one is only last seen', () => {
+  for (const [min, known] of [[RUN_NOW / MIN, true], [RUN_NOW / MIN + 1, false]] as const) {
+    const r = emptyGap();
+    screen(r, min, ['braking-force-3']);
+    assert.equal(facts(r).current?.name, known ? 'braking-force-3' : undefined);
+    assert.match(text(r), known ? /- running: braking-force-3 \(seen 5 min ago\)/ : /- running: unknown: braking-force-3 was last seen 6 min ago, too long ago/);
+    assert.equal(facts(r).missing.some((m) => m.startsWith('look_technologies')), !known);
+  }
+});
+
+test('running technology: unknown when the packs used since are not its packs, and the lab look before that names no brake', () => {
+  const r = emptyGap();
+  takeAnswer(r, on(4.5), 'look_by_hand', {}, waitRow(10, 8, PURPLE));
+  screen(r, 4, ['mining-productivity-3', 'braking-force-3', 'research-speed-6', 'unseen-tech']);
+  assert.equal(facts(r).brake!.pack, PURPLE);
+  flow(r, 1, {}, { [RED]: 60 }, '1m');
+  const f = facts(r);
+  assert.deepEqual([f.current, f.brake], [undefined, undefined]);
+  assert.match(text(r), /- running: unknown: mining-productivity-3 was seen 4 min ago, but 1 min ago the labs used the packs of another technology/);
+  assert.match(text(r), /BRAKE\n- unknown: since the last look at the labs the use of packs or the technology changed, and what runs now is unknown/);
+  assert.match(text(r), /- look_by_hand round the labs/);
+});
+
+test('running technology: the packs used tell it when they leave only one of the queue', () => {
+  const r = emptyGap();
+  screen(r, 4, ['mining-productivity-3', 'braking-force-3', 'research-speed-6']);
+  labs(r, 5, 1, () => 'working');
+  flow(r, 1, {}, { [RED]: 60, [GREEN]: 58 }, '1m');
+  assert.match(text(r), /- running: research-speed-6 \(calculated from the packs used 1 min ago, not seen\)/);
+  screen(r, 4, ['mining-productivity-3', 'braking-force-3', 'research-speed-6', 'nobody-saw-its-packs']);
+  assert.equal(facts(r).current, undefined);
+});
+
+test('running technology: a mean over two technologies and one that must be finished are unknown; standing labs contradict nothing', () => {
+  const at = (used: object, frame: string, progress?: number) => {
+    const r = emptyGap();
+    labs(r, 5, 10, () => 'working');
+    takeAnswer(r, on(4), 'look_technologies', {}, { ok: true, current: { name: 'mining-productivity-3', progress: progress ?? 0.1 }, queue: ['mining-productivity-3'], available: [{ ...tech('mining-productivity-3', 60, RED, PURPLE), units: 100 }] });
+    flow(r, 1, {}, used, frame);
+    return facts(r).current?.name;
+  };
+  assert.equal(at({ [RED]: 50, [PURPLE]: 15 }, '10m'), undefined);
+  assert.equal(at({ [RED]: 20, [PURPLE]: 19 }, '1m'), 'mining-productivity-3');
+  assert.equal(at({ [RED]: 20, [PURPLE]: 19 }, '1m', 0.3), undefined, '70 units at 20 a minute take 3.5 minutes');
+  assert.equal(at({}, '1m'), 'mining-productivity-3');
+  for (const [before, name] of [[0.4, undefined], [0.78, 'nuclear-power']] as const) { // its own progress tells how fast it goes, without the labs or its units
+    const r = emptyGap();
+    for (const [min, progress] of [[5, before], [4, 0.8]] as const) takeAnswer(r, on(min), 'look_research', {}, { ok: true, research: { name: 'nuclear-power', progress } });
+    assert.equal(facts(r).current?.name, name, `from ${before} to 0.8 in a minute`);
+  }
+});
+
+test('brake: labs seen to wait, with the feed that stands; one minute past the limit it is unknown', () => {
+  for (const [min, known] of [[LAB_NOW / MIN, true], [LAB_NOW / MIN + 1, false]] as const) {
     const r = emptyGap();
     takeAnswer(r, on(min), 'look_by_hand', {}, waitRow(10, 8, RED));
     screen(r, 5, ['mining-productivity-3']);
     flow(r, 1, {}, {});
     takeChest(r, on(30), { name: 'iron-chest', x: 1, y: 1, items: { [RED]: 9000 } });
     const f = facts(r);
-    assert.deepEqual([f.brake!.pack, f.brake!.sure], sure ? [RED, true] : [PURPLE, false]);
-    if (sure) assert.match(f.brake!.why, /^labs looked at 10 min ago by ada waited for automation; the inserter 9,9 that feeds them stands: its chest is empty$/);
-    assert.equal(f.missing.some((m) => m.startsWith('look_by_hand round the labs')), !sure);
+    assert.equal(f.brake?.pack, known ? RED : undefined);
+    if (known) assert.match(f.brake!.why, /^10 labs looked at 10 min ago by ada waited for automation; the inserter 9,9 that feeds them stands: its chest is empty$/);
+    assert.equal(f.missing.some((m) => m.startsWith('look_by_hand round the labs')), !known);
   }
+});
+
+test('brake: labs that run again since the look, or research something else, have none', () => {
+  const r = (more: (r: GapRecords) => void) => { const g = emptyGap(); screen(g, 9, ['mining-productivity-3']); takeAnswer(g, on(8), 'look_by_hand', {}, waitRow(10, 8, PURPLE)); more(g); return facts(g).brake?.pack; };
+  assert.equal(r(() => {}), PURPLE);
+  assert.equal(r((g) => flow(g, 1, {}, { [RED]: 9, [PURPLE]: 9 }, '1m')), undefined);
+  assert.equal(r((g) => flow(g, 7.5, {}, { [RED]: 9, [PURPLE]: 9 }, '1m')), PURPLE, 'that minute began before the look');
+  assert.equal(r((g) => screen(g, 1, ['braking-force-3'])), undefined);
+  assert.equal(r((g) => labs(g, 1, 10, () => 'working')), undefined);
+});
+
+test('brake: labs that wait for several packs name them all and none as the one', () => {
+  const r = emptyGap();
+  takeAnswer(r, on(3), 'look_by_hand', {}, waitRow(10, 8, `${RED}, ${PURPLE}`));
+  assert.equal(facts(r).brake, undefined);
+  assert.match(text(r), /BRAKE\n- unknown which pack is the first: 10 labs looked at 3 min ago by ada waited for automation, production/);
+});
+
+test('brake: one lab that waits says nothing of ten', () => {
+  const r = emptyGap();
+  labs(r, 60, 10, () => 'working');
+  takeFact(r, on(2), 'lab', { name: 'lab', type: 'lab', position: { x: 0, y: 0 }, status: 'missing_science_packs', held_up: `waits for ${RED}; the inserter stands` });
+  assert.equal(facts(r).brake, undefined);
 });
 
 test('two of ten labs without a pack are not the brake of all', () => {
@@ -145,12 +280,11 @@ test('two of ten labs without a pack are not the brake of all', () => {
   assert.equal(facts(r).brake, undefined);
 });
 
-test('brake likely: the pack with nothing made and nothing in store; the machines that make it on both planets, followed back', () => {
+test('behind the brake: the machines that make the pack on both planets, followed back', () => {
   const r = emptyGap();
-  labs(r, 50, 2, () => 'working');
+  takeAnswer(r, on(2), 'look_by_hand', {}, waitRow(2, 2, PURPLE));
   screen(r, 5, ['mining-productivity-3', 'braking-force-3']);
   flow(r, 1, { rail: 2 }, {});
-  flow(r, 1, {}, {}, '1m');
   flow(r, 8, { [PURPLE]: 7 }, {}, '10m', 'vulcanus');
   takeChest(r, on(30), { name: 'iron-chest', x: 1, y: 1, items: { [RED]: 9000 } });
   const machine = (min: number, planet: string, x: number, recipe: string, status: string, contents: [string, number][]) => takeFact(r, on(min, planet), 'at', { name: 'assembling-machine-2', type: 'assembling-machine', position: { x, y: 9 }, recipe, status, contents: contents.map(([name, count]) => ({ name, count })) });
@@ -158,24 +292,20 @@ test('brake likely: the pack with nothing made and nothing in store; the machine
   machine(25, 'nauvis', 5, 'rail', 'item_ingredient_shortage', [['iron-stick', 4]]);
   machine(6, 'vulcanus', 1, PURPLE, 'working', [['rail', 58]]);
   const f = facts(r), s = text(r);
-  assert.deepEqual([f.brake!.pack, f.brake!.sure, f.brake!.next], [PURPLE, false, RED]);
-  assert.match(s, /BRAKE\n- likely production-science-pack: no lab was looked at in the last 10 min/);
+  assert.equal(f.brake!.pack, PURPLE);
   assert.match(s, /- production-science-pack on nauvis: made 0 \(10m, 1 min ago\); 1 machine seen 20 min ago: 1 item ingredient shortage; lack rail\n-   rail on nauvis: made 2 \(10m, 1 min ago\); 1 machine seen 25 min ago: 1 item ingredient shortage; lack stone\n-     stone on nauvis: made 0 /);
   assert.match(s, /- production-science-pack on vulcanus: made 7 \(10m, 8 min ago\); 1 machine seen 6 min ago: 1 working; none waits, so more needs more or faster machines/);
-  assert.match(s, /- mining-productivity-3 0 \(production\); braking-force-3 12 \(automation\)/);
-  assert.match(s, /- braking-force-3 could run faster than mining-productivity-3, which is first/);
+  assert.match(s, /- mining-productivity-3 0 \(production, store unknown\); braking-force-3 12 \(all the labs can\)/);
 });
 
-test('brake unknown: a pack flows from a store nobody saw, or the packs would allow more than the labs use', () => {
+test('brake: never reckoned from what is made and in store, however short one pack is', () => {
   const r = emptyGap();
   labs(r, 50, 20, () => 'working');
   screen(r, 5, ['mining-productivity-3']);
-  takeChest(r, on(30), { name: 'iron-chest', x: 1, y: 1, items: { [RED]: 9000 } });
-  flow(r, 1, {}, { [RED]: 20, [PURPLE]: 22 });
-  assert.match(text(r), /BRAKE\n- unknown: what was seen allows 22 or more a minute \(production least\), the labs used 22; the store of production was not all seen in the last 6 h/);
-  takeChest(r, on(30), { name: 'iron-chest', x: 5, y: 1, items: { [PURPLE]: 9000 } });
-  assert.match(text(r), /BRAKE\n- unknown: what was seen allows 150 a minute/);
+  takeChest(r, on(30), { name: 'iron-chest', x: 1, y: 1, items: { [RED]: 9000, [PURPLE]: 10 } });
+  flow(r, 1, {}, { [RED]: 2, [PURPLE]: 2 });
   assert.equal(facts(r).brake, undefined);
+  assert.match(text(r), /BRAKE\n- unknown: no agent saw in the last 10 min what most of the labs wait for/);
 });
 
 test('full labs have no brake', () => {
@@ -254,7 +384,8 @@ function runtime(ctx: { after(f: () => void): void }): string {
 
 test('reader: looks from the traces at the time of their call, the memory and the board; the planet where the agent was; nothing written', async (ctx) => {
   const dir = runtime(ctx), tree = () => fs.readdirSync(dir, { recursive: true }).map(String).sort().map((f) => [f, fs.statSync(path.join(dir, f)).mtimeMs]), before = tree();
-  const s = (await scienceGap({ runtime: dir, now: AT })).join('\n');
+  const { lines, facts, unread } = await scienceGap({ runtime: dir, now: AT }), s = lines.join('\n');
+  assert.deepEqual([facts.at, unread], [AT, ['memory of bo: of another game']]);
   assert.match(s, /^SCIENCE GAP, 02\. 12:00 UTC[^\n]*could not be read: memory of bo: of another game\n/);
   assert.match(s, /- use a minute: 8 over 10m \(ada, 12 min ago\)/);
   assert.match(s, /- last 6 hours: 5\.5 a minute in the 20 minutes the looks cover/, 'the old one counts 100 minutes ago');
@@ -265,7 +396,7 @@ test('reader: looks from the traces at the time of their call, the memory and th
 });
 
 test('reader: an older time uses only what was seen until then, and does not know the book of new technology', async (ctx) => {
-  const s = (await scienceGap({ runtime: runtime(ctx), at: '11:45', now: AT, target: '2' })).join('\n');
+  const s = (await scienceGap({ runtime: runtime(ctx), at: '11:45', now: AT, target: '2' })).lines.join('\n');
   assert.match(s, /- use a minute: unknown|- use a minute: 3 over 10m/);
   assert.doesNotMatch(s, /used 8|55 with/);
   assert.match(s, /RESEARCHED, NOT USED\n- unknown/);
@@ -275,6 +406,6 @@ test('reader: an older time uses only what was seen until then, and does not kno
 test('command: wrong arguments are refused with the usage', () => {
   const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../rig/src/cli.ts');
   const run = (...a: string[]) => spawnSync(process.execPath, [cli, 'science-gap', ...a], { encoding: 'utf8', timeout: 20_000 });
-  assert.match(run('ada').stderr, /usage: swarm science-gap \[--at TIME\] \[--target N\] \[--name GAME\]/);
+  assert.match(run('ada').stderr, /usage: swarm science-gap \[--at TIME\] \[--target N\] \[--name GAME\] \[--json\]/);
   assert.notEqual(run('--target', 'many').status, 0);
 });
