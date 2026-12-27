@@ -26,8 +26,9 @@ local here, there = {parent_network = net}, {parent_network = {}}
 local list = {}
 local function put(n, type_, name, status, more)
   for i = 1, n do
-    local e = {type = type_, name = name, status = ES[status], position = {x = 10, y = 20}, quality = {default_multiplier = 1}, electric_network = here, prototype = {get_max_energy_production = function() return 1e6 end}}
+    local e = {type = type_, name = name, status = ES[status], position = {x = 10, y = 20}, quality = {default_multiplier = 1}, water = 200, electric_network = here, prototype = {get_max_energy_production = function() return 1e6 end}}
     for k, v in pairs(more or {}) do e[k] = v end
+    e.get_fluid = function(n) return n == 1 and e.water > 0 and {name = 'water', amount = e.water} or nil end
     list[#list + 1] = e
   end
 end
@@ -35,7 +36,7 @@ put(1, 'electric-pole', 'substation')
 put(13, 'generator', 'steam-turbine', 'working') put(12, 'generator', 'steam-turbine', 'no_input_fluid')
 put(2, 'generator', 'steam-engine', 'working', {electric_network = there}) put(1, 'generator', 'steam-engine', 'working', {quality = {default_multiplier = 1.3}})
 put(2, 'fusion-generator', 'fusion-generator', 'working') put(1, 'fusion-generator', 'fusion-generator', 'no_input_fluid')
-put(7, 'boiler', 'heat-exchanger', 'working') put(1, 'boiler', 'heat-exchanger', 'full_output') put(8, 'boiler', 'heat-exchanger', 'no_input_fluid') put(1, 'boiler', 'heat-exchanger', 'low_temperature')
+put(7, 'boiler', 'heat-exchanger', 'working') put(1, 'boiler', 'heat-exchanger', 'full_output') put(7, 'boiler', 'heat-exchanger', 'working', {water = 0}) put(1, 'boiler', 'heat-exchanger', 'no_input_fluid', {water = 0.5}) put(1, 'boiler', 'heat-exchanger', 'low_temperature')
 put(3, 'boiler', 'boiler', 'no_fuel')
 put(1, 'reactor', 'nuclear-reactor', 'working', {temperature = 990, neighbour_bonus = 1}) put(1, 'reactor', 'nuclear-reactor', 'working', {temperature = 999, neighbour_bonus = 1})
 put(1, 'reactor', 'nuclear-reactor', 'working', {temperature = 989.9, neighbour_bonus = 0}) put(1, 'reactor', 'nuclear-reactor', 'no_fuel', {temperature = 995, neighbour_bonus = 0})
@@ -56,7 +57,7 @@ test('the look counts what runs, what stands and for want of what, the hot react
   assert.deepEqual([f.planet, f.satisfaction, f.wish, f.made, f.solar, f.charge, f.capacity, f.other], ['nauvis', 0.5, 240e6, 120e6, 30e6, 7e6, 5e8, 120e6]);
   assert.deepEqual([p['steam-turbine']!.n, p['steam-turbine']!.ok, p['steam-turbine']!.off.length, p['steam-turbine']!.off[0]], [25, 13, 12, { x: 10, y: 20, units: 1, lacks: 'steam' }]);
   assert.deepEqual([p['steam-engine']!.on, p['steam-engine']!.mine, p['steam-engine']!.off], [3.3, 1.3, []], 'two on another network, one of better quality');
-  assert.deepEqual([p['heat-exchanger']!.n, p['heat-exchanger']!.ok, p['heat-exchanger']!.off.map((o) => o.lacks)], [17, 8, Array(8).fill('water')], 'a cold one neither runs nor lacks water');
+  assert.deepEqual([p['heat-exchanger']!.n, p['heat-exchanger']!.ok, p['heat-exchanger']!.off.map((o) => o.lacks)], [17, 8, Array(8).fill('water')], 'by the water, whatever the status says; a cold one neither runs nor lacks water');
   assert.deepEqual([p.boiler!.ok, p.boiler!.off.map((o) => o.lacks)], [0, ['fuel', 'fuel', 'fuel']]);
   assert.deepEqual(f.hot, { n: 2, heat: 4, x: 10, y: 20 }, 'at 990 exactly too; not one below, not one without fuel');
   assert.deepEqual(f.day, { now: 0.3, dusk: 0.25, evening: 0.45, morning: 0.55, dawn: 0.75, ticks_per_day: 25000, sun: 1 });

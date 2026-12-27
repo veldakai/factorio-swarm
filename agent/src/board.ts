@@ -569,7 +569,7 @@ type PowerNet = { looked?: number; /** The last window that was read. */ read?: 
 /** The team looks at the power plants of a planet once per this many ticks (5 minutes). */
 export const PLANT_LOOK_TICKS = 18000;
 /** What was told of the power plants of a planet (power-forecast.ts), in game ticks. stands: the kinds of parts that stood at the last look; fewer: told, and at the last look it was over. */
-type PlantNote = { looked?: number; told?: { power?: number; short?: number; waste?: number }; stands?: Record<string, { told?: boolean; fewer?: boolean }> };
+type PlantNote = { looked?: number; /** Outposts by network: when looked at, and when told as short. */ away?: Record<string, { looked?: number; told?: number }>; told?: { power?: number; short?: number; waste?: number }; stands?: Record<string, { told?: boolean; fewer?: boolean }> };
 
 /** outageTold: who has said its one line about the outage that is on. */
 export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean }; outageTold?: string[]; power?: Record<string, { out?: boolean }>; /** Signs that the coal stopped (upkeep.ts), in game ticks: settled up to, walked for, look again at. */ signMarks?: { cleared?: number; walked?: number; again?: number; /** A walk for the hourly look was taken. */ hourly?: number } };
@@ -3601,24 +3601,35 @@ export class Board {
     });
   }
 
-  /** Whether the power plants of this planet are to be looked at: once per PLANT_LOOK_TICKS for the whole team, whatever network. True takes it. */
-  async plantDue(planet: string, tick: number): Promise<boolean> {
+  /** Whether the power plants of this planet are to be looked at: once per PLANT_LOOK_TICKS for the whole team, whatever network. True takes it.
+   * A network known as an outpost (plantSeen) waits as long by itself. */
+  async plantDue(planet: string, tick: number, net?: number): Promise<boolean> {
+    const fresh = (p?: PlantNote) => [p?.looked, p?.away?.[net ?? -1]?.looked].some((at) => at !== undefined && Math.abs(tick - at) < PLANT_LOOK_TICKS);
     return this.withLock((s) => {
       const p = ((s.plants ??= {})[planet] ??= {});
-      if (p.looked !== undefined && Math.abs(tick - p.looked) < PLANT_LOOK_TICKS) return false;
+      if (fresh(p)) return false;
       p.looked = tick;
       return true;
-    }, () => this.glance((s) => { const at = s.plants?.[planet]?.looked; return at !== undefined && Math.abs(tick - at) < PLANT_LOOK_TICKS ? false : undefined; }));
+    }, () => this.glance((s) => (fresh(s.plants?.[planet]) ? false : undefined)));
   }
 
   /**
    * What a look at the plants of a planet showed (stands: how many of each kind of part stand; power, waste: there is something to say of it), and
    * what of it is to be told, which counts as told. Parts: STAND or more on two looks in a row, once until it is over (fewer on two looks in a row).
    * power (a forecast), short (power that is short now; the line is told as power) and waste (with its megawatts): once a game day each.
+   * outpost (the network): a look with none of the planet's turbines or engines. It gives the planet's slot back, and only its own 'short now' is told,
+   * once a game day for that network.
    */
-  async plantSeen(planet: string, tick: number, day: number, seen: { stands: Record<string, number>; power: boolean; short?: boolean; waste: boolean }): Promise<{ stands: string[]; over: string[]; power: boolean; waste: boolean }> {
+  async plantSeen(planet: string, tick: number, day: number, seen: { stands: Record<string, number>; power: boolean; short?: boolean; waste: boolean; outpost?: number }): Promise<{ stands: string[]; over: string[]; power: boolean; waste: boolean }> {
     return this.withLock((s) => {
       const p = ((s.plants ??= {})[planet] ??= {}), all = (p.stands ??= {}), tell = { stands: [] as string[], over: [] as string[], power: false, waste: false };
+      if (seen.outpost !== undefined) {
+        const o = ((p.away ??= {})[seen.outpost] ??= {});
+        if (p.looked === tick) delete p.looked;
+        o.looked = tick;
+        if (seen.power && seen.short && (o.told === undefined || Math.abs(tick - o.told) >= day)) { tell.power = true; o.told = tick; }
+        return tell;
+      }
       for (const k of new Set([...Object.keys(all), ...Object.keys(seen.stands)])) {
         const many = (seen.stands[k] ?? 0) >= STAND, was = all[k];
         if (many && !was) all[k] = {};

@@ -745,8 +745,9 @@ for _, e in ipairs(all({'generator', 'fusion-generator', 'burner-generator'})) d
   elseif not DRY[st] and st ~= ES.no_fuel and on(e) then other = other + e.prototype.get_max_energy_production(e.quality) * 60 end
 end
 for _, e in ipairs(all('boiler')) do
-  local st = e.status
-  add(e, DRY[st] and 'water' or st == ES.no_fuel and 'fuel' or nil, st ~= ES.low_temperature)
+  -- by the water in it, not the status: a heat exchanger without water still says it is working
+  local st, water = e.status, e.get_fluid(1)
+  add(e, (not water or water.amount < 1) and 'water' or st == ES.no_fuel and 'fuel' or nil, st ~= ES.low_temperature)
 end
 local hot
 for _, e in ipairs(S.find_entities_filtered{force = P.force, name = 'nuclear-reactor'}) do

@@ -16,7 +16,7 @@ import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts'
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import { BELTS, brokenFeeds, dropSeen, fedState, fedToCheck, brokenPart, emptyCause, fuelWay, gone, isFuel, mended, markFed, noteDry, fuelBesidesCoal, rememberedNear, suppliedByInserter, unfed, coalSupply, FED_DRY_TICKS, type BrokenPart, type FuelWay } from '../../rig/src/fed.ts';
 import type { PlantFacts, PowerWindow } from '../../rig/src/senses.ts';
-import { overText, powerText, SHORT_NOW, SLOW_LOOK_MS, standing, standText, wasteText } from './power-forecast.ts';
+import { isOutpost, overText, powerText, SHORT_NOW, stuck, SLOW_LOOK_MS, standing, standText, wasteText } from './power-forecast.ts';
 import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import { estimateFuel, rememberedBurners, coalChests, coalPatches, feedsMachine, refillChests, refillNote, takeCoalFromChests, COAL_FEED_KEEP, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
@@ -1690,21 +1690,23 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
     const net = pole.network ?? 0;
     if (!(await team.powerDue(net, tick))) return;
-    const seen = await o.hands.powerLook(pole, async (w) => !!w.planet && Math.max(w.max, w.demand) >= PLANT_WATTS && !!(await team.plantDue?.(w.planet, tick)));
+    const seen = await o.hands.powerLook(pole, async (w) => !!w.planet && Math.max(w.max, w.demand) >= PLANT_WATTS && !!(await team.plantDue?.(w.planet, tick, net)));
     if (seen) outAt = seen.satisfaction <= NO_POWER ? tick : undefined;
     if (seen) await team.powerSeen(net, powerShort(seen), await boilerPlaces(now), tick, seen.satisfaction);
     // The alarm above is settled: nothing that goes wrong from here on touches it.
     try {
       if (seen?.plantFailed) throw new Error(`the look at the power plants failed: ${seen.plantFailed}`);
-      if (seen?.plant) await plantNews(seen.plant, tick);
+      if (seen?.plant) await plantNews(seen.plant, tick, net);
     } catch (e) { o.failed?.(e); }
   };
   /** Tells the team what a look at the power plants showed and nobody has said yet (the rules are in board.ts). */
-  const plantNews = async (f: PlantFacts, tick: number): Promise<void> => {
+  const plantNews = async (f: PlantFacts, tick: number, net: number): Promise<void> => {
     if (f.ms > SLOW_LOOK_MS) o.failed?.(new Error(`the look at the power plants took ${f.ms} ms`));
     const power = powerText(f), waste = wasteText(f), team = o.boilerTeam;
     if (!team?.say) return;
-    const tell = await team.power?.plantSeen?.(f.planet, tick, f.day?.ticks_per_day ?? DAY_TICKS, { stands: standing(f), power: !!power, short: !!power?.includes(SHORT_NOW), waste: !!waste });
+    // while parts stand, their line is the only one; an outpost has no plant of its own
+    const outpost = isOutpost(f), quiet = !outpost && stuck(f);
+    const tell = await team.power?.plantSeen?.(f.planet, tick, f.day?.ticks_per_day ?? DAY_TICKS, { stands: standing(f), power: !quiet && !!power, short: !!power?.includes(SHORT_NOW), waste: !quiet && !!waste, ...(outpost ? { outpost: net } : {}) });
     if (tell?.stands.length) await team.say(standText(f, tell.stands), tick);
     if (tell?.over.length) await team.say(overText(f, tell.over), tick);
     if (tell?.power) await team.say(power!, tick);

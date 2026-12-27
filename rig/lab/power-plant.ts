@@ -86,8 +86,9 @@ async function finish(s: Sample): Promise<unknown> {
   const dry = 'heat-exchanger without water', still = 'steam-turbine without steam';
   const ran = seen.removedAt !== undefined && b ? b.tick - seen.removedAt : 0;
   const ok = desyncs === 0 && !!seen.restored && !!a && !!b && !!c && ran >= WITHOUT && b.stands[dry] === 8 && b.stands[still] === 12
-    && (c.stands[dry] ?? 0) <= (a.stands[dry] ?? 0) && (c.stands[still] ?? 0) <= (a.stands[still] ?? 0);
+    && Object.keys(a.stands).length === 0 && Object.keys(c.stands).length === 0;
   const result = { ok, desyncs, pipe: seen.pipe, restored: !!seen.restored, ticksWithout: ran, looks: seen.looks };
+  fs.mkdirSync(path.dirname(RESULT), { recursive: true });
   writeJson(RESULT, result);
   console.log(`ok ${ok}, ${desyncs} desyncs: ${RESULT}`);
   if (!ok) throw new Error(`not as expected, see ${RESULT}`);
