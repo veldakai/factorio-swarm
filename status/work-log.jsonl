@@ -2110,3 +2110,4 @@
 {"at":"2026-12-27T12:37:08.904Z","item":"place-tile-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: tile place guarded as floor, lab proof"}
 {"at":"2026-12-27T13:47:46.566Z","item":"robot-remove-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review robot_remove before first live use"}
 {"at":"2026-12-27T13:50:55.431Z","item":"robot-remove-fix-1","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"record removals robots finish before the second look"}
+{"at":"2026-12-27T13:59:00.258Z","item":"no-turret-ammo-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"remove the gun turret ammunition duty and wording"}

@@ -3414,6 +3414,13 @@
           "state": "doing",
           "changed": "2026-12-27",
           "note": "record removals robots finish before the second look"
+        },
+        {
+          "id": "no-turret-ammo-1",
+          "title": "Agents spend no time on gun turret ammunition: lasers hold the base",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "remove the gun turret ammunition duty and wording"
         }
       ]
     },
