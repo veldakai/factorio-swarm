@@ -3165,21 +3165,30 @@
         {
           "id": "go-anyway-magazines-1",
           "title": "platform_go: go_anyway must not send a ship out with fewer magazines than its legs use",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
           "note": "re-review of two holes fix",
           "loadable": true,
-          "loadableAt": "afcc89bc30d728ffb68ec41758e7591d1a297c7b"
+          "loadableAt": "d26012e39889d20f0c492a41778484b28e1849a5"
         },
         {
           "id": "done-orders-return-1",
           "title": "Orders already carried out must not come back as tasks; a newer ship order replaces the older one",
-          "state": "todo",
-          "changed": "2026-12-27"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "re-review of 09efff1e..7bf80a30",
+          "loadable": true,
+          "loadableAt": "d26012e39889d20f0c492a41778484b28e1849a5"
         },
         {
           "id": "refusal-remembered-1",
           "title": "The same call after the same refusal: say it was refused before, until the place changed",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "stub-halves-belt-1",
+          "title": "Belt trace names an empty leftover belt that turns a curve into a side-load and halves the line",
           "state": "todo",
           "changed": "2026-12-27"
         }

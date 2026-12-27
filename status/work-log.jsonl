@@ -2019,3 +2019,7 @@
 {"at":"2026-12-27T00:59:29.964Z","item":"go-anyway-magazines-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing platform_go magazine refusal"}
 {"at":"2026-12-27T01:01:48.695Z","item":"go-anyway-magazines-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"close current-stop-first bypass and plate counting in platform_go magazine guard"}
 {"at":"2026-12-27T01:05:30.067Z","item":"go-anyway-magazines-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of two holes fix"}
+{"at":"2026-12-27T01:56:54.789Z","item":"done-orders-return-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"find why carried-out orders stay open, say so when offered again"}
+{"at":"2026-12-27T02:04:44.438Z","item":"done-orders-return-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 09efff1e"}
+{"at":"2026-12-27T02:10:09.876Z","item":"done-orders-return-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"review fixes: keep the flight, never advise closing unfinished work"}
+{"at":"2026-12-27T02:15:50.479Z","item":"done-orders-return-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 09efff1e..7bf80a30"}
