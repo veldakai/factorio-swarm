@@ -713,9 +713,9 @@ return helpers.table_to_json{satisfaction = f.consumption_satisfaction, output =
  * ok, on: those that run or could; mine: those of them on the network looked at; off: those that stand, and what they lack (water, fuel or steam). */
 export type PlantPart = { n: number; ok: number; units: number; on: number; mine: number; off: { x: number; y: number; units: number; lacks: 'water' | 'fuel' | 'steam' }[] };
 /** The power plants of a planet, and the network of one pole (watts and joules). wish: what the machines ask for, also when they do not get it; made: what they got. solar: what the panels
- * offer now. other: the most that fusion and burner generators can make. hot: nuclear reactors at 990 degrees or more, heat in reactors without neighbours (each neighbour adds one).
+ * offer now. here: a turbine or engine of the planet is on this network. other: the most that fusion and burner generators can make. hot: nuclear reactors at 990 degrees or more, heat in reactors without neighbours (each neighbour adds one).
  * day: only where the sun sets; now and the marks in parts of a day, sun: its strength against Nauvis. */
-export type PlantFacts = { planet: string; satisfaction: number; wish: number; made: number; solar: number; charge: number; capacity: number; other: number;
+export type PlantFacts = { planet: string; satisfaction: number; wish: number; made: number; solar: number; charge: number; capacity: number; other: number; here: boolean;
   parts: Partial<Record<'steam-turbine' | 'steam-engine' | 'heat-exchanger' | 'boiler', PlantPart>>; hot?: { n: number; heat: number; x: number; y: number };
   day?: { now: number; dusk: number; evening: number; morning: number; dawn: number; ticks_per_day: number; sun: number }; /** The look with its way to the game and back, in ms. */ ms: number };
 const POWER_PLANT = PRE + `local S = P.surface
@@ -731,7 +731,7 @@ local function all(types)
   return l
 end
 local function on(e) local n = e.electric_network return n ~= nil and n.parent_network == net end
-local parts, other = {}, 0
+local parts, other, here = {}, 0, false
 local function add(e, lacks, runs, mine)
   local p, w = parts[e.name], e.quality.default_multiplier
   if not p then p = {n = 0, ok = 0, units = 0, on = 0, mine = 0, off = {}} parts[e.name] = p end
@@ -741,7 +741,7 @@ local function add(e, lacks, runs, mine)
 end
 for _, e in ipairs(all({'generator', 'fusion-generator', 'burner-generator'})) do
   local st = e.status
-  if e.name == 'steam-turbine' or e.name == 'steam-engine' then add(e, DRY[st] and 'steam' or nil, true, on(e))
+  if e.name == 'steam-turbine' or e.name == 'steam-engine' then local mine = on(e) here = here or mine add(e, DRY[st] and 'steam' or nil, true, mine)
   elseif not DRY[st] and st ~= ES.no_fuel and on(e) then other = other + e.prototype.get_max_energy_production(e.quality) * 60 end
 end
 for _, e in ipairs(all('boiler')) do
@@ -760,7 +760,7 @@ if not (S.always_day or S.freeze_daytime or S.platform or S.name == 'fulgora') a
   day = {now = S.daytime, dusk = S.dusk, evening = S.evening, morning = S.morning, dawn = S.dawn, ticks_per_day = S.ticks_per_day, sun = sun}
 end
 return J{planet = S.name, satisfaction = f.consumption_satisfaction, wish = (f.primary_demand + f.secondary_demand) * 60, made = f.total_transfer * 60, solar = f.solar_output * 60,
-  charge = f.accumulator_energy, capacity = f.accumulator_capacity, other = other, parts = parts, hot = hot, day = day}`;
+  charge = f.accumulator_energy, capacity = f.accumulator_capacity, other = other, here = here, parts = parts, hot = hot, day = day}`;
 
 const POWER_ICON = PRE + CHARTED + `
 local bx = A.box

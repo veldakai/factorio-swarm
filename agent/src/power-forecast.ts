@@ -14,6 +14,8 @@ export const STAND = 3;
 const PLACE_TILES = 100, PLACES = 3;
 /** A look that took longer than this is noted in the trace. */
 export const SLOW_LOOK_MS = 20;
+/** What marks a power line as of now and not a forecast: the two are told apart (board.ts). */
+export const SHORT_NOW = ' is short now: ';
 
 const NONE: PlantPart = { n: 0, ok: 0, units: 0, on: 0, mine: 0, off: [] };
 const mw = (w: number): string => `${w >= 1e7 ? Math.round(w / 1e6) : Math.round(w / 1e5) / 10} MW`;
@@ -98,15 +100,17 @@ const STEPS = 200;
 /**
  * That power is short, or that it will run out before the sun is back; undefined when it lasts.
  * Short now: machines get less than they ask for, or the batteries are near empty and nothing is left over to charge them. No forecast then.
- * Else the night ahead, with what the batteries hold now; by day with what will be left over until dusk added, so a morning after a good night says nothing.
+ * Else the night ahead (only for a network that has turbines or engines of the planet, when there are any), with what the batteries hold now; by day with what will be left over until dusk added, so a morning after a good night says nothing.
  */
 export function powerText(f: PlantFacts): string | undefined {
   const night = atNight(f), now = night + f.solar, low = f.satisfaction < SATISFIED, empty = f.capacity > 0 && f.charge < NEAR_EMPTY * f.capacity;
   const held = f.capacity > 0 ? `batteries at ${Math.round((f.charge / f.capacity) * 100)} %` : 'no batteries';
   if (low || (empty && now < f.wish)) {
     const made = low ? f.made : now, missing = f.wish - made;
-    return missing > 0 ? `Power on ${f.planet} is short now: ${mw(f.wish)} wanted, ${mw(made)} made, ${mw(missing)} missing, ${held}. ${helps(f, Math.max(missing, f.wish - night))}` : undefined;
+    return missing > 0 ? `Power on ${f.planet}${SHORT_NOW}${mw(f.wish)} wanted, ${mw(made)} made, ${mw(missing)} missing, ${held}. ${helps(f, Math.max(missing, f.wish - night))}` : undefined;
   }
+  // A forecast is of the planet's plant: a network with none of its turbines or engines (an outpost) gives none while the planet has some.
+  if (!f.here && ((f.parts['steam-turbine'] ?? NONE).n || (f.parts['steam-engine'] ?? NONE).n)) return undefined;
   const d = f.day, missing = f.wish - night;
   if (!d || !(missing > 0)) return undefined;
   const day = d.ticks_per_day / 60, inDark = d.now > d.dusk && d.now < d.dawn, from = inDark ? d.now : d.dusk;

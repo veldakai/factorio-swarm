@@ -569,7 +569,7 @@ type PowerNet = { looked?: number; /** The last window that was read. */ read?: 
 /** The team looks at the power plants of a planet once per this many ticks (5 minutes). */
 export const PLANT_LOOK_TICKS = 18000;
 /** What was told of the power plants of a planet (power-forecast.ts), in game ticks. stands: the kinds of parts that stood at the last look; fewer: told, and at the last look it was over. */
-type PlantNote = { looked?: number; told?: { power?: number; waste?: number }; stands?: Record<string, { told?: boolean; fewer?: boolean }> };
+type PlantNote = { looked?: number; told?: { power?: number; short?: number; waste?: number }; stands?: Record<string, { told?: boolean; fewer?: boolean }> };
 
 /** outageTold: who has said its one line about the outage that is on. */
 export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean }; outageTold?: string[]; power?: Record<string, { out?: boolean }>; /** Signs that the coal stopped (upkeep.ts), in game ticks: settled up to, walked for, look again at. */ signMarks?: { cleared?: number; walked?: number; again?: number; /** A walk for the hourly look was taken. */ hourly?: number } };
@@ -3614,9 +3614,9 @@ export class Board {
   /**
    * What a look at the plants of a planet showed (stands: how many of each kind of part stand; power, waste: there is something to say of it), and
    * what of it is to be told, which counts as told. Parts: STAND or more on two looks in a row, once until it is over (fewer on two looks in a row).
-   * power and waste: once a game day each. The power line names the wasted heat too.
+   * power (a forecast), short (power that is short now; the line is told as power) and waste (with its megawatts): once a game day each.
    */
-  async plantSeen(planet: string, tick: number, day: number, seen: { stands: Record<string, number>; power: boolean; waste: boolean }): Promise<{ stands: string[]; over: string[]; power: boolean; waste: boolean }> {
+  async plantSeen(planet: string, tick: number, day: number, seen: { stands: Record<string, number>; power: boolean; short?: boolean; waste: boolean }): Promise<{ stands: string[]; over: string[]; power: boolean; waste: boolean }> {
     return this.withLock((s) => {
       const p = ((s.plants ??= {})[planet] ??= {}), all = (p.stands ??= {}), tell = { stands: [] as string[], over: [] as string[], power: false, waste: false };
       for (const k of new Set([...Object.keys(all), ...Object.keys(seen.stands)])) {
@@ -3626,9 +3626,10 @@ export class Board {
         else if (was?.told && !was.fewer) was.fewer = true;
         else { if (was?.told) tell.over.push(k); delete all[k]; }
       }
-      const due = (what: 'power' | 'waste') => { const at = p.told?.[what]; return at === undefined || Math.abs(tick - at) >= day; };
-      if (seen.power && due('power')) { tell.power = true; (p.told ??= {}).power = tick; if (seen.waste) p.told.waste = tick; }
-      else if (seen.waste && due('waste')) { tell.waste = true; (p.told ??= {}).waste = tick; }
+      const due = (what: 'power' | 'short' | 'waste') => { const at = p.told?.[what]; return at === undefined || Math.abs(tick - at) >= day; };
+      const kind = seen.short ? 'short' : 'power';
+      if (seen.power && due(kind)) { tell.power = true; (p.told ??= {})[kind] = tick; }
+      if (seen.waste && due('waste')) { tell.waste = true; (p.told ??= {}).waste = tick; }
       return tell;
     });
   }

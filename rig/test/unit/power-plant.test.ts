@@ -60,6 +60,7 @@ test('the look counts what runs, what stands and for want of what, the hot react
   assert.deepEqual([p.boiler!.ok, p.boiler!.off.map((o) => o.lacks)], [0, ['fuel', 'fuel', 'fuel']]);
   assert.deepEqual(f.hot, { n: 2, heat: 4, x: 10, y: 20 }, 'at 990 exactly too; not one below, not one without fuel');
   assert.deepEqual(f.day, { now: 0.3, dusk: 0.25, evening: 0.45, morning: 0.55, dawn: 0.75, ticks_per_day: 25000, sun: 1 });
+  assert.equal(f.here, true);
   assert.ok(f.ms >= 0);
 });
 
@@ -67,6 +68,8 @@ test('no night where the sun does not set, no parts where nothing stands, null w
   for (const l of ['S.always_day = true', 'S.freeze_daytime = true', "S.name = 'fulgora'", 'S.platform = {}', 'S.get_property = function() return 0 end']) assert.equal((await powerPlant(bridge(l), 'kit', { x: 0, y: 0 }))!.day, undefined, l);
   assert.deepEqual((await powerPlant(bridge("list = {list[1]}"), 'kit', { x: 0, y: 0 }))!.parts, {});
   assert.equal(await powerPlant(bridge('list = {}'), 'kit', { x: 0, y: 0 }), null);
+  const outpost = bridge("for _, e in ipairs(list) do if e.type == 'generator' then e.electric_network = there end end");
+  assert.equal((await powerPlant(outpost, 'kit', { x: 0, y: 0 }))!.here, false, 'none of the turbines or engines on this network');
 });
 
 test('the window comes back whole when the look at the plants fails, and is closed', async () => {

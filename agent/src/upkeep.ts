@@ -16,7 +16,7 @@ import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts'
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import { BELTS, brokenFeeds, dropSeen, fedState, fedToCheck, brokenPart, emptyCause, fuelWay, gone, isFuel, mended, markFed, noteDry, fuelBesidesCoal, rememberedNear, suppliedByInserter, unfed, coalSupply, FED_DRY_TICKS, type BrokenPart, type FuelWay } from '../../rig/src/fed.ts';
 import type { PlantFacts, PowerWindow } from '../../rig/src/senses.ts';
-import { overText, powerText, SLOW_LOOK_MS, standing, standText, wasteText } from './power-forecast.ts';
+import { overText, powerText, SHORT_NOW, SLOW_LOOK_MS, standing, standText, wasteText } from './power-forecast.ts';
 import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import { estimateFuel, rememberedBurners, coalChests, coalPatches, feedsMachine, refillChests, refillNote, takeCoalFromChests, COAL_FEED_KEEP, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
@@ -1704,7 +1704,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     if (f.ms > SLOW_LOOK_MS) o.failed?.(new Error(`the look at the power plants took ${f.ms} ms`));
     const power = powerText(f), waste = wasteText(f), team = o.boilerTeam;
     if (!team?.say) return;
-    const tell = await team.power?.plantSeen?.(f.planet, tick, f.day?.ticks_per_day ?? DAY_TICKS, { stands: standing(f), power: !!power, waste: !!waste });
+    const tell = await team.power?.plantSeen?.(f.planet, tick, f.day?.ticks_per_day ?? DAY_TICKS, { stands: standing(f), power: !!power, short: !!power?.includes(SHORT_NOW), waste: !!waste });
     if (tell?.stands.length) await team.say(standText(f, tell.stands), tick);
     if (tell?.over.length) await team.say(overText(f, tell.over), tick);
     if (tell?.power) await team.say(power!, tick);

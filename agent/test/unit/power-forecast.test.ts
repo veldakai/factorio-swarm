@@ -18,7 +18,7 @@ const part = (n: number, off = 0, lacks: 'water' | 'fuel' | 'steam' = 'steam', w
 const clock = { dusk: 0.25, evening: 0.45, morning: 0.55, dawn: 0.75, ticks_per_day: 25000, sun: 1 };
 const FULL = 304 * 5e6;
 /** The first evening: the batteries are full, the sun is going. */
-const first: PlantFacts = { planet: 'nauvis', satisfaction: 1, wish: 240e6, made: 240e6, solar: 0, charge: FULL, capacity: FULL, other: 0, ms: 5,
+const first: PlantFacts = { planet: 'nauvis', satisfaction: 1, wish: 240e6, made: 240e6, solar: 0, charge: FULL, capacity: FULL, other: 0, here: true, ms: 5,
   parts: { 'steam-engine': part(105), boiler: part(53), 'steam-turbine': part(22), 'heat-exchanger': part(13) }, hot: { n: 2, heat: 4, ...at }, day: { now: 0.3, ...clock } };
 /** The second day: 8 of 16 exchangers have no water, 12 of 25 turbines no steam. */
 const second: PlantFacts = { ...first, parts: { ...first.parts, 'steam-turbine': part(25, 12), 'heat-exchanger': part(16, 8, 'water') } };
@@ -85,7 +85,7 @@ test('no line is longer than the board keeps', () => {
   for (const t of [powerText(all)!, wasteText(all)!, standText(all, Object.keys(standing(all)))]) assert.ok(t.length <= 500, `${t.length}: ${t}`);
 });
 
-const DAY = 25000, none = { stands: {}, power: false, waste: false };
+const DAY = 25000, none = { stands: {}, power: false, short: false, waste: false };
 test('parts that stand are told at the second look in a row, once, and over once; the board of a new process knows', async () => {
   const dir = memDir('plant-'), k = 'heat-exchanger without water';
   let t = 0;
@@ -101,11 +101,13 @@ test('parts that stand are told at the second look in a row, once, and over once
 test('power and waste once a game day each, and each planet apart', async () => {
   const board = new Board(memDir('plant-')), both = { ...none, power: true, waste: true };
   const says = async (planet: string, tick: number, seen: typeof none) => { const r = await board.plantSeen(planet, tick, DAY, seen); return [r.power && 'power', r.waste && 'waste'].filter(Boolean).join(); };
-  assert.equal(await says('vulcanus', 100, both), 'power', 'the power line names the heat too');
-  assert.equal(await says('nauvis', 200, both), 'power', 'vulcanus mutes nobody');
+  assert.equal(await says('vulcanus', 100, both), 'power,waste', 'the power line has no megawatts of the heat: the waste line is told too');
+  assert.equal(await says('nauvis', 200, both), 'power,waste', 'vulcanus mutes nobody');
   assert.equal(await says('nauvis', 200 + DAY - 1, both), '');
   assert.equal(await says('nauvis', 200 + DAY, { ...none, waste: true }), 'waste');
   assert.equal(await says('nauvis', 201 + DAY, both), 'power', 'the waste line does not mute the power line');
+  assert.equal(await says('nauvis', 202 + DAY, { ...both, short: true }), 'power', 'a forecast told does not mute short now');
+  assert.equal(await says('nauvis', 203 + DAY, { ...both, short: true }), '');
   assert.equal(await board.plantDue('nauvis', 1000), true);
   assert.equal(await board.plantDue('nauvis', 1000 + PLANT_LOOK_TICKS - 1), false);
   assert.equal(await board.plantDue('vulcanus', 1000), true);
@@ -136,11 +138,11 @@ test('the way through: one look at the plants per 5 minutes for the team, the li
   s.w.plant = () => second;
   for (let t = 3600; t < 3600 + PLANT_LOOK_TICKS; t += 1800) await s.step(t);
   assert.equal(s.w.plants, 1, 'though the window was read each minute');
-  assert.deepEqual((await s.heard()).map((t) => t.slice(0, 15)), ['Power on nauvis']);
+  assert.deepEqual((await s.heard()).map((t) => t.slice(0, 15)), ['Power on nauvis', 'Reactor heat is']);
   await s.step(3600 + PLANT_LOOK_TICKS);
   assert.equal(s.w.plants, 2);
-  assert.equal((await s.heard())[1], '12 steam-turbine without steam and 8 heat-exchanger without water around 74, -40: 70 MW missing; look at the water pipe.');
-  assert.equal((await s.heard()).length, 2, 'the power line is of this game day');
+  assert.equal((await s.heard())[2], '12 steam-turbine without steam and 8 heat-exchanger without water around 74, -40: 70 MW missing; look at the water pipe.');
+  assert.equal((await s.heard()).length, 3, 'the power and waste lines are of this game day');
   assert.deepEqual(s.w.failed, []);
 });
 
@@ -171,4 +173,33 @@ test('a failure in the new part goes to the trace and the low-power alarm opens 
     assert.equal(s.w.failed.length, 1, how);
     if (how === 'read') assert.deepEqual(s.w.failed, ['the look at the power plants failed: unknown key']);
   }
+});
+
+test('28 turbines and 8 dry exchangers: the 80 MW that are lost are said beside the power line', async () => {
+  const s = team();
+  s.w.plant = () => ({ ...first, parts: { 'steam-turbine': part(28), 'heat-exchanger': part(16, 8, 'water') } });
+  await s.step(3600);
+  const heard = await s.heard();
+  assert.ok(heard.some((l) => l.startsWith('Power on nauvis')), heard.join(' / '));
+  assert.ok(heard.some((l) => l.startsWith('Reactor heat is wasted') && l.includes('80 MW are lost')), heard.join(' / '));
+});
+
+test('a forecast told at dusk, then a night at 40 % satisfaction: short now is told the same day', async () => {
+  const s = team(), power = async () => (await s.heard()).filter((l) => l.startsWith('Power on nauvis'));
+  await s.step(3600);
+  assert.match((await power()).join(), /will run out/);
+  s.w.plant = () => ({ ...first, satisfaction: 0.4, made: 96e6, charge: 0, day: { now: 0.5, ...clock } });
+  await s.step(3600 + PLANT_LOOK_TICKS);
+  assert.equal((await power()).length, 2);
+  assert.match((await power())[1]!, /is short now: 240 MW wanted, 96 MW made/);
+  await s.step(3600 + 2 * PLANT_LOOK_TICKS);
+  assert.equal((await power()).length, 2, 'once a game day');
+});
+
+test('a 2 MW outpost with none of the turbines or engines of the planet gives no forecast', () => {
+  const theirs = { 'steam-turbine': { ...part(22), mine: 0 }, 'steam-engine': { ...part(105), mine: 0 } };
+  const outpost: PlantFacts = { ...first, parts: theirs, here: false, wish: 2e6, made: 2e6, charge: 0, capacity: 0, hot: undefined };
+  assert.equal(powerText(outpost), undefined);
+  assert.match(powerText({ ...outpost, here: true })!, /will run out/);
+  assert.match(powerText({ ...outpost, parts: {} })!, /will run out/, 'a planet without turbines or engines');
 });
