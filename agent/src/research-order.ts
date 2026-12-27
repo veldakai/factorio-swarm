@@ -14,6 +14,11 @@ export const ADVANCED = 0.5;
 /** A technology that stood still is not tried again as a stand-in for this long, unless its packs suffice. */
 export const STOOD_MS = 20 * 60_000;
 
+/** A pack the store holds none of is at 0 while fewer than this many a minute are made (also under half of what the labs would use). */
+export const NONE_MADE = 10;
+/** A slow current technology still counts as keeping this share of the labs busy, when another is judged against it. */
+export const LEAST_SHARE = 0.25;
+
 export type Packs = Record<string, number>;
 /** Packs a minute made (production window) and packs seen lying in labs, on belts and in chests. */
 export type Supply = { made: Packs; stock: Packs };
@@ -41,6 +46,10 @@ export function feeds(t: Tech, s: Supply, now: number, stood?: Stood): number {
     return (made + have / WORK_MIN) / n;
   }));
 }
+/** The packs of a technology that are at 0: none in store and hardly any made. A pack whose store is not known is not at 0. */
+export const dry = (packs: string[], made: Packs, store: Packs, limit = NONE_MADE): string[] => packs.filter((p) => store[p] === 0 && (made[p] ?? 0) < limit);
+export const noneLimit = (t: Tech, labs?: number): number => (labs ? Math.min(NONE_MADE, fullPace(t, labs) / 2) : NONE_MADE);
+export const isDry = (t: Tech, made: Packs, store: Packs, labs?: number): boolean => dry(Object.keys(t.packs), made, store, noneLimit(t, labs)).length > 0;
 /** Each pack is made nearly as fast as asked, or with what lies about lasts WORK_MIN. need: units a minute asked for (default: all labs at work). */
 export function enough(t: Tech, s: Supply, now: number, o: { labs?: number; need?: number; stood?: Stood }): boolean {
   const need = Math.min(fullPace(t, o.labs), o.need ?? Infinity);
@@ -56,15 +65,24 @@ const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /** What is denied up to the end of the clause, and what only for the names right behind it. */
 const NEVER = /^(not|never|no|don|dont|without|avoid)$/, SKIP = /^(pause|instead|rather|stop|skip|cancel|drop|remove|postpone|delay|hold|except|forget|dequeue|unlike)$/;
 const VERB = /^(research|start|queue|put|do|take|finish)$/;
+/** A sentence that says why something cannot run is no wish. */
+const LACKS = /\b(lacks?|lacking|needs?|short of|missing)\b(?! only| no )(?: \w+){0,6}? (packs?|science)\b|\b(cannot|can t|could not) (run|be researched)\b|\bnone reach(es)?\b/;
+/** The sentence asks for this one: research, start or queue before it, or first, next or front close behind it. */
+const asksFor = (sentence: string, name: string): boolean => {
+  const s = sentence.replace(/\b(research|science) (queue|labs?|runs?|is|stands?|packs?)\b/g, ' '), n = plain(name);
+  return new RegExp(`\\b(research|start|queue|put|finish|prioriti[sz]e)\\b.* ${n}\\b|\\b${n}\\b(?: \\w+){0,8}? (first|next|front)\\b`).test(s);
+};
 /**
  * The technologies a text wants researched, in its order: written as the game's name (laser-weapons-damage-3) or, of the known ones and
- * in a text about research, with spaces. One word alone ("logistics") counts only after "research". What the text denies or puts off
+ * in a text about research, with spaces; only in a sentence that asks for it (asksFor, LACKS). One word alone ("logistics") counts only after "research". What the text denies or puts off
  * ("not X", "pause X", "instead of X", "X can wait") does not count.
  */
 export function namedIn(text: string, known: string[] = []): string[] {
   const out: string[] = [], spaced = /\b(research|technolog)/i.test(text);
   const dashed = new Set(known.filter((n) => n.includes('-')).map(plain)), single = new Set(known.filter((n) => !n.includes('-')));
-  for (const clause of text.split(/[.;,:\n]+/)) {
+  for (const sentence of text.split(/[.;!?\n]+/)) for (const clause of sentence.split(/[,:]+/)) {
+    const said = plain(sentence);
+    if (LACKS.test(said)) continue;
     const words = clause.toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) ?? [], here: string[] = [];
     let no = false, skip = false, skipped = false;
     for (let i = 0; i < words.length; i++) {
@@ -82,7 +100,7 @@ export function namedIn(text: string, known: string[] = []): string[] {
       if (skip) skipped = true;
       if (!no && !skip) here.push(name);
     }
-    for (const n of here) if (!out.includes(n)) out.push(n);
+    for (const n of here) if (!out.includes(n) && asksFor(said, n)) out.push(n);
   }
   return out;
 }
@@ -115,6 +133,7 @@ export type Choice = {
   labs?: number; wishes?: string[]; stood?: Record<string, Stood>;
   /** Packs that can be had, when nobody has seen inside a lab: tried when nothing better is known; each pack has to be there at all. */ known?: string[];
   queueMax: number;
+  /** Science packs in store: one that needs a pack at 0 (dry) is never chosen. */ store?: Packs;
   /** Never taken out of a full queue: what humans ordered, and the one that waits. */ keep?: string[];
   /** Queued by the duty only to fill in: it counts as not queued. */ fill?: string[];
   /** A technology with endless levels: never done, so it only fills in. */ endless?: (name: string) => boolean;
@@ -123,7 +142,7 @@ export type Choice = {
 export function standIn(o: Choice): Tech | undefined {
   const cur = o.view.available.find((t) => t.name === o.current), queued = (t: Tech) => o.view.queue.includes(t.name);
   const stoodOf = (t: Tech) => { const s = o.stood?.[t.name]; return s && o.now - s.at < STOOD_MS ? s : undefined; };
-  const open = o.view.available.filter((t) => t !== cur && packsOf(t).length && !(stoodOf(t) && !enough(t, o.supply, o.now, { labs: o.labs, stood: stoodOf(t) })));
+  const open = o.view.available.filter((t) => t !== cur && packsOf(t).length && !isDry(t, o.supply.made, o.store ?? {}, o.labs) && !(stoodOf(t) && !enough(t, o.supply, o.now, { labs: o.labs, stood: stoodOf(t) })));
   /** Share of the labs a technology keeps at work. */
   const share = (t: Tech) => Math.min(1, feeds(t, o.supply, o.now, stoodOf(t)) / fullPace(t, o.labs));
   const now = cur && o.pace ? o.pace / fullPace(cur, o.labs) : 0;
@@ -145,9 +164,10 @@ export function standIn(o: Choice): Tech | undefined {
 }
 
 /** Of the technologies wanted before the current one, the first whose packs suffice now. need: the share of the labs the current one keeps at work. */
-export function comesBack(targets: { tech: Tech; stood?: Stood }[], o: { supply: Supply; now: number; labs?: number; current?: Tech }): Tech | undefined {
-  const c = o.current, share = c ? Math.min(1, feeds(c, o.supply, o.now) / fullPace(c, o.labs)) : 1;
-  return targets.find(({ tech, stood }) => enough(tech, o.supply, o.now, { labs: o.labs, stood, ...(share > 0 ? { need: share * fullPace(tech, o.labs) } : {}) }))?.tech;
+export function comesBack(targets: { tech: Tech; stood?: Stood }[], o: { supply: Supply; now: number; labs?: number; current?: Tech; store?: Packs }): Tech | undefined {
+  const c = o.current, fed = c ? Math.min(1, feeds(c, o.supply, o.now) / fullPace(c, o.labs)) : 1;
+  const share = fed > 0 ? Math.max(LEAST_SHARE, fed) : 0;
+  return targets.find(({ tech, stood }) => !isDry(tech, o.supply.made, o.store ?? {}, o.labs) && enough(tech, o.supply, o.now, { labs: o.labs, stood, ...(share > 0 ? { need: share * fullPace(tech, o.labs) } : {}) }))?.tech;
 }
 
 /** Packs of a technology that are short now: under a quarter of what the labs would use, or under one a minute. */
@@ -190,10 +210,19 @@ export function withResearchWish(reg: ToolRegistry, o: WishOptions): ToolRegistr
     // the board cannot be read: nothing known in the queue may be lost
     const want: Wished = await o.wishes(known).catch(() => ({ names: [], at: 0, ordered: view?.queue ?? [] }));
     const order = orders.find((x) => x.at >= want.at && meant(x.text, names, known).length), mine = order ? meant(order.text, names, known) : []; // a later order that names another ends it
-    const wishes = want.names, wanted = names.filter((n) => mine.includes(n) || wishes.includes(n)), others = names.filter((n) => !wanted.includes(n));
+    const supply = await o.supply().catch(() => undefined), labs = await o.labs().catch(() => undefined);
+    // The store is not read here: a pack none of which was seen and hardly any made counts as at 0. No production known: nothing does.
+    const zeros = (t: Tech): Packs => Object.fromEntries(Object.keys(t.packs).map((p) => [p, supply?.stock[p] ?? 0]));
+    const atZero = (n: string): string[] => {
+      const x = view?.available.find((a) => a.name === n);
+      return x && supply && Object.keys(supply.made).length ? dry(Object.keys(x.packs), supply.made, zeros(x), noneLimit(x, labs)) : [];
+    };
+    const wishes = want.names, asked = names.filter((n) => mine.includes(n) || wishes.includes(n)), others = names.filter((n) => !asked.includes(n));
+    // a wish whose pack is at 0 is kept, but goes behind what was chosen
+    const wanted = asked.filter((n) => !atZero(n).length), held = asked.filter((n) => atZero(n).length);
     // what a human ordered comes before this agent's own choice, also within the call
-    const after = input.first && others.length ? wishes.filter((n) => !names.includes(n)) : [], keep = input.first ? want.ordered : [];
-    const r = await t.run(h, { ...input, names: input.first ? [...wanted, ...others] : names, ...(after.length ? { after } : {}), ...(keep.length ? { keep } : {}) }, ...rest) as ToolResult & { queue?: string[]; already?: string[]; current?: { name: string } | null; packs?: Record<string, string[]> };
+    const after = input.first && others.length ? wishes.filter((n) => !names.includes(n) && !atZero(n).length) : [], keep = input.first ? want.ordered : [];
+    const r = await t.run(h, { ...input, names: input.first ? [...wanted, ...others, ...held] : names, ...(held.length && !wanted.length && !others.length ? { first: false } : {}), ...(after.length ? { after } : {}), ...(keep.length ? { keep } : {}) }, ...rest) as ToolResult & { queue?: string[]; already?: string[]; current?: { name: string } | null; packs?: Record<string, string[]> };
     const { packs = {}, ...out } = r, queue = r.queue ?? [], at = (o.now ?? Date.now)();
     const head = queue[0], put = head && (names.includes(head) || head in packs) && (input.first || !r.already?.includes(head)) ? head : undefined;
     const got = order && input.first ? queue.filter((n) => mine.includes(n) || (!others.length && n in packs)) : [];
@@ -201,7 +230,14 @@ export function withResearchWish(reg: ToolRegistry, o: WishOptions): ToolRegistr
     const said: string[] = [];
     const ahead = after.filter((n) => queue.includes(n) && names.some((x) => queue.indexOf(x) > queue.indexOf(n)));
     if (ahead.length) said.push(`${ahead.join(', ')} stays ahead: a human ordered it.`);
-    const supply = await o.supply().catch(() => undefined), labs = await o.labs().catch(() => undefined);
+    const kept = [...new Set([...held, ...(input.first ? wishes.filter((n) => !names.includes(n) && atZero(n).length) : [])])];
+    for (const n of kept) said.push(`${n} is a wish that is kept, not put first while there are no ${atZero(n).map(short).join(' or ')} science packs; it comes back to first place when they are there.`);
+    // refused: name one that can run
+    if ((r.ok === false || ahead.length) && view && supply) {
+      const open = view.available.filter((x) => r.ok !== false || !names.includes(x.name));
+      const can = standIn({ view: { available: open, queue }, current: '', supply, store: Object.assign({}, ...open.map(zeros)), now: 0, ...(labs ? { labs } : {}), queueMax: Infinity, ...(o.endless ? { endless: o.endless } : {}) });
+      if (can) said.push(`${can.name} can run now.`);
+    }
     const first = names.find((n) => queue.includes(n) && packs[n] && supply && shortOf(packs[n]!, supply, labs).length);
     if (first && supply) {
       const cur = r.current?.name, runs = view?.available.find((x) => x.name === cur);

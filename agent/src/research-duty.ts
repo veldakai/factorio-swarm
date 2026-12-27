@@ -9,7 +9,7 @@ import type { ToolRegistry } from './tools.ts';
 import { HUMAN_PREFIX } from './board.ts';
 import { afterAct } from './after-act.ts';
 import type { Running, TeamFlow } from './science-team.ts';
-import { CHANGE_MS, comesBack, scarcest, shortOf, standIn, standsOn, there, type First, type Stood, type Supply, type Wish, type Wished } from './research-order.ts';
+import { CHANGE_MS, comesBack, isDry, scarcest, shortOf, standIn, standsOn, there, type First, type Stood, type Supply, type Wish, type Wished } from './research-order.ts';
 
 const NOT_QUEUED = 'technology was not queued';
 /** The glance is taken at most this often. */
@@ -267,6 +267,16 @@ export function researchDuty(o: DutyOptions) {
     for (const [p, n] of Object.entries((await o.store?.().catch(() => undefined)) ?? {})) all[p] = Math.max(all[p] ?? 0, n);
     return all;
   };
+  const storeNow = async (): Promise<Record<string, number>> => (await o.store?.().catch(() => undefined)) ?? {};
+  let dryAt = -Infinity; // no look for an empty store before this: the pack is made after all
+  /** The current one needs a pack the store holds none of: whether it is made is looked at before anything changes (instead). */
+  const emptyStore = async (c: NonNullable<Current>): Promise<boolean> => {
+    if (now() < dryAt) return false;
+    const store = await storeNow();
+    if (!Object.values(store).includes(0)) return false;
+    const t = topics.find((x) => x.name === c.name) ?? (await record((r) => r.topics))?.find((x) => x.name === c.name);
+    return !!t && Object.keys(t.packs).some((p) => store[p] === 0);
+  };
   /** True at the end of a span in which the current research moved so little that another topic could be FASTER times as fast. */
   const crawls = async (c: Current): Promise<boolean> => {
     if (!c) { since = undefined; return false; }
@@ -313,7 +323,7 @@ export function researchDuty(o: DutyOptions) {
     return (r.first = r.first ? { name: c.name, at: now(), after: r.first.name } : { name: c.name, at: 0 });
   };
   /** The labs stand still on the current technology: what can run goes first. A text: the hands failed, the model gets the job. */
-  const instead = async (c: NonNullable<Current>): Promise<string | undefined> => {
+  const instead = async (c: NonNullable<Current>, byStore = false): Promise<string | undefined> => {
     if (await o.dark?.()) return undefined;
     const stock = await stockNow(), inside = (await o.labsSeen?.()) ?? true;
     const due = await record((r) => {
@@ -323,12 +333,18 @@ export function researchDuty(o: DutyOptions) {
     });
     if (!due) return undefined;
     const made = await o.rates!();
-    const view = made && await o.view(goal);
+    if (!made) return undefined;
+    const store = await storeNow(), labs = await o.labs?.();
+    if (byStore) {
+      const t = topics.find((x) => x.name === c.name) ?? (await record((r) => r.topics))?.find((x) => x.name === c.name);
+      if (!t || !isDry(t, made, store, labs)) { dryAt = now() + LOOK_MS; await record((r) => { delete r.looked; }); return undefined; } // a standstill may still be seen
+    }
+    const view = await o.view(goal);
     if (!view) return undefined;
     topics = view.available; seen = view.queue; last = view.current;
     const cur = view.available.find((t) => t.name === view.current?.name);
     if (!cur || cur.name !== c.name) return undefined;
-    const supply: Supply = { made, stock }, labs = await o.labs?.(), queue = view.queue;
+    const supply: Supply = { made, stock }, queue = view.queue;
     const want = (await o.wishes?.([...queue, ...topics.map((t) => t.name)], view.researched)) ?? NONE;
     const wishes = [...want.names, ...(view.goal?.known && !view.goal.researched ? view.goal.chain.map((t) => t.name) : [])];
     const stood = await record((r) => {
@@ -342,7 +358,7 @@ export function researchDuty(o: DutyOptions) {
     const seenLabs = Object.values((await record((r) => r.labs)) ?? {});
     const held = seenLabs.length ? Object.fromEntries(Object.keys(cur.packs).map((p) => [p, seenLabs.filter((l) => (l.items[p] ?? 0) > 0).length / seenLabs.length])) : undefined;
     const known = inside ? undefined : await packsNow(), keep = [...new Set([...want.ordered, ...wishes, waits])];
-    const best = standIn({ view, current: cur.name, supply, now: now(), ...(pace ? { pace } : {}), ...(labs ? { labs } : {}), wishes, stood, ...(known ? { known } : {}), queueMax: QUEUE_SIZE, keep, ...(fill ? { fill } : {}), ...(o.endless ? { endless: o.endless } : {}) });
+    const best = standIn({ view, current: cur.name, supply, store, now: now(), ...(pace && !isDry(cur, made, store, labs) ? { pace } : {}), ...(labs ? { labs } : {}), wishes, stood, ...(known ? { known } : {}), queueMax: QUEUE_SIZE, keep, ...(fill ? { fill } : {}), ...(o.endless ? { endless: o.endless } : {}) });
     if (!best) {
       await record((r) => { r.rest = now() + LOOK_MS; });
       const none = Object.keys(cur.packs).filter((p) => !there(p, supply));
@@ -416,8 +432,8 @@ export function researchDuty(o: DutyOptions) {
     };
     const looked = unsure || old;
     if (looked && !(await look())) return;
-    const stock = await stockNow(), labs = await o.labs?.();
-    const pick = () => { const current = all.find((t) => t.name === c.name) ?? (r.put?.name === c.name ? r.put : undefined); return comesBack(plan.targets, { supply: { made, stock }, now: now(), ...(labs ? { labs } : {}), ...(current ? { current } : {}) }); };
+    const stock = await stockNow(), store = await storeNow(), labs = await o.labs?.();
+    const pick = () => { const current = all.find((t) => t.name === c.name) ?? (r.put?.name === c.name ? r.put : undefined); return comesBack(plan.targets, { supply: { made, stock }, store, now: now(), ...(labs ? { labs } : {}), ...(current ? { current } : {}) }); };
     let back = pick();
     if (back && !looked && !plan.wanted.includes(back.name)) back = (await look()) ? pick() : undefined; // is it still queued?
     if (!back) return;
@@ -443,7 +459,7 @@ export function researchDuty(o: DutyOptions) {
     topics = view.available; seen = view.queue; last = view.current;
     const cur = view.available.find((t) => t.name === view.current?.name);
     if (!cur) return undefined;
-    const supply = supplyOf(made, stock);
+    const supply = supplyOf(made, stock), store = await storeNow();
     // No lab seen inside: a pack neither made nor in stock is unknown, not 0. The topic counts as slow: no line says the
     // pack is missing, but a topic whose packs are known may go first, SWITCH_MS after the last switch at the earliest.
     const speed = speedOf(cur, supply), unknown = !inside && speed === 0;
@@ -462,7 +478,7 @@ export function researchDuty(o: DutyOptions) {
     const queued = (t: Tech) => view.queue.includes(t.name);
     let room = QUEUE_SIZE - view.queue.length;
     const list = startable
-      .filter((t) => t !== cur && speedOf(t, supply) > 0 && speedOf(t, supply) >= FASTER * speed)
+      .filter((t) => t !== cur && !isDry(t, made, store) && speedOf(t, supply) > 0 && speedOf(t, supply) >= FASTER * speed)
       .sort((a, b) => speedOf(b, supply) - speedOf(a, supply) || Number(queued(b)) - Number(queued(a)) || a.units - b.units)
       .filter((t) => queued(t) || room-- > 0)
       .slice(0, QUEUE_SIZE - 1); // several, so that the labs go on with a fast one when the first is done
@@ -489,8 +505,10 @@ export function researchDuty(o: DutyOptions) {
       try {
         if (o.rates) {
           const current = await glance();
-          if (current !== undefined && await crawls(current)) {
-            const ahead = o.start ? await instead(current!) : await putAhead();
+          const slow = current !== undefined && await crawls(current);
+          const empty = !slow && !!current && !!o.start && await emptyStore(current);
+          if (slow || empty) {
+            const ahead = o.start ? await instead(current!, empty) : await putAhead();
             if (ahead) return ahead;
           } else if (current && o.start) await backAgain(current);
         }
