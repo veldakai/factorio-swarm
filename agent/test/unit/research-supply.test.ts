@@ -56,8 +56,10 @@ test('a lab chest that feeds a chain counts, however far the labs looked at are;
 
 test('no lab looked at lately: stocked packs are said to be unproven, even when a chest asks', () => {
   const s = { away: false, stock: { [UTIL]: 1700 }, inLabs: [], labsSeen: false, askers: [{ name: 'requester-chest', x: 5, y: 6, asks: [UTIL] }] };
-  assert.match(judgePacks(new Set([UTIL]), [UTIL], s).stalled[UTIL]!, /no lab was looked at lately/);
-  assert.equal(judgePacks(new Set([UTIL]), [UTIL], { ...s, stock: {} }).stalled[UTIL], undefined);
+  const other = new Set(['automation-science-pack']);
+  assert.match(judgePacks(other, [UTIL], s).stalled[UTIL]!, /no lab was looked at lately/);
+  assert.equal(judgePacks(other, [UTIL], { ...s, stock: {} }).stalled[UTIL], undefined);
+  assert.equal(judgePacks(new Set([UTIL]), [UTIL], s).stalled[UTIL], undefined);
 });
 
 test('the start_research description tells of stocked packs and of the notes', () => {

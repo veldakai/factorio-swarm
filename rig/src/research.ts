@@ -367,11 +367,11 @@ export type LabSupply = {
   /** Chests that feed the labs and the science packs they ask for (away: hold), the first the one to name. */ askers: { name: string; x: number; y: number; asks: string[] }[];
 };
 /** What the look at the packs found. notes: said with a queued technology; stalled: packs no lab gets; short: why stock did not count. */
-export type PacksSeen = { packs: Set<string>; notes?: Record<string, string>; stalled?: Record<string, string>; short?: Record<string, string> };
+export type PacksSeen = { packs: Set<string>; notes?: Record<string, string>; stalled?: Record<string, string>; short?: Record<string, string>; /** Nothing was known without the stock: nothing is refused. */ unknown?: boolean };
 
 /** Adds to the known packs those the labs' planet has in stock, and says of each needed one that no lab gets it. */
 export function judgePacks(known: Set<string>, needs: Iterable<string>, s: LabSupply): Required<PacksSeen> {
-  const out: Required<PacksSeen> = { packs: new Set(known), notes: {}, stalled: {}, short: {} };
+  const out: Required<PacksSeen> = { packs: new Set(known), notes: {}, stalled: {}, short: {}, unknown: !known.size };
   for (const pack of needs) {
     const n = s.stock[pack] ?? 0;
     if (!out.packs.has(pack)) {
@@ -386,8 +386,8 @@ export function judgePacks(known: Set<string>, needs: Iterable<string>, s: LabSu
     const ask = asked ? '' : c
       ? `; no lab chest asks for it: request it in a chest that feeds the labs (${at}): chest_request {"name":"${c.name}","x":${c.x},"y":${c.y},"item":"${pack}","count":200,"radius":0}`
       : `; an agent by the labs requests it in a chest that feeds them (chest_request, item ${pack})`;
-    // No lab looked at lately: stock alone does not show that the labs get it, whatever a chest asks for.
-    if (!s.labsSeen) { if (n) out.stalled[pack] = `${pack} is stocked (${n}), but no lab was looked at lately, so nothing shows that the labs get it (open_entity on a lab shows it)${ask}`; }
+    // No lab looked at lately: the stock counted here does not show that the labs get it. A pack known without it is never held back.
+    if (!s.labsSeen) { if (known.size && !known.has(pack)) out.stalled[pack] = `${pack} is stocked (${n}), but no lab was looked at lately, so nothing shows that the labs get it (open_entity on a lab shows it)${ask}`; }
     else if (!asked && (s.away || c)) out.stalled[pack] = `${pack} is there${n ? ` (${n} in stock)` : ''}, but no lab seen holds one${ask}`;
   }
   return out;
@@ -513,7 +513,7 @@ export async function startResearchAll(p: Player, names: string[], opts: Place &
     const seen: Result<PacksSeen> = await (opts.made ? opts.made(p, [...needs]) : packsAvailable(windowLook(p)));
     if (!seen.ok) return { ok: false, reason: `could not see which science packs are made: ${seen.reason}` };
     // none seen and none remembered (a new process, quiet labs): unknown, which refuses nothing
-    if (seen.packs.size) made = seen.packs;
+    if (seen.packs.size && !seen.unknown) made = seen.packs;
     found = seen;
   }
   const notes = new Set<string>(), still = new Set<string>(); // still: would stand the labs still, so never moved ahead of running research

@@ -466,3 +466,35 @@ test('a pack nobody has or makes is still refused', async () => {
   assert.ok(!r.ok && /scrap needs electromagnetic-science-pack, which nobody makes/.test(r.reason), JSON.stringify(r));
   assert.deepEqual(f.queue, []);
 });
+
+for (const [where, away] of [['on Nauvis', false], ['on another planet', true]] as const) {
+  /** No lab on record: research with first, with what is known of the labs' planet, or without it (as main). */
+  async function ahead(pack: string, window: string[], stock: Record<string, number>, supply = true) {
+    const f = fakeScreen({ lamp: [], laser: [] }, ['lamp'], { packs: { lamp: [RED], laser: [pack] } });
+    const looks = looksOver(f, () => window);
+    if (supply) looks.labSupply = async () => ({ away, stock, inLabs: [], labsSeen: false, askers: [] });
+    const r = await looks.startResearch(['laser'], { first: true });
+    assert.ok(r.ok, JSON.stringify(r));
+    return { queue: f.queue, notes: r.notes?.join(' | ') ?? '' };
+  }
+
+  test(`no lab seen, ${where}: a known red pack with 500 stocked goes first, as on main`, async () => {
+    const r = await ahead(RED, [RED], { [RED]: 500 });
+    assert.deepEqual([r.queue, r.notes], [['laser', 'lamp'], '']);
+    assert.deepEqual((await ahead(RED, [RED], {}, false)).queue, r.queue);
+  });
+
+  test(`no lab seen, ${where}: an unknown stocked pack stays behind with the note`, async () => {
+    const r = await ahead(UTIL, [RED], { [UTIL]: 700 });
+    assert.deepEqual(r.queue, ['lamp', 'laser']);
+    assert.match(r.notes, /no lab was looked at lately.*not moved ahead/);
+  });
+
+  test(`no lab seen and no pack known, ${where}: the stock refuses and holds back nothing main moves ahead`, async () => {
+    for (const pack of [RED, UTIL]) {
+      const r = await ahead(pack, [], { [RED]: 700 });
+      assert.deepEqual(r.queue, ['laser', 'lamp'], r.notes);
+      assert.deepEqual((await ahead(pack, [], {}, false)).queue, r.queue);
+    }
+  });
+}

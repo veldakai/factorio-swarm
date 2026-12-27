@@ -112,7 +112,8 @@ chests the team saw there and, for an agent standing there, the robot networks (
 opens the map for this): 50 or more, or for an agent elsewhere 600 or more, which the answer says. A technology
 is queued but never put ahead of the running research, and `notes` says why, when a pack is in no lab seen and
 no chest that feeds the labs asks for it (the note names those chests and the `chest_request` call), or when no
-lab was looked at lately and the pack is only known to be stocked. A chest feeds the labs when an inserter was
+lab was looked at lately and only this stock by the labs shows the pack (one already known by the rule
+above is never held back, and while no pack at all is known so, nothing is refused). A chest feeds the labs when an inserter was
 seen taking from it (so a chain of labs counts) or it stands within 32 tiles of a lab looked at; when neither is
 known, any chest asking for science packs. Packs made
 on a space platform are not read from its production window: they count once seen in a lab. `start_research` refuses a technology for which a pack is missing anywhere on the way, and names it. Of a way
