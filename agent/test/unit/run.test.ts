@@ -281,6 +281,30 @@ test('guardRejections: an unhandled rejection after the signal is ignored; befor
   off();
 });
 
+test('one memory of refusals for all tasks of a run: a later task hears that the same call was refused before', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'charters'));
+    fs.writeFileSync(path.join(dir, 'charters', 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'g', title: 't', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } }] }));
+    const fh = fakeHands({ mine: async () => ({ ok: false, reason: 'water there' }) });
+    const told: string[] = [];
+    let tasks = 0;
+    const answer = (request: any) => {
+      const results = JSON.stringify(request.messages).match(/"type":"tool_result"/g)?.length ?? 0; // none: a task starts
+      if (!results) { tasks++; return calls([['mine', { name: 'tree-01', x: 1, y: 1, reason: '' }]]); }
+      if (results === 1) told.push(JSON.stringify(request.messages));
+      return calls([['finish_task', { status: 'blocked', reason: 'water there', waits_for: '' }]]);
+    };
+    const t = deps(dir, new ScriptedModel(Array(20).fill(answer)));
+    await executeRun({ ...args, goal: undefined as any, charter: 'c', maxSteps: 8 }, { ...t.d, chartersDir: path.join(dir, 'charters'), connect: async () => ({ hands: fh.hands, close: () => {}, memory: new Memory(), tick: async () => 100 }) });
+    assert.ok(tasks >= 2, `tasks: ${tasks}`);
+    assert.doesNotMatch(told[0]!, /time in/);
+    assert.match(told[1]!, /2nd time in 1 min with this same reason/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the run wires the science line of the team, with the stock of the robots\' store, and refuses once to end a task for want of what lies there', async (t2) => {
   const real = Date.now;
   t2.mock.method(Date, 'now', () => real() + QUIET_MS); // the attack of the test above is over: with trouble the store is not looked at

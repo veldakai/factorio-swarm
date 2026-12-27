@@ -55,6 +55,35 @@ test('kept for 30 minutes, to the millisecond, and not by a new run', () => {
   assert.equal(new Refusals(() => clock.at).note('craft', {}, no('x')), undefined);
 });
 
+test('no advice where it would mislead: a way that is shut, bad arguments, a reason no pattern knows', () => {
+  for (const reason of ['could not walk there first: walled in, no path: the ring round you is storage-chest', 'could not walk there first: no path (blocked near the target); no way there keeps 25 tiles from the nests',
+    'could not walk there first: enclosed at 1,2 by pipe', 'bad arguments: missing "name"', 'not started: 1 of 1 entries cannot be built', 'already researched']) {
+    const { r } = memory();
+    r.note('take_from', {}, no(reason));
+    assert.equal(r.note('take_from', {}, no(reason)), '2nd time in 1 min with this same reason.', reason);
+  }
+  const { r } = memory();
+  r.note('craft', {}, no('short: N iron, missing 4'));
+  assert.match(r.note('craft', {}, no('short: N iron, missing 4'))!, /Get the missing items first/);
+});
+
+test('another area, radius, size or switch is another call', () => {
+  const area = { x1: 0, y1: 0, x2: 9, y2: 9, names: [], dry_run: false };
+  for (const other of [{ x1: 1 }, { y1: 1 }, { x2: 20 }, { y2: 20 }, { radius: 5 }, { w: 3 }, { h: 3 }, { remove: true }]) {
+    const { r } = memory();
+    r.note('remove_ghosts', area, no('x'));
+    assert.equal(r.note('remove_ghosts', { ...area, ...other }, no('x')), undefined, JSON.stringify(other));
+  }
+});
+
+test('a dry run is another call than the real one: its success does not wipe the real refusal', () => {
+  const { r } = memory();
+  const call = { x: 1, y: 2 };
+  r.note('build_ghosts', { ...call, dry_run: false }, no('x'));
+  assert.equal(r.note('build_ghosts', { ...call, dry_run: true }, { ok: true }), undefined);
+  assert.match(r.note('build_ghosts', { ...call, dry_run: false }, no('x'))!, /^2nd time/);
+});
+
 test('the loop adds the line to the answer in a later task, and still runs the call', async () => {
   const refusals = new Refusals(), spans: SpanRecord[] = [];
   const hands = fakeHands({ mine: async () => ({ ok: false, reason: 'water there' }) });

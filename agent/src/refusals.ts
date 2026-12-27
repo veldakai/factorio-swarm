@@ -1,5 +1,5 @@
-// What an agent was refused lately, so that the same refusal for the same call says so and names what would have to change.
-// It only words a line on the answer: no call is ever held back. Kept in memory for the run (a restart forgets), across tasks.
+// What an agent was refused lately, so that the same refusal for the same call says so and, where the reason
+// tells it, names what would have to change. It only words a line on the answer: no call is ever held back. Kept in memory for the run (a restart forgets), across tasks.
 
 export const REFUSAL_KEPT_MS = 30 * 60_000;
 type Input = Record<string, unknown>;
@@ -9,33 +9,37 @@ const REPEATS = /^(look_|board_|walk_|(glance|read_opened|open_map|close_map|ope
 /** Refusals that say nothing of the call itself. */
 const PASSING = /^(you are dead|tool crashed|the board )/;
 
-/** The call by its main arguments: the words and the places, to the tile. Amounts, dry_run and the reason given for it are not counted. */
+/** The call by its main arguments: the words, the places and areas to the tile, and the switches set to true (a dry run is another
+ *  call than the real one). Amounts, refresh and the reason given for it are not counted. */
 function keyOf(tool: string, input: Input): string {
   const parts: string[] = [];
   const walk = (v: unknown, k: string): void => {
     if (Array.isArray(v)) v.forEach((x) => walk(x, k));
     else if (v && typeof v === 'object') for (const [name, x] of Object.entries(v).sort()) walk(x, name);
-    else if (typeof v === 'number') { if (/(^|_)[xy]$/.test(k)) parts.push(`${k}${Math.floor(v)}`); }
-    else if (typeof v === 'string' && v && k !== 'reason') parts.push(`${k}=${v}`);
+    else if (v === true || v === 'true') { if (k !== 'refresh') parts.push(k); }
+    else if (typeof v === 'number') { if (/^((.*_)?[xy][12]?|radius|w|h)$/.test(k)) parts.push(`${k}:${Math.floor(v)}`); }
+    else if (typeof v === 'string' && v && v !== 'false' && k !== 'reason') parts.push(`${k}=${v}`);
   };
   walk(input, '');
   return `${tool} ${parts.join(' ')}`;
 }
 
-/** The first that fits the reason says what would have to change. */
+/** The first that fits the reason says what would have to change; none, or an empty one, gives no advice. */
 const CHANGE: [RegExp, string][] = [
   [/\bNext: /, 'Do the "Next" step above'],
+  // The call was worded wrongly, or the way there is shut: another place or more items would not help.
+  [/^bad arguments|walled in|enclosed at|could not walk|not reachable|cannot (be )?reach|no path/i, ''],
   [/bag (has no room|may be full)|no free slot/i, 'Free bag slots first'],
   [/which nobody makes/i, 'Get that made first'],
   [/goes there\b/i, 'Choose another place'],
   [/\bshort\b|\bmissing\b|you have (no|0)\b|not enough/i, 'Get the missing items first'],
-  [/stands there|is taken|water there|in the way|cannot be built/i, 'Choose another spot or clear that one'],
+  [/stands there|is taken|water there|in the way/i, 'Choose another spot or clear that one'],
   [/nothing (more )?moved/i, 'Look into the target first'],
   [/not (yet )?researched|research .* first/i, 'Research it first'],
   [/\byet\b/i, 'Do something else until it is there'],
   [/no (way|path|place)\b/i, 'Choose another place'],
 ];
-const changeFor = (reason: string): string => CHANGE.find(([re]) => re.test(reason))?.[1] ?? 'Change what the reason names';
+const changeFor = (reason: string): string => CHANGE.find(([re]) => re.test(reason))?.[1] ?? '';
 
 const nth = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 
@@ -57,6 +61,7 @@ export class Refusals {
     for (const [k, v] of this.kept) if (now - v.times.at(-1)! > REFUSAL_KEPT_MS) this.kept.delete(k);
     this.kept.set(key, { reason, times });
     if (times.length < 2) return undefined;
-    return `${nth(times.length)} time in ${Math.max(1, Math.round((now - times[0]!) / 60_000))} min with this same reason. ${changeFor(said)}, or leave it.`;
+    const change = changeFor(said);
+    return `${nth(times.length)} time in ${Math.max(1, Math.round((now - times[0]!) / 60_000))} min with this same reason.${change ? ` ${change}, or leave it.` : ''}`;
   }
 }

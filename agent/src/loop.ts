@@ -64,9 +64,9 @@ export type RunTaskOptions = {
   afterTool?: (tool: string) => Promise<'stop' | void>;
   /** Called once after every model call that the beforeStep text went into: ok is true when the call completed, false when it failed or ran out of time. Never throws into the run. */
   afterModel?: (ok: boolean, tools?: string[]) => Promise<void> | void;
-  /** A line is owed a chat answer (agent/src/ears.ts). owed(): the one-line instruction, or nothing. clear(): close what may block typing. settle(said): the answer was typed (or not). chatFailed(): a chat call of the work step failed. */
   /** The calls refused lately, one per agent run (refusals.ts): a repeated refusal says so in its answer. */
   refusals?: Refusals;
+  /** A line is owed a chat answer (agent/src/ears.ts). owed(): the one-line instruction, or nothing. clear(): close what may block typing. settle(said): the answer was typed (or not). chatFailed(): a chat call of the work step failed. */
   followUp?: { owed: () => string | undefined; clear?: () => Promise<void>; settle: (said: boolean) => Promise<void>; chatFailed?: () => void };
   /** Self-defence (agent/src/self-defence.ts): watches during every tool and model call, and shoots back without asking the model. */
   defence?: Defence;
