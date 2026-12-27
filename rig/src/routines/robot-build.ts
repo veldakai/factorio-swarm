@@ -168,7 +168,7 @@ export function check(parts: Part[], sites: Site[], r: Reach, view: Pick<RobotVi
   parts.forEach((p, i) => {
     const s = sites[i]!, at = r.spots[i]!, solid = s.hits.filter((x) => !x.natural && x.type !== 'unit');
     if (areas[i]) stop.push(`${spot(p)}: it lies in ${areas[i]}`);
-    else if (s.there) { if (p.rotates && s.there.direction !== p.dir) notes.push(`${spot(p)} stands already and faces ${face(s.there.direction)}, not ${face(p.dir)}: it was left so`); return; }
+    else if (s.there) { if (p.rotates && s.there.direction !== p.dir) notes.push(`${spot(p)} stands already and faces ${face(s.there.direction)}, not ${face(p.dir)}: it was left so; robots reach it: robot_remove turns it (with direction)`); return; }
     else if (!at.charted) stop.push(`${spot(p)}: not charted yet`);
     else if (s.water) stop.push(`${spot(p)}: water there`);
     else if (solid.length) stop.push(`${spot(p)}: ${solid[0]!.name} stands there`);

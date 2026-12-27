@@ -146,7 +146,8 @@ export function ghostHands(h: GhostHands, own: Own) {
       for (const { q, at } of dots) { if (stop()) break; await guard(); await strike([q], await over([at], DOT)); }
     });
   };
-  return { takeAway, takeOff, wipe };
+  // over, drag, withPlanner and settle: robot_remove draws with the same planner over things that stand
+  return { takeAway, takeOff, wipe, over, drag, withPlanner, settle };
 }
 
 // ---------- the routine ----------
