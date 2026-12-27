@@ -6,20 +6,21 @@ import path from 'node:path';
 import { minutesLeft, stopsOf, supplyDuty, type SupplyRow } from '../../src/supply-duty.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
 
-function rig(dir: string, agent: string, surface: string, clock: { ms: number }, claims = new Map<string, number>()) {
+function rig(dir: string, agent: string, surface: string, clock: { ms: number }, claims = new Map<string, { by: string; until: number }>()) {
+  let looks = 0;
   const said: string[] = [];
   const state: { rows: SupplyRow[] | undefined; unknown: boolean } = { rows: [], unknown: false };
   const duty = supplyDuty({
     agent, dir, game: 'g', surface: () => surface, tick: async () => 0, now: () => clock.ms,
     board: {
-      claimFuel: async (_a, keys, ms) => keys.filter(() => { const k = surface; if (ms && (claims.get(k) ?? -1) > clock.ms) return false; claims.set(k, clock.ms + ms); return true; }),
+      claimFuel: async (by, keys, ms) => keys.filter(() => { const c = claims.get(surface); if (c && c.by !== by && c.until > clock.ms) return false; claims.set(surface, { by, until: clock.ms + ms }); return true; }), // the holder renews, as the board does
       message: async (_f, _t, text) => { said.push(text); return {} as never; },
     },
-    rows: async () => state.rows?.map(({ store: _s, ...r }) => r),
+    rows: async () => (looks++, state.rows?.map(({ store: _s, ...r }) => r)),
     store: async () => (state.unknown ? undefined : Object.fromEntries((state.rows ?? []).flatMap((r) => (r.store === undefined ? [] : [[r.item, r.store]])))),
     stops: () => ['iron-plate'],
   });
-  return { duty, said, state, claims };
+  return { duty, said, state, claims, looks: () => looks };
 }
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'supply-'));
 const MIN = 60_000;
@@ -32,17 +33,43 @@ test('calcite: told at the first reading, with the planet and agent that have mo
   await mira.duty.watch();
   ada.state.rows = [calcite(235)];
   await ada.duty.watch();
-  assert.deepEqual(ada.said, ['Running out: calcite on nauvis: 235 in store, makes 0, uses 14 a minute, 16 min left; then iron-plate stop. vulcanus has 4,000 (mira is there).']);
+  assert.deepEqual(ada.said, ['Running out: calcite on nauvis: 235 in store in all nets and chests, makes 0, uses 14 a minute, 16 min left; then iron-plate stop. vulcanus has 4,000 (mira is there).']);
   assert.deepEqual(mira.said, []);
 });
 
 test('two agents on a planet: only the one with the turn speaks', async () => {
-  const dir = tmp(), clock = { ms: 1_000_000 }, claims = new Map<string, number>();
+  const dir = tmp(), clock = { ms: 1_000_000 }, claims = new Map<string, { by: string; until: number }>();
   const a = rig(dir, 'a', 'nauvis', clock, claims), b = rig(dir, 'b', 'nauvis', clock, claims);
   a.state.rows = b.state.rows = [calcite(235)];
   await a.duty.watch();
   await b.duty.watch();
   assert.equal(a.said.length + b.said.length, 1);
+});
+
+test('the holder looks every 3 minutes, though it asks every minute and its claim renews', async () => {
+  const dir = tmp(), clock = { ms: 1_000_000 }, r = rig(dir, 'a', 'nauvis', clock);
+  for (let i = 0; i < 3; i++) { await r.duty.watch(); clock.ms += MIN; }
+  assert.equal(r.looks(), 1);
+  await r.duty.watch();
+  assert.equal(r.looks(), 2);
+});
+
+test('a refill does not let the same step through again within 20 minutes; the urgent step still passes', async () => {
+  const dir = tmp(), clock = { ms: 1_000_000 }, r = rig(dir, 'a', 'nauvis', clock);
+  const look = async (store: number, after = 3) => { r.state.rows = [calcite(store)]; await r.duty.watch(); clock.ms += after * MIN; };
+  await look(235); // first line
+  await look(1000); // over 30 minutes
+  await look(235);
+  assert.equal(r.said.length, 1);
+  await look(100); // below 8: the other step
+  assert.equal(r.said.length, 2);
+  await look(1000);
+  await look(100);
+  await look(235);
+  assert.equal(r.said.length, 2);
+  await look(1000, 20);
+  await look(100);
+  assert.equal(r.said.length, 3);
 });
 
 test('swinging around zero, made 95 %, unknown store and a store never seen: silent', async () => {

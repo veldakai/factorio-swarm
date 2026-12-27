@@ -122,6 +122,8 @@ export type DriverOptions = {
   jam?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
   /** The job of moving drills off mined-out ground (agent/src/drill-duty.ts) or of a good that fell (fall-duty.ts), when it is this agent's; on every planet.
    *  waits: every open order of the agent waits, so the job is taken before it stands. left: the task was cut off. Stay mode only. */
+  /** A look for the team that is nobody's job (supply-duty.ts): taken between tasks whatever the role. */
+  watch?: () => Promise<void>;
   drills?: (waits: boolean) => Promise<{ text: string; done(): Promise<void>; left?(): Promise<void> } | undefined>;
   /** The team's job for the step that holds science back (agent/src/science.ts), when it is this agent's. Stay mode only. */
   science?: () => Promise<ScienceJob | undefined>;
@@ -1142,6 +1144,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     await lookBack();
     await takeRole();
     if (await orderTurn() || await combatTurn()) return true;
+    if (o.stay && !killed) await o.watch?.().catch(() => {}); // after the fight and the orders; the combat holder too
     if (!await o.combat?.drops() && await mendTurn()) return true;
     if (!await orderDue()) return ownTurn();
     const job = o.team && !off() ? await o.team.turretsFirst(b.standings()).catch(() => undefined) : undefined;

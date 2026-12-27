@@ -327,6 +327,16 @@ test('stay mode: the combat step comes after the orders; its job gets a model tu
   assert.ok(other.prompts.some((p) => p.includes('Build the turret again.')));
 });
 
+test('stay mode: a lone combat holder looks at the stores', async () => {
+  const ac = new AbortController();
+  let looks = 0, ticks = 0;
+  await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ac.signal,
+    stay: { waitMs: 1 }, combat: { drops: async () => true, step: async () => 'idle' }, watch: async () => { looks++; ac.abort(new Error('over')); },
+    sleep: async () => { if (++ticks > 500) ac.abort(new Error('over')); },
+    runOne: async () => ({ kind: 'done', steps: 1, costUsd: 0, text: 'ok' }) as any });
+  assert.ok(looks >= 1);
+});
+
 test('a new attack puts its line into the next prompt', async () => {
   const prompts: string[] = [], ac = new AbortController();
   let said = false;

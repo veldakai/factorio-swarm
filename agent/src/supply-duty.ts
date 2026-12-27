@@ -25,7 +25,7 @@ export const OLD_MS = 15 * 60_000;
 const LINES = 3, ROWS = 12, FILE = /^supply-([a-z0-9-]+)\.json$/;
 
 export type SupplyRow = { item: string; made: number; used: number; /** undefined: not to be read. */ store?: number };
-type Said = { step: 0 | 1 | 2; at?: number; /** Some of it was in store once. */ had?: true; /** Below EMPTY_MIN since. */ low?: number };
+type Said = { step: 0 | 1 | 2; at?: number; /** When the line below URGENT_MIN was last said. */ urgent?: number; /** Some of it was in store once. */ had?: true; /** Below EMPTY_MIN since. */ low?: number };
 type Page = { game: string; agent: string; at: number; rows: SupplyRow[]; said: Record<string, Said> };
 
 /** Minutes until the store is used up; undefined: it does not run down, or the store is unknown. */
@@ -82,6 +82,8 @@ export function supplyDuty(o: SupplyOptions) {
   async function watch(): Promise<void> {
     if (now() - asked < ASK_MS) return;
     asked = now();
+    const last = read(o.surface()); // the claim renews for its holder, so the page says when the next look is due
+    if (last && now() - last.at < WATCH_MS) return;
     if (!(await o.board.claimFuel(o.agent, ['supply-watch'], WATCH_MS)).length) return;
     const surface = o.surface(), flows = await o.rows();
     if (!flows || surface !== o.surface()) { await o.board.claimFuel(o.agent, ['supply-watch'], 0); return; } // whoever can looks next
@@ -102,17 +104,18 @@ export function supplyDuty(o: SupplyOptions) {
       // none was ever seen in store: it lies on belts or in pipes, and the store says nothing of it
       if (min === undefined || !s.had || row.made >= row.used * SWING || (s.low !== undefined && at - s.low >= EMPTY_MS)) continue;
       const step = min < URGENT_MIN ? 2 : min < WARN_MIN ? 1 : 0;
-      if (step > s.step && (step === 2 || s.at === undefined || at - s.at >= SAME_MS)) due.push({ row, min, step: step as 1 | 2 });
+      const before = step === 2 ? s.urgent : s.at; // a refill in between does not let the same step through again
+      if (step > s.step && (before === undefined || at - before >= SAME_MS)) due.push({ row, min, step: step as 1 | 2 });
     }
     const told = due.sort((a, b) => a.min - b.min).slice(0, LINES);
     if (told.length) {
       const made = new Set(flows.filter((r) => r.made > 0).map((r) => r.item));
       const text = told.map(({ row, min }) => {
         const stops = o.stops?.(row.item, made) ?? [];
-        return `${row.item} on ${surface}: ${num(row.store!)} in store, makes ${num(row.made)}, uses ${num(row.used)} a minute, ${Math.floor(min)} min left${stops.length ? `; then ${stops.join(', ')} stop` : ''}.${elsewhere(row.item, surface)}`;
+        return `${row.item} on ${surface}: ${num(row.store!)} in store in all nets and chests, makes ${num(row.made)}, uses ${num(row.used)} a minute, ${Math.floor(min)} min left${stops.length ? `; then ${stops.join(', ')} stop` : ''}.${elsewhere(row.item, surface)}`;
       }).join(' ');
       await o.board.message(o.agent, 'all', `${told.some((t) => t.step === 2) ? 'Running out now' : 'Running out'}: ${text}`, await o.tick(), true);
-      for (const t of told) said[t.row.item] = { ...said[t.row.item]!, step: t.step, at };
+      for (const t of told) said[t.row.item] = { ...said[t.row.item]!, step: t.step, at, ...(t.step === 2 ? { urgent: at } : {}) };
     }
     write(surface, { game: o.game, agent: o.agent, at, rows, said });
   }
