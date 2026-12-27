@@ -3492,9 +3492,18 @@
         {
           "id": "order-rests-1",
           "title": "An order from the lead keeps getting turns until it is done or removed",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "reviewed: ACCEPT WITH FIXES, load yes; fix 2 building",
+          "loadable": true,
+          "loadableAt": "71d2bbebfe3ba97393557dff68310660b075d1da"
+        },
+        {
+          "id": "order-rests-2",
+          "title": "Workless repeats of an order are spaced; block messages to the lead are capped",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "finding why noted/blocked orders stop getting turns"
+          "note": "space workless goes_on repeats, cap block messages to lead"
         }
       ]
     },
