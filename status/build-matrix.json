@@ -3548,7 +3548,7 @@
           "title": "Done or failed on an order of the lead is a proposal until the lead confirms",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "agent reports on lead orders become proposals"
+          "note": "review fix: proposals add no idle time, release nothing wrongly, visible to lead"
         },
         {
           "id": "recipe-lookup-1",

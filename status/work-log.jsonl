@@ -2143,3 +2143,5 @@
 {"at":"2026-12-27T20:41:26.400Z","item":"recipe-lookup-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"look_recipe tool, Fulgora playbook and whereabouts text"}
 {"at":"2026-12-27T20:45:50.099Z","item":"recipe-lookup-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing commit 9d345f31"}
 {"at":"2026-12-27T20:48:09.845Z","item":"recipe-lookup-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fix: look_recipe claims hand crafting only for crafting and hand-crafting"}
+{"at":"2026-12-27T20:58:59.876Z","item":"order-close-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing order proposals 1961e5a..c38ca39"}
+{"at":"2026-12-27T21:02:22.866Z","item":"order-close-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fix: proposals add no idle time, release nothing wrongly, visible to lead"}
