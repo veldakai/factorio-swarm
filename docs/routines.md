@@ -37,6 +37,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 2 | a nest beside a roboport falls block by block to lasers that robots place. Version 1 (strike, take_back) was live tested on 2.1.28; power first, creep and outpost are proven against a fake map only; see [laser_strike](#laser_strike) |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
+| `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 14 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
@@ -3284,6 +3285,30 @@ what is shot again. Code: `rig/src/routines/remove-ghosts.ts`, `agent/src/remove
 The board closes the losses of the ghosts that went, a late alert adds none, gaps and open drawings with them are no job any
 more, and the others get one line. `rebuild_losses`, `build_ghosts` and `fight` name the call where a worm or nest reaches the place and
 `clear_nest` refuses every nest, with the kinds and the area of just the ghosts in that reach.
+
+## robot_remove
+
+Status: unit tests with fakes only; not run in the game. Construction robots take down or turn up to 40 standing things of the
+team, ordered from the map. Code: `rig/src/routines/robot-remove.ts`, `agent/src/robot-remove-tool.ts`; lab:
+`rig/lab/robot-remove.ts`.
+
+| Step | How |
+| --- | --- |
+| Look | Map over the place: the thing, its owner, contents, robot network |
+| Turn | R over the thing on the map (a recipe in its window); when the game does not do it there: taken down, then drawn anew as [robot_build](#robot_build) does |
+| Mark | The deconstruction planner in drags that touch only the named things; a cross on anything else is taken off with Shift |
+| Watch | Up to 60 s: gone, still marked, refused. The same call again goes on |
+| End | Planner put away, map closed, also after an error or a stop |
+
+| Refused, before anything is marked | |
+| --- | --- |
+| not ours, not there, only a ghost | |
+| outside every robot network's building area, or no construction robots there | |
+| turret, wall, roboport, silo, landing pad, reactor, pole | unless `reason` names it |
+| a chest with content | told once; the same call within 2 minutes acts |
+| what `pick_up_entity` asks about: a teammate's claim, boilers, machines that would stand | as there |
+
+What is to be drawn anew is kept in memory only: after a restart draw it with `robot_build`.
 
 ## laser_strike
 
