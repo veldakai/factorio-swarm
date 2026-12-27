@@ -29,7 +29,7 @@ import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watc
 import { goOnText, gotSomethingDone, linesFree, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, sameReason, SIDE_EVERY_TICKS, SideTurns, type Seen } from './order-pace.ts';
 import { FIRST, isMet, needIn, needLine, needRule, needWords, type Known, type Need, type NeedRule } from './needs.ts';
 import type { Wanted } from './projects.ts';
-import { headline, type Msg } from './board.ts';
+import { headline, shortNote, type Msg, type Proposal } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { stillAboard, type Away } from './whereabouts.ts';
 import { names, tellsToTravel } from './passenger-tool.ts';
@@ -665,9 +665,27 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const awake = async (texts: string[]): Promise<string[]> => {
     const tick = await gameTick();
     pace.wake(tick);
-    for (const x of texts) if (pace.blocked(x)) { if (off()?.aboard) pace.unrest(x); else if (await spokenOf(x) || await cameSince(x, tick)) pace.come(x); }
+    for (const x of texts) await parkProposed(x, tick);
+    for (const x of texts) if (pace.blocked(x)) { if (off()?.aboard) pace.unrest(x); else if (await spokenOf(x) || await answered(x) || await cameSince(x, tick)) pace.come(x); }
     return texts.filter((x) => !pace.resting(x) && !replaced(texts, x));
   };
+  const heard = new Map<string, number>(); // order text -> the reports on it (Proposal.times) that have had their rest
+  const proposalOf = (x: string): Proposal | undefined => { try { return o.team?.['board'].proposal(idOf(x), o.agent); } catch { return undefined; } };
+  /** A report on an order of the lead waits for the lead (Board.report): the order rests like a blocked one, once per report. Not while its own task runs. */
+  const parkProposed = async (x: string, tick: number): Promise<void> => {
+    const p = x === workingOrder ? undefined : proposalOf(x);
+    if (!p || p.times <= (heard.get(x) ?? 0)) return;
+    heard.set(x, p.times);
+    const lacking = p.state === 'proposed-failed' ? p.line : ''; // a "done" awaits no thing
+    const want = lacking ? needIn({ status: 'blocked', reason: lacking }, needOf(x)) : undefined, places = placesIn(`${x} ${p.line}`);
+    const had = want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined;
+    blockOf.set(x, { proposed: true, open: new Set((await orderTexts()).map(textOf)), tick, looked: tick, places, chat: Math.max(blockOf.get(x)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: lacking ? brokenIn(lacking, want) : [], ...(had === undefined ? {} : { had }) });
+    pace.park(x, { tick, report: lacking, seen: { ...goodsNow(), mail: Math.max(0, ...(await mail()).map((m) => m.id)) } });
+    restFrom = turns.tasks;
+  };
+  /** The lead wrote since the report: any word of his ends the rest. */
+  const answered = async (x: string): Promise<boolean> => !!blockOf.get(x)?.proposed && (await mail()).some((m) => m.id > pace.mail(x) && (m.from === 'lead' || m.from === 'human:lead'));
+  const proposalNote = (x: string): string => { const p = proposalOf(x); return p ? ` Your report ${JSON.stringify(shortNote(p.line))} is with the lead and the order stays yours: do any step of it that can still be done or improved, and say on the board what you need.` : ''; };
   const ordersSeen = new Set<string>(); // orders that stood in a prompt of this run
   /** An order no prompt has carried yet: in stay mode it ends a stand and gets a turn at once. */
   const newOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).some((x) => !ordersSeen.has(x));
@@ -958,7 +976,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return { bag, researched: researched(), chests: chests ? await o.chests?.().catch(() => []) ?? [] : [], now: Date.now(), fights: !!o.combat?.held?.(), madeOn: (item) => madeOn(planets, off()?.surface ?? HOME, item) };
   };
   /** What an order that rests after a block waits for: want, how many there were then (had), the machines its report speaks of that did not work. looked: the tick of the last count. places: where it may be brought to. chat: the newest line of a human then. */
-  type Block = { /** The orders open then, by text. */ open: Set<string>; tick: number; looked: number; places: Pos[]; chat: number; want?: Wanted; had?: number; broken: string[] };
+  type Block = { /** Not blocked: its report waits for the lead. */ proposed?: true; /** The orders open then, by text. */ open: Set<string>; tick: number; looked: number; places: Pos[]; chat: number; want?: Wanted; had?: number; broken: string[] };
   const blockOf = new Map<string, Block>();
   replaced = (open, x) => { const b = blockOf.get(x); return !!b && open.slice(open.indexOf(x) + 1).some((y) => !b.open.has(textOf(y))); };
   const fetched = new Set<string>(); // order text and item: a block for want of it, while it lay there, had its one task at once
@@ -995,7 +1013,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const resting = orders.filter((x) => pace.blocked(x) && !replaced(orders, x));
     if (!resting.length || off()?.aboard) return undefined;
     const runs = await o.runsOut?.().catch(() => undefined);
-    return `${resting.map((x) => { const want = blockOf.get(x)?.want; return `Your order ${idOf(x)} is not done: it was reported blocked (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do a step of it that needs nothing missing before anything else. Other work is offered at most once in ${SIDE_EVERY_TICKS / 3600} min, and comes in this order: 1. an attack on the base, guns without magazines; 2. what runs out next${runs ? `: ${runs}` : ''}; 3. the pack the labs lack most.`;
+    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do a step of it that needs nothing missing before anything else. Other work is offered at most once in ${SIDE_EVERY_TICKS / 3600} min, and comes in this order: 1. an attack on the base, guns without magazines; 2. what runs out next${runs ? `: ${runs}` : ''}; 3. the pack the labs lack most.`;
   };
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
   const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
@@ -1037,7 +1055,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const begun = Date.now();
     workingOrder = text;
     let refused = false; // once per task; never after a wait named a newer order, which the task has to end for
-    const r = await modelTurn('help', [`${await identity()}${ORDER_TASK}: ${JSON.stringify(text)}.${placeNote(text)}${workedNote(text)}${doubt}${goOnText(notes, several, waits.startsWith(FIRST))}${waits} When all of it is done (also if it stood already), call finish_task with status done: that reports it. When a step is blocked, do the next step of the order that can be done. Only when no step can be done, call finish_task with status blocked and say what it waits for, the one thing that must come first in waits_for: it stays open. If it is only not finished yet, status goes_on.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
+    const r = await modelTurn('help', [`${await identity()}${ORDER_TASK}: ${JSON.stringify(text)}.${placeNote(text)}${workedNote(text)}${proposalNote(text)}${doubt}${goOnText(notes, several, waits.startsWith(FIRST))}${waits} When all of it is done (also if it stood already), call finish_task with status done: that reports it. When a step is blocked, do the next step of the order that can be done. Only when no step can be done, call finish_task with status blocked and say what it waits for, the one thing that must come first in waits_for: it stays open. If it is only not finished yet, status goes_on.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
       { attributes: { 'swarm.order': id }, order: text, onNamed: () => { refused = true; }, finish: (claim, step, maxSteps) => { const no = refused ? undefined : refuseBlocked(text, claim, step, maxSteps); refused ||= !!no; return no; } }).finally(() => { workingOrder = undefined; return running(); });
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
@@ -1062,6 +1080,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const now = await orderTexts(), at = now.includes(text) ? text : now.find((x) => textOf(x) === textOf(text)) ?? text;
       await o.orderEnded?.(idOf(at), r.claim, textOf(at), needRule(r.claim, textOf(at), await knownNow(r.claim.status !== 'done'), met, waits, begun));
     } catch { /* the order stays open and comes again */ }
+    await awake([text]); // a report of this task that waits for the lead: the order rests from here
     if (!killed) await check();
     return true;
   };

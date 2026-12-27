@@ -143,13 +143,13 @@ test('messages and plans from elsewhere name their surface; the coded lines of a
 
 test('a human order to an agent on Vulcanus asks for no place on Nauvis', async () => {
   const t = team('juno', 'kit'), [juno, kit] = t.boards as [Board, Board];
-  await juno.postHuman('human:lead', 'kit', ['build foundries at 40, 40']);
+  await juno.postHuman('human:owner', 'kit', ['build foundries at 40, 40']);
   const asked = () => juno.losses('juno', (b) => b.ordered!('kit', { x: 40, y: 40 }));
   assert.equal(await asked(), true);
   await t.go(1, VULCANUS);
   assert.equal(await asked(), true, 'given at home: its places stay on Nauvis when kit travels');
   assert.equal(await kit.losses('kit', (b) => b.ordered!('kit', { x: 40, y: 40 })), false, 'and are none on Vulcanus');
-  await juno.postHuman('human:lead', 'kit', ['build foundries at 60, 60']); // kit is on Vulcanus now
+  await juno.postHuman('human:owner', 'kit', ['build foundries at 60, 60']); // kit is on Vulcanus now
   const at60 = (b: Board, n: string) => b.losses(n, (l) => l.ordered!('kit', { x: 60, y: 60 }));
   assert.deepEqual([await at60(juno, 'juno'), await at60(kit, 'kit')], [false, true]);
   await t.go(1, HOME);
@@ -159,7 +159,7 @@ test('a human order to an agent on Vulcanus asks for no place on Nauvis', async 
 
 test('an order given at home that says to travel stays the agent\'s after it arrived: whole, open, urgent, and its places count where it names them', async () => {
   const t = team('juno', 'kit'), [juno, kit] = t.boards as [Board, Board];
-  const r = await juno.postHuman('human:lead', 'kit', ['URGENT fly to Vulcanus, then build a smelter at 10, 20']);
+  const r = await juno.postHuman('human:owner', 'kit', ['URGENT fly to Vulcanus, then build a smelter at 10, 20']);
   assert.ok(r.ok);
   const id = r.posted[0]!.id, before = await kit.orders('kit');
   assert.equal(kit.placesElsewhere(id), undefined);
@@ -178,7 +178,7 @@ test('an order given at home that says to travel stays the agent\'s after it arr
 
 test('an urgent order given at home holds its agent from an attack on Vulcanus also when the numbers of its place are near', async () => {
   const t = team('juno', 'kit', 'mira'), [juno, kit, mira] = t.boards as [Board, Board, Board];
-  await juno.postHuman('human:lead', 'kit', ['URGENT rebuild the wall at 100, 0']);
+  await juno.postHuman('human:owner', 'kit', ['URGENT rebuild the wall at 100, 0']);
   await t.go(1, VULCANUS); await t.go(2, VULCANUS);
   await kit.standing('kit', armed(20, 0)); await mira.standing('mira', armed(290, 0));
   const v = await kit.answerAttack('kit', { x: 100, y: 0, name: 'boiler', tick: 1 }, 'entity_under_attack', armed(20, 0));
@@ -189,7 +189,7 @@ test('an urgent order given at home holds its agent from an attack on Vulcanus a
 test('alarm areas of an order count on the surface it was given for', async () => {
   const t = team('juno', 'kit', 'mira'), [juno, kit, mira] = t.boards as [Board, Board, Board];
   const area = { x1: -30, y1: -30, x2: 30, y2: 30 }, attack = { x: 100, y: 0, name: 'boiler', tick: 1 };
-  await juno.postHuman('human:lead', 'kit', ['hold the middle'], false, [area]);
+  await juno.postHuman('human:owner', 'kit', ['hold the middle'], false, [area]);
   await kit.standing('kit', armed(60, 0)); await mira.standing('mira', armed(200, 0));
   assert.equal((await kit.answerAttack('kit', attack, 'entity_under_attack', armed(60, 0))).by, 'mira');
   assert.match(await kit.summary('kit'), /Alarms call you only inside/);
@@ -258,7 +258,7 @@ test('with all agents away an order to all waits for each of them', async () => 
   const t = team('juno', 'kit'), [juno, kit] = t.boards as [Board, Board];
   await juno.list('juno'); await kit.list('kit');
   await t.go(0, VULCANUS); await t.go(1, VULCANUS);
-  const r = await juno.addPlan('human:lead', 'NOW: fuel every drill'); assert.ok(r.ok);
+  const r = await juno.addPlan('human:owner', 'NOW: fuel every drill'); assert.ok(r.ok);
   const closed = () => t.file().plans[0].closedAt !== undefined;
   await juno.report(r.plan.id, 'juno', 'done', 'fuelled');
   assert.equal(closed(), false);
@@ -270,7 +270,7 @@ test('with all agents away an order to all waits for each of them', async () => 
 test('an order to all is closed when everybody at home has reported it; one that is away is not waited for', async () => {
   const t = team('juno', 'kit', 'mira'), [juno, kit, mira] = t.boards as [Board, Board, Board];
   for (const [b, n] of [[juno, 'juno'], [kit, 'kit'], [mira, 'mira']] as const) await b.list(n);
-  const post = async () => { const r = await juno.addPlan('human:lead', 'NOW: fuel every drill'); assert.ok(r.ok); return r.plan.id; };
+  const post = async () => { const r = await juno.addPlan('human:owner', 'NOW: fuel every drill'); assert.ok(r.ok); return r.plan.id; };
   const closed = (id: string) => t.file().plans.find((p: { id: string }) => p.id === id).closedAt !== undefined;
   const first = await post();
   await juno.report(first, 'juno', 'done', 'fuelled'); await kit.report(first, 'kit', 'done', 'fuelled');
@@ -543,7 +543,7 @@ async function wholeRun(o: { place?: Place; seconds: number; then?: Place; losse
   await home.losses('kit', (b) => { b.list.push({ name: 'gun-turret', kind: 'ammo-turret', x: 44, y: 44, tick: 1, at: Date.now() - 600_000 }); });
   if (o.line) await breakLine(home, 'kit', Date.now() - 60_000);
   await home.request('kit', 'need: 20 coal at 44, 44');
-  if (o.order) await home.postHuman('human:lead', 'juno', [o.order]);
+  if (o.order) await home.postHuman('human:owner', 'juno', [o.order]);
   fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'fuel', title: 'A drill with coal', kind: 'task', check: fuel }] }));
   const ctl = new AbortController(), { hands, calls } = fakeHands(), sent: string[] = [], t0 = Date.now();
   const scripted = new ScriptedModel([say('ok')]);

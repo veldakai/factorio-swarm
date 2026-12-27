@@ -89,6 +89,12 @@ export class OrderPace {
     this.of.set(x, { idle, workless, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked || idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}),
       bag: o.seen.bag.length ? new Set(o.seen.bag) : t?.bag ?? new Set(), goods, mail: o.seen.mail, lacks: missingIn(o.report), been: new Set([...t?.been ?? [], ...o.places ?? []]) });
   }
+  /** A report on it waits for the lead: it rests as after a block, whatever its task got done. mail: the newest message now. */
+  park(x: string, o: { tick: number; seen: Seen; report: string }): void {
+    if (!this.of.has(x)) this.ended(x, { ...o, did: false, blocked: true });
+    const t = this.of.get(x)!;
+    Object.assign(t, { blocked: true, come: false, until: o.tick + ORDER_REST_TICKS, idle: Math.max(1, t.idle), mail: Math.max(t.mail, o.seen.mail), lacks: missingIn(o.report) });
+  }
   /** What its last report said was missing is there: an item the bag did not hold at the end of the last task, or a new product in a machine or chest known then. */
   gotNew(x: string, now: Omit<Seen, 'mail'>): boolean {
     const t = this.of.get(x);

@@ -361,7 +361,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
     },
     {
       name: 'board_done',
-      description: 'Mark a task you hold done or failed, with a one-line reason saying what you saw. Also reports a NOW order (plan id): done, or failed with why it cannot be done. An order whose goal is a rate closes only when the production window shows it.',
+      description: 'Mark a task you hold done or failed, with a one-line reason saying what you saw. Also reports a NOW order (plan id): done, or failed with why it cannot be done. An order whose goal is a rate closes only when the production window shows it. An order of the lead is not closed by your word otherwise: your report goes to the lead and the order stays yours.',
       input_schema: obj({ id: str('Task or order (plan) id.'), status: { type: 'string', description: 'done or failed.', enum: ['done', 'failed'] }, reason: str('One line.') }),
       async run(h, i) {
         const id = String(i.id), state = i.status as 'done' | 'failed';
@@ -372,7 +372,8 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
             if (refuse) return { ok: false, reason: refuse };
           }
           const r = await board.report(id, agent, state, String(i.reason), undefined, state === 'done' ? await checkOrder(board, id, productionOf(h)) : undefined);
-          return r.ok ? { ok: true, reported: id } : r;
+          if (!r.ok) return r;
+          return r.proposed ? { ok: true, proposed: id, note: 'your report is with the lead; the order stays yours until the lead confirms it. Go on with any step of it that can still be done or improved, and say on the board what you need.' } : { ok: true, reported: id };
         }
         if (PROJECT_ID.test(id)) {
           const reason = String(i.reason), want = state === 'failed' ? needIn({ status: 'blocked', reason }) : undefined;

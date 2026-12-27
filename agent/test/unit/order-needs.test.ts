@@ -53,7 +53,7 @@ async function play(t: { mock: { method: any } }, dir: string, agent: string, o:
   } as DriverOptions);
   return { tasks, board, events };
 }
-const orderOf = async (dir: string, agent: string, text: string): Promise<void> => { const r = await new Board(dir).postHuman('human:lead', agent, [text]); assert.ok(r.ok, JSON.stringify(r)); };
+const orderOf = async (dir: string, agent: string, text: string): Promise<void> => { const r = await new Board(dir).postHuman('human:owner', agent, [text]); assert.ok(r.ok, JSON.stringify(r)); };
 const messages = async (dir: string) => (await new Board(dir).list('watcher')).messages.map((m) => m.text);
 
 test('waits_for: an item with a count, a machine, a technology, a place, a text', () => {
@@ -311,7 +311,7 @@ test('two agents with different orders, and one order for both: each has its own
     const b = new Board(dir);
     await orderOf(dir, 'mira', 'upgrade the furnaces');
     await orderOf(dir, 'juno', 'build the foundry');
-    await b.addPlan('human:lead', 'NOW: build walls');
+    await b.addPlan('human:owner', 'NOW: build walls');
     const id = (word: string) => b.read().find((p) => p.text.includes(word))!.id;
     const end = (word: string, who: string, waits: string) => b.orderTaskEnded(id(word), who, blocked(`waits for ${waits}`, waits), undefined, needRule(blocked('x', waits), word, know()));
     await end('furnaces', 'mira', 'stone-brick 400'); await end('foundry', 'juno', 'tungsten-plate 50');
@@ -344,7 +344,7 @@ test('a board file of before is read as it is; one of now has only the needs mor
     assert.equal(new Board(dir).need(id, 'mira'), undefined);
     await b.orderTaskEnded(id, 'mira', blocked('no bricks'), undefined, needRule(blocked('no bricks', 'stone-brick 4'), 'x', know()));
     assert.equal(b.need(id, 'mira')!.times, 1, 'counted from the start');
-    await b.editPlan('human:lead', id, 'NOW mira: a third thing');
+    await b.editPlan('human:owner', id, 'NOW mira: a third thing');
     assert.equal(b.read()[0]!.needs, undefined);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

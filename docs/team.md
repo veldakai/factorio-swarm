@@ -719,6 +719,18 @@ off, seeds 1 to 14, 4 agents, 238 places in need of somebody:
 So the rule saves calls, and zones make places wait longer. With `--steady` (each agent works in
 one part of the base) the order is the same.
 
+## Who closes an order of the lead
+
+An agent cannot close an order posted as `lead` by its word. It closes only when the agent says
+done and the game shows the order's number reached (`agent/src/goal-check.ts`). Orders of the
+owner, or of any other poster, close by the agent's report. Tested with unit tests only.
+
+| | |
+| --- | --- |
+| Any other report (`board_done` done or failed, `finish_task` done) | Kept on the plan in `board.json` as `proposals.AGENT`: `state` (`proposed-done`, `proposed-failed`), `line`, `at` (ms), `times`. The order stays open and the agent's. The same words within 10 minutes only raise `times` |
+| The lead | Gets a message, at most one for an order in 10 minutes (shared with "blocked"). Confirms with `plan-remove`; declines by saying nothing, writing to the agent, or posting a new order |
+| The order then | Rests as after a block: until a message of the lead, a line that names it, what a "failed" report named is there, or 10 game minutes. Aboard a platform it waits as after a task that got nothing done |
+
 ## An open order goes on
 
 An open order that had a task and is not reported done comes again by this rule (stay mode, at home

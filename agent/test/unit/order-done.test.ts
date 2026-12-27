@@ -14,7 +14,7 @@ function make() {
   const b = new Board(dir, { now: () => clock.t, onEvent: (e) => events.push(e) });
   return { b, clock, events, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
-const order = async (b: Board, text: string) => ((await b.addPlan('human:lead', text)) as { plan: { id: string } }).plan.id;
+const order = async (b: Board, text: string) => ((await b.addPlan('human:owner', text)) as { plan: { id: string } }).plan.id;
 
 test('board_done with a plan id reports the order: it leaves the prompt, the human reads it for 30 minutes, then it goes', async () => {
   const { b, clock, events, rm } = make();
@@ -58,7 +58,7 @@ test('only an order of this agent can be reported; a reported one takes no place
   for (let i = 0; i < MAX_PLANS - 1; i++) assert.ok((await b.addPlan(`human:h${i}`, 'p')).ok);
   assert.equal((await b.addPlan('human:z', 'over')).ok, false);
   assert.ok((await b.plans()).some((p) => p.id === id));
-  await b.editPlan('human:lead', id, 'NOW juno: b');
+  await b.editPlan('human:owner', id, 'NOW juno: b');
   assert.equal((await b.orders('juno')).length, 1);
   rm();
 });
@@ -151,7 +151,7 @@ test('a reason that says some remain or were not swapped closes nothing', async 
 test('the done of a task made for an older text of the order closes nothing', async () => {
   const { b, rm } = make();
   const id = await order(b, 'NOW juno: a');
-  await b.editPlan('human:lead', id, 'NOW juno: b');
+  await b.editPlan('human:owner', id, 'NOW juno: b');
   await b.orderTaskEnded(id, 'juno', { status: 'done', reason: 'did a' }, 'NOW juno: a');
   const [open] = await b.orders('juno');
   assert.equal(open?.notes, undefined);

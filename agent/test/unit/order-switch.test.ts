@@ -150,13 +150,13 @@ test('one order never stops twice, and the same text posted again is no change',
 test('the board answers orders without writing, and sees a change', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-'));
   const b = new Board(dir);
-  const p = (await b.addPlan('human:lead', 'NOW a1: a') as { plan: { id: string } }).plan;
+  const p = (await b.addPlan('human:owner', 'NOW a1: a') as { plan: { id: string } }).plan;
   const before = fs.statSync(path.join(dir, 'board.json')).ino;
   assert.equal((await b.orders('a1')).length, 1);
   assert.equal(fs.statSync(path.join(dir, 'board.json')).ino, before);
   await b.report(p.id, 'a1', 'done', 'yes');
   assert.deepEqual([(await b.orders('a1')).length, (await b.posted('a1')).length], [0, 1]);
-  await b.removePlan('human:lead', p.id);
+  await b.removePlan('human:owner', p.id);
   assert.equal((await b.posted('a1')).length, 0);
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -247,10 +247,10 @@ test('done words about what was not needed or holds no longer report the order, 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-'));
   const b = new Board(dir);
   const open = async (reason: string) => {
-    const p = (await b.addPlan('human:lead', 'NOW a1: a') as { plan: { id: string } }).plan;
+    const p = (await b.addPlan('human:owner', 'NOW a1: a') as { plan: { id: string } }).plan;
     await b.orderTaskEnded(p.id, 'a1', { status: 'done', reason });
     const left = (await b.orders('a1')).length;
-    await b.removePlan('human:lead', p.id);
+    await b.removePlan('human:owner', p.id);
     return left;
   };
   for (const r of ['It stood already, I did not need to build anything.', 'The furnaces are no longer waiting for fuel.', 'The drill is not blocked any more.', 'I removed the belt that blocked the drill.', "I didn't have to craft; nothing is blocked."]) assert.equal(await open(r), 0, r);
@@ -289,7 +289,7 @@ test('"not blocked, but nothing placed" or "nothing built" leaves the order open
   for (const reason of ['not blocked, but no iron so nothing placed', 'no iron, nothing built', 'nothing was placed']) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-'));
     const b = new Board(dir);
-    const p = (await b.addPlan('human:lead', 'NOW a1: build a furnace') as { plan: { id: string } }).plan;
+    const p = (await b.addPlan('human:owner', 'NOW a1: build a furnace') as { plan: { id: string } }).plan;
     await b.orderTaskEnded(p.id, 'a1', { status: 'done', reason });
     assert.equal((await b.orders('a1')).length, 1, reason);
     fs.rmSync(dir, { recursive: true, force: true });

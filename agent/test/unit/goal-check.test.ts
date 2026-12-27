@@ -77,7 +77,7 @@ test("another goal is not the order's own: recorded orders of the first game", (
 
 test('the escape is about the goal or its number, on both paths', async (t) => {
   const b = new Board(temp(t)), seen = { state: 'short' as const, said: '14 of 20 packs' };
-  const post = async () => { const r = await b.postHuman('human:lead', 'ada', [PURPLE], true); assert.ok(r.ok); return r.posted[0]!.id; };
+  const post = async () => { const r = await b.postHuman('human:owner', 'ada', [PURPLE], true); assert.ok(r.ok); return r.posted[0]!.id; };
   const paths = {
     board_done: (id: string, reason: string) => b.report(id, 'ada', 'done', reason, undefined, seen),
     finish_task: (id: string, reason: string) => b.orderTaskEnded(id, 'ada', { status: 'done', reason }, undefined, undefined, async () => seen),
@@ -108,7 +108,7 @@ test('the escape is about the goal or its number, on both paths', async (t) => {
 test('while an attack is on no window opens at the end of a task: the order stays open with the word as a note', async (t) => {
   const b = new Board(temp(t)); let looks = 0, attack = true;
   const show: ShowProduction = async () => { looks++; return { planet: 'nauvis', rows: [{ item: 'production-science-pack', produced: 20, consumed: 20 }] as never }; };
-  const post = async (text: string) => { const r = await b.postHuman('human:lead', 'ada', [text], true); assert.ok(r.ok); return r.posted[0]!.id; };
+  const post = async (text: string) => { const r = await b.postHuman('human:owner', 'ada', [text], true); assert.ok(r.ok); return r.posted[0]!.id; };
   const end = (id: string) => b.orderTaskEnded(id, 'ada', { status: 'done', reason: 'it runs' }, undefined, undefined, () => checkOrder(b, id, show, async () => attack));
   const id = await post(PURPLE), plain = await post('Clean up the west.');
   await end(id);
@@ -137,7 +137,7 @@ test('board_done below the number: the order stays open with the words as a note
   let used = 14.1;
   const { hands, calls: made } = fakeHands({}, { production: async () => ({ ok: true, value: { frame: '10m', rows: [{ item: 'production-science-pack', produced: 17, consumed: used }] }, tick: 1, ageTicks: 0 }) as never });
   const done = boardTools(b, 'ada').find((x) => x.name === 'board_done')!, report = (id: string, reason: string, status = 'done') => done.run(hands, { id, status, reason }) as Promise<{ ok: boolean; reason?: string }>;
-  const post = async (text: string) => { const r = await b.postHuman('human:lead', 'ada', [text], true); assert.ok(r.ok); return r.posted[0]!.id; };
+  const post = async (text: string) => { const r = await b.postHuman('human:owner', 'ada', [text], true); assert.ok(r.ok); return r.posted[0]!.id; };
   const id = await post(PURPLE), first = await report(id, 'rails 137 a minute, 200 not yet reached');
   assert.equal(first.ok, false);
   assert.match(first.reason!, /stays open: 14\.1 of 20 production-science-pack a minute used on nauvis.*What holds it back now is your next work/);
@@ -168,20 +168,20 @@ test('board_done below the number: the order stays open with the words as a note
 });
 
 test('a long reason leaves room for the number, and an order with a new text begins anew', async (t) => {
-  const b = new Board(temp(t)), r = await b.postHuman('human:lead', 'ada', [PURPLE]);
+  const b = new Board(temp(t)), r = await b.postHuman('human:owner', 'ada', [PURPLE]);
   assert.ok(r.ok);
   const id = r.posted[0]!.id, seen = { state: 'short' as const, said: '14 of 20 packs' };
   await b.report(id, 'ada', 'done', 'x'.repeat(900), undefined, seen);
   const line = (await b.orders('ada'))[0]!.notes![0]!.line;
   assert.ok(line.length <= 600 && line.startsWith('If the goal is wrong or cannot be reached, report done again and say "the goal cannot be reached", and why. [still open: 14 of 20 packs] xxx'), line);
-  await b.editPlan('human:lead', id, 'NOW ada: Goal: 5 coal a minute.');
+  await b.editPlan('human:owner', id, 'NOW ada: Goal: 5 coal a minute.');
   assert.equal((await b.report(id, 'ada', 'done', 'the goal is wrong', undefined, seen)).ok, false);
 });
 
 test('a whole run: finish_task done on an order below its number leaves it open, and the next task has the number', { timeout: 60_000 }, async (t) => {
   const dir = temp(t), boardDir = path.join(dir, 'board'), ctl = new AbortController(), asked: string[] = [];
   fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'Collect.', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] }));
-  await new Board(boardDir).postHuman('human:lead', 'ada', ['Goal: 20 iron-plate a minute used on Nauvis.']); // the fake window: 30 made, 12 used
+  await new Board(boardDir).postHuman('human:owner', 'ada', ['Goal: 20 iron-plate a minute used on Nauvis.']); // the fake window: 30 made, 12 used
   let tick = 1;
   const model = { id: 'claude-sonnet-5-5', call: async (r: unknown) => {
     const text = JSON.stringify(r);
