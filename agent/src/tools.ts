@@ -603,7 +603,7 @@ export const lookAt: Tool = {
   description:
     'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, the module slots of a machine (how many, what is in them, how many are empty), what lies on a belt there, what a drill drops on, the filter of an inserter or splitter, why an inserter stands (stands: its filter, an item its machine does not want, a condition, a full target), why robots do not fill a requester or buffer chest (unfilled_requests), the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
-    'If the thing is off screen and the map shows the place in sight now (radar, roboport, turret), it is read on the map, without walking ("seen_on_map"). Otherwise it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. It does not walk ' + NEAR_LOOK_TILES + ' tiles or more into or past a known nest or worm. A position up to 1.5 tiles off still finds the named thing.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
+    'If the thing is off screen and the map shows the place in sight now (radar, roboport, turret), it is read on the map, without walking ("seen_on_map"). Otherwise it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. It does not walk ' + NEAR_LOOK_TILES + ' tiles or more into or past a known nest or worm. Any point on the thing finds it.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
     'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do. A waiting machine whose feed a foreign item blocks (in an inserter\'s hand, or where its belt ends), or that an inserter stands beside, gets "held_up": which item or inserter, where, and what to do.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
@@ -614,7 +614,7 @@ export const lookAt: Tool = {
       const m = await h.looks.atOnMap(target, { onIt: true });
       if (m.ok || m.reason === 'nothing there') { r = m; onMap = m; } else r = { ...r, not_from_map: m.reason };
     }
-    if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }); // seen gone: goals stop counting it
+    if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }, true); // seen gone: goals stop counting it
     const out: ToolResult = seen(r, hoveredOut);
     if (onMap) out.seen_on_map = true;
     if (!r.ok || !out.ok) return out;

@@ -240,6 +240,21 @@ test('a failed look passes its reason through', async () => {
   assert.deepEqual(await run('look_at', hands, { x: 1, y: 1 }), { ok: false, reason: 'nothing there' });
 });
 
+test('look_at with nothing there forgets the thing the point lies on, not its same-name neighbour', async () => {
+  const { hands, memory } = fakeHands({}, { at: async () => ({ ok: false, reason: 'nothing there' }) });
+  const stands = (name: string, x: number, y: number, direction?: number) => memory.remember('at', `${name}@${x},${y}`, { name, type: 'x', position: { x, y }, direction }, { tick: 0, wall: 0 });
+  const left = () => memory.keys('at').sort();
+  stands('artillery-turret', 10.5, 10.5);
+  stands('artillery-turret', 13.5, 10.5);
+  await run('look_at', hands, { name: 'artillery-turret', x: 11.6, y: 11.6 }); // its corner, 1.6 off the centre
+  assert.deepEqual(left(), ['artillery-turret@13.5,10.5']);
+  memory.forget('at', 'artillery-turret@13.5,10.5');
+  stands('splitter', 0, 0.5, 0); // two wide, one high
+  stands('splitter', 0, 1.5, 0);
+  await run('look_at', hands, { name: 'splitter', x: 0.9, y: 0.5 });
+  assert.deepEqual(left(), ['splitter@0,1.5']);
+});
+
 test('tools that change the inventory make the remembered inventory stale, even when they fail', async () => {
   const cases: [string, Record<string, unknown>, string[]][] = [
     ['mine', { name: 'tree', x: 1, y: 1 }, []], ['craft', { recipe: 'r' }, []], ['place', { item: 'i', x: 1, y: 1 }, []], ['pick_item', { item: 'wood' }, []],

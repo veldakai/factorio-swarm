@@ -1,5 +1,6 @@
 // What the agent has built and knows, as short lines for a task prompt. Read only from Memory: facts the agent's own looks
 // wrote (hover panels, kind "at") and the placements it made (kind "placed"). Nothing is read from the game here.
+import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 
@@ -86,13 +87,24 @@ export function knownSignature(memory: Memory, now: Clock): string {
   return knownThings(memory, now).map((k) => `${k.name}@${where(k.position)}${k.looked ? '+' : '-'}`).sort().join('|');
 }
 
-/** The agent took this entity back (pick up): it is no longer known, however it was remembered. */
-export function forgetEntity(memory: Memory, name: string, position: Pos): void {
+/** Whether the point lies on this thing. Its size is the game data's for north; a belt or splitter turned east or west swaps it. */
+function covers(name: string, thing: { position: Pos; direction?: number }, p: Pos): boolean {
+  const [a = 1, b = 1] = loadGameData().tiers[name]?.size?.split('x').map(Number) ?? [];
+  // Turned and not told which way: only the short side, so that a neighbour is never taken for it.
+  const [w, h] = thing.direction === undefined ? [Math.min(a, b), Math.min(a, b)] : thing.direction % 8 === 4 ? [b, a] : [a, b];
+  return Math.abs(thing.position.x - p.x) < w / 2 && Math.abs(thing.position.y - p.y) < h / 2;
+}
+
+/**
+ * The agent took this entity back (pick up): it is no longer known, however it was remembered.
+ * onIt: the point is any point on the thing (a look that found nothing there), not only its centre.
+ */
+export function forgetEntity(memory: Memory, name: string, position: Pos, onIt = false): void {
   const now = { tick: 0, wall: 0 };
   for (const kind of ['at', 'lab', 'placed', 'fed']) {
     for (const key of memory.keys(kind)) {
-      const v = memory.recall<{ name?: string; position?: Pos }>(kind, key, now)?.value;
-      if (v?.name === name && v.position && dist(v.position, position) < 0.5) memory.forget(kind, key);
+      const v = memory.recall<{ name?: string; position?: Pos; direction?: number }>(kind, key, now)?.value;
+      if (v?.name === name && v.position && (dist(v.position, position) < 0.5 || (onIt && covers(name, { position: v.position, direction: v.direction }, position)))) memory.forget(kind, key);
     }
   }
 }

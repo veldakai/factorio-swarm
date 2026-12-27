@@ -133,6 +133,11 @@ test('a long lab chain with two inserters a link is walked once; a pumpjack drop
   const none = report([], false, undefined, undefined, [{ id: 1, name: 'requester-chest', type: 'logistic-container', x: 0, y: 0 }]).total;
   assert.match(none, /^0 machines that .*turrets are not counted.*1 other things of ours.*look_at$/);
   assert.doesNotMatch(none, /0 of 0/);
+  const drills = [1, 2].map(() => part('mining-drill', 'electric-mining-drill', { makes: ['coal'] }));
+  assert.match(report(assess(read(drills)), false, undefined, undefined, drills).total, /not counted either, as they need no item: 2 electric-mining-drill\. For a single thing/);
+  const empty = report(assess(read([])), false, undefined, undefined, []).total;
+  assert.match(empty, /only charted land was read/);
+  assert.doesNotMatch(empty, /need no item|other things/);
 });
 
 function fake(parts: Part[]) {
@@ -271,7 +276,7 @@ test('a heat exchanger the game calls working, without water, stands; so does a 
   assert.match(rows[0]!, /^9 heat-exchanger at .*, 9 standing now \(without water\)\. no water in it: follow its pipe back$/);
   assert.match(rows[1]!, /^1 steam-turbine at .*, 1 standing now \(without steam\)\. /);
   assert.equal(rows.length, 2, 'the one with water gets no row');
-  assert.equal(total, report([]).total, 'they need nothing by hand or belt');
+  assert.equal(total, report([]).total.replace('. For a single', '; not counted either, as they need no item: 10 heat-exchanger, 1 steam-turbine. For a single'), 'they need nothing by hand or belt');
   assert.deepEqual(all.map((m) => m.status), [...dry.map(() => 'fluid_ingredient_shortage'), 'working', 'fluid_ingredient_shortage']);
 });
 

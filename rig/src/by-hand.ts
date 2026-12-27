@@ -516,8 +516,11 @@ export function report(machines: MachineState[], cut = false, /** HandRead.sides
   });
   if (sorted.length > MAX_ROWS) rows.push(`${sorted.length - MAX_ROWS} more groups: look with a smaller radius`);
   const others = parts.filter((p) => !machines.some((m) => m.x === p.x && m.y === p.y)).length;
-  // "0 of 0 machines" was read as "nothing stands there": say what the count leaves out.
-  const none = '0 machines that craft, smelt, burn fuel or take ammunition here; chests, belts, poles, roboports and laser and artillery turrets are not counted, so this says nothing of whether they stand' +
+  // "0 of 0 machines" was read as "nothing stands there": say what the count leaves out, electric drills and the like by name.
+  const idle = new Map<string, number>();
+  for (const m of machines) if (!m.inputs) idle.set(m.name, (idle.get(m.name) ?? 0) + 1);
+  const none = '0 machines that craft, smelt, burn fuel or take ammunition here (only charted land was read); chests, belts, poles, roboports and laser and artillery turrets are not counted, so this says nothing of whether they stand' +
+    (idle.size ? `; not counted either, as they need no item: ${[...idle].map(([name, n]) => `${n} ${name}`).join(', ')}` : '') +
     (others ? ` (${others} other things of ours were read: inserters, chests, belts and the like, not poles, roboports or those turrets)` : '') + '. For a single thing use look_at';
   const total = (counted.length ? `${byItself} of ${counted.length} machines run by themselves${unknown ? `, ${byHand} depend on hands, ${unknown} cannot be told (that is not by hand: the rows say what could not be followed)` : ''}` : none) +
     (cut ? `; only ${MAX_PARTS} machines and belts were read, the rest of the area was not: look with a smaller radius` : '');
