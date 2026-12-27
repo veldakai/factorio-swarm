@@ -12,7 +12,7 @@ const STEP = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as c
 /** kind: b belt, i underground entrance, o underground exit, sp splitter (one tile here; `also` is its second), ins inserter, drill, rec recycler, asm
  *  assembler (all drop at x, y unless `put` says where; asm with `nodrop` has no drop position), furnace and efurnace (a burner and
  *  an electric one). pick: where an inserter takes from. ghost: it only stands as a ghost. */
-type Part = { also?: [number, number]; pick?: [number, number]; put?: [number, number]; kind: 'b' | 'i' | 'o' | 'sp' | 'ins' | 'drill' | 'rec' | 'asm' | 'furnace' | 'efurnace'; ghost?: boolean; nodrop?: boolean; x: number; y: number; d?: Dir; item?: string; pair?: [number, number] };
+type Part = { also?: [number, number]; pick?: [number, number]; put?: [number, number]; kind: 'b' | 'i' | 'o' | 'sp' | 'ins' | 'drill' | 'rec' | 'asm' | 'furnace' | 'efurnace' | 'chest' | 'lab' | 'tree' | 'tile'; recipe?: string[]; ghost?: boolean; nodrop?: boolean; x: number; y: number; d?: Dir; item?: string; pair?: [number, number] };
 const b = (x: number, y: number, d: Dir, item?: string): Part => ({ kind: 'b', x, y, d, item });
 
 const lit = (v: unknown): string => Array.isArray(v) ? `{${v.map(lit).join(',')}}` : v && typeof v === 'object'
@@ -23,7 +23,7 @@ local P = {force = {name = 'player', is_chunk_charted = function() return true e
 local all, grid = {}, {}
 local function k(x, y) return math.floor(x) .. ',' .. math.floor(y) end
 local V = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
-local TYPE = {b = 'transport-belt', i = 'underground-belt', o = 'underground-belt', sp = 'splitter', ins = 'inserter', drill = 'mining-drill', rec = 'furnace', asm = 'assembling-machine', furnace = 'furnace', efurnace = 'furnace'}
+local TYPE = {b = 'transport-belt', i = 'underground-belt', o = 'underground-belt', sp = 'splitter', ins = 'inserter', drill = 'mining-drill', rec = 'furnace', asm = 'assembling-machine', furnace = 'furnace', efurnace = 'furnace', chest = 'container', lab = 'lab', tree = 'tree', tile = 'tile-ghost'}
 for n, p in ipairs(PARTS) do
   local e = {unit_number = n, type = p.ghost and 'entity-ghost' or TYPE[p.kind], ghost_type = p.ghost and TYPE[p.kind] or nil, name = TYPE[p.kind], force = P.force, direction = p.d or 0, position = {x = p.x, y = p.y},
     belt_to_ground_type = p.kind == 'i' and 'input' or p.kind == 'o' and 'output' or nil, pair = p.pair}
@@ -31,6 +31,8 @@ for n, p in ipairs(PARTS) do
   if p.ghost then e.ghost_prototype, e.prototype = proto, {} else e.prototype = proto end
   local q = p.also or {p.x, p.y}
   e.also = p.also
+  if p.recipe then e.get_recipe = function() local l = {} for _, x in ipairs(p.recipe) do l[#l + 1] = {type = x == 'water' and 'fluid' or 'item', name = x} end return {ingredients = l} end
+  else e.get_recipe = function() return nil end end
   e.bounding_box = {left_top = {x = p.x - 0.4, y = p.y - 0.4}, right_bottom = {x = q[1] + 0.4, y = q[2] + 0.4}}
   e.belt_neighbours = {inputs = {}, outputs = {}}
   e.get_max_transport_line_index = function() return 2 end
@@ -234,4 +236,27 @@ test('the walk bound is shared: once used up, no later candidate is named', { sk
   const second: Part[] = [b(10.5, 13.5, 'north', 'iron-ore'), b(10.5, 14.5, 'north'), b(9.5, 13.5, 'east', 'iron-ore')];
   assert.equal(await named(row(20, second)), 2);
   assert.equal(await named(row(1501, second)), 0);
+});
+
+/** The row of 30, and an inserter at 20.5 that takes from it and puts onto `into`. */
+const feeding = (into: Part[], ghost = false) => row(30, [{ kind: 'ins', x: 20.5, y: 9.5, pick: [20.5, 10.5], put: [20.5, 8.5], ghost }, ...into]);
+const at = (kind: Part['kind'], extra: Partial<Part> = {}): Part => ({ kind, x: 20.5, y: 8.5, ...extra });
+
+// Each case by name, so that a failure lists all the cases that went wrong.
+const stubsOf = async (cases: Record<string, Part[]>) => Object.fromEntries(await Promise.all(Object.entries(cases).map(async ([k, parts]) => [k, await named(parts)] as const)));
+
+test('only a machine or a container at the drop position says what an inserter is for', { skip: NO_LUA }, async () => {
+  assert.deepEqual(await stubsOf({
+    tree: feeding([at('tree')]), tileGhost: feeding([at('tile')]), belt: feeding([b(20.5, 8.5, 'east')]), ghostBelt: feeding([{ ...b(20.5, 8.5, 'east'), ghost: true }]),
+    chest: feeding([at('chest')]), ghostChest: feeding([at('chest', { ghost: true })], true), electricFurnace: feeding([at('efurnace')]),
+  }), { tree: 0, tileGhost: 0, belt: 0, ghostBelt: 0, chest: 1, ghostChest: 1, electricFurnace: 1 });
+});
+
+test('a machine that may need something the side line does not carry keeps the free lane wanted', { skip: NO_LUA }, async () => {
+  const asm = (recipe: string[] | undefined, ghost = false) => feeding([at('asm', { ghost, recipe })], ghost);
+  assert.deepEqual(await stubsOf({
+    twoSolids: asm(['iron-ore', 'copper-plate']), twoSolidsGhost: asm(['iron-ore', 'copper-plate'], true),
+    oneSolid: asm(['iron-ore', 'water']), oneSolidGhost: asm(['iron-ore', 'water'], true),
+    noRecipe: asm(undefined), lab: feeding([at('lab')]),
+  }), { twoSolids: 0, twoSolidsGhost: 0, oneSolid: 1, oneSolidGhost: 1, noRecipe: 0, lab: 0 });
 });

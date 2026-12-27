@@ -94,11 +94,23 @@ local function burns(m)
   if m.type == 'entity-ghost' then p = m.ghost_prototype else p = m.prototype end
   return p.burner_prototype ~= nil
 end
-local NOTHING = {resource = true, ['item-entity'] = true, corpse = true, character = true} -- not a place to drop into
+local BOXES = {container = true, ['logistic-container'] = true, ['linked-container'] = true, ['infinity-container'] = true, ['cargo-wagon'] = true, ['cargo-landing-pad'] = true, ['space-platform-hub'] = true}
+local MACHINES = {['assembling-machine'] = true, furnace = true, ['rocket-silo'] = true}
+-- Whether the machine an inserter feeds from the line needs nothing but what the line from the side carries. A burner
+-- needs fuel; a furnace takes one thing; of the others the recipe must be read, and every solid ingredient be carried.
+local function served(m, kind, has)
+  if burns(m) then return false end
+  if kind == 'furnace' then return true end
+  local ok, r = pcall(function() return m.get_recipe() end)
+  if not ok or not r then return false end
+  for _, i in ipairs(r.ingredients) do if i.type ~= 'fluid' and not has[i.name] then return false end end
+  return true
+end
 local walked = 0 -- tiles followed for all candidates of this call together
 -- Whether the free lane past the fed tile is wanted: something else lies or loads there, or the line serves burners. Every output
 -- of a splitter is followed. What cannot be told to the end counts as wanted: the bound, land not shown, a splitter with another
--- input, a ghost belt ahead, an entrance without its exit, an inserter taking into nothing. A side-load onto another belt ends a branch.
+-- input, a ghost belt ahead, an entrance without its exit, an inserter that does not put
+-- into a machine or a container, a machine that may need something else (see served). A side-load onto another belt ends a branch.
 local function wanted(e, has)
   local path, queued, mine, ahead, k = {e}, {[e.unit_number] = true}, {}, {}, 1
   while path[k] do
@@ -139,12 +151,13 @@ local function wanted(e, has)
       local kind = f.ghost_type and m.ghost_type or m.type
       if kind == 'inserter' and has_tile(m.pickup_position) then
         local d = m.drop_position
-        local taken = false -- an inserter with nothing to drop into: what it is for cannot be told
+        local taken = false -- no machine or container to drop into: what the inserter is for cannot be told
         for _, t in ipairs(s.find_entities_filtered{position = {d.x, d.y}}) do
-          if not NOTHING[t.type] then
-            if burns(t) then return true end
+          local into = t.type == 'entity-ghost' and t.ghost_type or t.type
+          if MACHINES[into] then
+            if not served(t, into, has) then return true end
             taken = true
-          end
+          elseif BOXES[into] then taken = true end
         end
         if not taken then return true end
       end
