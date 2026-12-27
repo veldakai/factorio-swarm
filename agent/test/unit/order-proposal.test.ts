@@ -78,13 +78,13 @@ const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: 
 const CHANGED = [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'insert_into', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":true}' }] }];
 
 /** One agent on a real board for so many game minutes. Each task of the order lasts a minute and gets work done; act says what it reports. Returns when the tasks began, in minutes. */
-async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: 'done' | 'failed' | boolean; claim?: FinishClaim }, each?: (min: number, board: Board) => Promise<void>, order = 'clear the belt', cap = 40) {
+async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: 'done' | 'failed' | boolean; claim?: FinishClaim; /** false: the task of the order only looked. */ work?: boolean }, each?: (min: number, board: Board) => Promise<void>, order = 'clear the belt', cap = 40) {
   const dir = tmp(), T0 = Date.now(), ac = new AbortController();
   let ms = T0;
   t.mock.method(Date, 'now', () => ms);
   const board = new Board(dir, { now: () => ms }), tick = () => Math.floor((ms - T0) * 0.06);
   assert.ok((await board.postHuman('human:lead', 'juno', [order])).ok);
-  const tasks: number[] = [], prompts: string[] = [], others: number[] = [], turns: [number, number][] = [];
+  const tasks: number[] = [], prompts: string[] = [], others: number[] = [], turns: [number, number][] = [], orderTurns: [number, number][] = [];
   await runCharter({
     agent: 'juno', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => tick() }, signal: ac.signal, stay: {},
     sleep: async (n: number) => { ms += n; await each?.((ms - T0) / 60_000, board); if (ms - T0 >= minutes * 60_000) ac.abort(new Error('over')); },
@@ -97,19 +97,22 @@ async function play(t: { mock: { method: any } }, minutes: number, act: (n: numb
       const from = (ms - T0) / 60_000;
       ms += mine ? 60_000 : 5000;
       turns.push([from, (ms - T0) / 60_000]);
+      if (mine) orderTurns.push(turns.at(-1)!);
       if (!mine && process.env.DBG) console.log(from.toFixed(2), prompt.slice(0, 200).replace(/\n/g, ' | '));
       await each?.((ms - T0) / 60_000, board);
       if (ms - T0 >= minutes * 60_000 || tasks.length > cap) ac.abort(new Error('over'));
       if (!mine) return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: CHANGED } as any;
       const a = act(tasks.length), id = board.read()[0]!.id;
       if (a.propose) await board.report(id, 'juno', a.propose === 'done' ? 'done' : 'failed', 'no belt there');
-      return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: CHANGED, ...(a.claim ? { claim: a.claim } : {}) } as any;
+      return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: a.work === false ? [] : CHANGED, ...(a.claim ? { claim: a.claim } : {}) } as any;
     },
   } as DriverOptions);
-  return { tasks, prompts, board, others, turns };
+  return { tasks, prompts, board, others, turns, orderTurns };
 }
 
 /** The longest time in minutes without a model turn, to the end of the hour. */
+/** Order turns in the hour of an order that is never met, measured with this file on main (1ffaa0c3). */
+const BEFORE_NEVER = 6;
 const longestIdle = (turns: [number, number][], end: number): number => Math.max(...turns.map(([from], i) => from - (turns[i - 1]?.[1] ?? 0)), end - turns.at(-1)![1]);
 
 test('one hour, the lead silent: a failed proposal followed by goes_on turns leaves the order at work', async (t) => {
@@ -167,8 +170,49 @@ test('a finish_task done on a lead order rests the same way', async (t) => {
 
 test('a message of the lead ends the rest, whatever it says', async (t) => {
   let sent = false;
-  const { tasks } = await play(t, 9, (n) => (n === 1 ? { propose: true } : { claim: { status: 'blocked', reason: 'the gate is shut and no key' } }), async (min, board) => {
+  const { tasks } = await play(t, 9, (n) => (n === 1 ? { propose: true } : { claim: { status: 'blocked', reason: 'the gate is shut and no key' }, work: false }), async (min, board) => {
     if (min >= 4 && !sent) { sent = true; await board.message('lead', 'juno', 'no, go on'); }
   });
-  assert.ok(tasks.length === 2 && tasks[1]! >= 4 && tasks[1]! < 6, `tasks at ${tasks}`);
+  assert.ok(tasks[1]! >= 4 && tasks[1]! < 6, `tasks at ${tasks}`);
+  assert.ok(tasks[2]! - tasks[1]! < 3, `after a word of the lead the next block rests the shortest time: ${tasks}`);
+});
+
+const BLOCKED: FinishClaim = { status: 'blocked', reason: 'the pipe tile at -156, 101 cannot be placed' };
+
+test('one hour, the lead silent: turns that alternate work and blocked keep the order going', async (t) => {
+  for (const [name, act] of [
+    ['goes_on with work, then blocked without', (n: number) => (n % 2 ? { claim: { status: 'goes_on' as const, reason: 'more to do' } } : { claim: BLOCKED, work: false })],
+    ['every turn blocked after work', () => ({ claim: BLOCKED })],
+  ] as const) {
+    const { tasks, turns, prompts } = await play(t, 60, act, undefined, undefined, 500);
+    const idle = longestIdle(turns, 60);
+    t.diagnostic(`${name}: order turns ${tasks.length}, longest idle ${idle.toFixed(2)} min`);
+    // a turn of a minute and a rest of a minute make 30 an hour when every turn ends blocked
+    assert.ok(tasks.length >= (name === 'every turn blocked after work' ? 30 : 40) && idle <= 2, `${name}: ${tasks.length} turns, longest idle ${idle}`);
+    if (name === 'every turn blocked after work') assert.match(prompts[1]!, /last task on it ended as blocked(: "the pipe tile at -156, 101 cannot be placed"| \(the newest report above\))\. Try another way or another step of the order, not the same call again\./);
+  }
+});
+
+test('one hour, the lead silent: an order that is never met costs no more turns, and other work goes on', async (t) => {
+  const { tasks, others, turns, orderTurns } = await play(t, 60, () => ({ claim: BLOCKED, work: false }), undefined, undefined, 500);
+  const idle = longestIdle(turns, 60);
+  t.diagnostic(`order turns ${tasks.length} at ${tasks.map((x) => x.toFixed(0))} (${orderTurns.length}), other turns ${others.length}, longest idle ${idle.toFixed(2)} min`);
+  assert.ok(tasks.length <= BEFORE_NEVER, `order turns ${tasks.length}`);
+  assert.ok(others.length >= 40 && idle <= 2, `other turns ${others.length}, longest idle ${idle}`);
+});
+
+test('the rest after blocked grows 1, 2, 5, 10 minutes while nothing is done, and work sets it back', async (t) => {
+  const { orderTurns } = await play(t, 40, (n) => ({ claim: BLOCKED, work: n === 1 || n === 6 }), undefined, undefined, 500);
+  const gaps = orderTurns.slice(1).map(([from], i) => from - orderTurns[i]![1]);
+  t.diagnostic(gaps.map((x) => x.toFixed(2)).join(' '));
+  for (const [i, min] of [1, 2, 5, 10, 10, 1, 2].entries()) assert.ok(gaps[i]! >= min - 0.001 && gaps[i]! < min + 0.6, `rest ${i + 1}: ${gaps[i]}`);
+});
+
+test('a lead order that arrives during a rest starts within a minute', async (t) => {
+  let sent: number | undefined;
+  const { tasks, prompts } = await play(t, 15, () => ({ claim: BLOCKED, work: false }), async (min, board) => {
+    if (min >= 4 && sent === undefined) { sent = min; assert.ok((await board.postHuman('human:lead', 'juno', ['lay the belt'])).ok); }
+  });
+  const at = tasks[prompts.findIndex((p) => p.includes('lay the belt'))]!;
+  assert.ok(at - sent! <= 1, `sent ${sent}, begun ${at}`);
 });

@@ -277,7 +277,7 @@ test('news that ends a rest but brings nothing: the same thing does not end the 
     act: () => ({ s: 5, claim: ['blocked', 'it needs 300 circuits'] }) });
   const g = gaps(r.of('p1'));
   assert.ok(g[0]! > 3 && g[0]! < 4.5, `the first rest ended early: ${g[0]}`);
-  assert.ok(g[1]! >= 10, `the second is the whole one: ${g[1]}`);
+  assert.ok(g[1]! >= 1 && g[1]! < 1.6, `the second is the shortest one, not ended by the same news: ${g[1]}`);
 });
 
 test('what is new since the last try: gone and come again is news, had at the last try is not', () => {
@@ -412,9 +412,9 @@ test('a whole run: the refusal reaches the model once a task, and the next task 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-/** Seven tasks of an order blocked for want of 20 processing units that never come, as mira's on Vulcanus on 26 Dec 2026, 18:35 to 19:35 UTC: each does some work, and juno writes of processing units all the time. */
-const UNITS: Act = { s: 60, steps: 6, did: true, claim: ['blocked', 'The foundry cannot be crafted: no processing-unit.', 'processing-unit 20'] };
-test('an hour with a blocked order that can never be met: at most 6 blocks, and fewer model calls', async (t) => {
+/** Seven tasks of an order blocked for want of 20 processing units that never come, as mira's on Vulcanus on 26 Dec 2026, 18:35 to 19:35 UTC: here without work (work shortens the rest: order-proposal.test.ts), and juno writes of processing units all the time. */
+const UNITS: Act = { s: 60, steps: 6, claim: ['blocked', 'The foundry cannot be crafted: no processing-unit.', 'processing-unit 20'] };
+test('an hour with a blocked order that can never be met: at most 6 blocks, and other work at its pace', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
   try {
     const board = new Board(dir, { now: () => Date.now() });
@@ -425,9 +425,10 @@ test('an hour with a blocked order that can never be met: at most 6 blocks, and 
     t.diagnostic(`${r.of('p1').length} blocks, ${r.calls} model calls, ${r.tasks.length - r.of('p1').length} other tasks`);
     assert.ok(r.of('p1').length <= 6, `${r.of('p1').length} blocks`);
     const idle = 60 - r.tasks.reduce((n, x) => n + Math.min(60, x.to) - x.from, 0);
-    // beside an open order other work gets one turn in 10 minutes (order-pace.ts SideTurns): the rest of the hour it waits
-  assert.ok(r.tasks.length - r.of('p1').length <= 7, 'other work at most once in 10 minutes');
-  assert.ok(idle <= 50, `idle ${idle} minutes`);
+    // while the order rests after its block, other work goes on at its pace
+    // away from home the pace is the stand-by one while an order rests (3 minutes)
+    assert.ok(r.tasks.length - r.of('p1').length >= 15, 'other work at its pace');
+    assert.ok(idle <= 45, `idle ${idle} minutes`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -456,10 +457,11 @@ test('the rest after a block ends when the named thing is there: in the store, i
 });
 
 test('what lay there at the block already: one task to fetch it at once, then the order rests', async (t) => {
-  const r = await play(t, { orders: ['craft 2 foundry'], place: VULCANUS, minutes: 25, act: (order) => (order ? UNITS : { s: 5 }), over: () => ({ inStore: async () => 500 }) });
+  let n = 0;
+  const r = await play(t, { orders: ['craft 2 foundry'], place: VULCANUS, minutes: 25, act: (order) => (order ? { ...UNITS, did: ++n === 1 } : { s: 5 }), over: () => ({ inStore: async () => 500 }) });
   const g = gaps(r.of('p1'));
   assert.equal(g[0], 0);
-  assert.ok(g.length >= 2 && g.slice(1).every((x) => x >= 10), g.join());
+  assert.ok(g.length >= 2 && g.slice(1).every((x) => x >= 1), g.join());
 });
 
 test('a store that could not be read at the block ends no rest by being read again', async (t) => {
@@ -484,7 +486,7 @@ test('while its order rests the agent is told of the other work, in its order; w
   const go = (orders: string[]) => play(t, { orders, minutes: 9, over: () => ({ runsOut: async () => 'steel-plate (116 made, 283 used a minute)' }), act: (order) => (order === 'p1' ? UNITS : { s: 60, did: true }) });
   const one = (await go(['craft 2 foundry'])).tasks.filter((x) => !x.order);
   assert.ok(one.length);
-  assert.match(one[0]!.prompt, /Your order p1 is not done: it was reported blocked \("[^"]*craft 2 foundry"\)\. It is your task again as soon as 20 processing-unit is there, at the latest in 10 min\. Do a step of it that needs nothing missing before anything else\. Other work is offered at most once in 10 min, and comes in this order: 1\. an attack on the base, guns without magazines; 2\. what runs out next: steel-plate \(116 made, 283 used a minute\); 3\. the pack the labs lack most\./);
+  assert.match(one[0]!.prompt, /Your order p1 is not done: it was reported blocked \("[^"]*craft 2 foundry"\)\. It is your task again as soon as 20 processing-unit is there, at the latest in 10 min\. Do a step of it that needs nothing missing before anything else\. Your other work goes on as usual, and comes in this order: 1\. an attack on the base, guns without magazines; 2\. what runs out next: steel-plate \(116 made, 283 used a minute\); 3\. the pack the labs lack most\./);
   assert.ok((await go(['craft 2 foundry', 'lay the belt'])).of('p2').every((x) => !/reported blocked/.test(x.prompt)));
   assert.ok(one.every((x) => !/do not work|leave it/i.test(x.prompt)));
 });
@@ -508,7 +510,9 @@ test('a message in minute 3 that names the resting order gives it its next task 
     ['human in chat, goal', none, 'mira the foundries can be crafted now'], ['human in chat, number', none, 'mira, p1 can go on'],
   ] as [string, (b: Board) => Promise<unknown>, string?][]) {
     const at = await toldAt3(t, tell, chat);
-    assert.equal(at.length, 2, `${who}: ${at}`);
+    // a word of the lead also sets the rest back to the shortest: more tasks follow
+    if (who.startsWith('lead')) assert.ok(at.length > 2 && at[2]! - at[1]! >= 1, `${who}: ${at}`);
+    else assert.equal(at.length, 2, `${who}: ${at}`);
     assert.ok(at[1]! >= 3 && at[1]! < 4, `${who}: minute ${at[1]}`);
   }
   for (const [who, tell, chat] of [['other work', (b: Board) => b.message('juno', 'all', '100 processing units a minute are the goal', null)], ['chat on other things', none, 'nice wall in the west']] as [string, (b: Board) => Promise<unknown>, string?][])
@@ -552,7 +556,7 @@ test('an hour aboard with a blocked order that names something missing: it does 
 test('an order with several lines rests only when every open line waits for something missing', async (t) => {
   const go = async (claim: Act['claim'], did: boolean) => gaps((await play(t, { orders: [FOUR], place: VULCANUS, minutes: 14, act: (o) => (o ? { s: 20, did, claim } : { s: 5 }), over: () => ({ inStore: async () => 0 }) })).of('p1'));
   const all = 'Line 1 is done. Lines 2 and 3 wait for concrete, line 4 needs a tank.';
-  assert.ok((await go(['blocked', all, 'concrete 1000'], true))[0]! >= 10);
+  assert.ok((await go(['blocked', all, 'concrete 1000'], true))[0]! < 1.5, 'after work the rest is short');
   assert.ok((await go(['blocked', all, 'concrete 1000'], false))[0]! >= 10);
   const some = 'Line 1 is done. Line 2 waits for concrete.';
   const again = await go(['blocked', some, 'concrete 1000'], true);

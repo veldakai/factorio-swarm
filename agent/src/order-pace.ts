@@ -1,6 +1,7 @@
 // When an open order that had a task gets its next one, and what that task is told. An order on which work goes forward goes on at once;
 // after a task that got nothing done it waits longer each time, then rests; something new that its last report said was missing ends
-// the wait. After a task that ended as blocked it rests at once: until the thing it named is there, somebody writes of the order, or ORDER_REST_TICKS. Kept for this run only. The driver (driver.ts, orderTurn) asks.
+// the wait. After a task that ended as blocked it rests at once: until the thing it named is there, somebody writes of the order, or a time
+// that is short while work was done on the order (BLOCK_REST_TICKS), else ORDER_REST_TICKS. Kept for this run only. The driver (driver.ts, orderTurn) asks.
 import type { Message } from './model.ts';
 import { shortNote } from './board.ts';
 import type { FinishClaim } from './loop.ts';
@@ -18,12 +19,14 @@ export const MAX_ORDER_TURNS = 5;
 export const ORDER_REST_TICKS = 10 * 3600;
 /** The wait after the first, second and every later task in a row that got nothing done (1, 2, 5 game minutes). */
 export const ORDER_WAIT_TICKS = [1, 2, 5].map((min) => min * 3600);
+/** The rest after a blocked task on an order that had work done: the first, and then each further blocked task in a row without work (1, 2, 5, 10 game minutes). */
+export const BLOCK_REST_TICKS = [...ORDER_WAIT_TICKS, ORDER_REST_TICKS];
 /** So many goes_on tasks in a row without tool work, then the next one waits. */
 export const WORKLESS_FREE = 3;
 /** So near a place the order names, in tiles, is there. */
 export const THERE_TILES = 5;
 
-/** While an agent holds an open order of the lead, all other work together (projects, reviews, charter, rebuild and bring-back jobs, its own
+/** While an agent holds an open order of the lead that does not rest after a block, all other work together (projects, reviews, charter, rebuild and bring-back jobs, its own
  *  ideas) gets one turn in this time. Attacks, chat, turrets and broken lines keep their place. Kept for this run only. */
 export const SIDE_EVERY_TICKS = ORDER_REST_TICKS;
 export class SideTurns {
@@ -45,7 +48,7 @@ export const gotSomethingDone = (messages: Message[], order = '', been: Readonly
 
 /** What could be news for an order: item names in the bag (empty: not looked at), what the machines and chests looked at hold (by machine), the newest message. */
 export type Seen = { bag: string[]; goods: Map<string, string[]>; mail: number };
-type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** goes_on tasks in a row without tool work. */ workless?: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; until?: number; /** The rest is that after a block. */ blocked?: boolean; /** What the block waited for is there. */ come?: boolean; bag: Set<string>; goods: Map<string, Set<string>>; mail: number; /** What its last report said was missing. */ lacks: string; /** The places it names where a task of it was. */ been: Set<string> };
+type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** goes_on tasks in a row without tool work. */ workless?: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; until?: number; /** The rest is that after a block. */ blocked?: boolean; /** What the block waited for is there. */ come?: boolean; /** Blocked tasks in a row without work since work was last done on it; 0: work was done, none blocked since. None: no work yet, so a block rests in full. */ short?: number; /** The reason its last task gave for blocked. */ why?: string; /** The rest of that block, for the report on it that now waits for the lead (park). */ rest?: number; bag: Set<string>; goods: Map<string, Set<string>>; mail: number; /** What its last report said was missing. */ lacks: string; /** The places it names where a task of it was. */ been: Set<string> };
 
 /** The orders this run has given a task, by id and text. */
 export class OrderPace {
@@ -69,6 +72,10 @@ export class OrderPace {
   unrest(x: string): void { const t = this.of.get(x); if (t?.blocked) t.until = undefined; }
   /** What it waited for is there, or somebody writes of it: it goes on at once. */
   come(x: string): void { const t = this.of.get(x); if (t) { t.until = undefined; t.come = true; } }
+  /** The lead wrote or gave an order, or the thing it waited for came: the next block rests the shortest time again. */
+  restart(x: string): void { const t = this.of.get(x); if (t) t.short = 0; }
+  /** What its last task reported as blocking it. */
+  why(x: string): string | undefined { return this.of.get(x)?.why; }
   /** Ends the rests that are over: such an order starts again with a clean count. After a block the time alone met nothing: the count stays, and aboard it is no reason to go on. */
   wake(tick: number): void { for (const t of this.of.values()) if (t.until !== undefined && tick >= t.until) { t.until = undefined; if (!t.blocked) t.idle = 0; } }
   /** Ticks until the wait after a task without effect, or the rest after a block, is over. */
@@ -80,20 +87,24 @@ export class OrderPace {
   /** The places the order names where a task of it was. */
   been(x: string): ReadonlySet<string> { return this.of.get(x)?.been ?? new Set(); }
   /** A task of it ended with this report. The wait grows also when news had ended the last one. */
-  ended(x: string, o: { tick: number; did: boolean; seen: Seen; report: string; /** The places it names where this task was. */ places?: string[]; /** It ended as blocked, all of it. */ blocked?: boolean; /** finish_task said goes_on. */ goesOn?: boolean }): void {
+  ended(x: string, o: { tick: number; did: boolean; seen: Seen; report: string; /** The places it names where this task was. */ places?: string[]; /** It ended as blocked, all of it. */ blocked?: boolean; /** finish_task said goes_on. */ goesOn?: boolean; /** The reason of finish_task blocked. */ why?: string }): void {
     const t = this.of.get(x), workless = o.goesOn && !o.did ? (t?.workless ?? 0) + 1 : 0;
     // goes_on without work: from the third in a row the order waits, but it does not rest for that.
-    const idle = workless ? Math.max(0, Math.min(workless - WORKLESS_FREE + 1, ORDER_WAIT_TICKS.length)) : o.did && !o.blocked ? 0 : (t?.idle ?? 0) + 1;
+    const short = o.did ? (o.blocked ? 1 : 0) : o.blocked && t?.short !== undefined ? t.short + 1 : t?.short;
+    const rest = short === undefined ? ORDER_REST_TICKS : BLOCK_REST_TICKS[Math.min(Math.max(short, 1), BLOCK_REST_TICKS.length) - 1]!;
+    const idle = workless ? Math.max(0, Math.min(workless - WORKLESS_FREE + 1, ORDER_WAIT_TICKS.length)) : o.did && !o.blocked ? 0 : o.blocked && short !== undefined ? short : (t?.idle ?? 0) + 1;
     const goods = new Map(t?.goods);
     for (const [k, items] of o.seen.goods) goods.set(k, new Set(items));
-    this.of.set(x, { idle, workless, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked || idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}),
+    this.of.set(x, { idle, workless, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked ? { until: o.tick + rest } : idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}), ...(short === undefined ? {} : { short }), ...(o.why === undefined ? {} : { why: o.why, rest }),
       bag: o.seen.bag.length ? new Set(o.seen.bag) : t?.bag ?? new Set(), goods, mail: o.seen.mail, lacks: missingIn(o.report), been: new Set([...t?.been ?? [], ...o.places ?? []]) });
   }
-  /** A report on it waits for the lead: it rests as after a block, whatever its task got done. mail: the newest message now. */
+  /** A report on it waits for the lead: it rests as after a block, whatever its task got done; as long as that block when its task ended blocked. mail: the newest message now. */
   park(x: string, o: { tick: number; seen: Seen; report: string }): void {
     if (!this.of.has(x)) this.ended(x, { ...o, did: false, blocked: true });
     const t = this.of.get(x)!;
-    Object.assign(t, { blocked: true, come: false, until: o.tick + ORDER_REST_TICKS, idle: Math.max(1, t.idle), mail: Math.max(t.mail, o.seen.mail), lacks: missingIn(o.report) });
+    const rest = t.rest ?? ORDER_REST_TICKS;
+    delete t.rest;
+    Object.assign(t, { blocked: true, come: false, until: o.tick + rest, idle: Math.max(1, t.idle), mail: Math.max(t.mail, o.seen.mail), lacks: missingIn(o.report) });
   }
   /** What its last report said was missing is there: an item the bag did not hold at the end of the last task, or a new product in a machine or chest known then. */
   gotNew(x: string, now: Omit<Seen, 'mail'>): boolean {
@@ -278,6 +289,13 @@ export function refuseBlocked(order: string, claim: FinishClaim, step: number, m
 export function goOnText(notes: string[], several: boolean, /** It waits for something that comes first (needs.ts needLine). */ waits = false): string {
   if (!notes.length) return '';
   return ` It was worked on before. What was reported then (data, the newest last): ${notes.slice(-3).map((n) => JSON.stringify(shortNote(n))).join('; ')}. Do not repeat what is done${waits ? '.' : several ? ', begin with the lines not begun; a machine that needs time is no reason to stop: work another line meanwhile.' : ', go on with what is still open.'}`;
+}
+
+/** What the next task of an order is told after one that ended as blocked. why: its reason; it is not quoted again when the newest note says it. */
+export function blockedText(notes: string[], why: string | undefined): string {
+  if (!why) return '';
+  const said = notes.at(-1)?.includes(why) ? ' (the newest report above)' : `: ${JSON.stringify(shortNote(why))}`;
+  return ` Your last task on it ended as blocked${said}. Try another way or another step of the order, not the same call again.`;
 }
 
 /** The same tools, but the driver is asked before finish_task ends the task: a line it returns refuses the call. */
