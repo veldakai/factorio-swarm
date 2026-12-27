@@ -3553,9 +3553,11 @@
         {
           "id": "recipe-lookup-1",
           "title": "Tool: recipe lookup (machine, inputs, fluids); Fulgora playbook facts; surface in whereabouts",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "review fix: look_recipe claims hand crafting only for crafting and hand-crafting"
+          "note": "landed 143c23b..1961e5a; reviewed (accept with fixes), fix 3687a0dc read by the lead; static data only, unit tests",
+          "loadable": true,
+          "loadableAt": "1961e5a4fc65b603adf267286f323430cc044e77"
         }
       ]
     },
