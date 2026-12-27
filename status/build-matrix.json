@@ -3422,7 +3422,14 @@
           "title": "Agents spend no time on gun turret ammunition: lasers hold the base",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "remove the gun turret ammunition duty and wording"
+          "note": "reviewing f751d4b..eb1ce13"
+        },
+        {
+          "id": "no-turret-ammo-fix-1",
+          "title": "No text or code sends ammunition to gun turrets once lasers are researched",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "lasers: no gun turret ammunition in texts or code"
         }
       ]
     },
