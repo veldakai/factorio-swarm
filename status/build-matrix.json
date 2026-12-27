@@ -3402,7 +3402,7 @@
           "title": "place and build_plan lay tile items (landfill, artificial soil, foundation): kit could not cross wet ground on gleba, 27 Dec",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "place tool lays tile items"
+          "note": "review fixes: tile place guarded as floor, lab proof"
         }
       ]
     },
