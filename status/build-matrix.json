@@ -3301,7 +3301,9 @@
           "title": "science-gap: for each pack used faster than made, name its machines that stand and why (five blue machines on full output, 27 Dec)",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "review fixes: alarm deadline, per-group checks, item filter in stops, fresh empty result"
+          "note": "reviewing short-look-3: watch awaits looks past deadline",
+          "loadable": true,
+          "loadableAt": "c74f9fc834474278c5054d01741bee3ee460040b"
         },
         {
           "id": "project-reaches-busy-1",

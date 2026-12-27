@@ -2089,3 +2089,6 @@
 {"at":"2026-12-27T08:06:38.673Z","item":"packs-short-look-1","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"supply line names full-output makers and what takes the output"}
 {"at":"2026-12-27T08:09:58.246Z","item":"packs-short-look-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing packs-short-look-1 at e00e468c"}
 {"at":"2026-12-27T08:12:31.406Z","item":"packs-short-look-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review fixes: alarm deadline, per-group checks, item filter in stops, fresh empty result"}
+{"at":"2026-12-27T08:24:06.498Z","item":"packs-short-look-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of the fixes, before loading"}
+{"at":"2026-12-27T08:26:25.647Z","item":"packs-short-look-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"round 3: watch() awaits overdue looks so none runs beside the next step"}
+{"at":"2026-12-27T08:27:42.811Z","item":"packs-short-look-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing short-look-3: watch awaits looks past deadline"}
