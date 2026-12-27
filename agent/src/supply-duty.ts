@@ -17,6 +17,10 @@ export const WARN_MIN = 20, URGENT_MIN = 8;
 export const CLEAR_MIN = 30;
 /** The same material on the same planet is not told twice in this, but for the step below URGENT_MIN. */
 export const SAME_MS = 20 * 60_000;
+/** A told shortage that lasts is told again after this much play (game ticks: 10 minutes). */
+export const REPEAT_TICKS = 10 * 60 * 60;
+/** The fuel of the nuclear reactors: without it the power goes, and with it the lasers. */
+export const POWER_FUEL = 'uranium-fuel-cell';
 /** Made at least this share of what is used: a matter of throughput, for the fall alarm. */
 export const SWING = 0.95;
 /** A store that stayed below EMPTY_MIN minutes this long is carried straight on by the robots: the same. */
@@ -30,7 +34,7 @@ export const OLD_MS = 15 * 60_000;
 const LINES = 3, ROWS = 12, FILE = /^supply-([a-z0-9-]+)\.json$/;
 
 export type SupplyRow = { item: string; made: number; used: number; /** undefined: not to be read. */ store?: number };
-type Said = { step: 0 | 1 | 2; at?: number; /** When the line below URGENT_MIN was last said. */ urgent?: number; /** Some of it was in store once. */ had?: true; /** Below EMPTY_MIN since. */ low?: number };
+type Said = { step: 0 | 1 | 2; at?: number; /** When the line below URGENT_MIN was last said. */ urgent?: number; /** Some of it was in store once. */ had?: true; /** The game tick of the last line. */ tick?: number; /** Below EMPTY_MIN since. */ low?: number };
 type Page = { game: string; agent: string; at: number; rows: SupplyRow[]; said: Record<string, Said>; /** What the last look at an item's makers said. */ held?: Record<string, { at: number; text: string }> };
 
 /** Minutes until the store is used up; undefined: it does not run down, or the store is unknown. */
@@ -105,10 +109,16 @@ export function supplyDuty(o: SupplyOptions) {
     if (!(await o.board.claimFuel(o.agent, ['supply-watch'], WATCH_MS)).length) return;
     const surface = o.surface(), flows = await o.rows();
     if (!flows || surface !== o.surface()) { await o.board.claimFuel(o.agent, ['supply-watch'], 0); return; } // whoever can looks next
-    const used = flows.filter((r) => r.used > 0), store = await o.store(used.map((r) => r.item));
+    const used = flows.filter((r) => r.used > 0);
+    // a told item stays looked at when nothing uses it any more: reactors that went out use no fuel
+    const idle = Object.entries(read(surface)?.said ?? {}).filter(([item, s]) => s.step > 0 && !used.some((r) => r.item === item))
+      .map(([item]) => ({ item, made: flows.find((r) => r.item === item)?.made ?? 0, used: 0 }));
+    const store = await o.store([...used, ...idle].map((r) => r.item));
+    if (surface !== o.surface()) return;
+    const tick = await o.tick();
     if (surface !== o.surface()) return;
     const had = read(surface), at = now(), said: Record<string, Said> = { ...had?.said };
-    const rows: SupplyRow[] = used.map((r) => (store?.[r.item] === undefined ? r : { ...r, store: store[r.item]! }));
+    const rows: SupplyRow[] = [...used, ...idle].map((r) => (store?.[r.item] === undefined ? r : { ...r, store: store[r.item]! }));
     const due: { row: SupplyRow; min: number; step: 1 | 2 }[] = [];
     for (const row of rows) {
       if (row.store === undefined) continue; // unknown: what was said stands
@@ -117,15 +127,23 @@ export function supplyDuty(o: SupplyOptions) {
       if (row.store > 0) s.had = true;
       const empty = row.used > 0 && row.store / row.used < EMPTY_MIN; // it holds less than so many minutes of use
       if (empty) { if (s.low === undefined || at - (had?.at ?? at) > OLD_MS) s.low = at; } else delete s.low;
+      const stepOf = (m: number) => (m < URGENT_MIN ? 2 : m < WARN_MIN ? 1 : 0);
+      // told before and still short: nothing in store, or running down within WARN_MIN
+      const lasts = s.step > 0 && (row.store === 0 ? row.made <= row.used * SWING : min !== undefined && min < WARN_MIN && row.made < row.used * SWING);
       // lasted over CLEAR_MIN again; a store near zero that is made as much as used for a moment did not
-      if (min === undefined ? !empty : min > CLEAR_MIN) { s.step = 0; continue; }
+      if (!lasts && (min === undefined ? !empty : min > CLEAR_MIN)) { s.step = 0; continue; }
+      // a tick below the last one: an older save was loaded
+      if (lasts && (s.tick === undefined || tick < s.tick || tick - s.tick >= REPEAT_TICKS)) {
+        due.push({ row, min: min ?? 0, step: Math.max(s.step, stepOf(min ?? 0)) as 1 | 2 });
+        continue;
+      }
       // none was ever seen in store: it lies on belts or in pipes, and the store says nothing of it
-      if (min === undefined || !s.had || row.made >= row.used * SWING || (s.low !== undefined && at - s.low >= EMPTY_MS)) continue;
-      const step = min < URGENT_MIN ? 2 : min < WARN_MIN ? 1 : 0;
+      if (min === undefined || !s.had || row.made >= row.used * SWING || (row.item !== POWER_FUEL && s.low !== undefined && at - s.low >= EMPTY_MS)) continue;
+      const step = stepOf(min);
       const before = step === 2 ? s.urgent : s.at; // a refill in between does not let the same step through again
       if (step > s.step && (before === undefined || at - before >= SAME_MS)) due.push({ row, min, step: step as 1 | 2 });
     }
-    const told = due.sort((a, b) => a.min - b.min).slice(0, LINES);
+    const told = due.sort((a, b) => Number(b.row.item === POWER_FUEL) - Number(a.row.item === POWER_FUEL) || a.min - b.min).slice(0, LINES);
     const held: NonNullable<Page['held']> = { ...had?.held };
     let room = HELD_MAX;
     let late = false;
@@ -156,10 +174,11 @@ export function supplyDuty(o: SupplyOptions) {
         const made = new Set(flows.filter((r) => r.made > 0).map((r) => r.item));
         const text = told.map(({ row, min }) => {
           const stops = o.stops?.(row.item, made) ?? [];
-          return `${row.item} on ${surface}: ${makers.get(row.item) ?? ''}${num(row.store!)} in store in all nets and chests, makes ${num(row.made)}, uses ${num(row.used)} a minute, ${Math.floor(min)} min left${stops.length ? `; then ${stops.join(', ')} stop` : ''}.${elsewhere(row.item, surface)}`;
+          const power = row.item === POWER_FUEL ? 'the nuclear reactors will go out or are out, then power is low, lasers too: this goes before every other order. ' : '';
+          return `${row.item} on ${surface}: ${power}${makers.get(row.item) ?? ''}${num(row.store!)} in store in all nets and chests, makes ${num(row.made)}, uses ${num(row.used)} a minute, ${Math.floor(min)} min left${stops.length ? `; then ${stops.join(', ')} stop` : ''}.${elsewhere(row.item, surface)}`;
         }).join(' ');
-        await o.board.message(o.agent, 'all', `${told.some((t) => t.step === 2) ? 'Running out now' : 'Running out'}: ${text}`, await o.tick(), true);
-        for (const t of told) said[t.row.item] = { ...said[t.row.item]!, step: t.step, at, ...(t.step === 2 ? { urgent: at } : {}) };
+        await o.board.message(o.agent, 'all', `${told.some((t) => t.step === 2) ? 'Running out now' : 'Running out'}: ${text}`, tick, true);
+        for (const t of told) said[t.row.item] = { ...said[t.row.item]!, step: t.step, at, tick, ...(t.step === 2 ? { urgent: at } : {}) };
       }
       keep();
     } finally {

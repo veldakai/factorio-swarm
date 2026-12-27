@@ -13,7 +13,7 @@ function rig(dir: string, agent: string, surface: string, clock: { ms: number },
   const said: string[] = [];
   const state: { rows: SupplyRow[] | undefined; unknown: boolean } = { rows: [], unknown: false };
   const duty = supplyDuty({
-    agent, dir, game: 'g', surface: () => surface, tick: async () => 0, now: () => clock.ms,
+    agent, dir, game: 'g', surface: () => surface, tick: async () => clock.ms * 0.06, now: () => clock.ms,
     board: {
       claimFuel: async (by, keys, ms) => keys.filter(() => { const c = claims.get(surface); if (c && c.by !== by && c.until > clock.ms) return false; claims.set(surface, { by, until: clock.ms + ms }); return true; }), // the holder renews, as the board does
       message: async (_f, _t, text) => { said.push(text); return {} as never; },
@@ -100,7 +100,7 @@ test('a moment of made and used alike at an empty store does not say it again', 
   assert.equal(r.said.length, 1);
 });
 
-test('the step below 8 minutes, then silence until it lasted over 30 again; also over a restart', async () => {
+test('the step below 8 minutes, told again while it lasts, until it lasted over 30 again; also over a restart', async () => {
   const dir = tmp(), clock = { ms: 1_000_000 };
   let r = rig(dir, 'a', 'nauvis', clock);
   const look = async (store: number, after = 3) => { r.state.rows = [calcite(store)]; await r.duty.watch(); clock.ms += after * MIN; };
@@ -112,10 +112,26 @@ test('the step below 8 minutes, then silence until it lasted over 30 again; also
   r = rig(dir, 'a', 'nauvis', clock);
   await look(60, 25);
   await look(235, 25);
-  assert.deepEqual(r.said, []);
+  assert.equal(r.said.length, 1); // not after 3 minutes, again after 25
   await look(1000); // 71 minutes
   await look(235);
-  assert.equal(r.said.length, 1);
+  assert.equal(r.said.length, 2);
+});
+
+test('a store that stays at 0 is told again every 10 minutes of play, also when nothing uses it any more; recovered: no more', async () => {
+  const dir = tmp(), clock = { ms: 1_000_000 }, r = rig(dir, 'a', 'nauvis', clock);
+  const look = async (store: number, used: number, minutes: number) => {
+    for (let m = 0; m < minutes; m += 3) { r.state.rows = [{ item: 'uranium-fuel-cell', made: 0, used, store }]; await r.duty.watch(); clock.ms += 3 * MIN; }
+  };
+  await look(5, 1, 3); // 5 minutes left
+  r.said.length = 0;
+  clock.ms += 7 * MIN;
+  await look(0, 1, 15); // the reactors still draw
+  await look(0, 0, 15); // all out
+  assert.equal(r.said.length, 3);
+  for (const text of r.said) assert.match(text, /^Running out now: uranium-fuel-cell on nauvis: the nuclear reactors will go out or are out.*before every other order\. .*0 in store/);
+  await look(50, 0, 30);
+  assert.equal(r.said.length, 3);
 });
 
 test('at most three materials, the shortest first, and the rest the next time', async () => {
