@@ -179,6 +179,8 @@ export function feedOf(chests: Chest[], tick: number): Feed {
 export const USE_REST = 1;
 /** Only a look this new that shows a pack speaks against what the production window and the store say. */
 export const FRESH_TICKS = 3 * 3600;
+/** A pack is told as used up only by a look at the production window at most this old: the labs may have started again since. */
+export const NOTICE_LOOK_TICKS = 60 * 60;
 
 /** left: in store, labs and the chests that feed them; min: until it is used up without new deliveries (undefined: it does not run
  * out, or nobody knows); none: used up. */
@@ -200,7 +202,9 @@ export function packEnds(packs: string[], flow: TeamFlow, labs: Switch['labs'], 
     return [{ pack, left, used, made, ...(min === undefined ? {} : { min }), none }];
   }).sort((a, b) => (a.min ?? Infinity) - (b.min ?? Infinity));
 }
-const endsSaid = (e: PackEnd | undefined): string => (e?.min === undefined ? '' : e.none ? `. Used up: ${e.pack}, none in store, chests or labs`
+/** No look into a lab stands behind this, so it says only what was counted and asks for one. */
+const goneSaid = (pack: string): string => `${pack} seems used up: none in store or made, at most ${USE_REST} used a minute; look into a lab`;
+const endsSaid = (e: PackEnd | undefined): string => (e?.min === undefined ? '' : e.none ? `. ${goneSaid(e.pack)}`
   : `. First to run out: ${e.pack}, in ${Math.floor(e.min)} min (${Math.round(e.left)} in store, chests and labs, ${Math.round(e.used * 10) / 10} used a minute) unless a ship brings more`);
 
 export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold' | 'planets' | 'chests'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void>; /** The line all agents share. Absent: each has its own looks only. */ team?: TeamLook }): ScienceDuty {
@@ -261,17 +265,35 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     let s = await shared();
     // The team's look is over: nobody else brings a new one while the labs stand. look() does nothing unless hands and screen are free.
     if (s?.tech && s.packs && !s.flow && home() && o.look) { await o.look(); s = await shared(); }
+    type Warned = Switch & { warned?: Record<string, number>; homeTick?: number };
+    const recent = (at: number, tick: number) => at <= tick && tick - at <= NOTICE_LOOK_TICKS;
+    const foreign = (packs: Record<string, number>, from: (item: string) => string | undefined) => Object.keys(packs).filter((p) => planetOf(p, from));
+    /** The newest look at the use that is new enough: this agent's one-minute frame, else the team's look. Undefined: nobody looked lately. */
+    const lately = (flow: TeamFlow, tick: number): TeamFlow | undefined => {
+      const one = home() ? o.memory.recall<ProductionView>('production_1m', 'me', { tick, wall: 0 }) : undefined;
+      if (one && one.tick >= flow.tick && recent(one.tick, tick)) return flowOf(one.tick, one.value.rows, flow.stock);
+      return recent(flow.tick, tick) ? flow : undefined;
+    };
+    // A kept look shows a pack used up that nobody was told of, but it is too old to say so: look again, when hands and screen are free.
+    if (s?.flow && s.packs && home() && o.look && !lately(s.flow, s.tick)) {
+      const warned = await t.record((r: Warned) => ({ ...r.warned }));
+      if (packEnds(foreign(s.packs, s.from), s.flow, s.labs, s.tick, s.feed).some((e) => e.none && warned[`stand:${e.pack}`] === undefined)) { await o.look(); s = await shared(); }
+    }
     if (!s?.flow || !s.tech || !s.packs) return undefined;
     const { tech, tick, from } = s, here = o.memory.surface ?? HOME;
-    const ends = packEnds(Object.keys(s.packs).filter((p) => planetOf(p, from)), s.flow, s.labs, tick, s.feed);
-    type Warned = Switch & { warned?: Record<string, number>; homeTick?: number };
+    const ends = packEnds(foreign(s.packs, from), s.flow, s.labs, tick, s.feed);
+    const last = lately(s.flow, tick), latest = last ? packEnds(foreign(s.packs, from), last, s.labs, tick, s.feed) : ends;
+    const lookedAt = (last ?? s.flow).tick;
     const said = await t.record((r: Warned) => {
       if (home()) r.homeTick = tick;
       for (const [k, at] of Object.entries(r.warned ?? {})) {
-        const pack = k.split(':')[1]!, e = ends.find((x) => x.pack === pack);
+        const pack = k.split(':')[1]!, stand = k.startsWith('stand:'), e = (stand ? latest : ends).find((x) => x.pack === pack);
         // no min and nothing there or made: nobody knows, so what was said stands
         // the labs use it again: it is back, though it may never lie in store
-        if (at > tick || (k.startsWith('stand:') && e && e.used > USE_REST) || (e && (e.min === undefined ? e.left >= 1 || e.made >= 1 : e.min >= CLEAR_MIN))) delete r.warned![k];
+        // a look older than the notice says nothing against it
+        if (at > tick) delete r.warned![k];
+        else if (stand && lookedAt < at) continue;
+        else if ((stand && e && e.used > USE_REST) || (e && (e.min === undefined ? e.left >= 1 || e.made >= 1 : e.min >= CLEAR_MIN))) delete r.warned![k];
       }
       return { warned: { ...r.warned }, homeAt: r.homeTick };
     });
@@ -291,16 +313,17 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     const out: string[] = [];
     for (const e of ends) {
       const on = planetOf(e.pack, from);
-      if (teller && e.none && said.warned[`stand:${e.pack}`] === undefined && await first(`stand:${e.pack}`)) {
+      const gone = !!last && !!latest.find((x) => x.pack === e.pack)?.none;
+      if (teller && gone && said.warned[`stand:${e.pack}`] === undefined && await first(`stand:${e.pack}`)) {
         const n = rest(e.pack), finish = nearly ? ` ${nearly}: finishing it comes first if the packs are enough${n === undefined ? '' : ` (about ${n} more ${e.pack})`}.` : '';
         const get = on ? `Get it from ${on}` : '';
         const todo = !change ? [get, NONE].filter(Boolean).join('. ') : get ? `${get}, or else ${change}` : change.replace(/^c/, 'C');
-        out.push(`Science, first of all: the labs stand for want of ${e.pack}, none is left in store, chests or labs, and ${tech} needs it.${finish} ${todo}.`);
+        out.push(`Science, first of all: ${goneSaid(e.pack)}. ${tech} needs it.${finish} ${todo}.`);
       }
-      if (on === here && !e.none && e.min !== undefined && e.min < WARN_MIN && said.warned[`send:${e.pack}`] === undefined) {
+      if (on === here && !e.none && !gone && e.min !== undefined && e.min < WARN_MIN && said.warned[`send:${e.pack}`] === undefined) {
         const lies = (await t.stock([e.pack]).catch(() => undefined))?.[e.pack];
         if (lies !== undefined && lies >= 1 && await first(`send:${e.pack}`)) {
-          out.push(`Science: the labs on ${HOME} ${e.none ? 'have no' : `have ${Math.floor(e.min)} min of`} ${e.pack} left, and ${tech} needs it. ${lies} are known to lie here on ${here}: send it by rocket to ${HOME}${!nearly ? (change ? `, or ${change}` : '') : e.left >= (rest(e.pack) ?? Infinity) ? `. ${nearly} and the packs there are enough for the rest: finishing it comes first` : `. ${nearly}: finishing it comes first if the packs are enough${change ? `, else ${change}` : ''}`}.`);
+          out.push(`Science: the labs on ${HOME} have ${Math.floor(e.min)} min of ${e.pack} left, and ${tech} needs it. ${lies} are known to lie here on ${here}: send it by rocket to ${HOME}${!nearly ? '' : e.left >= (rest(e.pack) ?? Infinity) ? `. ${nearly} and the packs there are enough for the rest: finishing it comes first` : `. ${nearly}: finishing it comes first if the packs are enough`}.`);
         }
       }
     }

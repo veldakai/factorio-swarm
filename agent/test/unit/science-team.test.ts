@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { flowOf, FLOW_TICKS, partsOf, runsOutNext, teamScience, type TeamFlow } from '../../src/science-team.ts';
-import { FRESH_TICKS, HOME_TICKS, scienceDuty, USE_REST, WARN_MIN, type TeamLook } from '../../src/science.ts';
+import { FRESH_TICKS, NOTICE_LOOK_TICKS, HOME_TICKS, scienceDuty, USE_REST, WARN_MIN, type TeamLook } from '../../src/science.ts';
 import type { Switch } from '../../src/research-duty.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { storeEyes, type StoreHands } from '../../src/store.ts';
@@ -190,7 +190,7 @@ test('labs that stand: whoever may change research is told first, once, and agai
   const record: Switch = { flow: labsNow(0, 0), labs: EMPTY_LAB };
   let now = HOUR;
   const w = watcher(record, { tick: () => now });
-  assert.match((await w.duty.notice())!, /^Science, first of all: the labs stand for want of metallurgic-science-pack.*Get it from vulcanus\. No other research is known/);
+  assert.match((await w.duty.notice())!, /^Science, first of all: metallurgic-science-pack seems used up.*Get it from vulcanus\. No other research is known/);
   now += 3600;
   assert.equal(await w.duty.notice(), undefined);
   record.flow = { ...labsNow(18 * (2 * WARN_MIN + 1)), tick: now }; // a minute old at the next look: 40 minutes left
@@ -198,18 +198,18 @@ test('labs that stand: whoever may change research is told first, once, and agai
   assert.equal(await w.duty.notice(), undefined);
   record.flow = { ...labsNow(0, 0), tick: now };
   now += 3600;
-  assert.match((await w.duty.notice())!, /stand for want of/);
+  assert.match((await w.duty.notice())!, /seems used up/);
 });
 
 test('a pack made where the labs are is never ending or gone by the store: it lies on belts', async () => {
   const belts = 'automation-science-pack';
   const fed: TeamFlow = flowOf(HOUR, rows({ [belts]: [25, 69], [METAL]: [30, 18] }), { [belts]: 0, [METAL]: 9000 });
   const w = watcher({ flow: fed });
-  assert.doesNotMatch((await w.duty.line())!, /First to run out|Used up/);
+  assert.doesNotMatch((await w.duty.line())!, /First to run out|used up/);
   assert.equal(await w.duty.notice(), undefined);
   const stands: TeamFlow = flowOf(HOUR, rows({ [belts]: [0, 0], [METAL]: [0, 0] }), { [belts]: 0, [METAL]: 0 });
   const said = await watcher({ flow: stands, labs: EMPTY_LAB }).duty.notice();
-  assert.match(said!, /stand for want of metallurgic-science-pack/);
+  assert.match(said!, /metallurgic-science-pack seems used up/);
   assert.doesNotMatch(said!, /automation/);
 });
 
@@ -268,7 +268,7 @@ test('the look is over and the labs stand: one is made when the duty may, and on
     return { duty, looks: () => looks };
   };
   const at = make();
-  assert.match((await at.duty.notice())!, /stand for want of metallurgic/);
+  assert.match((await at.duty.notice())!, /metallurgic-science-pack seems used up/);
   assert.equal(at.looks(), 1);
   const away = make('vulcanus');
   assert.equal(await away.duty.notice(), undefined);
@@ -296,7 +296,7 @@ test('a store that could not be read is no stock: packs that were there and are 
   assert.deepEqual([w.record.flow!.stock, w.record.flow!.unread, w.record.flow!.tick], [{}, true, HOUR]);
   w.read(0);
   w.later();
-  assert.match((await w.duty.notice())!, /stand for want of metallurgic-science-pack/);
+  assert.match((await w.duty.notice())!, /metallurgic-science-pack seems used up/);
   assert.deepEqual([w.record.flow!.stock[METAL], w.record.flow!.unread, w.record.flow!.tick], [0, undefined, HOUR], 'the same look, with the store read');
   assert.equal(w.looked(), 0, 'the production window is not opened again');
 });
@@ -320,7 +320,7 @@ test('a store that could not be read is no stock: packs that are back give no al
 const EM = 'electromagnetic-science-pack';
 const TECHS: Record<string, Record<string, number>> = { 'scrap-recycling-productivity': { [EM]: 1 }, 'mining-productivity-3': { 'automation-science-pack': 1 }, 'laser-weapons-damage-7': { 'space-science-pack': 1 } };
 const TOPICS = Object.entries(TECHS).map(([name, packs]) => ({ name, packs, units: 1000 }));
-function live(o: { chest?: number; used?: number; surface?: string; record?: Switch; /** Ticks since the look at the chest. */ age?: number; /** A requester of iron plates on the board too. */ plates?: boolean }) {
+function live(o: { chest?: number; used?: number; surface?: string; record?: Switch; /** Ticks since the look at the chest. */ age?: number; /** A requester of iron plates on the board too. */ plates?: boolean; /** What the robots of its planet hold of the pack. */ store?: number }) {
   const record = o.record ?? ({ flow: flowOf(HOUR, rows({ [EM]: [0, o.used ?? 0], 'automation-science-pack': [30, 18] }), { [EM]: 0 }), queue: Object.keys(TECHS), topics: TOPICS } as unknown as Switch);
   const memory = new Memory();
   if (o.surface) memory.moveTo(o.surface);
@@ -328,22 +328,22 @@ function live(o: { chest?: number; used?: number; surface?: string; record?: Swi
   if (o.plates) chests.push({ name: 'requester-chest', x: 1.5, y: 1.5, items: { 'iron-plate': 100 } as never, tick: HOUR, feeds: true });
   const duty = scienceDuty({ agent: 'kit', memory, tick: async () => HOUR, ingredients,
     board: { chests: async (_: string, change: (l: unknown[]) => unknown[]) => change(chests) } as never,
-    team: { record: async (f) => f(record), packs: (n) => TECHS[n], current: async () => ({ name: 'scrap-recycling-productivity', progress: 0.86 }), stock: async () => ({ [EM]: 0 }) } });
+    team: { record: async (f) => f(record), packs: (n) => TECHS[n], current: async () => ({ name: 'scrap-recycling-productivity', progress: 0.86 }), stock: async () => ({ [EM]: o.store ?? 0 }) } });
   return { duty, record };
 }
 
 test('store 0 and 200 in the chest that feeds the labs: no notice, used or not', async () => {
   for (const used of [51, 0]) assert.equal(await live({ chest: 200, used }).duty.notice(), undefined);
-  assert.doesNotMatch((await live({ used: 51 }).duty.line())!, /Used up|First to run out/);
+  assert.doesNotMatch((await live({ used: 51 }).duty.line())!, /used up|First to run out/);
 });
 
-const STAND = /labs stand for want of electromagnetic/;
+const STAND = /electromagnetic-science-pack seems used up/;
 const MIN25 = 25 * 3600;
 
 test('packs used a minute: no notice and no "Used up", with a plate requester on the board and a stale look at the packs or none', async () => {
   for (const o of [{ used: 51, plates: true }, { used: 51, plates: true, chest: 200, age: 31 * 3600 }]) {
     assert.equal(await live(o).duty.notice(), undefined);
-    assert.doesNotMatch((await live(o).duty.line())!, /Used up|First to run out/);
+    assert.doesNotMatch((await live(o).duty.line())!, /used up|First to run out/);
   }
   assert.match((await live({ used: 0, plates: true }).duty.notice())!, STAND, 'no use, no stock, no look');
 });
@@ -389,7 +389,7 @@ test('the labs use the pack again though none lies in store: the next stand is t
 
 test('everything 0 and the research standing: one notice to one agent, with only research that can run', async () => {
   const w = live({ chest: 0 });
-  assert.equal(await w.duty.notice(), 'Science, first of all: the labs stand for want of electromagnetic-science-pack, none is left in store, chests or labs, and scrap-recycling-productivity needs it. scrap-recycling-productivity is 86% done: finishing it comes first if the packs are enough (about 140 more electromagnetic-science-pack). Get it from fulgora, or else change the research queue to one whose packs are made or in stock (mining-productivity-3).');
+  assert.equal(await w.duty.notice(), 'Science, first of all: electromagnetic-science-pack seems used up: none in store or made, at most 1 used a minute; look into a lab. scrap-recycling-productivity needs it. scrap-recycling-productivity is 86% done: finishing it comes first if the packs are enough (about 140 more electromagnetic-science-pack). Get it from fulgora, or else change the research queue to one whose packs are made or in stock (mining-productivity-3).');
   assert.equal(await live({ chest: 0, record: w.record }).duty.notice(), undefined);
   assert.equal(await live({ surface: 'fulgora', record: w.record }).duty.notice(), undefined);
 });
@@ -401,5 +401,56 @@ test('an agent elsewhere is told only when none was heard from by the labs for l
     return live({ surface: 'vulcanus', record: home.record }).duty.notice();
   };
   assert.equal(await at(HOME_TICKS), undefined);
-  assert.match((await at(HOME_TICKS + 1))!, /labs stand for want of/);
+  assert.match((await at(HOME_TICKS + 1))!, /seems used up/);
+});
+
+/** The team's look is `age` ticks old with this use; one: this agent's one-minute frame, taken now. */
+function aged(o: { used: number; age: number; one?: number; look?: number }) {
+  const at = (used: number, tick: number) => flowOf(tick, rows({ 'automation-science-pack': [30, 18], [METAL]: [0, used] }), { 'automation-science-pack': 9000, [METAL]: 0 });
+  const record: Switch & { warned?: Record<string, number> } = { run: { name: 'artillery-shell-speed-1', tick: HOUR }, flow: at(o.used, HOUR - o.age) };
+  const memory = new Memory();
+  const saidUse = (frame: '1m' | '10m', used: number) => memory.remember(`production_${frame}`, 'me', { frame, rows: rows({ [METAL]: [0, used] }) }, { tick: HOUR, wall: 0 });
+  if (o.one !== undefined) saidUse('1m', o.one);
+  let looks = 0;
+  const duty = scienceDuty({ agent: 'ada', memory, tick: async () => HOUR, ingredients, board: {} as never,
+    ...(o.look === undefined ? {} : { look: async () => { looks++; saidUse('10m', o.look!); } }),
+    team: { record: async (f) => f(record), packs: () => ({ 'automation-science-pack': 1, [METAL]: 1 }), current: async () => ({ name: 'artillery-shell-speed-1' }), stock: async () => ({ 'automation-science-pack': 9000, [METAL]: 0 }) } });
+  return { duty, record, looks: () => looks };
+}
+const METAL_GONE = /metallurgic-science-pack seems used up/;
+
+test('an old look with use 0 while the use is back gives silence', async () => {
+  assert.equal(await aged({ used: 0, age: NOTICE_LOOK_TICKS + 1 }).duty.notice(), undefined);
+  assert.equal(await aged({ used: 0, age: 19 * 3600, one: 51 }).duty.notice(), undefined);
+  const w = aged({ used: 0, age: 19 * 3600, look: 51 });
+  assert.equal(await w.duty.notice(), undefined);
+  assert.equal(w.looks(), 1);
+  assert.match((await aged({ used: 0, age: NOTICE_LOOK_TICKS }).duty.notice())!, METAL_GONE);
+});
+
+test('a fresh stop is told in time: by the one-minute frame, or by looking again at what an old look showed', async () => {
+  assert.match((await aged({ used: 51, age: 5 * 3600, one: 0 }).duty.notice())!, METAL_GONE);
+  const w = aged({ used: 0, age: 5 * 3600, look: 0 });
+  assert.match((await w.duty.notice())!, METAL_GONE);
+  assert.equal(w.looks(), 1);
+  const told = aged({ used: 0, age: 5 * 3600, look: 0 });
+  told.record.warned = { [`stand:${METAL}`]: HOUR - 60 };
+  assert.equal(await told.duty.notice(), undefined);
+  assert.equal(told.looks(), 0, 'told already: no look for it');
+});
+
+test('a look older than the notice does not make it new', async () => {
+  const w = aged({ used: 51, age: 5 * 3600 });
+  w.record.warned = { [`stand:${METAL}`]: HOUR - 60 };
+  await w.duty.notice();
+  assert.equal(w.record.warned![`stand:${METAL}`], HOUR - 60);
+});
+
+test('the wording claims no look into a lab, and sending packs never advises another research', async () => {
+  assert.match((await aged({ used: 0, age: 0 }).duty.line())!, /\. metallurgic-science-pack seems used up: none in store or made, at most 1 used a minute; look into a lab$/);
+  const w = live({ surface: 'fulgora', used: 18, store: 300 });
+  w.record.flow = { ...w.record.flow!, stock: { [EM]: 100 } };
+  const text = await w.duty.notice();
+  assert.match(text!, /send it by rocket to nauvis\. scrap-recycling-productivity is 86% done: finishing it comes first/);
+  assert.doesNotMatch(text!, /change the research|mining-productivity-3/);
 });
