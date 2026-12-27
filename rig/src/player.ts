@@ -1334,8 +1334,9 @@ export class Player {
    * gone or `want` items in total have been added to the inventory (default 1; ore tiles stay, so
    * with a larger want one hold mines the same tile again and again). The position may be off by up
    * to half a tile (a rounded coordinate): the nearest entity of that name there is mined.
+   * alike: when a fully grown plant of the same name covers the target, that one is mined; instead says where it stood.
    */
-  async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1): Promise<Result<{ gained: Record<string, number>; /** A body the bag had no room for all of. */ left?: machines.BodyHolds; why?: string } & Losses>> {
+  async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1, o: { alike?: boolean } = {}): Promise<Result<{ gained: Record<string, number>; instead?: Pos; /** A body the bag had no room for all of. */ left?: machines.BodyHolds; why?: string } & Losses>> {
     if (target.name === 'gun-turret') this.seenTurrets?.clear();
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: await this.noCharacter() };
@@ -1362,7 +1363,20 @@ export class Player {
     if (!e.reachable) return { ok: false, reason: 'out of reach' };
     // The reach (10 tiles) is longer than half the screen is high: in reach can still be off the screen.
     if (!natural) { const st = await this.standForClick(e.position, me.reach.reach); if (!st.ok) return st; }
+    const asked = e.position;
+    const instead = () => (dist(e!.position, asked) < 0.01 ? {} : { instead: { x: e!.position.x, y: e!.position.y } });
+    /** With alike: the grown plant of the same name the cursor meets at a point becomes the target. */
+    const takeAlike = async (at: Pos): Promise<boolean> => {
+      const h = await this.hover(at), s = h.ok ? h.selected : null;
+      if (!h.ok || s?.name !== e!.name) return false;
+      const [x] = await this.nearby(0.1, { center: s.position, names: [s.name], limit: 1, reach: true });
+      if (!x?.reachable || !x.minable || (x.grown ?? 0) < 100) return false;
+      e = x;
+      sel = { ok: true, screen: h.screen, at };
+      return true;
+    };
     let sel = await this.select(e);
+    if (!sel.ok && !(o.alike && (await takeAlike(e.position)))) return sel;
     if (!sel.ok) return sel;
     if (e.name === machines.BODY) { // held down on a full bag it would only wait out the timeout
       const full = await this.noRoomToMine(e);
@@ -1412,12 +1426,13 @@ export class Player {
     const went = async () => {
       if ((await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length) return undefined;
       const after = await this.until(async () => (inv = (await this.self()).inventory), (i) => Object.keys(gained(i)).length > 0, 500);
-      return { ok: true as const, gained: gained(after.value), ...(await also()) };
+      return { ok: true as const, gained: gained(after.value), ...instead(), ...(await also()) };
     };
     const t0 = Date.now();
     for (let press = 1; ;) {
       const aimed = await this.aim(sel.at, sel.screen, { entity: e });
       if (!aimed.ok) {
+        if (o.alike && press <= PRESSES && !(await went()) && (await takeAlike(sel.at))) { press++; continue; }
         if (passes((aimed as { selected?: { type?: string } }).selected) && Date.now() - t0 < timeoutMs) { await new Promise((r) => setTimeout(r, 100)); continue; }
         return (await went()) ?? { ...aimed, ...(await also()) };
       }
@@ -1468,7 +1483,7 @@ export class Player {
             const left = await this.bodyLeft();
             if ('left' in left) return { ok: true, gained: gained(after.value), ...left, ...(await also(BODY_LEFT)) };
           }
-          return { ok: true, gained: gained(after.value), ...(await also()) };
+          return { ok: true, gained: gained(after.value), ...instead(), ...(await also()) };
         }
       } catch (e) {
         if (!(e instanceof Cancelled)) throw e;
@@ -1487,6 +1502,11 @@ export class Player {
       };
       const passing = passes(other);
       if (passing ? Date.now() - t0 >= timeoutMs : press++ >= PRESSES) return blocked();
+      if (o.alike) {
+        const done = await went();
+        if (done) return done;
+        if (await takeAlike(sel.at)) continue;
+      }
       let again = await this.select(e);
       while (!again.ok && passes((again as { selected?: { type?: string } }).selected) && Date.now() - t0 < timeoutMs) {
         await new Promise((r) => setTimeout(r, 100));

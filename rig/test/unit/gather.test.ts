@@ -517,7 +517,7 @@ test('rock: the rocks of another planet do not count, neither what they give for
   const w = vulcanus({ things: [{ x: 3, y: 0, name: ROCK.name }] });
   const r = await gather(w.hands, { resource: 'rock', count: 1, maxSeconds: 60, now: () => w.st.ms });
   assert.ok(r.ok, JSON.stringify(r));
-  const room = w.st.luas.filter((l) => l.includes('can_insert'));
+  const room = w.st.luas.filter((l) => l.includes('get_main_inventory'));
   assert.ok(room.length > 0 && room.every((l) => l.includes('tungsten-ore') && !l.includes('coal')), JSON.stringify(room));
   assert.ok(w.st.asked.every((q) => !q.names.includes(FAR_ROCK.name)), JSON.stringify(w.st.asked));
 });

@@ -5,11 +5,11 @@
 // error from a sense or a primitive (a dead character, a lost bridge) also ends as a clean result, never a throw.
 import { addLosses, type Losses, type Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
-import type { Box, Entity, Pos } from '../senses.ts';
+import { GROWN, type Box, type Entity, type Pos } from '../senses.ts';
 import { loadGameData, type GameData } from '../gamedata.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 
-export const GATHER = { name: 'gather', version: 8 } as const;
+export const GATHER = { name: 'gather', version: 9 } as const;
 /** A source farther than this from where the call began is not walked to: its place and the time of the way are said instead. */
 export const FAR_TILES = 100;
 const WALK_SECONDS_PER_TILE = 0.13;
@@ -72,7 +72,7 @@ export type GatherOptions = {
 };
 /** The nearest source was too far to walk to unasked. */
 export type FarSource = { position: Pos; distance: number; seconds: number };
-type Summary = { resource: string; gathered: number; /** Rocks, ash trees and plants: the items they gave, by name. */ gained?: Record<string, number>; /** Plants that were mined before they were fully grown: these give little or nothing. */ not_grown?: { x: number; y: number; grown: number }[]; seconds: number; tiles: number; routine: string; version: number } & Losses;
+type Summary = { resource: string; gathered: number; /** Rocks, ash trees and plants: the items they gave, by name. */ gained?: Record<string, number>; /** Not all were gathered: plants on screen left standing because they are not fully grown (they give little or nothing), the most grown first, at most 5. */ not_grown?: { x: number; y: number; grown: number }[]; seconds: number; tiles: number; routine: string; version: number } & Losses;
 /** A call that ran out of time with part of the amount: `missing` is what is still to gather, `next` says how to go on. */
 type Partial = { missing: number; next: string; interrupted?: StopReason };
 export type GatherResult = ({ ok: true } & Summary & Partial) | ({ ok: true } & Summary) | ({ ok: false; reason: string; far?: FarSource } & Summary);
@@ -142,8 +142,14 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   const used = new Set<string>();
   const skip = new Set<string>(); // tiles that could not be selected, reached or mined
   const losses: Losses = {}; // what hand mining took beside its target, or may have
-  const young: NonNullable<Summary['not_grown']> = []; // plants mined before they were fully grown
-  const summary = () => ({ ...losses, ...(young.length ? { not_grown: young } : {}), resource: o.resource, gathered: known, ...(pieces ? { gained } : {}), seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
+  const young = new Map<string, { x: number; y: number; grown: number }>(); // plants on screen that are not fully grown: never mined
+  let youngOnMap = 0; // the same on the charted land the map showed, on screen or not
+  const ripest = () => [...young.values()].sort((a, b) => b.grown - a.grown).slice(0, 5);
+  const onlyYoung = (): string => {
+    const [y] = ripest();
+    return `no ${known ? 'more ' : ''}grown ${o.resource} near here: ${Math.max(young.size, youngOnMap)} seen, none fully grown${y ? ` (the most grown ${y.grown} percent, at ${Math.round(y.x)}, ${Math.round(y.y)})` : ''}. They are left to grow: gather again later, or walk_to other ones`;
+  };
+  const summary = () => ({ ...losses, ...(young.size && known < o.count ? { not_grown: ripest() } : {}), resource: o.resource, gathered: known, ...(pieces ? { gained } : {}), seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
   const fail = (reason: string): GatherResult => ({ ok: false, reason, ...summary(), ...(far ? { far } : {}) });
   let far: FarSource | undefined;
   let missed: string | undefined; // the last source that was tried and could not be mined
@@ -199,8 +205,10 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   /** The tiles or trees on screen, nearest first, without those already given up on. */
   const onScreen = async (): Promise<Entity[]> => {
     const me = (await h.self()).position;
-    const list = await h.nearby(Math.max(half.w, half.h), loose ? { names: kinds.map((k) => k.name), limit: 80 } : { names: [o.resource], resources: true, limit: 80 });
-    return list.filter((e) => e.minable && !skip.has(key(e.position)) && Math.abs(e.position.x - me.x) <= half.w - 0.5 && Math.abs(e.position.y - me.y) <= half.h - 0.5 && safe(e.position, me));
+    const list = await h.nearby(Math.max(half.w, half.h), loose ? { names: kinds.map((k) => k.name), limit: loose.type === 'plant' ? 300 : 80 } : { names: [o.resource], resources: true, limit: 80 });
+    const isYoung = (e: Entity) => e.grown !== undefined && e.grown < 100;
+    for (const e of list) if (!isYoung(e)) young.delete(key(e.position)); else if (Math.abs(e.position.x - me.x) <= half.w && Math.abs(e.position.y - me.y) <= half.h) young.set(key(e.position), { x: e.position.x, y: e.position.y, grown: e.grown! });
+    return list.filter((e) => e.minable && !isYoung(e) && !skip.has(key(e.position)) && Math.abs(e.position.x - me.x) <= half.w - 0.5 && Math.abs(e.position.y - me.y) <= half.h - 0.5 && safe(e.position, me));
   };
   /** A source too far from where the call began: nothing is walked, the reason says where it is. */
   const tooFar = async (p: Pos): Promise<string | null> => {
@@ -210,14 +218,23 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     return `${known ? 'stopped' : 'not started'}: the nearest ${o.resource}${left_out ? ` clear of ${o.keepsOff ?? 'the nests'}` : ''} is ${d} tiles away at ${far.position.x}, ${far.position.y}, about ${far.seconds} s of walking. If it is worth that, walk_to there, then call gather again`;
   };
 
-  /** Whether the main inventory could take one more of each item (the inventory screen shows free slots). */
+  /** Whether the main inventory could take one more of each item, slot by slot as the inventory screen shows it: asking the game (can_insert) about a fruit throws the client out (docs/bridge.md). The slot of the stack in the hand looks empty and is not free. */
   const canTake = async (): Promise<boolean> => {
     const me = await h.self();
     const A = JSON.stringify({ player: me.name, items });
     const r = await h.call({ op: 'lua', code: `local A = helpers.json_to_table([==[${A}]==])
       local P = game.get_player(A.player) local inv = P.get_main_inventory()
-      local ok = inv ~= nil
-      for _, n in ipairs(A.items) do ok = ok and inv.can_insert{name = n, count = 1} end
+      local hand, ok = P.hand_location, inv ~= nil
+      for _, n in ipairs(A.items) do
+        local room, stack = false, prototypes.item[n].stack_size
+        for i = 1, inv and #inv or 0 do
+          local st, f = inv[i], inv.get_filter(i)
+          if st.valid_for_read then room = st.name == n and st.quality.name == 'normal' and st.count < stack
+          else room = not (hand and hand.inventory == inv.index and hand.slot == i) and (not f or (f.name or f) == n) end
+          if room then break end
+        end
+        ok = ok and room
+      end
       return helpers.table_to_json{ok = ok}` });
     return JSON.parse(r.result).ok === true;
   };
@@ -243,20 +260,24 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
       const side = MAP_SIDES[0] / 2;
       await h.looks.map({ left_top: { x: me.x - side, y: me.y - side }, right_bottom: { x: me.x + side, y: me.y + side } }, { refresh: true }); // the visible gesture
       const A = JSON.stringify({ player: (await h.self()).name, x: me.x, y: me.y, r: side, names: kinds.map((k) => k.name) });
-      const r = await h.call({ op: 'lua', code: `local A = helpers.json_to_table([==[${A}]==])
+      const r = await h.call({ op: 'lua', code: `local A = helpers.json_to_table([==[${A}]==])${GROWN}
         local P = game.get_player(A.player) local s, f, o = P.surface, P.force, {}
         for cx = math.floor((A.x - A.r) / 32), math.floor((A.x + A.r) / 32) do for cy = math.floor((A.y - A.r) / 32), math.floor((A.y + A.r) / 32) do
           if f.is_chunk_charted(s, {cx, cy}) then
-            local n, best, bd = 0, nil, nil
+            local n, best, bd, young = 0, nil, nil, 0
             for _, e in ipairs(s.find_entities_filtered{area = {{cx * 32, cy * 32}, {cx * 32 + 32, cy * 32 + 32}}, name = A.names}) do
-              local d = (e.position.x - A.x) ^ 2 + (e.position.y - A.y) ^ 2
-              n = n + 1 if not bd or d < bd then best, bd = e.position, d end
+              if (grown(e) or 100) < 100 then young = young + 1 else
+                local d = (e.position.x - A.x) ^ 2 + (e.position.y - A.y) ^ 2
+                n = n + 1 if not bd or d < bd then best, bd = e.position, d end
+              end
             end
-            if best then o[#o + 1] = {n = n, x = best.x, y = best.y} end
+            if best or young > 0 then o[#o + 1] = {n = n, x = best and best.x, y = best and best.y, young = young} end
           end
         end end
         return #o > 0 and helpers.table_to_json(o) or '[]'` });
-      const groups = (JSON.parse(r.result) as { n: number; x: number; y: number }[]).filter((g) => !mapped.some((p) => dist(p, g) < (pieces ? 6 : 24)) && dist(me, g) > 3 && safe(g, me));
+      const chunks = JSON.parse(r.result) as { n: number; x: number; y: number; young?: number }[];
+      youngOnMap = chunks.reduce((a, c) => a + (c.young ?? 0), 0);
+      const groups = chunks.filter((g) => g.n > 0 && !mapped.some((p) => dist(p, g) < (pieces ? 6 : 24)) && dist(me, g) > 3 && safe(g, me));
       // A group too small for the count costs a detour; one too far comes after all that are not.
       const best = groups.map((g) => ({ g, cost: dist(me, g) + (g.n * (pieces ? 1 : 4) < o.count - known ? 40 : 0) + (dist(start, g) > FAR_TILES ? 1e6 : 0) })).sort((a, b) => a.cost - b.cost)[0]?.g;
       if (!best) { mapDone = true; return null; }
@@ -272,6 +293,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     if (loose && goal && (dist(here, goal) <= near || blocked >= 3)) goal = null;
     if (loose && !goal) goal = await looseOnMap();
     if (loose && !goal && mapDone && left_out && used.size === 0) return noneInView(loose); // all the map shows are left out: no search on foot
+    if (loose && !goal && mapDone && (young.size || youngOnMap)) return onlyYoung(); // no search on foot either: they stand here, and ripen
     if (loose && used.size === 0 && searched >= 4 && !mapped.some((p) => p === goal)) return noneInView(loose); // a whole ring of corners seen, not one
     if (loose && pieces && !goal && mapDone && used.size > 0) return `no more ${loose.many} on the map near here`;
     if (++leg > MAX_RELOCATIONS) return used.size > 0 && loose ? `no more ${loose.many} found` : 'gave up looking for more';
@@ -367,14 +389,14 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
       const t = tiles[0];
       const hold = Math.max(1000, Math.min(left(), pieces ? (each(Math.max) + 8) * 1000 : MINE_MS));
       // A rock or ash tree is held until it is gone: crafted items that come in meanwhile do not end the hold.
-      const r = await h.mine({ name: t.name, position: t.position }, hold, pieces ? Infinity : o.count - known);
+      // Plants stand close and cover one another: a grown one of the same name under the cursor is as good.
+      const r = loose?.type === 'plant' ? await h.mine({ name: t.name, position: t.position }, hold, Infinity, { alike: true }) : await h.mine({ name: t.name, position: t.position }, hold, pieces ? Infinity : o.count - known);
       addLosses(losses, r);
-      if (r.ok && t.grown !== undefined && t.grown < 100) young.push({ x: t.position.x, y: t.position.y, grown: t.grown });
       const came = Object.entries((r as { gained?: Record<string, number> }).gained ?? {}).filter(([n]) => !pieces || items.includes(n));
       const got = pieces ? (r.ok && came.length ? 1 : 0) : came.reduce((a, [, n]) => a + n, 0);
       if (pieces) for (const [n, c] of got ? came : []) gained[n] = (gained[n] ?? 0) + c;
       if (pieces && r.ok && !got) skip.add(key(t.position)); // gone, but not into this inventory
-      if (got > 0) { known += got; used.add(key(t.position)); fails = 0; }
+      if (got > 0) { known += got; used.add(key((r as { instead?: Pos }).instead ?? t.position)); fails = 0; }
       if (signal?.aborted) return known >= o.count ? null : 'interrupted';
       if (!r.ok && got === 0) {
         if (r.reason === 'no character') return r.reason;
