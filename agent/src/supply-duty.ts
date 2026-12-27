@@ -40,6 +40,15 @@ type Page = { game: string; agent: string; at: number; rows: SupplyRow[]; said: 
 /** A turn's text or a traced goal without the fuel line on top of it (run.ts puts it there): the first line is the goal's own again. */
 export const withoutFuelLine = (goal: string): string => goal.replace(/^The nuclear reactors on \S+ will go out or are out: [^\n]*(\n|$)/, '');
 
+/** The science packs in store on a planet, as the team's last reading says; none when there is no reading of this game under OLD_MS old. */
+export function storedPacks(dir: string, game: string, surface: string, now = Date.now()): Record<string, number> {
+  try {
+    const p = JSON.parse(fs.readFileSync(path.join(dir, `supply-${surface}.json`), 'utf8')) as Page;
+    if (p.game !== game || now - p.at > OLD_MS) return {};
+    return Object.fromEntries(p.rows.flatMap((r) => (r.item.endsWith('-science-pack') && r.store !== undefined ? [[r.item, r.store]] : [])));
+  } catch { return {}; } // none yet
+}
+
 /** Minutes until the store is used up; undefined: it does not run down, or the store is unknown. */
 export const minutesLeft = (r: SupplyRow): number | undefined => (r.store === undefined || r.used <= r.made ? undefined : r.store / (r.used - r.made));
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString('en-US');

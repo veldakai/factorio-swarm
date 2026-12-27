@@ -86,7 +86,7 @@ import { wished, withResearchWish, type Order } from './research-order.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { drillDuty, drillHandsOf } from './drill-duty.ts';
 import { fallDuty, fallHandsOf, fallWorker } from './fall-duty.ts';
-import { stopsOf, supplyDuty } from './supply-duty.ts';
+import { stopsOf, storedPacks, supplyDuty } from './supply-duty.ts';
 import { lookAtHeld, type Held } from './held-makers.ts';
 import type { FieldHands } from '../../rig/src/ore-falls.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
@@ -551,6 +551,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         return seen.packs;
       },
       labsSeen: async () => labsSeen,
+      ...(d.board && a.team ? { store: async () => storedPacks(d.board!.dir, gameId ?? '', HOME) } : {}),
       ...(d.board && a.team ? { board: d.board, record: <T>(f: (r: Switch) => T) => d.board!.researchRecord(f) } : {}),
       ...(d.board && a.team ? { stuck: async (s: Stuck | undefined) => {
         const due = await d.board!.holdPack(a.agent, s, SAY_AGAIN_MS);

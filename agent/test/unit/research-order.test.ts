@@ -333,3 +333,29 @@ test('start_research: another agent stays behind the order; the holder of the or
   assert.equal(lackLine('x', [RED], { made: { [RED]: 50 }, stock: {} }, { labs: LABS }), undefined);
   assert.equal(lackLine('x', [RED], { made: {}, stock: {} }, { labs: LABS }), 'x lacks science packs now: automation (0 seen in the last 30 minutes, 0 a minute made); nothing else is known to have its packs: the labs wait if no lab holds them. It comes back to first place by itself when its packs suffice.');
 });
+
+/** One agent that has just started: the current research needs `lacks`, a teammate's look stands in the record. */
+async function restarted(o: { current: Tech; next: Tech; rates: Record<string, number>; creep: number; store?: Record<string, number> }) {
+  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'order-')));
+  let t = 1_000_000_000, progress = 0.5;
+  const topics = [o.current, o.next], queue = [o.current.name, o.next.name], puts: string[] = [];
+  await board.researchRecord((r) => { r.topics = topics; r.queue = queue; r.seen = t; });
+  const duty = researchDuty({ now: () => t, record: (f) => board.researchRecord(f), glance: async () => ({ name: queue[0]!, progress }), goals: async () => [], packs: async () => Object.keys(o.rates), rates: async () => o.rates, labs: async () => LABS,
+    view: async () => ({ current: { name: queue[0]!, progress }, queue: [...queue], researched: [], by_action: [], available: topics }),
+    ...(o.store ? { store: async () => o.store! } : {}),
+    start: async (name) => { puts.push(name); return { ok: true, queue: [name, ...queue.filter((n) => n !== name)] }; } });
+  await duty.job();
+  t += SLOW_MS; progress += o.creep / o.current.units;
+  await duty.job();
+  return puts;
+}
+
+test('a new process: one lab of 29 still working is a standstill, sized by the teammate look in the record', async () => {
+  const shells = tech('artillery-shell-range-1', 2000, [RED, pack('metallurgic')]), steel = tech('steel-plate-productivity', 1500, [RED, PURPLE]);
+  assert.deepEqual(await restarted({ current: shells, next: steel, rates: { [RED]: 75, [PURPLE]: 11 }, creep: 0.5 }), [steel.name]);
+});
+
+test('packs in store, made nowhere on this planet and seen in no lab, can run while the current one lacks its pack', async () => {
+  const mining = tech('mining-productivity-3', 2000, [RED, PURPLE]), laser7 = tech('laser-weapons-damage-7', 2000, [RED, YELLOW]);
+  assert.deepEqual(await restarted({ current: mining, next: laser7, rates: { [RED]: 75, [PURPLE]: 10 }, creep: 0, store: { [PURPLE]: 0, [YELLOW]: 1686 } }), [laser7.name]);
+});

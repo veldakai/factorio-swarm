@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { minutesLeft, stopsOf, supplyDuty, type SupplyRow } from '../../src/supply-duty.ts';
+import { minutesLeft, OLD_MS, stopsOf, storedPacks, supplyDuty, type SupplyRow } from '../../src/supply-duty.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
 import { HELD_MAX, heldText, type Held } from '../../src/held-makers.ts';
 import { Board } from '../../src/board.ts';
@@ -352,4 +352,14 @@ test('this planet looked at and found nothing wrong: another planet\'s makers ar
   assert.equal(r.duty.held('calcite'), 'on vulcanus 1 of 1 makers stand FULL');
   page('nauvis', '');
   assert.equal(r.duty.held('calcite'), undefined);
+});
+
+test('the packs in store: only of science, only a fresh reading of this game', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stored-'));
+  const rows = [{ item: 'utility-science-pack', made: 0, used: 74, store: 918 }, { item: 'iron-plate', made: 1, used: 1, store: 5 }, { item: 'production-science-pack', made: 1, used: 1 }];
+  fs.writeFileSync(path.join(dir, 'supply-nauvis.json'), JSON.stringify({ game: 'g', agent: 'a', at: 1000, rows, said: {} }));
+  assert.deepEqual(storedPacks(dir, 'g', 'nauvis', 1000 + OLD_MS), { 'utility-science-pack': 918 });
+  assert.deepEqual(storedPacks(dir, 'g', 'nauvis', 1001 + OLD_MS), {});
+  assert.deepEqual(storedPacks(dir, 'other', 'nauvis', 1000), {});
+  assert.deepEqual(storedPacks(dir, 'g', 'vulcanus', 1000), {});
 });

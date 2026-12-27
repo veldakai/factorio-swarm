@@ -178,6 +178,8 @@ export type DutyOptions = {
   board?: object;
   /** Each science pack the team saw lying in labs and chests. Also shares what this agent saw. */
   stock?: () => Promise<Record<string, number>>;
+  /** Science packs in store on the planet with the labs, as the team last read it (supply-duty.ts): counts where it shows more than stock. */
+  store?: () => Promise<Record<string, number>>;
   /** After stock: has anyone seen inside a lab? If not, a pack neither made nor in stock is unknown, not 0. Absent: yes. */
   labsSeen?: () => Promise<boolean>;
   /** Packs made a minute in the last ten minutes (production window); undefined: not looked at now. Absent: no topic is put ahead. */
@@ -259,6 +261,12 @@ export function researchDuty(o: DutyOptions) {
     if (now() - goalAt >= GOAL_MS) { goal = await o.goal?.(); goalAt = now(); }
     return goal;
   };
+  /** The packs to be had besides those made: what was seen lying (stock), and what stands in store. */
+  const stockNow = async (): Promise<Record<string, number>> => {
+    const all = { ...(await o.stock?.()) };
+    for (const [p, n] of Object.entries((await o.store?.().catch(() => undefined)) ?? {})) all[p] = Math.max(all[p] ?? 0, n);
+    return all;
+  };
   /** True at the end of a span in which the current research moved so little that another topic could be FASTER times as fast. */
   const crawls = async (c: Current): Promise<boolean> => {
     if (!c) { since = undefined; return false; }
@@ -267,7 +275,8 @@ export function researchDuty(o: DutyOptions) {
     if (ms < SLOW_MS) return false;
     const gained = c.progress - since.progress;
     since = { name: c.name, at: glanceAt, progress: c.progress };
-    const t = topics.find((x) => x.name === c.name);
+    // A new process has looked at nothing yet: that one lab of 29 moves it is only to be seen with the size a teammate noted.
+    const t = topics.find((x) => x.name === c.name) ?? (gained > 0 ? (await record((r) => r.topics))?.find((x) => x.name === c.name) : undefined);
     pace = t && (gained * t.units * 60_000) / ms;
     const labs = t && await o.labs?.();
     return labs ? gained * t!.units < labs * ms / 1000 / t!.seconds / FASTER : gained <= 0;
@@ -306,7 +315,7 @@ export function researchDuty(o: DutyOptions) {
   /** The labs stand still on the current technology: what can run goes first. A text: the hands failed, the model gets the job. */
   const instead = async (c: NonNullable<Current>): Promise<string | undefined> => {
     if (await o.dark?.()) return undefined;
-    const stock = (await o.stock?.()) ?? {}, inside = (await o.labsSeen?.()) ?? true;
+    const stock = await stockNow(), inside = (await o.labsSeen?.()) ?? true;
     const due = await record((r) => {
       if (now() - (r.looked ?? -Infinity) < AGAIN_MS || now() - (r.at ?? -Infinity) < CHANGE_MS || now() < (r.rest ?? -Infinity)) return false;
       r.looked = now();
@@ -407,7 +416,7 @@ export function researchDuty(o: DutyOptions) {
     };
     const looked = unsure || old;
     if (looked && !(await look())) return;
-    const stock = (await o.stock?.()) ?? {}, labs = await o.labs?.();
+    const stock = await stockNow(), labs = await o.labs?.();
     const pick = () => { const current = all.find((t) => t.name === c.name) ?? (r.put?.name === c.name ? r.put : undefined); return comesBack(plan.targets, { supply: { made, stock }, now: now(), ...(labs ? { labs } : {}), ...(current ? { current } : {}) }); };
     let back = pick();
     if (back && !looked && !plan.wanted.includes(back.name)) back = (await look()) ? pick() : undefined; // is it still queued?
@@ -419,7 +428,7 @@ export function researchDuty(o: DutyOptions) {
   };
   /** The job that puts faster topics first; undefined: none is due (or only the team's line was). */
   const putAhead = async (): Promise<string | undefined> => {
-    const stock = (await o.stock?.()) ?? {}; // every stalled agent, so that the one that looks has what the others saw
+    const stock = await stockNow(); // every stalled agent, so that the one that looks has what the others saw
     const inside = (await o.labsSeen?.()) ?? true;
     const due = await record((r) => {
       if (now() - (r.looked ?? -Infinity) < AGAIN_MS || (r.tat ?? 0) - now() > LOOK_MS) return false;
