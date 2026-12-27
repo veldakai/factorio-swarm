@@ -250,3 +250,10 @@ test('a mirrored machine is not taken down to be drawn anew', async () => {
   assert.match(r.refused![0]!, /it has a mirrored layout, which a new ghost would not have/);
   assert.deepEqual([f.st.drags, drawn.length, f.st.things.length], [0, 0, 1]);
 });
+
+test('a thing the robots take before the second look is recorded once', async () => {
+  const f = fake([am(0)]);
+  let after = 0;
+  const r = await run(f, [ask(am(0))], { may: async () => ({ after: async () => { after++; } }) });
+  assert.deepEqual([r.ok, f.st.things.length, after], [true, 0, 1], r.reason);
+});

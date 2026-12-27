@@ -215,8 +215,9 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
           const stuck = wrong.filter((t) => left.some((m) => same(m, t)));
           refused.push(`${of.map((w) => spot(w.at)).join('; ')}: ${wrong[0]!.name} came under the drag; ${stuck.length ? `ITS CROSS IS STILL ON at ${stuck[0]!.x}, ${stuck[0]!.y}: take it off` : 'the crosses are off again'}`);
         }, UNDO_MS);
-        const after = (await readGhostsIn(h, box)).marked;
-        for (const w of of) if (after.some((m) => same(m, w.at))) await w.may?.after?.();
+        // a cross, or no longer standing: the robots can be done before this look, and the team is told all the same
+        const then = await readGhostsIn(h, box);
+        for (const w of of) if (then.marked.some((m) => same(m, w.at)) || !then.stands.some((t) => same(t, w.at))) await w.may?.after?.();
       }
     });
     if (!drew) refuse('the deconstruction planner did not come into the hand. Next: close_gui, then call again');
