@@ -3237,15 +3237,17 @@ export class Board {
   }
 
   /** A line on an open order of this agent; the order stays open. The last MAX_NOTES are kept. */
-  async note(id: string, agent: string, line: string, was?: string, /** What the order waits for now (needs.ts needRule). */ needs?: NeedRule): Promise<Res> {
+  async note(id: string, agent: string, line: string, was?: string, /** What the order waits for now (needs.ts needRule). */ needs?: NeedRule, /** The order's task ended as blocked: the lead is told. */ blocked = false): Promise<Res> {
     const said = String(line).replace(/\s+/g, ' ').trim().slice(0, NOTE_CHARS);
     return this.withLock((s, emit) => {
       this.touch(s, agent);
       const p = (s.plans ?? []).find((x) => x.id === id);
       if (!p || !orderFor(agent)(p)) return { ok: false, reason: `${id} is no open NOW order of yours` };
       if (was !== undefined && p.text !== was) return { ok: false, reason: `${id} was changed meanwhile` };
+      let told = false;
       if (needs) {
         const { need, tell } = needs(needOf(p, agent), this.now());
+        told = !!tell;
         this.setNeed(p, agent, need);
         if (need) emit({ kind: 'order_waits', agent, plan: id, waits_for: need.what, times: need.times });
         if (tell) this.putMessage(s, emit, agent, 'all', tell);
@@ -3253,6 +3255,8 @@ export class Board {
       if (p.notes?.some((n) => n.by === agent && n.line === said)) return { ok: true };
       p.notes = [...(p.notes ?? []), { by: agent, at: this.now(), line: said }].slice(-MAX_NOTES);
       emit({ kind: 'order_noted', agent, plan: id, text: said });
+      // To the lead alone: a message to all would be read by the others. Where the need is told to all (tell), that is the word to the lead.
+      if (blocked && !told) this.putMessage(s, emit, agent, 'lead', `Order ${id} is blocked: ${said}`);
       return { ok: true };
     });
   }
@@ -3271,7 +3275,7 @@ export class Board {
   /** The task made for this order ended with finish_task: "done" reports the order, unless the reason says part of it is not; else it stays open with a note. `was` is the text the task had: a changed order is left alone. */
   async orderTaskEnded(id: string, agent: string, claim: FinishClaim, was?: string, needs?: NeedRule, /** The number of its goal now (goal-check.ts), asked only for a report. */ seen?: () => Promise<NumberCheck | undefined>): Promise<Res> {
     const notDone = NOT_DONE.test(claim.reason.replace(RESOLVED, ''));
-    if (claim.status !== 'done' || (notDone && !NO_GOAL.test(claim.reason))) return this.note(id, agent, claim.reason, was, needs);
+    if (claim.status !== 'done' || (notDone && !NO_GOAL.test(claim.reason))) return this.note(id, agent, claim.reason, was, needs, claim.status === 'blocked');
     let check: NumberCheck | undefined;
     try { check = await seen?.(); } catch { return this.note(id, agent, claim.reason, was, needs); } // could not look now: nothing closes unseen
     // "the goal cannot be reached" uses words of NOT_DONE: with a number that is short, or was, report() decides, as for board_done.

@@ -337,7 +337,7 @@ export class Team {
     await this.markClaims();
     this.claimFor = 'help';
     this.asks.began(reqs, tasks);
-    const text = [await this.identityLine(), 'This turn is for your teammates: your order goes on right after it, do not work on it now.', asksLine(reqs),
+    const text = [await this.identityLine(), 'This turn is for your teammates: your order goes on right after it.', asksLine(reqs),
       'If it cannot be done now, tell the teammate in one line what is missing. Keep the turn short: a few steps, then call finish_task with status done and a short reason. Do not send the same board message twice.'].join('\n');
     return { cutOff: () => this.asks.clear(reqs), job: { kind: 'model', job: 'requests', text, done: async (r) => {
       const open = new Set((await others()).map((x) => x.id)), closed = new Set(okCalls(r?.messages ?? []).filter((c) => c.name === 'board_request_met').map((c) => String(c.input.id)));

@@ -410,7 +410,7 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
     assert.ok(second!.tick - first!.tick < 36_000, `after ${second!.tick - first!.tick} ticks`);
     assert.equal(quiet, 0, 'the store is read with the map open only');
     assert.ok(opened.length >= 2 && opened.slice(1).every((x, i) => x - opened[i]! >= 18_000), `the map was opened at ${opened}`);
-    assert.match(sent[1]!.text, /rests until 400 stone-brick is there.*2\. what runs out next: steel-plate \(116 made, 283 used a minute\)/);
+    assert.match(sent[1]!.text, /reported blocked.*as soon as 400 stone-brick is there.*2\. what runs out next: steel-plate \(116 made, 283 used a minute\)/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
