@@ -3457,7 +3457,14 @@
           "title": "Only reactor fuel repeats, and the agent on that planet sees it itself",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "only reactor fuel repeats; own agent sees the fuel line"
+          "note": "re-review of the fuel-only repeat"
+        },
+        {
+          "id": "supply-warning-repeat-3",
+          "title": "The fuel alarm shows only during a real shortage",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "Fuel alarm only during a real shortage; look-back ignores fuel prefix"
         }
       ]
     },

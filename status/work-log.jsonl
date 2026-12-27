@@ -2118,3 +2118,5 @@
 {"at":"2026-12-27T14:37:58.979Z","item":"supply-warning-repeat-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"supply warning repeats while short"}
 {"at":"2026-12-27T14:49:31.718Z","item":"supply-warning-repeat-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 3b25795..c6ea092"}
 {"at":"2026-12-27T14:52:00.599Z","item":"supply-warning-repeat-2","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"only reactor fuel repeats; own agent sees the fuel line"}
+{"at":"2026-12-27T14:57:30.898Z","item":"supply-warning-repeat-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of the fuel-only repeat"}
+{"at":"2026-12-27T14:58:49.360Z","item":"supply-warning-repeat-3","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"Fuel alarm only during a real shortage; look-back ignores fuel prefix"}
