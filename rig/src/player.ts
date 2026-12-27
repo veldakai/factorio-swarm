@@ -66,6 +66,8 @@ export function addLosses(into: Losses, r: object): void {
     if (list?.length) into[k] = [...(into[k] ?? []), ...list];
   }
 }
+/** The plants of Gleba that are picked by hand, and the item each gives (2.1.28, space-age plants.lua). */
+export const PLANT_FRUIT: Record<string, string> = { 'yumako-tree': 'yumako', jellystem: 'jellynut' };
 /** How far round the target mine() looks for things that went with it, in tiles. */
 const AROUND = 6;
 /** How often mine() puts the pointer back on the target before it gives up. */
@@ -1345,9 +1347,10 @@ export class Player {
     const find = () => this.nearby(0.6, { center: target.position, names: [target.name], limit: 1, reach: true });
     let [e] = await find();
     if (!e) return { ok: false, reason: 'not found' };
+    // Plants (yumako tree, jellystem) are taken for the same as trees: not measured in the game.
     // Measured: hand-mining trees, rocks and ore needs the resource reach (2.7 tiles, to the
     // entity's box); other entities use the normal reach (10).
-    const natural = ['resource', 'tree', 'simple-entity'].includes(e.type);
+    const natural = ['resource', 'tree', 'plant', 'simple-entity'].includes(e.type);
     const half = Math.min(e.box.right_bottom.x - e.box.left_top.x, e.box.right_bottom.y - e.box.left_top.y) / 2;
     for (const slack of [0.5, 1.2]) {
       if (e.reachable) break;
@@ -2074,12 +2077,12 @@ export class Player {
 
   /**
    * Whether what mining it gives has somewhere to go, a free slot or a stack with room. A ghost gives nothing; a tree gives wood,
-   * a rock stone or coal, anything else the item of its own name (an approximation: the prototype's products are not read).
+   * a rock stone or coal, a plant of Gleba its fruit, anything else the item of its own name (an approximation: the prototype's products are not read).
    */
   private async roomForYield(e: { name: string; type?: string }): Promise<boolean> {
     if (GHOSTS.includes(e.name)) return true;
     const body = e.name === machines.BODY ? await senses.hovered(this.bridge, this.name) : null; // the cursor is on it
-    const items = body?.name === machines.BODY ? [...new Set((body.contents ?? []).map((i) => i.name))] : e.type === 'tree' ? ['wood'] : e.type === 'simple-entity' ? ['stone', 'coal'] : [e.name];
+    const items = body?.name === machines.BODY ? [...new Set((body.contents ?? []).map((i) => i.name))] : e.type === 'tree' ? ['wood'] : PLANT_FRUIT[e.name] ? [PLANT_FRUIT[e.name]!] : e.type === 'simple-entity' ? ['stone', 'coal'] : [e.name];
     for (const item of items) if ((await this.roomInBag(item)) > 0) return true;
     return false;
   }

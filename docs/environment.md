@@ -337,7 +337,7 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
 
 - **Screen and world.** In game view, 1 tile = 32 x zoom window points, centred on the
   player. Zoom is readable (default 1.5). Not valid on the map view.
-- **Reach.** Mining trees, rocks and ore needs the short resource reach (about 2.7 tiles),
+- **Reach.** Mining trees, plants (yumako tree, jellystem; assumed, not measured), rocks and ore needs the short resource reach (about 2.7 tiles),
   not the 10-tile build reach.
 - **Map view.** `player.position` and `zoom` are the map centre and zoom (the character's own position
   is separate), with the same points-per-tile formula as game view. A left-button drag of d points pans the

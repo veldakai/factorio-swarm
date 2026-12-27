@@ -51,6 +51,7 @@ export type Entity = {
   ghost?: string; // entity-ghost: what it is a ghost of, as its picture shows
   underground?: 'input' | 'output'; // underground belts and their ghosts: which end the picture shows
   stands?: Why; // entitiesIn with opts.why only: why an own inserter stands (inserter-why.ts)
+  grown?: number; // plants only: how grown, 0 to 100 percent
   dist: number; // from the query centre to the nearest point of the bounding box (0 when inside)
 };
 
@@ -219,7 +220,17 @@ export async function ready(b: Bridge, player: string, timeoutMs = 90_000, settl
   }
 }
 
-const NEARBY = PRE + CHARTED + `
+/** How grown a plant is in percent, as hovering it shows; nil for anything else. Reads only. */
+export const GROWN = `
+local function grown(e)
+  if e.type ~= 'plant' then return nil end
+  local all, ready = e.prototype.growth_ticks, e.tick_grown
+  if not all or all <= 0 or not ready then return nil end
+  return math.max(0, math.min(100, math.floor(100 * (1 - (ready - game.tick) / all))))
+end
+`;
+
+const NEARBY = PRE + CHARTED + GROWN + `
 local p, r, surf = A.center or P.position, A.radius, P.surface
 local es = surf.find_entities_filtered{area = {{p.x - r, p.y - r}, {p.x + r, p.y + r}}, type = A.types, name = A.names}
 local out = {}
@@ -242,6 +253,7 @@ for i = 1, math.min(#out, A.limit) do
     direction = e.direction, amount = e.type == 'resource' and e.amount or nil,
     minable = e.minable, dist = math.sqrt(out[i][2]), marked = e.to_be_deconstructed() or nil,
     ghost = e.type == 'entity-ghost' and e.ghost_name or nil,
+    grown = grown(e),
     underground = (e.type == 'underground-belt' or e.type == 'entity-ghost' and e.ghost_type == 'underground-belt') and e.belt_to_ground_type or nil,
     reachable = A.reach and P.character and P.character.can_reach_entity(e) or nil}
 end
@@ -326,7 +338,7 @@ export async function resources(b: Bridge, player: string, box?: Box): Promise<P
   return patches.sort((a, b) => a.resource.localeCompare(b.resource) || b.amount - a.amount);
 }
 
-const ENTITIES = PRE + WHY_LUA + `
+const ENTITIES = PRE + WHY_LUA + GROWN + `
 local p, f, surf, bx = P.position, P.force, P.surface, A.box
 local es = surf.find_entities_filtered{area = {{bx.left_top.x, bx.left_top.y}, {bx.right_bottom.x, bx.right_bottom.y}}, type = A.types, name = A.names}
 local out = {}
@@ -346,6 +358,7 @@ for i = 1, math.min(#out, A.limit) do
   res[i] = {name = e.name, type = e.type, position = e.position, box = e.bounding_box, direction = e.direction,
     amount = e.type == 'resource' and e.amount or nil, minable = e.minable, dist = math.sqrt(out[i][2]), marked = e.to_be_deconstructed() or nil,
     ghost = e.type == 'entity-ghost' and e.ghost_name or nil,
+    grown = grown(e),
     stands = A.why and i <= A.why and e.type == 'inserter' and e.force == f and W.why(e) or nil}
 end
 return #res > 0 and J(res) or '[]'`;

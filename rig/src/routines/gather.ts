@@ -1,4 +1,4 @@
-// Routine gather (rung 2, plain code, no model): collect N of one resource by hand, or mine N rocks or ash trees. It finds the
+// Routine gather (rung 2, plain code, no model): collect N of one resource by hand, or mine N rocks, ash trees or plants of Gleba. It finds the
 // nearest tiles, trees or rocks on screen, walks into reach, holds the mouse on a tile until it is mined out or enough is gained, and moves on.
 // When nothing is on screen it looks at the map for a charted patch (ores) or a group (trees, rocks), or walks on and looks again.
 // Expected situations come back as {ok: false, reason, gathered}; keys and buttons are released on every exit, and an
@@ -9,18 +9,21 @@ import type { Box, Entity, Pos } from '../senses.ts';
 import { loadGameData, type GameData } from '../gamedata.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 
-export const GATHER = { name: 'gather', version: 7 } as const;
+export const GATHER = { name: 'gather', version: 8 } as const;
 /** A source farther than this from where the call began is not walked to: its place and the time of the way are said instead. */
 export const FAR_TILES = 100;
 const WALK_SECONDS_PER_TILE = 0.13;
-export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'calcite', 'wood', 'rock', 'ash-tree'] as const;
+export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'calcite', 'wood', 'rock', 'ash-tree', 'yumako-tree', 'jellystem'] as const;
 export type GatherResource = (typeof GATHER_RESOURCES)[number];
 /** What stands singly instead of lying in a patch. Which entities these are comes from the running game: by an item they give, or by a word of their name. */
-type Loose = { type: 'tree' | 'simple-entity'; gives?: string; word?: string; /** How a text names several. */ many: string; /** `count` is the number of them, not of items. */ pieces: boolean };
+type Loose = { type: 'tree' | 'simple-entity' | 'plant'; gives?: string; word?: string; /** How a text names several. */ many: string; /** `count` is the number of them, not of items. */ pieces: boolean };
 const LOOSE: { [K in GatherResource]?: Loose } = {
   wood: { type: 'tree', gives: 'wood', many: 'trees', pieces: false },
   'ash-tree': { type: 'tree', gives: 'carbon', many: 'ash trees', pieces: true },
   rock: { type: 'simple-entity', word: 'rock', many: 'rocks', pieces: true },
+  // By the fruit: pentapod egg rafts are spawners, never of type plant.
+  'yumako-tree': { type: 'plant', gives: 'yumako', many: 'yumako trees', pieces: true },
+  jellystem: { type: 'plant', gives: 'jellynut', many: 'jellystems', pieces: true },
 };
 /** One kind of tree or rock as the game's own prototypes have it. here: it grows on this planet. */
 export type Kind = { name: string; time: number; gives: string[]; here: boolean };
@@ -69,7 +72,7 @@ export type GatherOptions = {
 };
 /** The nearest source was too far to walk to unasked. */
 export type FarSource = { position: Pos; distance: number; seconds: number };
-type Summary = { resource: string; gathered: number; /** Rocks and ash trees: the items they gave, by name. */ gained?: Record<string, number>; seconds: number; tiles: number; routine: string; version: number } & Losses;
+type Summary = { resource: string; gathered: number; /** Rocks, ash trees and plants: the items they gave, by name. */ gained?: Record<string, number>; /** Plants that were mined before they were fully grown: these give little or nothing. */ not_grown?: { x: number; y: number; grown: number }[]; seconds: number; tiles: number; routine: string; version: number } & Losses;
 /** A call that ran out of time with part of the amount: `missing` is what is still to gather, `next` says how to go on. */
 type Partial = { missing: number; next: string; interrupted?: StopReason };
 export type GatherResult = ({ ok: true } & Summary & Partial) | ({ ok: true } & Summary) | ({ ok: false; reason: string; far?: FarSource } & Summary);
@@ -115,7 +118,7 @@ export function forgetNoTrees(): void { lastNone.clear(); }
 /** Why there is nothing to gather on this planet, and what to do instead. */
 const noneGrow = (resource: string, planet: string): string => (resource === 'wood'
   ? `no wood on ${planet}: no tree that gives wood grows here. ${planet === 'vulcanus' ? 'The trees here are ash trees: gather ash-tree gives carbon (2 each). ' : ''}Bring wood or poles from another planet`
-  : `no ${LOOSE[resource as GatherResource]!.many} on ${planet}${resource === 'ash-tree' ? ': they grow on vulcanus' : ''}`);
+  : `no ${LOOSE[resource as GatherResource]!.many} on ${planet}${resource === 'ash-tree' ? ': they grow on vulcanus' : LOOSE[resource as GatherResource]!.type === 'plant' ? ': they grow on gleba' : ''}`);
 const key = (p: Pos) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const clampTo = (p: Pos, b: Box): Pos => ({ x: Math.max(b.left_top.x, Math.min(b.right_bottom.x, p.x)), y: Math.max(b.left_top.y, Math.min(b.right_bottom.y, p.y)) });
@@ -139,7 +142,8 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   const used = new Set<string>();
   const skip = new Set<string>(); // tiles that could not be selected, reached or mined
   const losses: Losses = {}; // what hand mining took beside its target, or may have
-  const summary = () => ({ ...losses, resource: o.resource, gathered: known, ...(pieces ? { gained } : {}), seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
+  const young: NonNullable<Summary['not_grown']> = []; // plants mined before they were fully grown
+  const summary = () => ({ ...losses, ...(young.length ? { not_grown: young } : {}), resource: o.resource, gathered: known, ...(pieces ? { gained } : {}), seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
   const fail = (reason: string): GatherResult => ({ ok: false, reason, ...summary(), ...(far ? { far } : {}) });
   let far: FarSource | undefined;
   let missed: string | undefined; // the last source that was tried and could not be mined
@@ -365,6 +369,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
       // A rock or ash tree is held until it is gone: crafted items that come in meanwhile do not end the hold.
       const r = await h.mine({ name: t.name, position: t.position }, hold, pieces ? Infinity : o.count - known);
       addLosses(losses, r);
+      if (r.ok && t.grown !== undefined && t.grown < 100) young.push({ x: t.position.x, y: t.position.y, grown: t.grown });
       const came = Object.entries((r as { gained?: Record<string, number> }).gained ?? {}).filter(([n]) => !pieces || items.includes(n));
       const got = pieces ? (r.ok && came.length ? 1 : 0) : came.reduce((a, [, n]) => a + n, 0);
       if (pieces) for (const [n, c] of got ? came : []) gained[n] = (gained[n] ?? 0) + c;
@@ -374,7 +379,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
       if (!r.ok && got === 0) {
         if (r.reason === 'no character') return r.reason;
         const sel = (r as { selected?: { name: string; type: string } | null }).selected;
-        if (r.reason === 'not selectable' && sel && !['resource', 'tree', 'simple-entity'].includes(sel.type)) blockers.add(sel.type === 'character' ? 'character' : sel.name);
+        if (r.reason === 'not selectable' && sel && !['resource', 'tree', 'plant', 'simple-entity'].includes(sel.type)) blockers.add(sel.type === 'character' ? 'character' : sel.name);
         else if (!(await canTake())) return 'inventory full';
         skip.add(key(t.position));
         missed = `${o.resource} at ${Math.round(t.position.x)}, ${Math.round(t.position.y)} could not be mined: ${r.reason}`;

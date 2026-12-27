@@ -3,7 +3,7 @@
 // Facts come from look tools, each paired with the visible gesture a human would make and remembered with an age;
 // the glance tool shows only what the HUD always shows.
 import type { Player } from '../../rig/src/player.ts';
-import { FEW_SLOTS } from '../../rig/src/player.ts';
+import { FEW_SLOTS, PLANT_FRUIT } from '../../rig/src/player.ts';
 import { aboutRange, exactByNature, waitsForAll } from '../../rig/src/transfer-plan.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Box, Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
@@ -370,7 +370,7 @@ export const lookAround: Tool = {
         ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),
         area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, ...areas, ...unclaimed, ...bodies,
         found: v.entities.length, ...countBy(v.entities, (e) => e.name), ...(slots.length ? { module_slots: slots } : {}),
-        entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist), ...(told.has(e) ? { [whyKey(e.stands!)]: whyText(e.stands!) } : {}) })), entities_omitted: list.omitted,
+        entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist), ...(e.grown === undefined ? {} : { grown_percent: e.grown }), ...(told.has(e) ? { [whyKey(e.stands!)]: whyText(e.stands!) } : {}) })), entities_omitted: list.omitted,
         ...(still.length > told.size ? { more_inserters_stand: still.slice(told.size, told.size + 5).map((e) => `${e.position.x},${e.position.y}`).join(' ') + (still.length > told.size + 5 ? ` and ${still.length - told.size - 5} more` : '') } : {}),
         patches: patches.list.map((p) => ({ resource: p.resource, tiles: p.tiles, centroid: pos(p.centroid) })), patches_omitted: patches.omitted,
       };
@@ -807,11 +807,17 @@ export const walkTo: Tool = {
 export const mine: Tool = changing({
   name: 'mine',
   description:
-    'Mine one thing by hand (a tree, rock, ore tile or building) by holding the mouse on it, walking into reach first. Give the name and position as listed by look_around. ' +
-    'Returns what was added to your inventory. Fails with "not found", "not selectable" (something covers it), "out of reach" or "timeout". Ore tiles stay after mining; trees and rocks vanish. ' +
+    'Mine one thing by hand (a tree, yumako-tree or jellystem, rock, ore tile or building) by holding the mouse on it, walking into reach first. Give the name and position as listed by look_around. ' +
+    'Returns what was added to your inventory. Fails with "not found", "not selectable" (something covers it), "out of reach" or "timeout". Ore tiles stay after mining; trees, plants and rocks vanish. A plant gives its fruit (yumako, jellynut); grown_percent says how grown it was, under 100 it gives little or nothing. ' +
     'Mining one thing is slow work: for more than a couple of items use gather, which does the walking and the mining of many tiles in one call.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "iron-ore" or "tree-01".' }, x, y }),
-  run: (h, i) => guardingPower(h, i.name as string, { x: i.x as number, y: i.y as number }, () => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
+  run: (h, i) => guardingPower(h, i.name as string, { x: i.x as number, y: i.y as number }, async () => {
+    const name = i.name as string, position = { x: i.x as number, y: i.y as number };
+    // A plant is looked at first: once mined, how grown it was cannot be read any more.
+    const [plant] = PLANT_FRUIT[name] ? await h.nearby(0.6, { center: position, names: [name], limit: 1 }).catch(() => []) : [];
+    const r = await h.mine({ name, position });
+    return plant?.grown === undefined ? r : { ...r, grown_percent: plant.grown };
+  }),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust an ore tile: its amount and the patch change
 
 /** Slack on top of a routine's own cap in deadlineSeconds: a routine may end a little after its limit (a walk or a look in progress). */
@@ -856,14 +862,15 @@ export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changi
     'Gather a number of one resource by hand in one call: finds the nearest ore tiles, trees or rocks on screen, walks to them, mines tile after tile, ' +
     'and when nothing is in view opens the map to find a charted patch (ores) or a group of trees or rocks, or walks on to look for them. Hand mining is slow (about 30 ore a minute, much faster for wood). The time limit follows the amount (walking, plus 2 s an ore, plus a margin), at most 180 s: one call fits about 80 ore, coal or stone, and 500 wood, a far patch less. ' +
     'For rock and ash-tree count is the number of rocks or trees, and gained says which items they gave: on Vulcanus rocks give iron-ore, copper-ore, stone and tungsten-ore, about 7 s each with the walking (some 25 in one call), an ash tree gives 2 carbon in about 2.5 s (it leaves out ashland-lichen-tree-flaming: mined, that leaves a fire that spreads and kills, so do not mine one yourself); elsewhere rocks give mostly stone, huge ones coal too. ' +
+    'For yumako-tree and jellystem (Gleba) count is the number of plants; a grown one gives 50 fruit, and not_grown names those mined before they were grown, which give little or nothing. ' +
     'On Vulcanus it takes nothing in the area of a living demolisher nor within 10 tiles of one, and walks round them. ' +
     'Prefer it to repeated mine calls whenever you need more than a couple of items. Returns how many were gathered (as the inventory shows), the seconds used and the tiles mined. ' +
     'When time runs out with part of the amount it still succeeds: gathered, missing and next say how to go on (call again for the rest). Fails with a reason such as "no iron-ore charted near here", "mining keeps failing" or nothing mined at all; it can stop a little after the limit. ' +
     'It takes nothing near a known nest or worm, and walks to nothing over 100 tiles off: it answers where that is instead. ' +
     'A count that hand mining cannot reach in max_seconds (2 s an ore, wood 4 a second) is refused with the largest that fits; after "no trees in view" asking for wood again nearby fails at once.',
   input_schema: schema({
-    resource: { type: 'string', enum: [...GATHER_RESOURCES], description: 'What to gather: iron-ore, copper-ore, coal, stone, calcite, wood from trees, rock (big and huge rocks), or ash-tree (the trees of Vulcanus, for carbon; there is no wood there).' },
-    count: bounded({ type: 'integer', description: 'How many items to gather; for rock and ash-tree how many rocks or trees.' }, 1, 500),
+    resource: { type: 'string', enum: [...GATHER_RESOURCES], description: 'What to gather: iron-ore, copper-ore, coal, stone, calcite, wood from trees, rock (big and huge rocks), ash-tree (the trees of Vulcanus, for carbon; there is no wood there), or yumako-tree or jellystem (the plants of Gleba, for yumako or jellynut).' },
+    count: bounded({ type: 'integer', description: 'How many items to gather; for rock, ash-tree, yumako-tree and jellystem how many of them.' }, 1, 500),
     max_seconds: bounded({ type: 'integer', description: 'Upper limit in seconds; the call may end sooner, as the amount needs. Default 180.' }, 5, 180),
   }, ['resource', 'count']),
   routine: { name: GATHER.name, version: GATHER.version },

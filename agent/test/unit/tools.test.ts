@@ -936,3 +936,15 @@ test('pick_up_entity: a belt the agent placed itself is still asked about for wh
   const r = await run('pick_up_entity', f.hands, { ...INSERTER, name: 'transport-belt' });
   assert.match(r.reason, /^not done yet: machines live on the belt/);
 });
+
+test('mine says how grown a plant was, looked at before it is gone; other things are not looked up', async () => {
+  const calls: string[] = [];
+  const hands = {
+    looks: { memory: new LookMemory(), changed: () => {} },
+    nearby: async (_r: number, o: { names: string[] }) => { calls.push(`look ${o.names[0]}`); return [{ name: o.names[0], grown: 40 }]; },
+    mine: async (t: { name: string }) => { calls.push(`mine ${t.name}`); return { ok: true, gained: {} }; },
+  };
+  assert.equal((await run('mine', hands, { name: 'yumako-tree', x: 1, y: 2 })).grown_percent, 40);
+  assert.equal((await run('mine', hands, { name: 'tree-01', x: 1, y: 2 })).grown_percent, undefined);
+  assert.deepEqual(calls, ['look yumako-tree', 'mine yumako-tree', 'mine tree-01']);
+});
