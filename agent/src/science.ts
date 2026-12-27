@@ -134,7 +134,7 @@ export function machineFacts(memory: Memory, tick: number): Hovered[] {
 /** What the line of the whole team is made with: its record, the packs a technology takes, and how many of these items lie in store on Nauvis (undefined: not to be read now). */
 export type TeamLook = { record: SwitchRecord; /** The research box at the top right of the screen; null: none runs; undefined: not to be read now. */ current?: () => Promise<{ name: string; progress?: number } | null | undefined>; packs: (tech: string) => Record<string, number> | undefined; stock: (items: string[]) => Promise<Record<string, number> | undefined> };
 export type ScienceJob = { text: string; done: () => Promise<void> };
-export type ScienceDuty = { line: () => Promise<string | undefined>; /** A pack of the running research is about to end: said once, to the agent who can act. */ notice: () => Promise<string | undefined>; /** What is used up next on this planet, in words. */ runsOut: () => Promise<string | undefined>; job: () => Promise<ScienceJob | undefined> };
+export type ScienceDuty = { line: () => Promise<string | undefined>; /** A pack of the running research is about to end: said once, to the agent who can act. */ notice: () => Promise<string | undefined>; /** What is used up next on this planet, in words. */ runsOut: () => Promise<string | undefined>; job: () => Promise<ScienceJob | undefined>; /** The pack that the line names. */ short: () => Promise<string | undefined> };
 
 type Run = Running & { progress?: number };
 const runOf = (c: { name: string; progress?: number }) => ({ name: c.name, ...(c.progress === undefined ? {} : { progress: c.progress }) });
@@ -209,7 +209,7 @@ const goneUnsure = (e: PackEnd, look: number, tick: number): boolean => e.min !=
 const endsSaid = (e: PackEnd | undefined): string => (e?.min === undefined ? '' : e.none ? `. ${goneSaid(e.pack)}`
   : `. First to run out: ${e.pack}, in ${Math.floor(e.min)} min (${Math.round(e.left)} in store, chests and labs, ${Math.round(e.used * 10) / 10} used a minute) unless a ship brings more`);
 
-export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold' | 'planets' | 'chests'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void>; /** The line all agents share. Absent: each has its own looks only. */ team?: TeamLook }): ScienceDuty {
+export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold' | 'planets' | 'chests'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** What holds the own makers of a pack, from the last look (supply-duty.ts). */ held?: (pack: string) => string | undefined; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void>; /** The line all agents share. Absent: each has its own looks only. */ team?: TeamLook }): ScienceDuty {
   const home = (): boolean => (o.memory.surface ?? HOME) === HOME;
   /** The packs and their parts in this planet's store; undefined: not to be read now. */
   const storeStock = (packs: Record<string, number>, from: (item: string) => string | undefined) => {
@@ -353,7 +353,11 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
   };
   return {
     notice: () => notice().catch(() => undefined), // the record is busy: the next step asks again
-    line: async () => (await say(await now()))?.line,
+    short: async () => { const step = (await say(await now()))?.step; return step && PACK.test(step) ? step : undefined; },
+    line: async () => {
+      const s = await say(await now()), makers = s?.step && PACK.test(s.step) ? o.held?.(s.step) : undefined;
+      return makers ? `science: ${s!.step}: ${makers}. ${s!.line.replace(/^science: /, '')}` : s?.line;
+    },
     runsOut: async () => {
       if (home()) { const s = await shared().catch(() => undefined); if (s?.flow) return runsOutNext(s.flow); }
       const tick = await o.tick(), p = o.memory.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 });

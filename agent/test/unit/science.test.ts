@@ -77,6 +77,17 @@ test('the science line asks the board where an item is made', async () => {
   assert.match((await duty.line())!, /plastic-bar comes from vulcanus, bring it by ship/);
 });
 
+test('the science line says first what holds the makers of the pack it names', async () => {
+  const memory = new Memory(), at = { tick: 100, wall: 0 };
+  for (const h of [...many(4, 'lab', 'missing_science_packs'), ...many(3, 'assembling-machine', 'item_ingredient_shortage', 'production-science-pack')]) memory.remember('at', `${h.position!.x},${h.position!.y}`, h, at);
+  const asked: string[] = [];
+  const duty = scienceDuty({ agent: 'a1', memory, tick: async () => 100, ingredients: () => [], board: { takeScienceJob: async () => true, endScienceJob: async () => {} } as never,
+    held: (pack) => (asked.push(pack), '1 of 3 makers stand FULL: belt at 1,2 is full') });
+  assert.equal(await duty.short(), 'production-science-pack');
+  assert.match((await duty.line())!, /^science: production-science-pack: 1 of 3 makers stand FULL: belt at 1,2 is full\. production-science-pack holds it back/);
+  assert.deepEqual(asked, ['production-science-pack']);
+});
+
 test('a healthy factory has no job, nor has one without science', () => {
   const s = science({ ingredients, rows: rows(made, 30), machines: [...many(10, 'lab', 'working'), ...many(12, 'assembling-machine', 'working', 'logistic-science-pack')] })!;
   assert.equal(s.step, undefined);

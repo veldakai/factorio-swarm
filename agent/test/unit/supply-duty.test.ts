@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { minutesLeft, stopsOf, supplyDuty, type SupplyRow } from '../../src/supply-duty.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
+import { HELD_MAX, heldText, type Held } from '../../src/held-makers.ts';
 
 function rig(dir: string, agent: string, surface: string, clock: { ms: number }, claims = new Map<string, { by: string; until: number }>()) {
   let looks = 0;
@@ -148,4 +149,58 @@ test('what stops: through a fluid, recycling left out', () => {
   const recipes = Object.fromEntries([['molten', ['calcite'], ['molten-iron']], ['plate', ['molten-iron'], ['iron-plate']], ['x-recycling', ['calcite'], ['stone']]]
     .map(([name, i, o]) => [name, { name: name as string, categories: [], time: 1, ingredients: (i as string[]).map(p), results: (o as string[]).map(p) }]));
   assert.deepEqual(stopsOf(recipes, 'calcite', new Set(['iron-plate', 'stone'])), ['iron-plate']);
+});
+
+const makers = (full: number, of: number, rest = 'working', lacks: string[] = []): Held['makers'] =>
+  Array.from({ length: of }, (_, i) => ({ name: 'assembling-machine-2', x: i * 4, y: 172.5, status: i < full ? 'full_output' : rest, lacks: i < full ? [] : lacks }));
+const chest = (item: string, o: { name: string; x: number; y: number; bar?: number; mode?: string; robots?: boolean }, n: number): Held['stops'][number] =>
+  ({ full: true, item, at: { k: 'chest', has: [], feeds: [], ...o }, machines: Array.from({ length: n }, () => ({ name: 'assembling-machine-2', x: 0, y: 0 })) });
+
+test('automation science: the belt ends in a provider chest limited to one slot', () => {
+  const r: Held = { makers: makers(8, 10), stops: [chest('automation-science-pack', { name: 'passive-provider-chest', x: 27.5, y: 112.5, bar: 1, mode: 'passive-provider', robots: true }, 8)] };
+  assert.equal(heldText('automation-science-pack', r), '8 of 10 makers stand FULL: automation-science-pack goes into passive-provider-chest 27.5,112.5, limited to 1 slot, nobody asks the robots for more: raise the limit (limit_chest)');
+});
+
+test('chemical science: the full belt leads nowhere the robots reach', () => {
+  const r: Held = { makers: makers(5, 5), stops: [{ full: true, item: 'chemical-science-pack', at: { k: 'off', name: 'transport-belt', x: 80.5, y: 172.5 }, machines: [] }] };
+  assert.equal(heldText('chemical-science-pack', r), '5 of 5 makers stand FULL: belt at 80.5,172.5 is full: it ends there, no inserter takes chemical-science-pack from it');
+  r.stops = [chest('chemical-science-pack', { name: 'storage-chest', x: 80.5, y: 172.5, mode: 'storage' }, 5)];
+  assert.match(heldText('chemical-science-pack', r), /storage-chest 80\.5,172\.5, no robots reach it: cover it with a roboport$/);
+});
+
+test('rocket fuel: a plain chest limited to two slots, and a second cause of at most two', () => {
+  const r: Held = { makers: makers(1, 3, 'item_ingredient_shortage', ['solid-fuel']), stops: [chest('rocket-fuel', { name: 'iron-chest', x: -125.5, y: 135.5, bar: 2 }, 1)] };
+  const text = heldText('rocket-fuel', r);
+  assert.equal(text, '1 of 3 makers stand FULL: rocket-fuel goes into iron-chest -125.5,135.5, limited to 2 slots, no robot takes from it: use a passive-provider-chest or raise the limit (limit_chest); 2 of 3 wait for solid-fuel');
+  r.stops.push(chest('rocket-fuel', { name: 'iron-chest', x: -130.5, y: 135.5 }, 1));
+  assert.ok(heldText('rocket-fuel', r).length <= HELD_MAX);
+  assert.doesNotMatch(heldText('rocket-fuel', r), /wait for/);
+});
+
+test('all makers work: nothing is added; waiting ones are named', () => {
+  assert.equal(heldText('rocket-fuel', { makers: makers(0, 3), stops: [] }), '');
+  assert.equal(heldText('rocket-fuel', undefined), '');
+  assert.equal(heldText('rocket-fuel', { makers: makers(0, 3, 'item_ingredient_shortage', ['solid-fuel']), stops: [] }), '3 of 3 makers wait for solid-fuel');
+});
+
+test('the line of a short item says the full makers first; the pack that science names is looked at and kept', async () => {
+  const dir = tmp(), clock = { ms: 1_000_000 }, looked: string[] = [], said: string[] = [];
+  const full: Held = { makers: makers(1, 3), stops: [chest('rocket-fuel', { name: 'iron-chest', x: -125.5, y: 135.5, bar: 2 }, 1)] };
+  const duty = supplyDuty({
+    agent: 'a', dir, game: 'g', surface: () => 'nauvis', tick: async () => 0, now: () => clock.ms,
+    board: { claimFuel: async (_by, keys) => keys, message: async (_f, _t, text) => { said.push(text); return {} as never; } },
+    rows: async () => [{ item: 'rocket-fuel', made: 0, used: 4 }], store: async () => ({ 'rocket-fuel': 40 }),
+    short: async () => 'automation-science-pack',
+    held: async (item) => (looked.push(item), item === 'rocket-fuel' ? full : { makers: makers(8, 10), stops: [] }),
+  });
+  fs.writeFileSync(path.join(dir, 'supply-nauvis.json'), JSON.stringify({ game: 'g', agent: 'a', at: 0, rows: [], said: { 'rocket-fuel': { step: 0, had: true } } }));
+  await duty.watch();
+  assert.ok(said[0]!.startsWith('Running out: rocket-fuel on nauvis: 1 of 3 makers stand FULL: rocket-fuel goes into iron-chest -125.5,135.5'), said[0]);
+  assert.deepEqual(looked, ['rocket-fuel', 'automation-science-pack']);
+  assert.equal(duty.held('automation-science-pack'), '8 of 10 makers stand FULL: automation-science-pack is not taken from them');
+  clock.ms += 3 * MIN;
+  await duty.watch();
+  assert.equal(looked.length, 2); // not looked at again so soon
+  clock.ms += 16 * MIN;
+  assert.equal(duty.held('rocket-fuel'), undefined); // old
 });

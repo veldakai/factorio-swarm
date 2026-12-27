@@ -87,6 +87,8 @@ import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { drillDuty, drillHandsOf } from './drill-duty.ts';
 import { fallDuty, fallHandsOf, fallWorker } from './fall-duty.ts';
 import { stopsOf, supplyDuty } from './supply-duty.ts';
+import { lookAtHeld, type Held } from './held-makers.ts';
+import type { FieldHands } from '../../rig/src/ore-falls.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { TeamNests, useNests } from './losses-nests.ts';
 import { checkNests, freshTurrets, nestsFor, outlineTurrets, turrets as teamTurrets, turretsSeen, turretsShown, useWalkNests } from './walk-nests.ts';
@@ -409,10 +411,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     return Object.fromEntries(items.filter((i) => !fluids.has(i)).map((i) => [i, inStore(v, i) + plain.reduce((s, c) => s + (c.items[i] ?? 0), 0)]));
   };
   let science: ScienceDuty | undefined;
+  let heldMakers: ((pack: string) => string | undefined) | undefined; // supply-duty.ts, made with the charter's duties below
   if (a.team && d.board && conn.memory && conn.tick) {
     const recipes = loadGameData().recipes;
     science = scienceDuty({ agent: a.agent, board: d.board, memory: conn.memory, tick: conn.tick, look: () => coldLook(['10m']),
-      ingredients: (item) => (recipes[item]?.ingredients ?? []).map((i) => i.name),
+      ingredients: (item) => (recipes[item]?.ingredients ?? []).map((i) => i.name), held: (pack) => heldMakers?.(pack),
       team: { record: (f) => d.board!.researchRecord(f), current: async () => (await researchGlance(powerHands(hands) as unknown as Player)).current, packs: (tech) => { const l = loadGameData().techs[tech]?.packs; return l?.length ? Object.fromEntries(l) : undefined; },
         stock: planetStock } });
   }
@@ -739,12 +742,20 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const supplyError = duty.failed('material stores'), supplyTold = (e: unknown) => { supplyError(e); };
       const supply = team_ && conn.memory ? supplyDuty({ agent: a.agent, board: team_, dir: team_.dir, game: gameId ?? '', surface: () => conn.memory!.surface, tick: conn.tick!, store: planetStock,
         stops: (item, made) => stopsOf(loadGameData().recipes, item, made),
+        short: async () => science?.short().catch(() => undefined),
+        // the look at the makers of a short item opens the map, so only when hands and screen are free, as the window is
+        held: async (item) => {
+          let got: Held | undefined;
+          await quietLook(async () => { got = await lookAtHeld(powerHands(hands) as unknown as FieldHands, item); })(['10m']).catch(supplyError);
+          return got;
+        },
         rows: async () => {
           let got: { item: string; made: number; used: number }[] | undefined;
           await quietLook(async () => { const v = await hands.looks.production('10m'); if (v.ok) got = v.value.rows.map((r) => ({ item: r.item, made: r.produced, used: r.consumed })); else supplyError(new Error(v.reason)); })(['10m']);
           return got;
         } }) : undefined;
       supplyTools = supply?.tools;
+      heldMakers = supply?.held;
       if (dry && falls) { moves.push(dry.moved, falls.moved); drillLine = async () => { return (await dry.offer().catch(() => undefined)) ?? falls.offer().catch(fallTold); }; }
       // the look is nobody's job: the holder of the combat role takes it too, so that a planet where it is alone is watched
       if (supply) { moves.push(supply.moved); supplyLook = () => supply.watch().catch(supplyTold); }

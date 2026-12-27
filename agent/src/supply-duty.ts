@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Recipe } from '../../rig/src/gamedata.ts';
 import type { Board } from './board.ts';
+import { HELD_MAX, heldText, type Held } from './held-makers.ts';
 import type { ToolRegistry, ToolResult } from './tools.ts';
 
 /** How often the team looks, on each planet, and how often one agent asks for the turn. */
@@ -20,13 +21,15 @@ export const SAME_MS = 20 * 60_000;
 export const SWING = 0.95;
 /** A store that stayed below EMPTY_MIN minutes this long is carried straight on by the robots: the same. */
 export const EMPTY_MIN = 5, EMPTY_MS = 30 * 60_000;
+/** The makers of the pack that science names are looked at again after this. */
+export const SHORT_MS = 9 * 60_000;
 /** A reading older than this says nothing of now: of another planet, and for how long a store stayed low. */
 export const OLD_MS = 15 * 60_000;
 const LINES = 3, ROWS = 12, FILE = /^supply-([a-z0-9-]+)\.json$/;
 
 export type SupplyRow = { item: string; made: number; used: number; /** undefined: not to be read. */ store?: number };
 type Said = { step: 0 | 1 | 2; at?: number; /** When the line below URGENT_MIN was last said. */ urgent?: number; /** Some of it was in store once. */ had?: true; /** Below EMPTY_MIN since. */ low?: number };
-type Page = { game: string; agent: string; at: number; rows: SupplyRow[]; said: Record<string, Said> };
+type Page = { game: string; agent: string; at: number; rows: SupplyRow[]; said: Record<string, Said>; /** What the last look at an item's makers said. */ held?: Record<string, { at: number; text: string }> };
 
 /** Minutes until the store is used up; undefined: it does not run down, or the store is unknown. */
 export const minutesLeft = (r: SupplyRow): number | undefined => (r.store === undefined || r.used <= r.made ? undefined : r.store / (r.used - r.made));
@@ -47,6 +50,10 @@ export type SupplyOptions = {
   /** How many of these lie in store on this planet; undefined, or an item left out: not known. */
   store: (items: string[]) => Promise<Record<string, number> | undefined>;
   stops?: (item: string, made: Set<string>) => string[];
+  /** The own makers of the item, looked at on the map (held-makers.ts); undefined: none here, or no look now. */
+  held?: (item: string) => Promise<Held | undefined>;
+  /** The pack that science names as short. */
+  short?: () => Promise<string | undefined>;
 };
 
 export function supplyDuty(o: SupplyOptions) {
@@ -108,16 +115,33 @@ export function supplyDuty(o: SupplyOptions) {
       if (step > s.step && (before === undefined || at - before >= SAME_MS)) due.push({ row, min, step: step as 1 | 2 });
     }
     const told = due.sort((a, b) => a.min - b.min).slice(0, LINES);
+    const held: NonNullable<Page['held']> = { ...had?.held };
+    let room = HELD_MAX;
+    /** Looks at the item's makers and keeps the words; no look now: nothing is kept. */
+    const lookAt = async (item: string, max: number): Promise<string> => {
+      const r = await o.held?.(item);
+      if (!r || surface !== o.surface()) return '';
+      held[item] = { at, text: heldText(item, r) };
+      return heldText(item, r, max);
+    };
+    const makers = new Map<string, string>();
+    for (const { row } of told) {
+      const text = await lookAt(row.item, room - 2);
+      if (text) { makers.set(row.item, `${text}. `); room -= text.length + 2; }
+    }
+    const short = await o.short?.();
+    if (short && !told.some((t) => t.row.item === short) && !(held[short] && at - held[short]!.at < SHORT_MS)) await lookAt(short, HELD_MAX);
+    if (surface !== o.surface()) return;
     if (told.length) {
       const made = new Set(flows.filter((r) => r.made > 0).map((r) => r.item));
       const text = told.map(({ row, min }) => {
         const stops = o.stops?.(row.item, made) ?? [];
-        return `${row.item} on ${surface}: ${num(row.store!)} in store in all nets and chests, makes ${num(row.made)}, uses ${num(row.used)} a minute, ${Math.floor(min)} min left${stops.length ? `; then ${stops.join(', ')} stop` : ''}.${elsewhere(row.item, surface)}`;
+        return `${row.item} on ${surface}: ${makers.get(row.item) ?? ''}${num(row.store!)} in store in all nets and chests, makes ${num(row.made)}, uses ${num(row.used)} a minute, ${Math.floor(min)} min left${stops.length ? `; then ${stops.join(', ')} stop` : ''}.${elsewhere(row.item, surface)}`;
       }).join(' ');
       await o.board.message(o.agent, 'all', `${told.some((t) => t.step === 2) ? 'Running out now' : 'Running out'}: ${text}`, await o.tick(), true);
       for (const t of told) said[t.row.item] = { ...said[t.row.item]!, step: t.step, at, ...(t.step === 2 ? { urgent: at } : {}) };
     }
-    write(surface, { game: o.game, agent: o.agent, at, rows, said });
+    write(surface, { game: o.game, agent: o.agent, at, rows, said, held });
   }
 
   /** The last reading of this planet, the shortest first; undefined: there is none. */
@@ -127,6 +151,18 @@ export function supplyDuty(o: SupplyOptions) {
     const left = (r: SupplyRow) => minutesLeft(r) ?? Infinity;
     const rows = p.rows.filter((r) => r.store !== undefined).sort((a, b) => left(a) - left(b)).slice(0, ROWS);
     return { read_minutes_ago: Math.round((now() - p.at) / 60_000), rows: rows.map((r) => ({ item: r.item, made: r.made, used: r.used, store: r.store, minutes_left: minutesLeft(r) === undefined ? 'not falling' : Math.floor(left(r)) })) };
+  }
+
+  /** What the last look at the makers of the item said, this planet's before another's; undefined: nothing to add. */
+  function held(item: string): string | undefined {
+    const here = o.surface();
+    let others: string[] = [];
+    try { others = fs.readdirSync(o.dir).flatMap((n) => n.match(FILE)?.[1] ?? []).filter((s) => s !== here); } catch { /* no directory yet: this planet's page says it */ }
+    for (const surface of [here, ...others]) {
+      const h = read(surface)?.held?.[item];
+      if (h && now() - h.at <= OLD_MS && h.text) return surface === here ? h.text : `on ${surface} ${h.text}`;
+    }
+    return undefined;
   }
 
   /** The same tools, look_production with the table of this planet's stores. */
@@ -140,5 +176,5 @@ export function supplyDuty(o: SupplyOptions) {
       } });
   }
 
-  return { watch, table, tools, /** The agent is on another surface. */ moved: () => { asked = -Infinity; } };
+  return { watch, table, held, tools, /** The agent is on another surface. */ moved: () => { asked = -Infinity; } };
 }

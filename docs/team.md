@@ -505,6 +505,7 @@ all networks of the planet: a shortage in one network can be hidden by what lies
 | Told | To all, when store / (used - made) is under 20 minutes; once more under 8. Then silent until it lasted over 30 |
 | Line | Item, planet, store, made, used, minutes left, what stops (from the recipes), and another planet that has it with its agent. At most 3 materials, the shortest first; the same step for the same one not twice in 20 minutes, also after a refill |
 | Left out | Made at least 95 % of use; a store under 5 minutes of use for half an hour; never seen in store (belts, pipes); a store that cannot be read |
+| Makers | For a told item, and every 9 minutes for the pack science names: the map is opened at its makers. At most two causes, 300 characters in all, put first: how many stand full and what takes the output (chest, limit, robots, or belt), else what they wait for. The science line shows the last look (15 minutes) |
 | Table | `look_production` adds `material_stores`: at most 12 materials of this planet, the shortest first |
 | Kept | `supply-PLANET.json` in the team's directory, for one game |
 
