@@ -3248,8 +3248,9 @@
         {
           "id": "supply-table-1",
           "title": "Supply table for the lead and the agents: made, used, store on all planets, minutes left, sorted",
-          "state": "todo",
-          "changed": "2026-12-27"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "second round: watch combat-only planets, honest store line, renewal and repeat fixes"
         },
         {
           "id": "trace-goals-time-1",
@@ -3323,9 +3324,11 @@
         {
           "id": "shore-shallow-water-1",
           "title": "look_shore and setup_power see shallow water (gleba): 3,161 pump places round kit's base, tool said none",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "reviewing shore water detection"
+          "note": "reviewing shore water detection",
+          "loadable": true,
+          "loadableAt": "9bc359c93e33cf5dfd5f8cf103f47fde37cf2285"
         },
         {
           "id": "blocked-belt-fuel-lane-1",
