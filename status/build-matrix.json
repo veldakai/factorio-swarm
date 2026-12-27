@@ -3239,9 +3239,11 @@
         {
           "id": "ore-alarm-calmer-1",
           "title": "The Ore fall alarm speaks once per field and only when all ore falls 5 % for 5 minutes (141 of 298 board messages in 96 minutes)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "simulating main vs ore-alarm-calmer-3"
+          "note": "simulating main vs ore-alarm-calmer-3",
+          "loadable": true,
+          "loadableAt": "bd7a227c0fed1c3a8d3866115ab3b0284572bdff"
         },
         {
           "id": "supply-table-1",
@@ -3269,7 +3271,7 @@
           "title": "Alarm before a dark night: batteries would run empty before dawn at the present use, and reactors at 999 degrees with too few exchangers are named",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "review findings; the line before named the wrong agent type"
+          "note": "review of power-forecast-4"
         },
         {
           "id": "ship-leg-magazines-1",
@@ -3280,6 +3282,24 @@
         {
           "id": "robot-circle-1",
           "title": "Sense: goods that robots carry in a circle (requester chest, belt, storage chest) and the biggest robot flows; alarm when no logistic robot is free for 10 minutes",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "cut-build-stays-1",
+          "title": "A build cut off by a NOW order stays on the board as an open rest and is offered again (Vulcanus coal belt 27 Dec 05:44)",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "packs-short-look-1",
+          "title": "science-gap: for each pack used faster than made, name its machines that stand and why (five blue machines on full output, 27 Dec)",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "project-reaches-busy-1",
+          "title": "A project open for 10 minutes that is a brake (robots short) reaches the agent of that planet although they have an order, and the lead",
           "state": "todo",
           "changed": "2026-12-27"
         }
