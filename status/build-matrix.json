@@ -3449,7 +3449,15 @@
           "title": "A supply warning repeats while the shortage lasts; fuel for power comes first",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "supply warning repeats while short"
+          "note": "reviewing 3b25795..c6ea092",
+          "loadable": false
+        },
+        {
+          "id": "supply-warning-repeat-2",
+          "title": "Only reactor fuel repeats, and the agent on that planet sees it itself",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "only reactor fuel repeats; own agent sees the fuel line"
         }
       ]
     },
