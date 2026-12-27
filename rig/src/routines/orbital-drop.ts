@@ -7,7 +7,7 @@ import { platformView, wait, type ViewHands, type ViewResult } from './platform-
 import type { Player } from '../player.ts';
 import type { Pos } from '../senses.ts';
 
-export const ORBITAL_DROP = { name: 'orbital_drop', version: 1 } as const;
+export const ORBITAL_DROP = { name: 'orbital_drop', version: 2 } as const;
 /** What a call may take, and when it stops moving more by itself: the last pod still has to leave and the view to be closed. */
 export const DROP_SECONDS = 60;
 const MOVING_MS = 35_000;
@@ -22,7 +22,9 @@ export type Stack = { slot: number; name: string; count: number };
 /** The open hub window: its inventory and its drop slots. free: empty slots. */
 export type Hub = { size: number; free: number; stacks: Stack[]; dropSize: number; drop: Stack[] };
 /** Where a pod from this planet's orbit comes down: a landing pad of the own side, else near the spawn point. */
-export type Landing = { pads: Pos[]; spawn: Pos | null };
+export type Landing = { pads: Pos[]; spawn: Pos | null; /** What the windows of those pads show; a pad that could not be read is not in it. */ stores?: PadStore[] };
+/** slots: how many slots the item holds; room: how many more of it fit into its part-filled ones. */
+export type PadStore = Pos & { size: number; free: number; items: { name: string; slots: number; count: number; room: number }[] };
 
 export type DropHands = ViewHands & Pick<Player, 'wheel'>;
 export type DropOptions = { platform?: string; item?: string; count?: number; dryRun?: boolean };
@@ -31,7 +33,7 @@ export type DropResult = ViewResult & {
   /** What went into the drop slots in this call. */
   sent?: Record<string, number>;
   hub?: Record<string, number>; hub_slots?: { free: number; of: number }; drop_slots?: Record<string, number>;
-  planet?: string; landing_pad?: Pos; note?: string;
+  planet?: string; landing_pad?: Pos; note?: string; /** The landing pad has no free slot, or one does not hold up yet. */ warning?: string;
 };
 
 const HUB = `local P = game.get_player(A.player)
@@ -56,12 +58,27 @@ const LANDING = `local P = game.get_player(A.player)
 local q = game.planets[A.planet]
 local s = q and q.surface
 if not s then return '{}' end
-local pads = {}
-for _, e in ipairs(s.find_entities_filtered{type = 'cargo-landing-pad', force = P.force}) do pads[#pads+1] = e.position end
-return helpers.table_to_json{pads = pads, spawn = P.force.get_spawn_position(s)}`;
+local pads, stores = {}, {}
+for _, e in ipairs(s.find_entities_filtered{type = 'cargo-landing-pad', force = P.force}) do
+  pads[#pads+1] = e.position
+  local iv = e.get_inventory(defines.inventory.cargo_landing_pad_main)
+  if iv then
+    local by, items = {}, {}
+    for i = 1, #iv do
+      local k = iv[i]
+      if k.valid_for_read then
+        local x = by[k.name]
+        if not x then x = {name = k.name, slots = 0, count = 0, room = 0} by[k.name] = x items[#items+1] = x end
+        x.slots, x.count, x.room = x.slots + 1, x.count + k.count, x.room + prototypes.item[k.name].stack_size - k.count
+      end
+    end
+    stores[#stores+1] = {x = e.position.x, y = e.position.y, size = #iv, free = iv.count_empty_stacks(false, false), items = items}
+  end
+end
+return helpers.table_to_json{pads = pads, stores = stores, spawn = P.force.get_spawn_position(s)}`;
 export async function readLanding(h: Pick<Player, 'bridge' | 'name'>, planet: string): Promise<Landing> {
   const r = await senses.query(h.bridge, LANDING, { player: h.name, planet });
-  return { pads: list(r.pads), spawn: r.spawn ?? null };
+  return { pads: list(r.pads), spawn: r.spawn ?? null, stores: list<PadStore>(r.stores).map((p) => ({ ...p, items: list(p.items) })) };
 }
 
 export const totals = (stacks: { name: string; count: number }[]): Record<string, number> => {
@@ -96,6 +113,19 @@ export function landing(planet: string, l: Landing): string {
 /** The hub lacks the item: a platform sends down by itself what a landing pad requests, so it may be there already. */
 export const mayBeDown = (item: string, l: Landing): string => (item && l.pads.length
   ? `${item} may be in the ${PAD} at ${at(l.pads[0])} already: a ship sends down by itself what the pad requests (pad_request with an empty item shows what the pad holds)` : '');
+/** Said when every landing pad there was read and none has a free slot, else ''. */
+export function fullPad(planet: string, l: Landing): string {
+  const s = l.stores ?? [];
+  if (!s.length || s.length !== l.pads.length || s.some((p) => p.free !== 0)) return '';
+  return s.map((p) => {
+    const most = [...p.items].sort((a, b) => b.slots - a.slots).slice(0, 3).map((x) => `${x.count} ${x.name} in ${x.slots} slots`).join(', ');
+    return `the ${PAD} on ${planet} at ${at(p)} has 0 of ${p.size} slots free${most ? `, most of them hold ${most}` : ''}`;
+  }).join('; ');
+}
+/** A full pad still takes more of an item whose stack is not full. */
+const roomFor = (l: Landing, item: string): boolean => (l.stores ?? []).some((p) => p.items.some((x) => x.name === item && x.room > 0));
+const EMPTY_PAD = 'let requester chests or a hand take them out of the pad, then call again';
+const LEFT_BEHIND = 'a ship that leaves takes them along';
 /** How to get at what came down. */
 export const pickUp = (planet: string, l: Landing): string => (l.pads.length
   ? `take_from the ${PAD} at ${at(l.pads[0])}`
@@ -146,15 +176,18 @@ export async function orbitalDrop(h: DropHands, o: DropOptions): Promise<DropRes
     if (!(await until(() => readHub(h), (x) => x !== null, 2000)).held) refuse('the hub window did not open. Next: call again');
     let b = await hub();
     show(b);
+    const full = fullPad(planet, land), shut = !!full && !roomFor(land, item);
+    if (full) res.warning = full;
     const has = count(b.stacks, item);
-    const state = `hub of ${platform.name} over ${planet}: ${b.free} of ${b.size} slots free, holds ${words(res.hub!)}; drop slots: ${b.drop.length ? words(res.drop_slots!) : 'empty'}`;
+    const state = `hub of ${platform.name} over ${planet}: ${b.free} of ${b.size} slots free, holds ${words(res.hub!)}; drop slots: ${b.drop.length ? words(res.drop_slots!) : 'empty'}${full ? `; ${full}` : ''}`;
     if (o.dryRun) {
       res.line = `${state}. A pod would land in ${landing(planet, land)}`;
-      res.next = has ? `call orbital_drop with dry_run false to send ${item} down` : ['call orbital_drop with an item the hub holds and dry_run false', mayBeDown(item, land)].filter(Boolean).join('; ');
+      res.next = full && (!item || shut) ? EMPTY_PAD : has ? `call orbital_drop with dry_run false to send ${item} down` : ['call orbital_drop with an item the hub holds and dry_run false', mayBeDown(item, land)].filter(Boolean).join('; ');
       res.ok = true;
       return;
     }
     if (!has) refuse(`${item ? `no ${item} in the ${state}` : `no item named; ${state}`}. Next: ${[mayBeDown(item, land), 'call again with an item the hub holds'].filter(Boolean).join('; or ')}`);
+    if (shut) refuse(`nothing went down (clicked nothing): ${state}${b.drop.length ? `; what is in the drop slots has not gone down, ${LEFT_BEHIND}` : ''}. Next: ${EMPTY_PAD}`);
 
     // Full drop slots that no pod takes stay so for minutes: said before anything is clicked. A pod about to leave gets a moment.
     if (b.drop.length >= b.dropSize && !(await until(hub, (x) => x.drop.length < x.dropSize, POD_MS)).held) {
@@ -202,7 +235,13 @@ export async function orbitalDrop(h: DropHands, o: DropOptions): Promise<DropRes
     const left = count(b.stacks, item);
     if (!gone) refuse(`nothing went down: ${stuck || 'the time ran out'}; ${state}. Next: call with dry_run true and look; when it stays so, tell a person`);
     if (asked !== Infinity && gone > asked) res.note = [`${gone} instead of ${asked}: only whole stacks go into the drop slots`, res.note].filter(Boolean).join('; ');
-    res.line = `${gone} ${item} ${last!.held ? 'went down' : 'moved into the drop slots, but the last cargo pod has not left yet,'} from ${platform.name}; the hub has ${b.free} of ${b.size} slots free now${left ? ` and still holds ${left} ${item}` : ''}. It lands in about ${LANDING_SECONDS} s in ${landing(planet, land)}`;
+    const waiting = count(b.drop, item);
+    if (waiting) {
+      const now = fullPad(planet, await readLanding(h, planet));
+      if (now) res.warning = now;
+      refuse(`not done: ${gone} ${item} moved into the drop slots of ${platform.name}, but ${waiting} are still in them and no cargo pod has taken them; ${LEFT_BEHIND}${left ? `; the hub still holds ${left} ${item}` : ''}${now ? `; ${now}` : ''}. Next: ${now ? EMPTY_PAD : 'do not send the ship off, look again with dry_run true in about a minute'}`);
+    }
+    res.line = `${gone} ${item} ${last!.held ? 'went down' : 'left the drop slots late'} from ${platform.name}; the hub has ${b.free} of ${b.size} slots free now${left ? ` and still holds ${left} ${item}` : ''}. It lands in about ${LANDING_SECONDS} s in ${landing(planet, land)}`;
     res.next = pickUp(planet, land);
     const short = gone < asked && left > 0;
     if (short) res.next = `${stuck ? `${stuck}; ` : ''}call again with the same item for the ${asked === Infinity ? left : Math.min(left, asked - gone)} left; then ${res.next}`;
@@ -212,6 +251,6 @@ export async function orbitalDrop(h: DropHands, o: DropOptions): Promise<DropRes
 
   await remote.run(run, DROP_SECONDS);
   // Stopped in the middle: what went into the slots goes down all the same.
-  if (!res.ok && sent[(o.item ?? '').trim()]) res.reason = `${res.reason} (${words(sent)} went into the drop slots before that and goes down)`;
+  if (!res.ok && sent[(o.item ?? '').trim()] && !res.reason?.startsWith('not done:')) res.reason = `${res.reason} (${words(sent)} went into the drop slots before that and goes down)`;
   return res;
 }

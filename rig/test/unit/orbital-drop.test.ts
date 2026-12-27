@@ -54,7 +54,7 @@ test('hub slots are numbered by their place, also in a hub that scrolls; another
   assert.equal(hubSlots(parseTree({ widgets: gui(59).widgets.slice(0, 1) }, 2), 59), null);
 });
 
-type FakeOptions = { main?: [string, number][]; size?: number; location?: string | false; pads?: { x: number; y: number }[]; stuck?: boolean; noPod?: boolean; dropFull?: boolean; throwAfterClicks?: number; health?: number | null };
+type FakeOptions = { main?: [string, number][]; size?: number; location?: string | false; pads?: { x: number; y: number }[]; stuck?: boolean; noPod?: boolean; dropFull?: boolean; stores?: unknown[]; throwAfterClicks?: number; health?: number | null };
 /** A platform with a hub: Shift moves the stack clicked, Control every stack of its item that fits; a pod empties the drop slots when read again. */
 function fake(o: FakeOptions = {}) {
   let main: Omit<Stack, 'slot'>[] = (o.main ?? []).map(([name, count]) => ({ name, count })), drop: Omit<Stack, 'slot'>[] = o.dropFull ? Array.from({ length: 10 }, () => ({ name: 'coal', count: 1 })) : [];
@@ -66,7 +66,7 @@ function fake(o: FakeOptions = {}) {
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'Ramon', location: o.location ?? 'nauvis', state: 'paused', hub: true }] };
     if (lua.includes('q.surface.name')) return { name: 'platform-1' };
     if (lua.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [], tileGhosts: [], things: [] };
-    if (lua.includes('cargo-landing-pad')) return { pads: o.pads ?? {}, spawn: { x: 0, y: 0 } };
+    if (lua.includes('cargo-landing-pad')) return { pads: o.pads ?? {}, stores: o.stores ?? {}, spawn: { x: 0, y: 0 } };
     if (lua.includes('hub_trash')) {
       if (!state.open) return {};
       if (o.throwAfterClicks !== undefined && state.clicks > o.throwAfterClicks) throw new Error('lost');
@@ -189,6 +189,43 @@ test('drop slots still full from before are refused with no click and a time to 
   assert.equal(r.ok, false);
   assert.match(r.reason!, /\(clicked nothing\).*call again in about 2 minutes/);
   assert.deepEqual([f.state.clicks, f.left().length], [0, 3]);
+  ended(f);
+});
+
+const PADS = [{ x: 9, y: 9 }];
+const pad = (free: number, room = 0) => [{ x: 9, y: 9, size: 80, free, items: [['iron-plate', 2], ['oxide-asteroid-chunk', 64], ['coal', 9], ['stone', 5]].map(([name, slots]) => ({ name, slots, count: slots, room: name === 'coal' ? room : 0 })) }];
+const NAMED = /the cargo-landing-pad on nauvis at 9, 9 has 0 of 80 slots free, most of them hold 64 oxide-asteroid-chunk in 64 slots, 9 coal in 9 slots, 5 stone in 5 slots(?!.*iron)/;
+
+test('a full landing pad is named and nothing is clicked; the dry run says it too', async () => {
+  const f = fake({ main: many(CHUNK, 3), pads: PADS, stores: pad(0) });
+  const r = await orbitalDrop(f.h, { item: CHUNK });
+  assert.deepEqual([r.ok, f.state.clicks, f.left().length], [false, 0, 3]);
+  assert.match(r.reason!, NAMED);
+  assert.match(r.reason!, /Next: let requester chests or a hand take them out of the pad, then call again$/);
+  const dry = await orbitalDrop(fake({ main: many(CHUNK, 3), pads: PADS, stores: pad(0) }).h, { item: CHUNK, dryRun: true });
+  assert.match(dry.line!, NAMED);
+  assert.match(dry.next!, /let requester chests/);
+  // The drop slots still full from before and nothing of the item in the hub: the pad is named there too.
+  assert.match((await orbitalDrop(fake({ pads: PADS, stores: pad(0), dropFull: true, noPod: true }).h, { item: CHUNK })).reason!, NAMED);
+  ended(f);
+});
+
+test('a pad with a free slot, one that was not read, or with room in a stack of the item is not refused', async () => {
+  for (const stores of [pad(1), [], pad(0, 40)]) {
+    const r = await orbitalDrop(fake({ main: many('coal', 1, 30), pads: PADS, stores }).h, { item: 'coal' });
+    assert.equal(r.ok, true, r.reason);
+    assert.equal(!!r.warning, stores[0]?.free === 0);
+  }
+  const two = await orbitalDrop(fake({ main: many(CHUNK, 3), pads: [...PADS, { x: 50, y: 50 }], stores: pad(0) }).h, { item: CHUNK });
+  assert.deepEqual([two.ok, two.warning], [true, undefined]);
+});
+
+test('items that no pod takes from the drop slots are not done, and a ship that leaves takes them', async () => {
+  const f = fake({ main: many(CHUNK, 3), noPod: true });
+  const r = await orbitalDrop(f.h, { item: CHUNK });
+  assert.deepEqual([r.ok, r.sent], [false, { [CHUNK]: 3 }]);
+  assert.match(r.reason!, /^not done: .* 3 are still in them .*a ship that leaves takes them along/);
+  assert.doesNotMatch(r.reason!, /goes down/);
   ended(f);
 });
 
