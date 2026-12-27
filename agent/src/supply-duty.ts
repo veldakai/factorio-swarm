@@ -121,7 +121,7 @@ export function supplyDuty(o: SupplyOptions) {
     const lookAt = async (item: string, max: number): Promise<string> => {
       const r = await o.held?.(item);
       if (!r || surface !== o.surface()) return '';
-      held[item] = { at, text: heldText(item, r) };
+      held[item] = { at, text: heldText(item, r, HELD_MAX - item.length - 20) }; // the science line puts the item, or a planet, in front
       return heldText(item, r, max);
     };
     const makers = new Map<string, string>();
