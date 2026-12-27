@@ -482,7 +482,7 @@ test('while its order rests the agent is told of the other work, in its order; w
   const go = (orders: string[]) => play(t, { orders, minutes: 9, over: () => ({ runsOut: async () => 'steel-plate (116 made, 283 used a minute)' }), act: (order) => (order === 'p1' ? UNITS : { s: 60, did: true }) });
   const one = (await go(['craft 2 foundry'])).tasks.filter((x) => !x.order);
   assert.ok(one.length);
-  assert.match(one[0]!.prompt, /Order p1 from the owner's side is not done: it was reported blocked \("[^"]*craft 2 foundry"\)\. It is your task again as soon as 20 processing-unit is there, at the latest in 10 min\. A part of it that needs nothing missing may be done at any time\. Meanwhile other work comes in this order: 1\. an attack on the base, guns without magazines; 2\. what runs out next: steel-plate \(116 made, 283 used a minute\); 3\. the pack the labs lack most\./);
+  assert.match(one[0]!.prompt, /Your order p1 is not done: it was reported blocked \("[^"]*craft 2 foundry"\)\. It is your task again as soon as 20 processing-unit is there, at the latest in 10 min\. A part of it that needs nothing missing may be done at any time\. Meanwhile other work comes in this order: 1\. an attack on the base, guns without magazines; 2\. what runs out next: steel-plate \(116 made, 283 used a minute\); 3\. the pack the labs lack most\./);
   assert.ok((await go(['craft 2 foundry', 'lay the belt'])).of('p2').every((x) => !/reported blocked/.test(x.prompt)));
   assert.ok(one.every((x) => !/do not work|leave it/i.test(x.prompt)));
 });
