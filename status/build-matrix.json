@@ -3269,9 +3269,11 @@
         {
           "id": "power-forecast-1",
           "title": "Alarm before a dark night: batteries would run empty before dawn at the present use, and reactors at 999 degrees with too few exchangers are named",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "review of power-forecast-4"
+          "note": "review of power-forecast-4",
+          "loadable": true,
+          "loadableAt": "870919dee32ca64eeaac29c0c7cacd1f4ff6e194"
         },
         {
           "id": "ship-leg-magazines-1",
