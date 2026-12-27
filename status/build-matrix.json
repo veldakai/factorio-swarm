@@ -3369,9 +3369,9 @@
         {
           "id": "robot-remove-1",
           "title": "Tool: robots take down or turn own buildings from the map",
-          "state": "todo",
+          "state": "doing",
           "changed": "2026-12-27",
-          "note": "correction: the previous line with note x was a mistake; re-review of 4c5cc15f"
+          "note": "fresh builder: two review fixes, land; for the owner's gun turret order"
         },
         {
           "id": "platform-upgrade-keeps-direction-1",
@@ -3400,9 +3400,11 @@
         {
           "id": "place-tile-1",
           "title": "place and build_plan lay tile items (landfill, artificial soil, foundation): kit could not cross wet ground on gleba, 27 Dec",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "review fixes: tile place guarded as floor, lab proof"
+          "note": "review fixes: tile place guarded as floor, lab proof",
+          "loadable": true,
+          "loadableAt": "b58529eea89ed9b34eb00b68a4d76b2c0e369354"
         }
       ]
     },
