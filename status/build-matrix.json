@@ -3239,8 +3239,9 @@
         {
           "id": "ore-alarm-calmer-1",
           "title": "The Ore fall alarm speaks once per field and only when all ore falls 5 % for 5 minutes (141 of 298 board messages in 96 minutes)",
-          "state": "todo",
-          "changed": "2026-12-27"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "reviewing calmer ore alarm"
         },
         {
           "id": "supply-table-1",
@@ -3257,15 +3258,18 @@
         {
           "id": "open-playbook-1",
           "title": "Tool open_playbook: an agent opens a playbook it sees only by title",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "reviewing open_playbook tool at bf1fbd21"
+          "note": "reviewing open_playbook tool at bf1fbd21",
+          "loadable": true,
+          "loadableAt": "ae137aaaa152ae52b02298f231c61df3481cc6d9"
         },
         {
           "id": "power-forecast-1",
           "title": "Alarm before a dark night: batteries would run empty before dawn at the present use, and reactors at 999 degrees with too few exchangers are named",
-          "state": "todo",
-          "changed": "2026-12-27"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "power forecast for the night in the existing power judge"
         }
       ]
     },

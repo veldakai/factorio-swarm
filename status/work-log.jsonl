@@ -2061,3 +2061,6 @@
 {"at":"2026-12-27T05:20:04.338Z","item":"open-playbook-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing open_playbook tool at bf1fbd21"}
 {"at":"2026-12-27T05:23:17.634Z","item":"stub-halves-belt-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fix: inserter understood only into a container or a machine that needs nothing else (recorded at end of work)"}
 {"at":"2026-12-27T05:23:34.914Z","item":"stub-halves-belt-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing f9e5abd1..77600fd9"}
+{"at":"2026-12-27T05:28:36.076Z","item":"ore-alarm-calmer-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"calmer ore-fall alarm"}
+{"at":"2026-12-27T05:28:36.688Z","item":"power-forecast-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"power forecast for the night in the existing power judge"}
+{"at":"2026-12-27T05:32:26.878Z","item":"ore-alarm-calmer-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing calmer ore alarm"}
