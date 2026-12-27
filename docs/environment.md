@@ -345,6 +345,11 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   (zoom 0.25 and up; off by one tile at 0.25, exact at 0.63), not in the flat `chart` view.
   Every map open starts at the default zoom (0.1575) centred on the character, whatever the last view
   was, so `map` and `richness` leave nothing to restore.
+- **Hand mining takes only what was asked** (`Player.mine`, `pickUpEntity`; not verified in
+  the game). The button is up as soon as another thing is selected or the target is gone. The
+  pointer follows the target while a belt carries the character; after 4 presses it fails and
+  names what is under the cursor. What went all the same (under the cursor, or in the bag) is
+  answered as `also_mined` with name and place.
 - **Clicks land or are not made** (`Player.aim`). The camera follows the character, so right
   before a click (place, open, fast transfer, the start of mining) or a rotate press the screen
   point is worked out again from where the character is now, and the game's selection is

@@ -17,7 +17,7 @@ function world(under: (n: number, standing: Set<Thing>) => Thing | null, over: {
   const bag = new Map<string, number>();
   const log = { down: false, presses: 0, moves: [] as { x: number; y: number }[] };
   let reads = 0, on: Thing | null = null, held = 0, x = 0;
-  const gain = (t: Thing) => { standing.delete(t); setTimeout(() => bag.set(t.name, 1), 60); };
+  const gain = (t: Thing) => { standing.delete(t); setTimeout(() => bag.set(t.name, 1), 300); }; // the item comes late
   const p: any = Object.create(Player.prototype);
   Object.assign(p, {
     stopped: () => undefined,
@@ -38,8 +38,8 @@ function world(under: (n: number, standing: Set<Thing>) => Thing | null, over: {
     view: async () => ({}),
     toScreen: (at: { x: number }, v: { position: { x: number } }) => ({ x: (at.x - chest.position.x - v.position.x) * 32, y: 0 }),
     moveMouse: async (s: { x: number; y: number }) => { log.moves.push(s); },
-    call: async (r: { down: boolean }) => { log.down = r.down; if (r.down) log.presses++; },
-    letGo: async () => { log.down = false; },
+    call: async (r: { down: boolean }) => { log.down = r.down; held = 0; if (r.down) log.presses++; },
+    letGo: async () => { log.down = false; held = 0; },
   });
   return { p, log, standing };
 }
