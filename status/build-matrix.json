@@ -3528,9 +3528,18 @@
         {
           "id": "order-first-1",
           "title": "Parked orders wake only on arrival; an order can hold team jobs back; rebuild jobs never walk past nests",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "landed 3c07a60..04a0049; reviewed with a simulated hour (accept with fixes), fix 0fa33d42 read by the lead; point 5 (robots rebuild near nests from the map) open; unit tests only",
+          "loadable": true,
+          "loadableAt": "04a004965ce2eecac7e567fc5d4f333c6555833e"
+        },
+        {
+          "id": "blocked-store-check-1",
+          "title": "A block or failed order over a missing item is answered with where the item lies or what makes it",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "review fixes: mending, claims, requests, nest rule"
+          "note": "refuse a first blocked/failed report when the robot store holds the item"
         }
       ]
     },
