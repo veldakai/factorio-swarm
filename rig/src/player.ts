@@ -72,6 +72,9 @@ export const PLANT_FRUIT: Record<string, string> = { 'yumako-tree': 'yumako', je
 const AROUND = 6;
 /** How often mine() puts the pointer back on the target before it gives up. */
 const PRESSES = 4;
+export const TILE_HERE = `local t = game.get_player(A.player).surface.get_tile(A.x, A.y)
+return helpers.table_to_json{tile_here = t.name}`;
+
 /** What a tile item left behind: the tile there now and before, and how many items it took. */
 export type LaidTile = { name: string; was: string; laid: number; x: number; y: number };
 
@@ -2006,8 +2009,7 @@ export class Player {
     if (!inClickReach({ x: at.x - now.x, y: at.y - now.y }, me.reach.build)) return { ok: false, reason: 'out of reach', distance: dist(now, at) };
     // The tile on the screen under the cursor-to-be.
     const look = async (): Promise<string> => (await senses.query(this.bridge,
-      `local t = game.get_player(A.player).surface.get_tile(A.x, A.y)
-      return helpers.table_to_json{tile_here = t.name}`,
+      TILE_HERE,
       { player: this.name, x: Math.floor(at.x), y: Math.floor(at.y) })).tile_here;
     const was = await look();
     if (was === tile) return { ok: false, reason: `${tile} is already laid at ${at.x}, ${at.y}` };
