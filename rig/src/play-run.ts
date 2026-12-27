@@ -20,7 +20,7 @@ import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/
 import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import { STANDING_RULE } from '../../agent/src/prompt.ts';
-import { DEFAULT_MAX_SHARE, markWeek, readPlan } from './plan-limit.ts';
+import { DEFAULT_MAX_SHARE, markWeek, paceOn, readPlan } from './plan-limit.ts';
 import {
   SAVE_WAIT_MS, STEP_MAX_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, startOrClean, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, lastHourSpend, sessionSpend, statusLines, tracedSpend, teardown, watchStep, writeSession, GRAFANA,
@@ -678,7 +678,7 @@ async function statusCommand(name: string): Promise<void> {
   try { if (serverRunning(loadServer(s.server.name))) online = await players(s.server.name); } catch { /* unknown */ }
   const since = Date.parse(s.startedAt);
   const grafana = await fetch(GRAFANA + '/api/health', { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
-  const lines = statusLines(s, { plan: readPlan(), online, grafana, spent: sessionSpend(spendAgents(s), since, s.spendSeed), lastHour: lastHourSpend(spendAgents(s), since), goals: Object.fromEntries(s.agents.map((a) => [a.name, currentGoal(a.name, since)])), stages: Object.fromEntries(s.agents.map((a) => [a.name, currentStage(a.name, since)])), alive: (a) => !!a.pid && isRunning(a.pid, `agent run ${a.name}`) });
+  const lines = statusLines(s, { plan: readPlan(), paceOn: paceOn(path.join(RUNTIME, 'games', s.server.name)), online, grafana, spent: sessionSpend(spendAgents(s), since, s.spendSeed), lastHour: lastHourSpend(spendAgents(s), since), goals: Object.fromEntries(s.agents.map((a) => [a.name, currentGoal(a.name, since)])), stages: Object.fromEntries(s.agents.map((a) => [a.name, currentStage(a.name, since)])), alive: (a) => !!a.pid && isRunning(a.pid, `agent run ${a.name}`) });
   const [{ zoneLines, roleLines }, { Board }] = await Promise.all([import('./lead-cmd.ts'), import('../../agent/src/board.ts')]);
   const board = Board.forServer(MAIN_ROOT, s.server.name);
   lines.push(...zoneLines(board).map((z) => 'zone      ' + z), ...roleLines(board).map((r) => 'role      ' + r));

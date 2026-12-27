@@ -639,6 +639,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     };
     // What the agent works on, in plain words, for the chat answer: the title line of the goal text (never a charter or unit id).
     let title: string | undefined;
+    let paceLevel = 0; // of the last task, so a change is noted once
     let jamLine: (() => Promise<string | undefined>) | undefined; // beltOffer, made with a charter's duties below
     let drillLine: (() => Promise<string | undefined>) | undefined; // the same for drills on mined-out ground, on every planet
     let supplyLook: (() => Promise<void>) | undefined; // the team's look at its stores
@@ -661,7 +662,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
     // follow-up step follows the task, with only the chat tool; when that yields nothing too, the agent types a coded line (Ears.settle, span chat_fallback).
     const task = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
-      if (d.model instanceof TwoModels) d.model.begin(goal); // d.model: the run's own model is wrapped for telemetry
+      if (d.model instanceof TwoModels) { // d.model: the run's own model is wrapped for telemetry
+        const theirs = await d.board?.orderPosters(a.agent).catch(() => undefined);
+        d.model.begin(goal, new Set(theirs?.filter((p) => ownerNames.includes(p.by)).map((p) => p.id)));
+        const { level, reason } = d.model.pace;
+        if (level !== paceLevel) { paceLevel = level; t.startSpan('pace', { attributes: { 'swarm.agent': a.agent, 'swarm.pace_level': level, 'swarm.pace_reason': reason } }).end(); }
+      }
       title = goal.match(/^Your goal (?:now|after that): (.+)$/m)?.[1]?.trim().slice(0, 80) ?? title;
       // Safety net: owed lines the in-task follow-up (loop.ts) did not settle (the task ended on a text reply, a timeout, an error) are settled here, also when runTask throws.
       const state = [where.home ? await research?.line() : where.away()!.text, goal.startsWith('Combat role') ? undefined : fighter?.besides(), where.aboard ? undefined : planetBookLine(where.place.surface, bookSource)].filter(Boolean).join('\n');
@@ -1028,7 +1034,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const signInHint = billing === 'api' ? 'set ANTHROPIC_API_KEY or run `ant auth login`' : 'sign in with your Claude subscription (`claude auth login`); API credits are used only with --billing api';
   let claude: Claude;
   try {
-    claude = claudeFor({ agent: a.agent, billing, maxShare: a.maxShare ?? DEFAULT_MAX_SHARE, model: a.model, runtime: RUNTIME, ...(a.stay ? { stay: true } : {}), ...(a.strongCapUsdPerHour !== undefined ? { strongCapUsdPerHour: a.strongCapUsdPerHour } : {}), ...(a.planner ? { planner: true } : {}) });
+    claude = claudeFor({ agent: a.agent, billing, maxShare: a.maxShare ?? DEFAULT_MAX_SHARE, model: a.model, runtime: RUNTIME, ...(process.env.FSWARM_BOARD ? { gameDir: path.join(RUNTIME, 'games', process.env.FSWARM_BOARD) } : {}), ...(a.stay ? { stay: true } : {}), ...(a.strongCapUsdPerHour !== undefined ? { strongCapUsdPerHour: a.strongCapUsdPerHour } : {}), ...(a.planner ? { planner: true } : {}) });
     await claude.ready();
   } catch (e) {
     throw new Error(`cannot set up the model (${(e as Error).message.replace(/\s+/g, ' ').slice(0, 220)}): ${signInHint}`);

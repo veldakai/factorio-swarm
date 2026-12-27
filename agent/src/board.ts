@@ -3165,6 +3165,11 @@ export class Board {
     return structuredClone(this.peek().filter(orderFor(agent)));
   }
 
+  /** Who posted each open NOW order of this agent (the name, without the prefix). */
+  async orderPosters(agent: string): Promise<{ id: string; by: string }[]> {
+    return (await this.orders(agent)).map((p) => ({ id: p.id, by: p.by.replace(HUMAN_PREFIX, '') }));
+  }
+
   /** All NOW orders posted for this agent, also reported ones: one that is gone from here was withdrawn or changed. */
   async posted(agent: string): Promise<Plan[]> {
     return structuredClone(this.peek().filter((p) => { const to = orderOf(p); return to !== undefined && (!to || to === agent); }));

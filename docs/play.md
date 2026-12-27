@@ -466,6 +466,21 @@ The line under `billing` says what became of the week since the agents play on t
 `week: 52 % at 12:14, now 55 %: 3 % since then (report of 13:02; your own use is in it)`. The
 reports are whole percentages and do not say who used them.
 
+**Pace.** So that the windows last until they reset, an agent on Haiku compares before every
+task the share of each window used with the share of its time gone:
+
+| Level | When | The agents |
+| --- | --- | --- |
+| 0 | otherwise | as usual |
+| 1 | at this pace the window would pass 95 % before its reset (looked at once 5 % of its time is gone or 10 % is used) | use the strong model only for urgent orders (`NOW ...: URGENT` or `POWER`), the owner's own orders and goals that failed |
+| 2 | 90 % is used and more than 20 minutes are left | use only the everyday model for tasks, at low effort |
+
+The highest level of all windows counts. In the last 20 minutes of a window only 95 % used counts
+(level 2). A level is left 5 percent below where it began. `play status` shows it in the `pace`
+line, and an agent notes a change in its trace. The planner and the second ask about an owner's
+chat line keep their models. To switch it off without a restart put `{"on": false}` in
+`runtime/games/NAME/pace/settings.json`. Proven with made-up reports only.
+
 **Limits of single models.** The plan may give some models a limit of their own. The program
 names it by an id only; the agents learn from a model's own answers which one is its. Until then
 `play status` shows `a limit of models the agents have not used 25 %`. Proven with made-up

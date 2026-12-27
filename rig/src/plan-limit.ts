@@ -22,7 +22,7 @@ type RawScope = { usage_scope?: string; utilization?: number; resets_at?: number
 export type RateLimitInfo = { status?: string; resetsAt?: number; rateLimitType?: string; isUsingOverage?: boolean; unifiedWindows?: Record<string, Window>;
   usageScopes?: { claimed?: RawScope | Record<string, RawScope>; others?: Record<string, RawScope> } };
 export type Scope = { utilization?: number; resetsAt?: number; atLimit?: boolean };
-export type PlanState = { at: number; windows: Record<string, Window>; /** Limits of some models only, by id. */ scopes?: Record<string, Scope>; /** Model -> the scope its calls count toward, learned from its own answers. */ scopeOf?: Record<string, string>; /** Calls stopped by the plan itself: refused, or (paid) the next one would use paid extra usage. until in ms. */ shut?: { until: number; why: string; paid?: true } };
+export type PlanState = { at: number; windows: Record<string, Window>; /** The pace level of each window at the last report, for the gap of paceOf. */ pace?: Record<string, Level>; /** Limits of some models only, by id. */ scopes?: Record<string, Scope>; /** Model -> the scope its calls count toward, learned from its own answers. */ scopeOf?: Record<string, string>; /** Calls stopped by the plan itself: refused, or (paid) the next one would use paid extra usage. until in ms. */ shut?: { until: number; why: string; paid?: true } };
 
 export const planFile = (root: string = RUNTIME): string => path.join(root, 'claude-plan.json');
 export const readPlan = (file: string = planFile()): PlanState | undefined => { const s = readJson<PlanState>(file); return s && typeof s.at === 'number' && s.windows ? s : undefined; };
@@ -57,7 +57,54 @@ export function noteLimit(old: PlanState | undefined, i: RateLimitInfo, now: num
   const of = i.rateLimitType ? ` (${nameOf(i.rateLimitType)})` : '';
   const shut = i.status === 'rejected' && !ownOnly ? { until, why: `the plan limit is reached${of}` } : i.isUsingOverage ? { until, why: `the plan limit is reached${of} and calls would use paid extra usage`, paid: true as const }
     : old?.shut?.paid && old.shut.until > now ? old.shut : undefined; // an answer to another agent does not lift it; a plain refusal is lifted by one
-  return { at: now, windows, ...(Object.keys(scopes).length ? { scopes } : {}), ...(Object.keys(scopeOf).length ? { scopeOf } : {}), ...(shut ? { shut } : {}) };
+  const next: PlanState = { at: now, windows, ...(old?.pace ? { pace: old.pace } : {}), ...(Object.keys(scopes).length ? { scopes } : {}), ...(Object.keys(scopeOf).length ? { scopeOf } : {}), ...(shut ? { shut } : {}) };
+  const { levels } = paceOf(next, now);
+  if (Object.keys(levels).length) next.pace = levels; else delete next.pace;
+  return next;
+}
+
+/** 0: as usual. 1: the strong model only where it counts (two-models.ts). 2: only the everyday model, at low effort. */
+export type Level = 0 | 1 | 2;
+export type Pace = { level: Level; /** The window that decides, in words; '' without a live one. */ reason: string; /** Windows above 0. */ levels: Record<string, Level> };
+const HOURS: Record<string, number> = { five_hour: 5, seven_day: 168 };
+/** A window that resets within this counts for nothing, unless it is nearly full. */
+const SOON_MS = 20 * 60_000;
+/** A level is left only this many percent below where it began, so that it does not flutter. */
+const GAP = 5;
+
+/** How much faster than time the plan is used, and what that asks of the agents. */
+export function paceOf(s: PlanState | undefined, now: number): Pace {
+  const levels: Record<string, Level> = {};
+  let top: { level: Level; ahead: number; reason: string } | undefined;
+  for (const [k, w] of Object.entries(s?.windows ?? {})) {
+    const span = (HOURS[k] ?? 0) * 3_600_000, left = (w.resetsAt ?? 0) * 1000 - now;
+    if (!span || left <= 0 || w.utilization === undefined) continue;
+    const used = Math.round(w.utilization * 1000) / 10, gone = Math.max(0, 100 * (1 - left / span)), was = s?.pace?.[k] ?? 0;
+    const at = (level: Level, limit: number): number => (was >= level ? limit - GAP : limit);
+    const level: Level = left <= SOON_MS ? (used >= 95 ? 2 : 0)
+      : used >= at(2, 90) ? 2
+      : (gone >= 5 || used >= 10) && used * 100 > at(1, 95) * gone ? 1 : 0;
+    if (level) levels[k] = level;
+    const ahead = used - gone;
+    if (!top || level > top.level || (level === top.level && ahead > top.ahead)) top = { level, ahead, reason: `${nameOf(k)} ${Math.round(used)} % used with ${Math.round(gone)} % of its time gone` };
+  }
+  return { level: top?.level ?? 0, reason: top?.reason ?? '', levels };
+}
+
+/** GAME/pace/settings.json, read before every task, so a change needs no restart. No file: on. Anything but true for on, or no JSON: off, somebody meant to. */
+export function paceOn(gameDir: string | undefined): boolean {
+  if (!gameDir) return true;
+  let text: string;
+  try { text = fs.readFileSync(path.join(gameDir, 'pace', 'settings.json'), 'utf8'); } catch { return true; }
+  try { const on = (Object(JSON.parse(text)) as { on?: unknown }).on; return on === undefined || on === true; } catch { return false; }
+}
+
+const PACE_WORDS = ['as usual', "the strong model only for urgent orders, the owner's words and failed goals", 'only the everyday model, at low effort'];
+/** For swarm play status. */
+export function paceLine(s: PlanState | undefined, on: boolean, now: number = Date.now()): string {
+  if (!on) return 'switched off (pace/settings.json): level 0, as usual';
+  const p = paceOf(s, now);
+  return `${p.reason || 'no report of the plan for a window that runs'}: level ${p.level}, ${PACE_WORDS[p.level]}`;
 }
 
 /** An owner who allows this share or more wants the plan used up: a warning of the plan does not slow the agents then. */

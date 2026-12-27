@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { isRunning, parseArgs, flag } from './proc.ts';
 import { AGENT_ENV_BLOCKED } from './eval/milestone.ts';
 import { claudeEnv, DEFAULT_BILLING, loginStatus, parseBilling, type Billing, type LoginStatus } from './claude-login.ts';
-import { DEFAULT_MAX_SHARE, judgeLimit, parseMaxShare, planLine, readPlan, weekLine, type PlanMark, type PlanState } from './plan-limit.ts';
+import { DEFAULT_MAX_SHARE, judgeLimit, parseMaxShare, paceLine, planLine, readPlan, weekLine, type PlanMark, type PlanState } from './plan-limit.ts';
 
 export const HANDLES = ['mira', 'kit', 'juno', 'otto'];
 export const MAX_AGENTS = HANDLES.length;
@@ -1107,7 +1107,7 @@ export function currentStage(agent: string, sinceMs: number, root: string = RUNT
   } catch { return undefined; }
 }
 
-export type Live = { /** What the agents last heard about the subscription's limits. */ plan?: PlanState; online?: string[]; grafana: boolean; goals: Record<string, string | undefined>; /** Stage of each agent playing a chain of charters. */ stages?: Record<string, { stage: number; of: number; charter: string } | undefined>; spent: number; lastHour?: number; alive: (a: SessionAgent) => boolean; now?: number };
+export type Live = { /** What the agents last heard about the subscription's limits. */ plan?: PlanState; /** pace/settings.json of the game. */ paceOn?: boolean; online?: string[]; grafana: boolean; goals: Record<string, string | undefined>; /** Stage of each agent playing a chain of charters. */ stages?: Record<string, { stage: number; of: number; charter: string } | undefined>; spent: number; lastHour?: number; alive: (a: SessionAgent) => boolean; now?: number };
 const age = (ms: number) => { const m = Math.round(ms / 60_000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
 /** The last hour's spend and, at that rate, when the session cap is reached (local time). */
@@ -1149,7 +1149,7 @@ export function statusLines(s: Session, live: Live): string[] {
   }
   l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}${billingOf(s.opts) === 'subscription' ? '; nominal at list price, not billed' : ''}`);
   l.push(`billing   ${billingOf(s.opts) === 'subscription' ? planLine(live.plan, s.opts?.maxShare ?? DEFAULT_MAX_SHARE, now) : 'API credits (profile swarm)'}`);
-  if (billingOf(s.opts) === 'subscription') l.push(`          ${weekLine(s.planStart, live.plan, now)}`);
+  if (billingOf(s.opts) === 'subscription') l.push(`          ${weekLine(s.planStart, live.plan, now)}`, `pace      ${paceLine(live.plan, live.paceOn ?? true, now)}`);
   if (live.lastHour !== undefined) l.push(rateLine(s, live.spent, live.lastHour, live.now ?? Date.now()));
   l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, ownership ${s.ownership ?? 'norm'}${s.opts?.stream ? ', stream on' : ''}`);
   l.push(`watch     ${LIVE_PAGE}  (Grafana ${live.grafana ? 'up' : 'not running: swarm obs up'})`);
