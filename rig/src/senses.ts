@@ -699,7 +699,11 @@ if m and inside(m.position) and shown(m) then machine = {box = m.bounding_box, n
 return J{poles = poles, engines = engines, boilers = boilers, machine = machine}`;
 
 /** What the open window of an electric pole shows for its whole network: satisfaction (0 to 1), production and the most it can produce, and the demand, in watts. */
-export type PowerWindow = { satisfaction: number; output: number; max: number; demand: number };
+export type PowerWindow = { satisfaction: number; output: number; max: number; demand: number; night?: NightFacts };
+/** For the night forecast (watts and joules). demand: mean of the last 10 minutes without what accumulators take in. steady: the most the generators
+ * with steam or fuel can make. capacity: of the accumulators. hot: heat of the reactors at 990 or more; full: every heat exchanger works. dry: boilers without fuel. */
+export type NightFacts = { planet: string; demand: number; steady: number; capacity: number; hot: number; exchangers: number; full: boolean; dry: number;
+  day: { dusk: number; evening: number; morning: number; dawn: number; ticks_per_day: number } };
 const POWER_WINDOW = `local P = game.get_player(A.player)
 if P.opened_gui_type ~= defines.gui_type.entity then return 'null' end
 local e = P.opened
@@ -707,7 +711,42 @@ if not e or not e.valid or e.type ~= 'electric-pole' then return 'null' end
 local sub = e.electric_network
 if not sub then return 'null' end
 local f = sub.parent_network.flow_last_tick
-return helpers.table_to_json{satisfaction = f.consumption_satisfaction, output = f.total_transfer * 60, max = f.maximum_production * 60, demand = f.maximum_consumption * 60}`;
+-- The facts of the night, only where panels hang on this network under a sun that sets. Anything unreadable, or too many to read: left out.
+local night
+pcall(function()
+  local s, net = e.surface, sub.parent_network
+  if s.always_day or s.freeze_daytime or s.name == 'fulgora' or s.get_property('solar-power') <= 0 then return end
+  local function all(types)
+    local l = s.find_entities_filtered{force = P.force, type = types, limit = 5000}
+    if #l >= 5000 then error('too many') end
+    return l
+  end
+  local function on(x) local n = x.electric_network return n ~= nil and n.parent_network == net end
+  local panels = 0
+  for _, x in ipairs(all('solar-panel')) do if on(x) then panels = panels + 1 end end
+  if panels == 0 then return end
+  local n = {planet = s.name, demand = 0, steady = 0, capacity = 0, hot = 0, exchangers = 0, full = true, dry = 0,
+    day = {dusk = s.dusk, evening = s.evening, morning = s.morning, dawn = s.dawn, ticks_per_day = s.ticks_per_day}}
+  for _, x in ipairs(all('accumulator')) do if on(x) then n.capacity = n.capacity + x.electric_buffer_size end end
+  for _, x in ipairs(all({'generator', 'fusion-generator', 'burner-generator'})) do
+    local st = x.status
+    if on(x) and st ~= defines.entity_status.no_input_fluid and st ~= defines.entity_status.no_fuel then n.steady = n.steady + x.prototype.get_max_energy_production(x.quality) * 60 end
+  end
+  local stats = e.electric_network_statistics
+  for name in pairs(stats.input_counts) do
+    local p = prototypes.entity[name]
+    if not p or p.type ~= 'accumulator' then n.demand = n.demand + stats.get_flow_count{name = name, category = 'input', precision_index = defines.flow_precision_index.ten_minutes} * 60 end
+  end
+  for _, x in ipairs(all('reactor')) do if x.temperature >= 990 then n.hot = n.hot + 40e6 * (1 + x.neighbour_bonus) end end
+  for _, x in ipairs(all('boiler')) do
+    if x.prototype.heat_energy_source_prototype then
+      n.exchangers = n.exchangers + 1
+      if x.status ~= defines.entity_status.working then n.full = false end
+    elseif x.status == defines.entity_status.no_fuel then n.dry = n.dry + 1 end
+  end
+  night = n
+end)
+return helpers.table_to_json{satisfaction = f.consumption_satisfaction, output = f.total_transfer * 60, max = f.maximum_production * 60, demand = f.maximum_consumption * 60, night = night}`;
 
 const POWER_ICON = PRE + CHARTED + `
 local bx = A.box

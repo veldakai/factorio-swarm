@@ -15,7 +15,7 @@ import { Cancelled } from '../../rig/src/cancel.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import { BELTS, brokenFeeds, dropSeen, fedState, fedToCheck, brokenPart, emptyCause, fuelWay, gone, isFuel, mended, markFed, noteDry, fuelBesidesCoal, rememberedNear, suppliedByInserter, unfed, coalSupply, FED_DRY_TICKS, type BrokenPart, type FuelWay } from '../../rig/src/fed.ts';
-import type { PowerWindow } from '../../rig/src/senses.ts';
+import type { NightFacts, PowerWindow } from '../../rig/src/senses.ts';
 import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import { estimateFuel, rememberedBurners, coalChests, coalPatches, feedsMachine, refillChests, refillNote, takeCoalFromChests, COAL_FEED_KEEP, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
@@ -152,6 +152,25 @@ export const POWER_SHORT = 0.98;
 /** A network with nothing producing and less demand than this is a stray piece of line, not the plant. */
 const STRAY_WATTS = 5e4;
 export const powerShort = (w: PowerWindow): boolean => (w.max > 0 || w.demand >= STRAY_WATTS) && w.demand > 0 && (w.satisfaction < POWER_SHORT || (w.output >= 0.99 * w.max && w.demand > 1.01 * w.max));
+const mw = (w: number): string => `${w >= 1e7 ? Math.round(w / 1e6) : Math.round(w / 1e5) / 10} MW`;
+/**
+ * The warning that the batteries end before the sun is back, with what helps, cheapest first; undefined when they last or nothing is missing.
+ * The night the batteries carry: from the middle of the sunset to the middle of the sunrise. Charged batteries are full ones.
+ */
+export function nightForecast(n: NightFacts): string | undefined {
+  const missing = n.demand - n.steady, d = n.day;
+  const night = (d.morning - d.evening + (d.evening - d.dusk + d.dawn - d.morning) / 2) * d.ticks_per_day;
+  const lasts = (n.capacity / missing) * 60;
+  if (!(missing > 0) || !(lasts < night)) return undefined;
+  const early = Math.max(1, Math.round((night - lasts) / 3600)), spare = n.full ? Math.floor((n.hot - n.exchangers * 10e6) / 10e6) : 0;
+  const means = [
+    ...(spare > 0 ? [`heat is wasted in the reactors, which could feed ${spare} more heat exchangers and ${Math.floor((spare * 10) / 5.8)} turbines`] : []),
+    ...(n.dry > 0 ? [`fuel for ${n.dry} boiler${n.dry > 1 ? 's' : ''} without any`] : []),
+    `about ${Math.ceil((missing / 1e6) * 24)} more solar panels and ${Math.ceil((missing / 1e6) * 20)} accumulators`,
+    'another reactor',
+  ];
+  return `Power on ${n.planet} will run out ${early} minute${early > 1 ? 's' : ''} before dawn: ${mw(n.demand)} wanted, ${mw(n.steady)} at night, ${mw(missing)} missing. Help, cheapest first: ${means.join('; ')}.`;
+}
 /** Satisfaction at or under this is no power at all. */
 export const NO_POWER = 0.01;
 /** An inserter at a boiler is this near its centre. */
@@ -300,7 +319,7 @@ export type BoilerTeam = {
   /** The team's power shortage record, changed atomically. */
   shortage?<T>(f: (box: ShortageBox) => T): Promise<T>;
   /** The team's look at the power (the rules are in board.ts). */
-  power?: Pick<Board, 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake' | 'powerDone'>;
+  power?: Pick<Board, 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake' | 'powerDone'> & Partial<Pick<Board, 'powerForecast'>>;
   /** One line to the others. */
   say?(text: string, tick: number, quiet?: boolean): Promise<void>;
   /** One line to the others, said once per 10 minutes per boiler (the plant burns more than hand-fuelling can supply). */
@@ -310,7 +329,7 @@ type SignMarks = NonNullable<ShortageBox['signMarks']>;
 /** An open loss that may stop a belt. */
 const ofFeed = (l: { done?: unknown; kind: string }) => !l.done && /^(transport-belt|underground-belt|splitter|mining-drill|inserter)$/.test(l.kind);
 /** The board's version of BoilerTeam: an area claim round the boiler is the one-agent lock, a message to all is the report. */
-export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'message' | 'list'> & Partial<Pick<Board, 'time' | 'teamPlaces' | 'boilerLook' | 'boilerLine' | 'boilerLooks' | 'shortage' | 'orders' | 'losses' | 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake' | 'powerDone'>>, agent: string, tick: () => Promise<number>): BoilerTeam {
+export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'message' | 'list'> & Partial<Pick<Board, 'time' | 'teamPlaces' | 'boilerLook' | 'boilerLine' | 'boilerLooks' | 'powerForecast' | 'shortage' | 'orders' | 'losses' | 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake' | 'powerDone'>>, agent: string, tick: () => Promise<number>): BoilerTeam {
   const held = new Map<string, string>(); // boiler -> claim id
   const fresh = new Map<string, number>(); // boiler -> tick up to which a teammate's fuelling lasts
   const advised = new Map<string, number>();
@@ -356,7 +375,7 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
       return !why;
     },
     ordered: async () => ((await board.orders?.(agent))?.length ?? 0) > 0,
-    ...(board.powerDue ? { power: { powerDue: board.powerDue.bind(board), powerSeen: board.powerSeen!.bind(board), powerAlarm: board.powerAlarm!.bind(board), powerTake: board.powerTake!.bind(board), powerDone: board.powerDone!.bind(board) } } : {}),
+    ...(board.powerDue ? { power: { powerForecast: board.powerForecast?.bind(board), powerDue: board.powerDue.bind(board), powerSeen: board.powerSeen!.bind(board), powerAlarm: board.powerAlarm!.bind(board), powerTake: board.powerTake!.bind(board), powerDone: board.powerDone!.bind(board) } } : {}),
     signs: marksAt,
     takeHourly: (t) => marked((m) => {
       if (m.hourly !== undefined && Math.abs(t - m.hourly) < HOURLY_MARK_TICKS) return false;
@@ -1688,6 +1707,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const seen = await o.hands.powerLook(pole);
     if (seen) outAt = seen.satisfaction <= NO_POWER ? tick : undefined;
     if (seen) await team.powerSeen(net, powerShort(seen), await boilerPlaces(now), tick, seen.satisfaction);
+    // Once a game day for the whole team, to everybody on this surface.
+    const warning = seen?.night && nightForecast(seen.night);
+    if (warning && (await team.powerForecast?.(net, tick, seen.night!.day.ticks_per_day))) await o.boilerTeam!.say?.(warning, tick);
   };
   /** Every boiler this agent or the team knows of. */
   const boilerPlaces = async (now: { tick: number; wall: number }, more: Pos[] = []): Promise<Pos[]> => {

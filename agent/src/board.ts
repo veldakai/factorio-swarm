@@ -563,7 +563,7 @@ export const POWER_WORSE = 0.1;
 /** A boiler round that failed opens the alarm again, this often in a row. */
 export const POWER_TRIES = 3;
 /** fed: the satisfaction at which all boilers were last found with coal. */
-type PowerNet = { looked?: number; /** The last window that was read. */ read?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; /** The game tick of the first look that showed it short. */ outTick?: number; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
+type PowerNet = { looked?: number; /** The night forecast was told at this game tick. */ foretold?: number; /** The last window that was read. */ read?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; /** The game tick of the first look that showed it short. */ outTick?: number; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
 
 /** outageTold: who has said its one line about the outage that is on. */
 export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean }; outageTold?: string[]; power?: Record<string, { out?: boolean }>; /** Signs that the coal stopped (upkeep.ts), in game ticks: settled up to, walked for, look again at. */ signMarks?: { cleared?: number; walked?: number; again?: number; /** A walk for the hourly look was taken. */ hourly?: number } };
@@ -3592,6 +3592,15 @@ export class Board {
       if (!short || known) delete p.alarm;
       else if (p.alarm) Object.assign(p.alarm, { satisfaction }, boilers.length ? { boilers } : {});
       else if (p.sent === undefined || Math.abs(tick - p.sent) >= POWER_ALARM_TICKS) p.alarm = { since: tick, boilers, satisfaction, bids: {} };
+    });
+  }
+
+  /** Whether the night forecast may be told: once per game day on this surface, whatever network. True takes it. */
+  async powerForecast(net: number, tick: number, day: number): Promise<boolean> {
+    return this.withLock((s) => {
+      if (Object.values(s.power ?? {}).some((p) => p.foretold !== undefined && Math.abs(tick - p.foretold) < day)) return false;
+      ((s.power ??= {})[net] ??= {}).foretold = tick;
+      return true;
     });
   }
 
