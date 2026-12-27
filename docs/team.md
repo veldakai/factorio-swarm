@@ -493,6 +493,20 @@ out of sight and is then seen, and the line about the power, are proven on a lab
 | Beside the drill duty | A field one of the two has given out is not given out by the other |
 | Not seen | A field that runs dry under the fog while no machine in sight lacks its ore. A product whose users nobody sees. A dip shorter than 3 minutes can fall between two looks |
 
+## A material that runs out
+
+Said before the harm, without a model call (`agent/src/supply-duty.ts`; unit tested, not yet played). One
+agent a planet looks every 3 minutes: made and used a minute in the production window (10 minutes, items only,
+no fluids), and the store of the robots and plain chests.
+
+| Rule | Value |
+| --- | --- |
+| Told | To all, when store / (used - made) is under 20 minutes; once more under 8. Then silent until it lasted over 30 |
+| Line | Item, planet, store, made, used, minutes left, what stops (from the recipes), and another planet that has it with its agent. At most 3 materials, the shortest first; the same one not twice in 20 minutes |
+| Left out | Made at least 95 % of use; a store under 5 minutes of use for half an hour; never seen in store (belts, pipes); a store that cannot be read |
+| Table | `look_production` adds `material_stores`: at most 12 materials of this planet, the shortest first |
+| Kept | `supply-PLANET.json` in the team's directory, for one game |
+
 ## Belts blocked by the wrong item
 
 A belt whose last tiles hold what nobody there takes stands still, and what it feeds starves.

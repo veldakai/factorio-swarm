@@ -86,6 +86,7 @@ import { wished, withResearchWish, type Order } from './research-order.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { drillDuty, drillHandsOf } from './drill-duty.ts';
 import { fallDuty, fallHandsOf, fallWorker } from './fall-duty.ts';
+import { stopsOf, supplyDuty } from './supply-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { TeamNests, useNests } from './losses-nests.ts';
 import { checkNests, freshTurrets, nestsFor, outlineTurrets, turrets as teamTurrets, turretsSeen, turretsShown, useWalkNests } from './walk-nests.ts';
@@ -400,18 +401,20 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const coldLook = quietLook(async (f) => { await hands.looks.production(f, { refresh: true }); });
   // The robots' store for an order that rests: the last look at it, else one with the map open, when hands and screen are free.
   const storeSeen = conn.memory && conn.tick ? storeEyes({ hands: hands as unknown as StoreHands, memory: conn.memory, tick: conn.tick, quiet: (look) => quietLook(look)(['10m']) }) : undefined;
+  /** What of these lies in the robots' store and the plain chests of this planet; undefined: not to be read now. */
+  const planetStock = async (items: string[]): Promise<Record<string, number> | undefined> => {
+    const v = await storeSeen?.(), fluids = new Set(Object.values(loadGameData().recipes).flatMap((r) => r.ingredients.filter((i) => i.fluid).map((i) => i.name)));
+    if (!v?.networks.length) return undefined;
+    const tick = await conn.tick!(), plain = (await allTeamChests(d.board!, a.agent, conn.memory!, tick).catch(() => [])).filter((c) => PLAIN_CHEST.test(c.name) && tick - c.tick <= CHEST_TICKS);
+    return Object.fromEntries(items.filter((i) => !fluids.has(i)).map((i) => [i, inStore(v, i) + plain.reduce((s, c) => s + (c.items[i] ?? 0), 0)]));
+  };
   let science: ScienceDuty | undefined;
   if (a.team && d.board && conn.memory && conn.tick) {
     const recipes = loadGameData().recipes;
     science = scienceDuty({ agent: a.agent, board: d.board, memory: conn.memory, tick: conn.tick, look: () => coldLook(['10m']),
       ingredients: (item) => (recipes[item]?.ingredients ?? []).map((i) => i.name),
       team: { record: (f) => d.board!.researchRecord(f), current: async () => (await researchGlance(powerHands(hands) as unknown as Player)).current, packs: (tech) => { const l = loadGameData().techs[tech]?.packs; return l?.length ? Object.fromEntries(l) : undefined; },
-        stock: async (items) => {
-          const v = await storeSeen?.(), fluids = new Set(Object.values(recipes).flatMap((r) => r.ingredients.filter((i) => i.fluid).map((i) => i.name)));
-          if (!v?.networks.length) return undefined;
-          const tick = await conn.tick!(), plain = (await allTeamChests(d.board!, a.agent, conn.memory!, tick).catch(() => [])).filter((c) => PLAIN_CHEST.test(c.name) && tick - c.tick <= CHEST_TICKS);
-          return Object.fromEntries(items.filter((i) => !fluids.has(i)).map((i) => [i, inStore(v, i) + plain.reduce((s, c) => s + (c.items[i] ?? 0), 0)]));
-        } } });
+        stock: planetStock } });
   }
   const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}), ...(science ? { note: () => science!.line() } : {}) }) : undefined);
   let discard = false;
@@ -635,9 +638,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let title: string | undefined;
     let jamLine: (() => Promise<string | undefined>) | undefined; // beltOffer, made with a charter's duties below
     let drillLine: (() => Promise<string | undefined>) | undefined; // the same for drills on mined-out ground, on every planet
+    let supplyTools: ((reg: ToolRegistry) => ToolRegistry) | undefined; // look_production with the planet's stores (supply-duty.ts)
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), playbookChars: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].reduce((n, p) => n + p.body.length, 0), model,
-      tools: askedBeforeFinish(namesStore(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))).replace(openPlaybookTool(bookSource)), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
+      tools: (supplyTools ?? ((t) => t))(askedBeforeFinish(namesStore(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))).replace(openPlaybookTool(bookSource))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       refusals,
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
@@ -730,7 +734,18 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const researchPacks = () => { const now = conn.memory?.recall<{ name: string } | null>('research', 'me', { tick: 0, wall: 0 })?.value?.name; return (now && loadGameData().techs[now]?.packs.map(([pack]) => pack)) || []; };
       const falls = team_ ? fallDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: fallHandsOf(powerHands(hands) as unknown as Parameters<typeof fallHandsOf>[0], flows, conn.memory, researchPacks,
         storeSeen && (async (item, at) => { const v = await storeSeen(); return v && storeAt(v, item, [(await hands.self()).position, at]); })), failed: fallError }) : undefined;
-      if (dry && falls) { moves.push(dry.moved, falls.moved); drillLine = async () => (await dry.offer().catch(() => undefined)) ?? falls.offer().catch(fallTold); }
+      // a material whose store runs out is told to the team early (supply-duty.ts); look_production shows the same table
+      const supplyError = duty.failed('material stores'), supplyTold = (e: unknown) => { supplyError(e); };
+      const supply = team_ && conn.memory ? supplyDuty({ agent: a.agent, board: team_, dir: team_.dir, game: gameId ?? '', surface: () => conn.memory!.surface, tick: conn.tick!, store: planetStock,
+        stops: (item, made) => stopsOf(loadGameData().recipes, item, made),
+        rows: async () => {
+          let got: { item: string; made: number; used: number }[] | undefined;
+          await quietLook(async () => { const v = await hands.looks.production('10m'); if (v.ok) got = v.value.rows.map((r) => ({ item: r.item, made: r.produced, used: r.consumed })); else supplyError(new Error(v.reason)); })(['10m']);
+          return got;
+        } }) : undefined;
+      supplyTools = supply?.tools;
+      if (dry && falls) { moves.push(dry.moved, falls.moved); drillLine = async () => { await supply?.watch().catch(supplyTold); return (await dry.offer().catch(() => undefined)) ?? falls.offer().catch(fallTold); }; }
+      if (supply) moves.push(supply.moved);
       // under an order it is no job: one line before a step
       const sweep = team_ ? ghostSweep({ agent: a.agent, board: team_, memory: conn.memory, hands: sweepHandsOf(powerHands(hands) as unknown as SweepPlayer), arms: jobArms, waits: jobWaits }) : undefined;
       // a gap close by comes first, then the jam
@@ -781,7 +796,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); }, ...(team_ ? { share: async () => teamBodies(team_, a.agent, conn.memory!, await conn.tick!()) } : {}) }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text, needs) => board!.orderTaskEnded(id, a.agent, claim, text, needs, () => checkOrder(board!, id, productionOf(hands), async () => recentTrouble() || !!(read && attackOn(await read())))), orderNeed: (id) => board!.need(id, a.agent), orderWorked: (id) => board!.workedNote(id, a.agent), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async (waits: boolean) => (where.aboard ? undefined : (await dry.job(waits).catch(() => undefined)) ?? falls?.job(waits).catch(fallTold)) } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text, needs) => board!.orderTaskEnded(id, a.agent, claim, text, needs, () => checkOrder(board!, id, productionOf(hands), async () => recentTrouble() || !!(read && attackOn(await read())))), orderNeed: (id) => board!.need(id, a.agent), orderWorked: (id) => board!.workedNote(id, a.agent), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async (waits: boolean) => (where.aboard ? undefined : (await supply?.watch().catch(supplyTold), await dry.job(waits).catch(() => undefined)) ?? falls?.job(waits).catch(fallTold)) } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
         away: () => where.away(),
         ...(fighter ? { combat: fighter } : {}),
         ...(looksBack && team_ ? { reflect: looksBack, powerOut: async () => ((await team_.powerAlarm())?.satisfaction ?? 1) <= NO_POWER } : {}),
