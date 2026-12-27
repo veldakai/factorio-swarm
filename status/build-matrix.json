@@ -3156,9 +3156,32 @@
         {
           "id": "pick-up-wrong-neighbour-1",
           "title": "pick_up_entity takes away neighbours and does not say so",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "second review: fixes since 36de613d",
+          "loadable": true,
+          "loadableAt": "afcc89bc30d728ffb68ec41758e7591d1a297c7b"
+        },
+        {
+          "id": "go-anyway-magazines-1",
+          "title": "platform_go: go_anyway must not send a ship out with fewer magazines than its legs use",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "second review: fixes since 36de613d"
+          "note": "re-review of two holes fix",
+          "loadable": true,
+          "loadableAt": "afcc89bc30d728ffb68ec41758e7591d1a297c7b"
+        },
+        {
+          "id": "done-orders-return-1",
+          "title": "Orders already carried out must not come back as tasks; a newer ship order replaces the older one",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "refusal-remembered-1",
+          "title": "The same call after the same refusal: say it was refused before, until the place changed",
+          "state": "todo",
+          "changed": "2026-12-27"
         }
       ]
     },
