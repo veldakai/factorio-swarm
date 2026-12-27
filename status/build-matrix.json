@@ -3299,11 +3299,11 @@
         {
           "id": "packs-short-look-1",
           "title": "science-gap: for each pack used faster than made, name its machines that stand and why (five blue machines on full output, 27 Dec)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
           "note": "reviewing short-look-3: watch awaits looks past deadline",
           "loadable": true,
-          "loadableAt": "c74f9fc834474278c5054d01741bee3ee460040b"
+          "loadableAt": "47cc093e362e39a57a6b0ccaa95000f80a6a3a44"
         },
         {
           "id": "project-reaches-busy-1",
@@ -3346,6 +3346,13 @@
           "title": "An order with a rate goal closes only on a 10-minute rate, not on a store (p11134 closed at 06:15, blue fell to 38 at 06:32)",
           "state": "todo",
           "changed": "2026-12-27"
+        },
+        {
+          "id": "usage-pace-1",
+          "title": "Agents step down to the cheaper model when the plan is used faster than time passes",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "reviewing c470005b: usage pacing steps and tests"
         }
       ]
     },

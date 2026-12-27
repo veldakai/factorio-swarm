@@ -2092,3 +2092,5 @@
 {"at":"2026-12-27T08:24:06.498Z","item":"packs-short-look-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of the fixes, before loading"}
 {"at":"2026-12-27T08:26:25.647Z","item":"packs-short-look-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"round 3: watch() awaits overdue looks so none runs beside the next step"}
 {"at":"2026-12-27T08:27:42.811Z","item":"packs-short-look-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing short-look-3: watch awaits looks past deadline"}
+{"at":"2026-12-27T09:05:49.419Z","item":"usage-pace-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"pace levels built and committed (c470005b); recorded at the end, not the start"}
+{"at":"2026-12-27T09:06:09.890Z","item":"usage-pace-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c470005b: usage pacing steps and tests"}
