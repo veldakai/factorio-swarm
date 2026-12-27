@@ -103,6 +103,9 @@ import { robotBuildTool } from './robot-build-tool.ts';
 import { guardArtillery } from './artillery-cover.ts';
 import { laserStrikeTool } from './laser-strike-tool.ts';
 import { removeGhostsTool } from './remove-ghosts-tool.ts';
+import { robotRemoveTool } from './robot-remove-tool.ts';
+import { readReach } from '../../rig/src/routines/robot-build.ts';
+import { noRobots } from '../../rig/src/routines/robot-remove.ts';
 import { heldUp, mixedFeed } from './feed-tool.ts';
 import { filterText, openedFilterText } from '../../rig/src/item-filter.ts';
 import { isFault, whyText, type Why } from '../../rig/src/inserter-why.ts';
@@ -1146,6 +1149,32 @@ async function guardingPower(h: Hands, name: string, p: { x: number; y: number }
   if (users.reason) return { ok: false, reason: users.reason };
   const r = told(await act(), users);
   return unchecked ? { ...r, note: 'the belt could not be checked: whether this fed the boilers is not known. Look at the boilers' } : r;
+}
+
+/** What pick_up_entity asks before it takes a thing away (boilers, machines that would stand), for robot_remove: the question, or undefined. */
+export async function removalAsk(h: Hands, name: string, p: { x: number; y: number }): Promise<string | undefined> {
+  const supply = !SUPPLIER.test(name) || await placedLately(h, name, p) ? {} : await tellSupply(h, name, p);
+  if (supply.reason) return supply.reason;
+  const r = await guardingPower(h, name, p, async () => ({ ok: true }));
+  return r.ok ? undefined : String(r.reason);
+}
+
+/** A thing that could not be walked to but lies where robots work: the answer names robot_remove. */
+function robotsReach(tool: Tool): Tool {
+  return {
+    ...tool,
+    async run(h, i, ctx) {
+      const r = await tool.run(h, i, ctx);
+      if (r.ok || !/walk|too far|out of reach|off screen/.test(String(r.reason ?? ''))) return r;
+      const via = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } }).p;
+      if (!via?.bridge || !via.name) return r;
+      try {
+        const x = i.x as number, y = i.y as number, name = i.name as string;
+        const reach = await readReach(via as { bridge: Bridge; name: string }, [{ name, x, y, item: name, box: { left_top: { x: x - 0.5, y: y - 0.5 }, right_bottom: { x: x + 0.5, y: y + 0.5 } } }]);
+        return noRobots({ x, y }, reach) ? r : { ...r, reason: `${r.reason}; robots reach it: robot_remove` };
+      } catch { return r; }
+    },
+  };
 }
 
 export const pickUpEntity: Tool = changing({
@@ -2719,10 +2748,10 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const repairTool = fromSafeSide(plainRepair());
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildLayoutTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(wireTool, REACH_WHYS)), robotsTool(),
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(robotsReach(walkingFirst(rotate, REACH_WHYS)), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(robotsReach(pickUpEntity), { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildLayoutTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(wireTool, REACH_WHYS)), robotsTool(),
     walkingFirst(openEntity, REACH_WHYS, WALK_FIRST_MAX_TILES, true), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
-    lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), shipRequestTool(), keepingOtherLooks(walkingFirst(siloAutoTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), bagTool(), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)), laserStrikeTool(chatOrDeath()), removeGhostsTool(chatOrDeath()), // chat does not cut a strike: it ends by itself within minutes
+    lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), shipRequestTool(), keepingOtherLooks(walkingFirst(siloAutoTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), bagTool(), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)), laserStrikeTool(chatOrDeath()), removeGhostsTool(chatOrDeath()), robotRemoveTool(chatOrDeath(opts.interrupted)), // chat does not cut a strike: it ends by itself within minutes
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
     openPlaybookTool(),
   ].map(nearTarget).map((t) => guardArtillery(t)).map(told));

@@ -56,6 +56,8 @@ export type GuardedHands = Hands & { readonly [guarded]: true; readonly spots?: 
   /** The areas that claims of others close to this agent. Only asks. */ readonly closed?: () => Promise<Rect[]> };
 /** The reason a tool call gives for changing another's build, carried to the hands for the duration of that call. */
 export type Act = { run<T>(reason: string, fn: () => Promise<T>): Promise<T> };
+/** robot_remove: what pick_up_entity is asked, for a thing robots shall take down: a refusal in words, or what to run around the marking. */
+export type Removal = (e: { name: string; position: Pos }) => Promise<{ reason?: string; before?: () => Promise<void>; after?: () => Promise<void>; turned?: () => Promise<void> }>;
 export type TouchStats = { mode: OwnershipMode; additive: number; changing: number; refusals: number };
 
 /** Runs a tool's hands calls with the reason its input gave. Hands without a reason channel (a test fake) just run. */
@@ -408,7 +410,13 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : k === 'limitChest' ? limit : k === 'setItemFilter' ? filter : k === 'wireThings' ? wire : k === 'cars' ? cars : undefined));
   };
   const claimOn = async (rects: Rect[]) => { const c = await o.board.check(o.agent, rects, 'build', { probe: true }); return c.ok ? undefined : { owner: c.owner as string | undefined, reason: c.reason }; };
-  const extras = { spots, act, touches, claimOn, closed: () => o.board.closedTo(o.agent) };
+  const removal: Removal = async (e) => {
+    const d = await decide('pick_up_entity', 'changing', e, false);
+    if ('stop' in d) return { reason: d.stop.reason };
+    const noted = async () => { await d.after?.({ ok: true }); };
+    return { before: d.before, turned: noted, after: async () => { o.own.forget(e.name, e.position); await noted(); } };
+  };
+  const extras = { removal, spots, act, touches, claimOn, closed: () => o.board.closedTo(o.agent) };
   return hide(build(false), extras, hide(build(true), extras)) as unknown as GuardedHands;
 }
 

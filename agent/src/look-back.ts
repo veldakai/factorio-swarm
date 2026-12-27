@@ -16,7 +16,7 @@ const WORK: readonly Kind[] = ['build', 'keep', 'nest', 'carry'];
 const TOOLS: Partial<Record<Kind, string>> = {
   carry: 'insert_into take_from feed_lab pick_from_slot put_in_slot bag_request craft gather mine unclaimed',
   build: 'build_plan build_ghosts place place_inserter lay_belt route_belt route_pipe long_belt rotate set_recipe set_filter wire upgrade build_smelter base_layout build_layout ' +
-    'platform_build chest_request limit_chest mall_cell robot_build build_mine build_assemblers build_coal_feed setup_power pick_up_entity remove_ghosts',
+    'platform_build chest_request limit_chest mall_cell robot_build build_mine build_assemblers build_coal_feed setup_power pick_up_entity remove_ghosts robot_remove',
   keep: 'rebuild_losses repair repair_area refuel_round fix_power gear_up clear_belt fight',
   nest: 'laser_strike clear_nest tank_nest kill_demolisher',
   move: 'walk_to drive_to wait_until wait drop_to_planet',
