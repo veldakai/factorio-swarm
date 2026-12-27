@@ -930,6 +930,11 @@ const NOT_ON_ORE = /turret$|^lab$|^assembling-machine|^steam-engine$|^boiler$|^r
 export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; y: number }, direction: (typeof DIRS)[number] | undefined): Promise<ToolResult> {
   const go = () => (direction === undefined ? h.place(item, pos) : h.place(item, pos, { direction })) as Promise<ToolResult>;
   let r = await go();
+  if (r.ok && r.tile) { // floor, not a building: nothing to remember, hover or power
+    const { entity: _tile, ...rest } = r as ToolResult & { entity?: unknown };
+    const laid = (r.tile as { laid: number }).laid;
+    return (laid > 1 ? { ...rest, note: `${laid} ${item} were laid, not one: the area around the spot is covered too` } : rest) as ToolResult;
+  }
   if (r.ok) {
     const e = r.entity as { name?: string; position?: { x: number; y: number }; direction?: unknown } | undefined;
     const off = e?.position ? Math.max(Math.abs(e.position.x - pos.x), Math.abs(e.position.y - pos.y)) : 0;
@@ -1009,6 +1014,7 @@ export const place: Tool = changing({
   description:
     'Build an item from your inventory at a world position: walks into reach, picks the item, closes windows and clicks the spot. ' +
     'Things that face a way take "direction": a belt carries items that way, a mining drill drops on that side, a boiler puts its steam out that side, a pipe-to-ground opens on that side and runs underground the other way (the result says so and what it pairs with). Give "" for things that do not turn. An inserter takes "carries" instead, the way the item travels (it picks up behind and drops in front). The result says which way it ended up facing. ' +
+    'A floor item (landfill, artificial soil, overgrowth soil, foundation, concrete) is laid on the one tile at x, y (direction ""): the result\'s "tile" says what is there now, what was before and how many items it took, or why the tile there does not take it. ' +
     'Returns the new entity once it is visible there; a mining drill also says where it drops ("drops_at": the tile a chest or furnace goes on). If your own character stands on the spot it steps aside and builds. ' +
     'Fails with "item cannot be placed", "not in inventory" or "not placed: blocked by NAME at X, Y" (another player\'s character, a building, a tree); items lying on the ground do not block. ' +
     'A machine that needs electricity (assembling machine, inserter, drill, lab) is hovered afterwards: with no power the first field "power" says why and what to do (the nearest pole and a spot for a new one).',
@@ -2354,7 +2360,7 @@ export function lookingAfterPlace(tool: Tool): Tool {
     ...tool,
     async run(h, i, ctx) {
       const r = await tool.run(h, i, ctx);
-      if (!r.ok) return r;
+      if (!r.ok || r.tile) return r;
       const e = r.entity as { name?: string; position?: { x: number; y: number } } | undefined;
       try {
         const l = await h.looks.at({ name: e?.name ?? (i.item as string), position: e?.position ?? { x: i.x as number, y: i.y as number } }, { refresh: true });

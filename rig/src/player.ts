@@ -72,6 +72,9 @@ export const PLANT_FRUIT: Record<string, string> = { 'yumako-tree': 'yumako', je
 const AROUND = 6;
 /** How often mine() puts the pointer back on the target before it gives up. */
 const PRESSES = 4;
+/** What a tile item left behind: the tile there now and before, and how many items it took. */
+export type LaidTile = { name: string; was: string; laid: number; x: number; y: number };
+
 /** Entity types that move on their own: one under the cursor passes by, and one gone from its place is no sign of mining. */
 const MOVING = ['character', 'unit', 'spider-unit', 'construction-robot', 'logistic-robot', 'combat-robot', 'car', 'spider-vehicle', 'locomotive', 'cargo-wagon', 'fluid-wagon', 'fish'];
 const passes = (s: { type?: string } | null | undefined) => MOVING.includes(s?.type ?? '');
@@ -1897,9 +1900,9 @@ export class Player {
    * Without a direction the cursor keeps whatever it holds. A red spot comes back with what is in the way.
    * walk false: takes no step; a spot that cannot be clicked from here is 'out of reach'.
    */
-  async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Facing; walk?: boolean } = {}): Promise<Result<{ entity: Entity; direction?: Facing; pipes?: string }>> {
+  async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Facing; walk?: boolean } = {}): Promise<Result<{ entity: Entity; direction?: Facing; pipes?: string; tile?: LaidTile }>> {
     if (item === 'gun-turret') this.seenTurrets?.clear();
-    const info: { name: string | false; type?: string | false; rot: boolean; eight?: boolean; pipes?: PipeSide[] } = await senses.query(this.bridge,
+    const info: { name: string | false; type?: string | false; rot: boolean; eight?: boolean; pipes?: PipeSide[]; tile?: string | false } = await senses.query(this.bridge,
       `local p = prototypes.item[A.item] local r = p and p.place_result
       local pipes
       if r and r.type == 'fluid-turret' then
@@ -1907,11 +1910,12 @@ export class Player {
           if c.connection_type == 'normal' and c.positions and c.positions[1] then pipes = pipes or {} pipes[#pipes + 1] = {side = c.direction, x = c.positions[1].x, y = c.positions[1].y} end
         end end
       end
-      return helpers.table_to_json{name = r and r.name or false, type = r and r.type or false, rot = r and r.supports_direction and true or false,
+      local t = p and p.place_as_tile_result
+      return helpers.table_to_json{tile = t and t.result.name or false, name = r and r.name or false, type = r and r.type or false, rot = r and r.supports_direction and true or false,
         eight = r and r.has_flag('building-direction-8-way') or false, pipes = pipes}`,
       { item });
     const entity = info.name || null;
-    if (!entity) return { ok: false, reason: 'item cannot be placed' };
+    if (!entity) return info.tile ? this.layTile(item, info.tile, pos, opts) : { ok: false, reason: 'item cannot be placed' };
     if (opts.direction && !(opts.direction in DIR_NUM)) return { ok: false, reason: `unknown direction "${opts.direction}"` };
     const want = info.rot ? opts.direction : undefined;
     const me = await this.self();
@@ -1984,6 +1988,52 @@ export class Player {
     const direction = facingName(placed.direction) ?? undefined;
     const pipes = info.pipes && direction && dirOf(placed.direction) ? pipeSides(info.pipes, placed.direction) : undefined;
     return { ok: true, entity: placed, direction, ...(pipes ? { pipes } : {}) };
+  }
+
+  /**
+   * A tile item (landfill, soil, concrete): the same walk, pick and click, with the floor brush made 1 x 1 first. Verified by the
+   * bag losing the item and the tile under the click reading differently. The `entity` returned is the tile itself, type 'tile'.
+   */
+  private async layTile(item: string, tile: string, pos: Pos, opts: { keepCursor?: boolean; walk?: boolean }): Promise<Result<{ entity: Entity; tile: LaidTile }>> {
+    const at = { x: Math.floor(pos.x) + 0.5, y: Math.floor(pos.y) + 0.5 };
+    const me = await this.self();
+    if (!me.reach) return { ok: false, reason: await this.noCharacter() };
+    const far = () => !inClickReach({ x: at.x - me.position.x, y: at.y - me.position.y }, me.reach!.build);
+    if (opts.walk !== false && far()) await this.walkTo(at, me.reach.build - 2);
+    const st = await this.standForClick(at, me.reach.build, opts.walk !== false);
+    if (!st.ok) return st;
+    const now = (await this.self()).position;
+    if (!inClickReach({ x: at.x - now.x, y: at.y - now.y }, me.reach.build)) return { ok: false, reason: 'out of reach', distance: dist(now, at) };
+    // The tile on the screen under the cursor-to-be.
+    const look = async (): Promise<string> => (await senses.query(this.bridge,
+      `local t = game.get_player(A.player).surface.get_tile(A.x, A.y)
+      return helpers.table_to_json{tile_here = t.name}`,
+      { player: this.name, x: Math.floor(at.x), y: Math.floor(at.y) })).tile_here;
+    const was = await look();
+    if (was === tile) return { ok: false, reason: `${tile} is already laid at ${at.x}, ${at.y}` };
+    const pick = await this.pickItem(item);
+    if (!pick.ok) return pick;
+    const c = await this.closeGui();
+    if (!c.ok) return c;
+    this.hand = null;
+    // The floor brush is 2 x 2 or wider unless made small (measured): the game shows its size only on screen.
+    for (let i = 0; i < 8; i++) await this.tap('brush-smaller');
+    const done = async <T>(r: T): Promise<T> => { if (!opts.keepCursor) await this.clearCursor(); return r; };
+    const n0 = await this.held(item);
+    const h = await this.hover(at);
+    if (!h.ok) return done(h);
+    const aimed = await this.aim(at, h.screen, { tile: at, belt: false });
+    if (!aimed.ok) return done(aimed);
+    await this.click(aimed.screen);
+    const used = await this.until(() => this.held(item), (n) => n < n0, 1000);
+    const after = await this.until(look, (name) => name !== was, used.held ? 1000 : 0);
+    const laid = n0 - used.value;
+    if (!after.held) return done({ ok: false, reason: laid > 0
+      ? `${laid} ${item} used, but the tile at ${at.x}, ${at.y} is still ${was}: look where they went`
+      : `no tile laid: ${item} was not accepted on ${was} at ${at.x}, ${at.y} (it does not go on that tile, or something is in the way)` });
+    if (laid <= 0) return done({ ok: false, reason: `the tile at ${at.x}, ${at.y} is now ${after.value}, but no ${item} left your bag` });
+    const entity: Entity = { name: after.value, type: 'tile', position: at, box: { left_top: { x: at.x - 0.5, y: at.y - 0.5 }, right_bottom: { x: at.x + 0.5, y: at.y + 0.5 } }, direction: 0, minable: true, dist: dist(now, at) };
+    return done({ ok: true, entity, tile: { name: after.value, was, laid, x: at.x, y: at.y } });
   }
 
   /**
