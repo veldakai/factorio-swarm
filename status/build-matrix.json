@@ -3147,11 +3147,18 @@
         {
           "id": "look-says-gone-1",
           "title": "look_at and look_by_hand say nothing is there though a gun and lasers stand",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
           "note": "second review of fixes since 96de08ea",
           "loadable": true,
-          "loadableAt": "510981a9cec9446dfdecdd2bf3005464813b59fb"
+          "loadableAt": "32d8323480e67709aeb3cb9813f6ea3391ed31cc"
+        },
+        {
+          "id": "pick-up-wrong-neighbour-1",
+          "title": "pick_up_entity takes away neighbours and does not say so",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "second review: fixes since 36de613d"
         }
       ]
     },

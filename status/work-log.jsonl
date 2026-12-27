@@ -2010,3 +2010,8 @@
 {"at":"2026-12-27T00:01:13.786Z","item":"look-says-gone-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing look-says-gone-1"}
 {"at":"2026-12-27T00:02:35.456Z","item":"look-says-gone-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: drills in by-hand report, forget by footprint, tool wording"}
 {"at":"2026-12-27T00:04:11.998Z","item":"look-says-gone-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of fixes since 96de08ea"}
+{"at":"2026-12-27T00:23:13.464Z","item":"pick-up-wrong-neighbour-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"guard hand mining against mining the wrong neighbour"}
+{"at":"2026-12-27T00:27:40.625Z","item":"pick-up-wrong-neighbour-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing hand-mining guard"}
+{"at":"2026-12-27T00:27:43.125Z","item":"pick-up-wrong-neighbour-1","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"lab trial of the new Player.mine on a copy of the save"}
+{"at":"2026-12-27T00:30:49.242Z","item":"pick-up-wrong-neighbour-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: truthful also_mined, brief obstructions, full-bag why, pass through routines"}
+{"at":"2026-12-27T00:35:15.125Z","item":"pick-up-wrong-neighbour-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review: fixes since 36de613d"}
