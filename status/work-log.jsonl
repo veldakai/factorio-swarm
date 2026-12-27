@@ -2044,3 +2044,16 @@
 {"at":"2026-12-27T03:44:50.919Z","item":"pack-notice-counts-labs-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 4f57e482..df93aa08: stale empty-pack line"}
 {"at":"2026-12-27T04:02:11.824Z","item":"pick-plants-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of pick-plants-2 at 65e2f58d: Lua reads, room count, other can_insert calls"}
 {"at":"2026-12-27T04:04:34.855Z","item":"pick-plants-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 65e2f58d..25bbbcce gather reason"}
+{"at":"2026-12-27T05:04:11.337Z","item":"stub-halves-belt-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"finding: empty stub feeding a curve from behind"}
+{"at":"2026-12-27T05:04:11.406Z","item":"pad-full-said-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"say when a landing pad is full"}
+{"at":"2026-12-27T05:05:56.963Z","item":"stub-halves-belt-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of f2e84f18"}
+{"at":"2026-12-27T05:06:43.125Z","item":"pad-full-said-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"committed on branch, ready for review"}
+{"at":"2026-12-27T05:07:00.982Z","item":"pad-full-said-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing bc07fc12"}
+{"at":"2026-12-27T05:07:11.658Z","item":"stub-halves-belt-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: drop sources, ghosts, pcall"}
+{"at":"2026-12-27T05:08:36.431Z","item":"stub-halves-belt-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 61c1235d"}
+{"at":"2026-12-27T05:10:57.015Z","item":"pad-full-said-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings fixed on branch pad-full-said-2, recorded after the work; waits for review"}
+{"at":"2026-12-27T05:11:15.031Z","item":"pad-full-said-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of pad-full-said-2 fixes"}
+{"at":"2026-12-27T05:12:06.299Z","item":"stub-halves-belt-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"name the empty feeder piece only when the free lane is not wanted"}
+{"at":"2026-12-27T05:13:45.074Z","item":"open-playbook-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"building open_playbook tool"}
+{"at":"2026-12-27T05:14:58.420Z","item":"stub-halves-belt-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 932a4d95: belt stub silence conditions"}
+{"at":"2026-12-27T05:16:29.016Z","item":"stub-halves-belt-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"stub hint: stay silent when the free lane's use is not known to the end"}

@@ -3195,17 +3195,18 @@
         {
           "id": "stub-halves-belt-1",
           "title": "Belt trace names an empty leftover belt that turns a curve into a side-load and halves the line",
-          "state": "todo",
-          "changed": "2026-12-27"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "stub hint: stay silent when the free lane's use is not known to the end"
         },
         {
           "id": "pick-plants-1",
           "title": "mine and gather pick yumako-tree and jellystem on Gleba",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
           "note": "review 65e2f58d..25bbbcce gather reason",
           "loadable": true,
-          "loadableAt": "0a2d6f9233525e21e870687aec72fa1b564d3417"
+          "loadableAt": "41f3be67268c06d7d8d52965d761d769cba069f1"
         },
         {
           "id": "gleba-playbook",
@@ -3223,6 +3224,38 @@
           "note": "review of 4f57e482..df93aa08: stale empty-pack line",
           "loadable": true,
           "loadableAt": "0a2d6f9233525e21e870687aec72fa1b564d3417"
+        },
+        {
+          "id": "pad-full-said-1",
+          "title": "orbital_drop and glance say when the landing pad has no free slot and what fills it (64 chunks blocked all cargo on 27 Dec)",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "review of pad-full-said-2 fixes"
+        },
+        {
+          "id": "ore-alarm-calmer-1",
+          "title": "The Ore fall alarm speaks once per field and only when all ore falls 5 % for 5 minutes (141 of 298 board messages in 96 minutes)",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "supply-table-1",
+          "title": "Supply table for the lead and the agents: made, used, store on all planets, minutes left, sorted",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "trace-goals-time-1",
+          "title": "swarm trace goals, failures and board honour --from and --to for a session",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "open-playbook-1",
+          "title": "Tool open_playbook: an agent opens a playbook it sees only by title",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "building open_playbook tool"
         }
       ]
     },
