@@ -7,7 +7,7 @@ import { BOARD_TOOLS } from '../../src/board-tools.ts';
 import { defaultTools } from '../../src/tools.ts';
 
 type Part = { name: string; amount: number };
-type Game = { version: string; recipes: Record<string, { time: number; categories: string[]; ingredients: Part[]; results: Part[] }>; techs: Record<string, { trigger: boolean; prerequisites: string[] }>; fuels: Record<string, { category: string }>; machines: Record<string, { speed: number }>; tiers: Record<string, { size?: string }> };
+type Game = { version: string; recipes: Record<string, { time: number; categories: string[]; ingredients: Part[]; results: Part[] }>; techs: Record<string, { trigger: boolean; prerequisites: string[] }>; fuels: Record<string, { category: string; joules: number }>; machines: Record<string, { speed: number }>; tiers: Record<string, { size?: string; wire?: number; rate?: number }> };
 const game = JSON.parse(fs.readFileSync(new URL('../../../data/gamedata.json', import.meta.url), 'utf8')) as Game;
 const book = loadPlaybook('gleba-base');
 /** The rows of the table whose heading begins with these cells, cells trimmed. */
@@ -69,9 +69,9 @@ test('what 10 and 60 packs a minute take follows from the recipes', () => {
 
 /** Kilograms of one, from item.lua of the game or by its rule for items without a weight. */
 const KG: Record<string, number> = {
-  'iron-plate': 1, 'copper-plate': 1, 'steel-plate': 2.5, 'electronic-circuit': 0.5, 'processing-unit': 10 / 3, 'electric-engine-unit': 2.5, 'low-density-structure': 5, 'rocket-fuel': 10,
+  'iron-plate': 1, 'copper-plate': 1, 'steel-plate': 2.5, 'electronic-circuit': 0.5, 'processing-unit': 10 / 3, 'low-density-structure': 5, 'rocket-fuel': 10,
   'big-mining-drill': 50, substation: 20, 'big-electric-pole': 20, 'gun-turret': 20, roboport: 100, 'logistic-robot': 20, 'requester-chest': 20, 'passive-provider-chest': 20, 'steel-chest': 20,
-  'fast-transport-belt': 10, 'heating-tower': 100, 'artillery-turret': 200, 'artillery-shell': 100, 'assembling-machine-2': 20, 'electric-furnace': 20,
+  'fast-transport-belt': 10, 'heating-tower': 100, 'artillery-turret': 200, 'artillery-shell': 100,
 };
 const loads = table('Rocket').map((r) => ({ rocket: r[0]!, load: parts(r[1]!), kg: Number(r[2]) }));
 
@@ -115,6 +115,85 @@ test('nothing on the cell stands on another thing, and it is powered', () => {
   assert.equal(count['fast-inserter'], 23);
   const second = Object.fromEntries(loads[1]!.load);
   assert.ok(second['iron-plate']! >= 23 * 5 && second['electronic-circuit']! >= 23 * 3);
+});
+
+/** What one of an item takes, down to the goods the rockets carry and stone. */
+function raw(item: string, n: number, into: Record<string, number> = {}): Record<string, number> {
+  const r = game.recipes[item];
+  if (['iron-plate', 'copper-plate', 'steel-plate', 'electronic-circuit', 'stone'].includes(item) || !r) { into[item] = (into[item] ?? 0) + n; return into; }
+  const crafts = Math.ceil(n / r.results.find((p) => p.name === item)!.amount);
+  for (const i of r.ingredients) raw(i.name, i.amount * crafts, into);
+  return into;
+}
+const hour = book.body.slice(book.body.indexOf('## The first hour'), book.body.indexOf('## The cell'));
+
+test('E run by hand: the fuel lasts, no slot takes more than a stack, eggs and nutrients suffice for the other five', () => {
+  const STACK: Record<string, number> = { nutrients: 100, 'yumako-mash': 100, 'pentapod-egg': 20 }; // item.lua
+  const burns = game.fuels.nutrients!.joules / 500_000; // the biochamber takes 500 kW
+  let fuel = 0, eggs = 1, nutrients = 5, crafts = 0, recipe = '';
+  for (const [runs, put, fed, seconds, take] of table('E runs') as [string, string, string, string, string][]) {
+    if (game.recipes[runs]) { recipe = runs; crafts = 0; } // the bonus bar starts with the recipe
+    const r = game.recipes[recipe]!, first = parts(put)[0]!, main = r.results[0]!;
+    const n = first[1] / r.ingredients.find((i) => i.name === first[0])!.amount;
+    for (const [item, amount] of parts(put)) {
+      assert.ok(amount <= STACK[item]!, `${runs}: ${amount} ${item}`);
+      assert.equal(amount, n * r.ingredients.find((i) => i.name === item)!.amount, runs);
+    }
+    assert.equal(Number(seconds), (n * r.time) / game.machines.biochamber!.speed, runs);
+    for (let round = 0; round < (Number(/(\d+) times/.exec(runs)?.[1]) || 1); round++) {
+      const more = parts(fed)[0]?.[1] ?? 0, used = Number(seconds) / burns;
+      fuel += more;
+      assert.ok(fuel >= used && fuel <= STACK.nutrients!, `${runs}: fuel ${fuel}, burns ${used}`);
+      fuel -= used;
+      const bonus = Math.floor((crafts + n) / 2) - Math.floor(crafts / 2);
+      crafts += n;
+      const made = main.name === 'pentapod-egg' ? 2 * n + bonus : main.amount * (n + bonus); // the egg put in is not multiplied
+      assert.deepEqual(parts(take), [[main.name, made]], runs);
+      assert.ok(made <= STACK[main.name]!, runs);
+      for (const [item, amount] of parts(put)) if (item === 'nutrients') nutrients -= amount; else if (item === 'pentapod-egg') { assert.ok(eggs >= amount, runs); eggs -= amount; }
+      nutrients -= more;
+      if (main.name === 'nutrients') nutrients += made; else eggs += made;
+      assert.ok(nutrients >= 0, runs);
+    }
+  }
+  assert.deepEqual([eggs, nutrients], [7, 210]);
+  assert.match(hour, /7 eggs.*210 nutrients/);
+  assert.ok(nutrients >= 5 * 5 + 5 * 20 && eggs >= 5 + 1);
+});
+
+test('rockets 1 and 2 hold what the first hour crafts, with iron for the pipes', () => {
+  const need: Record<string, number> = {}, have: Record<string, number> = {};
+  for (const l of loads.slice(0, 2)) for (const [item, n] of l.load) have[item] = (have[item] ?? 0) + n;
+  const plant = /`craft` offshore-pump, ([^.]*)\./.exec(hour)![1]!;
+  assert.deepEqual(parts(plant).map((p) => p[0]), ['boiler', 'steam-engine', 'medium-electric-pole', 'steel-chest']);
+  for (const [item, n] of parts(plant)) raw(item, n, need);
+  assert.equal(need.stone, 10);
+  assert.match(hour, /gather` 10 stone by hand/);
+  raw('offshore-pump', 1, need);
+  const magazines = Number(/(\d+) firearm-magazine/.exec(hour)![1]), better = Number(/piercing-rounds-magazine, count (\d+)/.exec(hour)![1]);
+  assert.ok(magazines >= have['gun-turret']! * 5 + 20 && have['gun-turret'] === 12);
+  raw('firearm-magazine', magazines, need);
+  for (const i of game.recipes['piercing-rounds-magazine']!.ingredients) if (i.name !== 'firearm-magazine') raw(i.name, i.amount * better, need);
+  raw('fast-inserter', 23, need);
+  for (const [item, n] of [['iron-plate', 20], ['electronic-circuit', 5]] as const) raw(item, 6 * n, need); // six biochambers
+  for (const [item, n] of [['steel-plate', 10], ['electronic-circuit', 3]] as const) raw(item, 2 * n, need); // two towers
+  for (const item of ['copper-plate', 'steel-plate', 'electronic-circuit']) assert.ok(have[item]! >= need[item]!, `${item}: ${need[item]}`);
+  assert.ok(have['iron-plate']! - need['iron-plate']! >= 60, `iron-plate: ${need['iron-plate']}`);
+});
+
+test('the poles have the wire and the ground of the game, and enough of them are there', () => {
+  for (const [who, wire, feeds] of table('Pole') as [string, string, string][]) {
+    const [name, count] = who.split(', '), tier = game.tiers[name!]!;
+    assert.equal(Number(wire), tier.wire, name);
+    assert.equal(parseInt(feeds), 2 * tier.rate!, name);
+    const carried = loads.slice(0, 2).flatMap((l) => l.load).find(([item]) => item === name)?.[1];
+    assert.ok(carried === undefined ? hour.includes(`${count} ${name}`) : carried >= Number(count), name);
+  }
+});
+
+test('the text stays short enough for a small context', () => {
+  const all = fs.readFileSync(new URL('../../../playbooks/gleba-base.md', import.meta.url), 'utf8');
+  assert.ok(all.length <= 13_000, String(all.length));
 });
 
 test('what the end of the belt gets can burn, and the text says what cannot', () => {
