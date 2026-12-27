@@ -143,6 +143,20 @@ test('the fuel line for the sender\'s own turns: there while the shortage lasts,
   assert.equal(r.duty.fuel(), undefined);
 });
 
+test('a told shortage gives no fuel line when the reading shows none: made above use with an empty store', async () => {
+  const dir = tmp(), clock = { ms: 1_000_000 }, r = rig(dir, 'a', 'nauvis', clock);
+  const look = async (made: number, used: number) => { r.state.rows = [{ item: 'uranium-fuel-cell', made, used, store: 0 }]; await r.duty.watch(); clock.ms += 3 * MIN; };
+  r.state.rows = [{ item: 'uranium-fuel-cell', made: 0, used: 1, store: 5 }];
+  await r.duty.watch();
+  clock.ms += 3 * MIN;
+  await look(0, 1);
+  assert.ok(r.duty.fuel());
+  await look(2, 0.7);
+  assert.equal(r.duty.fuel(), undefined);
+  await look(0, 0);
+  assert.match(r.duty.fuel()!, /made 0 and used 0/);
+});
+
 test('in a run (run.ts): the fuel line is at the top of the turn text', { timeout: 60_000 }, async () => {
   const dir = tmp();
   try {
@@ -151,11 +165,17 @@ test('in a run (run.ts): the fuel line is at the top of the turn text', { timeou
     fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 200 } }] }));
     const { hands, memory } = fakeHands(), ctl = new AbortController(), scripted = new ScriptedModel([say('ok')]);
     let text = '';
+    const tracesDir = path.join(dir, 'traces');
     const model = { id: scripted.id, call: async (...a: Parameters<typeof scripted.call>) => { text ||= JSON.stringify(a[0].messages[0]); ctl.abort(); return scripted.call(...a); } } as never;
     await executeRun({ agent: 'a1', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 100, maxSteps: 5 }, {
-      model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board, agentNames: ['a1'],
+      model, run: 'r1', tracesDir, spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board, agentNames: ['a1'],
       connect: async () => ({ hands, close: () => {}, memory, tick: async () => 100 }) });
     assert.match(text, /"(text|content)":"The nuclear reactors on nauvis will go out or are out: fuel cells made 0 and used 2 a minute\. This goes before the order in hand\./);
+    // the traced goal starts with the goal itself
+    const file = fs.readdirSync(tracesDir, { recursive: true, encoding: 'utf8' }).find((f) => f.endsWith('.jsonl') && !f.endsWith('.model.jsonl'))!;
+    const spans = fs.readFileSync(path.join(tracesDir, file), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const traced = String(spans.find((s) => s.name === 'task').attributes['swarm.goal']);
+    assert.ok(traced && !traced.startsWith('The nuclear reactors'), traced.slice(0, 200));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

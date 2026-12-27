@@ -2,6 +2,7 @@
 // clock (the time is a parameter), so any past hour can be replayed. The records are folded in one by one (takeSpan, takeEvent, takeResult):
 // look-back-read.ts does it from the files. No judgement and no alarm: repeats are only counted and sorted by what they cost.
 import { direction } from '../../rig/src/threats.ts';
+import { withoutFuelLine } from './supply-duty.ts';
 import { goalRates, plainGoal, PLANET, type GoalRate } from './goal-rate.ts';
 import type { AttrValue } from './trace.ts';
 
@@ -94,7 +95,7 @@ export function takeSpan(r: Records, agent: string, s: SpanLike): void {
   /** A job done by code; its seconds are in the span when that was written only at its end. */
   const coded = (kind: Kind, label: string, at?: Pos, seconds?: AttrValue) =>
     push(r.calls, agent, { start: seconds === undefined ? start : end - Number(seconds) * 1000, end, kind, tool: s.name, label, ...(at ? { at } : {}) });
-  if (s.name === 'task') push(r.tasks, agent, { start, end, goal: String(a['swarm.goal'] ?? '') });
+  if (s.name === 'task') push(r.tasks, agent, { start, end, goal: withoutFuelLine(String(a['swarm.goal'] ?? '')) });
   else if (s.name === 'coded_trip') coded(a['swarm.trip'] === 'unclaimed items' ? 'carry' : 'keep', String(a['swarm.trip'] ?? ''), point(a['swarm.trip_target']), a['swarm.trip_seconds'] ?? 0);
   else if (s.name === 'line_mended') {
     const what = String(a['swarm.line_what'] ?? '');

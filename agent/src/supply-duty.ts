@@ -37,6 +37,9 @@ export type SupplyRow = { item: string; made: number; used: number; /** undefine
 type Said = { step: 0 | 1 | 2; at?: number; /** When the line below URGENT_MIN was last said. */ urgent?: number; /** Some of it was in store once. */ had?: true; /** The game tick of the last line. */ tick?: number; /** Below EMPTY_MIN since. */ low?: number };
 type Page = { game: string; agent: string; at: number; rows: SupplyRow[]; said: Record<string, Said>; /** What the last look at an item's makers said. */ held?: Record<string, { at: number; text: string }> };
 
+/** A turn's text or a traced goal without the fuel line on top of it (run.ts puts it there): the first line is the goal's own again. */
+export const withoutFuelLine = (goal: string): string => goal.replace(/^The nuclear reactors on \S+ will go out or are out: [^\n]*(\n|$)/, '');
+
 /** Minutes until the store is used up; undefined: it does not run down, or the store is unknown. */
 export const minutesLeft = (r: SupplyRow): number | undefined => (r.store === undefined || r.used <= r.made ? undefined : r.store / (r.used - r.made));
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString('en-US');
@@ -205,12 +208,14 @@ export function supplyDuty(o: SupplyOptions) {
     return { read_minutes_ago: Math.round((now() - p.at) / 60_000), rows: rows.map((r) => ({ item: r.item, made: r.made, used: r.used, store: r.store, minutes_left: minutesLeft(r) === undefined ? 'not falling' : Math.floor(left(r)) })) };
   }
 
-  /** The line at the top of each of this agent's turns while its planet is short of reactor fuel: a board line alone is not seen by its sender. */
+  /** The line at the top of each of this agent's turns while its planet is short of reactor fuel: a board line alone is not seen by its sender.
+   *  A told shortage is not enough: the last reading must still show one (made below use, and nothing or under WARN_MIN minutes in store). */
   function fuel(): string | undefined {
     const surface = o.surface(), p = read(surface);
     if (!p || !((p.said[POWER_FUEL]?.step ?? 0) > 0) || now() - p.at > OLD_MS) return undefined;
     const r = p.rows.find((x) => x.item === POWER_FUEL);
-    return `The nuclear reactors on ${surface} will go out or are out: fuel cells made ${num(r?.made ?? 0)} and used ${num(r?.used ?? 0)} a minute. This goes before the order in hand.`;
+    if (!r || r.store === undefined || r.made > r.used * SWING || !(r.store === 0 || (minutesLeft(r) ?? Infinity) < WARN_MIN)) return undefined;
+    return `The nuclear reactors on ${surface} will go out or are out: fuel cells made ${num(r.made)} and used ${num(r.used)} a minute. This goes before the order in hand.`;
   }
 
   /** What the last look at the makers of the item said, this planet's before another's; undefined: nothing to add. */

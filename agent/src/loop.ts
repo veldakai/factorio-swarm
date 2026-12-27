@@ -8,6 +8,7 @@ import { textOf, toolUses, toModelError, type Block, type Message, type Model, t
 import { FINISH_TOOL, validateInput, type CostedHands, type Hands, type Tool, type ToolRegistry, type ToolResult } from './tools.ts';
 import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable, type EndWish, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
+import { withoutFuelLine } from './supply-duty.ts';
 import { saysUrgent } from './order-watch.ts';
 import { BoardBusy } from './board-file.ts';
 import type { Defence } from './self-defence.ts';
@@ -182,7 +183,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
   let steps = 0;
   let recorded = 0; // messages already in the sidecar
 
-  const task = o.tracer.startSpan('task', { attributes: { 'swarm.agent': o.agent, 'swarm.goal': o.goal, 'swarm.max_steps': o.maxSteps, 'swarm.playbooks': o.playbooks ?? [] } });
+  const task = o.tracer.startSpan('task', { attributes: { 'swarm.agent': o.agent, 'swarm.goal': withoutFuelLine(o.goal), 'swarm.max_steps': o.maxSteps, 'swarm.playbooks': o.playbooks ?? [] } });
   const finish = (out: Outcome): Outcome => {
     // A task that used all its steps is capped, which is not an error: its status stays unset.
     const capped = out.kind === 'stopped' && out.reason === 'max_steps', ordered = out.kind === 'stopped' && out.reason === 'order';

@@ -66,6 +66,13 @@ test('the way to an attack and the work of a rebuild job are keeping alive; a fi
   assert.deepEqual([m.keep, m.move, m.nest, m.build].map((x) => Math.round(x)), [1 + 5, 1, 5, 0]);
 });
 
+test('the fuel line on top of a turn hides nothing: a Combat goal is still one', () => {
+  const r = emptyRecords();
+  takeSpan(r, 'ada', tool('fight', t(30), { x: 1, y: 1 }, {}, 60));
+  takeSpan(r, 'ada', span('task', t(29), 15 * 60, { 'swarm.goal': 'The nuclear reactors on nauvis will go out or are out: fuel cells made 0 and used 2 a minute. This goes before the order in hand.\nCombat role: hold the line.' }));
+  assert.ok(facts(r, ['ada'], AT).hour[0]!.minutes.nest > 0);
+});
+
 test('repeats: two agents at one place are one repeat of the team, with its cost, its hours, and its deaths', () => {
   const r = emptyRecords();
   for (const [agent, min] of [['ada', 300], ['ada', 290], ['ada', 279], ['bo', 279], ['bo', 10]] as const) takeSpan(r, agent, tool('rebuild_losses', t(min), { x: 105, y: -55 }, {}, 120));
