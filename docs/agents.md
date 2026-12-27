@@ -215,6 +215,12 @@ an hour); a failed look holds nobody back for more than 90 s. The record is in
 `research.json` beside the board and survives a restart. With a research goal, only topics
 on the way to it are put first.
 
+A pack is at 0 when the store holds none and under 10 a minute are made: the duty and
+`start_research` put no such technology first, unless nothing else can run and some is still
+made. One put back comes forward 10 minutes after the switch at the earliest, with more than 20
+in store or twice that rate, unless a human orders it again. A pack found belt-fed (store 0,
+plenty made) is not checked again by the team for 30 minutes.
+
 ## Game phases
 
 A phase bundles entry conditions, a checkable exit, the practices allowed in it, and the

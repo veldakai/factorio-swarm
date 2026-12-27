@@ -265,8 +265,8 @@ test('one nobody queued only fills in: a queued one goes ahead of it as soon as 
 
 const mining = tech('mining-productivity-3', 90_000, [RED, GREEN]), fills = { endless: [mining.name], minutes: 60 };
 test('an endless one the duty put in yields to a queued one that can run, also when its turn comes after the one that came back is done', async () => {
-  // the laser waits, mining fills in; the laser comes back and finishes; mining is next, before the queued inserter whose packs are plentiful by then
-  const late = (ms: number) => made({ [PURPLE]: ms > 9 * MIN ? 40 : 0, [MIL]: ms > 6 * MIN ? 40 : 0 })();
+  // the laser waits, mining fills in; the laser comes back (10 minutes after the switch at the earliest) and finishes; mining is next, before the queued inserter whose packs are plentiful by then
+  const late = (ms: number) => made({ [PURPLE]: ms > 13 * MIN ? 40 : 0, [MIL]: ms > 6 * MIN ? 40 : 0 })();
   const g = await play({ topics: [laser, { ...inserter, units: 9000 }, mining], queue: [laser.name, inserter.name], rates: late, ...fills });
   assert.deepEqual(g.puts.map((p) => p.name), [mining.name, laser.name, inserter.name]);
   assert.deepEqual([g.done, g.queue[0]], [[laser.name], inserter.name]);
@@ -274,7 +274,7 @@ test('an endless one the duty put in yields to a queued one that can run, also w
   const short = await play({ topics: [{ ...laser, units: 8 }, { ...inserter, units: 9000 }, mining], queue: [laser.name, inserter.name], rates: late, ...fills });
   assert.deepEqual(short.puts.map((p) => p.name), [mining.name, laser.name, inserter.name]);
   // also after a restart
-  assert.equal((await play({ topics: [laser, { ...inserter, units: 9000 }, mining], queue: [laser.name, inserter.name], rates: late, ...fills, restart: 14 * MIN })).queue[0], inserter.name);
+  assert.equal((await play({ topics: [laser, { ...inserter, units: 9000 }, mining], queue: [laser.name, inserter.name], rates: late, ...fills, restart: 18 * MIN })).queue[0], inserter.name);
 });
 
 test('an endless one the duty put in yields to what is queued later; put first by hand it stays', async () => {

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { researchDuty, SLOW_MS } from '../../src/research-duty.ts';
-import { comesBack, dry, namedIn, NONE_MADE, standIn, withResearchWish, type First, type Order, type Wish } from '../../src/research-order.ts';
+import { BACK_MS, CHANGE_MS, comesBack, dry, namedIn, NONE_MADE, SOME_STOCK, standIn, WELL_MADE, withResearchWish, type First, type Order, type Wish } from '../../src/research-order.ts';
 import { ToolRegistry } from '../../src/tools.ts';
 import type { ResearchView, Tech } from '../../../rig/src/research.ts';
 
@@ -66,14 +66,88 @@ test('17:53: the current one needs a pack at 0 in store: the duty switches altho
 });
 
 const view = (queue: string[]): ResearchView => ({ current: { name: queue[0]!, progress: 0 }, queue, researched: [], by_action: [], available: [processing, steel, bomb] });
-async function start(o: { orders: Order[]; wishes: string[]; stock: Record<string, number>; ok?: boolean; names: string[] }) {
+async function start(o: { orders: Order[]; wishes: string[]; stock: Record<string, number>; store?: Record<string, number>; ok?: boolean; names: string[] }) {
   const calls: Record<string, unknown>[] = [], notes: (Wish | First | undefined)[] = [];
   const tool = withResearchWish(new ToolRegistry().add({ name: 'start_research', run: async (_h: unknown, i: Record<string, unknown>) => {
     calls.push(i); return o.ok === false ? { ok: false, reason: 'not queued', queue: [bomb.name] } : { ok: true, current: { name: processing.name }, queue: [processing.name, steel.name], packs: {} };
   } } as never), { agent: 'otto', queueMax: 7, orders: async () => o.orders, wishes: async () => ({ names: o.wishes, at: 1, ordered: o.wishes }), note: async (f, w) => { notes.push(f, w); }, view: () => view([processing.name]),
-    supply: async () => ({ made: { [RED]: 60, [BLUE]: 60, [PURPLE]: 11 }, stock: o.stock }), labs: async () => LABS });
+    supply: async () => ({ made: { [RED]: 60, [BLUE]: 60, [PURPLE]: 11 }, stock: o.stock }), labs: async () => LABS, store: async () => o.store ?? {} });
   return { out: await tool.get('start_research')!.run({} as never, { names: o.names, first: true }) as { note?: string }, calls };
 }
+
+test('a technology named science pack is a wish', () => {
+  const known = [YELLOW, 'space-science-pack'];
+  for (const n of known) for (const x of [`research ${n}`, `${n} first`, `queue ${n} next`]) assert.deepEqual(namedIn(x, known), [n], x);
+});
+
+test('a reason beside a wish does not drop it, and a list under Research keeps its order', () => {
+  const known = [bomb.name, steel.name, processing.name];
+  assert.deepEqual(namedIn('research atomic-bomb first, we need more utility science packs', known), [bomb.name]);
+  assert.deepEqual(namedIn(`Labs cannot run ${processing.name}, so research ${steel.name} instead`, known), [steel.name]);
+  assert.deepEqual(namedIn(`Research in this order:\n- ${steel.name}\n- ${bomb.name}\n- ${processing.name}`, known), [steel.name, bomb.name, processing.name]);
+  assert.deepEqual(namedIn(`Do not research these:\n- ${steel.name}`, known), []);
+  assert.deepEqual(namedIn(`Built today:\n- ${steel.name}`, known), []);
+  assert.deepEqual(namedIn('no research with electromagnetic packs', known), []);
+});
+
+test('nothing else can run: the dry one whose pack is made best goes first, one with none made does not', () => {
+  const cur = tech('x', 1000, [EM]), other = tech('y', 1000, [RED, PURPLE]);
+  const view = { available: [cur, bomb, other], queue: [cur.name] };
+  const pick = (yellow: number, purple: number) => standIn({ view, current: cur.name, supply: { made: { [RED]: 60, [BLUE]: 60, [YELLOW]: yellow, [PURPLE]: purple }, stock: {} }, store: { [EM]: 0, [YELLOW]: 0, [PURPLE]: 0 }, now: 0, labs: LABS, queueMax: 7 })?.name;
+  assert.equal(pick(5, 3), bomb.name);
+  assert.equal(pick(3, 5), other.name);
+  assert.equal(pick(0, 0), undefined);
+});
+
+test('a technology put back comes forward after 10 minutes and with its pack clearly there', () => {
+  const stood = { tech: bomb, at: 0, had: {} };
+  const back = (now: number, made: number, stored: number, fresh = false) => comesBack([{ tech: bomb, stood, fresh }], { supply: { made: { [RED]: 60, [BLUE]: 60, [YELLOW]: made }, stock: { [YELLOW]: 2000 } }, store: { [YELLOW]: stored }, now, labs: LABS })?.name;
+  assert.equal(back(BACK_MS - 1, 60, 500), undefined);
+  assert.equal(back(BACK_MS, 60, 500), bomb.name);
+  assert.equal(back(BACK_MS, 11, 0), undefined);
+  assert.equal(back(BACK_MS, 11, SOME_STOCK), undefined);
+  assert.equal(back(BACK_MS, 11, SOME_STOCK + 1), bomb.name);
+  assert.equal(back(BACK_MS, WELL_MADE * NONE_MADE, 0), bomb.name);
+  assert.equal(back(0, 60, 500, true), bomb.name);
+});
+
+async function rig() {
+  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'packs-')));
+  const s = { t: 1_000_000_000, progress: 0.2, store: { [YELLOW]: 0 } as Record<string, number>, rates: { [RED]: 75, [BLUE]: 60, [PURPLE]: 60, [YELLOW]: 5 } as Record<string, number>, looks: 0 };
+  const topics = [bomb, steel], puts: string[] = [];
+  let queue = [bomb.name, steel.name];
+  await board.researchRecord((r) => { r.topics = topics; });
+  const agent = () => researchDuty({ now: () => s.t, record: (f) => board.researchRecord(f), glance: async () => ({ name: queue[0]!, progress: s.progress }), goals: async () => [], packs: async () => Object.keys(s.rates),
+    rates: async () => { s.looks++; return s.rates; }, labs: async () => LABS, store: async () => s.store, wishes: async () => ({ names: [bomb.name], at: 1, ordered: [bomb.name] }),
+    view: async () => ({ current: { name: queue[0]!, progress: s.progress }, queue: [...queue], researched: [], by_action: [], available: topics }),
+    start: async (name) => { puts.push(name); queue = [name, ...queue.filter((n) => n !== name)]; return { ok: true, queue: [...queue] }; } });
+  return { s, puts, agent };
+}
+
+test('a held wish comes back when its pack arrives, 10 minutes after the switch at the earliest', async () => {
+  const { s, puts, agent } = await rig(), duty = agent();
+  const run = async (ms: number) => { for (const end = s.t + ms; s.t < end; s.t += SLOW_MS) { s.progress += 0.02; await duty.job(); } };
+  await run(2 * SLOW_MS);
+  assert.deepEqual(puts, [steel.name]);
+  s.store = { [YELLOW]: 500 };
+  await run(BACK_MS - 3 * SLOW_MS);
+  assert.deepEqual(puts, [steel.name]);
+  await run(CHANGE_MS + 2 * SLOW_MS);
+  assert.deepEqual(puts, [steel.name, bomb.name]);
+});
+
+test('a belt-fed pack with an empty store has the team look at production twice an hour, not each agent ten times', async () => {
+  const { s, agent } = await rig(), team = [agent(), agent(), agent()];
+  s.rates = { ...s.rates, [YELLOW]: 60 };
+  for (const end = s.t + 60 * 60_000; s.t < end; s.t += SLOW_MS) { s.progress += 0.005; for (const d of team) await d.job(); }
+  assert.ok(s.looks >= 1 && s.looks <= 2, `${s.looks} looks`);
+});
+
+test('start_research does not front a wish whose pack is at 0 in store, although some were seen', async () => {
+  const { out, calls } = await start({ orders: [], wishes: [processing.name], stock: { [EM]: 400 }, store: { [EM]: 0 }, names: [processing.name] });
+  assert.equal(calls[0]!.first, false);
+  assert.match(out.note!, /kept, not put first/);
+});
 
 test('a wish whose pack is at 0 does not stay ahead; the result says it is kept and comes back', async () => {
   const { out, calls } = await start({ orders: [], wishes: [processing.name], stock: {}, names: [steel.name] });

@@ -38,6 +38,8 @@ export const LOOK_MS = 6 * 60_000;
 export const STAND_MS = LOOK_MS + 60_000;
 /** The screen is looked at once more after a technology is over, when the last look of the team is this old: at most four an hour. */
 export const FINISHED_MS = 15 * 60_000;
+/** A pack with an empty store that was found to be made (belt-fed) is not asked about again by the team for this long. */
+export const NOT_DRY_MS = 30 * 60_000;
 /** While nothing changes, the goal is read from the board at most this often. */
 export const GOAL_MS = 60_000;
 /** A technology name the screen's search did not find is not tried again for this long, by anybody. */
@@ -156,6 +158,7 @@ export type Switch = {
   /** What any agent saw inside a lab, by "x,y" (run.ts teamPacks). */ labs?: Record<string, { tick: number; items: Record<string, number> }>;
   /** What the holder of an order put first. */ wish?: Wish;
   /** Found researched when it was to go first: no agent tries it again. */ gone?: string[];
+  /** Packs with an empty store that were found to be made, and when. */ fed?: Record<string, number>;
   /** The technology that waits for its packs behind the one that runs in its place. */ waits?: string;
   /** How the waiting one came to be first: so it stands again when it is back. */ waitsNow?: First;
   /** The one the duty put first. */ put?: Tech;
@@ -268,14 +271,14 @@ export function researchDuty(o: DutyOptions) {
     return all;
   };
   const storeNow = async (): Promise<Record<string, number>> => (await o.store?.().catch(() => undefined)) ?? {};
-  let dryAt = -Infinity; // no look for an empty store before this: the pack is made after all
   /** The current one needs a pack the store holds none of: whether it is made is looked at before anything changes (instead). */
   const emptyStore = async (c: NonNullable<Current>): Promise<boolean> => {
-    if (now() < dryAt) return false;
     const store = await storeNow();
     if (!Object.values(store).includes(0)) return false;
     const t = topics.find((x) => x.name === c.name) ?? (await record((r) => r.topics))?.find((x) => x.name === c.name);
-    return !!t && Object.keys(t.packs).some((p) => store[p] === 0);
+    if (!t) return false;
+    const fed = (await record((r) => r.fed)) ?? {};
+    return Object.keys(t.packs).some((p) => store[p] === 0 && now() - (fed[p] ?? -Infinity) >= NOT_DRY_MS);
   };
   /** True at the end of a span in which the current research moved so little that another topic could be FASTER times as fast. */
   const crawls = async (c: Current): Promise<boolean> => {
@@ -337,7 +340,10 @@ export function researchDuty(o: DutyOptions) {
     const store = await storeNow(), labs = await o.labs?.();
     if (byStore) {
       const t = topics.find((x) => x.name === c.name) ?? (await record((r) => r.topics))?.find((x) => x.name === c.name);
-      if (!t || !isDry(t, made, store, labs)) { dryAt = now() + LOOK_MS; await record((r) => { delete r.looked; }); return undefined; } // a standstill may still be seen
+      if (!t || !isDry(t, made, store, labs)) { // a standstill may still be seen
+        await record((r) => { delete r.looked; for (const p of Object.keys(t?.packs ?? {})) if (store[p] === 0) (r.fed ??= {})[p] = now(); });
+        return undefined;
+      }
     }
     const view = await o.view(goal);
     if (!view) return undefined;
@@ -406,7 +412,7 @@ export function researchDuty(o: DutyOptions) {
       const targets = (at < 0 ? order : order.slice(0, at)).flatMap((n) => {
         if (r.gone.includes(n)) return [];
         const stood = r.stood[n], tech = all.find((t) => t.name === n) ?? stood?.tech;
-        return tech && Object.keys(tech.packs).length ? [{ tech, ...(stood ? { stood } : {}) }] : [];
+        return tech && Object.keys(tech.packs).length ? [{ tech, ...(stood ? { stood, fresh: want.at > stood.at && want.names.includes(n) } : {}) }] : [];
       });
       return { only, targets, wanted: [...wishes, ...(r.waits ? [r.waits] : [])] };
     };

@@ -581,6 +581,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       agent: a.agent, queueMax: QUEUE_MAX, wishes, labs: labCount, endless, orders: () => d.board!.orders(a.agent),
       note: (first, w) => d.board!.researchRecord((r) => { if (w) r.wish = w; if (first) r.first = first; }),
       view: () => conn.memory!.recall<ResearchView>('technologies', 'me', { tick: 0, wall: 0 })?.value,
+      store: async () => storedPacks(d.board!.dir, gameId ?? '', HOME),
       supply: async () => {
         const tick = await conn.tick!(), rows = conn.memory!.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 })?.value.rows ?? [];
         return { made: Object.fromEntries(rows.map((r) => [r.item, r.produced])), stock: (await teamPacks({ agent: a.agent, memory: conn.memory!, tick, team: d.board! })).packs };
