@@ -3546,9 +3546,11 @@
         {
           "id": "order-close-1",
           "title": "Done or failed on an order of the lead is a proposal until the lead confirms",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "review fix: proposals add no idle time, release nothing wrongly, visible to lead"
+          "note": "landed 1961e5a..1ffaa0c; reviewed twice (second review: no findings, one-hour simulations); unit tests only, to be observed in the session",
+          "loadable": true,
+          "loadableAt": "1ffaa0c3d0eaadbf319d524dba8ecf5122bd6116"
         },
         {
           "id": "recipe-lookup-1",
@@ -3558,6 +3560,13 @@
           "note": "landed 143c23b..1961e5a; reviewed (accept with fixes), fix 3687a0dc read by the lead; static data only, unit tests",
           "loadable": true,
           "loadableAt": "1961e5a4fc65b603adf267286f323430cc044e77"
+        },
+        {
+          "id": "order-no-rest-1",
+          "title": "No long rest on a blocked lead order while a step did work or is possible",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "short rest after blocked order turns"
         }
       ]
     },
