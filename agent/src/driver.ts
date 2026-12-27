@@ -917,8 +917,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const side = new SideTurns();
   const underOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).length > 0;
   /** Whether work beside the orders may have a turn now (SideTurns). */
-  const sideDue = async (): Promise<boolean> => side.due(await underOrder(), await gameTick());
-  const sideTook = async (): Promise<void> => side.took(await underOrder(), await gameTick());
+  const sideDue = async (): Promise<boolean> => !await underOrder() || side.due(true, await gameTick()); // no order: no reading of the tick
+  const sideTook = async (): Promise<void> => (await underOrder() ? side.took(true, await gameTick()) : side.took(false, 0));
   /** An order is open and the side turn is used up: one wait instead of charter work, unless somebody calls. True: it waited. */
   const keptForOrder = async (): Promise<boolean> => {
     if (killed || await sideDue() || await chatWaiting?.().catch(() => false) || await o.attack?.pending()) return false;
