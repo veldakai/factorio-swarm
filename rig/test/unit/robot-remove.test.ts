@@ -26,7 +26,7 @@ function fake(things: T[], o: Fake = {}) {
     if (code.includes('transmitting')) return { platform: false, spots: [], ports: [{ x: 0, y: 0, half: o.half ?? 55, on: true, net: 1 }], nets: [{ id: 1, free: o.robots ?? 10, all: o.robots ?? 10, supply: {} }], poles: [], foes: [], units: 0 };
     if (code.includes('deconstructible-tile-proxy')) {
       if (o.fails?.()) throw new Error('lost');
-      return { ghosts: [], stands: st.things.map((t) => ({ name: t.name, x: t.x, y: t.y, box: boxOf(t) })), marked: st.marked.map(({ name, x, y }) => ({ name, x, y })) };
+      return { ghosts: [], stands: st.things.map((t) => ({ name: t.name, x: t.x, y: t.y, box: boxOf(t) })), marked: st.marked.filter((t) => (st.things as T[]).includes(t)).map(({ name, x, y }) => ({ name, x, y })) };
     }
     if (code.includes('cursor_stack')) return { name: st.hand };
     return [];
