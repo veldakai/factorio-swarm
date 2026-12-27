@@ -3369,9 +3369,11 @@
         {
           "id": "robot-remove-1",
           "title": "Tool: robots take down or turn own buildings from the map",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "fresh builder: two review fixes, land; for the owner's gun turret order"
+          "note": "landed 874f165, reviewed: accept with one small fix (record for quick removals)",
+          "loadable": true,
+          "loadableAt": "874f1654514b4e0c0a4f1713c090bb0c3837c2e9"
         },
         {
           "id": "platform-upgrade-keeps-direction-1",
@@ -3405,6 +3407,13 @@
           "note": "review fixes: tile place guarded as floor, lab proof",
           "loadable": true,
           "loadableAt": "b58529eea89ed9b34eb00b68a4d76b2c0e369354"
+        },
+        {
+          "id": "robot-remove-fix-1",
+          "title": "robot_remove records a thing robots took down before the second look",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "record removals robots finish before the second look"
         }
       ]
     },
