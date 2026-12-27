@@ -3281,7 +3281,7 @@
         {
           "id": "ship-leg-magazines-1",
           "title": "Leg Vulcanus-Nauvis ate 207 magazines on 27 Dec (249 to 42): LEG_MAGAZINES says 150 to 170; go_anyway must name what is left at the end",
-          "state": "doing",
+          "state": "todo",
           "changed": "2026-12-27",
           "note": "reviewing the way-dependent magazine need"
         },
@@ -3360,16 +3360,49 @@
         {
           "id": "boiler-self-fed-1",
           "title": "Agents leave boilers alone whose own feed works",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "re-review of boiler-self-fed-2 3f1c0d51"
+          "note": "re-review of boiler-self-fed-2 3f1c0d51",
+          "loadable": true,
+          "loadableAt": "424e74a4bc8696ae32bb4ad5ceef304efd3e6a62"
         },
         {
           "id": "robot-remove-1",
           "title": "Tool: robots take down or turn own buildings from the map",
-          "state": "doing",
+          "state": "todo",
           "changed": "2026-12-27",
           "note": "correction: the previous line with note x was a mistake; re-review of 4c5cc15f"
+        },
+        {
+          "id": "platform-upgrade-keeps-direction-1",
+          "title": "platform_build: an upgrade without carries keeps the direction and filter of the part that stands (27 Dec: two inserters turned south, guns ran empty)",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "boiler-map-look-retry-1",
+          "title": "Boiler feed: one failed map look must not expire a working feed (retry after 60 s; upkeep.ts 1241, 715)",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "lightning-cover-1",
+          "title": "Fulgora: robots and ports outside lightning-rod cover are named before they are built or flown (22 robots lost on 27 Dec)",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "walk-way-out-1",
+          "title": "walk_to names the fewest own parts to take up when walled in (game's own collision check, 27 Dec Juno on Fulgora)",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "place-tile-1",
+          "title": "place and build_plan lay tile items (landfill, artificial soil, foundation): kit could not cross wet ground on gleba, 27 Dec",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "place tool lays tile items"
         }
       ]
     },
