@@ -24,6 +24,7 @@ import { bodiesWith } from './chest-hint.ts';
 import { askedFor, noteOffers, requestAnswer } from './request-chests.ts';
 import { journeyOf } from './passenger-tool.ts';
 import { storeAnswer } from './store.ts';
+import type { StoreCheck } from './store-check.ts';
 
 /**
  * What each tool does to the world, for tools that do not declare it themselves (Tool.effect in tools.ts wins). Deny by default:
@@ -292,7 +293,7 @@ export function refusingIdleWait(reg: ToolRegistry, board: Board, agent: string,
   return out;
 }
 
-export function boardTools(board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): Tool[] {
+export function boardTools(board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership, stored?: StoreCheck): Tool[] {
   let posted = 0;
   let hinted = -Infinity; // when a request was last answered with what the agent can fetch itself
   const inStoreSaid = new Map<string, number>(); // request, in its words -> when it was not sent because the robots' store holds it
@@ -364,7 +365,15 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       input_schema: obj({ id: str('Task or order (plan) id.'), status: { type: 'string', description: 'done or failed.', enum: ['done', 'failed'] }, reason: str('One line.') }),
       async run(h, i) {
         const id = String(i.id), state = i.status as 'done' | 'failed';
-        if (/^p\d+$/.test(id)) { const r = await board.report(id, agent, state, String(i.reason), undefined, state === 'done' ? await checkOrder(board, id, productionOf(h)) : undefined); return r.ok ? { ok: true, reported: id } : r; }
+        if (/^p\d+$/.test(id)) {
+          if (state === 'failed' && stored) { // the robots' store may hold what it gives up for (store-check.ts)
+            const need = (await board.orders(agent).catch(() => [])).find((p) => p.id === id)?.needs?.[agent];
+            const { refuse } = await stored(h, String(i.reason), need?.kind === 'item' ? need : undefined);
+            if (refuse) return { ok: false, reason: refuse };
+          }
+          const r = await board.report(id, agent, state, String(i.reason), undefined, state === 'done' ? await checkOrder(board, id, productionOf(h)) : undefined);
+          return r.ok ? { ok: true, reported: id } : r;
+        }
         if (PROJECT_ID.test(id)) {
           const reason = String(i.reason), want = state === 'failed' ? needIn({ status: 'blocked', reason }) : undefined;
           const r = await board.projectWord(agent, id, { status: state === 'done' ? 'done' : 'blocked', reason, ...(want ? { want } : {}) });
@@ -457,10 +466,10 @@ export const boardPrompt = (mode: OwnershipMode = 'norm'): string => (mode === '
 export const BOARD_PROMPT = boardPrompt('norm');
 
 /** Everything one agent needs to use the board: the guarded registry with the board tools, and a hook for the prompt. */
-export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
+export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership, stored?: StoreCheck): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
   const tools = guardTools(notesCarries(notesTurrets(sharesChests(refusingIdleWait(followsOrders(keepsOrderWork(tellsMachines(travelsOnOrder(reg, board, agent), board, agent), board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent), board, agent), board, agent);
   const rebuild = guardTools(new ToolRegistry().add(withReason(rebuildTool(board, agent))), board, agent).get('rebuild_losses')!; // it builds, so it is guarded too
-  tools.add(rebuild, ...boardTools(board, agent, gameTick, own));
+  tools.add(rebuild, ...boardTools(board, agent, gameTick, own, stored));
   let lastSummary = '', lastMessage = 0, lastMade = Date.now() - NEWS_MS;
   return {
     tools,
