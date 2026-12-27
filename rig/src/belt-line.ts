@@ -9,7 +9,8 @@ export type Count = { name: string; count: number };
  *  the rest of the line, past the tile looked at, with the lines that join it there; feeds: machines whose inserters take from it, downstream; ends: the last tiles. */
 export type BeltLine = { belts: number; loaded_by: Count[]; also_loaded_downstream: Count[]; feeds: Count[]; ends: Pos[];
   /** Where this line, or one that joins it, runs into the side of an underground with items on the shut lane. */ shut?: string[];
-  /** Empty pieces that nothing feeds and that turn a curve of this line into a side-load (two at most). */ stubs?: Stub[] };
+  /** Empty pieces that nothing feeds and that turn a curve of this line into a side-load (two at most). */ stubs?: Stub[];
+  /** The read of those pieces failed: its error. */ stub_error?: string };
 export type Stub = Pos & { name: string; into: Pos };
 
 const LINE = `local P = game.get_player(A.player)
@@ -93,26 +94,42 @@ local function burns(m)
   if m.type == 'entity-ghost' then p = m.ghost_prototype else p = m.prototype end
   return p.burner_prototype ~= nil
 end
+local NOTHING = {resource = true, ['item-entity'] = true, corpse = true, character = true} -- not a place to drop into
 local walked = 0 -- tiles followed for all candidates of this call together
--- Whether the free lane past the fed tile is wanted: something else lies or loads there, or the line serves burners.
--- What cannot be told (the bound, land not shown) counts as wanted. A side-load onto another belt or a splitter ends the trunk.
+-- Whether the free lane past the fed tile is wanted: something else lies or loads there, or the line serves burners. Every output
+-- of a splitter is followed. What cannot be told to the end counts as wanted: the bound, land not shown, a splitter with another
+-- input, a ghost belt ahead, an entrance without its exit, an inserter taking into nothing. A side-load onto another belt ends a branch.
 local function wanted(e, has)
-  local path, mine, cur = {}, {}, e
-  while cur do
+  local path, queued, mine, ahead, k = {e}, {[e.unit_number] = true}, {}, {}, 1
+  while path[k] do
+    local cur = path[k]
     walked = walked + 1
     if walked > 1500 or not shown(cur) then return true end
-    path[#path + 1] = cur
-    mine[math.floor(cur.position.x) .. ',' .. math.floor(cur.position.y)] = true
-    for i = 1, cur.get_max_transport_line_index() do for _, c in ipairs(cur.get_transport_line(i).get_contents()) do if not has[c.name] then return true end end end
     local under = cur.type == 'underground-belt' and cur.belt_to_ground_type == 'input'
-    local n
-    if under then n = cur.underground_belt_neighbour else n = cur.belt_neighbours.outputs[1] end
-    if not n or n.type == 'entity-ghost' or n.type == 'splitter' or mine[math.floor(n.position.x) .. ',' .. math.floor(n.position.y)] then break end
-    local inputs = {}
-    for _, m in ipairs(n.belt_neighbours.inputs) do if m.type ~= 'entity-ghost' then inputs[#inputs + 1] = m end end
-    if not under and n.direction ~= cur.direction and (n.type ~= 'transport-belt' or #inputs > 1) then break end
-    for _, m in ipairs(inputs) do if under or m.unit_number ~= cur.unit_number then return true end end
-    cur = n
+    local v = not under and STEP[cur.direction]
+    for key in pairs(tiles({cur})) do
+      mine[key] = true
+      local x, y = key:match('([^,]+),([^,]+)')
+      if v then ahead[(x + v[1]) .. ',' .. (y + v[2])] = true end
+    end
+    for i = 1, cur.get_max_transport_line_index() do for _, c in ipairs(cur.get_transport_line(i).get_contents()) do if not has[c.name] then return true end end end
+    local nexts = {}
+    if under then
+      if not cur.underground_belt_neighbour then return true end
+      nexts[1] = cur.underground_belt_neighbour
+    elseif cur.type == 'splitter' then nexts = cur.belt_neighbours.outputs
+    else nexts[1] = cur.belt_neighbours.outputs[1] end
+    for _, n in ipairs(nexts) do
+      if n.type == 'entity-ghost' then return true end
+      local inputs = {}
+      for _, m in ipairs(n.belt_neighbours.inputs) do if m.type ~= 'entity-ghost' then inputs[#inputs + 1] = m end end
+      -- a side-load onto another belt ends this branch
+      if under or n.type == 'splitter' or n.direction == cur.direction or (n.type == 'transport-belt' and #inputs <= 1) then
+        for _, m in ipairs(inputs) do if under or m.unit_number ~= cur.unit_number then return true end end
+        if not queued[n.unit_number] then queued[n.unit_number] = true path[#path + 1] = n end
+      end
+    end
+    k = k + 1
   end
   local area = box(path)
   local function has_tile(p) return p and on(mine, p) end
@@ -122,7 +139,14 @@ local function wanted(e, has)
       local kind = f.ghost_type and m.ghost_type or m.type
       if kind == 'inserter' and has_tile(m.pickup_position) then
         local d = m.drop_position
-        for _, t in ipairs(s.find_entities_filtered{position = {d.x, d.y}}) do if burns(t) then return true end end
+        local taken = false -- an inserter with nothing to drop into: what it is for cannot be told
+        for _, t in ipairs(s.find_entities_filtered{position = {d.x, d.y}}) do
+          if not NOTHING[t.type] then
+            if burns(t) then return true end
+            taken = true
+          end
+        end
+        if not taken then return true end
       end
     end
   end
@@ -130,7 +154,9 @@ local function wanted(e, has)
     local v, p = STEP[g.direction], g.position
     local half = g.ghost_type == 'splitter' and 0.5 or 0
     if v and not on(mine, p) then for _, o in ipairs({-half, half}) do
-      if on(mine, {x = p.x + v[1] + o * v[2], y = p.y + v[2] + o * v[1]}) then return true end
+      local at = {x = p.x + o * v[2], y = p.y + o * v[1]}
+      -- it loads the line, or it stands ahead of an end: the line goes on as planned
+      if on(mine, {x = at.x + v[1], y = at.y + v[2]}) or on(ahead, at) then return true end
     end end
   end
   return false
@@ -151,18 +177,18 @@ local function halving(e)
   if not has or wanted(e, has) then return nil end
   return {name = behind.name, x = behind.position.x, y = behind.position.y, into = {x = e.position.x, y = e.position.y}}
 end
-local sides, seen, stubs = {}, {}, {}
+local sides, seen, stubs, broke = {}, {}, {}, nil
 for _, list in ipairs({all, up}) do for _, e in ipairs(list) do
   if not seen[e.unit_number] then
     seen[e.unit_number] = true
     sides[#sides + 1] = sideFeed(s, e)
     if #stubs < 2 then
       local ok, stub = pcall(halving, e) -- the hint must never cost the rest of the answer
-      if ok then stubs[#stubs + 1] = stub end
+      if ok then stubs[#stubs + 1] = stub else broke = tostring(stub) end
     end
   end
 end end
-return helpers.table_to_json{stubs = stubs, sides = sides, belts = #down + #up - 1, loaded_by = out(loads), also_loaded_downstream = out(later), feeds = out(feeds), ends = ends}`;
+return helpers.table_to_json{stubs = stubs, stub_error = broke, sides = sides, belts = #down + #up - 1, loaded_by = out(loads), also_loaded_downstream = out(later), feeds = out(feeds), ends = ends}`;
 
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table comes as {}
 
@@ -533,11 +559,11 @@ export async function beltLine(b: Bridge, player: string, at: Pos): Promise<Belt
   const r = await query(b, LINE, { player, x: at.x, y: at.y });
   const shut = shutSaid(r.sides);
   const stubs = list<Stub>(r.stubs);
-  return r.belts === undefined ? undefined : { ...(shut.length ? { shut } : {}), ...(stubs.length ? { stubs } : {}), belts: r.belts, loaded_by: list<Count>(r.loaded_by), also_loaded_downstream: list<Count>(r.also_loaded_downstream), feeds: list<Count>(r.feeds), ends: list<Pos>(r.ends) };
+  return r.belts === undefined ? undefined : { ...(shut.length ? { shut } : {}), ...(stubs.length ? { stubs } : {}), ...(r.stub_error ? { stub_error: String(r.stub_error) } : {}), belts: r.belts, loaded_by: list<Count>(r.loaded_by), also_loaded_downstream: list<Count>(r.also_loaded_downstream), feeds: list<Count>(r.feeds), ends: list<Pos>(r.ends) };
 }
 /** In words, for a tool result. */
 export function lineText(l: BeltLine): string {
   const say = (c: Count[]) => (c.length ? c.slice(0, 5).map((x) => `${x.count} ${x.name}`).join(', ') : 'nothing');
-  return `a line of ${l.belts} belts, loaded by ${say(l.loaded_by)}${l.also_loaded_downstream.length ? `; further along, past this tile, ${say(l.also_loaded_downstream)} also load it` : ''}; it feeds ${say(l.feeds)}${l.ends.length ? `; ends at ${l.ends.map((p) => `${p.x}, ${p.y}`).join(' and ')}` : ''}${l.shut ? `. ${l.shut.join('. ')}` : ''}${(l.stubs ?? []).map(stubText).join('')}`;
+  return `a line of ${l.belts} belts, loaded by ${say(l.loaded_by)}${l.also_loaded_downstream.length ? `; further along, past this tile, ${say(l.also_loaded_downstream)} also load it` : ''}; it feeds ${say(l.feeds)}${l.ends.length ? `; ends at ${l.ends.map((p) => `${p.x}, ${p.y}`).join(' and ')}` : ''}${l.shut ? `. ${l.shut.join('. ')}` : ''}${(l.stubs ?? []).map(stubText).join('')}${l.stub_error ? `. belt hint broke: ${l.stub_error.split('\n')[0]!.replace(/^.*?:\d+: /, '').slice(0, 80)}` : ''}`;
 }
 const stubText = (s: Stub) => `. The ${s.name} piece at ${s.x}, ${s.y} is empty and feeds the tile ${s.into.x}, ${s.into.y} from behind: the line from the side fills one lane only; if the other lane is not wanted for something else, take the piece up`;

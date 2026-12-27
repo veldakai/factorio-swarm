@@ -2585,8 +2585,10 @@ who has walked away, or who works from the map view, is not recognised and is pu
 game). An empty piece that runs into a curve from behind makes the line from the side fill one lane only: the answer names the piece,
 to take up if the other lane is not wanted. It is not named when something puts onto the piece, or when the free lane may be
 wanted: further along lies another item, something else loads the line, or it serves machines that burn fuel (built or ghost).
-Nor when the line cannot be followed to its end (1500 belts, land not shown). A side-load onto another belt, or a splitter,
-ends what is followed.
+Every output of a splitter is followed. Nor is it named when the use of the free lane is not known to the end: a splitter on
+the way has another input, a ghost belt lies ahead, an underground entrance has no exit, an inserter takes from the line with
+nothing to drop into, land is not shown, or 1500 belts are used up (one count for all pieces of a look). A side-load onto
+another belt ends what is followed. If the read of these pieces fails, the answer ends with `belt hint broke: ...`.
 
 **Who lives on a belt is told first** (`beltStakes` in `rig/src/belt-line.ts`; checked once in a game with `rotate`).
 `place`, `rotate`, `pick_up_entity` and `mine` of a belt, `lay_belt`, `build_plan` (and so `build_ghosts`), and
