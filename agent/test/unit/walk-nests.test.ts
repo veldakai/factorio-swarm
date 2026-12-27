@@ -517,3 +517,18 @@ test('no way round: a target out of every nest reach passes on the second call d
     w.end();
   }
 });
+
+test('a worm only the client remembers: without a death the second call passes, after a death there it is refused', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  for (const died of [false, true]) {
+    const w = world({ from: { x: -200, y: 0 } });
+    noteWorms(w.p.bridge, [{ x: -280, y: 73, name: 'medium-worm-turret' }]);
+    if (died) w.memory.remember(DEATH_KIND, 'past', [{ x: -307, y: 57, surface: 'nauvis', at: Date.now() - 5 * 60_000 }], { tick: 900, wall: 0 });
+    const go = async () => await walkTo.run(w.p as Hands, { ...BODY }) as any;
+    assert.equal((await go()).ok, false, 'the first call is refused either way');
+    const r = await go();
+    assert.equal(r.ok, !died, r.reason);
+    if (died) assert.match(r.reason, /you died once near there.*so calling again does not pass/);
+    w.end();
+  }
+});

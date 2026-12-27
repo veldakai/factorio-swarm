@@ -56,8 +56,8 @@ async function sentThere(team: NonNullable<ReturnType<typeof nestTeam>>, to: Pos
   });
 }
 /** Why a place at a nest, or behind one, is walked to all the same; undefined: it is not. */
-export async function allowed(memory: Memory, to: Pos): Promise<string | undefined> {
-  const died = await diedThere(memory, to);
+export async function allowed(memory: Memory, to: Pos, nests = knownNests(memory)): Promise<string | undefined> {
+  const died = await diedThere(memory, to, nestNear(to, nests));
   if (!died.length && refused.get(memory)?.some((r) => Date.now() - r.at < AGAIN_WITHIN_MS && dist(r, to) <= SAME_TILES)) return 'you called again';
   const team = nestTeam(memory);
   return team && (await sentThere(team, to, Math.max(0, ...died.map((d) => d.at)))) ? 'an order names the place' : undefined;
@@ -149,7 +149,7 @@ export function useWalkNests(bridge: object, memory: Memory): void {
     },
     turrets: () => turrets(memory),
     turretsSeen: (c) => turretsSeen(memory, c),
-    allows: (to) => allowed(memory, to),
+    allows: (to) => allowed(memory, to, knownNests(memory, noteWorms(bridge, []))),
     barred: async (to) => { const died = await diedThere(memory, to); return died.length ? diedText(died) : undefined; },
     noClearing: async () => noClearing(memory, await tick(bridge as Parameters<typeof tick>[0]).catch(() => Infinity)),
     saw: async (nests, at) => { const team = nestTeam(memory); if (team) await team.board.losses(team.agent, () => new TeamNests(team.board.dir, team.board.surface).saw(nests, at)); },
@@ -214,7 +214,7 @@ export async function deathBar(h: Asking, to: Pos): Promise<string | undefined> 
   nest = nestNear(to, nestsFor(h));
   if (!nest) return undefined;
   const died = await diedThere(memory, to, nest);
-  return died.length && !(await allowed(memory, to)) ? diedRefusal(nest, to, died) : undefined;
+  return died.length && !(await allowed(memory, to, nestsFor(h))) ? diedRefusal(nest, to, died) : undefined;
 }
 
 /** For a walk that ends in reach of a nest: the reason not to go, the first time; then, or on an order, the warning. Not on the way out, nor under loaded turrets of ours. */
@@ -230,7 +230,7 @@ export async function atNest(h: Asking, to: Pos): Promise<{ refuse: string } | {
   await checkNests(h.looks, me.position, [to], nestsFor(h));
   nest = nestNear(to, nestsFor(h));
   if (!nest) return undefined;
-  const what = reachText(nest, to), why = await allowed(memory, to);
+  const what = reachText(nest, to), why = await allowed(memory, to, nestsFor(h));
   if (why) return { warning: `in reach of a nest: ${what}. Walked there because ${why}: go no farther in, and leave when biters come` };
   noteRefused(memory, to);
   const died = await diedThere(memory, to, nest);
