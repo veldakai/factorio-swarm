@@ -6,6 +6,7 @@ import type { Step } from './bridge.ts';
 import { Memory, type Clock } from './memory.ts';
 import type { Player, Result, View } from './player.ts';
 import * as senses from './senses.ts';
+import { Cancelled } from './cancel.ts';
 import type { Box, Entity, Hovered, Item, Patch, Pos, SelfState } from './senses.ts';
 import { MOUSE } from './keys.ts';
 import { readStrikeDim } from './in-sight.ts';
@@ -166,14 +167,24 @@ export class Looks {
     return (await senses.powerIcon(this.p.bridge, this.p.name, this.around_(tiles, up, me))) ?? undefined;
   }
 
-  /** Clicks a pole, reads its network window and closes it; undefined when no window came up. */
-  async power(pole: { name: string; position: Pos }): Promise<senses.PowerWindow | undefined> {
+  /** Clicks a pole, reads its network window and closes it; undefined when no window came up. plant: asked with the window open whether to look at the
+   * power plants too; when that fails the window is returned all the same, with the reason. */
+  async power(pole: { name: string; position: Pos }, plant?: (w: senses.PowerWindow) => Promise<boolean>): Promise<senses.PowerWindow | undefined> {
     if (!(await this.p.closeGui()).ok) return undefined;
     const sel = await this.p.select(pole);
     if (!sel.ok) return undefined;
     try {
       await this.p.click(sel.screen);
-      return (await this.p.until(() => senses.powerWindow(this.p.bridge, this.p.name), (w) => w !== null, 1500)).value ?? undefined;
+      const w = (await this.p.until(() => senses.powerWindow(this.p.bridge, this.p.name), (w) => w !== null, 1500)).value ?? undefined;
+      if (!w || !plant) return w;
+      try {
+        if (!(await plant(w))) return w;
+        const facts = await senses.powerPlant(this.p.bridge, this.p.name, pole.position);
+        return facts ? { ...w, plant: facts } : { ...w, plantFailed: 'the pole was not found' };
+      } catch (e) {
+        if (e instanceof Cancelled) throw e;
+        return { ...w, plantFailed: e instanceof Error ? e.message : String(e) };
+      }
     } finally {
       await this.p.closeGui();
     }

@@ -699,11 +699,7 @@ if m and inside(m.position) and shown(m) then machine = {box = m.bounding_box, n
 return J{poles = poles, engines = engines, boilers = boilers, machine = machine}`;
 
 /** What the open window of an electric pole shows for its whole network: satisfaction (0 to 1), production and the most it can produce, and the demand, in watts. */
-export type PowerWindow = { satisfaction: number; output: number; max: number; demand: number; night?: NightFacts };
-/** For the night forecast (watts and joules). demand: mean of the last 10 minutes without what accumulators take in. steady: the most the generators
- * with steam or fuel can make. capacity: of the accumulators. hot: heat of the reactors at 990 or more; full: every heat exchanger works. dry: boilers without fuel. */
-export type NightFacts = { planet: string; demand: number; steady: number; capacity: number; hot: number; exchangers: number; full: boolean; dry: number;
-  day: { dusk: number; evening: number; morning: number; dawn: number; ticks_per_day: number } };
+export type PowerWindow = { satisfaction: number; output: number; max: number; demand: number; planet?: string; /** The power plants of the planet, when they were looked at too. */ plant?: PlantFacts; /** Why that look failed. */ plantFailed?: string };
 const POWER_WINDOW = `local P = game.get_player(A.player)
 if P.opened_gui_type ~= defines.gui_type.entity then return 'null' end
 local e = P.opened
@@ -711,42 +707,60 @@ if not e or not e.valid or e.type ~= 'electric-pole' then return 'null' end
 local sub = e.electric_network
 if not sub then return 'null' end
 local f = sub.parent_network.flow_last_tick
--- The facts of the night, only where panels hang on this network under a sun that sets. Anything unreadable, or too many to read: left out.
-local night
-pcall(function()
-  local s, net = e.surface, sub.parent_network
-  if s.always_day or s.freeze_daytime or s.name == 'fulgora' or s.get_property('solar-power') <= 0 then return end
-  local function all(types)
-    local l = s.find_entities_filtered{force = P.force, type = types, limit = 5000}
-    if #l >= 5000 then error('too many') end
-    return l
+return helpers.table_to_json{satisfaction = f.consumption_satisfaction, output = f.total_transfer * 60, max = f.maximum_production * 60, demand = f.maximum_consumption * 60, planet = e.surface.name}`;
+
+/** One kind of machine of a power plant on this planet. units, on and mine count a machine of better quality for more than one (its output against a normal one).
+ * ok, on: those that run or could; mine: those of them on the network looked at; off: those that stand, and what they lack (water, fuel or steam). */
+export type PlantPart = { n: number; ok: number; units: number; on: number; mine: number; off: { x: number; y: number; units: number; lacks: 'water' | 'fuel' | 'steam' }[] };
+/** The power plants of a planet, and the network of one pole (watts and joules). wish: what the machines ask for, also when they do not get it; made: what they got. solar: what the panels
+ * offer now. other: the most that fusion and burner generators can make. hot: nuclear reactors at 990 degrees or more, heat in reactors without neighbours (each neighbour adds one).
+ * day: only where the sun sets; now and the marks in parts of a day, sun: its strength against Nauvis. */
+export type PlantFacts = { planet: string; satisfaction: number; wish: number; made: number; solar: number; charge: number; capacity: number; other: number;
+  parts: Partial<Record<'steam-turbine' | 'steam-engine' | 'heat-exchanger' | 'boiler', PlantPart>>; hot?: { n: number; heat: number; x: number; y: number };
+  day?: { now: number; dusk: number; evening: number; morning: number; dawn: number; ticks_per_day: number; sun: number }; /** The look with its way to the game and back, in ms. */ ms: number };
+const POWER_PLANT = PRE + `local S = P.surface
+local pole = S.find_entities_filtered{type = 'electric-pole', position = A.pole, radius = 0.5, force = P.force, limit = 1}[1]
+local sub = pole and pole.electric_network
+if not sub then return 'null' end
+local net = sub.parent_network
+local f, ES = net.flow_last_tick, defines.entity_status
+local DRY = {[ES.no_input_fluid] = true, [ES.fluid_ingredient_shortage] = true, [ES.missing_required_fluid] = true}
+local function all(types)
+  local l = S.find_entities_filtered{force = P.force, type = types, limit = 3000}
+  if #l >= 3000 then error('too many machines to look at') end
+  return l
+end
+local function on(e) local n = e.electric_network return n ~= nil and n.parent_network == net end
+local parts, other = {}, 0
+local function add(e, lacks, runs, mine)
+  local p, w = parts[e.name], e.quality.default_multiplier
+  if not p then p = {n = 0, ok = 0, units = 0, on = 0, mine = 0, off = {}} parts[e.name] = p end
+  p.n, p.units = p.n + 1, p.units + w
+  if lacks then p.off[#p.off + 1] = {x = e.position.x, y = e.position.y, units = w, lacks = lacks}
+  elseif runs then p.ok, p.on = p.ok + 1, p.on + w if mine then p.mine = p.mine + w end end
+end
+for _, e in ipairs(all({'generator', 'fusion-generator', 'burner-generator'})) do
+  local st = e.status
+  if e.name == 'steam-turbine' or e.name == 'steam-engine' then add(e, DRY[st] and 'steam' or nil, true, on(e))
+  elseif not DRY[st] and st ~= ES.no_fuel and on(e) then other = other + e.prototype.get_max_energy_production(e.quality) * 60 end
+end
+for _, e in ipairs(all('boiler')) do
+  local st = e.status
+  add(e, DRY[st] and 'water' or st == ES.no_fuel and 'fuel' or nil, st ~= ES.low_temperature)
+end
+local hot
+for _, e in ipairs(S.find_entities_filtered{force = P.force, name = 'nuclear-reactor'}) do
+  if e.temperature >= 990 and e.status ~= ES.no_fuel then
+    hot = hot or {n = 0, heat = 0, x = e.position.x, y = e.position.y}
+    hot.n, hot.heat = hot.n + 1, hot.heat + (1 + e.neighbour_bonus) * e.quality.default_multiplier
   end
-  local function on(x) local n = x.electric_network return n ~= nil and n.parent_network == net end
-  local panels = 0
-  for _, x in ipairs(all('solar-panel')) do if on(x) then panels = panels + 1 end end
-  if panels == 0 then return end
-  local n = {planet = s.name, demand = 0, steady = 0, capacity = 0, hot = 0, exchangers = 0, full = true, dry = 0,
-    day = {dusk = s.dusk, evening = s.evening, morning = s.morning, dawn = s.dawn, ticks_per_day = s.ticks_per_day}}
-  for _, x in ipairs(all('accumulator')) do if on(x) then n.capacity = n.capacity + x.electric_buffer_size end end
-  for _, x in ipairs(all({'generator', 'fusion-generator', 'burner-generator'})) do
-    local st = x.status
-    if on(x) and st ~= defines.entity_status.no_input_fluid and st ~= defines.entity_status.no_fuel then n.steady = n.steady + x.prototype.get_max_energy_production(x.quality) * 60 end
-  end
-  local stats = e.electric_network_statistics
-  for name in pairs(stats.input_counts) do
-    local p = prototypes.entity[name]
-    if not p or p.type ~= 'accumulator' then n.demand = n.demand + stats.get_flow_count{name = name, category = 'input', precision_index = defines.flow_precision_index.ten_minutes} * 60 end
-  end
-  for _, x in ipairs(all('reactor')) do if x.temperature >= 990 then n.hot = n.hot + 40e6 * (1 + x.neighbour_bonus) end end
-  for _, x in ipairs(all('boiler')) do
-    if x.prototype.heat_energy_source_prototype then
-      n.exchangers = n.exchangers + 1
-      if x.status ~= defines.entity_status.working then n.full = false end
-    elseif x.status == defines.entity_status.no_fuel then n.dry = n.dry + 1 end
-  end
-  night = n
-end)
-return helpers.table_to_json{satisfaction = f.consumption_satisfaction, output = f.total_transfer * 60, max = f.maximum_production * 60, demand = f.maximum_consumption * 60, night = night}`;
+end
+local sun, day = S.get_property('solar-power') / 100, nil
+if not (S.always_day or S.freeze_daytime or S.platform or S.name == 'fulgora') and sun > 0 and S.ticks_per_day > 0 then
+  day = {now = S.daytime, dusk = S.dusk, evening = S.evening, morning = S.morning, dawn = S.dawn, ticks_per_day = S.ticks_per_day, sun = sun}
+end
+return J{planet = S.name, satisfaction = f.consumption_satisfaction, wish = (f.primary_demand + f.secondary_demand) * 60, made = f.total_transfer * 60, solar = f.solar_output * 60,
+  charge = f.accumulator_energy, capacity = f.accumulator_capacity, other = other, parts = parts, hot = hot, day = day}`;
 
 const POWER_ICON = PRE + CHARTED + `
 local bx = A.box
@@ -766,6 +780,15 @@ export async function powerIcon(b: Bridge, player: string, box: Box): Promise<{ 
 /** The open pole window, or null when no pole window is open. */
 export async function powerWindow(b: Bridge, player: string): Promise<PowerWindow | null> {
   return (await query(b, POWER_WINDOW, { player })) ?? null;
+}
+
+/** The power plants of the planet and the network of this pole; null when no pole of the team stands there. Heavier than the window: not on every look. */
+export async function powerPlant(b: Bridge, player: string, pole: Pos): Promise<PlantFacts | null> {
+  const from = Date.now(), r = await query(b, POWER_PLANT, { player, pole });
+  if (!r) return null;
+  const parts: PlantFacts['parts'] = Array.isArray(r.parts) ? {} : r.parts;
+  for (const p of Object.values(parts)) if (!Array.isArray(p.off)) p.off = []; // an empty Lua table arrives as {}
+  return { ...r, parts, ms: Date.now() - from };
 }
 
 /** Poles, steam engines and boilers inside `box` (what the open map showed, charted land only), and the line one machine hangs on. */

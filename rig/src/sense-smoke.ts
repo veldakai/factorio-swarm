@@ -134,6 +134,10 @@ export const READS: SenseRead[] = [
   read('senses.ts', 'powerLines', (s) => senses.powerLines(s.b, s.player, s.box, s.machine && sample(s, s.machine, ''))),
   read('senses.ts', 'powerIcon', (s) => senses.powerIcon(s.b, s.player, s.box), () => 'any power icon on screen'),
   read('senses.ts', 'powerWindow', (s) => senses.powerWindow(s.b, s.player), () => 'the open pole window, if any'),
+  read('senses.ts', 'powerPlant', async (s) => {
+    const { poles } = await senses.powerLines(s.b, s.player, s.box);
+    return (await senses.powerPlant(s.b, s.player, poles[0]?.position ?? s.pos)) ?? 'no pole near';
+  }, () => 'the power plants of the planet, with an electric pole near'),
   read('build.ts', 'beltsAt', (s) => build.beltsAt(s.b, s.player, beltTiles(s)), noBelt),
   read('build.ts', 'sideNotes', (s) => build.sideNotes(s.b, s.player, [{ ...spot(s), direction: dirName(belt(s)), end: 'output' }]), noUnder),
   read('build.ts', 'protos', (s) => build.protos(s.b, [BELT, UNDER, 'inserter', 'assembling-machine-1'])),
