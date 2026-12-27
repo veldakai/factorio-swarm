@@ -414,6 +414,18 @@ test('a full group: a full chest or a stopped inserter on the way is not blamed 
   assert.deepEqual(await stops([...fullOnes(), ...run(STEEL), side({ status: 'no_fuel', hand: undefined }), end({ x: -55.5, full: false }), works, user]), []);
 });
 
+test('asked for one item: three larger causes of other items do not crowd it out', { skip }, async () => {
+  const group = (item: string, y: number, n: number): E[] => [
+    ...Array.from({ length: 27 }, (_, i) => belt(-72.5 + i, { [item]: 8 }, y, 4)),
+    ...Array.from({ length: n }, (_, i) => -70 + 2 * i).flatMap((x): E[] => [
+      { type: 'furnace', name: 'stone-furnace', x, y: y - 2.5, size: 2, status: 'full_output', needs: ['iron-ore'], makes: [item], holds: {} },
+      { type: 'inserter', x: x - 0.5, y: y - 1, from: [x - 0.5, y - 2], to: [x - 0.5, y], hand: [item, 1], status: 'waiting_for_space_in_destination' }])];
+  const parts = [...group('steel-plate', 97.5, 2), ...group('iron-plate', 107.5, 5), ...group('copper-plate', 117.5, 4), ...group('stone-brick', 127.5, 3)];
+  const read = async (item?: string) => (await readStops(bridgeOf(parts), 'a1', WEST, item)).stops.map((s) => s.item);
+  assert.deepEqual(await read(), ['iron-plate', 'copper-plate', 'stone-brick']);
+  assert.deepEqual(await read('steel-plate'), ['steel-plate']);
+});
+
 test('a belt is followed for STOP_WALK pieces, and the read says when that was not enough', { skip }, async () => {
   const long = (n: number) => Array.from({ length: n }, (_, i) => belt(-72.5 + i, STEEL, 97.5, 4));
   const read = (n: number) => readStops(bridgeOf([...fullOnes(1), ...long(n)]), 'a1', WEST); // its inserter puts onto the third piece

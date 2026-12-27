@@ -204,3 +204,46 @@ test('the line of a short item says the full makers first; the pack that science
   clock.ms += 16 * MIN;
   assert.equal(duty.held('rocket-fuel'), undefined); // old
 });
+
+test('a look that never answers: the message goes out at the deadline, without words about the makers', async () => {
+  const dir = tmp(), said: string[] = [];
+  let late = () => false, shortAsked = 0;
+  const duty = supplyDuty({
+    agent: 'a', dir, game: 'g', surface: () => 'nauvis', tick: async () => 0, lookMs: 30,
+    board: { claimFuel: async (_b, keys) => keys, message: async (_f, _t, text) => { said.push(text); return {} as never; } },
+    rows: async () => [{ item: 'calcite', made: 0, used: 14 }],
+    store: async () => ({ calcite: 235 }),
+    held: (_item, l) => { late = l; return new Promise<never>(() => {}); },
+    short: async () => (shortAsked++, 'automation-science-pack'),
+  });
+  const t0 = Date.now();
+  await duty.watch();
+  assert.ok(Date.now() - t0 < 2000);
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, /^Running out: calcite on nauvis: 235 in store/);
+  assert.equal(late(), true, 'the look is told to stop');
+  assert.equal(shortAsked, 0, 'no second look beside one that still runs');
+});
+
+test('the pack that science names is looked at after the message', async () => {
+  const dir = tmp(), order: string[] = [];
+  const duty = supplyDuty({
+    agent: 'a', dir, game: 'g', surface: () => 'nauvis', tick: async () => 0,
+    board: { claimFuel: async (_b, keys) => keys, message: async () => { order.push('message'); return {} as never; } },
+    rows: async () => [{ item: 'calcite', made: 0, used: 14 }],
+    store: async () => ({ calcite: 235 }),
+    held: async (item) => { order.push(item); return undefined; },
+    short: async () => 'automation-science-pack',
+  });
+  await duty.watch();
+  assert.deepEqual(order, ['calcite', 'message', 'automation-science-pack']);
+});
+
+test('this planet looked at and found nothing wrong: another planet\'s makers are not shown', async () => {
+  const dir = tmp(), clock = { ms: 1_000_000 }, r = rig(dir, 'a', 'nauvis', clock);
+  const page = (surface: string, text: string) => fs.writeFileSync(path.join(dir, `supply-${surface}.json`), JSON.stringify({ game: 'g', agent: 'b', at: clock.ms, rows: [], said: {}, held: { calcite: { at: clock.ms, text } } }));
+  page('vulcanus', '1 of 1 makers stand FULL');
+  assert.equal(r.duty.held('calcite'), 'on vulcanus 1 of 1 makers stand FULL');
+  page('nauvis', '');
+  assert.equal(r.duty.held('calcite'), undefined);
+});

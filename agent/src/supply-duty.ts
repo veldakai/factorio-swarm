@@ -23,6 +23,8 @@ export const SWING = 0.95;
 export const EMPTY_MIN = 5, EMPTY_MS = 30 * 60_000;
 /** The makers of the pack that science names are looked at again after this. */
 export const SHORT_MS = 9 * 60_000;
+/** All the looks at the makers before a message get this long together; so does the one after it. */
+export const LOOK_MS = 8000;
 /** A reading older than this says nothing of now: of another planet, and for how long a store stayed low. */
 export const OLD_MS = 15 * 60_000;
 const LINES = 3, ROWS = 12, FILE = /^supply-([a-z0-9-]+)\.json$/;
@@ -50,11 +52,20 @@ export type SupplyOptions = {
   /** How many of these lie in store on this planet; undefined, or an item left out: not known. */
   store: (items: string[]) => Promise<Record<string, number> | undefined>;
   stops?: (item: string, made: Set<string>) => string[];
-  /** The own makers of the item, looked at on the map (held-makers.ts); undefined: none here, or no look now. */
-  held?: (item: string) => Promise<Held | undefined>;
+  /** The own makers of the item, looked at on the map (held-makers.ts); undefined: none here, or no look now. late: its time is up, stop. */
+  held?: (item: string, late: () => boolean) => Promise<Held | undefined>;
+  /** LOOK_MS, shorter in tests. */
+  lookMs?: number;
   /** The pack that science names as short. */
   short?: () => Promise<string | undefined>;
 };
+
+/** True: it ended within ms. It runs on otherwise. */
+async function within(work: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<false>((done) => { timer = setTimeout(done, ms, false); });
+  try { return await Promise.race([work.then(() => true), late]); } finally { clearTimeout(timer); }
+}
 
 export function supplyDuty(o: SupplyOptions) {
   const now = o.now ?? Date.now;
@@ -117,20 +128,25 @@ export function supplyDuty(o: SupplyOptions) {
     const told = due.sort((a, b) => a.min - b.min).slice(0, LINES);
     const held: NonNullable<Page['held']> = { ...had?.held };
     let room = HELD_MAX;
-    /** Looks at the item's makers and keeps the words; no look now: nothing is kept. */
+    let late = false;
+    const ms = o.lookMs ?? LOOK_MS;
+    /** Looks at the item's makers and keeps the words; no look now, or too late: nothing is kept. */
     const lookAt = async (item: string, max: number): Promise<string> => {
-      const r = await o.held?.(item);
-      if (!r || surface !== o.surface()) return '';
+      const r = await o.held?.(item, () => late);
+      if (late || !r || surface !== o.surface()) return '';
       held[item] = { at, text: heldText(item, r, HELD_MAX - item.length - 20) }; // the science line puts the item, or a planet, in front
       return heldText(item, r, max);
     };
     const makers = new Map<string, string>();
-    for (const { row } of told) {
-      const text = await lookAt(row.item, room - 2);
-      if (text) { makers.set(row.item, `${text}. `); room -= text.length + 2; }
-    }
-    const short = await o.short?.();
-    if (short && !told.some((t) => t.row.item === short) && !(held[short] && at - held[short]!.at < SHORT_MS)) await lookAt(short, HELD_MAX);
+    // a failed look costs the words, never the message: the caller of held says what failed
+    const looks = (async () => {
+      for (const { row } of told) {
+        if (late) return;
+        const text = await lookAt(row.item, room - 2);
+        if (text) { makers.set(row.item, `${text}. `); room -= text.length + 2; }
+      }
+    })().catch(() => undefined);
+    late = !(await within(looks, ms));
     if (surface !== o.surface()) return;
     if (told.length) {
       const made = new Set(flows.filter((r) => r.made > 0).map((r) => r.item));
@@ -141,7 +157,18 @@ export function supplyDuty(o: SupplyOptions) {
       await o.board.message(o.agent, 'all', `${told.some((t) => t.step === 2) ? 'Running out now' : 'Running out'}: ${text}`, await o.tick(), true);
       for (const t of told) said[t.row.item] = { ...said[t.row.item]!, step: t.step, at, ...(t.step === 2 ? { urgent: at } : {}) };
     }
-    write(surface, { game: o.game, agent: o.agent, at, rows, said, held });
+    const keep = () => write(surface, { game: o.game, agent: o.agent, at, rows, said, held });
+    keep();
+    // the message is out: an overdue look is given as long again to close the map, then the pack that science names is looked at
+    if (late && !(await within(looks, ms))) return;
+    late = false;
+    const pack = (async () => {
+      const short = await o.short?.();
+      if (!short || told.some((t) => t.row.item === short) || (held[short] && at - held[short]!.at < SHORT_MS)) return;
+      await lookAt(short, HELD_MAX);
+      if (!late && surface === o.surface()) keep();
+    })();
+    late = !(await within(pack, ms));
   }
 
   /** The last reading of this planet, the shortest first; undefined: there is none. */
@@ -160,7 +187,9 @@ export function supplyDuty(o: SupplyOptions) {
     try { others = fs.readdirSync(o.dir).flatMap((n) => n.match(FILE)?.[1] ?? []).filter((s) => s !== here); } catch { /* no directory yet: this planet's page says it */ }
     for (const surface of [here, ...others]) {
       const h = read(surface)?.held?.[item];
-      if (h && now() - h.at <= OLD_MS && h.text) return surface === here ? h.text : `on ${surface} ${h.text}`;
+      if (!h || now() - h.at > OLD_MS) continue;
+      if (h.text) return surface === here ? h.text : `on ${surface} ${h.text}`;
+      if (surface === here) return undefined; // looked at here and nothing wrong: another planet's makers are not the answer
     }
     return undefined;
   }

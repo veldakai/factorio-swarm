@@ -16,20 +16,23 @@ const WAITS = new Set(['item_ingredient_shortage', 'fluid_ingredient_shortage', 
 
 export type Held = { makers: Maker[]; stops: Stop[] };
 
-/** The own makers of the item in sight, the largest groups first, each looked at on the map. Undefined: none is there. The map is closed again. */
-export async function lookAtHeld(h: FieldHands, item: string, stops: typeof readStops = readStops): Promise<Held | undefined> {
+/** The own makers of the item in sight, the largest groups first, each looked at on the map. Undefined: none is there. The map is closed again.
+ *  stop: asked before each group (busy, a fight, out of time); true ends the look there. */
+export async function lookAtHeld(h: FieldHands, item: string, o: { stops?: typeof readStops; stop?: () => Promise<boolean> } = {}): Promise<Held | undefined> {
+  const stops = o.stops ?? readStops;
   const all = await readMakers(h, item);
   if (!all.length) return undefined;
   const out: Held = { makers: [], stops: [] };
   try {
     for (const g of clusters(all, (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= GROUP).sort((a, b) => b.length - a.length).slice(0, GROUPS)) {
+      if (await o.stop?.()) break;
       const xs = g.map((m) => m.x), ys = g.map((m) => m.y), x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
       const box = { left_top: { x: Math.max(Math.min(...xs) - 5, x - HALF), y: Math.max(Math.min(...ys) - 5, y - HALF) }, right_bottom: { x: Math.min(Math.max(...xs) + 5, x + HALF), y: Math.min(Math.max(...ys) + 5, y + HALF) } };
       const m = await h.looks.map(box, { refresh: true, keepOpen: true }), shown = m.ok ? clipBox(box, m.value.rect) : null;
       if (!shown) continue;
       const read = (await readMakers(h, item, shown)).filter((o) => g.some((q) => q.x === o.x && q.y === o.y));
       out.makers.push(...read);
-      if (read.some((o) => FULL.has(o.status ?? ''))) out.stops.push(...(await stops(h.bridge, h.name, shown)).stops.filter((s) => s.full && s.item === item));
+      if (read.some((o) => FULL.has(o.status ?? ''))) out.stops.push(...(await stops(h.bridge, h.name, shown, item)).stops.filter((s) => s.full && s.item === item));
     }
   } finally {
     await h.closeMap();

@@ -251,7 +251,7 @@ for _, kind in ipairs(order) do
     judged = judged + 1
     local fault, item
     if isFull then fault, item = full(m) else fault, item = hungry(m) end
-    if fault then
+    if fault and (not A.item or item == A.item) then
       local k = (isFull and 'full ' or 'lack ') .. item .. ' ' .. fault.x .. ',' .. fault.y
       local g = by[k]
       if not g then g = {full = isFull or nil, item = item, at = fault, machines = {}} by[k] = g out[#out + 1] = g end
@@ -274,9 +274,10 @@ export type Stops = { stops: Stop[]; /** Not every standing machine or belt was 
 
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
 
-/** What stops the standing machines inside `box`, the largest groups first. Call it with the map open on that box. */
-export async function readStops(b: Bridge, player: string, box: Box): Promise<Stops> {
-  const r = await query(b, STOPS, { player, box, walk: STOP_WALK, walk_all: STOP_WALK_ALL, max: STOP_MACHINES, stops: MAX_STOPS });
+/** What stops the standing machines inside `box`, the largest groups first. Call it with the map open on that box. item: only the causes of this
+ *  item, picked before the cut to MAX_STOPS. */
+export async function readStops(b: Bridge, player: string, box: Box, item?: string): Promise<Stops> {
+  const r = await query(b, STOPS, { player, box, item, walk: STOP_WALK, walk_all: STOP_WALK_ALL, max: STOP_MACHINES, stops: MAX_STOPS });
   if (!r || !('stops' in r)) throw new Error('the look at what stops the machines gave nothing');
   return { stops: list<any>(r.stops).map((x) => ({ ...x, machines: list(x.machines), at: x.at.k === 'chest' ? { ...x.at, has: list(x.at.has), feeds: list(x.at.feeds) } : x.at })), ...(r.cut ? { cut: true } : {}), steps: Number(r.steps) || 0 };
 }

@@ -399,7 +399,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     (armed && !where.aboard ? talk(called, news, signal).catch(() => undefined) : undefined);
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
-  const quietLook = (look: (f: Frame) => Promise<void>) => productionLook({ self: () => hands.self(), routine: () => routines > 0, trouble: () => recentTrouble(), ...(read ? { combat: read } : {}), look });
+  const quietLook = (look: (f: Frame, busy: () => Promise<boolean>) => Promise<void>) => productionLook({ self: () => hands.self(), routine: () => routines > 0, trouble: () => recentTrouble(), ...(read ? { combat: read } : {}), look });
   const coldLook = quietLook(async (f) => { await hands.looks.production(f, { refresh: true }); });
   // The robots' store for an order that rests: the last look at it, else one with the map open, when hands and screen are free.
   const storeSeen = conn.memory && conn.tick ? storeEyes({ hands: hands as unknown as StoreHands, memory: conn.memory, tick: conn.tick, quiet: (look) => quietLook(look)(['10m']) }) : undefined;
@@ -744,9 +744,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         stops: (item, made) => stopsOf(loadGameData().recipes, item, made),
         short: async () => science?.short().catch(() => undefined),
         // the look at the makers of a short item opens the map, so only when hands and screen are free, as the window is
-        held: async (item) => {
+        held: async (item, late) => {
           let got: Held | undefined;
-          await quietLook(async () => { got = await lookAtHeld(powerHands(hands) as unknown as FieldHands, item); })(['10m']).catch(supplyError);
+          await quietLook(async (_f, busy) => { got = await lookAtHeld(powerHands(hands) as unknown as FieldHands, item, { stop: async () => late() || busy() }); })(['10m']).catch(supplyError);
           return got;
         },
         rows: async () => {
@@ -856,7 +856,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
  * The coded look at the production window, left out when it would disturb the agent: a coded routine of its own is running, there is a fight
  * or an attack alert, or a window is open or something is in the cursor (the look would close and clear them). Then what is made stays unknown.
  */
-export function productionLook(o: { self: () => Promise<Pick<SelfState, 'opened' | 'cursor' | 'cursor_ghost'>>; routine: () => boolean; trouble: () => boolean; combat?: () => Promise<Combat>; look: (frame: Frame) => Promise<void> }) {
+export function productionLook(o: { self: () => Promise<Pick<SelfState, 'opened' | 'cursor' | 'cursor_ghost'>>; routine: () => boolean; trouble: () => boolean; combat?: () => Promise<Combat>; look: (frame: Frame, busy: () => Promise<boolean>) => Promise<void> }) {
   const busy = async (): Promise<boolean> => {
     if (o.routine() || o.trouble()) return true;
     const c = await o.combat?.();
@@ -867,7 +867,7 @@ export function productionLook(o: { self: () => Promise<Pick<SelfState, 'opened'
   return async (frames: Frame[]): Promise<void> => {
     for (const f of frames) {
       if (await busy().catch(() => true)) return; // hands or screen not readable: leave it
-      await o.look(f);
+      await o.look(f, () => busy().catch(() => true)); // a long look asks again between its steps
     }
   };
 }
