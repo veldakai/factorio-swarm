@@ -446,6 +446,23 @@ test('a look older than the notice does not make it new', async () => {
   assert.equal(w.record.warned![`stand:${METAL}`], HOUR - 60);
 });
 
+test('the standing line says none is left only by a look at most a minute old', async () => {
+  const line = async (used: number, age: number) => (await aged({ used, age }).duty.line())!;
+  assert.match(await line(0, NOTICE_LOOK_TICKS), METAL_GONE);
+  const old = await line(0, NOTICE_LOOK_TICKS + 1);
+  assert.match(old, /^science: /);
+  assert.doesNotMatch(old, /used up|First to run out/);
+  const ending = async (age: number) => (await watcher({ flow: { ...labsNow(18), tick: HOUR - age } }).duty.line())!;
+  assert.match(await ending(NOTICE_LOOK_TICKS), /in 0 min/);
+  assert.doesNotMatch(await ending(NOTICE_LOOK_TICKS + 1), /used up|First to run out/);
+});
+
+test('the send notice says 0 min left only by a look at most a minute old', async () => {
+  const at = (age: number) => watcher({ flow: { ...labsNow(18), tick: HOUR - age } }, { surface: 'vulcanus', store: 688 }).duty.notice();
+  assert.match((await at(NOTICE_LOOK_TICKS))!, /have 0 min of metallurgic-science-pack left/);
+  assert.equal(await at(NOTICE_LOOK_TICKS + 1), undefined);
+});
+
 test('the wording claims no look into a lab, and sending packs never advises another research', async () => {
   assert.match((await aged({ used: 0, age: 0 }).duty.line())!, /\. metallurgic-science-pack seems used up: none in store or made, at most 1 used a minute; look into a lab$/);
   const w = live({ surface: 'fulgora', used: 18, store: 300 });

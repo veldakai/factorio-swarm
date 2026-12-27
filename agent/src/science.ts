@@ -204,6 +204,8 @@ export function packEnds(packs: string[], flow: TeamFlow, labs: Switch['labs'], 
 }
 /** No look into a lab stands behind this, so it says only what was counted and asks for one. */
 const goneSaid = (pack: string): string => `${pack} seems used up: none in store or made, at most ${USE_REST} used a minute; look into a lab`;
+/** By a look at this tick the pack has none left, and the look is too old to say so: the labs may have started again. */
+const goneUnsure = (e: PackEnd, look: number, tick: number): boolean => e.min !== undefined && e.min < 1 && tick - look > NOTICE_LOOK_TICKS;
 const endsSaid = (e: PackEnd | undefined): string => (e?.min === undefined ? '' : e.none ? `. ${goneSaid(e.pack)}`
   : `. First to run out: ${e.pack}, in ${Math.floor(e.min)} min (${Math.round(e.left)} in store, chests and labs, ${Math.round(e.used * 10) / 10} used a minute) unless a ship brings more`);
 
@@ -254,7 +256,9 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
   const teamLine = async () => {
     const s = await shared().catch(() => undefined); // the record is busy: the own looks serve
     const said = s?.flow && s.tech && s.packs ? teamScience({ tech: s.tech, packs: s.packs, flow: s.flow, ingredients: o.ingredients, from: s.from }) : undefined;
-    return said && { ...said, line: said.line + endsSaid(packEnds(Object.keys(s!.packs!).filter((p) => planetOf(p, s!.from)), s!.flow!, s!.labs, s!.tick, s!.feed)[0]) };
+    if (!said) return undefined;
+    const end = packEnds(Object.keys(s!.packs!).filter((p) => planetOf(p, s!.from)), s!.flow!, s!.labs, s!.tick, s!.feed)[0];
+    return { ...said, line: said.line + (end && goneUnsure(end, s!.flow!.tick, s!.tick) ? '' : endsSaid(end)) };
   };
   let noticedAt = -Infinity;
   /** To whoever may change research when a pack is used up, and to the agent on the planet that makes a pack which soon is. */
@@ -320,7 +324,7 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
         const todo = !change ? [get, NONE].filter(Boolean).join('. ') : get ? `${get}, or else ${change}` : change.replace(/^c/, 'C');
         out.push(`Science, first of all: ${goneSaid(e.pack)}. ${tech} needs it.${finish} ${todo}.`);
       }
-      if (on === here && !e.none && !gone && e.min !== undefined && e.min < WARN_MIN && said.warned[`send:${e.pack}`] === undefined) {
+      if (on === here && !e.none && !gone && e.min !== undefined && e.min < WARN_MIN && !goneUnsure(e, s.flow.tick, tick) && said.warned[`send:${e.pack}`] === undefined) {
         const lies = (await t.stock([e.pack]).catch(() => undefined))?.[e.pack];
         if (lies !== undefined && lies >= 1 && await first(`send:${e.pack}`)) {
           out.push(`Science: the labs on ${HOME} have ${Math.floor(e.min)} min of ${e.pack} left, and ${tech} needs it. ${lies} are known to lie here on ${here}: send it by rocket to ${HOME}${!nearly ? '' : e.left >= (rest(e.pack) ?? Infinity) ? `. ${nearly} and the packs there are enough for the rest: finishing it comes first` : `. ${nearly}: finishing it comes first if the packs are enough`}.`);
