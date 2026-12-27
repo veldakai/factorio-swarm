@@ -53,7 +53,8 @@ escalates too. Every escalation is logged with its reason.
 | **Playbook** | Written know-how a model loads when relevant (an LLM skill): how to run a phase, a role, a planet, a speedrun category, a build standard | rungs 4 and 5 | Episode results and reviews |
 
 All three are versioned files in this repository, and every decision in the log records
-which versions it used.
+which versions it used. A game agent reads a playbook listed only by title with the tool
+`open_playbook` (whole text, once per task).
 
 ### How a behaviour matures
 

@@ -82,7 +82,7 @@ export function composeSystem(base: string, loaded: Playbook[], available: Playb
   const unloaded = available.filter((p) => !loaded.some((l) => l.name === p.name));
   if (unloaded.length) {
     const lines = [...unloaded].sort((a, b) => (a.name < b.name ? -1 : 1)).map((p) => `- ${p.name}: ${p.description}`);
-    parts.push(`Playbooks available to the operator:\n${lines.join('\n')}`);
+    parts.push(`Playbooks available to the operator (open_playbook opens one; open it before the first act of such work):\n${lines.join('\n')}`);
   }
   for (const p of [...loaded].sort((a, b) => (a.name < b.name ? -1 : 1))) {
     parts.push(`# Playbook: ${p.name} (version ${p.version})\n\n${p.body}`);

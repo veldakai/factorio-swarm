@@ -19,6 +19,7 @@ import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
 import { DEATH_KIND, makeDeathWatch, type DeathFact, type DeathHands } from './death.ts';
 import { noteAttackSide } from './safe-side.ts';
+import { openPlaybookTool, planetBookLine } from './playbook-tool.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
 import type { PlacedHands } from './tools.ts';
 import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool.ts';
@@ -227,6 +228,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
   const combatBook = () => (fighter?.held() && !loaded.some((p) => p.name === 'combat') ? loadPlaybook('combat', dir) : undefined);
   const baseNow = () => { const extra = combatBook(); return extra ? composeSystem(OPERATOR_PROMPT, [...loaded, extra], available()) : base; };
+  const bookSource = { books: available, loaded: () => [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map((p) => p.name) }; // for open_playbook
   const systemNow = () => { const own = baseNow(), w = `You are ${a.agent}, one of the players on this team.\n\n${book ? withRules(own, book) : own}`; return d.board ? `${w}\n\n${boardPrompt(mode)}` : w; }; // rules learned from chat show in the next task's prompt
   // A charter may name a next one (a chain, followed in --stay only): the whole chain and its playbooks load now, so a bad name fails before anything is touched.
   const first = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined;
@@ -635,7 +637,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let drillLine: (() => Promise<string | undefined>) | undefined; // the same for drills on mined-out ground, on every planet
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), playbookChars: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].reduce((n, p) => n + p.body.length, 0), model,
-      tools: askedBeforeFinish(namesStore(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
+      tools: askedBeforeFinish(namesStore(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))).replace(openPlaybookTool(bookSource)), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       refusals,
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
@@ -654,7 +656,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (d.model instanceof TwoModels) d.model.begin(goal); // d.model: the run's own model is wrapped for telemetry
       title = goal.match(/^Your goal (?:now|after that): (.+)$/m)?.[1]?.trim().slice(0, 80) ?? title;
       // Safety net: owed lines the in-task follow-up (loop.ts) did not settle (the task ended on a text reply, a timeout, an error) are settled here, also when runTask throws.
-      const state = [where.home ? await research?.line() : where.away()!.text, goal.startsWith('Combat role') ? undefined : fighter?.besides()].filter(Boolean).join('\n');
+      const state = [where.home ? await research?.line() : where.away()!.text, goal.startsWith('Combat role') ? undefined : fighter?.besides(), where.aboard ? undefined : planetBookLine(where.place.surface, bookSource)].filter(Boolean).join('\n');
       try { return await runTask(taskOpts(state ? `${goal}\n${state}` : goal, t, hooks)); }
       finally {
         const owed = ears?.owedText(title);

@@ -148,7 +148,7 @@ test('the catalogue lists only playbooks that are not loaded, and is left out wh
     const all = listPlaybooks(dir);
     const a = loadPlaybook('a', dir), b = loadPlaybook('b', dir);
     const one = composeSystem('BASE', [a], all);
-    assert.ok(one.includes('Playbooks available to the operator:\n- b: '));
+    assert.ok(one.includes('Playbooks available to the operator (open_playbook opens one; open it before the first act of such work):\n- b: '));
     assert.ok(!one.includes('- a: '));
     const both = composeSystem('BASE', [a, b], all);
     assert.ok(!both.includes('Playbooks available'));

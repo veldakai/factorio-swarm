@@ -71,6 +71,7 @@ import { launchText, nextParts, rocketText } from '../../rig/src/routines/launch
 import { platformTool } from './platform-tool.ts';
 import { baseTool } from './base-tool.ts';
 import { orbitalTool } from './orbital-tool.ts';
+import { openPlaybookTool } from './playbook-tool.ts';
 import { boardTool, dropTool, type Journey } from './passenger-tool.ts';
 import { padTool } from './pad-tool.ts';
 import { shipRequestTool, siloAutoTool } from './ship-request-tool.ts';
@@ -171,6 +172,8 @@ export type Tool = {
   settleMs?: number;
   /** A short call that only an enemy close by or a hit on the body ends (RunTaskOptions.near), not a call for an attack elsewhere. */
   nearOnly?: boolean;
+  /** The result goes to the model uncut, however long (loop.ts MAX_RESULT_CHARS): a playbook's text. */
+  whole?: boolean;
   /** An attack does not end the call, near or far: its own watch says when one must (drive_to: a car outruns it). */
   ownAlarm?: boolean;
   /**
@@ -2713,5 +2716,6 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), shipRequestTool(), keepingOtherLooks(walkingFirst(siloAutoTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), bagTool(), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)), laserStrikeTool(chatOrDeath()), removeGhostsTool(chatOrDeath()), // chat does not cut a strike: it ends by itself within minutes
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
+    openPlaybookTool(),
   ].map(nearTarget).map((t) => guardArtillery(t)).map(told));
 }

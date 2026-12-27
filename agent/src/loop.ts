@@ -517,7 +517,7 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
   span.end();
   let text = JSON.stringify(again ? { ...result, again } : result);
   let failed = !result.ok;
-  if (text.length > MAX_RESULT_CHARS) {
+  if (!tool?.whole && text.length > MAX_RESULT_CHARS) {
     const cut = shortened(text, MAX_RESULT_CHARS);
     failed ||= cut === undefined;
     text = cut ?? JSON.stringify({ ok: false, reason: `result too large (${text.length} characters); narrow the query: smaller radius, lower limit or a name filter` });
