@@ -185,7 +185,7 @@ export class Looks {
   }
 
   /** Hovers something on screen (an entity or a position) and reads what its hover panel shows: name, type, status, contents, ore amount. */
-  async at(target: { name?: string; position: Pos }, opts: { refresh?: boolean } = {}): Promise<Seen<Hovered>> {
+  async at(target: { name?: string; position: Pos }, opts: { refresh?: boolean; onIt?: boolean } = {}): Promise<Seen<Hovered>> {
     // Stored under the entity's own name and position, so a 2x2 drill hovered at two offsets is one fact; atAlias finds it again from where it was hovered.
     const alias = posKey(target.position);
     const known = this.atAlias.get(alias);
@@ -202,7 +202,7 @@ export class Looks {
     }, (x) => 'fail' in x || (x.h !== null && (target.name === undefined || (x.h.name === target.name && Math.hypot(x.h.position.x - target.position.x, x.h.position.y - target.position.y) < 0.5))), 800);
     if ('fail' in r.value) return { ok: false, reason: r.value.fail };
     const v = r.value.h;
-    if (!r.held || !v) return { ok: false, reason: 'nothing there' };
+    if (!v || !(r.held || (opts.onIt && v.name === target.name))) return { ok: false, reason: 'nothing there' };
     return this.hoverFact(alias, v, now);
   }
 
@@ -222,8 +222,10 @@ export class Looks {
    * The hover panel of something far off, read on the map as a player does instead of walking there: only where the map shows the
    * place in sight now (not under fog). Opens the map, pans and zooms in until it shows the things themselves, hovers, closes.
    * 'nothing there' is an answer about the place; any other reason says the map did not show it. area: what the map showed.
+   * onIt: the position may be any point of the named thing, not its centre (a 3x3 turret asked at a corner): what the hover
+   * shows under the resting cursor is taken when it has that name. Without it the centre must be within half a tile.
    */
-  async atOnMap(target: { name?: string; position: Pos }): Promise<Seen<Hovered> & { area?: Box }> {
+  async atOnMap(target: { name?: string; position: Pos }, opts: { onIt?: boolean } = {}): Promise<Seen<Hovered> & { area?: Box }> {
     const o = await this.p.openMap();
     if (!o.ok) return o;
     try {
@@ -241,12 +243,16 @@ export class Looks {
       if (v.render_mode !== 'chart_zoomed_in' || v.zoom < MIN_HOVER_ZOOM) return { ok: false, reason: 'cannot zoom the map in far enough' };
       const pan = await this.panTo(target.position);
       if (!pan.ok) return pan;
+      // A map that is not at the hover zoom now, or does not have the place in the window, shows nothing: no word on the place.
+      const w = await this.p.view(), spot = this.p.toScreen(target.position, w);
+      if (w.render_mode !== 'chart_zoomed_in' || w.zoom < MIN_HOVER_ZOOM || !(spot.x >= 0 && spot.y >= 0 && spot.x <= this.p.window.w && spot.y <= this.p.window.h))
+        return { ok: false, reason: 'not seen: the map did not come to show the place' };
       const r = await this.p.until(async () => {
         await this.p.moveMouse(this.p.toScreen(target.position, await this.p.view()));
         await sleep(60);
         return senses.hovered(this.p.bridge, this.p.name);
       }, (h) => h !== null && (target.name === undefined || (h.name === target.name && Math.hypot(h.position.x - target.position.x, h.position.y - target.position.y) < 0.5)), 1000);
-      if (!r.held || !r.value) return { ok: false, reason: 'nothing there' };
+      if (!r.value || !(r.held || (opts.onIt && r.value.name === target.name))) return { ok: false, reason: 'nothing there' };
       return { ...this.hoverFact(posKey(target.position), r.value, await this.clock()), area: viewRect(this.p, await this.p.view()) };
     } finally {
       await this.p.closeMap().catch(() => {});

@@ -490,7 +490,7 @@ const MAX_ROWS = 12;
 const MAX_PLACES = 3;
 
 /** The answer: one total and grouped rows, worst first by how many stand still now, then by how many there are. */
-export function report(machines: MachineState[], cut = false, /** HandRead.sides: said first, they starve whole lines. */ sides?: SideFeed[], /** Machines ("x,y") whose cause is said already: a group of them alone that is only not known to be supplied gets no row. */ said?: Set<string>): { total: string; rows: string[] } {
+export function report(machines: MachineState[], cut = false, /** HandRead.sides: said first, they starve whole lines. */ sides?: SideFeed[], /** Machines ("x,y") whose cause is said already: a group of them alone that is only not known to be supplied gets no row. */ said?: Set<string>, /** HandRead.parts: with no machine counted, the total says what else the read saw. */ parts: Part[] = []): { total: string; rows: string[] } {
   const counted = machines.filter((m) => m.inputs > 0);
   const byItself = counted.filter((m) => !m.missing.length).length;
   const unknown = counted.filter((m) => m.unknown).length, byHand = counted.length - byItself - unknown;
@@ -515,7 +515,11 @@ export function report(machines: MachineState[], cut = false, /** HandRead.sides
     return `${g.all.length} ${g.name} at ${places}${stand}. ${g.why}${links.length ? `. Broken at ${some(links)}` : ''}${edges.length ? `. Leaves the looked-at area at ${some(edges)}: no break` : ''}`;
   });
   if (sorted.length > MAX_ROWS) rows.push(`${sorted.length - MAX_ROWS} more groups: look with a smaller radius`);
-  const total = `${byItself} of ${counted.length} machines run by themselves${unknown ? `, ${byHand} depend on hands, ${unknown} cannot be told (that is not by hand: the rows say what could not be followed)` : ''}` +
+  const others = parts.filter((p) => !machines.some((m) => m.x === p.x && m.y === p.y)).length;
+  // "0 of 0 machines" was read as "nothing stands there": say what the count leaves out.
+  const none = '0 machines that craft, smelt, burn fuel or take ammunition here; chests, belts, poles, roboports and laser and artillery turrets are not counted, so this says nothing of whether they stand' +
+    (others ? ` (${others} other things of ours were read: inserters, chests, belts and the like, not poles, roboports or those turrets)` : '') + '. For a single thing use look_at';
+  const total = (counted.length ? `${byItself} of ${counted.length} machines run by themselves${unknown ? `, ${byHand} depend on hands, ${unknown} cannot be told (that is not by hand: the rows say what could not be followed)` : ''}` : none) +
     (cut ? `; only ${MAX_PARTS} machines and belts were read, the rest of the area was not: look with a smaller radius` : '');
   return { total, rows: [...shutSaid(sides).slice(0, MAX_PLACES), ...rows] };
 }

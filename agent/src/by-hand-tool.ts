@@ -92,7 +92,7 @@ export const byHandTool = (read: typeof readByHand = readByHand, back: typeof fe
         const machines = assess(data);
         rememberByHand(looks.memory, part, machines, { tick: await tick(looks.p.bridge), wall: Date.now() }, data.cut);
         const stops = await stopped(find, looks, part, machines), jam = await blocked(back, looks, part, machines);
-        const r = report(machines, data.cut, data.sides, stops.said);
+        const r = report(machines, data.cut, data.sides, stops.said, data.parts);
         const r1 = (v: number) => Math.round(v);
         return { ok: true, total: r.total, rows: [...stops.rows, ...jam.rows, ...r.rows], area: `${r1(part.left_top.x)},${r1(part.left_top.y)} to ${r1(part.right_bottom.x)},${r1(part.right_bottom.y)}`,
           ...(n ? { note: 'the whole area did not fit the map: only the area named was checked' } : {}),

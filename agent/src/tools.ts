@@ -608,10 +608,10 @@ export const lookAt: Tool = {
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
     const target = { name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } };
-    let r = await h.looks.at(target, { refresh: i.refresh as boolean | undefined }), onMap: { area?: Box } | undefined;
+    let r = await h.looks.at(target, { refresh: i.refresh as boolean | undefined, onIt: true }), onMap: { area?: Box } | undefined;
     if (!r.ok && REACH_WHYS.some((w) => String((r as { reason: string }).reason).includes(w))) {
       // Far off and in sight: the map shows it, so nobody has to go there. A map that did not show it leaves the walk.
-      const m = await h.looks.atOnMap(target);
+      const m = await h.looks.atOnMap(target, { onIt: true });
       if (m.ok || m.reason === 'nothing there') { r = m; onMap = m; } else r = { ...r, not_from_map: m.reason };
     }
     if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }); // seen gone: goals stop counting it

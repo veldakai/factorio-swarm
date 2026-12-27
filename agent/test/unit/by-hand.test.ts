@@ -130,6 +130,9 @@ test('a long lab chain with two inserters a link is walked once; a pumpjack drop
   const jack = part('mining-drill', 'pumpjack', { fluid: true });
   assert.equal(assess(read([jack]))[0].output, undefined);
   assert.match(report([], true).total, /only 6000 machines and belts were read/);
+  const none = report([], false, undefined, undefined, [{ id: 1, name: 'requester-chest', type: 'logistic-container', x: 0, y: 0 }]).total;
+  assert.match(none, /^0 machines that .*turrets are not counted.*1 other things of ours.*look_at$/);
+  assert.doesNotMatch(none, /0 of 0/);
 });
 
 function fake(parts: Part[]) {
@@ -268,7 +271,7 @@ test('a heat exchanger the game calls working, without water, stands; so does a 
   assert.match(rows[0]!, /^9 heat-exchanger at .*, 9 standing now \(without water\)\. no water in it: follow its pipe back$/);
   assert.match(rows[1]!, /^1 steam-turbine at .*, 1 standing now \(without steam\)\. /);
   assert.equal(rows.length, 2, 'the one with water gets no row');
-  assert.equal(total, '0 of 0 machines run by themselves', 'they need nothing by hand or belt');
+  assert.equal(total, report([]).total, 'they need nothing by hand or belt');
   assert.deepEqual(all.map((m) => m.status), [...dry.map(() => 'fluid_ingredient_shortage'), 'working', 'fluid_ingredient_shortage']);
 });
 

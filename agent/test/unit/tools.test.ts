@@ -124,7 +124,7 @@ test('every look tool answers with age and passes its arguments to the look', as
     assert.equal(r.remembered, false, name);
     assert.equal(typeof r.age_ticks, 'number', name);
   }
-  assert.deepEqual(calls.find((c) => c[0] === 'looks.at')!.slice(1), [{ name: 'wooden-chest', position: { x: 3, y: 3 } }, { refresh: undefined }]);
+  assert.deepEqual(calls.find((c) => c[0] === 'looks.at')!.slice(1), [{ name: 'wooden-chest', position: { x: 3, y: 3 } }, { refresh: undefined, onIt: true }]);
   assert.deepEqual(calls.find((c) => c[0] === 'looks.map')![1], { left_top: { x: 0, y: 0 }, right_bottom: { x: 100, y: 60 } }); // corners in any order
   assert.deepEqual(calls.find((c) => c[0] === 'looks.richness')![1], { resource: 'iron-ore', centroid: { x: 10, y: 5 } });
   assert.equal((await run('look_patch_richness', hands, { resource: 'iron-ore', x: 10, y: 5 })).amount, 1234);
