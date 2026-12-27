@@ -392,6 +392,14 @@ test('ships: what the hub held, what was sent up after it, and where the ship wa
   assert.doesNotMatch(text(r), /sent up/);
 });
 
+test('ships: an orbital_drop that was not done still says what the hub holds', () => {
+  const r = emptyGap();
+  takeAnswer(r, on(5), 'orbital_drop', {}, { ok: false, reason: 'not done', platform: 'Ship', planet: 'vulcanus', hub: { calcite: 422 } });
+  takeAnswer(r, on(5), 'ship_request', {}, { ok: false, platform: 'Other', hub: { coal: 5 } });
+  assert.match(text(r), /- Ship over vulcanus, 5 min ago: 422 calcite/);
+  assert.doesNotMatch(text(r), /Other/);
+});
+
 test('a remembered answer is as old as it says; a look after the time is not used; a failed one says nothing', () => {
   const r = emptyGap();
   labs(r, 5, 1, () => 'working');

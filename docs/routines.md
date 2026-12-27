@@ -1816,9 +1816,10 @@ Result: `sent`, what the hub still holds, its free slots, where the pods land an
 | The platform is travelling, the item is not in the hub | refused with the next step, nothing moved. With a landing pad on the planet it adds that the item may be there already: a ship sends down by itself what the pad requests |
 | Moving takes over 35 s, or no pod takes the full drop slots | the call ends and says what is left |
 | No slot of the landing pad is free | refused with nothing clicked: names the pad, `0 of N slots free`, the three items on most slots, and to take them out; `dry_run` says it too. An item with room in a part-filled stack still goes, with a `warning`. A pad that cannot be read is not mentioned |
-| Items are still in the drop slots 12 s after the last click | `ok` false, says how many; a ship that leaves takes them along |
+| Items are still in the drop slots 12 s after the last click | `ok` false, says how many; a ship that leaves takes them along. When some left, also how many, where they land and how to pick them up |
 | The drop slots are full already and stay so for 12 s | refused with nothing clicked; says to call again in about 2 minutes |
 | A stop or an alarm in the middle | what is in the drop slots goes down all the same; the answer says how much |
+| The item is an asteroid chunk | goes, with a `warning` (also in `dry_run`): a chunk takes a whole pad slot and nothing on the planet uses it |
 
 ## board_platform
 

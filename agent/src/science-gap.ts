@@ -133,6 +133,9 @@ export function takeAnswer(r: GapRecords, look: Look, tool: string, args: Record
   const type = chestType(String(args.name ?? '')), chest = (left: unknown) => sight(r, { ...at, name: String(args.name ?? ''), x: Number(args.x), y: Number(args.y), ...(type ? { type } : {}), ...(left === undefined ? { changed: true } : { items: amounts(left) }) });
   if (tool === 'start_research' && Array.isArray(v.queue)) r.screens.push({ t: at.t, by: at.by, queue: v.queue.map(String), ...(v.current?.name ? { current: String(v.current.name), progress: Number(v.current.progress) } : {}) });
   if (tool === 'mall_cell') takeCells(r, at, args, v);
+  const ship = () => r.ships.push({ t: at.t, by: at.by, name: String(v.platform), ...(v.planet ? { over: String(v.planet) } : {}), items: amounts(v.hub) });
+  // What orbital_drop saw in the hub is true also when the drop itself was not done.
+  if (tool === 'orbital_drop' && v.hub) ship();
   if (v.ok !== true) return;
   if (tool === 'look_production') {
     const made = amounts(v.produced_per_minute), used = amounts(v.consumed_per_minute), all = [...new Set([...Object.keys(made), ...Object.keys(used)])];
@@ -145,7 +148,7 @@ export function takeAnswer(r: GapRecords, look: Look, tool: string, args: Record
   else if (tool === 'look_by_hand') takeRows(r, at, list(v.rows).map(String));
   else if (tool === 'look_robots') { for (const n of list(v.networks)) r.nets.push({ ...at, id: String(n.id), items: noLess(amounts(obj(n.items)), 'more_kinds'), all: !obj(n.items).more_kinds }); }
   else if (tool === 'bag_request') { const l = list(v.requests).filter((q) => Number.isFinite(q.in_network)); if (l.length) r.nets.push({ ...at, id: 'bag', items: noLess(Object.fromEntries(l.map((q) => [q.item, q.in_network]))), all: false }); }
-  else if ((tool === 'orbital_drop' || tool === 'ship_request') && v.hub) r.ships.push({ t: at.t, by: at.by, name: String(v.platform), ...(v.planet ? { over: String(v.planet) } : {}), items: amounts(v.hub) });
+  else if (tool === 'ship_request' && v.hub) ship();
   else if (tool === 'launch_rocket' && v.launched === true) r.ships.push({ t: at.t, by: at.by, name: String(obj(v.platform).name ?? args.target), ...(obj(v.platform).location ? { over: String(v.platform.location) } : {}), items: amounts(v.on_board), sent: true });
   else if (tool === 'take_from' || tool === 'insert_into') chest(obj(v.now_in_it).contents);
   else if (tool === 'feed_lab') takeEntity(r, at, { name: 'lab', type: 'lab', position: { x: Number(args.x), y: Number(args.y) }, status: obj(v.lab).status, contents: Object.entries(amounts(obj(v.lab).packs)).map(([name, count]) => ({ name, count })) });

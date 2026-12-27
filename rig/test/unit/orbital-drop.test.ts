@@ -1,6 +1,7 @@
 // orbital_drop: which stack is clicked, where things land, and that every refusal or failure leaves the remote view.
 import './skip-waits.ts';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { hubSlots, parseTree } from '../../src/layout.ts';
 import { stoppable } from '../../src/cancel.ts';
@@ -54,11 +55,11 @@ test('hub slots are numbered by their place, also in a hub that scrolls; another
   assert.equal(hubSlots(parseTree({ widgets: gui(59).widgets.slice(0, 1) }, 2), 59), null);
 });
 
-type FakeOptions = { main?: [string, number][]; size?: number; location?: string | false; pads?: { x: number; y: number }[]; stuck?: boolean; noPod?: boolean; dropFull?: boolean; stores?: unknown[]; throwAfterClicks?: number; health?: number | null };
+type FakeOptions = { main?: [string, number][]; size?: number; location?: string | false; pads?: { x: number; y: number }[]; stuck?: boolean; noPod?: boolean; dropFull?: boolean; pods?: number; throwPadRead?: number; throwHubRead?: number; stores?: unknown[]; throwAfterClicks?: number; health?: number | null };
 /** A platform with a hub: Shift moves the stack clicked, Control every stack of its item that fits; a pod empties the drop slots when read again. */
 function fake(o: FakeOptions = {}) {
   let main: Omit<Stack, 'slot'>[] = (o.main ?? []).map(([name, count]) => ({ name, count })), drop: Omit<Stack, 'slot'>[] = o.dropFull ? Array.from({ length: 10 }, () => ({ name: 'coal', count: 1 })) : [];
-  const size = o.size ?? 59, state = { mode: 1, open: false, scrolled: 0, clicks: 0, keys: new Set<string>(), used: [] as string[], down: 0 };
+  const size = o.size ?? 59, state = { mode: 1, open: false, scrolled: 0, clicks: 0, keys: new Set<string>(), used: [] as string[], down: 0, pods: 0, padReads: 0, hubReads: 0, lua: '' };
   const numbered = (l: Omit<Stack, 'slot'>[]) => l.map((s, i) => ({ slot: i + 1, ...s }));
   const reply = (lua: string): unknown => {
     if (lua.includes('physical_position')) return { health: o.health === undefined ? 300 : o.health, now: 0, alerts: [] };
@@ -66,12 +67,15 @@ function fake(o: FakeOptions = {}) {
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'Ramon', location: o.location ?? 'nauvis', state: 'paused', hub: true }] };
     if (lua.includes('q.surface.name')) return { name: 'platform-1' };
     if (lua.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [], tileGhosts: [], things: [] };
+    if (lua.includes('cargo-landing-pad')) state.lua = lua;
+    if (lua.includes('cargo-landing-pad') && ++state.padReads === o.throwPadRead) throw new Error('lost');
     if (lua.includes('cargo-landing-pad')) return { pads: o.pads ?? {}, stores: o.stores ?? {}, spawn: { x: 0, y: 0 } };
     if (lua.includes('hub_trash')) {
       if (!state.open) return {};
       if (o.throwAfterClicks !== undefined && state.clicks > o.throwAfterClicks) throw new Error('lost');
       const seen = { size, free: size - main.length, stacks: numbered(main), dropSize: 10, drop: numbered(drop) };
-      if (!o.noPod && drop.length) { state.down += drop.reduce((n, s) => n + s.count, 0); drop = []; }
+      if (++state.hubReads === o.throwHubRead) throw new Error('lost');
+      if (!o.noPod && drop.length && state.pods < (o.pods ?? Infinity)) { state.pods++; state.down += drop.reduce((n, s) => n + s.count, 0); drop = []; }
       return seen;
     }
     return [];
@@ -217,7 +221,8 @@ test('a pad with a free slot, one that was not read, or with room in a stack of 
     assert.equal(!!r.warning, stores[0]?.free === 0);
   }
   const two = await orbitalDrop(fake({ main: many(CHUNK, 3), pads: [...PADS, { x: 50, y: 50 }], stores: pad(0) }).h, { item: CHUNK });
-  assert.deepEqual([two.ok, two.warning], [true, undefined]);
+  assert.equal(two.ok, true);
+  assert.doesNotMatch(two.warning!, /slots free/);
 });
 
 test('items that no pod takes from the drop slots are not done, and a ship that leaves takes them', async () => {
@@ -235,6 +240,54 @@ test('a read that fails after the first move says what went into the slots, out 
   assert.equal(r.ok, false);
   assert.match(r.reason!, /broke off: lost.*\(10 metallic-asteroid-chunk went into the drop slots before that/);
   ended(f);
+});
+
+test('the second read of the pad fails while items hang: the answer stays not done', async () => {
+  const r = await orbitalDrop(fake({ main: many(CHUNK, 3), noPod: true, throwPadRead: 2 }).h, { item: CHUNK });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /^not done: .* 3 are still in them .*could not be read again/);
+  assert.doesNotMatch(r.reason!, /goes down/);
+});
+
+test('the last read of the hub fails after the pod left: what the wait saw is told, and that the read failed', async () => {
+  const all = fake({ main: many(CHUNK, 3) });
+  await orbitalDrop(all.h, { item: CHUNK });
+  const r = await orbitalDrop(fake({ main: many(CHUNK, 3), throwHubRead: all.state.hubReads }).h, { item: CHUNK });
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.note!, /could not be read once more/);
+});
+
+test('a partial drop says how many left the slots, where they land and how to pick them up', async () => {
+  const r = await orbitalDrop(fake({ main: many(CHUNK, 30), pods: 1 }).h, { item: CHUNK });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /^not done: 20 .* but 10 are still in them.*; 10 metallic-asteroid-chunk left the slots and land in about 20 s in a place near the spawn point of nauvis \(0, 0\).*walk_to 0, 0, look_around for cargo-pod-container/);
+});
+
+test('asteroid chunks carry a warning, in the dry run and in the answer, and still go', async () => {
+  const why = /each asteroid chunk takes a whole slot of the landing pad.*crushed or thrown overboard/;
+  for (const dryRun of [true, false]) {
+    const r = await orbitalDrop(fake({ main: many(CHUNK, 3) }).h, { item: CHUNK, dryRun });
+    assert.equal(r.ok, true, r.reason);
+    assert.match(r.warning!, why);
+  }
+  assert.equal((await orbitalDrop(fake({ main: many('coal', 1, 30) }).h, { item: 'coal' })).warning, undefined);
+});
+
+test('the landing read leaves out a pad whose store cannot be read and keeps the others', async () => {
+  const f = fake({ main: many(CHUNK, 3) });
+  await orbitalDrop(f.h, { item: CHUNK, dryRun: true });
+  const out = execFileSync('lua', ['-'], { encoding: 'utf8', timeout: 10_000, input: `
+local function store() return setmetatable({count_empty_stacks = function() return 0 end}, {__len = function() return 0 end}) end
+local pads = {{position = {x = 1, y = 1}, get_inventory = function() error('no read') end}, {position = {x = 2, y = 2}, get_inventory = store}}
+local force = {get_spawn_position = function() return {x = 0, y = 0} end}
+game = {get_player = function() return {force = force} end, planets = {nauvis = {surface = {find_entities_filtered = function() return pads end}}}}
+defines, prototypes = {inventory = {}}, {}
+helpers = {json_to_table = function() return {player = 'a', planet = 'nauvis'} end,
+  table_to_json = function(t) return #t.pads .. ' ' .. #t.stores .. ' ' .. t.stores[1].x end}
+io.write((function()
+${f.state.lua}
+end)())` });
+  assert.equal(out, '2 1 2');
 });
 
 test('a stop ends the call and says why', async () => {
