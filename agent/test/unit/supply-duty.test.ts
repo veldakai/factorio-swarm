@@ -7,6 +7,10 @@ import path from 'node:path';
 import { minutesLeft, stopsOf, supplyDuty, type SupplyRow } from '../../src/supply-duty.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
 import { HELD_MAX, heldText, type Held } from '../../src/held-makers.ts';
+import { Board } from '../../src/board.ts';
+import { executeRun } from '../../src/run.ts';
+import { ScriptedModel, say } from '../../src/model.ts';
+import { fakeHands } from './helpers.ts';
 
 function rig(dir: string, agent: string, surface: string, clock: { ms: number }, claims = new Map<string, { by: string; until: number }>()) {
   let looks = 0;
@@ -100,7 +104,7 @@ test('a moment of made and used alike at an empty store does not say it again', 
   assert.equal(r.said.length, 1);
 });
 
-test('the step below 8 minutes, told again while it lasts, until it lasted over 30 again; also over a restart', async () => {
+test('the step below 8 minutes, then silence until it lasted over 30 again; also over a restart', async () => {
   const dir = tmp(), clock = { ms: 1_000_000 };
   let r = rig(dir, 'a', 'nauvis', clock);
   const look = async (store: number, after = 3) => { r.state.rows = [calcite(store)]; await r.duty.watch(); clock.ms += after * MIN; };
@@ -112,10 +116,47 @@ test('the step below 8 minutes, told again while it lasts, until it lasted over 
   r = rig(dir, 'a', 'nauvis', clock);
   await look(60, 25);
   await look(235, 25);
-  assert.equal(r.said.length, 1); // not after 3 minutes, again after 25
+  assert.deepEqual(r.said, []);
   await look(1000); // 71 minutes
   await look(235);
-  assert.equal(r.said.length, 2);
+  assert.equal(r.said.length, 1);
+});
+
+test('a told item that is not reactor fuel, at 0 and used by nothing, is not said again', async () => {
+  const dir = tmp(), clock = { ms: 1_000_000 }, r = rig(dir, 'a', 'nauvis', clock);
+  r.state.rows = [calcite(100)];
+  await r.duty.watch();
+  for (const used of [14, 0, 0, 0]) { clock.ms += 12 * MIN; r.state.rows = [{ item: 'calcite', made: 0, used, store: 0 }]; await r.duty.watch(); }
+  assert.equal(r.said.length, 1);
+  assert.equal(r.duty.fuel(), undefined);
+});
+
+test('the fuel line for the sender\'s own turns: there while the shortage lasts, gone when the store recovers', async () => {
+  const dir = tmp(), clock = { ms: 1_000_000 }, r = rig(dir, 'a', 'nauvis', clock);
+  const look = async (store: number, used: number) => { r.state.rows = [{ item: 'uranium-fuel-cell', made: 0, used, store }]; await r.duty.watch(); clock.ms += 3 * MIN; };
+  await look(5, 1);
+  assert.equal(r.duty.fuel(), 'The nuclear reactors on nauvis will go out or are out: fuel cells made 0 and used 1 a minute. This goes before the order in hand.');
+  await look(0, 0);
+  assert.match(r.duty.fuel()!, /made 0 and used 0/);
+  assert.equal(rig(dir, 'b', 'vulcanus', clock).duty.fuel(), undefined);
+  await look(100, 1);
+  assert.equal(r.duty.fuel(), undefined);
+});
+
+test('in a run (run.ts): the fuel line is at the top of the turn text', { timeout: 60_000 }, async () => {
+  const dir = tmp();
+  try {
+    const board = new Board(path.join(dir, 'board'));
+    fs.writeFileSync(path.join(board.dir, 'supply-nauvis.json'), JSON.stringify({ game: '', agent: 'a1', at: Date.now(), rows: [{ item: 'uranium-fuel-cell', made: 0, used: 2, store: 0 }], said: { 'uranium-fuel-cell': { step: 2 } } }));
+    fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 200 } }] }));
+    const { hands, memory } = fakeHands(), ctl = new AbortController(), scripted = new ScriptedModel([say('ok')]);
+    let text = '';
+    const model = { id: scripted.id, call: async (...a: Parameters<typeof scripted.call>) => { text ||= JSON.stringify(a[0].messages[0]); ctl.abort(); return scripted.call(...a); } } as never;
+    await executeRun({ agent: 'a1', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 100, maxSteps: 5 }, {
+      model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board, agentNames: ['a1'],
+      connect: async () => ({ hands, close: () => {}, memory, tick: async () => 100 }) });
+    assert.match(text, /"(text|content)":"The nuclear reactors on nauvis will go out or are out: fuel cells made 0 and used 2 a minute\. This goes before the order in hand\./);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a store that stays at 0 is told again every 10 minutes of play, also when nothing uses it any more; recovered: no more', async () => {

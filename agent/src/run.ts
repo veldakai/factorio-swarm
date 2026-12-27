@@ -644,6 +644,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let drillLine: (() => Promise<string | undefined>) | undefined; // the same for drills on mined-out ground, on every planet
     let supplyLook: (() => Promise<void>) | undefined; // the team's look at its stores
     let supplyTools: ((reg: ToolRegistry) => ToolRegistry) | undefined; // look_production with the planet's stores (supply-duty.ts)
+    let supplyFuel: (() => string | undefined) | undefined; // reactor fuel short on this planet: the top of every turn
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), playbookChars: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].reduce((n, p) => n + p.body.length, 0), model,
       tools: (supplyTools ?? ((t) => t))(askedBeforeFinish(namesStore(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))).replace(openPlaybookTool(bookSource))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
@@ -671,7 +672,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       title = goal.match(/^Your goal (?:now|after that): (.+)$/m)?.[1]?.trim().slice(0, 80) ?? title;
       // Safety net: owed lines the in-task follow-up (loop.ts) did not settle (the task ended on a text reply, a timeout, an error) are settled here, also when runTask throws.
       const state = [where.home ? await research?.line() : where.away()!.text, goal.startsWith('Combat role') ? undefined : fighter?.besides(), where.aboard ? undefined : planetBookLine(where.place.surface, bookSource)].filter(Boolean).join('\n');
-      try { return await runTask(taskOpts(state ? `${goal}\n${state}` : goal, t, hooks)); }
+      try { return await runTask(taskOpts([supplyFuel?.(), goal, state].filter(Boolean).join('\n'), t, hooks)); }
       finally {
         const owed = ears?.owedText(title);
         if (ears && owed) {
@@ -755,6 +756,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         } }) : undefined;
       supplyTools = supply?.tools;
       heldMakers = supply?.held;
+      supplyFuel = supply?.fuel;
       if (dry && falls) { moves.push(dry.moved, falls.moved); drillLine = async () => { return (await dry.offer().catch(() => undefined)) ?? falls.offer().catch(fallTold); }; }
       // the look is nobody's job: the holder of the combat role takes it too, so that a planet where it is alone is watched
       if (supply) { moves.push(supply.moved); supplyLook = () => supply.watch().catch(supplyTold); }

@@ -17,7 +17,7 @@ export const WARN_MIN = 20, URGENT_MIN = 8;
 export const CLEAR_MIN = 30;
 /** The same material on the same planet is not told twice in this, but for the step below URGENT_MIN. */
 export const SAME_MS = 20 * 60_000;
-/** A told shortage that lasts is told again after this much play (game ticks: 10 minutes). */
+/** A told shortage of reactor fuel that lasts is told again after this much play (game ticks: 10 minutes). */
 export const REPEAT_TICKS = 10 * 60 * 60;
 /** The fuel of the nuclear reactors: without it the power goes, and with it the lasers. */
 export const POWER_FUEL = 'uranium-fuel-cell';
@@ -110,9 +110,9 @@ export function supplyDuty(o: SupplyOptions) {
     const surface = o.surface(), flows = await o.rows();
     if (!flows || surface !== o.surface()) { await o.board.claimFuel(o.agent, ['supply-watch'], 0); return; } // whoever can looks next
     const used = flows.filter((r) => r.used > 0);
-    // a told item stays looked at when nothing uses it any more: reactors that went out use no fuel
-    const idle = Object.entries(read(surface)?.said ?? {}).filter(([item, s]) => s.step > 0 && !used.some((r) => r.item === item))
-      .map(([item]) => ({ item, made: flows.find((r) => r.item === item)?.made ?? 0, used: 0 }));
+    // told fuel stays looked at when nothing uses it any more: reactors that went out use no fuel
+    const idle = (read(surface)?.said[POWER_FUEL]?.step ?? 0) > 0 && !used.some((r) => r.item === POWER_FUEL)
+      ? [{ item: POWER_FUEL, made: flows.find((r) => r.item === POWER_FUEL)?.made ?? 0, used: 0 }] : [];
     const store = await o.store([...used, ...idle].map((r) => r.item));
     if (surface !== o.surface()) return;
     const tick = await o.tick();
@@ -128,8 +128,8 @@ export function supplyDuty(o: SupplyOptions) {
       const empty = row.used > 0 && row.store / row.used < EMPTY_MIN; // it holds less than so many minutes of use
       if (empty) { if (s.low === undefined || at - (had?.at ?? at) > OLD_MS) s.low = at; } else delete s.low;
       const stepOf = (m: number) => (m < URGENT_MIN ? 2 : m < WARN_MIN ? 1 : 0);
-      // told before and still short: nothing in store, or running down within WARN_MIN
-      const lasts = s.step > 0 && (row.store === 0 ? row.made <= row.used * SWING : min !== undefined && min < WARN_MIN && row.made < row.used * SWING);
+      // fuel told before and still short: nothing in store, or running down within WARN_MIN
+      const lasts = row.item === POWER_FUEL && s.step > 0 && (row.store === 0 ? row.made <= row.used * SWING : min !== undefined && min < WARN_MIN && row.made < row.used * SWING);
       // lasted over CLEAR_MIN again; a store near zero that is made as much as used for a moment did not
       if (!lasts && (min === undefined ? !empty : min > CLEAR_MIN)) { s.step = 0; continue; }
       // a tick below the last one: an older save was loaded
@@ -205,6 +205,14 @@ export function supplyDuty(o: SupplyOptions) {
     return { read_minutes_ago: Math.round((now() - p.at) / 60_000), rows: rows.map((r) => ({ item: r.item, made: r.made, used: r.used, store: r.store, minutes_left: minutesLeft(r) === undefined ? 'not falling' : Math.floor(left(r)) })) };
   }
 
+  /** The line at the top of each of this agent's turns while its planet is short of reactor fuel: a board line alone is not seen by its sender. */
+  function fuel(): string | undefined {
+    const surface = o.surface(), p = read(surface);
+    if (!p || !((p.said[POWER_FUEL]?.step ?? 0) > 0) || now() - p.at > OLD_MS) return undefined;
+    const r = p.rows.find((x) => x.item === POWER_FUEL);
+    return `The nuclear reactors on ${surface} will go out or are out: fuel cells made ${num(r?.made ?? 0)} and used ${num(r?.used ?? 0)} a minute. This goes before the order in hand.`;
+  }
+
   /** What the last look at the makers of the item said, this planet's before another's; undefined: nothing to add. */
   function held(item: string): string | undefined {
     const here = o.surface();
@@ -230,5 +238,5 @@ export function supplyDuty(o: SupplyOptions) {
       } });
   }
 
-  return { watch, table, held, tools, /** The agent is on another surface. */ moved: () => { asked = -Infinity; } };
+  return { watch, table, held, fuel, tools, /** The agent is on another surface. */ moved: () => { asked = -Infinity; } };
 }
