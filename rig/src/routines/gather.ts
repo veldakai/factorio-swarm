@@ -3,7 +3,7 @@
 // When nothing is on screen it looks at the map for a charted patch (ores) or a group (trees, rocks), or walks on and looks again.
 // Expected situations come back as {ok: false, reason, gathered}; keys and buttons are released on every exit, and an
 // error from a sense or a primitive (a dead character, a lost bridge) also ends as a clean result, never a throw.
-import type { Player } from '../player.ts';
+import { addLosses, type Losses, type Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
 import type { Box, Entity, Pos } from '../senses.ts';
 import { loadGameData, type GameData } from '../gamedata.ts';
@@ -69,7 +69,7 @@ export type GatherOptions = {
 };
 /** The nearest source was too far to walk to unasked. */
 export type FarSource = { position: Pos; distance: number; seconds: number };
-type Summary = { resource: string; gathered: number; /** Rocks and ash trees: the items they gave, by name. */ gained?: Record<string, number>; seconds: number; tiles: number; routine: string; version: number };
+type Summary = { resource: string; gathered: number; /** Rocks and ash trees: the items they gave, by name. */ gained?: Record<string, number>; seconds: number; tiles: number; routine: string; version: number } & Losses;
 /** A call that ran out of time with part of the amount: `missing` is what is still to gather, `next` says how to go on. */
 type Partial = { missing: number; next: string; interrupted?: StopReason };
 export type GatherResult = ({ ok: true } & Summary & Partial) | ({ ok: true } & Summary) | ({ ok: false; reason: string; far?: FarSource } & Summary);
@@ -138,7 +138,8 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   let base: Record<string, number> = {}; // what the inventory held of the items at the start
   const used = new Set<string>();
   const skip = new Set<string>(); // tiles that could not be selected, reached or mined
-  const summary = () => ({ resource: o.resource, gathered: known, ...(pieces ? { gained } : {}), seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
+  const losses: Losses = {}; // what hand mining took beside its target, or may have
+  const summary = () => ({ ...losses, resource: o.resource, gathered: known, ...(pieces ? { gained } : {}), seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
   const fail = (reason: string): GatherResult => ({ ok: false, reason, ...summary(), ...(far ? { far } : {}) });
   let far: FarSource | undefined;
   let missed: string | undefined; // the last source that was tried and could not be mined
@@ -363,6 +364,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
       const hold = Math.max(1000, Math.min(left(), pieces ? (each(Math.max) + 8) * 1000 : MINE_MS));
       // A rock or ash tree is held until it is gone: crafted items that come in meanwhile do not end the hold.
       const r = await h.mine({ name: t.name, position: t.position }, hold, pieces ? Infinity : o.count - known);
+      addLosses(losses, r);
       const came = Object.entries((r as { gained?: Record<string, number> }).gained ?? {}).filter(([n]) => !pieces || items.includes(n));
       const got = pieces ? (r.ok && came.length ? 1 : 0) : came.reduce((a, [, n]) => a + n, 0);
       if (pieces) for (const [n, c] of got ? came : []) gained[n] = (gained[n] ?? 0) + c;

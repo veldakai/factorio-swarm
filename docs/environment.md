@@ -348,8 +348,10 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
 - **Hand mining takes only what was asked** (`Player.mine`, `pickUpEntity`; not verified in
   the game). The button is up as soon as another thing is selected or the target is gone. The
   pointer follows the target while a belt carries the character; after 4 presses it fails and
-  names what is under the cursor. What went all the same (under the cursor, or in the bag) is
-  answered as `also_mined` with name and place.
+  names what is under the cursor, unless the target is gone by then. What moves by itself (a
+  robot, a character) uses up no press, only time. What went all the same is answered as
+  `also_mined` when it was under the cursor or its item came into the bag, else as
+  `maybe_mined`; `gather`, `build_mine`, `build_plan` and `clear_belt` pass both on.
 - **Clicks land or are not made** (`Player.aim`). The camera follows the character, so right
   before a click (place, open, fast transfer, the start of mining) or a rotate press the screen
   point is worked out again from where the character is now, and the game's selection is

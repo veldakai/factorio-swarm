@@ -2,7 +2,7 @@
 // Measured in a game: walking along with the pick-up key (F) held took 23 of 383 coal in 30 s, so that is not how it is done.
 import type { Bridge } from '../bridge.ts';
 import { Cancelled, type StopReason } from '../cancel.ts';
-import type { Player } from '../player.ts';
+import { addLosses, type Losses, type Player } from '../player.ts';
 import { CHARTED, query } from '../senses.ts';
 import { beltsStood, mendBelts, withMend, type Mend, type Stood } from './belt-guard.ts';
 import { dirOf, layBelt, type BeltHands, type Dir } from '../build.ts';
@@ -12,7 +12,7 @@ export type ClearHands = BeltHands & Pick<Player, 'pickUpEntity' | 'place'>;
 type Load = Record<string, number>;
 /** A path tile left standing because this routine cannot lay it again. */
 export type Skipped = Pos & { name: string };
-export type ClearResult = Mend & ({ ok: true; before: Load; after: Load; gained: Load; tiles: number; seconds: number; skipped?: Skipped[] }
+export type ClearResult = Mend & Losses & ({ ok: true; before: Load; after: Load; gained: Load; tiles: number; seconds: number; skipped?: Skipped[] }
   | { ok: false; reason: string; gained?: Load; skipped?: Skipped[]; open?: Pos[]; direction?: Dir; interrupted?: StopReason });
 /** The belts this routine lifts and lays again, each with its own item. */
 const LIFTED = new Set(['transport-belt', 'fast-transport-belt', 'express-transport-belt']);
@@ -85,7 +85,8 @@ export async function clearBelt(h: ClearHands, a: Pos, z: Pos, opts: { maxSecond
   let stood: Stood[] | null = null, path: Tile[] = [], mend: Mend | undefined;
   /** Once: the belts around the stretch are as they stood before, or are put back. The stretch itself counts too. */
   const check = async (cut = false): Promise<Mend> => (mend ??= await mendBelts(h, stood, path, [], cut));
-  const rest = () => (skipped.length ? { skipped } : {});
+  const losses: Losses = {}; // what picking up took beside the belt, or may have
+  const rest = () => ({ ...losses, ...(skipped.length ? { skipped } : {}) });
   const gained = async (): Promise<Load> => {
     const g: Load = {};
     if (had) for (const [n, c] of Object.entries(bag((await h.self().catch(() => ({ inventory: [] }))).inventory))) if (!LIFTED.has(n) && c > (had[n] ?? 0)) g[n] = c - (had[n] ?? 0);
@@ -116,6 +117,7 @@ export async function clearBelt(h: ClearHands, a: Pos, z: Pos, opts: { maxSecond
         if (!w.ok) return stopped(`could not walk along the belt: ${w.reason}`, 'interrupted' in w ? { interrupted: w.interrupted as StopReason } : {});
         for (const t of run) {
           const r = await h.pickUpEntity({ name: t.name, position: t });
+          addLosses(losses, r);
           if (!r.ok) { failed = { reason: `the belt at ${at(t)} did not come up: ${r.reason}`, ...('interrupted' in r ? { interrupted: r.interrupted as StopReason } : {}) }; break; }
           up.push(t);
         }

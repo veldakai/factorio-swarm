@@ -122,3 +122,14 @@ test('clearBelt: what cannot be lifted is listed; nothing liftable is a failure'
   assert.ok(!f.ok && /nothing on this stretch can be lifted/.test(f.reason) && f.skipped?.length === 1, JSON.stringify(f));
   assert.equal(n.st.up.length, 0);
 });
+
+test('clearBelt: what a pick-up lost beside the belt is in the result', async () => {
+  const w = world(row(3));
+  const lost = { name: 'iron-chest', x: 1.5, y: 1.5 };
+  const h = w.hands as any, up = h.pickUpEntity;
+  h.pickUpEntity = async (e: { position: { x: number; y: number } }) => ({ ...(await up(e)), ...(e.position.x === 1.5 ? { also_mined: [lost] } : {}) });
+  const r = await clearBelt(w.hands, T(0.5, 0.5), T(2.5, 0.5));
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.also_mined, [lost]);
+  assert.equal(r.maybe_mined, undefined);
+});

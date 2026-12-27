@@ -11,7 +11,7 @@
 // Trunks are 8 rows apart. A pole at the west end of each trunk joins its two pole rows. A second trunk and every further one turns
 // north east of the drills and joins the northmost trunk through a splitter, which keeps both lanes.
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
-import type { Player } from '../player.ts';
+import { addLosses, type Losses, type Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
 import { turn, turnsFor, vec, type Dir } from '../build.ts';
@@ -693,7 +693,7 @@ type MineSummary = {
   output?: { position: Pos; direction: Dir }; drills?: number; trunks?: number; orePerMinute?: number; oreTotal?: number; hours?: number;
   /** Drills standing already: of this mine, and others on the patch. */ drillsThere?: number; cleared: Record<string, number>; needs: Record<string, number>; missing: Record<string, number>;
   placed: Record<string, number>; already: number; failed: Problem[]; built: PlanEntry[]; notes: string[]; check?: MineCheck; seconds: number;
-};
+} & Losses;
 export type MineResult = ({ ok: true; interrupted?: StopReason; next?: string } & MineSummary) | ({ ok: false; reason: string; next?: string } & MineSummary);
 const AGAIN = 'call build_mine again with the same arguments: it keeps what stands';
 
@@ -817,6 +817,7 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
       left.sort((a, z) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(z.x - me.x, z.y - me.y));
       const t = left.shift()!;
       const r = await h.mine({ name: t.name, position: { x: t.x, y: t.y } });
+      addLosses(sum, r);
       if (r.ok) { b.cleared[t.name] = (b.cleared[t.name] ?? 0) + 1; missed = 0; continue; }
       if (r.reason === 'no character') return r.reason;
       // Left standing, it shows when the entry above it is built, which names it.

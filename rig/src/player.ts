@@ -57,10 +57,22 @@ const BELT_TYPES = ['transport-belt', 'underground-belt', 'splitter'];
 
 /** A thing that went by hand-mining although another was asked for. */
 export type Mined = { name: string; x: number; y: number };
+/** also_mined: our own mining took it. maybe_mined: gone while we mined, with no sign that it was us. */
+export type Losses = { also_mined?: Mined[]; maybe_mined?: Mined[] };
+/** Adds what one mining call lost to a routine's result. */
+export function addLosses(into: Losses, r: object): void {
+  for (const k of ['also_mined', 'maybe_mined'] as const) {
+    const list = (r as Losses)[k];
+    if (list?.length) into[k] = [...(into[k] ?? []), ...list];
+  }
+}
 /** How far round the target mine() looks for things that went with it, in tiles. */
 const AROUND = 6;
 /** How often mine() puts the pointer back on the target before it gives up. */
 const PRESSES = 4;
+/** Entity types that move on their own: one under the cursor passes by, and one gone from its place is no sign of mining. */
+const MOVING = ['character', 'unit', 'spider-unit', 'construction-robot', 'logistic-robot', 'combat-robot', 'car', 'spider-vehicle', 'locomotive', 'cargo-wagon', 'fluid-wagon', 'fish'];
+const passes = (s: { type?: string } | null | undefined) => MOVING.includes(s?.type ?? '');
 /** What the click is meant for: an entity (the game must have selected it) or a tile to build on. */
 type Meant = { entity: { name: string; position: Pos } } | { tile: Pos; belt: boolean };
 
@@ -1321,7 +1333,7 @@ export class Player {
    * with a larger want one hold mines the same tile again and again). The position may be off by up
    * to half a tile (a rounded coordinate): the nearest entity of that name there is mined.
    */
-  async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1): Promise<Result<{ gained: Record<string, number>; /** A body the bag had no room for all of. */ left?: machines.BodyHolds; why?: string; /** Other things that went while the button was held. */ also_mined?: Mined[] }>> {
+  async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1): Promise<Result<{ gained: Record<string, number>; /** A body the bag had no room for all of. */ left?: machines.BodyHolds; why?: string } & Losses>> {
     if (target.name === 'gun-turret') this.seenTurrets?.clear();
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: await this.noCharacter() };
@@ -1366,25 +1378,46 @@ export class Player {
     const around = () => this.nearby(AROUND, { center: e.position, resources: false, limit: 200 });
     const stood = await around();
     const seen: { name: string; position: Pos }[] = []; // other things the game had selected while the button was down
-    /** Something else that is gone now and was under the cursor, or is what came into the bag. */
-    const also = async (why?: string): Promise<{ why?: string; also_mined?: Mined[] }> => {
+    /** What else is gone now: ours when it was under the cursor or its item came into the bag, else only maybe. */
+    const also = async (why?: string): Promise<{ why?: string } & Losses> => {
       const key = (x: { name: string; position: Pos }) => `${x.name} ${x.position.x} ${x.position.y}`;
       let now: Set<string>;
       try { now = new Set((await around()).map(key)); } catch { return { why: [why, 'whether anything else was mined could not be read: look at what stands round the target'].filter(Boolean).join('; ') }; }
       const got = gained(inv), under = new Set(seen.map(key));
-      const lost = stood.filter((x) => !isTarget(x) && !now.has(key(x)) && (under.has(key(x)) || (got[x.name] ?? 0) > 0));
-      if (!lost.length) return why ? { why } : {};
-      const list = lost.map((x) => ({ name: x.name, x: x.position.x, y: x.position.y }));
-      const said = `also mined, not asked for: ${list.map((m) => `${m.name} at ${m.x}, ${m.y}`).join('; ')}. Put it back`;
-      return { why: [why, said].filter(Boolean).join('; '), also_mined: list };
+      const lost = stood.filter((x) => !isTarget(x) && !now.has(key(x)));
+      const ours = new Set(lost.filter((x) => under.has(key(x)) && !passes(x)));
+      // Items in the bag beyond what the target itself and the neighbours above account for.
+      const spare = new Map(Object.entries(got));
+      const take = (name: string) => spare.set(name, (spare.get(name) ?? 0) - 1);
+      if (!now.has(key(e))) take(e.name);
+      for (const x of ours) take(x.name);
+      for (const x of lost) if (!ours.has(x) && (spare.get(x.name) ?? 0) > 0) { ours.add(x); take(x.name); }
+      const out: Losses = {}, said: string[] = why ? [why] : [];
+      const tell = (k: keyof Losses, list: typeof lost, text: (names: string) => string) => {
+        if (!list.length) return;
+        out[k] = list.map((x) => ({ name: x.name, x: x.position.x, y: x.position.y }));
+        said.push(text(out[k].map((m) => `${m.name} at ${m.x}, ${m.y}`).join('; ')));
+      };
+      tell('also_mined', [...ours], (n) => `also mined, not asked for: ${n}. Put it back`);
+      tell('maybe_mined', lost.filter((x) => !ours.has(x) && !passes(x) && !GHOSTS.includes(x.name)), (n) => `gone since mining began, and may have been mined: ${n}`);
+      return { ...(said.length ? { why: said.join('; ') } : {}), ...out };
     };
     // Items count as done only where the thing stays when mined (an ore tile, a body): anything else is done when it is gone,
     // or an item from a neighbour would end it as a success.
     const byItems = e.type === 'resource' || e.name === machines.BODY;
+    /** The target can go just after the last look at it, as another thing comes under the cursor: then it was mined. */
+    const went = async () => {
+      if ((await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length) return undefined;
+      const after = await this.until(async () => (inv = (await this.self()).inventory), (i) => Object.keys(gained(i)).length > 0, 500);
+      return { ok: true as const, gained: gained(after.value), ...(await also()) };
+    };
     const t0 = Date.now();
-    for (let press = 1; ; press++) {
+    for (let press = 1; ;) {
       const aimed = await this.aim(sel.at, sel.screen, { entity: e });
-      if (!aimed.ok) return { ...aimed, ...(await also()) };
+      if (!aimed.ok) {
+        if (passes((aimed as { selected?: { type?: string } }).selected) && Date.now() - t0 < timeoutMs) { await new Promise((r) => setTimeout(r, 100)); continue; }
+        return (await went()) ?? { ...aimed, ...(await also()) };
+      }
       await this.moveMouse(aimed.screen);
       const v = await this.view();
       let at = aimed.screen, down = true;
@@ -1393,7 +1426,7 @@ export class Player {
         await this.letGo([{ op: 'mouse_button', button: MOUSE.right, down: false }]);
         down = false;
       };
-      let other: { name: string; position: Pos } | undefined;
+      let other: { name: string; type?: string; position: Pos } | undefined;
       await this.call({ op: 'mouse_button', button: MOUSE.right, down: true });
       try {
         // The game starts mining within a moment. If the character is not mining and nothing came in after
@@ -1442,12 +1475,30 @@ export class Player {
         await release();
       }
       // The pointer goes back on the target and the button down again, a few times at most.
-      const blocked = `${other!.name} at ${other!.position.x}, ${other!.position.y} is under the cursor instead of ${e.name}: stopped, the button is up. Stand somewhere else (not on a belt) and call again`;
-      if (press >= PRESSES) return { ok: false, reason: blocked, gained: gained(inv), ...(await also()) };
-      const again = await this.select(e);
-      if (!again.ok) return { ok: false, reason: blocked, gained: gained(inv), ...(await also()) };
+      // What moves by itself passes: it uses up no press, only time.
+      const blocked = async () => {
+        const done = await went();
+        if (done) return done;
+        const where = (await this.onBelt().catch(() => false)) ? 'Stand somewhere else (not on a belt) and call again' : 'Call again, from another side if it stays';
+        return { ok: false as const, reason: `${other!.name} at ${other!.position.x}, ${other!.position.y} is under the cursor instead of ${e.name}: stopped, the button is up. ${where}`, gained: gained(inv), ...(await also()) };
+      };
+      const passing = passes(other);
+      if (passing ? Date.now() - t0 >= timeoutMs : press++ >= PRESSES) return blocked();
+      let again = await this.select(e);
+      while (!again.ok && passes((again as { selected?: { type?: string } }).selected) && Date.now() - t0 < timeoutMs) {
+        await new Promise((r) => setTimeout(r, 100));
+        again = await this.select(e);
+      }
+      if (!again.ok) return blocked();
       sel = again;
     }
+  }
+
+  /** Whether the character stands on a belt, which carries it and the cursor along. */
+  private async onBelt(): Promise<boolean> {
+    const me = (await this.self()).position;
+    const near = await this.nearby(1, { center: me, types: BELT_TYPES, resources: false, limit: 9 });
+    return near.some((b) => Math.floor(b.position.x) === Math.floor(me.x) && Math.floor(b.position.y) === Math.floor(me.y));
   }
 
   // ---------- chat ----------
@@ -1992,7 +2043,7 @@ export class Player {
   }
 
   /** Picks a placed entity up by mining it (what a player does with a right click hold); its contents come along. Verified: it is gone. */
-  async pickUpEntity(e: { name: string; position: Pos }): Promise<Result<{ gained: Record<string, number>; why?: string; also_mined?: Mined[] }>> {
+  async pickUpEntity(e: { name: string; position: Pos }): Promise<Result<{ gained: Record<string, number>; why?: string } & Losses>> {
     const [found] = await this.nearby(0.6, { center: e.position, names: [e.name], limit: 1 });
     if (!found) return { ok: false, reason: 'not found' };
     if (!found.minable) return { ok: false, reason: `${e.name} cannot be picked up` };
@@ -2004,7 +2055,8 @@ export class Player {
     }
     const r = await this.mine({ name: found.name, position: found.position });
     if (!r.ok && 'interrupted' in r) return r;
-    const also = r.ok && r.also_mined ? { why: r.why, also_mined: r.also_mined } : {};
+    const also: { why?: string } & Losses = {};
+    if (r.ok) { if (r.why) also.why = r.why; addLosses(also, r); }
     if (r.ok) {
       const left = await this.until(() => this.nearby(0.6, { center: found.position, names: [e.name], limit: 1 }), (x) => x.length === 0, 800);
       if (left.held) return { ok: true, gained: r.gained, ...also };
@@ -2014,7 +2066,7 @@ export class Player {
     const free = stuck ? await this.freeSlots().catch(() => undefined) : undefined;
     if (free === undefined || free >= FEW_SLOTS) return r.ok ? { ok: false, reason: `${e.name} is still there`, ...also } : r;
     if (free === 0) this.stayedFull = e.name;
-    return { ...(r.ok ? {} : r), ok: false, reason: stayed(e.name, free, 'is still there') };
+    return { ...(r.ok ? also : r), ok: false, reason: stayed(e.name, free, 'is still there') };
   }
 
   /** The entity pick_up_entity last left standing with no slot free. Not kept over a restart. */

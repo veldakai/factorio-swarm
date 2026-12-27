@@ -3,7 +3,7 @@
 // the stack kept in the hand, sets recipes, and reads back what stands. An entry that already stands is skipped and one that faces
 // the wrong way is turned, so the same call again finishes a partial plan. Expected situations come back as a result, never a throw;
 // keys, buttons and the hand are released on every exit.
-import { clickBox, clickable, facingAccepted, flipOnly, DEAD_PREFIX, type ClickBox, type Player } from '../player.ts';
+import { clickBox, clickable, facingAccepted, flipOnly, addLosses, DEAD_PREFIX, type ClickBox, type Losses, type Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
 import { hits } from '../boxes.ts';
 import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses.ts';
@@ -62,7 +62,7 @@ export type PlanHands = Pick<Player, 'self' | 'view' | 'walkTo' | 'mine' | 'plac
 /** An entry that cannot be built or was not: index in the list given, the world position it stands for, and why. */
 export type Problem = { index: number; name: string; position: Pos; reason: string };
 export type Standing = { index: number; name: string; position: Pos; direction: Facing | null };
-export type PlanSummary = Mend & {
+export type PlanSummary = Mend & Losses & {
   /** Built by this call. */ placed: Standing[];
   /** Stood already, right name and direction. */ already: Standing[];
   /** Stood already and was turned by this call. */ rotated: Standing[];
@@ -397,8 +397,9 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   const placed: Standing[] = [], already: Standing[] = [], rotated: Standing[] = [], failed: Problem[] = [];
   const shifted: NonNullable<PlanSummary['moved']> = [];
   let missing: Record<string, number> = {}, clear: Record<string, number> = {}, shift: Pos | undefined, started = false;
+  const losses: Losses = {}; // what hand mining took beside its target, or may have
   const summary = (): PlanSummary => ({
-    placed, already, rotated, failed: failed.sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
+    ...losses, placed, already, rotated, failed: failed.sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
     missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), ...(warnings.length ? { warnings } : {}), ...(fedBy.length ? { fed_by: fedBy } : {}), ...(gaps.length ? { belt_gaps: gaps } : {}), started, seconds: Math.round((now() - t0) / 100) / 10, ...mend,
   });
   const fail = (reason: string): PlanResult => ({ ok: false, reason, ...summary() });
@@ -547,6 +548,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
       left.sort((a, b) => dist(a.position, from) - dist(b.position, from));
       const t = left.shift()!;
       const r = await h.mine({ name: t.name, position: t.position });
+      addLosses(losses, r);
       if (r.ok) clear[t.name] = (clear[t.name] ?? 0) + 1;
       else if (gone(r)) return r.reason; // another failure shows when the entry above it is built: it names the tree
     }
