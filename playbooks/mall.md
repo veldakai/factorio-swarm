@@ -1,6 +1,6 @@
 ---
 name: mall
-version: 7
+version: 8
 description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand.
 applies: starter-base-60, builder
 ---

@@ -1,6 +1,6 @@
 ---
 name: automation
-version: 10
+version: 11
 description: "Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, what to upgrade to what and when it is worth it, modules, chest limits, taking down dead builds."
 applies: starter-base-60, builder
 ---

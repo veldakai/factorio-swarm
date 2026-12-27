@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 24
+version: 25
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
