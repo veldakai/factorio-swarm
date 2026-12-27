@@ -94,8 +94,9 @@ drifts from the server and is dropped ("desync"). Agents never get raw `lua`; th
 the curated queries in `rig/src/senses`, which also limit answers to what the player's
 force has actually charted or can see.
 
-In client Lua never call `can_insert` with an item that has durability, ammo or health: it
-desyncs the client (measured with `repair-pack`, 2.1.25, and `firearm-magazine` on a chest, 2.1.28; ore, plates and circuits do not).
+In client Lua never call `can_insert` with an item that has durability, ammo or health, or that spoils: it
+desyncs the client (measured with `repair-pack`, 2.1.25, `firearm-magazine` on a chest, and `jellynut` and `yumako` in the bag on Gleba,
+`jellynut` on Nauvis too, 2.1.28; ore, wood, carbon, plates and circuits do not).
 Which items a read meets depends on the base, so do not call it with a list of what lies there. Ask
 `count_empty_stacks(false, false)` (without the arguments it counts the slots behind a chest's red bar too), then read the slots.
 Never ask Lua for an object the game creates on first use (measured, 2.1.28): `get_item_production_statistics` of a surface

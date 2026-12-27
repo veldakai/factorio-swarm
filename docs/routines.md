@@ -9,7 +9,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 
 | Routine | Version | Status |
 |---|---|---|
-| `gather` | 7 | working; calcite, rocks and ash trees live tested on Vulcanus (see below); the older live tests pass on a peaceful map with version 6, except two whose expectations are older than the up-front refusal and the early end without trees |
+| `gather` | 9 | working; calcite, rocks and ash trees live tested on Vulcanus, yumako trees and jellystems on Gleba (see below); the older live tests pass on a peaceful map with version 6, except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 4 | working; live tests pass (see below); the warning about poles is unit tested only |
 | `build_layout` | 4 | robots and hand; unit tests and lab runs (see below) |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
@@ -47,13 +47,13 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 
 ## gather
 
-Collect N of one resource by hand, or mine N rocks or ash trees.
+Collect N of one resource by hand, or mine N rocks, ash trees or plants of Gleba.
 
 | Parameter | Meaning |
 |---|---|
-| `resource` | `iron-ore`, `copper-ore`, `coal`, `stone`, `calcite`, `wood` (from trees), `rock` or `ash-tree` |
-| `count` | items wanted, for `rock` and `ash-tree` the number of rocks or trees; a whole number of at least 1 (the tool allows up to 500) |
-| `maxSeconds` | upper limit of one call (the tool: `max_seconds`, 5 to 180, default 180). The call's own time limit is lower: 2 s per ore, coal or stone (0.25 s per wood; for rocks and ash trees the slowest kind's mining time and 2 s of walking) times the count, plus 15 s margin, plus the time spent walking so far |
+| `resource` | `iron-ore`, `copper-ore`, `coal`, `stone`, `calcite`, `wood` (from trees), `rock`, `ash-tree`, `yumako-tree` or `jellystem` |
+| `count` | items wanted, for `rock`, `ash-tree`, `yumako-tree` and `jellystem` the number of them; a whole number of at least 1 (the tool allows up to 500) |
+| `maxSeconds` | upper limit of one call (the tool: `max_seconds`, 5 to 180, default 180). The call's own time limit is lower: 2 s per ore, coal or stone (0.25 s per wood; for rocks, ash trees and plants the slowest kind's mining time and 2 s of walking) times the count, plus 15 s margin, plus the time spent walking so far |
 
 A count that cannot be mined by hand in `maxSeconds` is refused before anything is done (`ok: false`, the reason names the
 largest count that fits). Fastest hand speed: 2 s per ore, coal or stone, 0.25 s per wood (a tree takes 1 s and gives 4), walking not counted.
@@ -66,6 +66,18 @@ largest count that fits). Fastest hand speed: 2 s per ore, coal or stone, 0.25 s
 | Mining time by hand | big 4 s, huge 6 s | 1 s |
 | One gives | Vulcanus, big: 5 to 9 iron ore, 3 to 7 copper ore, 2 to 12 stone, 2 to 8 tungsten ore; huge: 9 to 27, 6 to 18, 6 to 18, 3 to 15. Nauvis: stone, a huge one coal too | 2 carbon |
 | Result | `gathered` is the number of rocks, `gained` the items by name | the same |
+
+`yumako-tree` and `jellystem` (Gleba only):
+
+| | |
+|---|---|
+| One gives | 50 yumako or 50 jellynut, mined in about 1 s by hand |
+| Taken | only fully grown ones (`grown` 100). A young one gives little or nothing and is left to grow, also when it stands nearer |
+| Only young ones on screen and on the charted land within 200 tiles | it stops without searching on foot: `no grown yumako-tree near here: ...` with how many and the most grown one |
+| Fewer gathered than asked | `not_grown` lists the young ones seen on screen, the most grown first, at most 5 |
+| Another plant covers the one aimed at | a grown one of the same name under the cursor is taken instead. Anything else, a young one too, is not mined |
+
+The tool `mine` takes the one plant whose place was given and no other, and says `grown_percent`.
 
 Names, mining times and items are read from the prototypes of the running game, as is whether the planet's map generation
 places them. Where none grow the call is refused at once: `wood` on Vulcanus names `ash-tree`. Nothing in the area of a living
@@ -82,7 +94,7 @@ A chat line from another player ends the call within about a second, also in the
 | Reason | Meaning |
 |---|---|
 | `timeout: nothing was mined ...` | the time limit ran out with nothing gathered (no way to the ore, or none reachable in time). Stops up to one action (walk or hold, a few seconds) after the limit |
-| `inventory full` | the main inventory cannot take one more of the item (checked at the start and whenever a hold gains nothing) |
+| `inventory full` | the main inventory cannot take one more of the item (read slot by slot; checked at the start and whenever a hold gains nothing) |
 | `patch exhausted` | everything in the patch was mined and no other patch of it is charted near |
 | `tile blocked by <entity>` | the cursor selects a building (a chest) instead of the ore; those tiles are skipped |
 | `another player is standing on the tile` | the cursor selects a character instead of the ore |
@@ -92,10 +104,11 @@ A chat line from another player ends the call within about a second, also in the
 | `gave up looking for more`, `no more trees found` | 150 relocations without finding more |
 | `not started` or `stopped`: the nearest is N tiles away | a charted patch or group of trees more than 100 tiles from where the call began: nothing is walked; the answer names place, distance and walking time (`far`), and a chest the agent saw with coal, solid fuel or poles. `walk_to` there, then call again |
 | `no <resource> to gather safely near here` | what was near lies in reach of a known nest or worm, or only past one (the rule of the ghosts and losses); the text says to `walk_to` a source farther from the nests or take from a chest. The same holds for the filler's gather job and for `refuel_round`'s hand mining. A patch's middle and a turned walk leg are checked too |
+| `no grown yumako-tree near here: ...`, `no more grown ...` | only young plants are left; the same for `jellystem`. Gather again later, or `walk_to` other ones |
 | `no trees in view: ...` | no tree on screen, on the map or around: the text says to `walk_to` 100 tiles or more away and call again, or to take wood or poles from a chest |
 | `no rocks in view`, `no ash trees in view` | the same for these |
 | `no more rocks on the map near here` | the charted map shows no further one; `gathered` and `gained` say what was mined |
-| `no wood on <planet>`, `no rocks on <planet>`, `no ash trees on <planet>` | none grow there: refused before a step is taken |
+| `no wood on <planet>`, `no rocks on <planet>`, `no ash trees on <planet>`, `no yumako trees on <planet>`, `no jellystems on <planet>` | none grow there: refused before a step is taken |
 | `could not read which trees there are: <message>` (or rocks) | the read of the prototypes failed; nothing was done |
 | `no trees in view: ...` again | A call for the same (wood, rocks, ash trees) within 120 s of game time and 30 tiles of the last `no trees in view` fails at once with the same text, without searching. The memory lives in the process |
 | `no character` | the player is dead or in remote view (also when a sense reports it) |

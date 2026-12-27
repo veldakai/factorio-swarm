@@ -190,8 +190,10 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
 
   const signal = o.signal ?? runningSignal();
   /** How many of each of the items the inventory holds more than at the start. */
+  let unread = ''; // why the last look at the inventory failed
   const count = async (): Promise<Record<string, number> | null> => {
     const inv = await h.looks.inventory({ refresh: true });
+    if (!inv.ok) unread = inv.reason;
     return inv.ok ? Object.fromEntries(items.map((n) => [n, inv.value.filter((i) => i.name === n).reduce((a, i) => a + i.count, 0) - (base[n] ?? 0)])) : null;
   };
   // The screen as the last look saw it: half extents of the viewport, used to keep to what is visible.
@@ -367,7 +369,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     if (!first.ok) return first.reason;
     if ((await h.self()).opened !== 'none') return 'a window is open and would not close';
     const b = await count();
-    if (b === null) return 'could not read the inventory';
+    if (b === null) return `could not read the inventory: ${unread}`;
     base = b;
     if (!(await canTake())) return 'inventory full';
     start = (await h.self()).position;
@@ -439,7 +441,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   }
   // What counts is what the inventory shows now. A stopped call opens no window any more: it reports what each hold gained.
   const c = signal?.aborted ? null : await count().catch(() => null);
-  if (c !== null && reason !== 'could not read the inventory') {
+  if (c !== null && !reason?.startsWith('could not read the inventory')) {
     if (!pieces) known = Math.max(0, c[o.resource]!);
     else for (const n of items) { if (c[n]! > 0) gained[n] = c[n]!; else delete gained[n]; }
   }

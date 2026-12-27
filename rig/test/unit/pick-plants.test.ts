@@ -104,23 +104,23 @@ test('room in the bag is read from the slots, never asked of the game: a fruit t
   assert.equal(room('{s()}', 'nil', "{name = 'coal'}"), '{ok=false}', 'a slot kept for another item');
 });
 
-/** Two plants of which the cursor always meets the second; mine() gets the first. */
-function covered(other: { name?: string; grown: number }) {
+/** Two plants of which the cursor always meets the second (late: only while the button is down); mine() gets the first. */
+function covered(other: { name?: string; grown: number }, late = false) {
   const at = (x: number) => ({ x, y: 0 });
   const plants = [{ name: 'yumako-tree', x: 1, grown: 100 }, { name: 'yumako-tree', x: 2, ...other }];
   const st = { standing: new Set(plants), down: false, held: 0, presses: 0 };
-  const top = () => (st.standing.has(plants[1]!) ? plants[1]! : null);
+  const top = () => (late && !st.down && st.standing.size === 2 ? plants[0]! : st.standing.has(plants[1]!) ? plants[1]! : null);
   const p: any = Object.create(Player.prototype);
   Object.assign(p, {
     stopped: () => undefined,
     self: async () => {
       if (st.down && ++st.held > 2 && top()) st.standing.delete(plants[1]!);
       const s = top();
-      return { reach: { reach: 10, resource: 2.7 }, opened: 'none', position: at(0), mining: { mining: st.down }, selected: s && { name: s.name, type: 'plant', position: at(s.x) }, inventory: s ? [] : [{ name: 'yumako', count: 50 }] };
+      return { reach: { reach: 10, resource: 2.7 }, opened: 'none', position: at(0), mining: { mining: st.down }, selected: s && { name: s.name, type: 'plant', position: at(s.x) }, inventory: st.standing.size === 2 ? [] : [{ name: 'yumako', count: 50 }] };
     },
     nearby: async (r: number, o: { center: { x: number }; names?: string[] }) => [...st.standing].filter((t) => Math.abs(t.x - o.center.x) <= r && (!o.names || o.names.includes(t.name)))
       .map((t) => ({ name: t.name, type: 'plant', position: at(t.x), grown: t.grown, reachable: true, minable: true, box: { left_top: at(t.x), right_bottom: at(t.x) } })),
-    select: async () => ({ ok: false, reason: 'not selectable', selected: null }),
+    select: async () => (late ? { ok: true, screen: at(0), at: at(1) } : { ok: false, reason: 'not selectable', selected: null }),
     hover: async () => { const s = top(); return { ok: true, screen: at(0), selected: s && { name: s.name, type: 'plant', position: at(s.x) } }; },
     aim: async () => ({ ok: true, screen: at(0) }),
     view: async () => ({}),
@@ -137,6 +137,16 @@ test('mine, alike: a grown plant of the same name over the target is mined inste
   const r = await w.p.mine({ name: 'yumako-tree', position: { x: 1, y: 0 } }, 5000, Infinity, { alike: true });
   assert.deepEqual([r.ok, r.gained, r.instead, r.also_mined], [true, { yumako: 50 }, { x: 2, y: 0 }, undefined], JSON.stringify(r));
   assert.deepEqual([[...w.st.standing].map((t) => t.x), w.st.down], [[1], false]);
+});
+
+test('mine, alike: the cursor meets another plant only once the button is down: a grown one is mined in one press, a young one never', async () => {
+  const w = covered({ grown: 100 }, true);
+  const r = await w.p.mine({ name: 'yumako-tree', position: { x: 1, y: 0 } }, 5000, Infinity, { alike: true });
+  assert.deepEqual([r.ok, r.instead, w.st.presses, w.st.down], [true, { x: 2, y: 0 }, 1, false], JSON.stringify(r));
+  const y = covered({ grown: 99 }, true);
+  const no = await y.p.mine({ name: 'yumako-tree', position: { x: 1, y: 0 } }, 5000, Infinity, { alike: true });
+  assert.deepEqual([no.ok, y.st.standing.size, y.st.down], [false, 2, false], JSON.stringify(no));
+  assert.match(no.reason, /is under the cursor instead of yumako-tree/);
 });
 
 test('mine: a young plant, another name, or no leave to take another over the target: nothing is pressed', async () => {

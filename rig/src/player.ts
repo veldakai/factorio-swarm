@@ -1348,7 +1348,7 @@ export class Player {
     const find = () => this.nearby(0.6, { center: target.position, names: [target.name], limit: 1, reach: true });
     let [e] = await find();
     if (!e) return { ok: false, reason: 'not found' };
-    // Plants (yumako tree, jellystem) are taken for the same as trees: not measured in the game.
+    // Plants (yumako tree, jellystem) are mined from the reach of trees; from farther off was not tried.
     // Measured: hand-mining trees, rocks and ore needs the resource reach (2.7 tiles, to the
     // entity's box); other entities use the normal reach (10).
     const natural = ['resource', 'tree', 'plant', 'simple-entity'].includes(e.type);
@@ -1365,18 +1365,23 @@ export class Player {
     if (!natural) { const st = await this.standForClick(e.position, me.reach.reach); if (!st.ok) return st; }
     const asked = e.position;
     const instead = () => (dist(e!.position, asked) < 0.01 ? {} : { instead: { x: e!.position.x, y: e!.position.y } });
-    /** With alike: the grown plant of the same name the cursor meets at a point becomes the target. */
-    const takeAlike = async (at: Pos): Promise<boolean> => {
-      const h = await this.hover(at), s = h.ok ? h.selected : null;
-      if (!h.ok || s?.name !== e!.name) return false;
+    /** With alike: what is selected becomes the target when it is a grown plant of the same name in reach. */
+    const adopt = async (s: SelfState['selected'] | undefined): Promise<boolean> => {
+      if (!o.alike || s?.name !== e!.name) return false;
       const [x] = await this.nearby(0.1, { center: s.position, names: [s.name], limit: 1, reach: true });
       if (!x?.reachable || !x.minable || (x.grown ?? 0) < 100) return false;
       e = x;
+      return true;
+    };
+    /** The same with what the cursor meets at a point. */
+    const takeAlike = async (at: Pos): Promise<boolean> => {
+      const h = o.alike ? await this.hover(at) : undefined;
+      if (!h?.ok || !(await adopt(h.selected))) return false;
       sel = { ok: true, screen: h.screen, at };
       return true;
     };
     let sel = await this.select(e);
-    if (!sel.ok && !(o.alike && (await takeAlike(e.position)))) return sel;
+    if (!sel.ok && !(await takeAlike(e.position))) return sel;
     if (!sel.ok) return sel;
     if (e.name === machines.BODY) { // held down on a full bag it would only wait out the timeout
       const full = await this.noRoomToMine(e);
@@ -1392,7 +1397,8 @@ export class Player {
     let inv = [...before].map(([name, count]) => ({ name, count })); // the bag as last read
     const isTarget = (s: { name: string; position: Pos }) => s.name === e.name && dist(s.position, e.position) < 0.01;
     // What stands round the target, to tell afterwards whether anything else went.
-    const around = () => this.nearby(AROUND, { center: e.position, resources: false, limit: 200 });
+    const middle = e.position; // alike changes e: the place looked at stays the same
+    const around = () => this.nearby(AROUND, { center: middle, resources: false, limit: 200 });
     const stood = await around();
     const seen: { name: string; position: Pos }[] = []; // other things the game had selected while the button was down
     /** What else is gone now: ours when it was under the cursor or its item came into the bag, else only maybe. */
@@ -1453,10 +1459,11 @@ export class Player {
         const r = await this.until(
           async () => {
             const s = await this.self();
-            // Another thing under the cursor: let go before reading anything else, a belt is mined in 0.2 s.
-            const wrong = s.selected && !isTarget(s.selected) ? s.selected : undefined;
+            const there = async () => (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length > 0;
+            // Another thing under the cursor: let go before reading anything else, a belt is mined in 0.2 s. A plant takes 1 s: time to see whether it is as good.
+            const wrong = s.selected && !isTarget(s.selected) && !(o.alike && s.selected.name === e.name && (await there()) && (await adopt(s.selected))) ? s.selected : undefined;
             if (wrong) { await release(); seen.push(wrong); }
-            const gone = (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length === 0;
+            const gone = !(await there());
             if (gone) await release(); // held on, it would mine what the cursor meets next
             else if (wrong) other = wrong;
             else if (s.position) { // a belt carries the character and the camera with it: the cursor stays on the target
