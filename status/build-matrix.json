@@ -2696,7 +2696,7 @@
           "title": "start_research refuses a technology although 800 of its packs lie in the landing pad: count the pad as seen stock",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "third round: known packs never stall when no lab was seen; doc and tool text"
+          "note": "final re-review of 4d41b222..64de839e"
         },
         {
           "id": "wait-breaks-on-order-1",
@@ -3186,7 +3186,7 @@
           "title": "The same call after the same refusal: say it was refused before, until the place changed",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "memory of refused calls: measure repeats in traces, add line to answers"
+          "note": "reviewing 82dcdc20"
         },
         {
           "id": "stub-halves-belt-1",
@@ -3204,15 +3204,17 @@
         {
           "id": "gleba-playbook",
           "title": "Playbook for the first base on Gleba",
-          "state": "doing",
-          "changed": "2026-12-27"
+          "state": "done",
+          "changed": "2026-12-27",
+          "loadable": true,
+          "loadableAt": "c5671bf19cc785ff071da40adb275543fa5f64a5"
         },
         {
           "id": "pack-notice-counts-labs-1",
           "title": "Notice about used-up packs counts lab chests and packs in use",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "fix false science-pack-used-up notice: count lab feeding chests, tell one agent"
+          "note": "second round: notice judged by packs used a minute, then fresh looks at chests of that pack"
         }
       ]
     },
