@@ -5,9 +5,9 @@ import { robotRemove, type RobotRemoveOptions } from '../../src/routines/robot-r
 import type { GhostHands } from '../../src/routines/remove-ghosts.ts';
 import { inputStop, stoppable } from '../../src/cancel.ts';
 
-type T = { name: string; x: number; y: number; type?: string; r?: number; dir?: number; items?: number; other?: boolean };
+type T = { name: string; x: number; y: number; type?: string; r?: number; dir?: number; items?: number; other?: boolean; recipe?: string; kept?: string[] };
 type Op = { op: string; key?: string; down?: boolean; x?: number; y?: number; button?: number };
-type Fake = { robots?: number; half?: number; turns?: boolean; slow?: boolean; fails?: () => boolean; sly?: T };
+type Fake = { robots?: number; half?: number; turns?: boolean; slow?: boolean; fails?: () => boolean; sly?: T; fixed?: boolean };
 const boxOf = (t: T) => ({ left_top: { x: t.x - (t.r ?? 1.5), y: t.y - (t.r ?? 1.5) }, right_bottom: { x: t.x + (t.r ?? 1.5), y: t.y + (t.r ?? 1.5) } });
 
 function fake(things: T[], o: Fake = {}) {
@@ -19,7 +19,9 @@ function fake(things: T[], o: Fake = {}) {
     const args = () => JSON.parse(code.match(/\[==\[(.*)\]==\]/)![1]!) as { list: T[]; box: { left_top: T; right_bottom: T } };
     if (code.includes('physical_position')) return { health: 300, now: 0, alerts: [] };
     if (code.includes('cursor_ghost')) return { surface: 'nauvis', mode: st.mode, zoom: 1, opened: 0, ghost: null, tick: 1 };
-    if (code.includes('get_item_count')) return args().list.map((c) => { const t = at(c); return t && t.name === c.name ? { name: t.name, x: t.x, y: t.y, ours: !t.other, ghost: false, type: t.type, dir: t.dir, items: t.items ?? 0, marked: st.marked.includes(t) } : false; });
+    if (code.includes('supports_direction')) return Object.fromEntries((JSON.parse(code.match(/\[==\[(.*)\]==\]/)![1]!) as { names: string[] }).names.map((n) => [n, { item: n, supports_direction: !o.fixed, box: boxOf({ name: n, x: 0, y: 0 }), tile_width: 3, tile_height: 3 }]));
+    if (code.includes('crafting_categories')) { const { recipe } = JSON.parse(code.match(/\[==\[(.*)\]==\]/)![1]!) as { recipe: string }; return recipe === 'nonsense' ? { known: false } : { known: true, enabled: recipe !== 'locked', can: recipe !== 'foreign' }; }
+    if (code.includes('get_item_count')) return args().list.map((c) => { const t = at(c); return t && t.name === c.name ? { name: t.name, x: t.x, y: t.y, ours: !t.other, ghost: false, type: t.type, dir: t.dir, items: t.items ?? 0, marked: st.marked.includes(t), ...(t.recipe ? { recipe: t.recipe } : {}), ...(t.kept ? { kept: t.kept } : {}) } : false; });
     if (code.includes('transmitting')) return { platform: false, spots: [], ports: [{ x: 0, y: 0, half: o.half ?? 55, on: true, net: 1 }], nets: [{ id: 1, free: o.robots ?? 10, all: o.robots ?? 10, supply: {} }], poles: [], foes: [], units: 0 };
     if (code.includes('deconstructible-tile-proxy')) {
       if (o.fails?.()) throw new Error('lost');
@@ -153,4 +155,81 @@ test('a stop during the watch: the planner is away, the map closed, the next cal
 test('a dry run marks nothing', async () => {
   const f = fake([am(0)]), r = await run(f, [ask(am(0))], { dryRun: true });
   assert.deepEqual([r.ok, f.st.drags], [true, 0], r.reason);
+});
+
+/** A robot_build that only notes what it was asked to draw. */
+const noted = () => {
+  const drawn: unknown[] = [];
+  const build = (async (_h: unknown, o: { entities: unknown[] }) => { drawn.push(...o.entities); return { ok: true }; }) as unknown as RobotRemoveOptions['build'];
+  return { drawn, build };
+};
+
+test('a recipe or direction the redraw would refuse: nothing is marked', async () => {
+  const cases: [RobotRemoveOptions['entities'][number], Fake, RegExp][] = [
+    [{ ...ask(am(0)), recipe: 'locked' }, {}, /not researched/],
+    [{ ...ask(am(0)), recipe: 'nonsense' }, {}, /no recipe/],
+    [{ ...ask(am(0)), recipe: 'foreign' }, {}, /cannot make/],
+    [{ ...ask(am(0)), direction: 'east' }, { fixed: true }, /cannot be turned/],
+  ];
+  for (const [e, o, why] of cases) {
+    const f = fake([am(0)], o), r = await run(f, [e]);
+    assert.match(r.reason!, why);
+    assert.equal(f.st.drags, 0);
+  }
+});
+
+test('a recipe change the map does not make: taken down and drawn anew with it', async () => {
+  const f = fake([{ ...am(0), recipe: 'iron-gear-wheel' }]), { drawn, build } = noted();
+  const r = await run(f, [{ ...ask(am(0)), recipe: 'pipe' }], { build });
+  assert.deepEqual([r.ok, drawn], [true, [{ name: 'assembling-machine-2', x: 0, y: 0, direction: 'north', recipe: 'pipe' }]], r.reason);
+});
+
+test('what a new ghost would lose is not taken down for a turn, but may be taken down', async () => {
+  const kept: T = { ...am(0), kept: ['modules', 'circuit wires'] };
+  const f = fake([kept]), { drawn, build } = noted(), r = await run(f, [{ ...ask(kept), direction: 'east' }], { build });
+  assert.match(r.refused![0]!, /modules, circuit wires/);
+  assert.deepEqual([f.st.drags, drawn.length, f.st.things.length], [0, 0, 1]);
+  const g = fake([{ ...am(0), type: 'underground-belt' }]), u = await run(g, [{ ...ask(am(0)), direction: 'east' }], { build });
+  assert.match(u.refused![0]!, /underground/);
+  assert.equal(g.st.drags, 0);
+  assert.equal((await run(f, [ask(kept)])).counts!.gone, 1);
+});
+
+test('finished entries are remembered: the same call again reports them and goes on', async () => {
+  const f = fake([am(0), am(10)], { slow: true }), list = [ask(am(0)), ask(am(10))];
+  await run(f, list);
+  f.st.things.splice(0, 1);
+  assert.equal((await run(f, list)).counts!.gone, 1);
+  const again = await run(f, list);
+  assert.deepEqual([again.ok, again.counts!.gone, again.counts!.marked], [true, 1, 1], again.reason);
+  const g = fake([am(0)]), { drawn, build } = noted(), turn = [{ ...ask(am(0)), direction: 'east' as const }];
+  await run(g, turn, { build });
+  g.st.things.push({ type: 'entity-ghost', dir: 4, ...am(0) });
+  const repeat = await run(g, turn, { build });
+  assert.deepEqual([repeat.ok, drawn.length, repeat.turned?.length], [true, 1, 1], repeat.reason);
+});
+
+test('every way out names what is marked and what is still to be drawn anew', async () => {
+  const turn = [{ ...ask(am(0)), direction: 'east' as const }], spot = 'assembling-machine-2 at 0, 0';
+  const late = await run(fake([am(0)], { slow: true }), turn);
+  assert.deepEqual([late.marked, late.redraw], [[spot], [spot]], late.reason);
+  const f = fake([am(0)], { slow: true });
+  const stopped = await stoppable(() => run(f, turn, { watchSeconds: 30 }), { hands: f.h as never, limitMs: 60_000, watch: async () => (f.st.drags ? 'chat' : undefined) });
+  const r = stopped.value!;
+  assert.deepEqual([r.ok, r.marked, r.redraw], [false, [spot], [spot]]);
+  assert.match(r.reason!, /still to be drawn anew/);
+});
+
+test('somebody marked it already: the team is asked before it is drawn anew', async () => {
+  const f = fake([am(0)], { slow: true }), { drawn, build } = noted();
+  f.st.marked.push(f.st.things[0]!);
+  const r = await run(f, [{ ...ask(am(0)), direction: 'east' }], { build, may: async () => ({ reason: 'claimed by another' }) });
+  assert.match(r.reason!, /claimed by another/);
+  assert.equal(drawn.length, 0);
+});
+
+test('a turn on the map is told to the team first', async () => {
+  const f = fake([am(0)], { turns: true }), said: string[] = [];
+  const r = await run(f, [{ ...ask(am(0)), direction: 'south' }], { may: async () => ({ before: async () => { said.push(`before ${f.st.things[0]!.dir}`); }, turned: async () => { said.push('turned'); } }) });
+  assert.deepEqual([r.ok, said], [true, ['before 0', 'turned']], r.reason);
 });

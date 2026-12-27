@@ -3,6 +3,10 @@
 // on the map first and, when the game does not turn it there, the thing is taken down and drawn anew (robot_build). The planner is put away
 // and the map closed however the call ends. Plain code, no model; only mouse and keyboard, every read is of the open map.
 import { query, CHARTED, type Box, type Pos } from '../senses.ts';
+import { protos, type Proto } from '../build.ts';
+import { INFO as RECIPE_INFO } from '../recipes.ts';
+import { SHOWN_NAMES, shownName } from '../shown-names.ts';
+import { readLocked } from './platform-look.ts';
 import { itemOf } from '../robots.ts';
 import { platformView, wait, type ViewResult } from './platform-view.ts';
 import { ghostHand, face, DIRECTIONS } from './ghost-hand.ts';
@@ -23,6 +27,8 @@ const BODY_TILES = 25;
 const CELL_TILES = 44;
 /** A thing told about (a chest with content) goes when the same call comes again within this time. */
 const ASK_AGAIN_MS = 2 * 60_000;
+/** A finished entry is remembered this long: the same call again reports it as done. */
+export const DONE_MS = 10 * 60_000;
 const DOT = 0.1;
 const UNDO_MS = 3000;
 
@@ -38,13 +44,13 @@ export type RobotRemoveOptions = {
 };
 export type RobotRemoveResult = ViewResult & {
   line?: string; counts?: { gone: number; marked: number; turned: number; refused: number };
-  gone?: string[]; marked?: string[]; turned?: string[]; refused?: string[]; problems?: string[]; rebuilt?: unknown;
+  gone?: string[]; marked?: string[]; /** Turns still owed: taken down or marked, not drawn anew yet. */ redraw?: string[]; turned?: string[]; refused?: string[]; problems?: string[]; rebuilt?: unknown;
   /** The things robots took down, for the caller. */ removed?: Thing[];
 };
 
-export type Info = { name: string; x: number; y: number; ours: boolean; ghost: boolean; type: string; dir: number; recipe?: string; items: number; marked: boolean };
-// With the map open on the place: what stands or is a ghost under each point, whose it is, how it faces, its recipe, what lies in a chest
-// and whether it has a cross already. Reads only.
+export type Info = { name: string; x: number; y: number; ours: boolean; ghost: boolean; type: string; dir: number; recipe?: string; items: number; marked: boolean; /** What it holds that a drawing anew would not have. */ kept?: string[] };
+// With the map open on the place: what stands or is a ghost under each point, whose it is, how it faces, its recipe, what lies in a chest,
+// whether it has a cross already, and what it holds that a new ghost would lose. Reads only.
 export const INFO = `local P = game.get_player(A.player)
 ${CHARTED}local out = {}
 for i, c in ipairs(A.list) do
@@ -56,8 +62,28 @@ for i, c in ipairs(A.list) do
       local items = 0
       if not ghost and (t == 'container' or t == 'logistic-container') then items = e.get_inventory(defines.inventory.chest).get_item_count() end
       local r = t == 'assembling-machine' and e.get_recipe() or nil
+      local kept = {}
+      if not ghost then
+        local m = e.get_module_inventory()
+        if m and not m.is_empty() then kept[#kept+1] = 'modules' end
+        for k = 1, e.filter_slot_count do
+          if e.get_filter(k) then kept[#kept+1] = 'a filter' break end
+        end
+        if t == 'splitter' and (e.splitter_filter or e.splitter_input_priority ~= 'none' or e.splitter_output_priority ~= 'none') then kept[#kept+1] = 'a filter or priority' end
+        if e.quality.name ~= 'normal' then kept[#kept+1] = e.quality.name .. ' quality' end
+        if t == 'logistic-container' then
+          local s = e.get_logistic_sections()
+          for _, x in ipairs(s and s.sections or {}) do
+            if x.filters_count > 0 then kept[#kept+1] = 'chest requests' break end
+          end
+        end
+        for _, id in ipairs{'circuit_red', 'circuit_green', 'combinator_input_red', 'combinator_input_green', 'combinator_output_red', 'combinator_output_green'} do
+          local w = e.get_wire_connector(defines.wire_connector_id[id], false)
+          if w and w.connection_count > 0 then kept[#kept+1] = 'circuit wires' break end
+        end
+      end
       out[i] = {name = c.name, x = e.position.x, y = e.position.y, ours = e.force == P.force, ghost = ghost, type = t, dir = e.direction,
-        recipe = r and r.name or nil, items = items, marked = not ghost and e.to_be_deconstructed()}
+        recipe = r and r.name or nil, items = items, marked = not ghost and e.to_be_deconstructed(), kept = #kept > 0 and kept or nil}
     end
   end
 end
@@ -87,7 +113,7 @@ export function noRobots(p: Pos, r: Pick<Reach, 'ports' | 'nets'>): string | und
 }
 
 /** What an earlier call marked or means to draw anew, per client. Lost on a restart. */
-type Pending = { at: Thing; turn?: RobotEntry };
+type Pending = { at: Thing; turn?: RobotEntry; /** The planner or somebody's cross is on it. */ sent?: boolean; /** When it was finished. */ done?: number };
 const pending = new WeakMap<object, Map<string, Pending>>();
 const told = new WeakMap<object, Map<string, number>>();
 const bookOf = <T>(map: WeakMap<object, Map<string, T>>, k: object): Map<string, T> => map.get(k) ?? map.set(k, new Map<string, T>()).get(k)!;
@@ -96,7 +122,29 @@ const spot = (t: { name: string; x: number; y: number }) => `${t.name} at ${t.x}
 const keyOf = (t: { name: string; x: number; y: number }) => `${t.name}@${t.x},${t.y}`;
 const same = (a: Thing, b: Thing) => a.name === b.name && Math.hypot(a.x - b.x, a.y - b.y) < 0.1;
 
-type Want = { entry: RemoveEntry; at: Info; key: string; may?: May };
+type Want = { entry: RemoveEntry; at: Info; key: string; may?: May; said?: boolean };
+
+/** Why a turn cannot be had at all, asked before anything is touched: the direction and the recipe, as robot_build would ask. */
+async function badTurn(h: GhostHands, e: RemoveEntry, at: Info, proto: Proto | undefined): Promise<string | undefined> {
+  if (e.direction && DIRECTIONS[e.direction] !== at.dir && !proto?.supportsDirection) return 'it cannot be turned: leave the direction out';
+  if (!e.recipe || e.recipe === at.recipe) return undefined;
+  if (at.type !== 'assembling-machine') return 'only an assembling machine has a recipe to change';
+  const r = await query(h.bridge, RECIPE_INFO, { player: h.name, entity: at.name, recipe: e.recipe, text: shownName(e.recipe), shown: SHOWN_NAMES });
+  if (!r.known) return `there is no recipe ${e.recipe}`;
+  if (!r.enabled) return `the recipe ${e.recipe} is not researched yet`;
+  return r.can ? undefined : `it cannot make ${e.recipe}`;
+}
+
+/** Why it must not be taken down to be drawn anew: robot_build would refuse it, or the new one would have less than this one. */
+async function noRedraw(h: GhostHands, at: Info, turn: RobotEntry, proto: Proto | undefined): Promise<string | undefined> {
+  if (/underground|pipe-to-ground|loader|rail/.test(at.type)) return 'its kind (underground, loader or rail) is not drawn anew';
+  if (!proto?.item) return 'it cannot be built';
+  if (at.kept?.length) return `it has ${at.kept.join(', ')}, which a new ghost would not have`;
+  const quarter = (DIRECTIONS[turn.direction as keyof typeof DIRECTIONS] ?? at.dir) % 8 !== at.dir % 8;
+  if (quarter && proto.tileWidth !== proto.tileHeight) return 'it is not square: turned it would not fit the same spot';
+  const locked = await readLocked(h, [proto.item, ...(turn.recipe ? [turn.recipe] : [])]);
+  return locked.length ? `${locked[0]} is not researched yet` : undefined;
+}
 
 export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise<RobotRemoveResult> {
   const res: RobotRemoveResult = { ok: false };
@@ -104,6 +152,12 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
   const book = bookOf(pending, h.bridge), asked = bookOf(told, h.bridge);
   const gone: string[] = [], marked: string[] = [], turned: string[] = [], refused: string[] = [], removed: Thing[] = [];
   const redraw: RobotEntry[] = [];
+  // the entries of this call that are in the book, and those seen to be gone: what every way out has to name
+  const mine = new Set<string>(), taken = new Set<string>();
+  const say = async (w: Want) => { if (!w.said) { w.said = true; await w.may?.before?.(); } };
+  const finish = (k: string) => { const p = book.get(k); if (p) p.done = Date.now(); };
+  for (const [k, p] of book) if (p.done !== undefined && Date.now() - p.done > DONE_MS) book.delete(k);
+  let kinds: Record<string, Proto> = {};
 
   const showMap = async (of: Thing[]) => {
     const xs = of.map((t) => t.x), ys = of.map((t) => t.y);
@@ -140,7 +194,7 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
       for (const s of strokes) {
         await guard();
         const of = cell.filter((w) => s.of.some((t) => same(t, w.at)));
-        for (const w of of) await w.may?.before?.();
+        for (const w of of) await say(w);
         // noted before the stroke: what the robots take in a call that is stopped then is still known to the next one
         for (const w of of) book.set(w.key, { at: w.at, ...(turnOf(w) ? { turn: turnOf(w) } : {}) });
         const line = await hands.over(s.points, s.by);
@@ -148,6 +202,7 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
         // the stroke, the look and the taking off of a wrong cross run to their end also when the call is stopped
         await cleanup(async () => {
           await h.seq(hands.drag(line, false));
+          for (const w of of) { const p = book.get(w.key); if (p) p.sent = true; }
           let now = await readGhostsIn(h, box);
           await hands.settle(async () => (now = await readGhostsIn(h, box)), (n) => s.of.every((t) => n.marked.some((m) => same(m, t))), 600);
           const wrong = now.marked.filter((m) => !before.has(keyOf(m)) && !things.some((t) => same(t, m)));
@@ -178,8 +233,7 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
     const thingAt = async () => (await readInfo(h, [part]))[0];
     const hand = ghostHand<typeof part>(h as unknown as Parameters<typeof ghostHand>[0], own, thingAt);
     if (await hand.setFacing(part)) return false;
-    if (w.entry.recipe && w.entry.recipe !== w.at.recipe && await hand.setRecipe(part)) return false;
-    await w.may?.turned?.();
+    if (w.entry.recipe && w.entry.recipe !== w.at.recipe && await hand.setRecipe(part)) return false;    await w.may?.turned?.();
     return true;
   };
 
@@ -188,6 +242,8 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
     if (!o.entities.length || o.entities.length > MOST_ENTRIES) refuse(`name 1 to ${MOST_ENTRIES} things`);
     if (o.entities.some((e) => !Number.isFinite(e.x) || !Number.isFinite(e.y))) refuse('every entry needs a finite x and y');
     await guard();
+    const turning = o.entities.filter((e) => e.direction || e.recipe).map((e) => e.name);
+    if (turning.length) kinds = await protos(h.bridge, [...new Set(turning)]);
     const info: (Info | undefined)[] = [];
     let reach: Reach | undefined;
     const ports: Reach['ports'] = [], nets: Reach['nets'] = [];
@@ -205,27 +261,39 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
       const at = info[i], earlier = [...book].find(([, p]) => p.at.name === e.name && Math.abs(p.at.x - e.x) < 1 && Math.abs(p.at.y - e.y) < 1);
       const no = (why: string) => stop.push(`${spot(e)}: ${why}`);
       if (!at || at.ghost) {
-        if (earlier) { // an earlier call marked it and the robots have taken it
-          gone.push(spot(earlier[1].at));
-          if (earlier[1].turn && !at) redraw.push(earlier[1].turn);
-          else book.delete(earlier[0]);
-        } else no(at?.ghost ? 'only a ghost is there: remove_ghosts takes it away' : 'no such thing there');
+        if (!earlier) no(at?.ghost ? 'only a ghost is there: remove_ghosts takes it away' : 'no such thing there');
+        else {
+          const [k, p] = earlier;
+          if (p.done !== undefined) (p.turn ? turned : gone).push(p.turn ? `${spot(p.at)}: drawn anew by an earlier call` : spot(p.at));
+          else { // an earlier call marked it and the robots have taken it
+            mine.add(k); taken.add(k); gone.push(spot(p.at));
+            if (p.turn) redraw.push(p.turn);
+            else if (!o.dryRun) finish(k);
+          }
+        }
         continue;
       }
       if (!at.ours) { no('it is not ours'); continue; }
       const key = keyOf(at), w: Want = { entry: e, at, key };
+      if (book.get(key)?.done !== undefined && !o.dryRun) book.delete(key); // it stands: a new matter
+      if (book.has(key)) mine.add(key);
       const turn = turnOf(w);
       if (turn && (!e.direction || DIRECTIONS[e.direction] === at.dir) && (!e.recipe || e.recipe === at.recipe)) { turned.push(`${spot(at)} is as asked`); book.delete(key); continue; }
       const robots = noRobots(at, { ports, nets });
       if (robots) { no(robots); continue; }
       const kind = namedKind(at.type, at.name), why = (o.reason ?? '').toLowerCase();
       if (kind && !why.includes(kind) && !why.includes(at.name)) { no(`a ${kind} goes only with a reason that names it ("${kind}")`); continue; }
+      if (turn) {
+        const bad = await badTurn(h, e, at, kinds[at.name]) ?? (at.marked ? await noRedraw(h, at, turn, kinds[at.name]) : undefined);
+        if (bad) { no(at.marked ? `it is marked already, and ${bad}` : bad); continue; }
+      }
       if (at.items > 0 && !at.marked && Date.now() - (asked.get(key) ?? -Infinity) > ASK_AGAIN_MS) {
         if (!o.dryRun) asked.set(key, Date.now());
         no(`${at.items} items lie in it; they go into the robots' store. To take it down all the same, make the same call again within 2 minutes`);
         continue;
       }
-      if (!o.dryRun && !at.marked) {
+      // somebody's cross is no leave to draw the thing anew: the team is asked for that too
+      if (!o.dryRun && (!at.marked || (turn && !book.get(key)?.turn))) {
         w.may = await o.may?.({ name: at.name, position: { x: at.x, y: at.y } });
         if (w.may?.reason) { no(w.may.reason); continue; }
       }
@@ -245,15 +313,24 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
       await showMap(cell);
       const down: Want[] = [];
       for (const { w } of cell) {
-        if (turnOf(w) && !w.at.marked && await turnThere(w)) { turned.push(`${spot(w.at)} turned on the map`); book.delete(w.key); continue; }
-        if (w.at.marked) book.set(w.key, { at: w.at, ...(turnOf(w) ? { turn: turnOf(w) } : {}) });
-        else down.push(w);
+        const turn = turnOf(w);
+        if (turn && !w.at.marked) {
+          await say(w);
+          if (await turnThere(w)) { turned.push(`${spot(w.at)} turned on the map`); book.delete(w.key); continue; }
+          const why = await noRedraw(h, w.at, turn, kinds[w.at.name]);
+          if (why) { refused.push(`${spot(w.at)}: the map did not turn it, and it is not taken down: ${why}`); continue; }
+        }
+        mine.add(w.key);
+        if (w.at.marked) {
+          if (turn) await say(w);
+          book.set(w.key, { at: w.at, sent: true, ...(turn ? { turn } : {}) });
+        } else down.push(w);
       }
       if (down.length) await mark(down);
     }
 
     // ----- watch the robots -----
-    let open = wanted.filter((w) => book.has(w.key));
+    let open = wanted.filter((w) => { const p = book.get(w.key); return p && p.done === undefined; });
     const end = Date.now() + (o.watchSeconds ?? WATCH_SECONDS) * 1000;
     for (;;) {
       const is = await readInfo(h, open.map((w) => w.at));
@@ -261,14 +338,18 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
         if (is[i] && !is[i]!.ghost) return true;
         gone.push(spot(w.at)); removed.push({ name: w.at.name, x: w.at.x, y: w.at.y });
         const p = book.get(w.key)!;
-        if (p.turn && !is[i]) redraw.push(p.turn); else book.delete(w.key);
+        taken.add(w.key);
+        if (p.turn) redraw.push(p.turn); else finish(w.key);
         return false;
       });
       if (!open.length || Date.now() >= end) break;
       await guard(); await wait(1000);
     }
     const is = await readInfo(h, open.map((w) => w.at));
-    open.forEach((w, i) => (is[i]?.marked ? marked : refused).push(is[i]?.marked ? spot(w.at) : `${spot(w.at)}: it has no cross`));
+    open.forEach((w, i) => {
+      if (is[i]?.marked) marked.push(spot(w.at));
+      else { refused.push(`${spot(w.at)}: it has no cross`); book.delete(w.key); }
+    });
     res.ok = true;
   }, ROBOT_REMOVE_SECONDS - 180);
 
@@ -276,8 +357,18 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
   if (res.ok && !o.dryRun && redraw.length) {
     const b = await (o.build ?? robotBuild)(h, { entities: redraw, watchSeconds: 10, ...(o.drawing ? { drawing: o.drawing } : {}) });
     res.rebuilt = { ok: b.ok, line: b.line, reason: b.reason, waits: b.waits, bring: b.bring };
-    if (b.ok) for (const t of redraw) book.delete(keyOf(t));
+    if (b.ok) for (const t of redraw) finish(keyOf(t));
     else { res.ok = false; res.reason = `taken down, but not drawn anew: ${b.reason}. Next: call again with the same list`; }
+  }
+
+  // what is left, on every way out: stopped, failed, or the robots not there yet
+  const left = [...mine].flatMap((k) => { const p = book.get(k); return p && p.done === undefined && p.sent ? [{ k, p }] : []; });
+  for (const { k, p } of left) if (!taken.has(k) && !marked.includes(spot(p.at))) marked.push(spot(p.at));
+  const owed = o.dryRun ? [] : left.filter(({ p }) => p.turn).map(({ p }) => spot(p.at));
+  if (owed.length) res.redraw = owed;
+  if (!res.ok && (marked.length || owed.length)) {
+    res.reason = [res.reason, marked.length ? `marked for the robots: ${marked.join('; ')}` : '', owed.length ? `still to be drawn anew: ${owed.join('; ')}` : ''].filter(Boolean).join('. ');
+    res.next = 'call again with the same list: it goes on';
   }
 
   res.counts = { gone: gone.length, marked: marked.length, turned: turned.length, refused: refused.length + stop.length };
@@ -288,7 +379,8 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
   if (removed.length) res.removed = removed;
   if (res.ok && !o.dryRun) {
     res.line = `${gone.length} gone, ${marked.length} still marked, ${turned.length} turned or as asked, ${refused.length} refused`;
-    res.next = marked.length ? 'the robots are on their way: do other work; the same call says how far it is' : undefined;
+    if (owed.length) res.line += `; still to be drawn anew: ${owed.join('; ')}`;
+    res.next = marked.length ? `the robots are on their way: do other work; the same call says how far it is${owed.length ? ' and draws anew what is gone' : ''}` : undefined;
   }
   return res;
 }

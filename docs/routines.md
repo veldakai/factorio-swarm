@@ -3306,9 +3306,14 @@ team, ordered from the map. Code: `rig/src/routines/robot-remove.ts`, `agent/src
 | outside every robot network's building area, or no construction robots there | |
 | turret, wall, roboport, silo, landing pad, reactor, pole | unless `reason` names it |
 | a chest with content | told once; the same call within 2 minutes acts |
+| a turn of what cannot be turned; a recipe that is unknown, locked or not for this machine | |
+| a redraw of a thing with modules, filters, splitter priority, other quality, chest requests or circuit wires, or of an underground, loader, rail or non-square thing turned a quarter | taking it down without a redraw stays allowed; R on the map is still tried, and a thing it does not turn stays |
+| a turn of a thing somebody marked already | asked of the team like any other |
 | what `pick_up_entity` asks about: a teammate's claim, boilers, machines that would stand | as there |
 
-What is to be drawn anew is kept in memory only: after a restart draw it with `robot_build`.
+Every answer, also after a stop, names what is marked and what is still to be drawn anew. Finished entries are remembered
+for 10 minutes: the same call again reports them as done. All of this is kept in memory only: after a restart draw it with
+`robot_build`.
 
 ## laser_strike
 

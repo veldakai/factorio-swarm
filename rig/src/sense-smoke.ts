@@ -70,6 +70,7 @@ import { readChest, readOff } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
 import { readBare, readCell, readMallRoom, readMallSite, readRing } from './routines/mall-cell.ts';
 import { readNow, readReach } from './routines/robot-build.ts';
+import { readInfo } from './routines/robot-remove.ts';
 import { readRows } from './routines/build-layout.ts';
 import { readStrikeDim } from './in-sight.ts';
 import { readStrikeNear, readStrikeNow, readStrikePower, readStrikeSite } from './routines/laser-strike.ts';
@@ -210,6 +211,7 @@ export const READS: SenseRead[] = [
   read('routines/laser-strike.ts', 'readStrikeNear', (s) => readStrikeNear(hands(s), s.pos, 30, ['laser-turret']), () => 'laser turrets near, if any'),
   read('routines/laser-strike.ts', 'readStrikePower', (s) => readStrikePower(hands(s)), () => 'the open pole window, if any'),
   read('in-sight.ts', 'readStrikeDim', (s) => readStrikeDim(hands(s), [{ x: Math.floor(s.pos.x / 32), y: Math.floor(s.pos.y / 32) }, { x: 1000, y: 1000 }])),
+  read('routines/robot-remove.ts', 'readInfo', (s) => readInfo(hands(s), [{ name: s.machine?.name ?? 'assembling-machine-1', x: s.machine?.position.x ?? s.pos.x, y: s.machine?.position.y ?? s.pos.y }]), () => 'the thing there, if any'),
   read('routines/remove-ghosts.ts', 'readHeld', (s) => readHeld(hands(s)), () => 'the planner in the hand, if any'),
   read('routines/remove-ghosts.ts', 'readGhostsIn', (s) => readGhostsIn(hands(s), s.box), () => 'ghosts and marked things near, if any'),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
@@ -385,6 +387,7 @@ export const EXCEPTIONS: Record<string, string> = {
   'machines.ts:findSlot': 'needs an open window and the gui op; its one query is MAIN_SIZE',
   'recipes.ts:setRecipeOnScreen': 'sends input; its read is INFO',
   'recipes.ts:setRecipeByTable': 'sends input; its read is INFO',
+  'routines/robot-remove.ts:badTurn': 'its read is recipes.ts:INFO',
   'shore.ts:withStands': 'runs inside readShore (the stand check only when there is water near)',
   'routines/armour-grid.ts:gridHandsOf': 'sends input; its reads are GRID, SLOTS and MAIN_SIZE',
   'routines/assembler-row.ts:buildAssemblers': 'builds; its read is RECIPE',
