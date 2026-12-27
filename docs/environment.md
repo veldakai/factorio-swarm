@@ -483,7 +483,7 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   | R | turns the held item or the hovered entity one quarter clockwise; a fresh pick starts facing north; the hand keeps its turn while it holds the same stack |
   | Belt | direction = way items flow |
   | Inserter | direction = the side it picks up from; it drops on the opposite side |
-  | Offshore pump | direction = the side it faces the water; output on the opposite side; a spot is valid only on shore (the pump ghost is green only there) |
+  | Offshore pump | direction = the side it faces the water; output on the opposite side; a spot is valid only on shore (the pump ghost is green only there); water is any tile with a fluid, shallow water one can walk through too |
   | Fluid connections | read from prototype data: per rotation a tile inside the entity and the way it points; two entities join when each one's connection tile is the other's target tile and the directions are opposite. Verified: steam reached the engine |
   | Belt drag | hold the left button and move over the tiles: every tile is built and follows the drag; the first tile takes the held direction, so a few come out wrong and are turned with R |
   | Times | 24 belt tiles with a corner 6.6 s including walking (3.6 tiles/s); pump, boiler, engine and two poles to a lab 6.8 s; drill, 5 belts, inserter and furnace placed in 7.5 s, first plates after 15 s |

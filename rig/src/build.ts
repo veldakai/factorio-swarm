@@ -382,30 +382,67 @@ export async function inserterEnds(b: Bridge, player: string, e: { name: string;
   return r.pickup ? r : null;
 }
 
-// Charted water and the pump spots beside it: what a player sees as green pump ghosts along a shore.
-const SHORE = `local P = game.get_player(A.player)
-${CHARTED}local s = P.surface
-local water, key = {}, {}
-for _, t in ipairs(s.find_tiles_filtered{area = {A.box.left_top, A.box.right_bottom}, collision_mask = 'player'}) do
+/** Lua for both shore reads (needs P, s = P.surface, A.box, A.near, A.scan; A.avoid and A.avoid_r optional): `water` the charted water
+ *  tiles in the box, `wet` their keys, `charted`, and `shore` the A.scan water tiles with land beside them nearest A.near. Water is
+ *  any tile with a fluid: shallow water (gleba's wetlands) can be walked through. Read-only. */
+export const SHORE_TILES = `local names = {}
+for name, p in pairs(prototypes.tile) do if p.fluid then names[#names+1] = name end end
+local chunks = {}
+local function charted(x, y)
+  local cx, cy = math.floor(x / 32), math.floor(y / 32)
+  local k = cx * 4194304 + cy
+  if chunks[k] == nil then chunks[k] = P.force.is_chunk_charted(s, {cx, cy}) end
+  return chunks[k]
+end
+local water, wet = {}, {}
+for _, t in ipairs(s.find_tiles_filtered{area = {A.box.left_top, A.box.right_bottom}, name = names}) do
   local p = t.position
-  if charted(p.x, p.y) then
-    water[#water+1] = {math.floor(p.x), math.floor(p.y)}
-    key[math.floor(p.x) .. ',' .. math.floor(p.y)] = true
+  local x, y = math.floor(p.x), math.floor(p.y)
+  if charted(x, y) then
+    water[#water+1] = {x, y}
+    wet[x * 4194304 + y] = true
   end
 end
-local near = A.near
-table.sort(water, function(a, b) return (a[1] - near.x)^2 + (a[2] - near.y)^2 < (b[1] - near.x)^2 + (b[2] - near.y)^2 end)
-local seen, out, checks = {}, {}, 0
-for i = 1, math.min(#water, A.scan) do
-  local w = water[i]
+local x0, y0 = math.floor(A.box.left_top.x), math.floor(A.box.left_top.y)
+local x1, y1 = math.ceil(A.box.right_bottom.x) - 1, math.ceil(A.box.right_bottom.y) - 1
+local function land(x, y) return x >= x0 and y >= y0 and x <= x1 and y <= y1 and not wet[x * 4194304 + y] and charted(x, y) end
+local near, avoid, r2 = A.near, A.avoid or {}, (A.avoid_r or 0)^2
+-- by whole tiles of distance, so that nothing has to sort tens of thousands of tiles
+local rings, last = {}, 0
+for _, w in ipairs(water) do
+  local x, y = w[1], w[2]
+  if land(x, y - 1) or land(x + 1, y) or land(x, y + 1) or land(x - 1, y) then
+    local skip = false
+    for _, a in ipairs(avoid) do if (x + 0.5 - a.x)^2 + (y + 0.5 - a.y)^2 < r2 then skip = true break end end
+    if not skip then
+      local b = math.floor(math.sqrt((x - near.x)^2 + (y - near.y)^2))
+      rings[b] = rings[b] or {}
+      rings[b][#rings[b]+1] = w
+      if b > last then last = b end
+    end
+  end
+end
+local shore = {}
+for b = 0, last do
+  for _, w in ipairs(rings[b] or {}) do
+    if #shore >= A.scan then break end
+    shore[#shore+1] = w
+  end
+end
+`;
+
+// Charted water and the pump spots beside it: what a player sees as green pump ghosts along a shore.
+const SHORE = `local P = game.get_player(A.player)
+local s = P.surface
+${SHORE_TILES}local seen, out = {}, {}
+for _, w in ipairs(shore) do
   for _, d in ipairs{{0, -1}, {1, 0}, {0, 1}, {-1, 0}} do
     local x, y = w[1] + d[1], w[2] + d[2]
-    local k = x .. ',' .. y
-    if not key[k] and not seen[k] and charted(x, y) then
+    local k = x * 4194304 + y
+    if not wet[k] and not seen[k] and charted(x, y) then
       seen[k] = true
       local pos = {x + 0.5, y + 0.5}
       for _, dir in ipairs{0, 4, 8, 12} do
-        checks = checks + 1
         if s.can_place_entity{name = 'offshore-pump', position = pos, direction = dir, force = P.force, build_check_type = defines.build_check_type.manual} then
           out[#out+1] = {x = pos[1], y = pos[2], dir = dir, d = (pos[1] - near.x)^2 + (pos[2] - near.y)^2}
         end

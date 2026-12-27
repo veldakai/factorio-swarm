@@ -3,7 +3,7 @@
 // written. The gesture (Looks.shore in looks.ts) is a glance at the screen when the area is in view, else opening the
 // map and panning to it. Only charted land counts. Spots are nearest first, never two touching.
 import type { Player, Result } from './player.ts';
-import { dirOf, shoreSpots, vec, type Dir, type ShoreSpot } from './build.ts';
+import { dirOf, shoreSpots, SHORE_TILES, vec, type Dir, type ShoreSpot } from './build.ts';
 import { query } from './senses.ts';
 import type { Box, Pos } from './senses.ts';
 
@@ -80,30 +80,13 @@ const AVOID_RADIUS = 30; // water this close to a spot with no way on foot is no
 
 /** Like the shore read above, but skipping water within AVOID_RADIUS of the `avoid` points and returning many candidate spots. */
 const SHORE_FAR = `local P = game.get_player(A.player)
-local s, f = P.surface, P.force
-local function charted(x, y) return f.is_chunk_charted(s, {math.floor(x / 32), math.floor(y / 32)}) end
-local r2 = A.avoid_r * A.avoid_r
-local water, key = {}, {}
-for _, t in ipairs(s.find_tiles_filtered{area = {A.box.left_top, A.box.right_bottom}, collision_mask = 'player'}) do
-  local p = t.position
-  if charted(p.x, p.y) then
-    local skip = false
-    for _, a in ipairs(A.avoid) do if (p.x - a.x)^2 + (p.y - a.y)^2 < r2 then skip = true break end end
-    if not skip then
-      water[#water+1] = {math.floor(p.x), math.floor(p.y)}
-      key[math.floor(p.x) .. ',' .. math.floor(p.y)] = true
-    end
-  end
-end
-local near = A.near
-table.sort(water, function(a, b) return (a[1] - near.x)^2 + (a[2] - near.y)^2 < (b[1] - near.x)^2 + (b[2] - near.y)^2 end)
-local seen, out = {}, {}
-for i = 1, math.min(#water, A.scan) do
-  local w = water[i]
+local s = P.surface
+${SHORE_TILES}local seen, out = {}, {}
+for _, w in ipairs(shore) do
   for _, d in ipairs{{0, -1}, {1, 0}, {0, 1}, {-1, 0}} do
     local x, y = w[1] + d[1], w[2] + d[2]
-    local k = x .. ',' .. y
-    if not key[k] and not seen[k] and charted(x, y) then
+    local k = x * 4194304 + y
+    if not wet[k] and not seen[k] and charted(x, y) then
       seen[k] = true
       local pos = {x + 0.5, y + 0.5}
       for _, dir in ipairs{0, 4, 8, 12} do
