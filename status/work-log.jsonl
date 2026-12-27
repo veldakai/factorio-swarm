@@ -2042,3 +2042,5 @@
 {"at":"2026-12-27T03:42:26.796Z","item":"pack-notice-counts-labs-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"third round: used-up notice only on a fresh look, hedged wording"}
 {"at":"2026-12-27T03:42:56.120Z","item":"pack-notice-counts-labs-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 936c9017..4f57e482"}
 {"at":"2026-12-27T03:44:50.919Z","item":"pack-notice-counts-labs-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 4f57e482..df93aa08: stale empty-pack line"}
+{"at":"2026-12-27T04:02:11.824Z","item":"pick-plants-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of pick-plants-2 at 65e2f58d: Lua reads, room count, other can_insert calls"}
+{"at":"2026-12-27T04:04:34.855Z","item":"pick-plants-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 65e2f58d..25bbbcce gather reason"}

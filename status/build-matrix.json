@@ -3186,11 +3186,11 @@
         {
           "id": "refusal-remembered-1",
           "title": "The same call after the same refusal: say it was refused before, until the place changed",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
           "note": "re-review of 82dcdc20..f2880c0a",
           "loadable": true,
-          "loadableAt": "87d652ff75e2e73d43f24fa1d2f010c22e2d9a0e"
+          "loadableAt": "0a2d6f9233525e21e870687aec72fa1b564d3417"
         },
         {
           "id": "stub-halves-belt-1",
@@ -3203,7 +3203,9 @@
           "title": "mine and gather pick yumako-tree and jellystem on Gleba",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "separate the read of gather that throws the client out on Gleba, then skip ungrown plants"
+          "note": "review 65e2f58d..25bbbcce gather reason",
+          "loadable": true,
+          "loadableAt": "0a2d6f9233525e21e870687aec72fa1b564d3417"
         },
         {
           "id": "gleba-playbook",
@@ -3216,11 +3218,11 @@
         {
           "id": "pack-notice-counts-labs-1",
           "title": "Notice about used-up packs counts lab chests and packs in use",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
           "note": "review of 4f57e482..df93aa08: stale empty-pack line",
           "loadable": true,
-          "loadableAt": "87d652ff75e2e73d43f24fa1d2f010c22e2d9a0e"
+          "loadableAt": "0a2d6f9233525e21e870687aec72fa1b564d3417"
         }
       ]
     },
