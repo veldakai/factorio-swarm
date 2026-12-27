@@ -3501,9 +3501,18 @@
         {
           "id": "order-rests-2",
           "title": "Workless repeats of an order are spaced; block messages to the lead are capped",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "review's fix brief; diff read by the lead; landed 0212070",
+          "loadable": true,
+          "loadableAt": "02120709230a94d037b90181f9e1ecb9f94234cc"
+        },
+        {
+          "id": "find-on-map-1",
+          "title": "Tool: where the team's own things of one name stand, read from the map",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "space workless goes_on repeats, cap block messages to lead"
+          "note": "find_on_map tool and read"
         }
       ]
     },
