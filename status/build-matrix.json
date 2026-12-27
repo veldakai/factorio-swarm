@@ -3429,7 +3429,14 @@
           "title": "No text or code sends ammunition to gun turrets once lasers are researched",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "lasers: no gun turret ammunition in texts or code"
+          "note": "reviewing eb1ce13..d429b0a"
+        },
+        {
+          "id": "no-turret-ammo-fix-2",
+          "title": "Gun turrets come down only after the laser has power; a removal is no attack",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "two review findings: removal wording and removal not an attack"
         }
       ]
     },
