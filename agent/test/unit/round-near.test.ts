@@ -67,7 +67,7 @@ test('nobody mends there: the one called gets its round also from farther than C
 test('an agent with an open NOW order gets no round; once it has reported it, it does', async () => {
   for (const open of [true, false]) await withBoard(async (b, clock) => {
     assert.equal((await falls(b, 'kit', stand(NEAR))).call, true);
-    const made = await b.postHuman('human:lead', 'kit', ['lay the line at the front']);
+    const made = await b.postHuman('human:owner', 'kit', ['lay the line at the front']);
     assert.ok(made.ok);
     if (!open) assert.ok((await b.report(made.posted[0]!.id, 'kit', 'done', 'laid')).ok);
     assert.equal(rounds(await after(b, clock, 'kit', stand(NEAR))).length, open ? 0 : 1);

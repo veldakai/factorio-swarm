@@ -100,7 +100,7 @@ test('an order given while it is on its way lets it go; one without areas, a rep
     assert.match(await t.w.b.summary('kit'), / Alarms call you only inside x -30\.\.30, y -30\.\.30 while your order lasts, elsewhere only when something fell and nobody else is free\.$/);
     assert.doesNotMatch(await t.w.b.summary('mira'), /Alarms call/);
     if (end === 'replaced') await t.order('kit', [], 'build a wall');
-    if (end === 'reported') assert.ok((await t.w.b.report(id, 'kit', 'done', 'it is held')).ok);
+    if (end === 'reported') assert.ok((await t.w.b.report(id, 'kit', 'done', 'it is held', undefined, { state: 'reached', said: 'seen' })).ok);
     if (end === 'removed') assert.ok((await t.w.b.removePlan(LEAD, id)).ok);
     assert.doesNotMatch(await t.w.b.summary('kit'), /Alarms call/, end);
     assert.deepEqual(await t.called(OUT), ['kit'], end);

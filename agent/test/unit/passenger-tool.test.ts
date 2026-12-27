@@ -69,10 +69,10 @@ test('on the board: only an open order for this agent counts, and it is read at 
       return Promise.all(f.asked.map((a) => a.ordered?.(['mike', 'vulcanus'])));
     };
     assert.deepEqual(await may(), [false, false]);
-    await board.addPlan('human:lead', 'NOW mira: board mike');
+    await board.addPlan('human:owner', 'NOW mira: board mike');
     await board.addPlan('juno', 'NOW juno: board mike'); // no agent orders itself away
     assert.deepEqual(await may(), [false, false]);
-    const id = ((await board.addPlan('human:lead', 'NOW juno: travel to Vulcanus')) as unknown as { plan: { id: string } }).plan.id;
+    const id = ((await board.addPlan('human:owner', 'NOW juno: travel to Vulcanus')) as unknown as { plan: { id: string } }).plan.id;
     assert.deepEqual(await may(), [true, true]);
     await board.report(id, 'juno', 'done', 'there');
     assert.deepEqual(await may(), [false, false]);

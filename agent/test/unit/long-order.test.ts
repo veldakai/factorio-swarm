@@ -40,7 +40,7 @@ test('a 5-line order: whole for its agent, first line in lists and for the other
   assert.ok((await b.note('p1', 'kit', 'belt waits')).ok);
   const listed = orderLines(b.read(), Date.now())[0]!;
   assert.match(listed, /^p1 kit \S+ noted: Move the iron line north: \[\+4 more lines\] \| note kit: belt waits$/);
-  assert.ok((await b.report('p1', 'kit', 'done', 'all moved', 'NOW kit: ' + JOB)).ok);
+  assert.ok((await b.report('p1', 'kit', 'done', 'all moved', 'NOW kit: ' + JOB, { state: 'reached', said: 'seen' })).ok);
   assert.deepEqual(await b.orders('kit'), []);
 }));
 
@@ -56,7 +56,7 @@ test('the lead reads 600 characters of a note and of a report, the prompts of ag
   }
   assert.ok(goOnText(['x'.repeat(200)], false).includes(JSON.stringify('x'.repeat(200))), 'exactly 200 is not cut');
   assert.ok((await b.report('p1', 'kit', 'failed', why)).ok);
-  assert.equal(b.read()[0]!.reports![0]!.line, long);
+  assert.equal(b.read()[0]!.proposals!.kit!.line, long);
 }));
 
 test('an URGENT long order is urgent by its first word; a single long line is cut at 200 in lists', () => withBoard(async (b) => {

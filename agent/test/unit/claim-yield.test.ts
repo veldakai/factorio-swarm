@@ -21,7 +21,7 @@ test('the oil case: an order naming tiles inside a far owner\'s claim goes ahead
   await b.claimArea('kit', R(0, 0, 24, 17), 'refineries');
   await at(b, 'kit', 220, 8);
   assert.equal((await b.check('juno', spot(10, 8), 'place')).ok, false);
-  await b.addPlan('human:lead', 'NOW juno: rebuild the refinery at 10, 8 and the pipe at (13.5, 8.5)');
+  await b.addPlan('human:owner', 'NOW juno: rebuild the refinery at 10, 8 and the pipe at (13.5, 8.5)');
   assert.ok((await b.check('juno', spot(10, 8), 'place', { probe: true })).ok);
   assert.ok((await b.check('juno', spot(10, 8), 'place')).ok);
   assert.ok((await b.check('juno', spot(20, 3), 'rotate')).ok);
@@ -41,7 +41,7 @@ test('a repair of an open loss passes a far owner; near the loss only', () => wo
 
 test('an owner who is near keeps the refusal, at exactly 40 tiles too, and it says how to ask', () => world(async (b) => {
   await b.claimArea('kit', R(0, 0, 24, 17), 'refineries');
-  await b.addPlan('human:lead', 'NOW juno: fix the pipe at 10, 8');
+  await b.addPlan('human:owner', 'NOW juno: fix the pipe at 10, 8');
   await at(b, 'kit', 64, 8);
   const r = await b.check('juno', spot(10, 8), 'place') as { ok: boolean; reason: string };
   assert.equal(r.ok, false);
@@ -51,7 +51,7 @@ test('an owner who is near keeps the refusal, at exactly 40 tiles too, and it sa
 }));
 
 test('the belt case: a finished order or task ends the claims made for it', () => world(async (b) => {
-  const p = await b.addPlan('human:lead', 'NOW mira: a belt from 0, 0 to 9, 0') as { plan: { id: string } };
+  const p = await b.addPlan('human:owner', 'NOW mira: a belt from 0, 0 to 9, 0') as { plan: { id: string } };
   await b.claimArea('mira', R(0, 0, 10, 2), 'belt');
   await b.report(p.plan.id, 'mira', 'done', 'belt laid');
   assert.deepEqual(await owners(b), []);
@@ -67,11 +67,11 @@ test('the belt case: a finished order or task ends the claims made for it', () =
 test('a named order elsewhere ends the claim; one nearby or for all does not', () => world(async (b, wait) => {
   await b.claimArea('kit', R(0, 0, 24, 17), 'refineries');
   wait(1000);
-  await b.addPlan('human:lead', 'NOW: everyone meet at 500, 500');
-  await b.addPlan('human:lead', 'NOW kit: add a pipe at 40, 8');
+  await b.addPlan('human:owner', 'NOW: everyone meet at 500, 500');
+  await b.addPlan('human:owner', 'NOW kit: add a pipe at 40, 8');
   await at(b, 'kit', 220, 8);
   assert.deepEqual(await owners(b), ['kit']);
-  await b.addPlan('human:lead', 'NOW kit: defend 300, 0');
+  await b.addPlan('human:owner', 'NOW kit: defend 300, 0');
   assert.deepEqual(await owners(b), []);
 }));
 
@@ -138,7 +138,7 @@ test('a far order leaves the claim of an owner who is inside it, until a fresh p
   await b.claimArea('kit', R(0, 150, 24, 167), 'refineries');
   wait(1000);
   await at(b, 'kit', 10, 158);
-  await b.addPlan('human:lead', 'NOW kit: fix the pipe at y 158.5, then defend 300, 0'); // "y 158.5" is not read as a place
+  await b.addPlan('human:owner', 'NOW kit: fix the pipe at y 158.5, then defend 300, 0'); // "y 158.5" is not read as a place
   assert.deepEqual(await owners(b), ['kit']);
   await at(b, 'kit', 64, 158);
   assert.deepEqual(await owners(b), ['kit']);
@@ -151,8 +151,8 @@ test('a position older than POSITION_FRESH_MS counts as near: the claim is neith
   wait(1000);
   await at(b, 'kit', 220, 8);
   wait(POSITION_FRESH_MS + 1);
-  await b.addPlan('human:lead', 'NOW juno: fix the pipe at 10, 8');
-  await b.addPlan('human:lead', 'NOW kit: defend 300, 0');
+  await b.addPlan('human:owner', 'NOW juno: fix the pipe at 10, 8');
+  await b.addPlan('human:owner', 'NOW kit: defend 300, 0');
   assert.equal((await b.check('juno', spot(10, 8), 'place')).ok, false);
   assert.deepEqual(await owners(b), ['kit']);
   await at(b, 'kit', 220, 8);

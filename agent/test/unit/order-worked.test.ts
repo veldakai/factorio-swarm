@@ -72,7 +72,7 @@ test('an order carried out in another order\'s task says so when its own task co
   assert.match(again.find((x) => x.id === ship)!.prompt, LINE);
   assert.equal((await after.orders('otto')).length, 2, 'nothing was closed');
 
-  await after.report(ship, 'otto', 'done', 'it left');
+  await after.removePlan('human:lead', ship); // the lead confirms
   assert.ok((await run(t, s, s.board(), 2, async () => {})).every((x) => x.id !== ship), 'a closed order does not return');
   s.rm();
 });
