@@ -1,13 +1,13 @@
 // robot_remove against a fake map: a deconstruction planner that marks what its drag touches, R that turns (or not) on the map.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { robotRemove, type RobotRemoveOptions } from '../../src/routines/robot-remove.ts';
+import { robotRemove, INFO, type RobotRemoveOptions } from '../../src/routines/robot-remove.ts';
 import type { GhostHands } from '../../src/routines/remove-ghosts.ts';
 import { inputStop, stoppable } from '../../src/cancel.ts';
 
 type T = { name: string; x: number; y: number; type?: string; r?: number; dir?: number; items?: number; other?: boolean; recipe?: string; kept?: string[] };
 type Op = { op: string; key?: string; down?: boolean; x?: number; y?: number; button?: number };
-type Fake = { robots?: number; half?: number; turns?: boolean; slow?: boolean; fails?: () => boolean; sly?: T; fixed?: boolean };
+type Fake = { robots?: number; half?: number; turns?: boolean; slow?: boolean; fails?: () => boolean; sly?: T; fixed?: boolean; onInfo?: (st: { things: T[]; drags: number }) => void };
 const boxOf = (t: T) => ({ left_top: { x: t.x - (t.r ?? 1.5), y: t.y - (t.r ?? 1.5) }, right_bottom: { x: t.x + (t.r ?? 1.5), y: t.y + (t.r ?? 1.5) } });
 
 function fake(things: T[], o: Fake = {}) {
@@ -21,6 +21,7 @@ function fake(things: T[], o: Fake = {}) {
     if (code.includes('cursor_ghost')) return { surface: 'nauvis', mode: st.mode, zoom: 1, opened: 0, ghost: null, tick: 1 };
     if (code.includes('supports_direction')) return Object.fromEntries((JSON.parse(code.match(/\[==\[(.*)\]==\]/)![1]!) as { names: string[] }).names.map((n) => [n, { item: n, supports_direction: !o.fixed, box: boxOf({ name: n, x: 0, y: 0 }), tile_width: 3, tile_height: 3 }]));
     if (code.includes('crafting_categories')) { const { recipe } = JSON.parse(code.match(/\[==\[(.*)\]==\]/)![1]!) as { recipe: string }; return recipe === 'nonsense' ? { known: false } : { known: true, enabled: recipe !== 'locked', can: recipe !== 'foreign' }; }
+    if (code.includes('get_item_count')) o.onInfo?.(st);
     if (code.includes('get_item_count')) return args().list.map((c) => { const t = at(c); return t && t.name === c.name ? { name: t.name, x: t.x, y: t.y, ours: !t.other, ghost: false, type: t.type, dir: t.dir, items: t.items ?? 0, marked: st.marked.includes(t), ...(t.recipe ? { recipe: t.recipe } : {}), ...(t.kept ? { kept: t.kept } : {}) } : false; });
     if (code.includes('transmitting')) return { platform: false, spots: [], ports: [{ x: 0, y: 0, half: o.half ?? 55, on: true, net: 1 }], nets: [{ id: 1, free: o.robots ?? 10, all: o.robots ?? 10, supply: {} }], poles: [], foes: [], units: 0 };
     if (code.includes('deconstructible-tile-proxy')) {
@@ -232,4 +233,20 @@ test('a turn on the map is told to the team first', async () => {
   const f = fake([am(0)], { turns: true }), said: string[] = [];
   const r = await run(f, [{ ...ask(am(0)), direction: 'south' }], { may: async () => ({ before: async () => { said.push(`before ${f.st.things[0]!.dir}`); }, turned: async () => { said.push('turned'); } }) });
   assert.deepEqual([r.ok, said], [true, ['before 0', 'turned']], r.reason);
+});
+
+test('a machine gone between the last two reads is counted gone and drawn anew', async () => {
+  let looks = 0; // after the drag: the watch sees it, the last read does not
+  const f = fake([am(0)], { slow: true, onInfo: (st) => { if (st.drags && ++looks === 2) st.things.length = 0; } }), { drawn, build } = noted();
+  const r = await run(f, [{ ...ask(am(0)), direction: 'east' }], { build });
+  assert.deepEqual([r.ok, r.counts!.gone, r.counts!.refused, drawn], [true, 1, 0, [{ name: 'assembling-machine-2', x: 0, y: 0, direction: 'east' }]], r.reason);
+});
+
+test('a mirrored machine is not taken down to be drawn anew', async () => {
+  // the Lua does not run here: this holds it to naming the mirroring as a thing a new ghost would lose
+  assert.match(INFO, /e\.mirroring then kept\[#kept\+1\] = 'a mirrored layout'/);
+  const f = fake([{ ...am(0), kept: ['a mirrored layout'] }]), { drawn, build } = noted();
+  const r = await run(f, [{ ...ask(am(0)), direction: 'east' }], { build });
+  assert.match(r.refused![0]!, /it has a mirrored layout, which a new ghost would not have/);
+  assert.deepEqual([f.st.drags, drawn.length, f.st.things.length], [0, 0, 1]);
 });

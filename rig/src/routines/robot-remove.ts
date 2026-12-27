@@ -70,6 +70,7 @@ for i, c in ipairs(A.list) do
           if e.get_filter(k) then kept[#kept+1] = 'a filter' break end
         end
         if t == 'splitter' and (e.splitter_filter or e.splitter_input_priority ~= 'none' or e.splitter_output_priority ~= 'none') then kept[#kept+1] = 'a filter or priority' end
+        if t == 'assembling-machine' and e.mirroring then kept[#kept+1] = 'a mirrored layout' end
         if e.quality.name ~= 'normal' then kept[#kept+1] = e.quality.name .. ' quality' end
         if t == 'logistic-container' then
           local s = e.get_logistic_sections()
@@ -332,22 +333,25 @@ export async function robotRemove(h: GhostHands, o: RobotRemoveOptions): Promise
     // ----- watch the robots -----
     let open = wanted.filter((w) => { const p = book.get(w.key); return p && p.done === undefined; });
     const end = Date.now() + (o.watchSeconds ?? WATCH_SECONDS) * 1000;
+    /** Still standing, so true; else the robots have taken it: counted, and owed a new ghost when it was a turn. */
+    const stands = (w: Want, is: Info | undefined) => {
+      if (is && !is.ghost) return true;
+      gone.push(spot(w.at)); removed.push({ name: w.at.name, x: w.at.x, y: w.at.y });
+      const p = book.get(w.key)!;
+      taken.add(w.key);
+      if (p.turn) redraw.push(p.turn); else finish(w.key);
+      return false;
+    };
     for (;;) {
       const is = await readInfo(h, open.map((w) => w.at));
-      open = open.filter((w, i) => {
-        if (is[i] && !is[i]!.ghost) return true;
-        gone.push(spot(w.at)); removed.push({ name: w.at.name, x: w.at.x, y: w.at.y });
-        const p = book.get(w.key)!;
-        taken.add(w.key);
-        if (p.turn) redraw.push(p.turn); else finish(w.key);
-        return false;
-      });
+      open = open.filter((w, i) => stands(w, is[i]));
       if (!open.length || Date.now() >= end) break;
       await guard(); await wait(1000);
     }
     const is = await readInfo(h, open.map((w) => w.at));
     open.forEach((w, i) => {
-      if (is[i]?.marked) marked.push(spot(w.at));
+      if (!stands(w, is[i])) return; // gone since the look before
+      if (is[i]!.marked) marked.push(spot(w.at));
       else { refused.push(`${spot(w.at)}: it has no cross`); book.delete(w.key); }
     });
     res.ok = true;

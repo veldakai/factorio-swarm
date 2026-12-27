@@ -3307,7 +3307,7 @@ team, ordered from the map. Code: `rig/src/routines/robot-remove.ts`, `agent/src
 | turret, wall, roboport, silo, landing pad, reactor, pole | unless `reason` names it |
 | a chest with content | told once; the same call within 2 minutes acts |
 | a turn of what cannot be turned; a recipe that is unknown, locked or not for this machine | |
-| a redraw of a thing with modules, filters, splitter priority, other quality, chest requests or circuit wires, or of an underground, loader, rail or non-square thing turned a quarter | taking it down without a redraw stays allowed; R on the map is still tried, and a thing it does not turn stays |
+| a redraw of a mirrored machine, or of a thing with modules, filters, splitter priority, other quality, chest requests or circuit wires, or of an underground, loader, rail or non-square thing turned a quarter | taking it down without a redraw stays allowed; R on the map is still tried, and a thing it does not turn stays |
 | a turn of a thing somebody marked already | asked of the team like any other |
 | what `pick_up_entity` asks about: a teammate's claim, boilers, machines that would stand | as there |
 
