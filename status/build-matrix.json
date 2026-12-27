@@ -3530,7 +3530,7 @@
           "title": "Parked orders wake only on arrival; an order can hold team jobs back; rebuild jobs never walk past nests",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "order comes first: fewer side turns, rests, blocked text, rebuild by robots"
+          "note": "review fixes: mending, claims, requests, nest rule"
         }
       ]
     },
