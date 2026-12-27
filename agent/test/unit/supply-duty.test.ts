@@ -363,3 +363,17 @@ test('the packs in store: only of science, only a fresh reading of this game', (
   assert.deepEqual(storedPacks(dir, 'other', 'nauvis', 1000), {});
   assert.deepEqual(storedPacks(dir, 'g', 'vulcanus', 1000), {});
 });
+
+test('a stocked science pack that no lab used is on the page, without a warning', async () => {
+  const dir = tmp(), said: string[] = [], stock: Record<string, number> = { 'utility-science-pack': 918 };
+  const duty = supplyDuty({
+    agent: 'a', dir, game: 'g', surface: () => 'nauvis', tick: async () => 0, now: () => 1000,
+    board: { claimFuel: async (_by, keys) => keys, message: async (_f, _t, text) => { said.push(text); return {} as never; } },
+    rows: async () => [],
+    store: async (items) => Object.fromEntries(items.map((i) => [i, stock[i] ?? 0])),
+  });
+  await duty.watch();
+  assert.equal(storedPacks(dir, 'g', 'nauvis', 1000)['utility-science-pack'], 918);
+  assert.deepEqual(said, []);
+  assert.deepEqual((duty.table() as { rows: unknown[] }).rows, []);
+});

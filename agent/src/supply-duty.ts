@@ -4,7 +4,7 @@
 // over a restart. The fall alarm (fall-duty.ts) speaks when a product is already less made; this speaks while the store still lasts.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Recipe } from '../../rig/src/gamedata.ts';
+import { loadGameData, type Recipe } from '../../rig/src/gamedata.ts';
 import type { Board } from './board.ts';
 import { HELD_MAX, heldText, type Held } from './held-makers.ts';
 import type { ToolRegistry, ToolResult } from './tools.ts';
@@ -125,7 +125,10 @@ export function supplyDuty(o: SupplyOptions) {
     // told fuel stays looked at when nothing uses it any more: reactors that went out use no fuel
     const idle = (read(surface)?.said[POWER_FUEL]?.step ?? 0) > 0 && !used.some((r) => r.item === POWER_FUEL)
       ? [{ item: POWER_FUEL, made: flows.find((r) => r.item === POWER_FUEL)?.made ?? 0, used: 0 }] : [];
-    const store = await o.store([...used, ...idle].map((r) => r.item));
+    // the page keeps the store of every science pack, used or not: the research duty reads it (storedPacks)
+    const listed = new Set([...used, ...idle].map((r) => r.item));
+    const packs = [...new Set(Object.values(loadGameData().recipes).flatMap((r) => r.results.map((p) => p.name)))].filter((n) => n.endsWith('-science-pack') && !listed.has(n));
+    const store = await o.store([...listed, ...packs]);
     if (surface !== o.surface()) return;
     const tick = await o.tick();
     if (surface !== o.surface()) return;
@@ -177,7 +180,9 @@ export function supplyDuty(o: SupplyOptions) {
       }
     })().catch(() => undefined);
     late = !(await within(looks, ms));
-    const keep = () => write(surface, { game: o.game, agent: o.agent, at, rows, said, held });
+    // unused packs join the page only: nothing above warns of them
+    const unused = packs.flatMap((item) => (store?.[item] === undefined ? [] : [{ item, made: flows.find((r) => r.item === item)?.made ?? 0, used: 0, store: store[item]! }]));
+    const keep = () => write(surface, { game: o.game, agent: o.agent, at, rows: [...rows, ...unused], said, held });
     // An overdue look still has the agent's hands (it drags and closes the map): the message goes out, then its end is awaited, also
     // when nothing is said or the message fails. late stays true: no further group is started.
     try {
@@ -213,7 +218,7 @@ export function supplyDuty(o: SupplyOptions) {
     const p = read(o.surface());
     if (!p) return undefined;
     const left = (r: SupplyRow) => minutesLeft(r) ?? Infinity;
-    const rows = p.rows.filter((r) => r.store !== undefined).sort((a, b) => left(a) - left(b)).slice(0, ROWS);
+    const rows = p.rows.filter((r) => r.store !== undefined && (r.used > 0 || !r.item.endsWith('-science-pack'))).sort((a, b) => left(a) - left(b)).slice(0, ROWS);
     return { read_minutes_ago: Math.round((now() - p.at) / 60_000), rows: rows.map((r) => ({ item: r.item, made: r.made, used: r.used, store: r.store, minutes_left: minutesLeft(r) === undefined ? 'not falling' : Math.floor(left(r)) })) };
   }
 
