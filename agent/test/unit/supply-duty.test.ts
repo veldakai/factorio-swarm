@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -205,24 +206,52 @@ test('the line of a short item says the full makers first; the pack that science
   assert.equal(duty.held('rocket-fuel'), undefined); // old
 });
 
-test('a look that never answers: the message goes out at the deadline, without words about the makers', async () => {
-  const dir = tmp(), said: string[] = [];
-  let late = () => false, shortAsked = 0;
+/** A look that ends when the gate is opened; late is what the duty last told it. */
+function gate() {
+  let open = () => {};
+  const g = { late: () => false, open: () => open(), wait: (late: () => boolean) => { g.late = late; return new Promise<undefined>((done) => { open = () => done(undefined); }); } };
+  return g;
+}
+
+test('a look past the deadline: the message goes out, and watch() returns only when the look has ended', async () => {
+  const dir = tmp(), said: string[] = [], looked: string[] = [], g = gate();
+  let done = false;
   const duty = supplyDuty({
     agent: 'a', dir, game: 'g', surface: () => 'nauvis', tick: async () => 0, lookMs: 30,
     board: { claimFuel: async (_b, keys) => keys, message: async (_f, _t, text) => { said.push(text); return {} as never; } },
-    rows: async () => [{ item: 'calcite', made: 0, used: 14 }],
-    store: async () => ({ calcite: 235 }),
-    held: (_item, l) => { late = l; return new Promise<never>(() => {}); },
-    short: async () => (shortAsked++, 'automation-science-pack'),
+    rows: async () => [{ item: 'calcite', made: 0, used: 14 }, { item: 'coal', made: 0, used: 14 }],
+    store: async () => ({ calcite: 235, coal: 240 }),
+    held: async (item, late) => { looked.push(item); return item === 'calcite' ? g.wait(late) : undefined; },
   });
-  const t0 = Date.now();
-  await duty.watch();
-  assert.ok(Date.now() - t0 < 2000);
+  const watching = duty.watch().then(() => { done = true; });
+  await sleep(150); // well past the deadline and twice it
   assert.equal(said.length, 1);
   assert.match(said[0]!, /^Running out: calcite on nauvis: 235 in store/);
-  assert.equal(late(), true, 'the look is told to stop');
-  assert.equal(shortAsked, 0, 'no second look beside one that still runs');
+  assert.equal(g.late(), true, 'the look is told to stop');
+  assert.equal(done, false);
+  g.open();
+  await watching;
+  assert.deepEqual(looked, ['calcite'], 'no further item is looked at');
+});
+
+test('the look at the pack past its deadline: it is told to stop, and watch() returns only when it has ended', async () => {
+  const dir = tmp(), g = gate();
+  let done = false;
+  const duty = supplyDuty({
+    agent: 'a', dir, game: 'g', surface: () => 'nauvis', tick: async () => 0, lookMs: 30,
+    board: { claimFuel: async (_b, keys) => keys, message: async () => ({}) as never },
+    rows: async () => [{ item: 'calcite', made: 0, used: 14 }],
+    store: async () => ({ calcite: 235 }),
+    held: async (item, late) => (item === 'calcite' ? undefined : g.wait(late)),
+    short: async () => 'automation-science-pack',
+  });
+  const watching = duty.watch().then(() => { done = true; });
+  await sleep(150);
+  assert.equal(g.late(), true);
+  assert.equal(done, false);
+  g.open();
+  await watching;
+  assert.equal(duty.held('automation-science-pack'), undefined);
 });
 
 test('the pack that science names is looked at after the message', async () => {

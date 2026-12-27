@@ -23,7 +23,7 @@ export const SWING = 0.95;
 export const EMPTY_MIN = 5, EMPTY_MS = 30 * 60_000;
 /** The makers of the pack that science names are looked at again after this. */
 export const SHORT_MS = 9 * 60_000;
-/** All the looks at the makers before a message get this long together; so does the one after it. */
+/** The message waits this long for all the looks at the makers together; so long the one after it gets before it is told to stop. */
 export const LOOK_MS = 8000;
 /** A reading older than this says nothing of now: of another planet, and for how long a store stayed low. */
 export const OLD_MS = 15 * 60_000;
@@ -147,20 +147,25 @@ export function supplyDuty(o: SupplyOptions) {
       }
     })().catch(() => undefined);
     late = !(await within(looks, ms));
-    if (surface !== o.surface()) return;
-    if (told.length) {
-      const made = new Set(flows.filter((r) => r.made > 0).map((r) => r.item));
-      const text = told.map(({ row, min }) => {
-        const stops = o.stops?.(row.item, made) ?? [];
-        return `${row.item} on ${surface}: ${makers.get(row.item) ?? ''}${num(row.store!)} in store in all nets and chests, makes ${num(row.made)}, uses ${num(row.used)} a minute, ${Math.floor(min)} min left${stops.length ? `; then ${stops.join(', ')} stop` : ''}.${elsewhere(row.item, surface)}`;
-      }).join(' ');
-      await o.board.message(o.agent, 'all', `${told.some((t) => t.step === 2) ? 'Running out now' : 'Running out'}: ${text}`, await o.tick(), true);
-      for (const t of told) said[t.row.item] = { ...said[t.row.item]!, step: t.step, at, ...(t.step === 2 ? { urgent: at } : {}) };
-    }
     const keep = () => write(surface, { game: o.game, agent: o.agent, at, rows, said, held });
-    keep();
-    // the message is out: an overdue look is given as long again to close the map, then the pack that science names is looked at
-    if (late && !(await within(looks, ms))) return;
+    // An overdue look still has the agent's hands (it drags and closes the map): the message goes out, then its end is awaited, also
+    // when nothing is said or the message fails. late stays true: no further group is started.
+    try {
+      if (surface !== o.surface()) return;
+      if (told.length) {
+        const made = new Set(flows.filter((r) => r.made > 0).map((r) => r.item));
+        const text = told.map(({ row, min }) => {
+          const stops = o.stops?.(row.item, made) ?? [];
+          return `${row.item} on ${surface}: ${makers.get(row.item) ?? ''}${num(row.store!)} in store in all nets and chests, makes ${num(row.made)}, uses ${num(row.used)} a minute, ${Math.floor(min)} min left${stops.length ? `; then ${stops.join(', ')} stop` : ''}.${elsewhere(row.item, surface)}`;
+        }).join(' ');
+        await o.board.message(o.agent, 'all', `${told.some((t) => t.step === 2) ? 'Running out now' : 'Running out'}: ${text}`, await o.tick(), true);
+        for (const t of told) said[t.row.item] = { ...said[t.row.item]!, step: t.step, at, ...(t.step === 2 ? { urgent: at } : {}) };
+      }
+      keep();
+    } finally {
+      await looks;
+    }
+    // then the pack that science names is looked at
     late = false;
     const pack = (async () => {
       const short = await o.short?.();
@@ -169,6 +174,7 @@ export function supplyDuty(o: SupplyOptions) {
       if (!late && surface === o.surface()) keep();
     })();
     late = !(await within(pack, ms));
+    await pack; // an overdue look ends before the agent goes on
   }
 
   /** The last reading of this planet, the shortest first; undefined: there is none. */
