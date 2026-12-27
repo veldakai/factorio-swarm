@@ -10,7 +10,7 @@ import type { Life } from '../../../rig/src/senses.ts';
 import { Board } from '../../src/board.ts';
 import { runCharter, type TaskHooks } from '../../src/driver.ts';
 import { rememberBody, type DeadBody } from '../../src/bodies.ts';
-import { DEATH_KIND, DEATH_LINE_TICKS, causeOf, deathChat, deathLine, makeDeathWatch, type DeathFact } from '../../src/death.ts';
+import { DEATH_KIND, DEATH_LINE_TICKS, causeOf, deathChat, diedNear, deathLine, makeDeathWatch, type DeathFact } from '../../src/death.ts';
 import type { Charter } from '../../src/goals.ts';
 import { Team } from '../../src/team.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -236,4 +236,18 @@ test('driver: a respawn that never comes without stay ends the run with a clear 
   assert.equal(r.models, 1);
   assert.equal(r.out.outcome, 'stopped');
   assert.match(String((r.out as any).detail ?? JSON.stringify(r.out)), /respawn did not come within 30 s/);
+});
+
+test('a body in reach of a nest is not to be fetched on foot; the death is kept for the walks', async () => {
+  const fact = { tick: 100, at: { x: -307, y: 57 }, enemies: {}, cause: '', corpse: { x: -307, y: 57 }, nest: { x: -280, y: 73, label: 'spawner' } } as DeathFact;
+  const line = deathLine(fact, 160);
+  assert.match(line, /in reach of a spawner at -280, 73: do not fetch it on foot/);
+  assert.doesNotMatch(line, /take_from/);
+  const w = sim(), { memory, watch } = watchOf(w, (() => { const m = biters(); m.remember('threats', 'me', { nests: [{ x: 30, y: -60, worm: false }] }, { tick: 50, wall: 0 }); return m; })());
+  await watch.probe();
+  w.die();
+  const d = (await watch.probe())!;
+  assert.deepEqual(d.nest, { x: 30, y: -60, label: 'spawner' });
+  await watch.recover(d);
+  assert.equal(diedNear(memory, [d.at]).length, 1);
 });

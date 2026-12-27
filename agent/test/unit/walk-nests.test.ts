@@ -414,3 +414,34 @@ test('repeated refused walks: the same nest is looked at again only after 5 game
   assert.equal(w.maps(), 12);
   w.end();
 });
+
+test('the deaths on gleba: refused, called again it walks; after a death there calling again does not pass, elsewhere and after an hour it does', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  const nest = { x: -280, y: 73, worm: false }, to = { x: -288, y: 38 };
+  const fresh = () => { const w = world({ nests: [nest], from: { x: -200, y: 0 } }); w.memory.moveTo('gleba'); w.memory.remember('threats', 'me', { lines: [], radius: 320, nests: [nest] }, { tick: 50, wall: 0 }); return w; };
+  const die = (w: ReturnType<typeof world>, surface: string, ago: number) => w.memory.remember(DEATH_KIND, 'past', [{ x: -307, y: 57, surface, at: Date.now() - ago }], { tick: 900, wall: 0 });
+  const go = async (w: ReturnType<typeof world>) => await walkTo.run(w.p as Hands, { ...to }) as any;
+
+  const w = fresh();
+  assert.match((await go(w)).reason, /If you must go there, call again$/);
+  assert.equal((await go(w)).ok, true, 'no death: the second call passes');
+  w.end();
+
+  const d = fresh();
+  await go(d);
+  die(d, 'gleba', 5 * 60_000);
+  const r = await go(d);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /you died once near there, last 5 min ago, so calling again does not pass: place gun or laser turrets/);
+  assert.equal((await go(d)).ok, false);
+  assert.equal(await allowed(d.memory, to), undefined, 'the walk itself does not take it either');
+  d.end();
+
+  for (const [surface, ago] of [['nauvis', 5 * 60_000], ['gleba', 60 * 60_000]] as const) {
+    const o = fresh();
+    die(o, surface, ago);
+    await go(o);
+    assert.equal((await go(o)).ok, true, surface);
+    o.end();
+  }
+});

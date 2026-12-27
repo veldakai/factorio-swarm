@@ -4,11 +4,19 @@
 import { contentsText, rememberBody, type DeadBody } from './bodies.ts';
 import { deathLine as deathSaid } from './chat-words.ts';
 import { HOME } from '../../rig/src/place.ts';
+import { knownNests, label, nestNear } from './losses-nests.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Life, Pos } from '../../rig/src/senses.ts';
 
 /** Memory kind and key of the last death. */
 export const DEATH_KIND = 'death';
+/** Under the same kind (it goes to every surface): the places of the deaths of the last DIED_MS, key 'past'. */
+export type Died = Pos & { surface: string; /** Wall clock, ms. */ at: number };
+export const DIED_MS = 60 * 60_000, DIED_TILES = 80;
+const diedList = (memory: Memory, now: number): Died[] => (memory.recall<Died[]>(DEATH_KIND, 'past', { tick: 0, wall: 0 })?.value ?? []).filter((d) => now - d.at < DIED_MS);
+/** The agent's own deaths on this surface within DIED_TILES of any of these places, in the last DIED_MS. */
+export const diedNear = (memory: Memory, places: Pos[], now = Date.now()): Died[] =>
+  diedList(memory, now).filter((d) => d.surface === memory.surface && places.some((p) => Math.hypot(d.x - p.x, d.y - p.y) <= DIED_TILES));
 /** Memory kind of what a fight saw last (fight-tool.ts noteFoes). */
 export const FOES_KIND = 'foes';
 /** The longest wait for the respawn (the game's countdown is about 10 s). */
@@ -20,7 +28,7 @@ export const DEATH_LINE_TICKS = 30 * 3600;
 
 export type DeathFact = {
   tick: number; at: Pos; /** Where, when not on Nauvis. */ surface?: string; /** Enemies the agent's own last look near the place showed: name to count (empty: none seen). */ enemies: Record<string, number>; /** Seconds from that look to the death. */ enemiesAgeS?: number; cause: string;
-  /** Where the corpse with the items lies, when one was seen. */ corpse: Pos | null; /** What the bag held when it was last read before the death. */ holds?: Record<string, number>; /** Seconds from the death to the new character. */ respawnS?: number;
+  /** Where the corpse with the items lies, when one was seen. */ corpse: Pos | null; /** What the bag held when it was last read before the death. */ holds?: Record<string, number>; /** A known nest or worm the corpse lies in reach of. */ nest?: Pos & { label: string }; /** Seconds from the death to the new character. */ respawnS?: number;
 };
 
 /** What the death watch needs from the player. ready() settles the view (nothing held, no window open) as a reload does. bag(): the bag is read
@@ -73,6 +81,8 @@ export function deathLine(f: DeathFact | undefined, nowTick: number, here: strin
   const far = f.corpse && here === there && now.from ? `${Math.round(Math.hypot(now.from.x - f.corpse.x, now.from.y - f.corpse.y))} tiles from you` : '', holds = f.holds && contentsText(f.holds);
   const held = f.corpse && (holds || far) ? ` It ${[holds && `holds ${holds}`, far && `is ${far}`].filter(Boolean).join(' and it ')}.` : '';
   const items = now.emptied ? ' The corpse with your items is empty or gone by now.'
+    : f.corpse && here === there && f.nest
+    ? ` The corpse with your items lies at ${at(f.corpse)}, in reach of a ${f.nest.label} at ${at(f.nest)}: do not fetch it on foot. Bodies do not vanish in this game, so take it once the nest is cleared or turrets stand there, and get new equipment here.${held}`
     : f.corpse && here !== there
     ? ` The corpse with your items lies at ${at(f.corpse)} on ${there}, and you are on ${here} now: it cannot be reached on foot. Leave it unless you travel to ${there} anyway, and get new equipment here.${held}`
     : f.corpse
@@ -129,7 +139,8 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
     const tick = c?.tick ?? l.tick;
     const seen = seenEnemies(o.memory, place, tick);
     const enemies = seen?.enemies ?? {}, holds = c && fallen.find((b) => b.tick === c.tick)?.items;
-    return { tick, at: place, ...(o.memory.surface === HOME ? {} : { surface: o.memory.surface }), enemies, ...(seen ? { enemiesAgeS: seen.ageS } : {}), cause: causeOf(enemies, seen?.ageS), corpse: c?.position ?? null, ...(holds ? { holds } : {}) };
+    const nest = c && nestNear(c.position, knownNests(o.memory));
+    return { ...(nest ? { nest: { x: nest.x, y: nest.y, label: label(nest) } } : {}), tick, at: place, ...(o.memory.surface === HOME ? {} : { surface: o.memory.surface }), enemies, ...(seen ? { enemiesAgeS: seen.ageS } : {}), cause: causeOf(enemies, seen?.ageS), corpse: c?.position ?? null, ...(holds ? { holds } : {}) };
   };
 
   return {
@@ -173,6 +184,7 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
       const clock = { tick: await o.clock.tick().catch(() => d.tick), wall: Date.now() };
       o.memory.forget('inventory', 'me'); // the bag is gone: what was remembered of it is void
       o.memory.remember(DEATH_KIND, 'me', fact, clock);
+      o.memory.remember(DEATH_KIND, 'past', [...diedList(o.memory, now()), { ...d.at, surface: d.surface ?? HOME, at: now() }].slice(-20), clock);
       for (const b of fallen) rememberBody(o.memory, b);
       if (fallen.length) void o.share?.().catch(() => undefined); // a busy board: the next look at the bodies puts them there
       fallen = [];
