@@ -11,6 +11,7 @@ import { loadClient, sockPath } from '../../rig/src/client.ts';
 import { parseRunArgs, type RunArgs } from './args.ts';
 import { Budget, costUsd, type BudgetHold } from './budget.ts';
 import { callTool, runTask, type Outcome, type RunTaskOptions } from './loop.ts';
+import { Refusals } from './refusals.ts';
 import type { Model } from './model.ts';
 import { claudeFor, type Claude } from './billing.ts';
 import { TwoModels } from './two-models.ts';
@@ -620,6 +621,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       });
       await fighter.start(); // before any turn
     }
+    const refusals = new Refusals(); // across the tasks of this run
     const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
       const first = resumeNote; resumeNote = undefined; // the first prompt after a resume says so, once
       keeper?.setDoing({ goal: goal.split('\n')[0], finished: false });
@@ -634,6 +636,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), playbookChars: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].reduce((n, p) => n + p.body.length, 0), model,
       tools: askedBeforeFinish(namesStore(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
+      refusals,
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),

@@ -1,6 +1,7 @@
 // The agent loop: one task, run by calling the model and executing its tool calls one after another.
 // Every model call is preceded by a budget check and every wait has a timeout. The result is a structured
 // outcome, never a silent stop.
+import type { Refusals } from './refusals.ts';
 import { costUsd, type Budget } from './budget.ts';
 import { contextMeter } from './context.ts';
 import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelErrorKind, type ModelResponse, type ToolUseBlock } from './model.ts';
@@ -64,6 +65,8 @@ export type RunTaskOptions = {
   /** Called once after every model call that the beforeStep text went into: ok is true when the call completed, false when it failed or ran out of time. Never throws into the run. */
   afterModel?: (ok: boolean, tools?: string[]) => Promise<void> | void;
   /** A line is owed a chat answer (agent/src/ears.ts). owed(): the one-line instruction, or nothing. clear(): close what may block typing. settle(said): the answer was typed (or not). chatFailed(): a chat call of the work step failed. */
+  /** The calls refused lately, one per agent run (refusals.ts): a repeated refusal says so in its answer. */
+  refusals?: Refusals;
   followUp?: { owed: () => string | undefined; clear?: () => Promise<void>; settle: (said: boolean) => Promise<void>; chatFailed?: () => void };
   /** Self-defence (agent/src/self-defence.ts): watches during every tool and model call, and shoots back without asking the model. */
   defence?: Defence;
@@ -479,7 +482,7 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
   const tool = o.tools.get(call.name);
   if (tool?.routine) span.setAttributes({ 'swarm.routine.name': tool.routine.name, 'swarm.routine.version': tool.routine.version });
   if (TRANSFERS.has(call.name)) (o.hands as CostedHands).transferCost?.(); // what coded work before this call took is not its cost
-  let result: ToolResult;
+  let result: ToolResult, cutOff = false;
   if (!tool) result = { ok: false, reason: `unknown tool "${call.name}"` };
   else {
     const bad = validateInput(tool.input_schema, call.input);
@@ -497,6 +500,7 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
           return c.why;
         }
         result = c.result;
+        cutOff = !!c.why;
       } catch (e) {
         const m = e instanceof Error ? e.message : String(e);
         result = { ok: false, reason: m.startsWith('you are dead') || e instanceof BoardBusy ? m : `tool crashed: ${m}` }; // a death is a state of the game, not a crash; nor is a board others are using
@@ -504,11 +508,14 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
     }
   }
   span.setAttributes({ 'swarm.tool.ok': result.ok, ...(result.ok ? {} : { 'swarm.tool.reason': result.reason }) });
+  // A call an alarm or the clock cut off was not refused.
+  const again = !cutOff ? o.refusals?.note(call.name, call.input as Record<string, unknown>, result) : undefined;
+  if (again) span.setAttributes({ 'swarm.tool.again': again });
   const cost = TRANSFERS.has(call.name) ? (o.hands as CostedHands).transferCost?.() : undefined;
   if (cost) span.setAttributes(Object.fromEntries(Object.entries(cost).map(([k, v]) => [`swarm.transfer.${k}`, v])));
   span.setStatus(result.ok ? 'OK' : 'ERROR', result.ok ? undefined : result.reason);
   span.end();
-  let text = JSON.stringify(result);
+  let text = JSON.stringify(again ? { ...result, again } : result);
   let failed = !result.ok;
   if (text.length > MAX_RESULT_CHARS) {
     const cut = shortened(text, MAX_RESULT_CHARS);
