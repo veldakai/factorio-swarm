@@ -3476,7 +3476,14 @@
           "title": "Labs stood for want of a pack and the research duty did not put a runnable research first",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "finding why the research duty did not reorder"
+          "note": "review of 2705f17..f421f41"
+        },
+        {
+          "id": "research-order-stood-2",
+          "title": "The supply page records the store of every science pack, used or not",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "record store counts for every science pack on the supply page"
         }
       ]
     },

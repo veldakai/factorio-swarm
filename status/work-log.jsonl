@@ -2121,3 +2121,5 @@
 {"at":"2026-12-27T14:57:30.898Z","item":"supply-warning-repeat-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of the fuel-only repeat"}
 {"at":"2026-12-27T14:58:49.360Z","item":"supply-warning-repeat-3","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"Fuel alarm only during a real shortage; look-back ignores fuel prefix"}
 {"at":"2026-12-27T15:36:22.004Z","item":"research-order-stood-1","phase":"build","agent":"rig-typescript-builder","model":"claude-sonnet-5-6","note":"finding why the research duty did not reorder"}
+{"at":"2026-12-27T15:45:30.903Z","item":"research-order-stood-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 2705f17..f421f41"}
+{"at":"2026-12-27T15:47:25.120Z","item":"research-order-stood-2","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"record store counts for every science pack on the supply page"}
