@@ -458,7 +458,7 @@ export const BOARD_PROMPT = boardPrompt('norm');
 
 /** Everything one agent needs to use the board: the guarded registry with the board tools, and a hook for the prompt. */
 export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
-  const tools = guardTools(notesCarries(notesTurrets(sharesChests(refusingIdleWait(followsOrders(tellsMachines(travelsOnOrder(reg, board, agent), board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent), board, agent), board, agent);
+  const tools = guardTools(notesCarries(notesTurrets(sharesChests(refusingIdleWait(followsOrders(keepsOrderWork(tellsMachines(travelsOnOrder(reg, board, agent), board, agent), board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent), board, agent), board, agent);
   const rebuild = guardTools(new ToolRegistry().add(withReason(rebuildTool(board, agent))), board, agent).get('rebuild_losses')!; // it builds, so it is guarded too
   tools.add(rebuild, ...boardTools(board, agent, gameTick, own));
   let lastSummary = '', lastMessage = 0, lastMade = Date.now() - NEWS_MS;
@@ -584,6 +584,20 @@ function notesTurrets(reg: ToolRegistry, board: Board, agent: string): ToolRegis
       try {
         return (r = await (tool.run as (...a: unknown[]) => Promise<ToolResult>)(h, i, ...rest));
       } finally { await note(h, tool.name, i, r).catch(() => undefined); } // a note that fails costs a look, not the call
+    } });
+  }
+  return out;
+}
+
+/** The same tools; a call that acted and was answered ok is kept on the order it belongs to (Board.orderCall). */
+function keepsOrderWork(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
+  const out = new ToolRegistry();
+  for (const spec of reg.specs()) {
+    const tool = reg.get(spec.name)!;
+    out.add(effectOf(tool) === 'read' ? tool : { ...tool, async run(h, i, ...rest) {
+      const r = await (tool.run as (...a: unknown[]) => Promise<ToolResult>)(h, i, ...rest);
+      if (r.ok) await board.orderCall(agent, tool.name, i, r).catch(() => undefined); // the record is a hint, never a reason to fail the call
+      return r;
     } });
   }
   return out;

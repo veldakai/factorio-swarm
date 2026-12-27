@@ -149,6 +149,8 @@ export type DriverOptions = {
   orderEnded?: (id: string, claim: FinishClaim, text: string, /** What the order waits for after it. */ needs: NeedRule) => Promise<unknown>;
   /** What this order (its plan id) waits for by its last task (Board.need). */
   orderNeed?: (id: string) => Need | undefined;
+  /** What was done on this order (its plan id) before, as one line (Board.workedNote). */
+  orderWorked?: (id: string) => string | undefined;
   /** A task for this order begins (its plan id), or has ended (undefined): Board.orderRunning. */
   orderRunning?: (id?: string) => Promise<unknown>;
   /** The notes on this order (its plan id) on the board, the newest last: what its tasks reported. */
@@ -667,11 +669,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return Number(pace.tried(x)) - Number(pace.tried(y)) || Number(urgentOrder(y)) - Number(urgentOrder(x)) || pace.nth(x) - pace.nth(y) || newer(y) - newer(x);
   };
   const placeNote = (x: string): string => { const line = o.orderPlace?.(idOf(x)); return line ? ` ${line}` : ''; };
+  const workedNote = (x: string): string => { const line = o.orderWorked?.(idOf(x)); return line ? ` ${line}` : ''; };
   /** Only the next order to do is given whole, so a task's text does not carry every long order. */
   const firstJobs = async (): Promise<string[]> => {
     const texts = await awake((await orderTexts()).map((x) => (ordersSeen.add(x), knownOrders.add(x), x))), next = [...texts].sort(byWork(texts))[0];
     const shown = (x: string): string => (x === next || headline(x) === x ? JSON.stringify(x) : JSON.stringify(headline(x)) + ' (read the whole order with board_list before you do it)');
-    return texts.map((x) => `${FIRST_JOB}, from the owner's side: ${shown(x)}.${placeNote(x)} Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
+    return texts.map((x) => `${FIRST_JOB}, from the owner's side: ${shown(x)}.${placeNote(x)}${x === next ? workedNote(x) : ''} Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
   };
   /**
    * The project (projects.ts) or review of this agent, for an agent without an order it could work now: it takes the
@@ -1011,7 +1014,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const begun = Date.now();
     workingOrder = text;
     let refused = false; // once per task; never after a wait named a newer order, which the task has to end for
-    const r = await modelTurn('help', [`${await identity()}${ORDER_TASK}: ${JSON.stringify(text)}.${placeNote(text)}${doubt}${goOnText(notes, several, waits.startsWith(FIRST))}${waits} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for, the one thing that must come first in waits_for: it stays open. If it is only not finished yet, status goes_on.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
+    const r = await modelTurn('help', [`${await identity()}${ORDER_TASK}: ${JSON.stringify(text)}.${placeNote(text)}${workedNote(text)}${doubt}${goOnText(notes, several, waits.startsWith(FIRST))}${waits} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for, the one thing that must come first in waits_for: it stays open. If it is only not finished yet, status goes_on.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
       { attributes: { 'swarm.order': id }, order: text, onNamed: () => { refused = true; }, finish: (claim, step, maxSteps) => { const no = refused ? undefined : refuseBlocked(text, claim, step, maxSteps); refused ||= !!no; return no; } }).finally(() => { workingOrder = undefined; return running(); });
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
