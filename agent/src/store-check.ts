@@ -5,13 +5,12 @@
 // of one task or order in that time anything is: a wrong store number never traps an agent.
 import fs from 'node:fs';
 import path from 'node:path';
-import { HAND } from '../../rig/src/craft-why.ts';
 import type { Recipe } from '../../rig/src/gamedata.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { namedItems } from './chests.ts';
 import { inStore, lastStore, storeLine } from './store.ts';
 import { OLD_MS } from './supply-duty.ts';
-import { FINISH_TOOL, ToolRegistry, type Hands, type ToolResult } from './tools.ts';
+import { BY_HAND, FINISH_TOOL, ToolRegistry, type Hands, type ToolResult } from './tools.ts';
 
 export const AGAIN_MS = 10 * 60_000;
 /** Asked for when the report gives no number. */
@@ -86,7 +85,7 @@ export function storeCheck(o: StoreCheckOptions) {
     });
     const crafted = items.flatMap((i) => {
       const r = recipes[i];
-      if (have(i) > 0 || !r?.categories.some((c) => HAND.has(c)) || !r.ingredients.length || r.ingredients.some((g) => g.fluid || have(g.name) < g.amount)) return [];
+      if (have(i) > 0 || !r?.categories.some((c) => BY_HAND.has(c)) || !r.ingredients.length || r.ingredients.some((g) => g.fluid || have(g.name) < g.amount)) return [];
       const each = r.results.find((p) => p.name === i)?.amount || 1;
       const times = Math.min(CRAFTS, Math.ceil((named.get(i) ?? SOME) / each), ...r.ingredients.map((g) => Math.floor((have(g.name) + bag(g.name)) / g.amount)));
       const fetch = r.ingredients.filter((g) => bag(g.name) < g.amount * times).map((g) => `bag_request ${g.name} ${g.amount * times}`);

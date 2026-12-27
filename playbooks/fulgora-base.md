@@ -1,6 +1,6 @@
 ---
 name: fulgora-base
-version: 2
+version: 3
 description: "Load when you stand on Fulgora, or pack for it: the first base there step by step, up to electromagnetic science and the silo for the way home; lightning, power for the dark, cargo of three rockets."
 applies: starter-base-60, builder
 ---

@@ -42,6 +42,12 @@ test('a fluid with several recipes, hand crafting, and scrap', async () => {
   assert.deepEqual((await look('holmium-ore')).recipes.map((r: any) => [r.recipe, r.made_in.includes('recycler')]), [['scrap-recycling', true]]);
 });
 
+test('advanced-crafting is for machines only: no hands for it, hands for plain crafting', async () => {
+  const hands = async (item: string) => (await look(item)).recipes.find((r: any) => r.recipe === item).made_in.includes('your own hands (craft)');
+  for (const item of ['engine-unit', 'electromagnetic-plant', 'cryogenic-plant']) assert.equal(await hands(item), false, item);
+  assert.equal(await hands('iron-gear-wheel'), true);
+});
+
 test('an unknown name is refused; a thing nothing makes says so', async () => {
   assert.equal((await look('holmium plate')).ok, false);
   const s = await look('scrap');

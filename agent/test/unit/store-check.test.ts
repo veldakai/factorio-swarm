@@ -10,7 +10,7 @@ import { AGAIN_MS, storeCheck } from '../../src/store-check.ts';
 import { ToolRegistry, type Hands, type Tool } from '../../src/tools.ts';
 
 const recipe = (name: string, ingredients: [string, number][], category = 'crafting'): Recipe => ({ name, categories: [category], time: 1, ingredients: ingredients.map(([n, amount]) => ({ name: n, amount })), results: [{ name, amount: 1 }] }) as Recipe;
-const recipes = Object.fromEntries([recipe('pipe', [['iron-plate', 1]]), recipe('pipe-to-ground', [['pipe', 10], ['iron-plate', 5]]), recipe('iron-plate', [['iron-ore', 1]], 'smelting'), recipe('electric-mining-drill', [['iron-plate', 17]]), recipe('processing-unit', [['electronic-circuit', 20]])].map((r) => [r.name, r]));
+const recipes = Object.fromEntries([recipe('pipe', [['iron-plate', 1]]), recipe('pipe-to-ground', [['pipe', 10], ['iron-plate', 5]]), recipe('iron-plate', [['iron-ore', 1]], 'smelting'), recipe('electric-mining-drill', [['iron-plate', 17]]), recipe('processing-unit', [['electronic-circuit', 20]]), recipe('engine-unit', [['iron-plate', 1]], 'advanced-crafting')].map((r) => [r.name, r]));
 
 const JUNO = 'the pipe needs 8 more pipe-to-ground and no iron plates are in my bag';
 const OTTO = 'the electric option needs 17 drills and 6 poles and I have 4 iron plates';
@@ -50,6 +50,10 @@ test('an item not in store, a smelted one and a text without an item name are ac
   assert.deepEqual(await checker({ 'copper-plate': 9 }).say(JUNO), {});
   assert.deepEqual(await checker({ 'iron-ore': 900 }).say('no iron plates'), {});
   assert.deepEqual(await checker({ 'iron-plate': 9 }).say('the gate is shut and the drills have no room'), {});
+});
+
+test('an advanced-crafting recipe is not advised as a hand craft', async () => {
+  assert.deepEqual(await checker({ 'iron-plate': 900 }).say('I need an engine unit'), {});
 });
 
 test('after 10 minutes the same item is refused again', async () => {

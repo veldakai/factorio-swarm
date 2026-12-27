@@ -55,7 +55,6 @@ import { buildCoalFeed, COAL_FEED, FEED_MAX_SECONDS, MAX_BOILERS, MAX_DRILLS, MI
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
-import { HAND } from '../../rig/src/craft-why.ts';
 import type { RateCheck } from './goals.ts';
 import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, PLATFORM_WAIT_SECONDS, type Waiter } from './filler.ts';
 import { upkeepHandsOf } from './upkeep.ts';
@@ -718,6 +717,9 @@ export const lookResearch: Tool = {
 /** Self-recycling and unbarrelling give an item back and are no way to make it; scrap-recycling is where Fulgora's things come from. */
 const givesBack = (name: string): boolean => (name.endsWith('-recycling') && name !== 'scrap-recycling') || /^empty-.+-barrel$/.test(name);
 
+/** The character's own categories: advanced-crafting is for machines only. */
+export const BY_HAND: ReadonlySet<string> = new Set(['crafting', 'hand-crafting']);
+
 /** The recipes that make one item or fluid, from the game's data: what the Factoriopedia shows. It reads no game state. */
 export const lookRecipe: Tool = {
   name: 'look_recipe',
@@ -736,7 +738,7 @@ export const lookRecipe: Tool = {
       recipe: r.name,
       made_in: [
         ...Object.values(machines).filter((m) => m.categories.some((c) => r.categories.includes(c))).map((m) => m.name),
-        ...(r.categories.some((c) => HAND.has(c)) && !r.ingredients.some((p) => p.fluid) ? ['your own hands (craft)'] : []),
+        ...(r.categories.some((c) => BY_HAND.has(c)) && !r.ingredients.some((p) => p.fluid) ? ['your own hands (craft)'] : []),
       ],
       ingredients: amounts(r.ingredients), products: amounts(r.results), seconds: r.time,
     }));
