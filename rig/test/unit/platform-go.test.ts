@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parseTree, scheduleList, scheduleNumber, schedulePane, schedulePart, type SchedulePart } from '../../src/layout.ts';
 import { readLayout, shipOf, type Layout } from '../../src/routines/platform-layout.ts';
 import { inputStop, stoppable } from '../../src/cancel.ts';
-import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, type GoOptions, type Wires, gunsUse, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop, notAboard, LAUNCHED_TICKS } from '../../src/routines/platform-go.ts';
+import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, type GoOptions, type Wires, gunsUse, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop, notAboard, LAUNCHED_TICKS, LOSE_SHIP } from '../../src/routines/platform-go.ts';
 
 const SHIPS = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ships-')), 'ships.json');
 process.env.FSWARM_SHIPS_FILE = SHIPS;
@@ -1814,4 +1814,46 @@ test('half of the launched cargo gone is named; ammunition, fuel, repair packs a
   assert.deepEqual(notAboard(launched, 'Pelican', 'nauvis', 100, held, true), ['1000 of 2000 plastic-bar']);
   assert.deepEqual(notAboard(launched, 'Pelican', 'nauvis', 100, held), ['1000 of 2000 plastic-bar', '40 of 100 iron-plate']);
   assert.deepEqual(notAboard(launched, 'Pelican', 'nauvis', 100, { 'plastic-bar': 2000, 'iron-plate': 100 }), []);
+});
+
+test('go_anyway does not send a ship out whose magazines cannot last to the next planet that resupplies it (2026-12-27, cargo-ship lost)', async () => {
+  const options = (hub: number): Options => ({ thruster: CARGO, places: ALL_THREE, at: 'vulcanus', stops: [BACK, FACTS], automatic: true, current: 1, hub, fullTank: true, wires: WIRED });
+  const ask = { stops: [FULGORA, NAUVIS], start: true, minMagazines: 450, goAnyway: true };
+  for (const goAnyway of [true, false]) {
+    const f = fake(options(528)), r = await platformGo(f.h, { ...ask, goAnyway });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, /528 magazines aboard, at least 630 are needed until it can load again over nauvis \(vulcanus to nauvis 150, nauvis to fulgora 240, fulgora to nauvis 240\), it runs dry on the way from fulgora to nauvis; send up 262 firearm-magazine .*go_anyway true with min_magazines 1/);
+    assert.deepEqual([f.s.history, f.s.automatic], [[], true]);
+  }
+  assert.match((await platformGo(fake(options(528)).h, { ...ask, dryRun: true })).note!, /with start true refused: the magazines do not last/);
+  const full = await platformGo(fake(options(900)).h, ask);
+  assert.deepEqual([full.ok, full.started], [true, true], full.reason);
+  assert.equal((await platformGo(fake(options(630)).h, ask)).ok, true);
+  assert.equal((await platformGo(fake(options(629)).h, ask)).ok, false);
+  assert.match((await platformGo(fake(options(700)).h, ask)).note!, /the magazines may not last: 700 magazines aboard, up to 790/);
+  assert.equal((await platformGo(fake({ ...options(528), cargo: [['iron-plate', 408, 5]] }).h, ask)).ok, true);
+  const gamble = fake(options(528)), lost = await platformGo(gamble.h, { ...ask, minMagazines: LOSE_SHIP });
+  assert.deepEqual([lost.ok, lost.started], [true, true], lost.reason);
+  assert.ok(gamble.s.stops.every((x) => x.conditions.every((c) => c.item !== MAG || c.count! > LOSE_SHIP)));
+  // Straight home is never refused.
+  assert.equal((await platformGo(fake(options(20)).h, { stops: [NAUVIS, VULCANUS], start: true, goAnyway: true })).ok, true);
+});
+
+test('a ship over Fulgora with 200 magazines is let home', async () => {
+  const f = fake({ thruster: CARGO, places: ALL_THREE, at: 'fulgora', stops: [SHORT(600), FACTS], automatic: true, current: 1, hub: 200, fullTank: true, wires: WIRED });
+  const r = await platformGo(f.h, { stops: [NAUVIS, FULGORA], start: true, goAnyway: true });
+  assert.deepEqual([r.ok, r.started], [true, true], r.reason);
+});
+
+test('a plan that replaces one set not long ago says what cargo that one still waited for', async () => {
+  const note = async (waited: number, cargo: [string, number, number][] = []) => {
+    const f = fake({ thruster: CARGO, at: 'vulcanus', stops: [CARGO_STOP(PLASTIC.item!, 1900), FACTS], automatic: true, current: 1, hub: 900, fullTank: true, wires: WIRED, cargo, below: { goods: [], way: 0, tick: 90_000, waited } });
+    const r = await platformGo(f.h, { stops: [NAUVIS, VULCANUS], start: true, goAnyway: true });
+    assert.equal(r.ok, true, r.reason);
+    return r.note ?? '';
+  };
+  const said = /the plan this replaces still waited over vulcanus for 1900 piercing-firearm-magazine \(the hub has 0\)/;
+  assert.match(await note(600), said);
+  assert.doesNotMatch(await note(20 * 3600), /this replaces/);
+  assert.doesNotMatch(await note(600, [[PLASTIC.item!, 1900, 19]]), /this replaces/);
 });
