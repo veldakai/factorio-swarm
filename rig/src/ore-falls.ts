@@ -188,8 +188,8 @@ const nearest = (all: Field[], good: string, at: Pos) => all.filter((o) => o.goo
 const seenEmpty = (memory: Pick<Memory, 'recall'>, d: Pos) => memory.recall<boolean>(EMPTY_DRILLS, `${d.x},${d.y}`, { tick: 0, wall: 0 })?.value === true;
 
 /** The fields that delivered and do not now: half of their drills or more were seen without ore or stand without power. runs: those seen to deliver. dark: a drill without power is in sight. A field first met standing has nothing to fall from. */
-export function fieldFalls(r: { mines: Mine[]; tick: number }, memory: FieldMemory, wall: number): { fell: FieldFall[]; runs: (Pos & { good: string })[]; dark: boolean } {
-  const clock = { tick: r.tick, wall }, old = knownFields(memory), now: Field[] = [], fell: FieldFall[] = [], runs: (Pos & { good: string })[] = [];
+export function fieldFalls(r: { mines: Mine[]; tick: number }, memory: FieldMemory, wall: number): { fell: FieldFall[]; runs: (Pos & { good: string })[]; /** The drills of each field of runs, in the same order. */ drills?: Digger[][]; dark: boolean } {
+  const clock = { tick: r.tick, wall }, old = knownFields(memory), now: Field[] = [], fell: FieldFall[] = [], runs: (Pos & { good: string })[] = [], drills: Digger[][] = [];
   noteDug(memory, r.mines.map((m) => ({ x: m.x, y: m.y, ...(m.ores.length === 1 ? { ore: m.ores[0]! } : {}) })), clock);
   const wasEmpty = (m: Mine) => seenEmpty(memory, m), far = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y) > SAME;
   for (const m of r.mines) if (m.seen && (m.seen === 'empty') !== wasEmpty(m)) memory.remember(EMPTY_DRILLS, `${m.x},${m.y}`, m.seen === 'empty', clock); // ground that is empty stays so, also under the fog
@@ -199,16 +199,16 @@ export function fieldFalls(r: { mines: Mine[]; tick: number }, memory: FieldMemo
       if (f.guess || f.diggers.length < MANY) continue;
       const mines = (f.diggers as typeof all).map((d) => d.mine), at = { x: mean(mines.map((d) => d.x)), y: mean(mines.map((d) => d.y)) };
       const stand = mines.filter((m) => m.seen === 'dark' || wasEmpty(m)).length, stopped = stand >= MANY && stand >= mines.length / 2, before = nearest(old, good, at);
-      const stands = !stopped ? undefined : before ? before.stands ?? 'fell' as const : 'met' as const, beside = before?.beside ?? [at, ...old.filter((o) => o.good === good).map(({ x, y }) => ({ x, y }))];
       const plain = ({ name, x, y, ore }: Digger): Digger => ({ name, x, y, ...(ore ? { ore } : {}) });
+      const stands = !stopped ? undefined : before ? before.stands ?? 'fell' as const : 'met' as const, beside = before?.beside ?? [at, ...old.filter((o) => o.good === good).map(({ x, y }) => ({ x, y }))];
       if (stands && stands !== 'met') fell.push({ good, at, diggers: f.diggers.map(plain), empty: (f.diggers as typeof all).filter((d) => wasEmpty(d.mine)).map(plain), ...(stands === 'said' ? { known: true as const } : {}) });
-      if (!stopped && mines.filter((m) => m.seen).length >= mines.length / 2) runs.push({ good, ...at });
+      if (!stopped && mines.filter((m) => m.seen).length >= mines.length / 2) { runs.push({ good, ...at }); drills.push(f.diggers.map(plain)); }
       now.push({ good, ...at, ...(stands ? { stands, beside } : {}) });
     }
   }
   memory.remember(KNOWN_FIELDS, 'all', now, clock);
   for (const f of fell) if (runs.some((r) => r.good === f.good && nearest(now, f.good, f.at)!.beside!.every((b) => far(b, r)))) f.moved = true;
-  return { fell, runs, dark: r.mines.some((m) => m.seen === 'dark') };
+  return { fell, runs, ...(runs.length ? { drills } : {}), dark: r.mines.some((m) => m.seen === 'dark') };
 }
 /** The team knows of this one now, until it delivers again. */
 export function fieldSaid(memory: FieldMemory, f: FieldFall, clock: { tick: number; wall: number }): void {

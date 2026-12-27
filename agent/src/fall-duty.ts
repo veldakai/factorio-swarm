@@ -39,7 +39,9 @@ export const STEP_LOOKS = 2;
  *  nobody lacks, and a good that fell for want of power, are not looked at on the map again for as long. */
 export const REST_MS = 10 * 60_000;
 /** A field that stands is said again after this, while a machine stands for want of the good and no new field delivers; so many times. */
-export const AGAIN_MS = 20 * 60_000, AGAIN = 3;
+export const AGAIN_MS = 30 * 60_000, AGAIN = 3;
+/** A field that was told of is over when it delivered for this long, and is the same field while its centre stays this near (or its named drill is in it). */
+export const BACK_FOR_MS = 5 * 60_000, FIELD_SHIFT = 5;
 /** When a job nobody was at is given again, and how often (drill-duty.ts). Here also: not when the number rose. */
 export { BACK_MS, HOUR_MS, THERE_TILES, TURNS };
 /** The number rose when this share of what was lost is back. */
@@ -61,7 +63,7 @@ export type FallHands = {
   /** What brakes the line of an ore from the field there to its furnaces: a slow piece of belt, when a faster kind lies in store. */
   brake?(good: string, at: Pos, gate: Gate, trouble: () => Promise<boolean>): Promise<Brake | undefined>;
   /** The fields that stopped, and those seen to deliver. */
-  mines(): Promise<{ fell: FieldFall[]; runs: (Pos & { good: string })[]; dark: boolean }>;
+  mines(): Promise<{ fell: FieldFall[]; runs: (Pos & { good: string })[]; drills?: { x: number; y: number }[][]; dark: boolean }>;
   /** The team knows of this field now. */
   said(f: FieldFall): Promise<void>;
   /** The science packs that the research needs now, as far as it is known. */
@@ -194,6 +196,8 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
   /** One look at the window and what follows from it; it goes on at the next call when the looks at the map were used up. */
   type Task = { at: number; trip: number; graph: Flows; products: string[]; mines: Awaited<ReturnType<FallHands['mines']>>; steps: Steps; seen: Map<string, unknown> };
   let task: Task | undefined;
+  /** Since when this process sees a told field deliver, by its line. */
+  const delivers = new Map<string, number>();
   const LATER = new Error('the rest before the next step');
   const inTrouble = async () => trouble() || !!underAttack(await o.hands.combat());
   const gateOf = (t: Task): Gate => {
@@ -240,7 +244,12 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (falls.some((x) => x.good === key)) continue;
       if (key === POWER) { if (!mines.dark && !falls.length && !less.length) await say(key, 'over.'); }
       else if (key === ALL) { if (!falls.length) await say(key, 'over.'); }
-      else if (key !== goodOf(key)) { if (at && mines.runs.some((r) => r.good === goodOf(key) && Math.hypot(r.x - at.x, r.y - at.y) <= SAME_FIELD)) await say(key, 'over, the field delivers.'); }
+      else if (key !== goodOf(key)) {
+        // this field and no neighbour of its ore
+        const all = [...mines.runs.map((x, i) => ({ ...x, diggers: mines.drills?.[i], runs: true })), ...mines.fell.map((x) => ({ ...x.at, good: x.good, diggers: x.diggers, runs: false }))].filter((x) => x.good === goodOf(key));
+        if (!ownOf(all, key, at)?.runs) delivers.delete(key);
+        else if (now() - (delivers.get(key) ?? delivers.set(key, now()).get(key)!) >= BACK_FOR_MS) await say(key, 'over, the field delivers.');
+      }
       else if (f && rate >= before * (products.includes(key) ? BACK : 0.5)) await say(key, `over, ${Math.round(rate)} a minute.`);
     }
     const story = (key: string) => stories(o.board).get(key), since = (at: number | undefined) => at !== undefined && now() - at < REST_MS;
@@ -259,7 +268,10 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     }
     if (running(story(ALL), REST_MS)) return; // what is left of a fall of everything that was named
     for (const f of mines.fell) {
-      const own = fieldStory(f), key = own?.[0] ?? `${f.good} field at ${place(f.at)}`, s = own?.[1], made = graph[f.good]?.made ?? [];
+      const own = fieldStory(f), key = own?.[0] ?? `${f.good} field at ${place(f.at)}`, s = own?.[1].over ? undefined : own?.[1], made = graph[f.good]?.made ?? [];
+      const ended = own?.[1].over ? own[1].ended! : undefined;
+      // over a moment ago: it starts anew only when less is made in all than at that end
+      if (ended !== undefined && now() - ended < SAY_MS) { const m = Math.floor((now() - ended) / 60_000); if (rateNow(graph[f.good]) > rateNow({ made: made.slice(m), used: [] }) * 0.95) continue; }
       if (now() < (quiet.get(key) ?? 0) || !graph[f.good]?.used.some((v) => v > 0)) continue;
       if (f.diggers.some((d) => fieldNamed(o.board, d, FIELD_GAP, now()) || (!s && named(f.good, d, FIELD_GAP, 'dry')))) { await o.hands.said(f); continue; }
       if (s && (now() - s.report!.at < AGAIN_MS || s.times > AGAIN || (s.on && now() - s.on.at < JOB_MS))) { await o.hands.said(f); continue; }
@@ -309,8 +321,14 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     }
   }
 
-  /** What the board says of this field alone, when that is not over. */
-  const fieldStory = (f: FieldFall) => [...stories(o.board)].flatMap(([key, s]) => { const at = key.match(/^([a-z-]+) field at (-?[\d.]+), (-?[\d.]+)$/), far = at && at[1] === f.good ? Math.hypot(+at[2]! - f.at.x, +at[3]! - f.at.y) : Infinity; return s.report && !s.over && far <= SAME_FIELD ? [{ far, own: [key, s] as const }] : []; }).sort((a, b) => a.far - b.far)[0]?.own;
+  /** The one of these fields that a line is about: the one with the drill it names, else the nearest to the place of its key within FIELD_SHIFT. */
+  const ownOf = <T extends Pos & { diggers?: Pos[] }>(all: T[], key: string, drill: Pos | undefined): T | undefined => {
+    const [x, y] = key.split(' field at ')[1]!.split(', ').map(Number), far = (a: Pos) => Math.hypot(a.x - x!, a.y - y!);
+    return all.find((f) => f.diggers?.some((d) => d.x === drill?.x && d.y === drill?.y)) ?? all.filter((f) => far(f) <= FIELD_SHIFT).sort((a, b) => far(a) - far(b))[0];
+  };
+  /** What the board says of this field alone, over or not: a neighbour of its ore is another story. */
+  const fieldStory = (f: FieldFall) => [...stories(o.board)].filter(([key, s]) => s.report && key.startsWith(`${f.good} field at `) && ownOf([{ ...f.at, diggers: f.diggers }], key, s.report.field?.at))
+    .sort(([, a], [, b]) => Number(a.over) - Number(b.over) || b.report!.at - a.report!.at)[0];
   /** Whether a line that is not over already says so of that good within so many tiles: that the field is empty, or the same state. One that says less
    *  (out of sight, at work) hides nothing that came after it. */
   const named = (cause: string, at: Pos, tiles: number, state: string) => [...stories(o.board).values()].some((s) => running(s) && s.report!.cause === cause && s.report!.field && ['dry', state].includes(s.report!.field.state) && Math.hypot(s.report!.field.at.x - at.x, s.report!.field.at.y - at.y) <= tiles);
@@ -390,6 +408,6 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       await o.board.claimFuel(o.agent, [JOB_KEY], 0);
       return `${x.line} Nobody is free. Your order stays first; when it allows: ${cure(x.report.cause, x.report.field)}`;
     },
-    moved: () => { trips++; quiet.clear(); task = mine = undefined; checked = false; watched = asked = stepped = -Infinity; },
+    moved: () => { trips++; quiet.clear(); delivers.clear(); task = mine = undefined; checked = false; watched = asked = stepped = -Infinity; },
   };
 }

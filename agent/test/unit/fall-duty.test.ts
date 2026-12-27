@@ -391,6 +391,7 @@ test('one field stops while the sum of the planet holds: said with a job, over w
   await job.done();
   assert.ok(!r.texts().some((t) => /over/.test(t)), 'the other field does not count, nor the sum');
   r.world.mines = { fell: [], runs: [{ good: 'coal', ...place }], dark: false }; r.pass(WATCH_MS);
+  await a.job(); r.pass(WATCH_MS); await a.job(); r.pass(WATCH_MS);
   await a.job();
   assert.equal(r.texts().at(-1), 'Ore fall, coal field at -87, 47: over, the field delivers.');
   r.end();
@@ -414,14 +415,14 @@ test('a field first said to work runs dry 12 minutes later: it is said then', as
   r.end();
 });
 
-test('all are under orders for 45 minutes: the field is said and offered again every 20 minutes, and is a job when one is free; three times at most', async () => {
+test('all are under orders for 35 minutes: the field is said and offered again every 30 minutes, and is a job when one is free; three times at most', async () => {
   const r = rig(), a = r.agent('a1'), said = () => lost(r).length, f = fallen('coal', { x: -88.5, y: 46.5 });
   r.world.flows = { coal: runs, calcite: steady(130) }; r.world.mines = { fell: [f], runs: [], dark: false };
   await r.board.addPlan('human:pat', 'NOW: build a wall in the north');
   let offers = 0;
-  for (let m = 0; m < 45; m++) { if (await a.offer()) offers++; assert.equal(await a.job(), undefined); r.pass(ASK_MS); }
-  assert.deepEqual([said(), offers], [3, 2], 'the third is not offered yet');
-  assert.match(lost(r)[1]!, /^Ore fall, coal field at -88\.5, 46\.5: still so after 2\d min, 414 a minute in all, 414 before\. Field at /);
+  for (let m = 0; m < 35; m++) { if (await a.offer()) offers++; assert.equal(await a.job(), undefined); r.pass(ASK_MS); }
+  assert.deepEqual([said(), offers], [2, 1], 'the second is not offered yet');
+  assert.match(lost(r)[1]!, /^Ore fall, coal field at -88\.5, 46\.5: still so after 3\d min, 414 a minute in all, 414 before\. Field at /);
   const free = Object.assign(Object.create(r.board), { orders: async () => [], stocks: async (_: string, g: (b: object) => unknown) => g({ list: [], hot: [] }) }) as Board;
   const b = fallDuty({ agent: 'a2', board: free, now: r.now, trouble: () => false, tick: async () => 1, hands: { flows: async () => r.world.flows, why: async () => undefined, wanted: async () => true, packs: () => [], fields: async () => r.world.fields, mines: async () => r.world.mines, said: async () => {}, self: async () => ({ position: { x: -58, y: 46.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never } });
   assert.match((await b.job())!.text, /One field of coal stopped\. .*\nThe ground is empty/);
@@ -700,6 +701,70 @@ test('ore falls, less than half of the drills are full: with a brake that is sai
     assert.match(r.texts()[0]!, re);
     assert.equal(!!await a.job(), gets);
     assert.equal(r.world.failed.length, brake instanceof Error ? 1 : 0);
+    r.end();
+  }
+});
+
+/** As the game told it on 2026-12-27: a field of 6 drills stands, and a working neighbour of its ore is within SAME_FIELD. */
+const FIELD_TOLD = { x: -231, y: 121.5 }, NEIGHBOUR = { good: 'iron-ore', x: -252, y: 121.5 };
+const night = (made: Flow = { made: hour(n(3, 3074), n(1, 2972)), used: n(60, 2900) }) => {
+  const r = rig();
+  r.world.flows = { 'iron-ore': made, calcite: steady(130) }; r.world.fields = [look('dry', { at: { x: -235.5, y: 121.5 }, count: 4, of: 6 })];
+  r.world.mines = { fell: [fallen('iron-ore', FIELD_TOLD)], runs: [NEIGHBOUR], dark: false };
+  return r;
+};
+const starts = (r: ReturnType<typeof rig>) => r.texts().filter((t) => /: this one stopped, /.test(t));
+
+test('the night: 60 minutes, two agents by turns and a restart, a worn-out field beside a working one: at most 3 lines', async () => {
+  const r = night();
+  let duties = [r.agent('otto'), r.agent('kit')];
+  for (let m = 0; m < 60; m++, r.pass(ASK_MS)) { if (m === 30) duties = [r.agent('otto'), r.agent('kit')]; for (const d of duties) await d.offer(); }
+  assert.ok(r.texts().length <= 3, r.texts().join('\n'));
+  assert.equal(starts(r).length, 1);
+  assert.ok(!r.texts().some((t) => /: over/.test(t)));
+  r.end();
+});
+
+test('a field seen dry 12, 55 and 90 minutes late is told and is a job', async () => {
+  for (const late of [12, 55, 90]) {
+    const r = night({ made: hour(n(12, 2000), n(1, 3000)), used: n(60, 1900) }), a = r.agent('a1'), dry = r.world.fields;
+    r.world.fields = [look('working', { at: { x: -235.5, y: 121.5 } })]; r.world.mines.fell[0]!.empty = [];
+    for (let m = 0; m < late; m++, r.pass(ASK_MS)) await a.offer();
+    assert.equal(starts(r).length, 0);
+    r.world.fields = dry; r.world.mines.fell[0]!.empty = r.world.mines.fell[0]!.diggers; r.pass(SAY_MS);
+    await a.job(); r.pass(2 * ASK_MS);
+    assert.match((await a.job())!.text, /build_mine with move_empty true, ore iron-ore/, String(late));
+    assert.equal(starts(r).length, 1);
+    r.end();
+  }
+});
+
+test('two fields 23 tiles apart, the second stops 10 minutes later: both told; a centre that shifts 4 tiles stays one story', async () => {
+  const r = night(), a = r.agent('a1');
+  await a.offer(); r.pass(10 * ASK_MS);
+  r.world.mines = { fell: [fallen('iron-ore', FIELD_TOLD), fallen('iron-ore', { x: -208, y: 121.5 })], runs: [], dark: false };
+  r.world.fields = [look('dry', { at: { x: -208, y: 121.5 } })];
+  await a.offer();
+  assert.deepEqual(starts(r).map((t) => t.split(':')[0]), ['Ore fall, iron-ore field at -231, 121.5', 'Ore fall, iron-ore field at -208, 121.5']);
+  r.pass(WATCH_MS); r.world.mines = { fell: [fallen('iron-ore', { x: -227, y: 121.5 })], runs: [], dark: false };
+  await a.offer();
+  assert.equal(starts(r).length, 2);
+  r.end();
+});
+
+test('over after that field delivered for 5 minutes; it starts anew within 30 minutes only when 5 % less is made than at that end', async () => {
+  for (const [rate, again] of [[2850, false], [2820, true]] as const) {
+    const r = night({ made: n(60, 2970), used: n(60, 2900) }), a = r.agent('a1'), fell = r.world.mines.fell;
+    await a.offer();
+    r.world.mines = { fell: [], runs: [NEIGHBOUR, { good: 'iron-ore', ...FIELD_TOLD }], dark: false };
+    r.pass(WATCH_MS); await a.offer();
+    r.pass(WATCH_MS - ASK_MS); await a.offer();
+    assert.ok(!r.texts().some((t) => /: over/.test(t)), 'exactly 5 minutes, not before');
+    r.pass(WATCH_MS); await a.offer();
+    assert.equal(r.texts().at(-1), 'Ore fall, iron-ore field at -231, 121.5: over, the field delivers.');
+    r.world.mines = { fell, runs: [NEIGHBOUR], dark: false }; r.world.flows = { 'iron-ore': { made: [...n(3, rate), ...n(57, 2970)], used: n(60, 2900) }, calcite: steady(130) };
+    r.pass(WATCH_MS); await a.offer();
+    assert.equal(starts(r).length, again ? 2 : 1, String(rate));
     r.end();
   }
 });
