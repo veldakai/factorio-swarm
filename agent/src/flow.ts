@@ -37,10 +37,10 @@ const WAITS: ReadonlySet<Kind> = new Set(['wait', 'team_wait', 'stuck_wait']);
 /** The driver's wait spans and the attribute that says why. */
 const WAIT_SPANS: ['team_wait' | 'stuck_wait', string][] = [['stuck_wait', 'swarm.wait_reason'], ['team_wait', 'swarm.team_wait_reason']];
 const ROUTINES = new Set(['gather', 'refuel_round', 'power']);
-const NOT_VISIBLE = new Set(['glance']); // answered from memory: no gesture
+const NOT_VISIBLE = new Set(['glance', 'open_playbook']); // answered from memory: no gesture
 /** The explicit wait tools: wait (older traces) and wait_until, whose filler steps are cut out of it below. */
 const isWait = (t: string): boolean => t === 'wait' || t === 'wait_until';
-const isLook = (t: string): boolean => t.startsWith('look_') || t === 'glance' || t === 'open_entity' || t === 'close_gui';
+const isLook = (t: string): boolean => t.startsWith('look_') || t === 'glance' || t === 'open_playbook' || t === 'open_entity' || t === 'close_gui';
 
 type Seg = { t0: number; t1: number; kind: Kind; step?: number; task?: number; tool?: string; why?: string };
 
