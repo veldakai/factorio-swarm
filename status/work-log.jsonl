@@ -2086,3 +2086,6 @@
 {"at":"2026-12-27T07:31:35.039Z","item":"supply-table-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"warn the team early when a material is about to run out"}
 {"at":"2026-12-27T07:34:48.385Z","item":"supply-table-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing supply warnings"}
 {"at":"2026-12-27T07:37:25.297Z","item":"supply-table-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"second round: watch combat-only planets, honest store line, renewal and repeat fixes"}
+{"at":"2026-12-27T08:06:38.673Z","item":"packs-short-look-1","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"supply line names full-output makers and what takes the output"}
+{"at":"2026-12-27T08:09:58.246Z","item":"packs-short-look-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing packs-short-look-1 at e00e468c"}
+{"at":"2026-12-27T08:12:31.406Z","item":"packs-short-look-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review fixes: alarm deadline, per-group checks, item filter in stops, fresh empty result"}

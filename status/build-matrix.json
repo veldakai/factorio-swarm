@@ -3248,9 +3248,11 @@
         {
           "id": "supply-table-1",
           "title": "Supply table for the lead and the agents: made, used, store on all planets, minutes left, sorted",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "second round: watch combat-only planets, honest store line, renewal and repeat fixes"
+          "note": "second round: watch combat-only planets, honest store line, renewal and repeat fixes",
+          "loadable": true,
+          "loadableAt": "b9792290a773a68cc4676d61ec31b5223fd4b0ed"
         },
         {
           "id": "trace-goals-time-1",
@@ -3297,8 +3299,9 @@
         {
           "id": "packs-short-look-1",
           "title": "science-gap: for each pack used faster than made, name its machines that stand and why (five blue machines on full output, 27 Dec)",
-          "state": "todo",
-          "changed": "2026-12-27"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "review fixes: alarm deadline, per-group checks, item filter in stops, fresh empty result"
         },
         {
           "id": "project-reaches-busy-1",
