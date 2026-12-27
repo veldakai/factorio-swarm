@@ -2694,8 +2694,9 @@
         {
           "id": "research-sees-pad-1",
           "title": "start_research refuses a technology although 800 of its packs lie in the landing pad: count the pad as seen stock",
-          "state": "todo",
-          "changed": "2026-12-26"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "third round: known packs never stall when no lab was seen; doc and tool text"
         },
         {
           "id": "wait-breaks-on-order-1",
@@ -3174,23 +3175,44 @@
         {
           "id": "done-orders-return-1",
           "title": "Orders already carried out must not come back as tasks; a newer ship order replaces the older one",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
           "note": "re-review of 09efff1e..7bf80a30",
           "loadable": true,
-          "loadableAt": "d26012e39889d20f0c492a41778484b28e1849a5"
+          "loadableAt": "2352d776fdfdcc7b1bce6e7d26e511e33d47d6ca"
         },
         {
           "id": "refusal-remembered-1",
           "title": "The same call after the same refusal: say it was refused before, until the place changed",
-          "state": "todo",
-          "changed": "2026-12-27"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "memory of refused calls: measure repeats in traces, add line to answers"
         },
         {
           "id": "stub-halves-belt-1",
           "title": "Belt trace names an empty leftover belt that turns a curve into a side-load and halves the line",
           "state": "todo",
           "changed": "2026-12-27"
+        },
+        {
+          "id": "pick-plants-1",
+          "title": "mine and gather pick yumako-tree and jellystem on Gleba",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "separate the read of gather that throws the client out on Gleba, then skip ungrown plants"
+        },
+        {
+          "id": "gleba-playbook",
+          "title": "Playbook for the first base on Gleba",
+          "state": "doing",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "pack-notice-counts-labs-1",
+          "title": "Notice about used-up packs counts lab chests and packs in use",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "fix false science-pack-used-up notice: count lab feeding chests, tell one agent"
         }
       ]
     },
