@@ -38,3 +38,14 @@ test('rebuild job texts', () => {
   const job = { n: 1, guns: 1, bag: 0, from: [{ name: 'buffer-chest', x: 1, y: 1, n: 5 }], dark: [{ x: 3, y: 3 }] } as never;
   assert.doesNotMatch(bringText(job) + turretText(job), /magazine/i);
 });
+
+const SAFE = /once a laser-turret there has power, take down with robot_remove only gun turrets that no inserter feeds/;
+
+test('the round after an attack takes gun turrets down only behind a powered laser', () => {
+  assert.match(overAdvice(true, true), SAFE);
+});
+
+test('falling back takes gun turrets down only behind a powered laser', () => {
+  const f = { enemies: 30, limit: 15, gun: 'submachine-gun', toward: 'turrets', at: { x: 1, y: 2 }, turrets: 3, reached: true } as never;
+  assert.match(fallBackText(f, true), SAFE);
+});

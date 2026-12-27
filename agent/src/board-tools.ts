@@ -565,7 +565,7 @@ function notesTurrets(reg: ToolRegistry, board: Board, agent: string): ToolRegis
     // a gun turret taken down is gone for the team too: nobody walks to it, and the turret job counts it as progress
     const down = tool === 'robot_remove' ? ((r?.gone as string[] | undefined) ?? []).flatMap((s) => { const m = /^gun-turret at (-?[\d.]+), (-?[\d.]+)$/.exec(s); return m ? [{ x: Number(m[1]), y: Number(m[2]) }] : []; })
       : tool === 'pick_up_entity' && r?.ok && i.name === 'gun-turret' ? [{ x: i.x as number, y: i.y as number }] : [];
-    if (down.length) { const tick = (await h.self()).tick; for (const p of down) facts.set(at(p), { ...p, ammo: 0, tick, dead: true }); }
+    if (down.length) { const tick = (await h.self()).tick; for (const p of down) facts.set(at(p), { ...p, ammo: 0, tick, dead: true, removed: true }); }
     const seen: [string, string][] = [];
     for (const key of h.looks?.memory?.keys('at') ?? []) {
       const f = h.looks.memory.recall<{ name?: string; position?: { x: number; y: number }; ammo?: { name: string; count: number }[] }>('at', key, { tick: 0, wall: 0 });

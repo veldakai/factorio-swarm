@@ -79,7 +79,7 @@ const REMOVING_ACTS = ['pick_up_entity', 'mine'];
 export type FuelFact = { key: string; name: string; x: number; y: number; fuel: number; status: string; tick: number };
 type FuelNote = FuelFact & { by: string };
 /** One gun turret as last looked at: magazines in it, the game tick of the look and when the board got it (ms). */
-export type TurretFact = { x: number; y: number; ammo: number; tick: number; /** ammo is what was just put in, not what a look showed */ filled?: boolean; /** The magazine in it; absent when not known. */ kind?: string; /** When the look was, when that is not now: a look kept in a memory file tells nothing new. */ at?: number; /** A look at the screen or the map that showed it standing and loaded, not with how much. */ shown?: boolean; /** no turret stands there any more */ dead?: boolean; /** The magazines it did not take, being full or holding better ones; ammo is then what it showed, 0 when not known. */ refused?: string };
+export type TurretFact = { x: number; y: number; ammo: number; tick: number; /** ammo is what was just put in, not what a look showed */ filled?: boolean; /** The magazine in it; absent when not known. */ kind?: string; /** When the look was, when that is not now: a look kept in a memory file tells nothing new. */ at?: number; /** A look at the screen or the map that showed it standing and loaded, not with how much. */ shown?: boolean; /** no turret stands there any more */ dead?: boolean; /** with dead: the team took it down itself, nothing fell */ removed?: boolean; /** The magazines it did not take, being full or holding better ones; ammo is then what it showed, 0 when not known. */ refused?: string };
 export type TurretNote = Omit<TurretFact, 'at' | 'shown'> & { at: number; /** Last shown standing and loaded after that. */ seen?: number; /** destroyed: kept so that an older look cannot bring it back; no turret to anyone who asks */ dead?: boolean; /** an empty or destroyed one had magazines in an earlier note */ loaded?: boolean };
 /** What the ammunition duty (turret-ammo.ts) chooses by. hot: where a turret was lost or an attack seen lately, and when; urgent: something calls this agent; fights: attacks and losses that do not; ordered: this agent has an open order; loader: a teammate has the job of loading turrets. */
 export type TurretWork = { turrets: TurretNote[]; hot: (Pos & { times: number[] })[]; fights: Pos[]; urgent: boolean; ordered: boolean; loader: boolean };
@@ -2744,7 +2744,7 @@ export class Board {
         // put in on top of what was lately seen there; with no such look only what went in is known
         if (filled && was && this.now() - was.at <= SEEN_MS) fact.ammo += was.ammo;
         if (filled && was?.kind) fact.kind ??= was.kind; // nothing came out: the kind is the same
-        if (f.dead) this.fell(s, f, f.tick);
+        if (f.dead && !f.removed) this.fell(s, f, f.tick);
         if (!was) { if (f.dead || !s.fallen?.some((p) => near(p, f) < 0.5 && p.tick >= f.tick)) all.push({ ...fact, at }); }
         // run dry is not the same as never loaded
         else if (f.tick > was.tick || (filled && f.tick === was.tick && !was.dead)) all[i] = { ...fact, at, ...stays, ...(!fact.ammo && !was.dead && (was.ammo > 0 || was.loaded) ? { loaded: true } : {}) };
@@ -2764,7 +2764,7 @@ export class Board {
       const losses = (s.losses ?? []).filter(waits), attacks = (s.attacks ?? []).filter((a) => !isOver(a, now)), called = (a: Attack) => a.by === agent || a.helper === agent || !!a.late?.includes(agent) || forAll(a);
       return {
         turrets: (s.turrets ?? []).filter((t) => !t.dead && (this.zoneOf(s, t) ?? agent) === agent),
-        hot: [...[...(s.turrets ?? []).filter((t) => t.dead && fresh(t.at)), ...(s.losses ?? []).filter((l) => /turret$/.test(l.name) && fresh(l.at))].map((t) => spot(t, [t.at])), ...(s.raids ?? []).filter((r) => r.times?.some(fresh)).map((r) => spot(r, r.times!.filter(fresh)))],
+        hot: [...[...(s.turrets ?? []).filter((t) => t.dead && !t.removed && fresh(t.at)), ...(s.losses ?? []).filter((l) => /turret$/.test(l.name) && fresh(l.at))].map((t) => spot(t, [t.at])), ...(s.raids ?? []).filter((r) => r.times?.some(fresh)).map((r) => spot(r, r.times!.filter(fresh)))],
         fights: [...attacks, ...losses].map(({ x, y }) => ({ x, y })),
         urgent: attacks.some(called) || losses.some((l) => l.by === agent) || this.workers(s).some((w) => w.name === agent && (w.urgent || w.fighting || !!w.busy)),
         ordered: (s.plans ?? []).some(orderFor(agent)),

@@ -97,7 +97,7 @@ export function turretLine(at: { x: number; y: number }, known: SeenTurret[], la
 }
 
 /** With laser turrets researched no gun turret gets ammunition. */
-const LASERS_THERE = 'laser-turrets on power there, gun turrets down with robot_remove, their rounds to military science';
+const LASERS_THERE = 'laser-turrets on power there; once a laser-turret there has power, take down with robot_remove only gun turrets that no inserter feeds, their rounds to military science';
 const round = (lasers: boolean) => `do one round there (rebuild what fell, repair, ${lasers ? LASERS_THERE : 'magazines into the turrets'}), then go back to your order`;
 export const turnedBackText = (lasers: boolean) => `You turned back hurt. Do not go there alone again: ${lasers ? 'put a laser-turret on power there first' : 'take gun turrets'}, or a teammate.`;
 export const overAdvice = (rebuild: boolean, lasers: boolean) => `The attack there is over: ${rebuild ? round(lasers) : 'turn back to your work'}.`;

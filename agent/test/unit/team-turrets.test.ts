@@ -10,8 +10,9 @@ import { Budget } from '../../src/budget.ts';
 import { runCharter } from '../../src/driver.ts';
 import type { Charter, Results } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
+import { withBoard } from '../../src/board-tools.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
-import { defaultTools } from '../../src/tools.ts';
+import { defaultTools, ToolRegistry } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
 import { FEED_CAP, MAG_BATCH, FEED_MIN_TURNS, FEED_TURNS, LOW_TURRET, ROUND_TURNS, TURRET_LOAD, TURRET_FACT_MS, TURRET_REST_MS, TURRET_TURNS, Team, type Turn } from '../../src/team.ts';
 import { fakeHands } from './helpers.ts';
@@ -442,3 +443,17 @@ for (const way of ['gone', 'a laser stands there'] as const) {
     s.end();
   });
 }
+
+test('a gun turret taken down by robot_remove leaves the notes and is no loss: the place is not hot', async () => {
+  const s = setup();
+  await s.board.turretLooks('mira', [{ x: 10, y: 0, ammo: 0, tick: 1 }]);
+  const remove = { name: 'robot_remove', effect: 'read' as const, description: '', input_schema: { type: 'object' as const, properties: {} }, run: async () => ({ ok: true, gone: ['gun-turret at 10, 0'] }) };
+  const tools = withBoard(new ToolRegistry().add(remove as never), s.board, 'mira').tools;
+  await tools.get('robot_remove')!.run({ self: async () => ({ tick: 2, position: { x: 0, y: 0 } }) } as never, {} as never);
+  const work = await s.board.turretWork('mira', 600_000);
+  assert.deepEqual(work.turrets, []);
+  assert.deepEqual(work.hot, []);
+  assert.equal(await s.board.losses('mira', (book) => book.list.length, { read: true }), 0);
+  assert.deepEqual(await s.board.turretLooks('mira', [{ x: 10, y: 0, ammo: 5, tick: 1 }]), [], 'an older look does not bring it back');
+  s.end();
+});
