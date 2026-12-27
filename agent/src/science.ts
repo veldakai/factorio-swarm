@@ -157,43 +157,51 @@ const NEARLY = 0.8;
 const ADVISE_STOCK = 50;
 const ADVISED = 3;
 
-/** Science packs in the chests that ask for them and feed labs. items: only what the store's count leaves out (requester chests). */
-export type Feed = { tick: number; items: Record<string, number> };
-/** Undefined: no such chest was looked at lately. */
-export function feedOf(chests: Chest[], tick: number): Feed | undefined {
-  let out: Feed | undefined;
+/** Science packs seen in the chests that ask for them or feed something. items: only what the store's count leaves out (requester
+ * chests). seen: the newest look that showed some of the pack. A chest without this pack says nothing about it. */
+export type Feed = { tick: number; items: Record<string, number>; seen?: Record<string, number> };
+export function feedOf(chests: Chest[], tick: number): Feed {
+  const out = { tick, items: {} as Record<string, number>, seen: {} as Record<string, number> };
   for (const c of chests) {
-    const packs = Object.entries(c.items).filter(([n]) => PACK.test(n)), requester = c.name === 'requester-chest';
-    if (c.tick > tick || tick - c.tick > CHEST_TICKS || !(packs.length ? requester || c.feeds : requester && c.feeds)) continue;
-    out ??= { tick: c.tick, items: {} };
-    out.tick = Math.max(out.tick, c.tick);
-    // a plain chest is in the store's count already, a provider or buffer chest in the network's
-    if (requester && !PLAIN_CHEST.test(c.name)) for (const [n, k] of packs) out.items[n] = (out.items[n] ?? 0) + k;
+    const requester = c.name === 'requester-chest';
+    if (c.tick > tick || tick - c.tick > CHEST_TICKS || !(requester || c.feeds)) continue;
+    for (const [n, k] of Object.entries(c.items)) {
+      if (!PACK.test(n) || k < 1) continue;
+      out.seen[n] = Math.max(out.seen[n] ?? 0, c.tick);
+      // a plain chest is in the store's count already, a provider or buffer chest in the network's
+      if (requester && !PLAIN_CHEST.test(c.name)) out.items[n] = (out.items[n] ?? 0) + k;
+    }
   }
   return out;
 }
 
-/** left: in store, labs and the chests that feed them; min: until it is used up (undefined: it does not run out, or nobody knows);
- * none: nothing is left, nothing is made here, and labs or their chests were looked at. */
+/** More of a pack used a minute than this: the labs get it, whatever the looks say. */
+export const USE_REST = 1;
+/** Only a look this new that shows a pack speaks against what the production window and the store say. */
+export const FRESH_TICKS = 3 * 3600;
+
+/** left: in store, labs and the chests that feed them; min: until it is used up without new deliveries (undefined: it does not run
+ * out, or nobody knows); none: used up. */
 export type PackEnd = { pack: string; left: number; used: number; made: number; min?: number; none: boolean };
 /** The packs of the running research, the one that ends first in front. One whose stock was never read is left out. Only for packs of
  * another planet: one made where the labs are lies on belts, so what is in store says nothing about it. */
 export function packEnds(packs: string[], flow: TeamFlow, labs: Switch['labs'], tick: number, feed?: Feed): PackEnd[] {
   const looked = Object.values(labs ?? {}).filter((l) => l.tick <= tick && tick - l.tick <= CHEST_TICKS);
-  const chests = feed && feed.tick <= tick && tick - feed.tick <= CHEST_TICKS ? feed : undefined;
+  const within = (at: number | undefined, age: number) => at !== undefined && at <= tick && tick - at <= age;
   const inLabs = (pack: string) => looked.reduce((n, l) => n + (l.items[pack] ?? 0), 0);
   return packs.flatMap((pack): PackEnd[] => {
     const stock = flow.stock[pack];
     if (stock === undefined) return [];
-    const [made, used] = flow.rows[pack] ?? [0, 0], left = stock + inLabs(pack) + (chests?.items[pack] ?? 0);
-    // While the ten minutes still show use, only an empty feeding chest says that it is gone: labs alone do not.
-    const none = left < 1 && made < 1 && (!!chests || (looked.length > 0 && used < 1));
+    const [made, used] = flow.rows[pack] ?? [0, 0], left = stock + inLabs(pack) + (within(feed?.seen?.[pack], CHEST_TICKS) ? feed!.items[pack] ?? 0 : 0);
+    // The use a minute is the best evidence. Without it and without a stock, only a fresh look can still show some.
+    const fresh = within(feed?.seen?.[pack], FRESH_TICKS) || looked.some((l) => within(l.tick, FRESH_TICKS) && (l.items[pack] ?? 0) >= 1);
+    const none = used <= USE_REST && made < 1 && stock < 1 && !fresh;
     const min = none ? 0 : left >= 1 && used > made ? Math.max(0, left / (used - made) - (tick - flow.tick) / 3600) : undefined;
     return [{ pack, left, used, made, ...(min === undefined ? {} : { min }), none }];
   }).sort((a, b) => (a.min ?? Infinity) - (b.min ?? Infinity));
 }
 const endsSaid = (e: PackEnd | undefined): string => (e?.min === undefined ? '' : e.none ? `. Used up: ${e.pack}, none in store, chests or labs`
-  : `. First to run out: ${e.pack}, in ${Math.floor(e.min)} min (${Math.round(e.left)} in store, chests and labs, ${Math.round(e.used * 10) / 10} used a minute)`);
+  : `. First to run out: ${e.pack}, in ${Math.floor(e.min)} min (${Math.round(e.left)} in store, chests and labs, ${Math.round(e.used * 10) / 10} used a minute) unless a ship brings more`);
 
 export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold' | 'planets' | 'chests'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void>; /** The line all agents share. Absent: each has its own looks only. */ team?: TeamLook }): ScienceDuty {
   const home = (): boolean => (o.memory.surface ?? HOME) === HOME;
@@ -217,7 +225,7 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     const mineFeed = chests && feedOf(chests, tick);
     const had = await t.record((r: Switch & { feed?: Feed }) => {
       if (r.feed && r.feed.tick > tick) delete r.feed;
-      if (mineFeed) r.feed = mineFeed;
+      if (mineFeed) r.feed = mineFeed; // also when no chest shows a pack any more
       if (r.flow && r.flow.tick > tick) delete r.flow; // of a later save
       if (r.run && r.run.tick > tick) delete r.run;
       if (hud && (!r.run || hud.tick > r.run.tick)) r.run = { ...(hud.value ? runOf(hud.value) : {}), tick: hud.tick };
@@ -262,7 +270,8 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
       for (const [k, at] of Object.entries(r.warned ?? {})) {
         const pack = k.split(':')[1]!, e = ends.find((x) => x.pack === pack);
         // no min and nothing there or made: nobody knows, so what was said stands
-        if (at > tick || (e && (e.min === undefined ? e.left >= 1 || e.made >= 1 : e.min >= CLEAR_MIN))) delete r.warned![k];
+        // the labs use it again: it is back, though it may never lie in store
+        if (at > tick || (k.startsWith('stand:') && e && e.used > USE_REST) || (e && (e.min === undefined ? e.left >= 1 || e.made >= 1 : e.min >= CLEAR_MIN))) delete r.warned![k];
       }
       return { warned: { ...r.warned }, homeAt: r.homeTick };
     });
