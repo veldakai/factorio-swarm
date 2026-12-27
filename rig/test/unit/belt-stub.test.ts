@@ -9,8 +9,9 @@ const NO_LUA = spawnSync('lua', ['-v']).status === 0 ? false : 'no lua on this m
 type Dir = 'north' | 'east' | 'south' | 'west';
 const DIR = { north: 0, east: 4, south: 8, west: 12 };
 const STEP = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
-/** kind: b belt, i underground entrance, o underground exit, ins inserter, drill (both drop at x, y). */
-type Part = { kind: 'b' | 'i' | 'o' | 'ins' | 'drill'; x: number; y: number; d?: Dir; item?: string; pair?: [number, number] };
+/** kind: b belt, i underground entrance, o underground exit, ins inserter, drill, rec recycler, asm assembler (all drop at x, y;
+ *  asm with `nodrop` has no drop position). ghost: it only stands as a ghost. */
+type Part = { kind: 'b' | 'i' | 'o' | 'ins' | 'drill' | 'rec' | 'asm'; ghost?: boolean; nodrop?: boolean; x: number; y: number; d?: Dir; item?: string; pair?: [number, number] };
 const b = (x: number, y: number, d: Dir, item?: string): Part => ({ kind: 'b', x, y, d, item });
 
 const lit = (v: unknown): string => Array.isArray(v) ? `{${v.map(lit).join(',')}}` : v && typeof v === 'object'
@@ -21,15 +22,15 @@ local P = {force = {name = 'player', is_chunk_charted = function() return true e
 local all, grid = {}, {}
 local function k(x, y) return math.floor(x) .. ',' .. math.floor(y) end
 local V = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
-local TYPE = {b = 'transport-belt', i = 'underground-belt', o = 'underground-belt', ins = 'inserter', drill = 'mining-drill'}
+local TYPE = {b = 'transport-belt', i = 'underground-belt', o = 'underground-belt', ins = 'inserter', drill = 'mining-drill', rec = 'furnace', asm = 'assembling-machine'}
 for n, p in ipairs(PARTS) do
-  local e = {unit_number = n, type = TYPE[p.kind], name = TYPE[p.kind], force = P.force, direction = p.d or 0, position = {x = p.x, y = p.y},
+  local e = {unit_number = n, type = p.ghost and 'entity-ghost' or TYPE[p.kind], ghost_type = p.ghost and TYPE[p.kind] or nil, name = TYPE[p.kind], force = P.force, direction = p.d or 0, position = {x = p.x, y = p.y},
     belt_to_ground_type = p.kind == 'i' and 'input' or p.kind == 'o' and 'output' or nil, pair = p.pair}
   e.bounding_box = {left_top = {x = p.x - 0.4, y = p.y - 0.4}, right_bottom = {x = p.x + 0.4, y = p.y + 0.4}}
   e.belt_neighbours = {inputs = {}, outputs = {}}
   e.get_max_transport_line_index = function() return 2 end
   e.get_transport_line = function(i) return {get_contents = function() return p.item and p.item ~= '' and i == 2 and {{name = p.item}} or {} end} end
-  if p.kind == 'ins' or p.kind == 'drill' then e.drop_position, e.pickup_position = e.position, {x = -999, y = -999}
+  if p.kind ~= 'b' and p.kind ~= 'i' and p.kind ~= 'o' then e.drop_position, e.pickup_position = not p.nodrop and e.position or nil, {x = -999, y = -999}
   else grid[k(p.x, p.y)] = e end
   all[#all + 1] = e
 end
@@ -45,8 +46,10 @@ for _, e in ipairs(all) do
 end
 P.surface = {find_entities_filtered = function(f)
   if f.position then local e = f.type and grid[k(f.position[1] or f.position.x, f.position[2] or f.position.y)] return {e} end
-  local types, out = type(f.type) == 'table' and f.type or {f.type}, {}
-  for _, e in ipairs(all) do for _, t in ipairs(types) do if e.type == t then out[#out + 1] = e end end end
+  if BROKEN and type(f.type) == 'table' then error('the neighbour read failed') end
+  local function is(v, want) for _, t in ipairs(type(want) == 'table' and want or {want}) do if v == t then return true end end return false end
+  local out = {}
+  for _, e in ipairs(all) do if is(e.type, f.type) and (not f.ghost_type or is(e.ghost_type, f.ghost_type)) then out[#out + 1] = e end end
   return out
 end}
 local function json(v)
@@ -64,11 +67,11 @@ local helpers = {table_to_json = json}
 `;
 
 /** A bridge that runs the read's own Lua on the made-up world. */
-const world = (parts: Part[]) => ({
+const world = (parts: Part[], broken = false) => ({
   raw: async (op: { code: string }) => {
     const json = op.code.match(/\[==\[(.*)\]==\]/s)![1]!;
     const chunk = op.code.slice(op.code.indexOf('\n') + 1);
-    const code = `local PARTS = ${lit(parts.map((p) => ({ ...p, d: p.d ? DIR[p.d] : undefined })))}\n${WORLD}local A = ${lit(JSON.parse(json))}\nio.write((function()\n${chunk}\nend)())`;
+    const code = `local BROKEN = ${broken}\nlocal PARTS = ${lit(parts.map((p) => ({ ...p, d: p.d ? DIR[p.d] : undefined })))}\n${WORLD}local A = ${lit(JSON.parse(json))}\nio.write((function()\n${chunk}\nend)())`;
     const r = spawnSync('lua', ['-'], { input: code, encoding: 'utf8', timeout: 10_000 });
     assert.equal(r.status, 0, r.stderr);
     return { ok: true, result: r.stdout };
@@ -117,4 +120,22 @@ test('what can be fed, holds something or feeds no carrying line is not named', 
     assert.equal(line.stubs, undefined, what);
     assert.ok(!lineText(line).includes('side-load'), what);
   }
+});
+
+test('a piece that a recycler or an assembler ejects onto is not named', { skip: NO_LUA }, async () => {
+  for (const kind of ['rec', 'asm'] as const) assert.equal((await read(curve('north', 'east', [stub, { kind, x: 9.5, y: 10.5 }]))).stubs, undefined, kind);
+  // a machine with no drop position of its own feeds nothing
+  assert.equal((await read(curve('north', 'east', [stub, { kind: 'asm', x: 9.5, y: 10.5, nodrop: true }]))).stubs?.length, 1);
+});
+
+test('a piece that a ghost will drop on is not named: the feed is half built', { skip: NO_LUA }, async () => {
+  for (const kind of ['ins', 'drill', 'rec', 'asm'] as const) {
+    assert.equal((await read(curve('north', 'east', [stub, { kind, x: 9.5, y: 10.5, ghost: true }]))).stubs, undefined, kind);
+  }
+});
+
+test('a neighbour read that throws still returns the line', { skip: NO_LUA }, async () => {
+  const line = (await beltLine(world(curve('north', 'east', [stub]), true), 'a1', { x: 11.5, y: 10.5 }))!;
+  assert.equal(line.stubs, undefined);
+  assert.ok(line.belts > 1);
 });

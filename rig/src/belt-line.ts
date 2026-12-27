@@ -75,11 +75,15 @@ local function supplied(e) -- items on the belt that comes in from the side, or 
   end
   return false
 end
-local function dropped(e) -- an inserter or a drill that puts onto this tile
+local DROPS = {'inserter', 'mining-drill', 'furnace', 'assembling-machine'} -- a recycler is a furnace
+local function dropped(e) -- something that puts onto this tile, built or still a ghost
   local p = e.position
-  for _, m in ipairs(s.find_entities_filtered{type = {'inserter', 'mining-drill'}, area = {{p.x - 3, p.y - 3}, {p.x + 3, p.y + 3}}}) do
-    local d = m.drop_position
-    if d and math.floor(d.x) == math.floor(p.x) and math.floor(d.y) == math.floor(p.y) then return true end
+  local area = {{p.x - 3, p.y - 3}, {p.x + 3, p.y + 3}}
+  for _, f in ipairs({{type = DROPS, area = area}, {type = 'entity-ghost', ghost_type = DROPS, area = area}}) do
+    for _, m in ipairs(s.find_entities_filtered(f)) do
+      local d = m.drop_position
+      if d and math.floor(d.x) == math.floor(p.x) and math.floor(d.y) == math.floor(p.y) then return true end
+    end
   end
   return false
 end
@@ -103,7 +107,10 @@ for _, list in ipairs({all, up}) do for _, e in ipairs(list) do
   if not seen[e.unit_number] then
     seen[e.unit_number] = true
     sides[#sides + 1] = sideFeed(s, e)
-    if #stubs < 2 then stubs[#stubs + 1] = halving(e) end
+    if #stubs < 2 then
+      local ok, stub = pcall(halving, e) -- the hint must never cost the rest of the answer
+      if ok then stubs[#stubs + 1] = stub end
+    end
   end
 end end
 return helpers.table_to_json{stubs = stubs, sides = sides, belts = #down + #up - 1, loaded_by = out(loads), also_loaded_downstream = out(later), feeds = out(feeds), ends = ends}`;

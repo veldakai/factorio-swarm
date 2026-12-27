@@ -2582,8 +2582,8 @@ who has walked away, or who works from the map view, is not recognised and is pu
 `build_assemblers` is never ok while `belts_broken` is set.
 
 **A halved line is told on a look** (`look_at` on a belt, `belt_line`; unit-tested on a made-up world, not yet run against a
-game). An empty piece that nothing feeds (no belt, inserter or drill) and that runs into a curve from behind turns the curve into
-a side-load: the answer names the piece and says to take it up.
+game). An empty piece that runs into a curve from behind turns the curve into a side-load: the answer names the piece and says to take
+it up. It is not named when a belt, inserter, drill, recycler or other machine puts onto it, built or still a ghost.
 
 **Who lives on a belt is told first** (`beltStakes` in `rig/src/belt-line.ts`; checked once in a game with `rotate`).
 `place`, `rotate`, `pick_up_entity` and `mine` of a belt, `lay_belt`, `build_plan` (and so `build_ghosts`), and
