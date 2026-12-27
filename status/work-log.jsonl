@@ -2115,3 +2115,4 @@
 {"at":"2026-12-27T14:15:56.860Z","item":"no-turret-ammo-fix-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"lasers: no gun turret ammunition in texts or code"}
 {"at":"2026-12-27T14:24:20.332Z","item":"no-turret-ammo-fix-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing eb1ce13..d429b0a"}
 {"at":"2026-12-27T14:27:43.965Z","item":"no-turret-ammo-fix-2","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"two review findings: removal wording and removal not an attack"}
+{"at":"2026-12-27T14:37:58.979Z","item":"supply-warning-repeat-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"supply warning repeats while short"}

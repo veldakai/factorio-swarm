@@ -3420,23 +3420,36 @@
         {
           "id": "no-turret-ammo-1",
           "title": "Agents spend no time on gun turret ammunition: lasers hold the base",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "reviewing f751d4b..eb1ce13"
+          "note": "reviewed; fixes landed up to 3b25795; fix 2 read by the lead",
+          "loadable": true,
+          "loadableAt": "3b25795cc206b5fbb39f2ec09bb3d74043d034fb"
         },
         {
           "id": "no-turret-ammo-fix-1",
           "title": "No text or code sends ammunition to gun turrets once lasers are researched",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "reviewing eb1ce13..d429b0a"
+          "note": "reviewed; fixes landed up to 3b25795; fix 2 read by the lead",
+          "loadable": true,
+          "loadableAt": "3b25795cc206b5fbb39f2ec09bb3d74043d034fb"
         },
         {
           "id": "no-turret-ammo-fix-2",
           "title": "Gun turrets come down only after the laser has power; a removal is no attack",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "reviewed; fixes landed up to 3b25795; fix 2 read by the lead",
+          "loadable": true,
+          "loadableAt": "3b25795cc206b5fbb39f2ec09bb3d74043d034fb"
+        },
+        {
+          "id": "supply-warning-repeat-1",
+          "title": "A supply warning repeats while the shortage lasts; fuel for power comes first",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "two review findings: removal wording and removal not an attack"
+          "note": "supply warning repeats while short"
         }
       ]
     },
