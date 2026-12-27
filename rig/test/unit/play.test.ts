@@ -199,6 +199,10 @@ test('the watcher: no pause during the start-up grace; pause only after 10 s wit
   assert.deepEqual(back.wants.map((w) => w.kind), ['resume']);
   assert.equal(back.st.paused, false);
   assert.deepEqual(watchStep(newWatch(0, 0), none, 10_000_000, false).wants, [], 'auto-pause off never pauses');
+  const capped = watchStep({ ...newWatch(0, 0), emptySince: 0 }, none, 10_000_000, true).st; // the spend cap was reached with nobody online
+  assert.equal(capped.paused, true);
+  const raised = watchStep(capped, none, 10_010_000, false); // cap raised, auto-pause off: it goes on without a human
+  assert.deepEqual([raised.wants, raised.st.paused], [[{ kind: 'resume' }], false]);
 });
 
 test('a human online asks for nothing but the pause rules; --protect-humans and the mode strict are gone; --ownership passes to the agents only when it is not the default', () => {

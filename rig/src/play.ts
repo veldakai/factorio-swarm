@@ -1007,7 +1007,7 @@ export function watchStep(st: WatchState, humans: string[], now: number, autoPau
   if (autoPause) {
     if (!next.paused && humans.length === 0 && now >= next.graceUntil && now - (next.emptySince ?? now) >= EMPTY_BEFORE_PAUSE_MS) { next.paused = true; wants.push({ kind: 'pause' }); }
     else if (next.paused && humans.length > 0) { next.paused = false; wants.push({ kind: 'resume' }); }
-  }
+  } else if (next.paused) { next.paused = false; wants.push({ kind: 'resume' }); } // paused at the spend cap, which was raised since: without auto-pause nobody has to come online
   return { st: next, wants };
 }
 

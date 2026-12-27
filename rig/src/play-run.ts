@@ -514,7 +514,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         note(s, 'no human online: game paused, agents stopped');
       } else {
         for (const a of s.agents) if (a.pid && isRunning(a.pid, `agent run ${a.name}`)) { try { process.kill(a.pid, 'SIGCONT'); } catch { /* gone */ } }
-        try { await withRcon(o.name, (r) => withTimeout(r.lua('game.tick_paused = false rcon.print("ok")'), 8000, 'rcon resume')); note(s, 'a human is online: game and agents resumed'); } catch (e) { watch.paused = true; note(s, `resume failed: ${(e as Error).message.slice(0, 80)}`); }
+        try { await withRcon(o.name, (r) => withTimeout(r.lua('game.tick_paused = false rcon.print("ok")'), 8000, 'rcon resume')); note(s, `${s.humans.length ? 'a human is online' : 'the spend cap was raised'}: game and agents resumed`); } catch (e) { watch.paused = true; note(s, `resume failed: ${(e as Error).message.slice(0, 80)}`); }
       }
     }
   } catch (e) {
