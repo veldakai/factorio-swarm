@@ -3195,11 +3195,11 @@
         {
           "id": "stub-halves-belt-1",
           "title": "Belt trace names an empty leftover belt that turns a curve into a side-load and halves the line",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
           "note": "reviewing f9e5abd1..77600fd9",
           "loadable": true,
-          "loadableAt": "9a5823749349b58ed909da599aa1b3664e623a94"
+          "loadableAt": "535938548326c058d3a7f808be0f657f0d3e4763"
         },
         {
           "id": "pick-plants-1",
@@ -3241,7 +3241,7 @@
           "title": "The Ore fall alarm speaks once per field and only when all ore falls 5 % for 5 minutes (141 of 298 board messages in 96 minutes)",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "reviewing calmer ore alarm"
+          "note": "simulating main vs ore-alarm-calmer-3"
         },
         {
           "id": "supply-table-1",
@@ -3269,7 +3269,19 @@
           "title": "Alarm before a dark night: batteries would run empty before dawn at the present use, and reactors at 999 degrees with too few exchangers are named",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "power forecast for the night in the existing power judge"
+          "note": "review findings; the line before named the wrong agent type"
+        },
+        {
+          "id": "ship-leg-magazines-1",
+          "title": "Leg Vulcanus-Nauvis ate 207 magazines on 27 Dec (249 to 42): LEG_MAGAZINES says 150 to 170; go_anyway must name what is left at the end",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "robot-circle-1",
+          "title": "Sense: goods that robots carry in a circle (requester chest, belt, storage chest) and the biggest robot flows; alarm when no logistic robot is free for 10 minutes",
+          "state": "todo",
+          "changed": "2026-12-27"
         }
       ]
     },
