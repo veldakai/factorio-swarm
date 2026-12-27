@@ -594,20 +594,30 @@ export async function hovered(b: Bridge, player: string): Promise<Hovered | null
 }
 
 export const FIND_MAX = 100; // so many of the nearest are listed at most; the total counts all
-/** The map's factory search: own things of one name on the surface the character stands on, charted chunks only. */
+/** The map's factory search: own things of one name on the surface the character stands on, charted chunks only. A status is
+ *  what is seen right now, so only in visible chunks and only for the things listed. The chart is asked once per chunk. */
 export const FIND = PRE + `
 if not prototypes.entity[A.name] then return J{unknown = true} end
 local surf, f, o = P.physical_surface, P.force, P.physical_position
-local out = {}
+local out, chunks = {}, {} -- per chunk: false not charted, else whether it is visible now
 for _, e in ipairs(surf.find_entities_filtered{name = A.name, force = f}) do
   local p = e.position
-  if f.is_chunk_charted(surf, {math.floor(p.x / 32), math.floor(p.y / 32)}) then
-    out[#out+1] = {x = p.x, y = p.y, d = (p.x - o.x)^2 + (p.y - o.y)^2, status = e.status and rev(defines.entity_status, e.status) or nil}
+  local cx, cy = math.floor(p.x / 32), math.floor(p.y / 32)
+  local k = cx .. ',' .. cy
+  local seen = chunks[k]
+  if seen == nil then
+    seen = f.is_chunk_charted(surf, {cx, cy}) and {visible = f.is_chunk_visible(surf, {cx, cy})} or false
+    chunks[k] = seen
   end
+  if seen then out[#out+1] = {e = e, x = p.x, y = p.y, d = (p.x - o.x)^2 + (p.y - o.y)^2, visible = seen.visible} end
 end
 table.sort(out, function(a, b) return a.d < b.d end)
 local things = {}
-for i = 1, math.min(#out, A.limit) do local t = out[i] things[i] = {position = {x = t.x, y = t.y}, status = t.status} end
+for i = 1, math.min(#out, A.limit) do
+  local t = out[i]
+  local status = t.visible and t.e.status
+  things[i] = {position = {x = t.x, y = t.y}, status = status and rev(defines.entity_status, status) or nil}
+end
 return J{from = o, total = #out, things = things}`;
 
 export type Found = { total: number; things: { position: Pos; status?: string }[] };
