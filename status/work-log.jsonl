@@ -2148,3 +2148,6 @@
 {"at":"2026-12-27T21:08:32.479Z","item":"order-close-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of fix range c38ca39..1ffaa0c"}
 {"at":"2026-12-27T21:09:44.080Z","item":"order-close-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review done, verdict in report"}
 {"at":"2026-12-27T22:11:59.973Z","item":"order-no-rest-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"short rest after blocked order turns"}
+{"at":"2026-12-27T22:26:22.462Z","item":"order-no-rest-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 1ffaa0c..3e7170f"}
+{"at":"2026-12-27T22:29:23.546Z","item":"order-no-rest-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing review findings: rest after repeated same-cause blocks, first block 1 minute"}
+{"at":"2026-12-27T22:37:36.192Z","item":"look-at-fluids-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"name fluids per connection in look_at; fluid-mix refusal text"}

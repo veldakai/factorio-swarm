@@ -3566,7 +3566,7 @@
           "title": "No long rest on a blocked lead order while a step did work or is possible",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "short rest after blocked order turns"
+          "note": "fixing review findings: rest after repeated same-cause blocks, first block 1 minute"
         }
       ]
     },
@@ -3696,6 +3696,13 @@
           "note": "bind statistics read to the surface whose rows were seen",
           "loadable": true,
           "loadableAt": "a1623f959eabf959897b6a422e0bf24ecbf2370e"
+        },
+        {
+          "id": "look-at-fluids-1",
+          "title": "look_at names the fluid on every connection; pipe refusals say which fluids would join",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "name fluids per connection in look_at; fluid-mix refusal text"
         }
       ]
     },
