@@ -2036,3 +2036,9 @@
 {"at":"2026-12-27T03:32:40.379Z","item":"pack-notice-counts-labs-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing bf8b3a09: used-up pack notice counts labs and chests"}
 {"at":"2026-12-27T03:34:35.316Z","item":"pack-notice-counts-labs-1","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"second round: notice judged by packs used a minute, then fresh looks at chests of that pack"}
 {"at":"2026-12-27T03:35:33.315Z","item":"refusal-remembered-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 82dcdc20"}
+{"at":"2026-12-27T03:36:39.985Z","item":"pack-notice-counts-labs-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review bf8b3a09..936c9017"}
+{"at":"2026-12-27T03:41:58.723Z","item":"refusal-remembered-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes done on refusal-remembered-2 (f2880c0a); recorded at the end, ready for review"}
+{"at":"2026-12-27T03:42:19.456Z","item":"refusal-remembered-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 82dcdc20..f2880c0a"}
+{"at":"2026-12-27T03:42:26.796Z","item":"pack-notice-counts-labs-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"third round: used-up notice only on a fresh look, hedged wording"}
+{"at":"2026-12-27T03:42:56.120Z","item":"pack-notice-counts-labs-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 936c9017..4f57e482"}
+{"at":"2026-12-27T03:44:50.919Z","item":"pack-notice-counts-labs-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 4f57e482..df93aa08: stale empty-pack line"}
