@@ -430,7 +430,9 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   } catch (e) {
     reason = `could not release the keys: ${e instanceof Error ? e.message : String(e)}`;
   }
-  if (loose && reason !== null && used.size === 0 && /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason)) reason = noneInView(loose);
+  // Something was seen and tried in vain: that is the reason, never "none in view", which would send the agent away and refuse a repeat.
+  if (loose && missed && reason !== null && used.size === 0 && (reason === noneInView(loose) || reason === onlyYoung() || /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason))) reason = `no ${o.resource} mined: ${missed}. Call gather again`;
+  else if (loose && reason !== null && used.size === 0 && /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason)) reason = noneInView(loose);
   // A source that was tried is named: then neither an empty screen nor what was left out is the reason.
   const nothing = used.size === 0 && reason !== null && /^(no (?!character)|patch exhausted|gave up|nothing left|timeout)/.test(reason);
   if (missed && left_out && nothing) reason = `no ${o.resource} mined: ${missed}. walk_to it and call gather again`;

@@ -36,7 +36,7 @@ function gleba(plants: Plant[], map: object[] = []) {
     looks: { around: async () => seen({ rect: RECT, entities: [], resources: [] }), inventory: async () => seen([{ name: 'yumako', count: st.inv }]), map: async () => seen({ patches: [] }), changed: () => {} },
   };
   const run = (count: number) => gather(hands as unknown as GatherHands, { resource: 'yumako-tree', count, maxSeconds: 60, now: () => st.ms });
-  return { st, run };
+  return { st, run, hands };
 }
 
 test('gather yumako-tree: count is the number of plants, the fruit is named', async () => {
@@ -66,6 +66,22 @@ test('only young plants left: it says so with the most grown one, and does not s
   const s = await some.run(2);
   assert.deepEqual([s.gathered, some.st.mined], [1, [3]]);
   assert.match((s as { reason: string }).reason, /^no more grown yumako-tree near here: 1 seen/);
+});
+
+test('a plant tried in vain is the reason, not "none in view" or "none fully grown", and a repeat tries again', async () => {
+  for (const [plants, map] of [[[{ x: 3, grown: 100 }], []], [[{ x: 3, grown: 100 }, { x: 5, grown: 40 }], [{ n: 0, young: 1 }]]] as [Plant[], object[]][]) {
+    const w = gleba(plants, map);
+    let tries = 0;
+    const mine = w.hands.mine;
+    w.hands.mine = async () => { tries++; w.st.ms += 1000; return { ok: false, reason: 'inventory did not open' } as never; };
+    const r = await w.run(2) as { ok: boolean; reason: string };
+    assert.equal(r.ok, false);
+    assert.match(r.reason, /^no yumako-tree mined: yumako-tree at 3, 0 could not be mined: inventory did not open\. Call gather again/);
+    assert.ok(tries > 0);
+    w.hands.mine = mine;
+    const again = await w.run(1);
+    assert.ok(again.ok, JSON.stringify(again)); // not refused for two minutes
+  }
 });
 
 /** Runs a query the routine sent in plain Lua, A given as a Lua table, on a stand-in for the game. */
