@@ -3510,9 +3510,25 @@
         {
           "id": "find-on-map-1",
           "title": "Tool: where the team's own things of one name stand, read from the map",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "landed 7ce64ba..3daae1b; reviewed (accept with fixes), fix read by the lead; lab copy smoke: reactors 4, guns 9, belts 5188 in 8 to 18 ms, 0 desyncs",
+          "loadable": true,
+          "loadableAt": "3daae1b037247bee7c2862a7bb6a9ac07400bd17"
+        },
+        {
+          "id": "research-duty-packs-1",
+          "title": "Research duty: a mention is not an order; never front a research whose packs are at 0",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "review fixes: fair and cheap FIND read, lab smoke"
+          "note": "research duty: wishes only when asked, no front for packs at 0"
+        },
+        {
+          "id": "order-first-1",
+          "title": "Parked orders wake only on arrival; an order can hold team jobs back; rebuild jobs never walk past nests",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "order comes first: fewer side turns, rests, blocked text, rebuild by robots"
         }
       ]
     },
