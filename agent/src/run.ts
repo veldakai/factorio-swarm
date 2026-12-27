@@ -31,7 +31,9 @@ import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
 import { bodyPlaces, namesChests } from './chest-hint.ts';
 import { bagDuty, robotsBring } from './bag-duty.ts';
-import { inStore, namesStore, PLAIN_CHEST, storeAt, storeEyes, type StoreHands } from './store.ts';
+import { inStore, lookAtStore, namesStore, PLAIN_CHEST, storeAt, storeEyes, type StoreHands } from './store.ts';
+import type { readRobots } from '../../rig/src/robots.ts';
+import { HOME } from '../../rig/src/place.ts';
 import { BagLog, teamBodies } from './bodies.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
@@ -88,7 +90,7 @@ import { checkNests, freshTurrets, nestsFor, outlineTurrets, turrets as teamTurr
 import { PAST_MS, Trips } from './trips.ts';
 import { unclaimedDuty, unclaimedHandsOf } from './unclaimed-duty.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
-import { QUEUE_MAX, researchGlance, type ResearchView } from '../../rig/src/research.ts';
+import { QUEUE_MAX, researchGlance, type LabSupply, type ResearchView } from '../../rig/src/research.ts';
 import type { BagHands } from '../../rig/src/routines/bag-request.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { NO_POWER, boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf, type Upkeep, type UpkeepReport } from './upkeep.ts';
@@ -474,6 +476,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // A pack lying in a lab or stocked in chests counts for start_research and the research job, whoever of the team looked, on any surface.
     const { memory, tick: gameTick } = conn;
     if (hands.looks && memory && gameTick) (hands.looks as Pick<Looks, 'labPacks'>).labPacks = async () => heldPacks({ agent: a.agent, memory, tick: await gameTick(), ...(d.board && a.team ? { team: d.board } : {}) });
+    if (hands.looks && memory && gameTick) (hands.looks as Pick<Looks, 'labSupply'>).labSupply = async (packs) => labSupply({ packs, hands, agent: a.agent, memory, tick: await gameTick(), away: where.place.surface !== HOME, ...(d.board && a.team ? { team: d.board } : {}) });
     // No screen is opened while the agent is called to an attack or an urgent order (a line, a new first job) waits.
     const free = () => screenFree({ self: () => hands.self(), trouble: () => recentTrouble(), ...(read ? { combat: read } : {}),
       urgent: async () => !!(await ears?.urgent()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
@@ -876,6 +879,30 @@ export async function heldPacks(o: { agent: string; memory: Memory; tick: number
   const stock = { ...inLabs };
   for (const c of chests) if (c.tick <= o.tick) for (const [item, n] of Object.entries(c.items)) if (item.endsWith('-science-pack')) stock[item] = (stock[item] ?? 0) + n;
   return Object.keys(stock).filter((p) => p in inLabs || stock[p]! >= HELD_PACKS);
+}
+
+/** A requester chest this near a lab that was looked at counts as one that feeds the labs. */
+const LAB_CHEST_TILES = 32;
+
+/**
+ * What the planet with the labs (Nauvis) holds of these packs: chests the team saw, and on that planet the robot
+ * networks as the map lists them. The map is opened only when a pack is in no lab seen.
+ */
+export async function labSupply(o: { packs: string[]; hands: StoreHands; agent: string; memory: Memory; tick: number; away: boolean; team?: Board }, read?: typeof readRobots): Promise<LabSupply> {
+  const { packs: inLabs, labsSeen } = await teamPacks({ ...o, labsOnly: true });
+  const chests = !o.team ? (o.away ? [] : ownChests(o.memory)) : o.away ? o.team.homeChests() : await allTeamChests(o.team, o.agent, o.memory, o.tick);
+  const stock: Record<string, number> = {}, net: Record<string, number> = {};
+  for (const c of chests) if (c.tick <= o.tick) for (const [item, n] of Object.entries(c.items)) if (o.packs.includes(item)) stock[item] = (stock[item] ?? 0) + n;
+  const view = !o.away && o.packs.some((p) => !(p in inLabs)) ? await lookAtStore(o.hands, read) : undefined;
+  for (const n of view?.networks ?? []) for (const i of n.items) if (o.packs.includes(i.name)) net[i.name] = (net[i.name] ?? 0) + i.count;
+  for (const [item, n] of Object.entries(net)) stock[item] = Math.max(stock[item] ?? 0, n); // a chest the team saw is in its network too
+  const labsAt = o.team ? await o.team.researchRecord((r) => Object.keys(r.labs ?? {}).map((k) => k.split(',').map(Number))) : [];
+  const askers = (view?.chests ?? []).flatMap((c) => {
+    const asks = (c.requests ?? []).map((r) => r.name).filter((n) => n.endsWith('-science-pack'));
+    const near = !labsAt.length || labsAt.some(([x, y]) => Math.hypot(c.position.x - x!, c.position.y - y!) <= LAB_CHEST_TILES);
+    return asks.length && near ? [{ name: c.name, x: c.position.x, y: c.position.y, asks }] : [];
+  });
+  return { away: o.away, stock, inLabs: Object.keys(inLabs), labsSeen, askers };
 }
 
 /** How long a lab seen without power counts. */

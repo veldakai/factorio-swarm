@@ -463,6 +463,16 @@ export class Looks {
   /** The science packs the team holds, on any surface: seen in labs, or enough of them in chests (set by the agent run, run.ts heldPacks). */
   labPacks?: () => Promise<string[]>;
 
+  /** What the planet with the labs holds of these packs (set by the agent run, run.ts labSupply). */
+  labSupply?: (packs: string[]) => Promise<research.LabSupply>;
+
+  /** For start_research: availablePacks, plus what is stocked by the labs (research.judgePacks). */
+  private async researchPacks(needs: string[]): Promise<Result<research.PacksSeen>> {
+    const r = await this.availablePacks();
+    if (!r.ok || !this.labSupply) return r;
+    try { return { ok: true, ...research.judgePacks(r.packs, needs, await this.labSupply(needs)) }; } catch (e) { return { ok: false, reason: `the stock by the labs could not be read: ${(e as Error).message}` }; }
+  }
+
   /** The science packs that can be had (research.packsAvailable): both production frames, what labs held in the last SEEN_TICKS, what the team holds (labPacks), what was seen made earlier. */
   async availablePacks(): Promise<Result<{ packs: Set<string> }>> {
     const now = await this.clock();
@@ -486,7 +496,7 @@ export class Looks {
   /** Motor, kept here so tools reach it through the looks: starts or queues technologies through the research screen. */
   startResearch(names: string[], opts: research.Place & { /** The caller has judged the packs: the production window is not looked at. */ judged?: true } = {}) {
     const { judged, ...place } = opts;
-    return research.startResearchAll(this.p, names, { ...place, made: judged ? async () => ({ ok: true as const, packs: new Set<string>() }) : () => this.availablePacks() });
+    return research.startResearchAll(this.p, names, { ...place, made: judged ? async () => ({ ok: true as const, packs: new Set<string>() }) : (_, needs) => this.researchPacks(needs) });
   }
 
   /** Motor: sets an assembling machine's recipe through its window and the recipe picker. from: how a machine out of reach is got at (ground-view.ts). */

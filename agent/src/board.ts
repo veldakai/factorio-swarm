@@ -3414,6 +3414,9 @@ export class Board {
     return this.withLock((s) => { this.touch(s, agent); return (s.chests = merge(s.chests ?? [])); });
   }
 
+  /** What the team saw inside its chests on Nauvis, where the labs are, from whatever surface this is asked. Read only. */
+  homeChests(): Chest[] { return structuredClone(this.peeking().chests ?? []); }
+
   /** What is made on every surface and the goals that rest at a place, changed under the board's lock (planets.ts holds the rules). */
   async planets(change: (p: Planets) => void): Promise<Planets> {
     return this.withLock((s) => { const p = s.planets ?? {}; change(p); if (Object.keys(p).length) s.planets = p; return p; });

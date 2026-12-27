@@ -107,7 +107,11 @@ used in the last 10 minutes or the last hour (production window) or seen so earl
 lab whose window the agent or a teammate saw in the last 30 minutes (`open_entity`, `read_opened`, a transfer; a
 hover does not show it, nor erase what the window showed; a later window that shows the lab empty does), or lying 50 or
 more together in those labs and the chests anyone of the team looked into, on any planet and however long ago (a later
-look at the same chest replaces it). Packs made
+look at the same chest replaces it). `start_research` also counts, on the planet with the labs (Nauvis), the
+chests the team saw there and, for an agent standing there, the robot networks (the landing pad is in one; it
+opens the map for this): 50 or more, or for an agent elsewhere 600 or more, which the answer says. When a pack
+is there but no lab seen holds it and no chest by the labs asks for it, the technology is queued, never ahead of
+the running research, and `notes` names the chests and `chest_request`. Packs made
 on a space platform are not read from its production window: they count once seen in a lab. `start_research` refuses a technology for which a pack is missing anywhere on the way, and names it. Of a way
 that does not fit the queue of 7 the first steps are queued; only with `first` are the last entries removed.
 When nothing can be started, the whole team waits 5 minutes.

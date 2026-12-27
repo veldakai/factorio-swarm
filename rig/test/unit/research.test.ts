@@ -419,3 +419,33 @@ test('what a teammate queued at the same moment stays; the wrong click is taken 
   const r = await startResearchAll(f.p, ['electric-engine'], { search: 'engine' });
   assert.deepEqual(f.queue, ['lamp', 'electric-engine'], JSON.stringify(r));
 });
+
+const EM = 'electromagnetic-science-pack', UTIL = 'utility-science-pack';
+/** Looks whose production window shows red only, with what is known of the planet with the labs. */
+function suppliedBy(f: ReturnType<typeof fakeScreen>, stock: Record<string, number>) {
+  const looks = looksOver(f, () => [RED]);
+  looks.labSupply = async () => ({ away: false, stock, inLabs: [RED], labsSeen: true, askers: [{ name: 'requester-chest', x: 5, y: 6, asks: [RED, UTIL] }] });
+  return looks;
+}
+
+test('packs only in the network by the labs: queued, the answer names the lab chest and chest_request, running research stays first', async () => {
+  const f = fakeScreen({ lamp: [], scrap: [] }, ['lamp'], { packs: { lamp: [RED], scrap: [EM] } });
+  const r = await suppliedBy(f, { [EM]: 1018 }).startResearch(['scrap'], { first: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['lamp', 'scrap']);
+  assert.match(r.notes!.join(' | '), /no lab seen holds one.*requester-chest at 5,6.*chest_request.*electromagnetic-science-pack.*not moved ahead/);
+});
+
+test('packs the lab chests ask for: queued first, nothing to add', async () => {
+  const f = fakeScreen({ lamp: [], laser: [] }, ['lamp'], { packs: { lamp: [RED], laser: [UTIL] } });
+  const r = await suppliedBy(f, { [UTIL]: 1700 }).startResearch(['laser'], { first: true });
+  assert.ok(r.ok && !r.notes, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['laser', 'lamp']);
+});
+
+test('a pack nobody has or makes is still refused', async () => {
+  const f = fakeScreen({ scrap: [] }, [], { packs: { scrap: [EM] } });
+  const r = await suppliedBy(f, {}).startResearch(['scrap']);
+  assert.ok(!r.ok && /scrap needs electromagnetic-science-pack, which nobody makes/.test(r.reason), JSON.stringify(r));
+  assert.deepEqual(f.queue, []);
+});
