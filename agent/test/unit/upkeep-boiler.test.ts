@@ -19,12 +19,12 @@ const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}
 const lab = (m: Memory, tick = 0) => see(m, { name: 'lab', type: 'lab', position: { x: 5, y: 5 }, status: 'working' }, tick); // 60 kW: under the 100 kW floor, so 0.025 coal/s
 
 /** One agent's upkeep over a fake body: it records the walk, the takes and every round. */
-function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: string; chestCoal?: number | 'refused'; tick?: { v: number }; takeThrows?: boolean; team?: BoilerTeam; feedChest?: { at: Pos; coal: number }; trips?: Parameters<typeof makeUpkeep>[0]['trips']; map?: (at: Pos, name: string, tick: number, memory: Memory) => void }) {
+function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: string; chestCoal?: number | 'refused'; tick?: { v: number }; takeThrows?: boolean; team?: BoilerTeam; feedChest?: { at: Pos; coal: number }; trips?: Parameters<typeof makeUpkeep>[0]['trips']; map?: (at: Pos, name: string, tick: number, memory: Memory) => boolean | void }) {
   const memory = o.memory ?? new Memory();
   const st = { tick: o.tick ?? { v: 0 }, carried: o.carried ?? 0, calls: [] as string[], puts: [] as { at: Pos; n: number }[], looks: [] as Pos[], feedCoal: o.feedChest?.coal ?? 0, rounds: [] as { machines: string[]; target: number }[], roundAt: [] as Pos[], looked: [] as Pos[], onLook: undefined as (() => void) | undefined };
   const mapLooks: { name: string; tick: number }[] = [];
   const hands: UpkeepHands = {
-    ...(o.map ? { mapLook: async (e) => { mapLooks.push({ name: e.name, tick: st.tick.v }); o.map!(e.position, e.name, st.tick.v, memory); return true; } } : {}),
+    ...(o.map ? { mapLook: async (e) => { mapLooks.push({ name: e.name, tick: st.tick.v }); return o.map!(e.position, e.name, st.tick.v, memory) ?? true; } } : {}),
     guiOpen: async () => false, cursor: async () => null, position: async () => ({ x: 0, y: 0 }), carried: async () => st.carried,
     walkTo: async () => ({ ok: true }),
     takeFrom: async () => { st.calls.push('take'); if (o.takeThrows) throw new Error('hand broke'); if (o.chestCoal === 'refused' || o.chestCoal === undefined) return { ok: false, reason: 'off limits to you', refused: true } as never; st.carried += o.chestCoal; return { ok: true, taken: { coal: o.chestCoal } }; },
@@ -422,8 +422,10 @@ test('the advice stops when a feed pair is remembered, and is not given when a f
 
 // ---- a feed chest beside the boiler ----
 const INS: Pos = { x: -41.5, y: -0.5 }, CHEST: Pos = { x: -41.5, y: 0.5 }, SOURCE: Pos = { x: 3, y: 3 };
-const chestFed = (o: { chestCoal: number; boilerCoal: number; insStatus?: string; carried?: number; board?: Board; name?: string; tick?: { v: number }; placedOnly?: boolean }) => {
-  const a = agent({ carried: o.carried ?? 0, chestCoal: 400, feedChest: { at: CHEST, coal: o.chestCoal }, ...(o.board ? { board: o.board } : {}), ...(o.name ? { name: o.name } : {}), ...(o.tick ? { tick: o.tick } : {}) });
+/** A map look that works: it shows the thing as it was, now. */
+const seeAgain = (p: Pos, name: string, tick: number, m: Memory) => { const last = m.recall<Hovered>('at', `${name}@${p.x},${p.y}`, { tick, wall: 0 }); if (last) see(m, last.value, tick); };
+const chestFed = (o: { chestCoal: number; boilerCoal: number; insStatus?: string; carried?: number; board?: Board; name?: string; tick?: { v: number }; placedOnly?: boolean; map?: boolean }) => {
+  const a = agent({ carried: o.carried ?? 0, chestCoal: 400, feedChest: { at: CHEST, coal: o.chestCoal }, ...(o.map ? { map: seeAgain } : {}), ...(o.board ? { board: o.board } : {}), ...(o.name ? { name: o.name } : {}), ...(o.tick ? { tick: o.tick } : {}) });
   lab(a.memory); chestOf(a.memory, 500);
   see(a.memory, hover({ fuel: [{ name: 'coal', count: o.boilerCoal }] }), 0);
   see(a.memory, { name: 'burner-inserter', type: 'inserter', position: INS, status: o.insStatus ?? 'working' } as Hovered, 0);
@@ -560,7 +562,7 @@ test('two hand fills within 10 minutes beside a chest believed to feed: the beli
 });
 
 test('a feed seen working keeps the boiler from hand-feeding: it is remembered, and the chest coal counts into the time to run dry', async () => {
-  const a = chestFed({ chestCoal: 300, boilerCoal: 60, carried: 100 });
+  const a = chestFed({ map: true, chestCoal: 300, boilerCoal: 60, carried: 100 });
   plant146(a.memory); // 14.6 coal a minute: 3 coal last 12 s
   assert.equal(await a.up.step(), undefined, 'a full boiler');
   a.st.tick.v = 40 * 60; see(a.memory, chestFact(CHEST, 290), a.st.tick.v); see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), a.st.tick.v);
@@ -597,7 +599,7 @@ test('an inserter that feeds an assembler 2 tiles away, with a chest behind it, 
 });
 
 test('an inserter seen waiting for room in its destination is a feed seen working, and stays one; the hand fill and the chest trip each look at it', async () => {
-  const a = chestFed({ chestCoal: 300, boilerCoal: 60, carried: 100 });
+  const a = chestFed({ map: true, chestCoal: 300, boilerCoal: 60, carried: 100 });
   plant146(a.memory);
   see(a.memory, { name: 'burner-inserter', type: 'inserter', position: INS, status: 'waiting_for_space_in_destination' } as Hovered, 30 * 60);
   a.st.tick.v = 40 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), a.st.tick.v);
@@ -605,13 +607,13 @@ test('an inserter seen waiting for room in its destination is a feed seen workin
   a.st.tick.v = 30 * 60 + 2 * 3600 + 1; see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), a.st.tick.v);
   assert.equal(await a.up.step(), undefined, 'the look is over 2 minutes old: still remembered');
   assert.equal(a.st.rounds.length, 0);
-  const b = chestFed({ chestCoal: 50, boilerCoal: 40 });
+  const b = chestFed({ map: true, chestCoal: 50, boilerCoal: 40 });
   await b.up.step();
   assert.ok(b.st.looks.some((p) => p.x === INS.x && p.y === INS.y), 'the chest trip looked at the inserter');
 });
 
 test('a feed seen working does not lapse after 2 minutes: no hand fill while the chest holds coal', async () => {
-  const a = chestFed({ chestCoal: 300, boilerCoal: 60, carried: 200 });
+  const a = chestFed({ map: true, chestCoal: 300, boilerCoal: 60, carried: 200 });
   plant146(a.memory);
   await a.up.step();
   const t0 = 40 * 60;
@@ -709,35 +711,42 @@ test('a starved plant that falls to this agent: fuel for every empty boiler in o
 
 // The case of 27 Dec 2026 on fulgora: three boilers, each with a burner inserter and a requester chest that robots keep at 50 solid fuel.
 const ROW3 = [-60.5, -57.5, -54.5];
-function fulgora(o: { board?: Board } = {}) {
+function fulgora(o: { board?: Board; blind?: boolean; memory?: Memory; tick?: { v: number } } = {}) {
   const w = { chest: 50, insStatus: 'waiting_for_space_in_destination', inserter: true, boilerFuel: 6 };
   const inserter = (x: number): Hovered => ({ name: 'burner-inserter', type: 'inserter', position: { x, y: 53.5 }, status: w.insStatus } as Hovered);
   const chest = (x: number): Hovered => ({ name: 'requester-chest', type: 'logistic-container', position: { x, y: 54.5 }, ...(w.chest ? { contents: [{ name: 'solid-fuel', count: w.chest }] } : {}) } as Hovered);
   const boiler = (x: number) => hover({ position: { x, y: 52 }, fuel: w.boilerFuel ? [{ name: 'solid-fuel', count: w.boilerFuel }] : [], status: w.boilerFuel ? 'working' : 'no_fuel' });
-  const a = agent({ carried: 100, ...(o.board ? { board: o.board } : {}), map: (p, name, tick, m) => { if (name !== 'burner-inserter' || w.inserter) see(m, name === 'burner-inserter' ? inserter(p.x) : chest(p.x), tick); } });
-  lab(a.memory);
-  for (const x of ROW3) { see(a.memory, boiler(x), 0); see(a.memory, inserter(x), 0); see(a.memory, chest(x), 0); }
+  const a = agent({ carried: 100, ...(o.board ? { board: o.board } : {}), ...(o.memory ? { memory: o.memory } : {}), ...(o.tick ? { tick: o.tick } : {}), map: (p, name, tick, m) => { if (o.blind) return false; if (name !== 'burner-inserter' || w.inserter) see(m, name === 'burner-inserter' ? inserter(p.x) : chest(p.x), tick); } });
+  if (!o.memory) { // a restart: nothing new was seen
+    lab(a.memory);
+    for (const x of ROW3) { see(a.memory, boiler(x), 0); see(a.memory, inserter(x), 0); see(a.memory, chest(x), 0); }
+  }
   a.st.onLook = () => { for (const x of ROW3) see(a.memory, boiler(x), a.st.tick.v); };
   const lines: string[] = [];
   const run = async (from: number, to: number) => {
     for (let s = from; s <= to; s += 30) {
       a.st.tick.v = s * 60;
-      for (const x of ROW3) see(a.memory, boiler(x), a.st.tick.v);
       const r = await a.up.step();
       if (r && !r.quiet && !r.line.startsWith('Biter check')) lines.push(r.line);
     }
   };
-  return { ...a, w, lines, run };
+  /** The boilers come into view once. */
+  const seeBoilers = (s: number) => { for (const x of ROW3) see(a.memory, boiler(x), s * 60); };
+  return { ...a, w, lines, run, seeBoilers };
 }
 
-test('requester-chest feeds seen working: 30 minutes give no line, no walk, no load; the chests are looked at on the map at most every 15 minutes', async () => {
+test('requester-chest feeds seen working: an hour gives no line, no walk, no load, also after a restart; the chests are looked at on the map at most every 15 minutes', async () => {
   const board = tmpBoard(), a = fulgora({ board });
-  await a.run(0, 1800);
+  await a.run(0, 3600);
   assert.deepEqual(a.lines, []);
   assert.deepEqual([a.st.rounds, a.st.looked, a.st.calls, a.st.puts], [[], [], [], []]);
+  const again = fulgora({ board, memory: a.memory, tick: a.st.tick }); // restarted 20 minutes later: the feeds were last checked long ago
+  await again.run(4800, 8400);
+  assert.deepEqual(again.lines, []);
+  assert.deepEqual([again.st.rounds, again.st.looked, again.st.calls, again.st.puts], [[], [], [], []]);
   assert.deepEqual((await board.list('lead')).messages.filter((m) => /^boiler-(dry|low)/.test(m.text)), []);
   const chestLooks = a.mapLooks.filter((l) => l.name === 'requester-chest').length;
-  assert.ok(chestLooks >= 3 && chestLooks <= 9, `${chestLooks} chest looks for 3 boilers in 30 minutes`);
+  assert.ok(chestLooks >= 9 && chestLooks <= 15, `${chestLooks} chest looks for 3 boilers in 60 minutes`);
 });
 
 test('a requester feed chest seen empty: one line with the cause and the robot repair, no hand load', async () => {
@@ -770,9 +779,61 @@ test('a burner inserter without fuel of its own: said once; an empty boiler is l
   assert.equal(a.lines.length, 3, a.lines.join('\n'));
   assert.match(a.lines[0]!, /has no fuel of its own: put a few coal or solid-fuel in it$/);
   a.w.boilerFuel = 0;
+  a.seeBoilers(300);
   await a.run(330, 600);
   assert.deepEqual(a.st.rounds, [], 'dry, and no sign that power is short');
   see(a.memory, { name: 'assembling-machine-2', type: 'assembling-machine', position: { x: 5, y: 9 }, status: 'no_power', electric: { connected: true } } as Hovered, 630 * 60);
   await a.run(630, 900);
   assert.ok(a.st.rounds.length > 0, 'power short and the boiler empty: by hand');
+});
+
+test('a chest feed that no map look can check is believed for 17 minutes only: the chest stops and a boiler trip comes within 20 minutes', async () => {
+  const a = fulgora({ blind: true });
+  plant146(a.memory);
+  await a.run(0, 960);
+  assert.equal(a.memory.keys('feeding').length, 3, 'remembered as working');
+  assert.deepEqual([a.st.rounds, a.st.looked], [[], []]);
+  await a.run(990, 1200);
+  assert.ok(a.st.rounds.length > 0, JSON.stringify([a.lines, a.st.looked, a.st.calls, a.mapLooks.length]));
+});
+
+test('an inserter seen without power or switched off is no working feed: the boiler is fuelled by hand', async () => {
+  for (const status of ['no_power', 'disabled_by_control_behavior']) {
+    const a = chestFed({ map: true, chestCoal: 300, boilerCoal: 60, carried: 100 });
+    plant146(a.memory);
+    see(a.memory, { name: 'burner-inserter', type: 'inserter', position: INS, status: 'waiting_for_space_in_destination' } as Hovered, 30 * 60);
+    a.st.tick.v = 40 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), a.st.tick.v);
+    assert.equal(await a.up.step(), undefined);
+    a.st.tick.v = 30 * 60 + 2 * 3600 + 1;
+    see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), a.st.tick.v);
+    see(a.memory, { name: 'burner-inserter', type: 'inserter', position: INS, status } as Hovered, a.st.tick.v);
+    const r = await a.up.step();
+    assert.ok(r?.ran, `${status} ${JSON.stringify(r)}`);
+  }
+});
+
+test('a belt that is doubted loses its feeding memory: after a hand fill the dry line is not cleared with "its feed works"', async () => {
+  const said: (string | undefined)[] = [];
+  const team: BoilerTeam = { claim: async () => true, report: async () => false, release: async () => {}, advise: async () => {}, looked: async (_b, _coal, _tick, holds) => { said.push(holds); return false; } };
+  const a = agent({ carried: 200, team });
+  lab(a.memory);
+  const e = (name: string, type: string, position: Pos) => ({ name, type, position, box: { left_top: position, right_bottom: position }, direction: 0, minable: true });
+  a.memory.remember('around', 'here', { rect: { left_top: { x: -70, y: -20 }, right_bottom: { x: -10, y: 20 } }, resources: [], entities: [e('boiler', 'boiler', BOILER), e('burner-inserter', 'inserter', INS), e('transport-belt', 'transport-belt', CHEST)] }, { tick: 0, wall: 0 });
+  see(a.memory, hover({ fuel: [{ name: 'coal', count: 5 }] }), 0);
+  a.memory.remember('feeding', `boiler@${BOILER.x},${BOILER.y}`, { inserter: { name: 'burner-inserter', position: INS }, checked: 0 }, { tick: 0, wall: 0 });
+  a.st.onLook = () => see(a.memory, hover({ status: 'no_fuel', fuel: undefined }), a.st.tick.v);
+  let doubted = false;
+  for (let s = 210; s < 3000 && !doubted; s += 60) {
+    a.st.tick.v = s * 60;
+    if (a.st.rounds.length && s % 600 === 30) a.st.onLook();
+    const r = await a.up.step();
+    doubted = !!r && /does not keep it fed/.test(r.line);
+    if (!doubted && a.st.rounds.length === 1) see(a.memory, hover({ status: 'no_fuel', fuel: undefined }), a.st.tick.v); // on screen: empty again
+  }
+  assert.ok(doubted);
+  assert.equal(a.memory.keys('feeding').length, 0);
+  said.length = 0;
+  a.st.tick.v += 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 5 }] }), a.st.tick.v); // seen after the hand fill
+  await a.up.step();
+  assert.ok(said.length && !said.some((h) => /its feed works/.test(h ?? '')), String(said));
 });
