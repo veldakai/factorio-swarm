@@ -3304,6 +3304,25 @@
           "title": "A project open for 10 minutes that is a brake (robots short) reaches the agent of that planet although they have an order, and the lead",
           "state": "todo",
           "changed": "2026-12-27"
+        },
+        {
+          "id": "ore-alarm-worn-field-1",
+          "title": "Ore fall alarm for the worn-out field -231,121.5 still told and visited twice (27 Dec 06:31 to 06:38) after the calmer version",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "nest-guard-after-death-1",
+          "title": "walk_to lets the second identical call into a nest: kit died 4 times on gleba 27 Dec 06:43 to 06:50 fetching the bag beside a nest",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "allowed() sees client-remembered worms"
+        },
+        {
+          "id": "shore-shallow-water-1",
+          "title": "look_shore and setup_power see shallow water (gleba): 3,161 pump places round kit's base, tool said none",
+          "state": "doing",
+          "changed": "2026-12-27"
         }
       ]
     },

@@ -2076,3 +2076,8 @@
 {"at":"2026-12-27T06:10:00.237Z","item":"power-forecast-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing power-forecast-3"}
 {"at":"2026-12-27T06:15:36.361Z","item":"power-forecast-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"dry exchangers by water, one line while parts stand, outpost limits"}
 {"at":"2026-12-27T06:16:25.683Z","item":"power-forecast-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of power-forecast-4"}
+{"at":"2026-12-27T06:58:41.719Z","item":"nest-guard-after-death-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"refuse the repeat walk into a nest after a death"}
+{"at":"2026-12-27T07:00:33.122Z","item":"nest-guard-after-death-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing f8568896"}
+{"at":"2026-12-27T07:01:47.585Z","item":"nest-guard-after-death-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"close remaining ways back to a death beside a nest"}
+{"at":"2026-12-27T07:03:27.223Z","item":"nest-guard-after-death-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of round two"}
+{"at":"2026-12-27T07:05:10.559Z","item":"nest-guard-after-death-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"allowed() sees client-remembered worms"}
