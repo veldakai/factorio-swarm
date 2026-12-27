@@ -4,7 +4,7 @@ import { query, type Pos } from '../senses.ts';
 import { LANDING_SECONDS, totals } from './orbital-drop.ts';
 import { editRequest, findRequest, MAX_REQUEST, SLOTS_LUA, type RequestHands, type Section, type Slot } from './request-window.ts';
 
-export const PAD_REQUEST = { name: 'pad_request', version: 1 } as const;
+export const PAD_REQUEST = { name: 'pad_request', version: 2 } as const;
 export const PAD = 'cargo-landing-pad';
 export { findRequest, MAX_REQUEST };
 export type { Section, Slot };
@@ -14,7 +14,7 @@ export type PadOptions = { at: Pos; /** Empty: only look. */ item?: string; /** 
 /** The open window of a pad; way: on the way in cargo pods, orbit: held by platforms over this planet (the request's hover box says both). */
 export type Pad = { position: Pos; planet: string; size: number; free: number; items: { name: string; count: number }[]; sections: Section[]; way: Record<string, number>; orbit: Record<string, number>; platforms: string[] };
 export type PadResult = {
-  ok: boolean; reason?: string; line?: string; next?: string;
+  ok: boolean; reason?: string; line?: string; next?: string; warning?: string;
   requests?: { item: string; count: number; in_pad: number; on_the_way: number; in_orbit: number; off?: true }[];
   pad?: Record<string, number>; pad_slots?: { free: number; of: number };
 };
@@ -88,11 +88,14 @@ export function needs(p: Pad, item: string): string {
   return '';
 }
 
+/** Under this many free slots the answer warns: a pad with none takes nothing more down. */
+export const LOW_SLOTS = 5;
 /** The answer's facts from the open window. */
 function tell(res: PadResult, p: Pad, item?: string): void {
   res.requests = requests(p);
   res.pad = totals(p.items);
   res.pad_slots = { free: p.free, of: p.size };
+  res.warning = p.free < LOW_SLOTS ? `only ${p.free} of ${p.size} slots of the pad are free: with none, nothing more comes down. Let requester chests or a hand take things out` : undefined;
   const asked = res.requests.map((r) => `${r.count} ${r.item} (${r.in_pad} in the pad, ${r.on_the_way} on the way, ${r.in_orbit} in orbit${r.off ? ', switched off' : ''})`).join(', ') || 'nothing';
   res.line = `the ${PAD} at ${p.position.x}, ${p.position.y} requests ${asked}; it holds ${words(res.pad)}, ${p.free} of ${p.size} slots free`;
   const open = (item ? [item] : res.requests.map((r) => r.item)).map((n) => needs(p, n)).filter(Boolean);

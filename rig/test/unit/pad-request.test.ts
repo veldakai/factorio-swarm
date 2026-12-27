@@ -160,6 +160,12 @@ test('no item only looks', async () => {
   closed(f);
 });
 
+test('the look warns under 5 free slots, not at 5', async () => {
+  assert.equal((await padRequest(fake({ free: 5 }).h, { at: AT })).warning, undefined);
+  assert.match((await padRequest(fake({ free: 4 }).h, { at: AT })).warning!, /^only 4 of 80 slots of the pad are free/);
+  assert.match((await padRequest(fake({ free: 0 }).h, { at: AT })).warning!, /^only 0 of 80/);
+});
+
 test('refusals leave the requests as they were and close the window', async () => {
   const cases: [Options, object, RegExp][] = [
     [{}, { item: 'moon-cheese', count: 5 }, /no such item: moon-cheese/],
