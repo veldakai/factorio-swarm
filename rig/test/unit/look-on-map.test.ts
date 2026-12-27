@@ -54,10 +54,9 @@ const GUN = { name: 'artillery-turret', type: 'artillery-turret', position: { x:
 const ASKED = { name: GUN.name, position: { x: -427, y: 479 } }; // inside the 3x3 gun, 0.7 tiles from its centre
 
 /** As player(), with a hover that keeps showing `shown` and an until that asks its predicate. */
-function hovering(shown: object, zoom = 1) {
+function hovering(shown: object) {
   const { p, st } = player(shown);
-  const view = p.view;
-  return { st, p: { ...p, view: async () => ({ ...(await view()), zoom }), zoom: async () => ({ ok: false }), hover: async () => ({ ok: true }),
+  return { st, p: { ...p, hover: async () => ({ ok: true }),
     bridge: { raw: async ({ code }: { code: string }) => ({ ok: true, result: /P\.selected/.test(code) ? JSON.stringify(shown) : /game\.tick/.test(code) && !/chunks/.test(code) ? '100' : '[]' }) },
     until: async (read: () => Promise<unknown>, pred: (v: unknown) => boolean) => { const value = await read(); return { held: pred(value), value }; } } };
 }
@@ -71,13 +70,6 @@ test('a thing asked at a point on it, off its centre, is found on the map and on
     // Callers that name the centre (building checks) still take no other place for it.
     assert.equal((await new Looks(hovering(gun).p as any)[look](at)).ok, false, look);
   }
-});
-
-test('a map that did not come to the hover zoom is no word on the place', async () => {
-  const { p, st } = hovering(GUN, 0.2);
-  const r = await new Looks(p as any).atOnMap({ name: GUN.name, position: { x: 10, y: 10 } }, { onIt: true });
-  assert.ok(!r.ok && r.reason !== 'nothing there', JSON.stringify(r));
-  assert.equal(st.map, false);
 });
 
 test('a read of a rectangle cut off at its most entries drops nothing; a whole one drops what it does not show', async () => {

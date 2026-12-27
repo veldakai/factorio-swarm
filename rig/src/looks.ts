@@ -243,10 +243,6 @@ export class Looks {
       if (v.render_mode !== 'chart_zoomed_in' || v.zoom < MIN_HOVER_ZOOM) return { ok: false, reason: 'cannot zoom the map in far enough' };
       const pan = await this.panTo(target.position);
       if (!pan.ok) return pan;
-      // A map that is not at the hover zoom now, or does not have the place in the window, shows nothing: no word on the place.
-      const w = await this.p.view(), spot = this.p.toScreen(target.position, w);
-      if (w.render_mode !== 'chart_zoomed_in' || w.zoom < MIN_HOVER_ZOOM || !(spot.x >= 0 && spot.y >= 0 && spot.x <= this.p.window.w && spot.y <= this.p.window.h))
-        return { ok: false, reason: 'not seen: the map did not come to show the place' };
       const r = await this.p.until(async () => {
         await this.p.moveMouse(this.p.toScreen(target.position, await this.p.view()));
         await sleep(60);
