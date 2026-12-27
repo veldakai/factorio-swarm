@@ -54,7 +54,9 @@ test('the second day: no charge and nothing left over by day is short now, at 0 
   assert.match(powerText({ ...day, solar: 60e6, day: { now: 0.9, ...clock } })!, /^Power on nauvis is short now: 240 MW wanted, 230 MW made, 9\.8 MW missing, batteries at 0 %\. Help, cheapest first: mend what stands \(12 steam-turbine without steam, 8 heat-exchanger without water\); /);
   assert.match(powerText({ ...day, solar: 60e6, day: { now: 0.25, ...clock } })!, /short now/);
   assert.match(powerText({ ...day, solar: 72e6, day: { now: 0.9, ...clock } })!, /will run out/, 'it charges, but by dusk far too little');
-  assert.equal(powerText({ ...first, charge: 0, solar: 65e6, day: { now: 0.8, ...clock } }), undefined, 'by dusk the batteries are full again');
+  const morning = { ...first, wish: 230e6, charge: 0, solar: 65e6, day: { now: 0.8, ...clock } }; // 7.5 MW for a night of 125 s: a full battery carries it
+  assert.equal(powerText(morning), undefined, 'by dusk the batteries are full again');
+  assert.match(powerText({ ...morning, solar: 0, day: { now: 0.3, ...clock } })!, /short now/, 'the same empty batteries after dusk');
   assert.equal(powerText({ ...first, day: undefined }), undefined, 'where the sun does not set there is no night');
 });
 
