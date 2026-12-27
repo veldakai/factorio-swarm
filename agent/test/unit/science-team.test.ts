@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { flowOf, FLOW_TICKS, partsOf, runsOutNext, teamScience, type TeamFlow } from '../../src/science-team.ts';
-import { scienceDuty, WARN_MIN, type TeamLook } from '../../src/science.ts';
+import { HOME_TICKS, scienceDuty, WARN_MIN, type TeamLook } from '../../src/science.ts';
 import type { Switch } from '../../src/research-duty.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { storeEyes, type StoreHands } from '../../src/store.ts';
@@ -149,6 +149,8 @@ function watcher(record: Switch, o: { surface?: string; tick?: () => number; scr
   return { duty, memory, looks: () => looks };
 }
 const METAL = 'metallurgic-science-pack';
+/** A lab looked at a moment ago, holding nothing. */
+const EMPTY_LAB = { '1,1': { tick: HOUR, items: {} } };
 const labsNow = (stock: number, used = 18): TeamFlow => flowOf(HOUR, rows({ 'automation-science-pack': [30, 18], [METAL]: [0, used] }), { 'automation-science-pack': 9000, [METAL]: stock });
 
 test('a finished research does not stay on the line: nobody asked a model to look, also after a reload', async () => {
@@ -163,7 +165,7 @@ test('a finished research does not stay on the line: nobody asked a model to loo
 
 test('the line says which pack ends first and when, counting the labs', async () => {
   const record: Switch = { flow: labsNow(90), labs: { '1,1': { tick: HOUR, items: { [METAL]: 18 } } } };
-  assert.match((await watcher(record).duty.line())!, /First to run out: metallurgic-science-pack, in 6 min \(108 in store and labs, 18 used a minute\)/);
+  assert.match((await watcher(record).duty.line())!, /First to run out: metallurgic-science-pack, in 6 min \(108 in store, chests and labs, 18 used a minute\)/);
 });
 
 test('one notice to the agent on the planet that makes the pack, under twenty minutes, with what lies there', async () => {
@@ -173,7 +175,7 @@ test('one notice to the agent on the planet that makes the pack, under twenty mi
   };
   assert.equal((await at(18 * WARN_MIN)).text, undefined);
   const { text } = await at(18 * WARN_MIN - 1);
-  assert.match(text!, /have 19 min of metallurgic-science-pack left.*688 are known to lie here on vulcanus: send it by rocket to nauvis, or change the research queue/);
+  assert.match(text!, /have 19 min of metallurgic-science-pack left.*688 are known to lie here on vulcanus: send it by rocket to nauvis\./);
   const record: Switch = { flow: labsNow(108) };
   let now = HOUR;
   const w = watcher(record, { surface: 'vulcanus', store: 688, tick: () => now });
@@ -185,10 +187,10 @@ test('one notice to the agent on the planet that makes the pack, under twenty mi
 });
 
 test('labs that stand: whoever may change research is told first, once, and again only after the pack was back', async () => {
-  const record: Switch = { flow: labsNow(0, 0) };
+  const record: Switch = { flow: labsNow(0, 0), labs: EMPTY_LAB };
   let now = HOUR;
   const w = watcher(record, { tick: () => now });
-  assert.match((await w.duty.notice())!, /^Science, first of all: the labs stand for want of metallurgic-science-pack.*Change the research queue.*from vulcanus/);
+  assert.match((await w.duty.notice())!, /^Science, first of all: the labs stand for want of metallurgic-science-pack.*Get it from vulcanus\. No other research is known/);
   now += 3600;
   assert.equal(await w.duty.notice(), undefined);
   record.flow = { ...labsNow(18 * (2 * WARN_MIN + 1)), tick: now }; // a minute old at the next look: 40 minutes left
@@ -206,7 +208,7 @@ test('a pack made where the labs are is never ending or gone by the store: it li
   assert.doesNotMatch((await w.duty.line())!, /First to run out|Used up/);
   assert.equal(await w.duty.notice(), undefined);
   const stands: TeamFlow = flowOf(HOUR, rows({ [belts]: [0, 0], [METAL]: [0, 0] }), { [belts]: 0, [METAL]: 0 });
-  const said = await watcher({ flow: stands }).duty.notice();
+  const said = await watcher({ flow: stands, labs: EMPTY_LAB }).duty.notice();
   assert.match(said!, /stand for want of metallurgic-science-pack/);
   assert.doesNotMatch(said!, /automation/);
 });
@@ -259,7 +261,7 @@ test('the look is over and the labs stand: one is made when the duty may, and on
     const memory = new Memory();
     if (surface) memory.moveTo(surface);
     let looks = 0;
-    const record: Switch = { flow: { ...labsNow(0, 0), tick: HOUR - FLOW_TICKS - 1 } };
+    const record: Switch = { labs: EMPTY_LAB, flow: { ...labsNow(0, 0), tick: HOUR - FLOW_TICKS - 1 } };
     const duty = scienceDuty({ agent: 'ada', memory, tick: async () => HOUR, ingredients, board: {} as never,
       look: async () => { looks++; memory.remember('production_10m', 'me', { frame: '10m', rows: rows({ [METAL]: [0, 0] }) }, { tick: HOUR, wall: 0 }); },
       team: { record: async (f) => f(record), current: async () => ({ name: 'x' }), packs: () => ({ [METAL]: 1 }), stock: async () => ({ [METAL]: 0 }) } });
@@ -276,7 +278,7 @@ test('the look is over and the labs stand: one is made when the duty may, and on
 /** An old look with this much of the metallurgic pack, a new production window at which the store cannot be read, and labs that stand. */
 function unreadStore(old: number) {
   const still = { 'automation-science-pack': [0, 0], [METAL]: [0, 0] } as Record<string, [number, number]>;
-  const record: Switch = { run: { name: 'artillery-shell-speed-1', tick: HOUR }, flow: { ...labsNow(old, 0), tick: HOUR - 600 } };
+  const record: Switch = { labs: EMPTY_LAB, run: { name: 'artillery-shell-speed-1', tick: HOUR }, flow: { ...labsNow(old, 0), tick: HOUR - 600 } };
   let now = HOUR, stock: number | undefined, looked = 0;
   const memory = new Memory();
   memory.remember('production_10m', 'me', { frame: '10m', rows: rows(still) }, { tick: HOUR, wall: 0 });
@@ -312,4 +314,42 @@ test('a store that could not be read is no stock: packs that are back give no al
   w.later();
   assert.equal(await w.duty.notice(), undefined);
   assert.equal(w.record.flow!.stock[METAL], 900);
+});
+
+// 27 Dec 2026, 03:18 UTC: the labs used 51 a minute, the store had none, the requester chest by the labs had them.
+const EM = 'electromagnetic-science-pack';
+const TECHS: Record<string, Record<string, number>> = { 'scrap-recycling-productivity': { [EM]: 1 }, 'mining-productivity-3': { 'automation-science-pack': 1 }, 'laser-weapons-damage-7': { 'space-science-pack': 1 } };
+const TOPICS = Object.entries(TECHS).map(([name, packs]) => ({ name, packs, units: 1000 }));
+function live(o: { chest?: number; used?: number; surface?: string; record?: Switch }) {
+  const record = o.record ?? ({ flow: flowOf(HOUR, rows({ [EM]: [0, o.used ?? 0], 'automation-science-pack': [30, 18] }), { [EM]: 0 }), queue: Object.keys(TECHS), topics: TOPICS } as unknown as Switch);
+  const memory = new Memory();
+  if (o.surface) memory.moveTo(o.surface);
+  const chests = o.chest === undefined ? [] : [{ name: 'requester-chest', x: 22.5, y: 105.5, items: { 'automation-science-pack': 198, ...(o.chest ? { [EM]: o.chest } : {}) }, tick: HOUR, feeds: true }];
+  const duty = scienceDuty({ agent: 'kit', memory, tick: async () => HOUR, ingredients,
+    board: { chests: async (_: string, change: (l: unknown[]) => unknown[]) => change(chests) } as never,
+    team: { record: async (f) => f(record), packs: (n) => TECHS[n], current: async () => ({ name: 'scrap-recycling-productivity', progress: 0.86 }), stock: async () => ({ [EM]: 0 }) } });
+  return { duty, record };
+}
+
+test('store 0 and 200 in the chest that feeds the labs: no notice, used or not; nothing known: none either', async () => {
+  for (const used of [51, 0]) assert.equal(await live({ chest: 200, used }).duty.notice(), undefined);
+  assert.equal(await live({ used: 0 }).duty.notice(), undefined);
+  assert.doesNotMatch((await live({ used: 51 }).duty.line())!, /Used up|First to run out/);
+});
+
+test('everything 0 and the research standing: one notice to one agent, with only research that can run', async () => {
+  const w = live({ chest: 0 });
+  assert.equal(await w.duty.notice(), 'Science, first of all: the labs stand for want of electromagnetic-science-pack, none is left in store, chests or labs, and scrap-recycling-productivity needs it. scrap-recycling-productivity is 86% done: finishing it comes first if the packs are enough (about 140 more electromagnetic-science-pack). Get it from fulgora, or else change the research queue to one whose packs are made or in stock (mining-productivity-3).');
+  assert.equal(await live({ chest: 0, record: w.record }).duty.notice(), undefined);
+  assert.equal(await live({ surface: 'fulgora', record: w.record }).duty.notice(), undefined);
+});
+
+test('an agent elsewhere is told only when none was heard from by the labs for longer than the limit', async () => {
+  const at = async (age: number) => {
+    const home = live({ chest: 0 });
+    Object.assign(home.record, { homeTick: HOUR - age, feed: { tick: HOUR, items: {} } });
+    return live({ surface: 'vulcanus', record: home.record }).duty.notice();
+  };
+  assert.equal(await at(HOME_TICKS), undefined);
+  assert.match((await at(HOME_TICKS + 1))!, /labs stand for want of/);
 });
