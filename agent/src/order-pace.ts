@@ -23,6 +23,15 @@ export const WORKLESS_FREE = 3;
 /** So near a place the order names, in tiles, is there. */
 export const THERE_TILES = 5;
 
+/** While an agent holds an open order of the lead, all other work together (projects, reviews, charter, rebuild and bring-back jobs, its own
+ *  ideas) gets one turn in this time. Attacks, chat, turrets and broken lines keep their place. Kept for this run only. */
+export const SIDE_EVERY_TICKS = ORDER_REST_TICKS;
+export class SideTurns {
+  private at: number | undefined;
+  due(ordered: boolean, tick: number): boolean { return !ordered || this.at === undefined || tick < this.at /* an older save */ || tick - this.at >= SIDE_EVERY_TICKS; }
+  took(ordered: boolean, tick: number): void { this.at = ordered ? tick : undefined; }
+}
+
 /** The places an order names as "82.5,59.5" that these calls went to or worked at; walks: only where a walk ended. */
 export function placesOf(order: string, messages: Message[], walks = false): string[] {
   const spots = okCalls(messages).filter((c) => !walks || c.name === 'walk_to').map((c) => (c.name === 'walk_to' ? c.out.position as { x: number; y: number } | undefined : undefined) ?? c.input as { x: number; y: number });
@@ -256,7 +265,7 @@ export function refuseBlocked(order: string, claim: FinishClaim, step: number, m
   const left = linesLeft(order, claim.reason);
   if (!left.length) return undefined;
   const all = orderLines(order).map((l) => `${l.n}. ${l.text.length > 120 ? l.text.slice(0, 120) + '...' : l.text}`).join('\n');
-  return `the task goes on: your reason leaves line${left.length > 1 ? 's' : ''} ${left.map((l) => l.n).join(', ')} of the order open. Its lines:\n${all}\nGo on with the others now (a machine that needs time is no reason to stop), or call finish_task again and say for each line what it waits for.`;
+  return `the task goes on: your reason leaves line${left.length > 1 ? 's' : ''} ${left.map((l) => l.n).join(', ')} of the order open. Do the next step of the order that can be done; blocked is only for when no step can be done. Its lines:\n${all}\nGo on with the others now (a machine that needs time is no reason to stop), or call finish_task again and say for each line what it waits for.`;
 }
 
 /** What the next task of an order is told of the ones before: the notes on the board, as data. */

@@ -521,6 +521,21 @@ function rank(book: LossBook, l: Loss): number {
 }
 
 /** The group this agent rebuilds now, claimed for it; undefined when there is none it may take. */
+/** So near a known nest only robots build: no agent walks there, or past one, for a rebuild job. */
+export const ROBOTS_ONLY_TILES = 60;
+/** From this near a part an agent builds it without a walk. */
+const AT_HAND_TILES = 10;
+/** The nest that keeps an agent at `from` off the job for this part: near the part, or beside the straight way there (not one it stands by already). */
+export function nestOffWay(from: Pos, l: Pos, nests: Nest[]): Nest | undefined {
+  const d = dist(from, l);
+  if (d <= AT_HAND_TILES) return undefined;
+  return nests.find((n) => {
+    if (dist(n, l) <= ROBOTS_ONLY_TILES) return true;
+    const t = Math.max(0, Math.min(1, ((n.x - from.x) * (l.x - from.x) + (n.y - from.y) * (l.y - from.y)) / (d * d)));
+    return dist(n, from) > ROBOTS_ONLY_TILES && dist(n, { x: from.x + t * (l.x - from.x), y: from.y + t * (l.y - from.y) }) <= ROBOTS_ONLY_TILES;
+  });
+}
+
 export function claimGroup(book: LossBook, agent: string, from: Pos, nests: Nest[] = [], /** Not for this agent now. */ rests: (l: Loss) => boolean = () => false): Loss[] | undefined {
   const now = book.now;
   const free = (l: Loss) => !l.by || l.by === agent || book.absent(l.by);
@@ -644,6 +659,7 @@ export function lossTracker(o: LossTrackerOptions) {
   let unnamed: Loss[] = []; // to be named in the next attack line
   const armless = new ArmsRest(); // the losses outside the turrets that this agent leaves to an armed teammate
   const spotOf = (l: Loss) => `${l.name}@${l.x},${l.y}`;
+  const noted = new Set<string>(); // squares of ROBOTS_ONLY_TILES whose leaving was written on the board
   const told = new Set<LossFailure>();
   const fail = (kind: LossFailure, e: unknown): undefined => {
     if (!told.has(kind)) { told.add(kind); o.failed?.(kind, String((e as Error)?.message ?? e).slice(0, 300)); }
@@ -726,9 +742,17 @@ export function lossTracker(o: LossTrackerOptions) {
       let turrets = 0, own = 0, arms = await o.arms?.().catch(() => undefined), fetched = false, short: Short | undefined;
       let plan: LaserPlan | undefined, ask: Loss[] | undefined, asks = 0; // which lost gun turrets become lasers is looked up once for each group, outside the board's lock
       const planned = new Set<string>();
+      const off = new Map<string, string>(); // square -> the note for the board
+      const offLimits = (l: Loss): boolean => {
+        const n = nestOffWay(position, l, nests.list());
+        if (!n) return false;
+        const square = `${Math.floor(l.x / ROBOTS_ONLY_TILES)},${Math.floor(l.y / ROBOTS_ONLY_TILES)}`;
+        if (!noted.has(square)) off.set(square, `Rebuild at ${Math.round(l.x)}, ${Math.round(l.y)} is left to the robots: the nest at ${Math.round(n.x)}, ${Math.round(n.y)} is near it or the way there.`);
+        return true;
+      };
       const claim = () => o.board.losses(o.agent, (book) => {
         short = ask = undefined; turrets = own = 0;
-        const g = claimGroup(book, o.agent, position, nests.list(), (l) => byRobots(l, book.now) || armless.on(spotOf(l), book.now));
+        const g = claimGroup(book, o.agent, position, nests.list(), (l) => byRobots(l, book.now) || armless.on(spotOf(l), book.now) || offLimits(l));
         if (!g) return undefined;
         const lost = g.slice(0, MAX_JOB).filter((l) => l.kind === 'ammo-turret'), want = o.lasers && asks <= MAX_LOOKS ? lost.filter((l) => forLaser(book, l, o.memory)) : [];
         if (want.some((l) => !planned.has(placeKey(l)))) { ask = want.map((l) => ({ ...l })); return undefined; }
@@ -792,6 +816,7 @@ export function lossTracker(o: LossTrackerOptions) {
         if (s.fetch) { fetched = true; got = await fetchParts(s); arms = await o.arms!().catch(() => undefined) ?? arms; }
         text = await look();
       }
+      for (const [square, note] of off) { noted.add(square); await o.board.message(o.agent, 'all', note, null, true); }
       if (left) await o.board.message(o.agent, 'lead', left);
       if (text && turrets && o.supply) got = [got, await fetchParts({ turrets, magazines: (lasersKnown(o.memory) ? 0 : 10 * turrets) + own })].filter(Boolean).join('\n');
       return got && text ? `${text}\n${got}` : text;

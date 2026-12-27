@@ -296,15 +296,17 @@ test('a task that ends with an order open is followed by that order; only its en
 
 test('stay mode: an order comes before mending, a second one does not wait for the first, and each rests ten minutes after a block', async () => {
   const prompts: string[] = [], texts: string[] = [], ac = new AbortController();
-  await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 + prompts.length * 3600 }, signal: ac.signal, // a task takes a minute
-    stay: {}, mend: async () => 'Build the turret again.',
+  let waited = 0;
+  await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 + (prompts.length + waited) * 3600 }, signal: ac.signal, // a task takes a minute, and so does a wait
+    sleep: async () => { if (prompts.length + ++waited >= 25) ac.abort(new Error('over')); }, stay: { waitMs: 1 }, mend: async () => 'Build the turret again.',
     orders: async () => ['p1: NOW a1: first', 'p2: NOW a1: second'],
     orderEnded: async (id, _claim, text) => { texts.push(`${id} ${text}`); },
-    runOne: async (goal) => { if (prompts.push(goal) === 26) ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'blocked', reason: 'no steel' }, messages: [] } as any; } });
+    runOne: async (goal) => { if (prompts.push(goal) + waited >= 25) ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'blocked', reason: 'no steel' }, messages: [] } as any; } });
   const which = prompts.map((p) => p.match(/Your task now is this order[^\n]*?(first|second)/)?.[1]).filter(Boolean);
   assert.match(prompts[0]!, /this order[^\n]*first/);
   assert.match(prompts[1]!, /this order[^\n]*second/);
   assert.equal(which.filter((x) => x === 'first').length, 3, 'in 26 minutes');
+  assert.ok(prompts.filter((p) => p.includes('Build the turret again.')).length <= 3, 'a rebuild job beside open orders: once in 10 minutes');
   assert.equal(which.filter((x) => x === 'second').length, 3);
   assert.equal(texts[0], 'p1 NOW a1: first');
 });

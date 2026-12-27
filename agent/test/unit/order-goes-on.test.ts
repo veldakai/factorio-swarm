@@ -314,7 +314,7 @@ test('an hour with an order nobody can do costs at most half as many model calls
 
 test('a blocked reason that leaves lines out is refused under half of the steps', () => {
   const order = `p1: NOW mira: ${FOUR}`, blocked = (reason: string, step = 10) => refuseBlocked(order, { status: 'blocked', reason }, step, 50);
-  assert.match(blocked('line 1 partly done')!, /leaves lines 2, 3, 4 of the order open\. Its lines:\n1\. Piercing rounds[^]*4\. Look for tungsten[^]*Go on with the others now[^]*say for each line what it waits for/);
+  assert.match(blocked('line 1 partly done')!, /leaves lines 2, 3, 4 of the order open\. Do the next step of the order that can be done; blocked is only for when no step can be done\. Its lines:\n1\. Piercing rounds[^]*4\. Look for tungsten[^]*Go on with the others now[^]*say for each line what it waits for/);
   // the words of the recorded task (runtime/traces/20261224-032727/mira.jsonl:708), shortened: line 4 is named, but only as not begun
   const said = 'Line 1 partly done: the magazine machine now runs on 400 iron plates. Line 2 (rocket silo: 1000 concrete) and line 3 (craft and place silo) are not started: concrete and pipe need the production chain built first. Line 4 (tungsten ore rocks, carbide) is open work I have not begun.';
   assert.deepEqual(linesLeft(order, said).map((l) => l.n), [4]);
@@ -425,7 +425,9 @@ test('an hour with a blocked order that can never be met: at most 6 blocks, and 
     t.diagnostic(`${r.of('p1').length} blocks, ${r.calls} model calls, ${r.tasks.length - r.of('p1').length} other tasks`);
     assert.ok(r.of('p1').length <= 6, `${r.of('p1').length} blocks`);
     const idle = 60 - r.tasks.reduce((n, x) => n + Math.min(60, x.to) - x.from, 0);
-    assert.ok(idle <= 40, `idle ${idle} minutes; 40 when it was tried again after 1, 2 and 5 minutes`);
+    // beside an open order other work gets one turn in 10 minutes (order-pace.ts SideTurns): the rest of the hour it waits
+  assert.ok(r.tasks.length - r.of('p1').length <= 7, 'other work at most once in 10 minutes');
+  assert.ok(idle <= 50, `idle ${idle} minutes`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -482,7 +484,7 @@ test('while its order rests the agent is told of the other work, in its order; w
   const go = (orders: string[]) => play(t, { orders, minutes: 9, over: () => ({ runsOut: async () => 'steel-plate (116 made, 283 used a minute)' }), act: (order) => (order === 'p1' ? UNITS : { s: 60, did: true }) });
   const one = (await go(['craft 2 foundry'])).tasks.filter((x) => !x.order);
   assert.ok(one.length);
-  assert.match(one[0]!.prompt, /Your order p1 is not done: it was reported blocked \("[^"]*craft 2 foundry"\)\. It is your task again as soon as 20 processing-unit is there, at the latest in 10 min\. A part of it that needs nothing missing may be done at any time\. Meanwhile other work comes in this order: 1\. an attack on the base, guns without magazines; 2\. what runs out next: steel-plate \(116 made, 283 used a minute\); 3\. the pack the labs lack most\./);
+  assert.match(one[0]!.prompt, /Your order p1 is not done: it was reported blocked \("[^"]*craft 2 foundry"\)\. It is your task again as soon as 20 processing-unit is there, at the latest in 10 min\. Do a step of it that needs nothing missing before anything else\. Other work is offered at most once in 10 min, and comes in this order: 1\. an attack on the base, guns without magazines; 2\. what runs out next: steel-plate \(116 made, 283 used a minute\); 3\. the pack the labs lack most\./);
   assert.ok((await go(['craft 2 foundry', 'lay the belt'])).of('p2').every((x) => !/reported blocked/.test(x.prompt)));
   assert.ok(one.every((x) => !/do not work|leave it/i.test(x.prompt)));
 });
@@ -612,4 +614,13 @@ test('an order blocked twice for the same reason comes again after 10 minutes, a
     assert.equal((await board.list('juno')).messages.length, 1, 'the others read only that one');
     assert.ok(r.tasks.every((x) => !/do not work|leave it/i.test(x.prompt)));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a newer order drops the parked retry of the old one, as long as it stands', async (t) => {
+  let posted = false;
+  const r = await play(t, { orders: ['craft 2 foundry'], place: VULCANUS, minutes: 30, act: (order) => (order === 'p1' ? UNITS : { s: 60, did: true }),
+    each: (w) => { if (w.min >= 3 && !posted) { posted = true; w.orders = [...w.orders, 'p2: NOW mira: lay the belt']; } } });
+  assert.equal(r.of('p1').length, 1);
+  assert.ok(r.of('p2').length > 1);
+  assert.ok(r.of('p2').every((x) => !/Your order p1 is not done/.test(x.prompt)));
 });
