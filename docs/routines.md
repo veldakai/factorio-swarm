@@ -3288,7 +3288,8 @@ more, and the others get one line. `rebuild_losses`, `build_ghosts` and `fight` 
 
 ## robot_remove
 
-Status: unit tests with fakes only; not run in the game. Construction robots take down or turn up to 40 standing things of the
+Status: unit tests with fakes; in the game only the look at a thing was run (2.1.28, lab copy
+of a real save, no desync), marking and turning have not been. Construction robots take down or turn up to 40 standing things of the
 team, ordered from the map. Code: `rig/src/routines/robot-remove.ts`, `agent/src/robot-remove-tool.ts`; lab:
 `rig/lab/robot-remove.ts`.
 
