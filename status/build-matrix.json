@@ -3539,7 +3539,7 @@
           "title": "A block or failed order over a missing item is answered with where the item lies or what makes it",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "refuse a first blocked/failed report when the robot store holds the item"
+          "note": "review fixes: executable advice, step guard, whole-item matching"
         }
       ]
     },
