@@ -18,6 +18,8 @@ export const MAX_ORDER_TURNS = 5;
 export const ORDER_REST_TICKS = 10 * 3600;
 /** The wait after the first, second and every later task in a row that got nothing done (1, 2, 5 game minutes). */
 export const ORDER_WAIT_TICKS = [1, 2, 5].map((min) => min * 3600);
+/** So many goes_on tasks in a row without tool work, then the next one waits. */
+export const WORKLESS_FREE = 3;
 /** So near a place the order names, in tiles, is there. */
 export const THERE_TILES = 5;
 
@@ -34,7 +36,7 @@ export const gotSomethingDone = (messages: Message[], order = '', been: Readonly
 
 /** What could be news for an order: item names in the bag (empty: not looked at), what the machines and chests looked at hold (by machine), the newest message. */
 export type Seen = { bag: string[]; goods: Map<string, string[]>; mail: number };
-type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; until?: number; /** The rest is that after a block. */ blocked?: boolean; /** What the block waited for is there. */ come?: boolean; bag: Set<string>; goods: Map<string, Set<string>>; mail: number; /** What its last report said was missing. */ lacks: string; /** The places it names where a task of it was. */ been: Set<string> };
+type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** goes_on tasks in a row without tool work. */ workless?: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; until?: number; /** The rest is that after a block. */ blocked?: boolean; /** What the block waited for is there. */ come?: boolean; bag: Set<string>; goods: Map<string, Set<string>>; mail: number; /** What its last report said was missing. */ lacks: string; /** The places it names where a task of it was. */ been: Set<string> };
 
 /** The orders this run has given a task, by id and text. */
 export class OrderPace {
@@ -69,11 +71,13 @@ export class OrderPace {
   /** The places the order names where a task of it was. */
   been(x: string): ReadonlySet<string> { return this.of.get(x)?.been ?? new Set(); }
   /** A task of it ended with this report. The wait grows also when news had ended the last one. */
-  ended(x: string, o: { tick: number; did: boolean; seen: Seen; report: string; /** The places it names where this task was. */ places?: string[]; /** It ended as blocked, all of it. */ blocked?: boolean }): void {
-    const t = this.of.get(x), idle = o.did && !o.blocked ? 0 : (t?.idle ?? 0) + 1;
+  ended(x: string, o: { tick: number; did: boolean; seen: Seen; report: string; /** The places it names where this task was. */ places?: string[]; /** It ended as blocked, all of it. */ blocked?: boolean; /** finish_task said goes_on. */ goesOn?: boolean }): void {
+    const t = this.of.get(x), workless = o.goesOn && !o.did ? (t?.workless ?? 0) + 1 : 0;
+    // goes_on without work: from the third in a row the order waits, but it does not rest for that.
+    const idle = workless ? Math.max(0, Math.min(workless - WORKLESS_FREE + 1, ORDER_WAIT_TICKS.length)) : o.did && !o.blocked ? 0 : (t?.idle ?? 0) + 1;
     const goods = new Map(t?.goods);
     for (const [k, items] of o.seen.goods) goods.set(k, new Set(items));
-    this.of.set(x, { idle, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked || idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}),
+    this.of.set(x, { idle, workless, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked || idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}),
       bag: o.seen.bag.length ? new Set(o.seen.bag) : t?.bag ?? new Set(), goods, mail: o.seen.mail, lacks: missingIn(o.report), been: new Set([...t?.been ?? [], ...o.places ?? []]) });
   }
   /** What its last report said was missing is there: an item the bag did not hold at the end of the last task, or a new product in a machine or chest known then. */

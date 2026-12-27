@@ -562,10 +562,35 @@ test('an order with several lines rests only when every open line waits for some
 });
 
 test('an hour with one order noted with goes_on each time: the order gets most turns', async (t) => {
-  const r = await play(t, { orders: ['build the science chain'], minutes: 60, act: (order) => ({ s: 60, claim: order ? ['goes_on', 'a part stands'] : ['done', 'looked'] }) });
+  const r = await play(t, { orders: ['build the science chain'], minutes: 60, act: (order) => ({ s: 60, did: !!order, claim: order ? ['goes_on', 'a part stands'] : ['done', 'looked'] }) });
   const own = r.of('p1').length;
   t.diagnostic(`order turns ${own} of ${r.tasks.length}`);
   assert.ok(own >= 0.9 * r.tasks.length && own >= 50, `${own} of ${r.tasks.length}`);
+});
+
+test('an hour of goes_on tasks without tool work: after the third the order waits; with work it goes on at once', async (t) => {
+  const hour = (did: boolean) => play(t, { orders: ['build the science chain'], minutes: 60, act: (order) => (order ? { s: 30, steps: 3, ...(did ? { did } : {}), claim: ['goes_on', 'a part stands'] } : { s: 60, steps: 4, claim: ['done', 'looked'] }) });
+  const idle = await hour(false), own = idle.of('p1'), busy = await hour(true);
+  t.diagnostic(`workless: ${own.length} order tasks, ${idle.calls} model calls; working: ${busy.of('p1').length}, ${busy.calls}`);
+  assert.ok(own.length <= 20, `${own.length} order tasks`);
+  assert.deepEqual(gaps(own).slice(0, 2), [0, 0], 'the first three follow each other');
+  assert.ok(gaps(own)[2]! >= 1, gaps(own).join());
+  assert.ok(gaps(busy.of('p1')).every((x) => x === 0), 'work is never spaced');
+});
+
+test('a blocked order worded anew each minute tells the lead once in 10 minutes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
+  try {
+    let ms = 1_000_000_000;
+    const board = new Board(dir, { now: () => ms });
+    const posted = await board.addPlan(HUMAN_PREFIX + 'lead', 'NOW mira: craft 2 foundry');
+    const id = posted.ok ? posted.plan.id : '';
+    const told = async () => (await board.list('lead')).messages.filter((m) => m.to === 'lead').length;
+    for (let i = 0; i < 10; i++, ms += 60_000) await board.note(id, 'mira', `no steel, wording ${i}`, undefined, undefined, true);
+    assert.equal(await told(), 1);
+    await board.note(id, 'mira', 'no steel still', undefined, undefined, true);
+    assert.equal(await told(), 2, 'after 10 minutes it is told again');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('an order blocked twice for the same reason comes again after 10 minutes, and the lead is told on the board', async (t) => {

@@ -1022,7 +1022,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     taskEnded = false;
     arrivedFor.delete(text);
     if (r.kind !== 'claim' && waits.startsWith(FIRST)) triedFor.set(text, begun);
-    const did = (r.kind === 'claim' && r.claim.status === 'goes_on') || gotSomethingDone(r.messages, text, pace.been(text)), over = await gameTick();
+    const goesOnSaid = r.kind === 'claim' && r.claim.status === 'goes_on', did = gotSomethingDone(r.messages, text, pace.been(text)), over = await gameTick();
     const claim = r.kind === 'claim' && r.claim.status === 'blocked' ? r.claim : undefined, want = claim && needIn(claim, need);
     // A block that is no reason to rest: a line of the order can go on or nothing is named as missing for its lines, a journey or work with a ship, or the agent is aboard one.
     const goes = !!claim && ((orderLines(text).length > 0 && (!want || linesFree(text, claim.reason).length > 0)) || ofShip(text) || !!off()?.aboard), rests = !!claim && !goes;
@@ -1032,7 +1032,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (there) fetched.add(key);
     if (blocked) restFrom = turns.tasks;
     if (blocked) blockOf.set(text, { tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim.reason} ${claim.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) });
-    pace.ended(text, { tick: over, did, blocked, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
+    pace.ended(text, { tick: over, did, goesOn: goesOnSaid, blocked, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
     if (early) { doubted.set(text, early); pace.forget(text); } // not reported: it gets one more task at once
     // The same order posted again meanwhile has another id: the report goes to the one that stands now.

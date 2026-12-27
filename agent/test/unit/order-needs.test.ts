@@ -275,7 +275,7 @@ test('the third time gives one message, also over a restart, and the agent works
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('goes_on is no block: the order goes on at once however often, also after a task that only looked; blocked rests', async (t) => {
+test('goes_on is no block: after a task that only looked the order goes on at once twice, then waits without resting; blocked rests', async (t) => {
   const gaps = async (claim: FinishClaim, minutes = 9) => {
     const dir = tmp();
     try {
@@ -285,7 +285,7 @@ test('goes_on is no block: the order goes on at once however often, also after a
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };
   const on = await gaps(goesOn('half of it lies')), no = await gaps(blocked('no belts'), 24);
-  assert.ok(on.gaps.length > 5 && on.gaps.every((g) => g === 0), on.gaps.join());
+  assert.deepEqual(on.gaps.map(Math.round), [0, 0, 1, 2], on.gaps.join());
   assert.ok(no.gaps[0]! >= 10 && no.gaps[1]! >= 10, no.gaps.join());
   assert.equal(on.need, undefined);
   assert.equal(on.notes!.length, 1, 'the order stays open with the note');
