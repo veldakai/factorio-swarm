@@ -1,6 +1,6 @@
 // Live: arming after a death in a real run (guarded hands, team board, scripted model). The operator kills the agent twice: once a gun, armour and
 // magazines lie in a chest, once only plates and magazines. The next model call finds it armed. Then the coded duties under an order: a trip that is
-// refused because of an attack (a furnace that wants coal), and an ammunition round for three turrets. Takes about 6 minutes. RCON is for fixtures and comparing only.
+// refused because of an attack (a furnace that wants coal), near three turrets. Takes about 6 minutes. RCON is for fixtures and comparing only.
 import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -91,13 +91,12 @@ async function kill(what: string, kind: string): Promise<void> {
   })();
 }
 const list = `ipairs{${at.turrets.map((t) => `{${t.x}, ${t.y}}`).join(', ')}}`;
-const changed = (): Promise<number> => truth(`local n = 0 for _, q in ${list} do if P.surface.find_entity('gun-turret', q).get_inventory(defines.inventory.turret_ammo).get_item_count('${PIERCING}') >= 10 then n = n + 1 end end return n`);
 
-test('killed twice, armed from a chest and from plates before the next model call; then a trip refused at an attack and an ammunition round', { timeout: 12 * 60_000 }, async () => {
+test('killed twice, armed from a chest and from plates before the next model call; then a trip refused at an attack', { timeout: 12 * 60_000 }, async () => {
   await fill([{ 'submachine-gun': 1, 'heavy-armor': 1, [PLAIN]: 300 }, {}, {}]);
   fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'g', title: 'Carry 1 wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 1 } }] }));
   const ctl = new AbortController(), scripted = new ScriptedModel(Array.from({ length: 200 }, () => calls([['glance', {}]])));
-  let phase = 0, hits = 0, looked = 0, since = 0, roundAt = 0;
+  let phase = 0, hits = 0, looked = 0, since = 0;
   const model = { id: scripted.id, call: async (...a: Parameters<typeof scripted.call>) => {
     const last = seen.at(-1);
     if (last && !last.end) {
@@ -123,8 +122,7 @@ test('killed twice, armed from a chest and from plates before the next model cal
     }
     if (phase === 3) {
       if (Date.now() - since < 40_000) { hits++; await truth(`P.surface.find_entity('gun-turret', {${at.turrets[0]!.x}, ${at.turrets[0]!.y}}).damage(5, 'enemy', 'physical') return true`); }
-      if (!roundAt && await changed() === 3) roundAt = Date.now();
-      if (roundAt ? Date.now() - roundAt > 5000 : Date.now() - since > 240_000) ctl.abort();
+      if (Date.now() - since > 60_000) ctl.abort();
       // at the second call: the new order ends the first task
       if (looked < 2 && Date.now() - since > 1000) { looked++; return new ScriptedModel([calls([['look_at', { name: 'stone-furnace', ...at.furnace }]])]).call(...a); }
       await sleep(4000);
@@ -135,8 +133,8 @@ test('killed twice, armed from a chest and from plates before the next model cal
     { model, run: 'live', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: team, connect: () => connectPlayer(env.player, env.sock) } as never);
   if (process.env.FSWARM_KEEP_TRACE) fs.cpSync(path.join(dir, 'traces'), process.env.FSWARM_KEEP_TRACE, { recursive: true });
   const spans = fs.readFileSync(path.join(dir, 'traces', 'live', `${env.player}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as SpanRecord), of = (n: string) => spans.filter((s) => s.name === n).map((s) => s.attributes);
-  for (const n of ['coded_trip_start', 'coded_trip', 'turret_ammo', 'duty_error']) for (const a of of(n)) console.log(n, JSON.stringify(a));
-  console.log(JSON.stringify({ hits, turrets_changed: await changed(), round_s: roundAt && Math.round((roundAt - since) / 1000), left: await truth(`local o = {} for _, q in ipairs{${at.chests.map((c) => `{${c.x}, ${c.y}}`).join(', ')}} do for _, s in ipairs(P.surface.find_entity('iron-chest', q).get_inventory(defines.inventory.chest).get_contents()) do o[#o+1] = s.count .. ' ' .. s.name end end return o`) }));
+  for (const n of ['coded_trip_start', 'coded_trip', 'duty_error']) for (const a of of(n)) console.log(n, JSON.stringify(a));
+  console.log(JSON.stringify({ hits, left: await truth(`local o = {} for _, q in ipairs{${at.chests.map((c) => `{${c.x}, ${c.y}}`).join(', ')}} do for _, s in ipairs(P.surface.find_entity('iron-chest', q).get_inventory(defines.inventory.chest).get_contents()) do o[#o+1] = s.count .. ' ' .. s.name end end return o`) }));
   assert.equal(seen.length, 2);
   for (const s of seen) {
     assert.deepEqual([s.end!.gun, s.end!.rounds, s.end!.kind, s.end!.armour], ['submachine-gun', 100, s.kind, 'heavy-armor'], s.what);
@@ -145,8 +143,6 @@ test('killed twice, armed from a chest and from plates before the next model cal
   assert.match(seen[1]!.line!, /crafted submachine-gun.*crafted heavy-armor/);
   assert.equal(of('coded_trip').filter((a) => a['swarm.trip'] === 'arming after a respawn' && a['swarm.trip_ended'] === 'done').length, 2);
   assert.ok(of('coded_trip').some((a) => /^not walked to .*an attack/.test(String(a['swarm.trip_ended']))), 'a trip was refused because of the attack');
-  assert.ok(of('coded_trip').some((a) => a['swarm.trip'] === 'turret ammunition' && a['swarm.trip_ended'] === 'done'), 'the ammunition round left its record');
-  assert.equal(await changed(), 3);
 });
 
 test('the client is still in the game', async () => {

@@ -11,7 +11,7 @@ applies: starter-base-60, builder
 2. First remove the need (lasers, a cleared nest, electric machines), then automate the carry that is left.
 3. Newly researched: decide where it helps the factory that stands (section Upgrades), use it there now, and replace the older kind step by step. Nothing to do: widen the bottleneck, then scale, then rebuild better.
 4. Stock is a buffer: limit a chest to what its users take in about 30 minutes (reserves for a fight exempt); take down what is dead.
-5. By hand is right only: turret empty under attack (load, then build), less hand work left than the build takes (first parts, one-off repair, first machines of a planet), a step that is not short.
+5. By hand is right only: a gun turret empty under attack before `laser-turret` is researched (load, then build), less hand work left than the build takes (first parts, one-off repair, first machines of a planet), a step that is not short.
 
 ## Hand work, and the build that ends it
 | By hand | Build | Parts | Room; power | Needs |
@@ -42,7 +42,7 @@ applies: starter-base-60, builder
 | inserter | fast-inserter, then bulk-inserter | turns 0.84, 2.4, 2.4 a second; bulk takes more at a time | fast: 2 electronic-circuit, 2 iron-plate; bulk: 15 gear, 15 electronic-circuit, 1 advanced-circuit | `upgrade` where a machine waits for its inserter; bulk at chests and trains |
 | electric-mining-drill | big-mining-drill | speed 0.5 to 2.5, half the ore used, reach 5x5 to 13x13, 4 slots | 20 tungsten-carbide, 10 electric-engine-unit, 10 advanced-circuit, 200 molten-iron, made on Vulcanus only; 300 kW | every new field, then fields that run low; 5x5: rebuild |
 | module | tier 2 | speed +20 to +30 %, productivity +4 to +6 %, efficiency -30 to -40 % | 4 of tier 1, 5 advanced-circuit, 5 processing-unit | full slots at the bottleneck and in labs; empty slots get tier 1 first |
-| gun-turret | laser-turret | range 18 to 24, no ammunition | table above | where attacks come and power has room; the gun stays until the laser has power |
+| gun-turret | laser-turret | range 18 to 24, no ammunition | table above | where attacks come and power has room; the gun stays until the laser has power, then `robot_remove` |
 | small, medium pole | substation | supply 5x5, 7x7 to 18x18 | 10 steel-plate, 5 advanced-circuit, 6 copper-cable | new blocks on an 18-tile grid; old ones when rebuilt. Big poles stay for long lines |
 | build bent round a cliff | cliff-explosives | takes away cliffs within 1.5 tiles | 10 explosives, 10 calcite, 1 grenade, 1 barrel | when a straight build needs the ground; no tool throws them yet: ask the human |
 | heavy-armor | power-armor and gear | exoskeleton +30 % speed; energy-shield; personal-roboport | armour: 40 processing-unit, 20 electric-engine-unit, 40 steel-plate | one set a player, after rocket parts and modules; `gear_up` wears it |

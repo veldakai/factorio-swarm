@@ -6,7 +6,7 @@ applies: starter-base-60, builder
 ---
 # Defence
 
-Goal: turrets on the threatened side, fed by belt, before the first attack.
+Goal: laser turrets on power on the threatened side before the first attack. Before `laser-turret` is researched: gun turrets fed by belt.
 
 ## When biters attack
 Turrets and robots defend, not you. `Attack at x, y: held by 24 turrets`, or another line that says to keep on with your work: do so.
@@ -23,17 +23,18 @@ Lasers or poles under a nest are bait, meant to be shot at: do not go there; an 
 - power-armor only when an order says so: its 50 processing units are for rockets.
 - Your corpse holds your armour with its grid: fetch it when the place is quiet, it is worn again by itself.
 - With laser-turret researched, `rebuild_losses` puts a laser where a gun turret fell: take them from the chest the job names. Where
-  no laser is to be had, no power reaches or an inserter feeds it, the gun turret comes back: load 10 magazines. `lasers_missing`
-  says what ends that. A laser without power is not done: bring power, and a gun turret beside it until then.
-- Afterwards replace what `fight` says was destroyed, repair (`repair_area` there: it takes repair packs, turrets first), and check that the magazine belt is whole. In reach of a worm or nest rebuild nothing: `remove_ghosts`, or robots go on with it.
+  it puts a gun turret back all the same, `lasers_missing` says why: end that with lasers on power, then `robot_remove` the gun turret.
+  Make and carry no magazines for it. A laser without power is not done: bring power.
+- Afterwards replace what `fight` says was destroyed, repair (`repair_area` there: it takes repair packs, turrets first), and check that the lasers there have power. In reach of a worm or nest rebuild nothing: `remove_ghosts`, or robots go on with it.
 
 ## Use what is researched
 - `laser-turret`: new turrets for base defence are laser-turrets where power reaches (20 steel-plate, 20 electronic-circuit,
   12 battery; 2x2, range 24, no ammunition; 24 kW idle, 1.2 MW firing). At night: playbook automation. `clear_nest` and
   `tank_nest` still take gun-turret: never lasers there.
 - Under fire or near a nest, inside a roboport's square: a row of laser-turret with poles by `robot_build`, from a safe place. To kill the nest: `laser_strike`, below.
-- Remove only your own team's gun turrets, and only after the lasers at that place have power. Ask in chat before touching
-  a human's turret or removing more than about 10. Keep some fed gun turrets for a power loss.
+- With laser-turret researched gun turrets are obsolete (not on Gleba): craft, carry and load no magazines for them. Once the
+  lasers at a place have power, take your own team's gun turrets down with `robot_remove`; their rounds go to military science.
+  Ask in chat before touching a human's turret.
 - `flamethrower`, oil near: flamethrower-turret (30 steel-plate, 15 iron-gear-wheel, 10 pipe, 5 engine-unit; 2x3, range 30,
   blind under 6 tiles) behind gun or laser turrets; crude, heavy or light oil by `route_pipe`. No power needed.
 
@@ -42,7 +43,7 @@ Pollution (per minute: boiler 30, burner drill 12, electric drill 10, assembler 
 cloud reaches sends biters. `look_threats` says where cloud and nests are and where turrets go: call it about every
 10 minutes and after adding drills or boilers. Tell the human.
 
-## Turrets fed by machine
+## Gun turrets fed by machine (only before `laser-turret` is researched)
 - One assembling machine on a plate belt (the mall's, or one by the turrets), recipe firearm-magazine (4 iron plates): 24 a minute with two input inserters (12 with one), 96 plates.
 - Its magazines ride a belt along a group of 4 to 8 turrets. One electric inserter from the belt into each turret,
   powered by a pole (a burner inserter would starve: no fuel on that belt). It stops at 10 in the turret.
@@ -58,12 +59,12 @@ nest and the drills and boilers, beside the ore, never on it.
 From about evolution 0.35 waves of 50 to 180 come from every side, several at once. Measured: a block of 16 loaded turrets
 killed 164 and 180 without losing one; 86 walked through a side with no block and tore down a factory quarter. Pairs and
 lines of 7 were overrun.
-- One block on each side of what must not stop (power plant, refinery, smelters, science): 12 to 16 turrets in 3 to 4 rows,
-  3 tiles apart, 20 or more magazines in each. First the side where the last wave walked in.
-- A finished block beats three half ones: place, load, then the next. An empty turret is worth nothing.
-- Turrets, magazines and piercing rounds come from machines into a chest, all the time, before they are needed.
+- One block on each side of what must not stop (power plant, refinery, smelters, science): with `laser-turret`, laser turrets
+  on power; before it, 12 to 16 gun turrets in 3 to 4 rows, 3 tiles apart, 20 or more magazines in each. First the side where the last wave walked in.
+- A finished block beats three half ones: place, power (or load), then the next. A turret without power or ammunition is worth nothing.
+- Turrets come from machines into a chest, all the time, before they are needed.
 - Never walk to a crowd. Stand behind the nearest block or loaded turrets and `fight` from there, together.
-- After the wave: turrets and magazines, power, the smelters, then the rest.
+- After the wave: turrets, power, the smelters, then the rest.
 
 ## Killing nests with lasers (`laser_strike`)
 Which first: the one the owner or lead names, then the one that blocks what the team needs next, then those the pollution reaches. Not every nest.
@@ -108,7 +109,7 @@ Carry piercing rounds on the way there too: turrets with plain magazines hardly 
 Bigger ones and any big worm: not at all. Whole means the nests within 40 tiles of the place and all linked by gaps of up to 40:
 aiming at a big base's edge does not make it small. A nest that keeps attacking the base is worth clearing: the attacks stop with it.
 - Armour: with more than 1 spawner it does not go without armour worn. Light armour (40 iron plates) is enough where no medium worm stands.
-- Who goes: one agent, the one with the submachine gun. The others hold the base turrets and keep them loaded; go only
+- Who goes: one agent, the one with the submachine gun. The others hold the base (laser turrets need nothing; before them, keep the gun turrets loaded); go only
   then, and say so in chat.
 - `dry_run` says exactly what this nest needs (`bring`, `lacking`). For more than 2 spawners or 3 worms max_seconds 420.
 - A small nest takes about 2 minutes, 5 spawners about 5. If it breaks off or the time runs out, call it again: less is asked for (with a living medium worm the full kit, turrets still standing there count).

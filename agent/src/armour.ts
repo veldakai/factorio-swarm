@@ -138,7 +138,7 @@ export function armourDuty(o: ArmourOptions) {
   };
 
   const wrap = (tool: Tool): Tool => {
-    // what gear_up is short of, and the magazines a nearly empty turret needs (turret-topup.ts)
+    // what gear_up is short of, with where the team saw it
     const saying = (r: ToolResult) => {
       const missing = (r as { missing?: Record<string, Record<string, number>> }).missing;
       return missing && Object.keys(missing).length ? lies(missing).catch(() => []).then((lies_at) => ({ ...r, lies_at }) as ToolResult) : r;

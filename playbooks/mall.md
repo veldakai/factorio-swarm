@@ -57,7 +57,7 @@ A chest that something takes from (science, turrets, another machine) stays; rem
 | transport belt | the machine (100), or chest limited to 1 to 4 slots | 150 |
 | inserter | the machine (50), or chest limited to 1 or 2 slots | 200 |
 | pipe | the machine (100), or chest limited to 1 slot | 100 |
-| firearm magazine | inserter onto the turret belt; before that belt, the machine (100) | 400, plus 16 a belt tile |
+| firearm magazine | the machine (100); before `laser-turret`, an inserter onto the gun turrets' belt | 400, plus 16 a belt tile |
 | electric mining drill | the machine (50) | 1150 |
 | assembling machine 1 | the machine (50) | 1100 |
 | gun turret | craft the first 12 by hand (480 plates); a machine would hold 2000 | 0 |
@@ -65,7 +65,7 @@ A chest that something takes from (science, turrets, another machine) stays; rem
 | stone furnace, small pole | wooden chest (no iron: 4000 stone, 400 copper plates) | 0 |
 
 Belts, inserters, pipes and magazines with a 50 tile turret belt hold about 1650 iron plates; full chests of them
-held 13600. Keep the magazine machine fed first: turrets run empty.
+held 13600. Before `laser-turret` keep the magazine machine fed first: gun turrets run empty.
 
 `look_by_hand` says nothing takes the output away of a machine without an output inserter: that is intended.
 `build_assemblers` builds each, `dry_run` first; three ingredients take a second belt with long-handed inserters.

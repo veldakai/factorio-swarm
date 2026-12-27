@@ -1,5 +1,5 @@
 // Live: the coded duties in a real run (guarded hands, scripted model): under an order and inside one long task a damaged turret and a broken wall are
-// mended and three plain turrets get piercing rounds; all of it begins with the task.
+// mended; all of it begins with the task.
 // After ten minutes the line of the turns is written and no duty threw. Takes 13 minutes. RCON is for fixtures and comparing only.
 import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
@@ -54,14 +54,14 @@ const list = `ipairs{${at.turrets.map((t) => `{${t.x}, ${t.y}}`).join(', ')}}`;
 const state = (): Promise<{ piercing: number; health: number; wall: number }> => truth(`local n = 0 for _, q in ${list} do local v = P.surface.find_entity('gun-turret', q).get_inventory(defines.inventory.turret_ammo) if v.get_item_count('${PIERCING}') >= 10 then n = n + 1 end end
   return {piercing = n, health = P.surface.find_entity('gun-turret', {${at.turrets[0]!.x}, ${at.turrets[0]!.y}}).health, wall = P.surface.find_entity('stone-wall', {${at.wall.x}, ${at.wall.y}}).health}`);
 
-test('inside one long task under an order turret and wall are mended, all turrets are changed; the turns are told, no duty threw', { timeout: 14 * 60_000 }, async () => {
+test('inside one long task under an order turret and wall are mended; the turns are told, no duty threw', { timeout: 14 * 60_000 }, async () => {
   const team = new Board(path.join(dir, 'board')), now = (await p.self()).tick;
   await team.addPlan('human:pat', `NOW ${env.player}: look round until told otherwise`);
   await team.stocks('other', (b) => { b.list.push(stockOf('iron-chest', at.chest, [{ name: PIERCING, count: 400 }], now - 10)); });
   new TeamNests(team.dir).addKinds({ 'big-biter': 1 }, now);
   fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'g', title: 'Carry 1 wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 1 } }] }));
   const ctl = new AbortController(), from = Date.now(), scripted = new ScriptedModel(Array.from({ length: 100 }, () => calls([['glance', {}]])));
-  let step = 0, changedAt = 0, mendedAt = 0, walledAt = 0, answered = 0, longest = 0, told = 0;
+  let step = 0, mendedAt = 0, walledAt = 0, answered = 0, longest = 0, told = 0;
   const model = { id: scripted.id, call: async (...a: Parameters<typeof scripted.call>) => {
     if (answered) longest = Math.max(longest, Date.now() - answered);
     if (/You stand at -?\d+, -?\d+ now, \d+ tiles/.test(JSON.stringify(a[0]).slice(-3000))) told++;
@@ -72,7 +72,7 @@ test('inside one long task under an order turret and wall are mended, all turret
       await team.turretLooks('other', at.turrets.map((t) => ({ ...t, ammo: 10, tick: seen, kind: 'firearm-magazine' })));
     }
     await sleep(8000);
-    if (step > 2) { const s = await state(); if (s.piercing === 3) changedAt ||= Date.now(); if (s.health >= 400) mendedAt ||= Date.now(); if (s.wall >= 350) walledAt ||= Date.now(); }
+    if (step > 2) { const s = await state(); if (s.health >= 400) mendedAt ||= Date.now(); if (s.wall >= 350) walledAt ||= Date.now(); }
     if (Date.now() - from > 12 * 60_000) ctl.abort();
     answered = Date.now();
     return scripted.call(...a);
@@ -81,10 +81,10 @@ test('inside one long task under an order turret and wall are mended, all turret
     { model, run: 'live', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: team, connect: () => connectPlayer(env.player, env.sock) } as never);
   const spans = fs.readFileSync(path.join(dir, 'traces', 'live', `${env.player}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as SpanRecord);
   const of = (n: string) => spans.filter((s) => s.name === n).map((s) => s.attributes);
-  console.log(JSON.stringify({ steps: step, tasks: of('task').length, changed_after_s: Math.round((changedAt - from) / 1000), mended_after_s: Math.round((mendedAt - from) / 1000), wall_after_s: Math.round((walledAt - from) / 1000), longest_wait_s: Math.round(longest / 1000), steps_told_where: told, state: await state() }));
-  for (const n of ['duty_turns', 'duty_error', 'turret_ammo', 'turret_ammo_wait', 'upkeep']) for (const a of of(n)) console.log(n, JSON.stringify(a).slice(0, 700));
+  console.log(JSON.stringify({ steps: step, tasks: of('task').length, mended_after_s: Math.round((mendedAt - from) / 1000), wall_after_s: Math.round((walledAt - from) / 1000), longest_wait_s: Math.round(longest / 1000), steps_told_where: told, state: await state() }));
+  for (const n of ['duty_turns', 'duty_error', 'upkeep']) for (const a of of(n)) console.log(n, JSON.stringify(a).slice(0, 700));
   assert.equal(of('task').length, 1, 'one task all the time');
-  assert.ok(changedAt && mendedAt && walledAt);
+  assert.ok(mendedAt && walledAt);
   assert.ok(told > 0);
   assert.match(String(of('duty_turns')[0]?.['swarm.duty_line']), /no turn: none$/);
   assert.deepEqual(of('duty_error'), []);

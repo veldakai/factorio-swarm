@@ -14,17 +14,16 @@ import { Board, lastSeen, standsLoaded, STANDS_MS } from '../../src/board.ts';
 import { withBoard } from '../../src/board-tools.ts';
 import { DutyBook, dutyChain } from '../../src/duties.ts';
 import { useNests } from '../../src/losses-nests.ts';
-import { Stocks } from '../../src/stocks.ts';
 import { ToolRegistry, type Hands } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
 import { BEYOND_TILES, FAR_SAY_MS, Trips } from '../../src/trips.ts';
-import { flightTo, LOOK_BEYOND_TILES, MAP_LOOKS, OLD_MS, OPEN_SAY_MS, PIERCING as P, PLAIN as F, SKIP_MS, turretAmmoDuty, type Round, type TurretAmmoOptions } from '../../src/turret-ammo.ts';
 import { freshTurrets, OUTLINE_MS, outlineTurrets, SHOWN_EVERY_MS, turretsShown } from '../../src/walk-nests.ts';
 
 type Pos = { x: number; y: number };
 type Gun = Pos & { kind: string; n: number };
 const START = 1_800_000_000_000, MIN = 60_000;
 const d = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const F = 'firearm-magazine', P = 'piercing-rounds-magazine';
 const row = (n: number, x: number, y: number, kind: string = F, full = 10): Gun[] => Array.from({ length: n }, (_, i) => ({ x: x + i * 4, y, kind, n: full }));
 
 /** guns: what really stands. sees: whether the map shows a place. wave: 35 that come once the body is this near, and run at it at 14.4 tiles/s until turrets have them. */
@@ -77,116 +76,17 @@ function world(o: { guns: Gun[]; at: Pos; sees?: (p: Pos) => boolean; wave?: { f
     const there = o.guns.filter((t) => Math.max(Math.abs(t.x - place.x), Math.abs(t.y - place.y)) <= 28).map(({ x, y, n }) => ({ x, y, n }));
     return { enemies: st.wave && d(st.wave, place) <= 40 ? 35 : 0, worth: 0, loaded: there.filter((t) => t.n > 0).map(({ x, y }) => ({ x, y })), weak: there.filter((t) => !t.n).map(({ x, y }) => ({ x, y })) };
   };
-  const log: (Round & Record<string, unknown>)[] = [], waits: string[] = [], lines: string[] = [];
   const trips = new Trips({ agent: 'juno', tracer: createTracer({ sink: () => {} }), hands: {}, now, read: combat, nests: () => [{ x: 18, y: -300 }], turrets: () => outlineTurrets(memory), fresh: () => freshTurrets(memory) });
   trips.guard(hands);
-  const opts: TurretAmmoOptions = { agent: 'juno', hands: hands as never, memory, tick: async () => tick(), stocks: new Stocks({ agent: 'juno', memory, tick: async () => tick(), now, board }), fetch: async () => undefined, board, medium: () => true, nests: () => [], ingredients: () => [],
-    crossing: () => trips.crossing(), delivers: (n) => trips.delivers(n), trouble: () => false, watchMs: 0, now, log: (r, detail) => log.push({ ...r, ...detail }), waits: (w) => waits.push(w), ...(o.look === false ? {} : { look }) };
-  const duty = turretAmmoDuty(opts);
   /** Looked into so many minutes ago. */
   const note = (list: Pos[], ago: number, more: { ammo?: number; kind?: string } = {}) => board.turretLooks('kit', list.map((t) => ({ x: t.x, y: t.y, ammo: 10, kind: F, tick: tick() - ago * 3600, at: st.ms - ago * MIN, ...more })));
-  const round = async (minutes = 3) => { const r = await trips.run('turret ammunition', duty); if (r.value?.line) lines.push(r.value.line); st.ms += minutes * MIN; return r; };
   const noted = async () => (await board.turretWork('kit', MIN)).turrets;
-  return { opts, st, dir, board, memory, trips, hands, duty, note, round, noted, log, waits, lines, tick };
+  return { st, board, memory, trips, hands, note, noted, tick };
 }
 
 const LINE = [...row(8, -16, -70, P), ...row(8, -16, -74, P)], GHOSTS: Pos[] = [{ x: -36, y: -152 }, { x: -32, y: -150 }, { x: -28, y: -150 }, { x: -24, y: -150 }, { x: -20, y: -150 }, { x: -16, y: -150 }];
 
-test('the death of 2026-12-24: six turrets in the notes at y -150 are gone, the line stands at y -70, 35 wait up there: the map is looked at, no trip, the notes are clean for all, nobody dies', async () => {
-  const run = async (look: boolean) => {
-    const w = world({ guns: LINE.map((t) => ({ ...t })), at: { x: -100, y: -100 }, wave: { from: { x: 5, y: -134 }, within: 60 }, look });
-    await w.note(LINE, 5, { kind: P });
-    await w.note(GHOSTS, look ? 14 * 60 : 5); // without the look they are as fresh as the team took them for
-    for (let i = 0; i < 3 && !w.st.dead; i++) await w.round();
-    return w;
-  };
-  const was = await run(false);
-  assert.ok(was.st.north < -140 || was.st.dead, `the land bites: without the look it goes there (${was.st.north})`);
-  const w = await run(true);
-  assert.deepEqual([w.st.dead, w.st.walked.length, w.st.looked], [false, 0, ['-36,-152']]);
-  assert.deepEqual((await w.noted()).filter((t) => t.y < -100), []);
-  assert.equal((await w.noted()).length, LINE.length, 'the line stays noted');
-  // kept over a restart, and an agent that still holds an old look at one does not bring it back
-  const again = new Board(w.dir, { now: () => w.st.ms });
-  await again.turretLooks('otto', [{ ...GHOSTS[0]!, ammo: 10, tick: w.tick() - 14 * 60 * 3600, at: w.st.ms - 14 * 60 * MIN }]);
-  assert.equal((await again.turretWork('otto', MIN)).turrets.length, LINE.length);
-});
-
-test('an outpost 60 tiles beyond the line, seen loaded five minutes ago, gets its rounds without a look at the map', async () => {
-  const out = row(4, 100, -70), w = world({ guns: [...LINE.map((t) => ({ ...t })), ...out], at: { x: 8, y: -60 } });
-  await w.note(LINE, 5, { kind: P });
-  await w.note(out, 5);
-  await w.round();
-  assert.deepEqual([w.st.served.length, w.st.looked], [4, []]);
-});
-
-test('the western outpost and the oil outpost, last seen hours ago: the map shows them loaded, so they are served', async () => {
-  for (const [at, x, y] of [[{ x: -130, y: 60 }, -249, 85], [{ x: -230, y: 220 }, -326, 294]] as const) {
-    const out = row(5, x, y), w = world({ guns: [...LINE.map((t) => ({ ...t })), ...out], at });
-    await w.note(LINE, 5, { kind: P });
-    await w.note(out, 80);
-    for (let i = 0; i < 2; i++) await w.round();
-    assert.equal(w.st.served.length, 5, JSON.stringify([w.log, w.waits]));
-    assert.equal(w.st.looked.length, 1);
-  }
-});
-
-test('what the map does not show gets no trip: one reason in the record, no word of an enemy, the place named to the model once an hour', async () => {
-  const out = row(3, 10, -200), w = world({ guns: [...LINE.map((t) => ({ ...t })), ...out], at: { x: 0, y: -60 }, sees: () => false });
-  await w.note(out, 80);
-  for (let m = 0; m < 125; m += 3) { await w.note(LINE, 0, { kind: P }); await w.round(); }
-  assert.equal(w.st.walked.length, 0);
-  assert.deepEqual([w.log[0]!.left_alone, w.log[0]!.no_trip, w.log[0]!.left_why], [3, 3, 'the map does not show the place of 10, -200 and 2 more']);
-  assert.ok(w.st.looked.length <= 125 * MIN / SKIP_MS + 1, 'it rests between two looks');
-  assert.ok(w.lines.every((l) => !/enemy near/.test(l)), w.lines.join('\n'));
-  assert.equal(w.lines.filter((l) => /^Left to you: 3 gun turrets near 10, -200, over 60 tiles from every turret seen loaded in the last 15 minutes\. No coded trip takes magazines there/.test(l)).length, 3, w.lines.join('\n')); // at 0, 60 and 120 minutes
-  assert.equal((await w.noted()).filter((t) => t.y === -200).length, 3, 'nothing is known of them, so they stay noted');
-});
-
-test('turrets that stand but are empty: up to 60 tiles from a loaded one they are filled, farther out they are left to the model', async () => {
-  for (const [y, goes] of [[-74 - BEYOND_TILES, true], [-75 - BEYOND_TILES, false]] as const) {
-    const out = [{ x: 0, y, kind: F, n: 0 }], w = world({ guns: [...LINE.map((t) => ({ ...t })), ...out], at: { x: 0, y: -80 } });
-    await w.note(LINE, 5, { kind: P });
-    await w.note(out, 20, { ammo: 0 });
-    await w.round();
-    assert.deepEqual([w.st.looked.length, w.st.served.length, w.lines.some((l) => /Left to you: 1 gun turret near/.test(l))], [1, goes ? 1 : 0, !goes], String(y));
-  }
-});
-
-test('looked at on the map: more than 40 tiles from every turret seen loaded in 15 minutes, or not seen for 3 hours; with enemies there no trip; at most 3 looks a round', async () => {
-  for (const [away, ago, looks] of [[LOOK_BEYOND_TILES, 20, 0], [LOOK_BEYOND_TILES + 1, 20, 1], [10, OLD_MS / MIN, 0], [10, OLD_MS / MIN + 1, 1]] as const) {
-    const w = world({ guns: LINE.map((t) => ({ ...t })), at: { x: 0, y: -60 } });
-    await w.note(LINE, 5, { kind: P });
-    await w.note([{ x: 0, y: -74 - away }], ago);
-    await w.round();
-    assert.equal(w.st.looked.length, looks, `${away} ${ago}`);
-    if (looks) assert.equal((await w.noted()).length, LINE.length);
-  }
-  const out = row(2, 0, -160), w = world({ guns: [...LINE.map((t) => ({ ...t })), ...out], at: { x: 0, y: -60 } });
-  await w.note(LINE, 5, { kind: P }); await w.note(out, 20);
-  w.st.wave = { x: 0, y: -170 };
-  await w.round();
-  assert.deepEqual([w.st.walked.length, w.log[0]!.left_why], [0, 'enemies on the map at 0, -160 and 1 more']);
-  const many = world({ guns: LINE.map((t) => ({ ...t })), at: { x: 0, y: -60 } });
-  await many.note(LINE, 5, { kind: P });
-  await many.note([100, 200, 300, -100, -200].map((x) => ({ x, y: 60 })), 60);
-  await many.round();
-  assert.equal(many.st.looked.length, MAP_LOOKS);
-});
-
-test('a refuge is a turret seen loaded in the last 15 minutes: an older one is not run to, the body goes back the way it came', async () => {
-  for (const [ago, there] of [[14, true], [16, false]] as const) {
-    const target = row(1, 0, -160), w = world({ guns: [...LINE.map((t) => ({ ...t })), ...target], at: { x: 0, y: -90 }, wave: { from: { x: 0, y: -190 }, within: 60 } }), ghost = { x: -45, y: -120 };
-    await w.note(LINE, 16, { kind: P }); // stands, but nobody saw it of late
-    await w.note(target, 5); await w.note([ghost], ago, { kind: P });
-    await w.round();
-    assert.ok(w.lines.some((l) => /enemies in sight/.test(l)), w.lines.join('\n'));
-    assert.equal(w.st.walked.slice(1).some((p) => d(p, ghost) < 12), there, JSON.stringify(w.st.walked));
-    if (!there) assert.ok(w.st.pos.y >= -92 && Math.abs(w.st.pos.x) < 3 && !w.st.dead, JSON.stringify(w.st.pos));
-  }
-  // the way back leads to the crowd: away from it
-  assert.deepEqual(flightTo({ x: 0, y: 0 }, { x: 30, y: 0 }, [], () => true, { x: 60, y: 0 }).to.x, -40);
-  assert.deepEqual(flightTo({ x: 0, y: 0 }, { x: 30, y: 0 }, [], () => true, { x: 0, y: 60 }).to, { x: 0, y: 40 });
+test('a refuge of a fight is a turret seen loaded in the last 15 minutes, from the notes of the team as from the own screens', () => {
   // the refuge of a fight, from the notes of the team as from the own screens
   const by = {}, at = (t: number) => pickRefuge({ tick: 1_000_000, position: { x: 0, y: 0 } }, { x: 30, y: 0 }, noteSeen({ ...by }, { tick: t, turrets: [{ x: -20, y: 0, loaded: true }], friends: [] })).kind;
   assert.deepEqual([at(1_000_000 - STANDS_MS * 0.06), at(1_000_000 - STANDS_MS * 0.06 - 1)], ['turrets', 'away']);
@@ -252,8 +152,7 @@ test('any coded trip over open land ends at most 60 tiles from a turret seen loa
   w.st.pos = { x: 0, y: -200 }; w.st.walked = [];
   await w.trips.run('fuel', async () => { await w.hands.walkTo({ x: 0, y: -68 }); });
   assert.equal(w.st.walked.length, 1);
-  assert.ok(OPEN_SAY_MS === FAR_SAY_MS);
-});
+  });
 
 test('places nobody saw for three hours are not in the line a trip starts from: ground among 14 hour old notes is open land', async () => {
   const w = world({ guns: LINE.map((t) => ({ ...t })), at: { x: 0, y: -60 } });
@@ -264,15 +163,4 @@ test('places nobody saw for three hours are not in the line a trip starts from: 
   assert.ok(w.st.north > -90, `went to ${w.st.north}: ${JSON.stringify(r)}`);
   await w.note([GHOSTS[0]!], OUTLINE_MS / MIN);
   assert.equal((await outlineTurrets(w.memory)).length, LINE.length + 1, 'exactly three hours count');
-});
-
-test('a full list of the map strikes nothing off, wherever the listed ones stand; one that is not full does', async () => {
-  for (const [full, left] of [[true, 1], [undefined, 0]] as const) {
-    const p = { x: 100, y: 0 }, w = world({ guns: [...LINE.map((t) => ({ ...t }))], at: { x: 0, y: -60 }, look: false });
-    await w.note(LINE, 5, { kind: P });
-    await w.note([p], 80);
-    const duty = turretAmmoDuty({ ...w.opts, look: async () => ({ enemies: 0, worth: 0, loaded: [], weak: [], listed: row(3, 160, 40), ...(full ? { full } : {}) }) });
-    await w.trips.run('turret ammunition', duty);
-    assert.equal((await w.noted()).filter((t) => d(t, p) < 1).length, left, String(full));
-  }
 });

@@ -22,7 +22,7 @@
 //      MAX_FREE_NOEFFECT in a row that changed nothing, until the board changes.
 //   9. (stay mode) An agent works one exclusive or build unit at a time: another it holds goes back to open, with that unit's area claims given
 //      back and the half built parts named on the task. While a turret the team looked at is low on magazines, one agent has the turret job: a
-//      round of loading, then turns for the feed or its own unit, then the next round (an owner's order stands above it in the prompt). When the
+//      round of loading (with laser turrets researched: of replacing them, never loading), then turns for the feed or its own unit, then the next round (an owner's order stands above it in the prompt). When the
 //      job ends, rests or is given up, areas claimed in its turns are given back.
 //  10. The holder of the combat role (swarm play role) takes no unit and no turret job, gives back the units it holds, and shared units and
 //      stage ends do not wait for it. Not when it is the only one playing.
@@ -590,7 +590,7 @@ export class Team {
       if (run.turns >= TURRET_TURNS) {
         this.turretRun = { ...fresh(), restUntil: this.now() + TURRET_REST_MS };
         await this.board.turretJob(this.agent, false);
-        await this.board.message(this.agent, 'all', `${this.agent}: I could not get the turrets loaded, somebody else please try`, null);
+        await this.board.message(this.agent, 'all', this.laser() ? `${this.agent}: I could not get the gun turrets replaced, somebody else please try` : `${this.agent}: I could not get the turrets loaded, somebody else please try`, null);
         return { taken: false, over: true };
       }
       run.feeds = 0;
@@ -599,12 +599,15 @@ export class Team {
       if (++run.round >= ROUND_TURNS) { run.off = FEED_TURNS; run.round = 0; }
     }
     const places = sent.map((t) => `[gps=${Math.round(t.x)},${Math.round(t.y)}] has ${t.ammo}`).join('; ');
-    const laser = this.laser() ? `Laser turrets are researched and need no ammunition: put them in place of the gun turrets, the most used ones first (${LASER_PARTS}); ${KEEP_GUNS}.` : '';
-    const feedLine = `${laser ? `${laser} Only where that cannot be done now: make` : 'Make'} them load with nobody carrying: a machine that makes magazines from a plate belt, a belt along the turrets and an inserter into each.${feed.length ? ` Not there yet: ${feed.map((g) => g.title).join('; ')}.` : ''}`;
+    // With laser turrets researched nothing is loaded and no magazine line is built: the gun turrets are replaced.
+    const replace = `Laser turrets are researched and gun turrets are obsolete: craft, carry and load no magazines for them and build them no ammunition line. Where the block is attacked or needs holding, put laser-turrets on power there (${LASER_PARTS}); then take the gun turrets down with robot_remove, ${KEEP_GUNS}. Their rounds go to military science.`;
+    const feedLine = `Make them load with nobody carrying: a machine that makes magazines from a plate belt, a belt along the turrets and an inserter into each.${feed.length ? ` Not there yet: ${feed.map((g) => g.title).join('; ')}.` : ''}`;
     const text = [await this.identityLine(),
-      ...(load
-        ? [`Turrets come first: ${low.length} gun turrets are empty or nearly empty: ${places}. You alone have this job. Craft ${mags} magazines (${mags * 4} iron plates) before you set out, or take them from a team stock if one holds them (stocks first), fill each listed one with ${each}, and look_at each one after loading it. Leave the others. If plates are short, take some from a furnace or chest; still short, craft what you can and put 5 into each, emptiest first. Do not wait for plates.`, ...(laser ? [`${laser} With enough of them in the bag or the team's chests, do that first and load only the turrets you leave.`] : [])]
-        : ['You have the turret job. Do not carry magazines to turrets in this turn: work on their feed.', feedLine]),
+      ...(this.laser()
+        ? [`Turrets come first: ${low.length ? `${low.length} gun turrets are empty or nearly empty: ${places}.` : 'you have the turret job.'} You alone have this job. ${replace}`]
+        : load
+          ? [`Turrets come first: ${low.length} gun turrets are empty or nearly empty: ${places}. You alone have this job. Craft ${mags} magazines (${mags * 4} iron plates) before you set out, or take them from a team stock if one holds them (stocks first), fill each listed one with ${each}, and look_at each one after loading it. Leave the others. If plates are short, take some from a furnace or chest; still short, craft what you can and put 5 into each, emptiest first. Do not wait for plates.`]
+          : ['You have the turret job. Do not carry magazines to turrets in this turn: work on their feed.', feedLine]),
       'Say in chat in one short line what you are doing, then call finish_task with status done and a short reason.'].join('\n');
     return { turn: { kind: 'turrets', job: { kind: 'model', job: 'turrets', text } }, taken: false };
   }

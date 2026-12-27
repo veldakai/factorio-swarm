@@ -10,7 +10,6 @@ import { loadGameData } from '../../../rig/src/gamedata.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import type { ArmHands } from '../../../rig/src/routines/arm.ts';
-import type { AmmoHands } from '../../../rig/src/routines/turret-ammo.ts';
 import type { RepairHands } from '../../../rig/src/routines/repair-area.ts';
 import type { End } from '../../../rig/src/belt-junk.ts';
 import { gearBody } from '../../../rig/test/unit/gear-body.ts';
@@ -27,7 +26,7 @@ import { executeRun } from '../../src/run.ts';
 import { armer, Stocks } from '../../src/stocks.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import { Turns } from '../../src/turn.ts';
-import { PIERCING, turretAmmoDuty } from '../../src/turret-ammo.ts';
+import { PIERCING } from '../../src/turret-ammo.ts';
 import { boardBoilerTeam, makeUpkeep, type Upkeep, type UpkeepHands, type UpkeepReport } from '../../src/upkeep.ts';
 import { Waiter } from '../../src/wait.ts';
 import { fakeHands } from './helpers.ts';
@@ -35,7 +34,7 @@ import { fakeHands } from './helpers.ts';
 type Pos = { x: number; y: number };
 const PLAIN = 'firearm-magazine', MIN = 60_000, PACE = 9;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
-const NAMES = ['power', 'armour', 'fuel', 'arms', 'gear', 'repair', 'belts', 'turret ammunition'];
+const NAMES = ['power', 'armour', 'fuel', 'arms', 'gear', 'repair', 'belts'];
 
 /** The chain as it was until December 24, 2026: each duty behind the one before it, at the first step of a task only. */
 const nested = (o: ChainOptions): Upkeep => ({ ...o.fuel, step: async (s) => {
@@ -115,13 +114,6 @@ async function hour(chain: (o: ChainOptions) => Upkeep) {
     const jam: End = { tail: [{ x: 0.5, y: -58, items: ['iron-ore'], lanes: [['iron-ore'], []] }, { x: 1.5, y: -58, items: ['coal'], lanes: [['coal'], []] }], takers: [{ name: 'boiler', x: 0, y: -56, takes: ['coal'], waiting: true }], sources: [] };
     const belts = beltDuty({ agent: 'a1', board, tick, trouble: () => false, hands: { ends: async () => [jam], self: async () => ({ position: me.pos, opened: 'none', cursor: null }), combat, walkTo: go, clear: async () => ({ ok: true }) } as never });
 
-    const turrets = Array.from({ length: 30 }, (_, i) => ({ x: 20 + (i % 6) * 4, y: -20 + Math.floor(i / 6) * 4, kind: PLAIN }));
-    await board.turretLooks('a1', turrets.map((t) => ({ x: t.x, y: t.y, ammo: 10, kind: PLAIN, tick: 900_000 })));
-    const ammo = turretAmmoDuty({ agent: 'a1', memory, tick, stocks, board, fetch: arms.fetch, medium: () => true, nests: () => [], ingredients: () => [], trouble: () => false, hands: {
-      self, walkTo: go, combat, enemyAt: async () => false, crowd: async () => ({ count: 0 }), turrets: async () => [],
-      load: async (p: Pos, item: string, n: number) => { act(2500); turrets.find((t) => dist(t, p) < 0.5)!.kind = item; add(item, -n); add(PLAIN, 10); lastTurret = Date.now(); return { ok: true, moved: n, turrets: [{ x: p.x, y: p.y, moved: n, holds: n }] }; },
-    } as unknown as AmmoHands });
-
     const book = new DutyBook({ agent: 'a1', tracer });
     const armour = armourDuty({ hands: body.h, take: {} as ArmHands, tick, chests: async () => [] });
     const fuelAt: number[] = [];
@@ -129,7 +121,7 @@ async function hour(chain: (o: ChainOptions) => Upkeep) {
     const f = counted({ name: 'fuel', run: () => { fuelAt.push(Date.now()); return fuel.step(says); } }), power = counted({ name: 'power', run: () => fuel.vital!(says) });
     const chained = chain({ book, first: counted({ name: 'armour', run: (s) => armour.step(s) }), arms: counted({ name: 'arms', run: (s) => arms.duty(s) }), ordered: async () => (await board.orders('a1')).length > 0,
       fuel: { ...fuel, step: (s) => { says = s; return f.run(); }, ...(fuel.vital ? { vital: (s) => { says = s; return power.run(); } } : {}) },
-      turns: [{ name: 'gear', run: timed(gearDuty({ hands: body.h, tick })) }, { name: 'repair', run: timed(repair) }, { name: 'belts', run: belts }, { name: 'turret ammunition', run: ammo }].map(counted) });
+      turns: [{ name: 'gear', run: timed(gearDuty({ hands: body.h, tick })) }, { name: 'repair', run: timed(repair) }, { name: 'belts', run: belts }].map(counted) });
     const parent = tracer.startSpan('charter'), killed = () => false;
     const turns = new Turns({ agent: 'a1', tracer, parent, stay: true, killed, say: async () => {}, upkeep: chained, waiter: new Waiter({ tracer, parent, killed, upkeep: async () => {} }),
       runOne: async (_g, _t, hooks) => {
@@ -141,23 +133,21 @@ async function hour(chain: (o: ChainOptions) => Upkeep) {
     const asks = [...fuelAt, Date.now()].map((t, i, l) => t - (l[i - 1] ?? start));
     // the most time the duties took in any ten minutes: all of them, and those the minute is for
     const most = (list: typeof spent) => Math.max(...list.map((a) => list.reduce((n, b) => n + Math.max(0, Math.min(a.from + WINDOW_MS, b.from + b.ms) - Math.max(a.from, b.from)), 0)));
-    return { asked, first_turn_min: first, turrets_done_min: Math.round((lastTurret - start) / MIN), fuel_rounds: rounds, magazines: magazines(), gun: body.g.guns[0], mended: broken.filter((b) => b.health === 400).length, outages_told: board.events('message').filter((m) => String(m.text).startsWith('power is short')).length, jam_told: board.events('message').some((m) => String(m.text).startsWith('Belt blocked at')), changed: turrets.filter((t) => t.kind === PIERCING).length,
+    return { asked, first_turn_min: first, fuel_rounds: rounds, magazines: magazines(), gun: body.g.guns[0], mended: broken.filter((b) => b.health === 400).length, outages_told: board.events('message').filter((m) => String(m.text).startsWith('power is short')).length, jam_told: board.events('message').some((m) => String(m.text).startsWith('Belt blocked at')),
       most_s_in_ten_min: Math.round(most(spent) / 1000), without_power_s: Math.round(most(spent.filter((x) => x.name !== 'power')) / 1000), longest_wait_s: Math.round(longest / 1000), longest_without_fuel_look_s: Math.round(Math.max(...asks) / 1000), boiler_dry_s: Math.round(tank.dry), lines: spans.filter((s) => s.name === 'duty_turns').map((s) => String(s.attributes['swarm.duty_line'])), errors: spans.filter((s) => s.name === 'duty_error').map((s) => String(s.attributes['swarm.duty_error'])) };
   } finally { mock.timers.reset(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('an hour with an order open, small fuel needs, two broken turrets, a belt jam, 30 plain turrets and a boiler to feed: every duty has its turn, and the boiler never runs dry', async (t) => {
+test('an hour with an order open, small fuel needs, two broken turrets, a belt jam, a boiler to feed: every duty has its turn, and the boiler never runs dry', async (t) => {
   const was = await hour(nested), now = await hour(dutyChain);
   t.diagnostic(`before ${JSON.stringify(was)}`);
   t.diagnostic(`after ${JSON.stringify(now)}`);
   for (const n of NAMES) assert.ok(now.asked[n]! >= 18, `${n} ${now.asked[n]}`);
-  assert.deepEqual([now.gun, now.mended, now.jam_told, now.changed, now.errors], ['submachine-gun', 2, true, 30, []]);
+  assert.deepEqual([now.gun, now.mended, now.jam_told, now.errors], ['submachine-gun', 2, true, []]);
   assert.ok(now.magazines >= 60 && now.fuel_rounds >= 3, JSON.stringify(now));
   assert.ok(now.without_power_s <= ORDER_MS / 1000 && now.most_s_in_ten_min <= ORDER_MS / 1000 + 40, `${now.without_power_s}, ${now.most_s_in_ten_min} s in ten minutes`);
   assert.equal(now.boiler_dry_s, 0);
   assert.ok(now.lines.length >= 5 && now.lines.every((l) => l.endsWith('no turn: none')), now.lines.join('\n'));
-  assert.ok(now.first_turn_min['turret ammunition']! <= 5 && now.turrets_done_min < was.turrets_done_min, JSON.stringify(now));
-  assert.ok(was.asked['turret ammunition']! < 8 && was.first_turn_min['turret ammunition']! > 20, 'the order before: a few turns, the first after three tasks');
 });
 
 /** A chain of named duties on a clock of its own. */
@@ -345,8 +335,7 @@ test('what the real duties catch is told: no character, for each of them', async
   await armourDuty({ hands, take: hands, tick, chests: async () => [], failed: failed('armour') }).step();
   await beltDuty({ agent: 'a1', hands, tick, trouble: () => false, failed: failed('belts') })();
   await armer({ stocks, hands, combat: dead, tick, agent: 'a1', memory, look: dead, failed: failed('arms') }).duty();
-  await turretAmmoDuty({ agent: 'a1', hands, memory, tick, stocks, fetch: async () => undefined, board: {} as never, medium: () => true, nests: () => [], ingredients: () => [], trouble: () => false, failed: failed('ammunition') })();
-  assert.deepEqual(seen, ['gear', 'repair', 'armour', 'belts', 'arms', 'ammunition'].map((n) => `${n}: there is no character`));
+  assert.deepEqual(seen, ['gear', 'repair', 'armour', 'belts', 'arms'].map((n) => `${n}: there is no character`));
 });
 
 test('every ten minutes one line: which duty ran how often and how long, and which had no turn', async () => {
@@ -547,7 +536,7 @@ test('a run in which the team calls to a far attack during a flight: it waits fo
 test('a run in which the body sits in a car: power is looked after, no other duty begins', async () => {
   const car = { tick: 1, name: 'car', position: { x: 0, y: 0 }, orientation: 0, speed: 0, health: 450, max: 450, fuel: 1, gas: 0, wheel: 0 };
   const { line, errors } = await teamRun({ steps: 24, hands: { bridge: { raw: async (r: { code?: string }) => { if (/P\.riding_state/.test(r.code ?? '')) return { ok: true, result: JSON.stringify(car) }; throw new Error('the fake bridge answers nothing'); } } } });
-  assert.match(line, /^power \d+ of [1-9]\d*, \d+ s; no turn: armour, fuel, arms, gear, repair, belts, turret ammunition, unclaimed items, bag requests$/);
+  assert.match(line, /^power \d+ of [1-9]\d*, \d+ s; no turn: armour, fuel, arms, gear, repair, belts, unclaimed items, bag requests$/);
   assert.deepEqual(errors.filter((e) => !/^(power look|ore falls): /.test(e)), []); // the hands have no screen to look at; the ore watch only reads
 });
 

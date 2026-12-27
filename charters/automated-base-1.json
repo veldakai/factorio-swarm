@@ -153,7 +153,7 @@
         },
         {
           "id": "lasers-20",
-          "title": "20 laser turrets with power stand on the sides where attacks come (look_threats), in the place of the gun turrets that are loaded by hand; the gun turrets on a magazine belt stay",
+          "title": "20 laser turrets with power stand on the sides where attacks come (look_threats), in the place of the gun turrets, which are then taken down (robot_remove), their rounds to military science",
           "kind": "task",
           "check": {
             "kind": "state",

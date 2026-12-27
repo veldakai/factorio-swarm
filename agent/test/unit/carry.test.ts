@@ -273,6 +273,8 @@ test('the turret job offers laser turrets first once they are researched, with t
   assert.doesNotMatch(await text(), /laser/i);
   memory.remember('technologies', 'me', { current: null, queue: [], researched: ['laser-turret'] }, { tick: 1, wall: 0 });
   assert.match(await text(), /Laser turrets are researched.*20 steel-plate, 20 electronic-circuit and 12 battery.*power has room/);
+  assert.match(await text(), /load no magazines.*robot_remove.*military science/);
+  assert.doesNotMatch(await text(), /Craft \d+ magazines|fill each|load with nobody carrying/);
   s.end();
 });
 

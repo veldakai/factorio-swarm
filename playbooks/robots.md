@@ -37,7 +37,7 @@ Settings, requests, filters, recipes and ghosts are done from where you stand: c
 1. One roboport in the middle of the base, over the turret lines; further ones along the lines, 50 apart.
 2. A storage chest and passive provider chests inside its logistic square, holding what losses need: transport belts, inserters, poles, pipes, turrets, walls. The mall's machines put into provider chests by inserter, with the chest limited (limit_chest).
 3. Robots rebuild what was destroyed (a ghost stands there) and build drawn ghosts from the stock. rebuild_losses and build_ghosts leave such places to them for 2 minutes: do other work and call again.
-4. Turrets still need magazines by belt: robots do not load them.
+4. Defend with laser-turrets: they need power only. Take gun turrets down with `robot_remove` once the lasers there have power; their rounds go to military science.
 5. New things in danger or far away, inside a roboport's square: `robot_build` draws them on the map and robots build them; you never walk there. It says which item to bring into which chest. Near your feet and safe: `build_plan`.
 6. `laser_strike`: robots place a block of lasers beside a nest and take it back later (playbook defence). `remove_ghosts` takes ghosts off the map; other deconstruction is still a human's tool.
 

@@ -1304,8 +1304,7 @@ Big worms, modular armour, no armour and other mixes are not measured.
 Work an agent does between model steps with no model call. `agent/src/duties.ts` says which one runs
 when. Unit-tested with a simulated hour (`agent/test/unit/duty-chain.test.ts`).
 Live with one agent (`agent/test/live/duty-chain.test.ts`; 2.1.25, peaceful, order open, one task of twelve minutes, background
-profile), seen with an earlier version that gave them one minute in ten instead of two: a wall and a turret were mended, 3 plain
-turrets changed, every duty had its turn. Not seen live: a flight, a vehicle, an attack, several agents, spent time.
+profile), seen with an earlier version that gave them one minute in ten instead of two: a wall and a turret were mended, every duty had its turn. Not seen live: a flight, a vehicle, an attack, several agents, spent time.
 Repair sees only what is on the screen: about 13 tiles to each side in the background profile.
 
 | Order | Duty | Where |
@@ -1314,7 +1313,7 @@ Repair sees only what is on the screen: about 13 tiles to each side in the backg
 | 2 | gun and armour. While one is lacking or after a death: at every step, without the limits below | [Rearming](#rearming-after-a-death-the-gun-and-armour-come-first), [Armour duty](#armour-duty-nobody-goes-about-bare) |
 | 3 | fuel: machines, watch round | [refuel_round](#refuel_round) |
 | 4 | arms: own magazines | [Arming](#arming-from-the-teams-stocks) |
-| 5 | gear, repair, belts, turret ammunition, unclaimed items in turns: the one that waited longest goes first | [gear_up](#gear_up-submachine-gun-armour-and-its-equipment-grid), [repair_area](#repair_area), [team.md](team.md), [Better rounds](#better-rounds-for-the-turrets), [Unclaimed items](#unclaimed-items) |
+| 5 | gear, repair, belts, unclaimed items in turns: the one that waited longest goes first | [gear_up](#gear_up-submachine-gun-armour-and-its-equipment-grid), [repair_area](#repair_area), [team.md](team.md), [Unclaimed items](#unclaimed-items) |
 
 | Question | Rule |
 | --- | --- |
@@ -1362,7 +1361,7 @@ shows its alert "Unclaimed items waiting in drop pods" a minute after the landin
 A coded trip is a walk made with no model call: a duty of the table above, arming before a fight, parts for a
 rebuild, the line mender, the final supply. `agent/src/trips.ts` records it and decides whether it may go. Unit-tested,
 also with the real Player and the run's wiring (`agent/test/unit/trips.test.ts`, `duty-chain.test.ts`). Seen live
-(`agent/test/live/rearm.test.ts`): the records of arming and of an ammunition round for three turrets (8 s), and a fuel trip held
+(`agent/test/live/rearm.test.ts`): the records of arming, and a fuel trip held
 back 13 tiles from an attack. Not seen live: the rule beyond the turrets, a trip turned back or ended by an order.
 
 | Span | When | Attributes (`swarm.`) |
@@ -1431,57 +1430,13 @@ have died on such ways too.
 
 The inserter rule is tested with fakes only (`agent/test/unit/stocks.test.ts`).
 
-Turret feeding by the model is only asked to take from stocks first.
-
-## Better rounds for the turrets
-
-A duty with no model call (`agent/src/turret-ammo.ts`; hands: `rig/src/routines/turret-ammo.ts`).
-Once the team has seen a medium, big or behemoth biter or spitter, one agent at a time walks
-a round and changes firearm-magazine in gun turrets for piercing-rounds-magazine. A gun turret
-has one ammunition slot: Ctrl+click takes the old rounds into the bag, the drop-item key puts
-the new ones in on the same visit. Live tested on a lab server (Factorio 2.1.25, background
-profile): 12 turrets changed in 25 s, none empty for more than 0.8 s, none touched with a
-medium biter within 40 tiles. Not tested during an attack or with several agents in a game.
-
-| Question | Rule |
-| --- | --- |
-| When | in turn with gear, repair and belts ([The coded duties](#the-coded-duties)); at most every 2 game minutes, up to 8 after rounds that failed (a full bag, no way). Not while an attack, a loss or an urgent order calls this agent, with a fight within 60 tiles of it, a chat line waiting or an open window; nor under half health, without a gun, or with fewer than 10 magazines in the gun and the bag. A fight elsewhere stops nothing |
-| Which turrets | those within 40 tiles of a place where a turret was lost or an attack seen in the last 3 hours, the most and latest attacked first (an attack counts half after an hour), then those nearest to a known nest; up to 20 within 40 tiles of the first one. None within 60 tiles of a fight |
-| How far | 80 tiles over any land; up to 400 where a loaded turret of the team stands within 40 tiles of the straight way all along, the way to the chest too (poles, belts, chests, empty or destroyed turrets do not count), or over open land when nothing is missing for it by [the rule for land beyond the turrets](#coded-trips-records-and-where-they-may-go), nest or no nest: so an outpost gets its rounds. Never more than 60 tiles from a turret that was seen loaded in the last 15 minutes (next row). The span `turret_ammo_wait` names what is missing; 60 for an agent with an order of its own; a round that has changed something ends after a minute, any other after 4, and before the next turret when something calls the agent. No more rounds are fetched than there is time for |
-| Do the turrets still stand | "Seen loaded" means looked into, filled, on an agent's screen or on the map with ammunition. A turret more than 40 tiles from every one seen loaded in the last 15 minutes by anybody of the team, or not seen at all for 3 hours, is looked at on the map before the trip (at most 3 looks a round). Not there: off the notes of the whole team, no trip. There and loaded: it counts as seen, and the trip goes. The map does not show the place (no radar near), or shows enemies: no trip for 10 minutes, the reason in `left_why` of the span, counted in `left_alone` and `no_trip`. One near turrets seen loaded is gone to all the same when only the map does not show it |
-| Too far out | turrets more than 60 tiles from every one seen loaded in the last 15 minutes are left to the model, armed or not. Its line names them ("Left to you: 3 gun turrets near 10, -200, ..."), once per place and hour in the team, also over a restart |
-| How many rounds | 10 each |
-| From where | the bag or a stock that holds at least 50 piercing rounds. 100 stay in the known stocks and the bag together for the agents' own guns: 200 in one chest are enough for 10 turrets. A chest nobody has looked into for 5 game minutes is walked to and counted there, whatever was known of it; while it does not fill, after 10, 20 and then 40 minutes (kept in the process: a restart begins at 5). A chest an inserter empties gives its quarter only |
-| Enemy near | a turret with an enemy or a nest within 40 tiles is not touched. Looked for before each walk and again at the turret; after one walk that ends near an enemy the other turrets wait for a later round. At a turret 40 to 46 tiles from a known nest the agent stands behind it, so that the look does not take the nest for an enemy near |
-| Worms | the place to stand and the straight way there keep 4 tiles more than each known worm reaches; one of an unknown kind counts as a big one (38 tiles). Else the turret is left alone |
-| Enemies on the way | more than 5 that move on the screen, or on the minimap within 60 tiles, or one big one on the screen end the walk, and the round. The agent runs away from the nearest of them, behind the nearest turrets seen loaded in the last 15 minutes, or loaded on the screen now, that are not on their side and that it reaches before a medium biter would (at most 80 tiles off). It keeps looking: when the crowd is nearer than those turrets, it chooses again. With no turrets to reach it goes back the way it came, or straight away from them when that way leads towards them, 40 tiles at a time, until none is near or 30 s are over; a run to turrets goes on until it is there. What attacks it is self-defence's. The line for the model names the place where the body stands at the end. For 10 minutes no way within 60 tiles of that place is taken |
-| Nearly empty turrets behind open land nobody may cross | the team gets one message per place and hour, whatever kind of rounds they held: how many, where, how many were empty at the last look, and what the writer lacks (armour, magazines, quiet minutes). A place is what stands within 40 tiles of each other. A restart does not say it again |
-| Turret gone | its place seen empty on the screen or the map, or its loss heard of: taken off the team's notes. The place is remembered with the game tick, so an older look in an agent's memory file does not bring it back after a restart; a look after it does |
-| Where the body stands | 4 tiles behind the turret, seen from where attacks came (the last ones this agent saw), else from the nearest nest known, however far. With neither, or attacked from opposite sides: the short way |
-| Nearly empty turrets | under 3 magazines: 10 piercing rounds under the same conditions, else plain ones. A quiet one gets the plain rounds that came out of others. Left alone while a teammate has the job of loading turrets |
-| Unknown rounds | the hover at the turret shows them; the board then keeps the kind |
-
-Each round is a span `turret_ammo` with the place, the rounds known, why turrets were left alone and one left out for open land (`open_land`); when
-no round starts, `turret_ammo_wait` says why, once per reason and 5 minutes. In a simulated hour with an attack
-in the west every 5 minutes (`turret-ammo-hour.test.ts`) 30 of 35 turrets there are changed within 20
-minutes. Live tested on a lab server (Factorio 2.1.25, background profile, one agent): 10 turrets, one of
-them 43 tiles from a big worm, changed in 25 s with no damage and never nearer than 48 tiles to the worm;
-20 medium biters that ran across its way of 60 tiles, ahead of it and from behind it, were noticed at 50 to 57
-tiles; it ran to the loaded turrets on the other side, never nearer than 41 tiles, and lost no health
-(`agent/test/live/turret-ammo-crowd.test.ts`). Not tested with biters that reach it.
-
-Under 100 known piercing rounds, with a machine for them seen in the last 30 minutes that does
-not work, the model gets one line: how many are left, where the machine is and what it lacks.
-Once in 10 minutes for the team.
+No coded duty carries ammunition to gun turrets: laser turrets hold the base, and agents
+replace gun turrets ([team.md](team.md), the turret job).
 
 No order or reservation says that a chest is kept for a kit. Such chests are listed by hand in
 `kept-chests.json` in the game's board directory (`runtime/games/SERVER/`), as
-`["34.5,101.5"]`. The duty takes nothing from them and does not count them. No file means
-none; the file is read at every round, and one that cannot be read stops the duty with a line
-that says so. Arming does not read it.
-
-Each round leaves a span `turret_ammo` and a log line: `turret_ammo changed=12 refilled=0
-rounds=120 plain=0 left_alone=0 seconds=24`.
+`["34.5,101.5"]`. [Rearming](#rearming-after-a-death-the-gun-and-armour-come-first) takes
+nothing from them. No file means none.
 
 ## launch_rocket
 
@@ -2798,7 +2753,7 @@ machines are fuelled as well). The driver samples the window at once and the lin
 **How far coded work goes** (unit-tested, not seen live). Every coded trip leaves two spans (next section). Beside them: `upkeep` (a
 look included; any step over 2 s; one with no line for the model names each duty and what it looked at or walked to),
 `job_waits` (a job outside the loaded turrets left to an armed teammate), `line_mended` (a broken belt, pipe or pole, see
-[team.md](team.md)), `turret_ammo` (a round of better rounds for the turrets) or `filler`.
+[team.md](team.md)) or `filler`.
 
 | Duty | Limit |
 |---|---|
@@ -2807,7 +2762,6 @@ look included; any step over 2 s; one with no line for the model names each duty
 | Arming and rebuild parts from stocks | chests within 150 tiles (before a fight: 80) |
 | Walk inside `wait_until` to known work | 250 tiles; a machine the condition names: any distance |
 | Turret repair | 30 tiles, one agent per turret |
-| Better rounds for the turrets | 400 tiles, with an order of its own 60; one agent at a time |
 | Final supply, coal fetch from a chest | no limit |
 
 **Final supply** (`upkeep.supply`). The coded final sequence uses the same code as upkeep: coal from a remembered chest first

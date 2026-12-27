@@ -78,8 +78,7 @@ import { rearmDuty, withRearm, type RearmDuty } from './rearm.ts';
 import { armer, armTalk, DANGER_TILES, Stocks } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, repairKey, CLAIM_MS } from './repair.ts';
-import { keptChests, PIERCING, turretAmmoDuty } from './turret-ammo.ts';
-import { ammoHandsOf } from '../../rig/src/routines/turret-ammo.ts';
+import { keptChests } from './turret-ammo.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
 import { wished, withResearchWish, type Order } from './research-order.ts';
@@ -707,17 +706,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         { name: 'repair', run: repairDuty({ hands: repairHandsOf(powerHands(hands) as unknown as Player), tick, failed: duty.failed('repair'),
           ...(team_ ? { claim: async (x) => (await team_.claimFuel(a.agent, [repairKey(x)], CLAIM_MS)).length > 0 } : {}) }) },
       ];
-      const nests = team_ && new TeamNests(team_.dir, team_.surface), stock = stocks, arming = armed;
+      const nests = team_ && new TeamNests(team_.dir, team_.surface);
       /** A duty the holder of the combat role leaves to the others. */
       const others = <A extends unknown[], R>(run: (...x: A) => Promise<R>) => async (...x: A): Promise<R | undefined> => ((await fighter?.drops()) ? undefined : run(...x));
       if (where.home) turns.push({ name: 'belts', run: others(beltDuty({ agent: a.agent, failed: duty.failed('belts'), hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick, ...(team_ ? { board: team_ } : {}) })) });
-      if (where.home && team_ && nests && stock && arming) turns.push({ name: 'turret ammunition', run: others(turretAmmoDuty({
-        agent: a.agent, failed: duty.failed('turret ammunition'), hands: ammoHandsOf(powerHands(hands) as unknown as Player), memory, tick, stocks: stock, fetch: arming.fetch, board: team_, nests: () => nests.list(), kept: () => keptChests(team_.dir),
-        medium: async () => mediumSeen(powerHands(hands).bridge, team_.surface) || Object.keys(nests.kinds(await tick())).some(isMedium),
-        ingredients: () => loadGameData().recipes[PIERCING]?.ingredients ?? [], interrupt: newsWaits, stop: hands as StopHands, flight: () => duty.hold(), look: (place) => lookAtAttack(hands as unknown as AttackLookHands, place), crossing: () => trips.crossing(), may: (list) => trips.may(list), delivers: (n) => trips.delivers(n),
-        waits: (why) => tracer.startSpan('turret_ammo_wait', { attributes: { 'swarm.agent': a.agent, 'swarm.ammo_reason': why } }).end(),
-        log: (r, detail) => tracer.startSpan('turret_ammo', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries({ ...r, ...detail }).map(([k, v]) => [`swarm.ammo_${k}`, v])) } }).end(),
-      })) });
       turns.push({ name: 'unclaimed items', run: others(unclaimedDuty({ agent: a.agent, failed: duty.failed('unclaimed items'), hands: unclaimedHandsOf(powerHands(hands) as unknown as Parameters<typeof unclaimedHandsOf>[0]), waits: (to) => trips.waits(to), interrupt: newsWaits,
         chests: async () => (team_ ? allTeamChests(team_, a.agent, memory, await tick()) : ownChests(memory, true)), ...(team_ ? { board: team_ } : {}), ...(nests ? { nests: () => nests.list() } : {}) })) });
       // robots keep the bag: everywhere, as Vulcanus has a network of its own; what they never have is told on the home board only
