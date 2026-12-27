@@ -3564,9 +3564,11 @@
         {
           "id": "order-no-rest-1",
           "title": "No long rest on a blocked lead order while a step did work or is possible",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "fixing review findings: rest after repeated same-cause blocks, first block 1 minute"
+          "note": "landed 1ffaa0c..54844a4; reviewed (accept with fixes), brake fix read by the lead, its one-hour counts meet the reviewer's bounds (9, 8, 40); unit tests only",
+          "loadable": true,
+          "loadableAt": "54844a4d538578f98ea8384aa487d2afc3f8c50c"
         }
       ]
     },
