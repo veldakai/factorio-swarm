@@ -3411,9 +3411,11 @@
         {
           "id": "robot-remove-fix-1",
           "title": "robot_remove records a thing robots took down before the second look",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "record removals robots finish before the second look"
+          "note": "landed f751d4b; lead read the diff (one line and a test), no reviewer",
+          "loadable": true,
+          "loadableAt": "f751d4b5cf9439946c62393674ed45281d4e6ffd"
         },
         {
           "id": "no-turret-ammo-1",
