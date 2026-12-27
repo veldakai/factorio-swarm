@@ -161,6 +161,44 @@ test('E run by hand: the fuel lasts, no slot takes more than a stack, eggs and n
   assert.ok(nutrients >= 5 * 5 + 5 * 20 && eggs >= 5 + 1);
 });
 
+test('E by hand goes through put_in_slot, each item in the slot its recipe gives it', () => {
+  const props = (defaultTools().specs().find((s) => s.name === 'put_in_slot')!.input_schema as { properties: Record<string, { description?: string }> }).properties;
+  for (const p of ['role', 'slot', 'item', 'n']) assert.ok(props[p], p);
+  assert.match(props.role!.description!, /"input"/);
+  const slot = (recipe: string, item: string) => game.recipes[recipe]!.ingredients.filter((i) => !(i as Part & { fluid?: boolean }).fluid).findIndex((i) => i.name === item) + 1;
+  const text = hour.slice(hour.indexOf('**E by hand.**'), hour.indexOf('| E runs |'));
+  assert.match(text, /"Put in": `put_in_slot`\*\*, role input, with n: /);
+  assert.match(text, /Fuel: `insert_into`/);
+  assert.ok(text.includes(`yumako-mash slot ${slot('nutrients-from-yumako-mash', 'yumako-mash')}; pentapod-egg slot ${slot('pentapod-egg', 'pentapod-egg')}, nutrients slot ${slot('pentapod-egg', 'nutrients')} (\`insert_into\` fills the fuel slot).`));
+  assert.ok(hour.includes(`by \`put_in_slot\` one back into E (slot ${slot('pentapod-egg', 'pentapod-egg')}), one into S (slot ${slot('agricultural-science-pack', 'pentapod-egg')})`));
+  assert.match(table('You see').find((r) => r[0] === 'E has no egg')![2]!, /^`put_in_slot` an egg, input slot 1;/);
+  // why: insert_into gives the fuel slot whatever has a fuel value
+  for (const item of ['yumako-mash', 'pentapod-egg', 'nutrients']) assert.ok(game.fuels[item]!.joules > 0, item);
+});
+
+test('the spoilage is enough also with one egg only, and rotted nutrients have a way back', () => {
+  const [, crafts, jelly, spoilage] = /`craft` (\d+) jellynut-processing: (\d+) jelly, after 4 minutes (\d+) spoilage/.exec(hour)!.map(Number) as number[];
+  const each = game.recipes['jellynut-processing']!.results.find((p) => p.name === 'jelly')!.amount, takes = game.recipes['nutrients-from-spoilage']!.ingredients[0]!.amount;
+  assert.deepEqual([jelly, spoilage], [crafts! * each, crafts! * each]);
+  const rounds = [...hour.matchAll(/`craft` (\d+) nutrients-from-spoilage/g)].map((m) => Number(m[1]) * takes); // step 3 and step 6
+  const second = Number(/10 new nutrients from the other (\d+) spoilage/.exec(hour)![1]);
+  assert.deepEqual([...rounds, second], [100, 100, 10 * takes]);
+  assert.equal(spoilage! - rounds[0]!, Number(/Keep (\d+) spoilage/.exec(hour)![1]));
+  assert.ok(spoilage! >= rounds[0]! + rounds[1]! + second);
+  assert.ok(crafts! <= 10 * 50, 'ten jellystem give 50 each');
+  assert.match(hour, new RegExp(`Rotted\\?\\*\\* Row "no fuel" at the end, its 5 nutrients from ${5 * takes} spoilage`));
+  assert.match(table('You see')[0]!.join(' '), /no fuel.*40 mash and 5 nutrients/);
+});
+
+test('landfill comes after the stone for it, before the first biochamber', () => {
+  const [, stone, landfill] = /`take_from` the steel-chest (\d+) stone, `craft` (\d+) landfill/.exec(hour)!.map(Number) as number[];
+  assert.equal(stone, landfill! * game.recipes.landfill!.ingredients[0]!.amount);
+  assert.ok(landfill! >= 6 + 2, 'six biochambers, two towers');
+  assert.equal(hour.match(/\d+ landfill/g)!.length, 1);
+  const at = hour.indexOf('10 landfill');
+  assert.ok(at > hour.indexOf('\n4. ') && at < hour.indexOf('\n5. '));
+});
+
 test('rockets 1 and 2 hold what the first hour crafts, with iron for the pipes', () => {
   const need: Record<string, number> = {}, have: Record<string, number> = {};
   for (const l of loads.slice(0, 2)) for (const [item, n] of l.load) have[item] = (have[item] ?? 0) + n;
