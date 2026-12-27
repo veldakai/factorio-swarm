@@ -24,6 +24,7 @@ export const WINDOWS: Record<string, number> = {
   around: 600, // the screen: placed things stay put; walkers and enemies are not what a goal asks about
   at: 7200, // a hovered entity: position, drop target and ore are fixed; fuel and status drift over a minute (a coal lasts 27 s in a drill); a final check looks at ten machines within this
   map: 3600, // ore patches inside a map view
+  find: 1800, // where the own things of one name stand (the map's search): their status moves
   richness: 7200, // hovered ore amount
   crafting: 60, // the queue drains quickly
   research: 600, // the HUD glance: progress moves with the labs

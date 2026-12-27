@@ -26,7 +26,7 @@ export const PLAN_CALL_MS = 180_000;
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 
 /** The looks the operator has (agent/src/tools.ts). A plan may ask for these before it can decide better. */
-export const LOOKS = ['look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research', 'look_technologies'];
+export const LOOKS = ['look_inventory', 'look_around', 'look_at', 'look_map', 'find_on_map', 'look_patch_richness', 'look_crafting', 'look_research', 'look_technologies'];
 
 /** What no tool does yet. Fixed text; the tools themselves come from the registry (handsSection). */
 export const NOT_POSSIBLE = [

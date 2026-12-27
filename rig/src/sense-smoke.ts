@@ -123,6 +123,7 @@ export const READS: SenseRead[] = [
   read('senses.ts', 'altMode', (s) => senses.altMode(s.b, s.player)),
   read('senses.ts', 'nearby', (s) => senses.nearby(s.b, s.player, HALF, { reach: true })),
   read('senses.ts', 'resources', (s) => senses.resources(s.b, s.player, s.box)),
+  read('senses.ts', 'find', (s) => senses.find(s.b, s.player, s.machine?.name ?? 'assembling-machine-2')),
   read('senses.ts', 'entitiesIn', (s) => senses.entitiesIn(s.b, s.player, s.box)),
   read('senses.ts', 'hovered', (s) => senses.hovered(s.b, s.player)),
   read('module-slots.ts', 'readModuleGroups', (s) => readModuleGroups(s.b, s.player, s.box), () => 'machines with module slots, once a module can be made'),

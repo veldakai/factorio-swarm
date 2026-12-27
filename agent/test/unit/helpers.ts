@@ -65,6 +65,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
       { name: 'iron-ore', type: 'resource', position: { x: 10.04, y: 5.06 }, box: {}, direction: 0, amount: 300, minable: true, dist: 9.9 },
       { name: 'tree-01', type: 'tree', position: { x: 2, y: 1 }, box: {}, direction: 0, minable: true, dist: 2.2 }], resources: [{ resource: 'iron-ore', tiles: 40, centroid: { x: 10, y: 5 }, box: {} }] })],
     at: ['at', () => ({ name: 'wooden-chest', type: 'container', position: { x: 3, y: 3 }, contents: [{ name: 'wood', count: 10 }] })],
+    find: ['find', () => ({ total: 1, things: [{ position: { x: 4, y: 5 } }] })],
     map: ['map', () => ({ rect: { left_top: { x: 0, y: 0 }, right_bottom: { x: 100, y: 60 } }, position: { x: 50, y: 30 }, zoom: 0.3, render_mode: 'chart', patches: [{ resource: 'coal', tiles: 20, centroid: { x: 40.25, y: 20 }, box: {} }] })],
     combat: ['combat', () => ({ tick: 0 })],
     power: ['power', () => undefined],

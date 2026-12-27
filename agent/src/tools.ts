@@ -119,7 +119,7 @@ type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | '
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'stashInto' | 'releaseAll'
   | 'rotateEntity' | 'replaceEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
-export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' | 'atOnMap' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
+export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' | 'atOnMap' | 'map' | 'find' | 'richness' | 'crafting' | 'research' | 'changed'
   | 'technologies' | 'availablePacks' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore' | 'shoreNearest' | 'reach'
   | 'powerPole' | 'powerIcon' | 'power' | 'combat'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
@@ -656,6 +656,25 @@ export const lookMap: Tool = {
         seen_area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, zoom: round(v.zoom), ...areas, ...unclaimed,
         patches: p.list.map((e) => ({ resource: e.resource, tiles: e.tiles, centroid: pos(e.centroid) })), patches_omitted: p.omitted,
       };
+    });
+  },
+};
+
+export const findOnMap: Tool = {
+  name: 'find_on_map',
+  description:
+    'Search the map for where the team\'s own things of one name stand on the planet you are on (charted land only), as the factory search of the map does: the nearest first, each with its status if it has one, and how many there are in all. ' +
+    'The name must be the exact entity name, for example "nuclear-reactor", "artillery-turret" or "radar".',
+  input_schema: schema({
+    name: { type: 'string', description: 'Exact entity name, for example "radar".' },
+    limit: zeroWhenMissing({ type: 'integer', description: 'Most things to list, nearest first; 0 for 30. At most 100.' } as const),
+    refresh: zeroWhenMissing({ ...refresh }),
+  }),
+  async run(h, i) {
+    const r = await h.looks.find(i.name as string, { refresh: i.refresh as boolean | undefined });
+    return seen(r, (v) => {
+      const list = v.things.slice(0, Math.max(0, (i.limit as number | undefined) ?? 0) || 30);
+      return { found: v.total, things: list.map((t) => ({ ...pos(t.position), ...(t.status ? { status: t.status } : {}) })), omitted: v.total - list.length };
     });
   },
 };
@@ -2745,7 +2764,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   // Shadows the module's tool, so the list below needs no wrapper on its own line (that line is shared with other items).
   const repairTool = fromSafeSide(plainRepair());
   return new ToolRegistry().add(...[
-    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, lookPatchRichness, lookCrafting, lookResearch,
+    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, findOnMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(robotsReach(walkingFirst(rotate, REACH_WHYS)), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(robotsReach(pickUpEntity), { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildLayoutTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(wireTool, REACH_WHYS)), robotsTool(),
     walkingFirst(openEntity, REACH_WHYS, WALK_FIRST_MAX_TILES, true), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,

@@ -593,6 +593,35 @@ export async function hovered(b: Bridge, player: string): Promise<Hovered | null
   return h.name ? h : null;
 }
 
+export const FIND_MAX = 100; // so many of the nearest are listed at most; the total counts all
+/** The map's factory search: own things of one name on the surface the character stands on, charted chunks only. */
+export const FIND = PRE + `
+if not prototypes.entity[A.name] then return J{unknown = true} end
+local surf, f, o = P.physical_surface, P.force, P.physical_position
+local out = {}
+for _, e in ipairs(surf.find_entities_filtered{name = A.name, force = f}) do
+  local p = e.position
+  if f.is_chunk_charted(surf, {math.floor(p.x / 32), math.floor(p.y / 32)}) then
+    out[#out+1] = {x = p.x, y = p.y, d = (p.x - o.x)^2 + (p.y - o.y)^2, status = e.status and rev(defines.entity_status, e.status) or nil}
+  end
+end
+table.sort(out, function(a, b) return a.d < b.d end)
+local things = {}
+for i = 1, math.min(#out, A.limit) do local t = out[i] things[i] = {position = {x = t.x, y = t.y}, status = t.status} end
+return J{from = o, total = #out, things = things}`;
+
+export type Found = { total: number; things: { position: Pos; status?: string }[] };
+
+/** Where this player's own things called `name` stand, nearest first; null when the game has no entity of that name. */
+export async function find(b: Bridge, player: string, name: string): Promise<Found | null> {
+  const r = await query(b, FIND, { player, name, limit: FIND_MAX });
+  if (r.unknown) return null;
+  const d = (p: Pos) => Math.hypot(p.x - r.from.x, p.y - r.from.y);
+  // an empty Lua table arrives as {}
+  const things: Found['things'] = Array.isArray(r.things) ? r.things : [];
+  return { total: r.total, things: [...things].sort((a, c) => d(a.position) - d(c.position)) };
+}
+
 const TILE = PRE + `
 local surf, f, c = P.surface, P.force, A.near
 local best, bd

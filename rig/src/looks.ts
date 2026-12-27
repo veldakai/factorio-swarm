@@ -68,6 +68,7 @@ export class Looks {
   changed(kind: string, key?: string): void {
     this.memory.invalidate(kind, key);
     if (kind === 'inventory') this.memory.invalidate('weapons', key); // read in the same look
+    if (kind === 'around') this.memory.invalidate('find'); // what stands changed: a search of the map is out of date
   }
 
   private async clock(): Promise<Clock> {
@@ -291,6 +292,21 @@ export class Looks {
       return this.fresh('map', key, { rect, position: v.position, zoom: v.zoom, render_mode: v.render_mode, patches: patches.map(hideAmount) }, now);
     } finally {
       if (!opts.keepOpen) await this.p.closeMap().catch(() => {});
+    }
+  }
+
+  /** The factory search of the map: opens it, reads where the own things of one name stand (charted chunks only), closes it. */
+  async find(name: string, opts: { refresh?: boolean } = {}): Promise<Seen<senses.Found>> {
+    const { now, hit } = await this.recalled<senses.Found>('find', name, opts.refresh);
+    if (hit) return hit;
+    const o = await this.p.openMap();
+    if (!o.ok) return o;
+    try {
+      const found = await senses.find(this.p.bridge, this.p.name, name);
+      if (!found) return { ok: false, reason: `no entity is called "${name}": use the exact entity name` };
+      return this.fresh('find', name, found, now);
+    } finally {
+      await this.p.closeMap().catch(() => {});
     }
   }
 
