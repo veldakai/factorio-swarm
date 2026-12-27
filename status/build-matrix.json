@@ -3197,7 +3197,9 @@
           "title": "Belt trace names an empty leftover belt that turns a curve into a side-load and halves the line",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "stub hint: stay silent when the free lane's use is not known to the end"
+          "note": "reviewing f9e5abd1..77600fd9",
+          "loadable": true,
+          "loadableAt": "9a5823749349b58ed909da599aa1b3664e623a94"
         },
         {
           "id": "pick-plants-1",
@@ -3228,9 +3230,11 @@
         {
           "id": "pad-full-said-1",
           "title": "orbital_drop and glance say when the landing pad has no free slot and what fills it (64 chunks blocked all cargo on 27 Dec)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "review of pad-full-said-2 fixes"
+          "note": "review of pad-full-said-2 fixes",
+          "loadable": true,
+          "loadableAt": "9a5823749349b58ed909da599aa1b3664e623a94"
         },
         {
           "id": "ore-alarm-calmer-1",
@@ -3255,7 +3259,13 @@
           "title": "Tool open_playbook: an agent opens a playbook it sees only by title",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "building open_playbook tool"
+          "note": "reviewing open_playbook tool at bf1fbd21"
+        },
+        {
+          "id": "power-forecast-1",
+          "title": "Alarm before a dark night: batteries would run empty before dawn at the present use, and reactors at 999 degrees with too few exchangers are named",
+          "state": "todo",
+          "changed": "2026-12-27"
         }
       ]
     },

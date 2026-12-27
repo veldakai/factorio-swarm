@@ -2057,3 +2057,7 @@
 {"at":"2026-12-27T05:13:45.074Z","item":"open-playbook-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"building open_playbook tool"}
 {"at":"2026-12-27T05:14:58.420Z","item":"stub-halves-belt-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 932a4d95: belt stub silence conditions"}
 {"at":"2026-12-27T05:16:29.016Z","item":"stub-halves-belt-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"stub hint: stay silent when the free lane's use is not known to the end"}
+{"at":"2026-12-27T05:20:04.155Z","item":"stub-halves-belt-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of f9e5abd1"}
+{"at":"2026-12-27T05:20:04.338Z","item":"open-playbook-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing open_playbook tool at bf1fbd21"}
+{"at":"2026-12-27T05:23:17.634Z","item":"stub-halves-belt-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fix: inserter understood only into a container or a machine that needs nothing else (recorded at end of work)"}
+{"at":"2026-12-27T05:23:34.914Z","item":"stub-halves-belt-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing f9e5abd1..77600fd9"}
