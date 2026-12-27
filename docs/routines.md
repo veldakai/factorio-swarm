@@ -25,10 +25,10 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `clear_nest` | 13 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 4 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name; stands by for the rocket; says when the silo loads by itself (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
-| `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
+| `orbital_drop` | 2 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
 | `board_platform` | 2 | working: the agent rides a rocket up to a platform in orbit, its bag goes into a chest (live tested, 2.1.28); see [board_platform](#board_platform) |
 | `drop_to_planet` | 1 | working: from a platform down to the planet it stands over, Nauvis and Vulcanus (live tested, 2.1.28); see [drop_to_planet](#drop_to_planet) |
-| `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
+| `pad_request` | 2 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `ship_request` | 1 | working: a standing request in a platform's hub with its planet, count and smallest load, filled by robots and rockets with nobody acting (live tested, 2.1.28); see [ship_request](#ship_request) |
 | `silo_auto` | 1 | working: the silo's box for automatic requests (live tested, 2.1.28); see [silo_auto](#silo_auto) |
 | `chest_request` | 2 | working (live tested, 2.1.28) for requester chests: a request with the tick for buffer chests, and the tick alone on all chests round a place. Buffer chests and the filter of a storage chest: unit tested; see [Robots](#robots) |
@@ -38,7 +38,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `laser_strike` | 2 | a nest beside a roboport falls block by block to lasers that robots place. Version 1 (strike, take_back) was live tested on 2.1.28; power first, creep and outpost are proven against a fake map only; see [laser_strike](#laser_strike) |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 11 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_go` | 14 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -1815,6 +1815,8 @@ Result: `sent`, what the hub still holds, its free slots, where the pods land an
 |---|---|
 | The platform is travelling, the item is not in the hub | refused with the next step, nothing moved. With a landing pad on the planet it adds that the item may be there already: a ship sends down by itself what the pad requests |
 | Moving takes over 35 s, or no pod takes the full drop slots | the call ends and says what is left |
+| No slot of the landing pad is free | refused with nothing clicked: names the pad, `0 of N slots free`, the three items on most slots, and to take them out; `dry_run` says it too. An item with room in a part-filled stack still goes, with a `warning`. A pad that cannot be read is not mentioned |
+| Items are still in the drop slots 12 s after the last click | `ok` false, says how many; a ship that leaves takes them along |
 | The drop slots are full already and stay so for 12 s | refused with nothing clicked; says to call again in about 2 minutes |
 | A stop or an alarm in the middle | what is in the drop slots goes down all the same; the answer says how much |
 
@@ -1966,7 +1968,7 @@ then on the platforms over that planet send the item down by themselves whenever
 | `count` | how many the pad shall hold; 0 removes the request |
 
 Result: every request with what of it is in the pad, on the way and in orbit, what the pad holds, its free slots, and in
-`next` what is still needed.
+`next` what is still needed. Under 5 free slots `warning` says so.
 
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|
@@ -2090,7 +2092,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `not_ready` | what is missing or broken: the table below, and the number of damaged foundation tiles |
 | `layout` | the ready layout this ship is, known by the places of its thrusters |
 | `note` | what is short although it flies; low fuel; critical spares the hub has none of; a planet without a measured flight; magazines over Vulcanus; a stop too short to load; a plan that is not safe, or has only one stop |
-| `warning` | the hub is full and no firearm-magazine fits in, with the largest stock no flight needs; thruster, hub, magazine machine or chemical plants under half of their health. In every answer, also of a look or a refusal |
+| `warning` | the hub is full and no firearm-magazine fits in, with the largest stock no flight needs; thruster, hub, magazine machine or chemical plants under half of their health. In every answer, also of a look or a refusal. With `dry_run` or `start` over a planet also: what the drop slots still hold (a ship that leaves takes it along); it refuses nothing |
 | `next` | a step that can be done where the platform is |
 
 | Missing | Over Nauvis | Over another planet | Under way |
