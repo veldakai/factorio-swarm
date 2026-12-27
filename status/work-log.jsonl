@@ -2127,3 +2127,5 @@
 {"at":"2026-12-27T16:27:27.425Z","item":"order-rests-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing d8c7992..71d2bbe"}
 {"at":"2026-12-27T16:29:18.094Z","item":"order-rests-2","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"space workless goes_on repeats, cap block messages to lead"}
 {"at":"2026-12-27T18:03:48.420Z","item":"find-on-map-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"find_on_map tool and read"}
+{"at":"2026-12-27T18:09:44.466Z","item":"find-on-map-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 0212070..7ce64ba"}
+{"at":"2026-12-27T18:11:49.849Z","item":"find-on-map-1","phase":"fix","agent":"claude-agent","model":"claude-sonnet-5-6","note":"review fixes: fair and cheap FIND read, lab smoke"}
