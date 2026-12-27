@@ -3447,24 +3447,36 @@
         {
           "id": "supply-warning-repeat-1",
           "title": "A supply warning repeats while the shortage lasts; fuel for power comes first",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "reviewing 3b25795..c6ea092",
-          "loadable": false
+          "note": "two reviews, three rounds; last fix read by the lead; landed 2705f17",
+          "loadable": true,
+          "loadableAt": "2705f171e453280f73215e21de9a505af5a72dc6"
         },
         {
           "id": "supply-warning-repeat-2",
           "title": "Only reactor fuel repeats, and the agent on that planet sees it itself",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "re-review of the fuel-only repeat"
+          "note": "two reviews, three rounds; last fix read by the lead; landed 2705f17",
+          "loadable": true,
+          "loadableAt": "2705f171e453280f73215e21de9a505af5a72dc6"
         },
         {
           "id": "supply-warning-repeat-3",
           "title": "The fuel alarm shows only during a real shortage",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "two reviews, three rounds; last fix read by the lead; landed 2705f17",
+          "loadable": true,
+          "loadableAt": "2705f171e453280f73215e21de9a505af5a72dc6"
+        },
+        {
+          "id": "research-order-stood-1",
+          "title": "Labs stood for want of a pack and the research duty did not put a runnable research first",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "Fuel alarm only during a real shortage; look-back ignores fuel prefix"
+          "note": "finding why the research duty did not reorder"
         }
       ]
     },
