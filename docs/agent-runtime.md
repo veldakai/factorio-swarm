@@ -109,9 +109,12 @@ hover does not show it, nor erase what the window showed; a later window that sh
 more together in those labs and the chests anyone of the team looked into, on any planet and however long ago (a later
 look at the same chest replaces it). `start_research` also counts, on the planet with the labs (Nauvis), the
 chests the team saw there and, for an agent standing there, the robot networks (the landing pad is in one; it
-opens the map for this): 50 or more, or for an agent elsewhere 600 or more, which the answer says. When a pack
-is there but no lab seen holds it and no chest by the labs asks for it, the technology is queued, never ahead of
-the running research, and `notes` names the chests and `chest_request`. Packs made
+opens the map for this): 50 or more, or for an agent elsewhere 600 or more, which the answer says. A technology
+is queued but never put ahead of the running research, and `notes` says why, when a pack is in no lab seen and
+no chest that feeds the labs asks for it (the note names those chests and the `chest_request` call), or when no
+lab was looked at lately and the pack is only known to be stocked. A chest feeds the labs when an inserter was
+seen taking from it (so a chain of labs counts) or it stands within 32 tiles of a lab looked at; when neither is
+known, any chest asking for science packs. Packs made
 on a space platform are not read from its production window: they count once seen in a lab. `start_research` refuses a technology for which a pack is missing anywhere on the way, and names it. Of a way
 that does not fit the queue of 7 the first steps are queued; only with `first` are the last entries removed.
 When nothing can be started, the whole team waits 5 minutes.

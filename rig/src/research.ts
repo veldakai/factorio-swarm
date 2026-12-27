@@ -364,7 +364,7 @@ export type LabSupply = {
   /** The asker is on another surface. */ away: boolean;
   /** Packs in chests the team saw there and, on that planet, in its robot networks (the landing pad is in one). */ stock: Record<string, number>;
   /** Packs seen inside labs; labsSeen false: nobody has looked. */ inLabs: string[]; labsSeen: boolean;
-  /** Requester and buffer chests by the labs that ask for science packs. */ askers: { name: string; x: number; y: number; asks: string[] }[];
+  /** Chests that feed the labs and the science packs they ask for (away: hold), the first the one to name. */ askers: { name: string; x: number; y: number; asks: string[] }[];
 };
 /** What the look at the packs found. notes: said with a queued technology; stalled: packs no lab gets; short: why stock did not count. */
 export type PacksSeen = { packs: Set<string>; notes?: Record<string, string>; stalled?: Record<string, string>; short?: Record<string, string> };
@@ -378,14 +378,17 @@ export function judgePacks(known: Set<string>, needs: Iterable<string>, s: LabSu
       if (n >= (s.away ? AWAY_PACKS : HELD_PACKS)) {
         out.packs.add(pack);
         if (s.away) out.notes[pack] = `you are away from the labs, so they cannot be seen from here: queued because the team saw ${n} ${pack} stocked by them`;
-      } else if (n > 0) out.short[pack] = `; the team saw only ${n} of it by the labs, ${s.away ? 'under 10 minutes of research' : `under ${HELD_PACKS}`}`;
+      } else if (n > 0) out.short[pack] = `the team saw only ${n} of it by the labs, ${s.away ? 'under 10 minutes of research' : `under ${HELD_PACKS}`}`;
     }
-    const asked = s.askers.some((c) => c.asks.includes(pack));
-    if (!out.packs.has(pack) || !s.labsSeen || s.inLabs.includes(pack) || asked || (!s.away && !s.askers.length)) continue;
+    if (!out.packs.has(pack) || s.inLabs.includes(pack)) continue;
+    const asked = s.askers.some((c) => c.asks.includes(pack)), c = s.askers[0];
     const at = s.askers.slice(0, 3).map((c) => `${c.name} at ${c.x},${c.y}`).join(', ');
-    out.stalled[pack] = `${pack} is there${n ? ` (${n} in stock)` : ''}, but no lab seen holds one${at
-      ? ` and no lab chest asks for it: request it in a chest that feeds the labs (${at}) with chest_request name, x, y of that chest, item ${pack}, count 200`
-      : `: an agent by the labs requests it in a chest that feeds them (chest_request, item ${pack})`}`;
+    const ask = asked ? '' : c
+      ? `; no lab chest asks for it: request it in a chest that feeds the labs (${at}): chest_request {"name":"${c.name}","x":${c.x},"y":${c.y},"item":"${pack}","count":200,"radius":0}`
+      : `; an agent by the labs requests it in a chest that feeds them (chest_request, item ${pack})`;
+    // No lab looked at lately: stock alone does not show that the labs get it, whatever a chest asks for.
+    if (!s.labsSeen) { if (n) out.stalled[pack] = `${pack} is stocked (${n}), but no lab was looked at lately, so nothing shows that the labs get it (open_entity on a lab shows it)${ask}`; }
+    else if (!asked && (s.away || c)) out.stalled[pack] = `${pack} is there${n ? ` (${n} in stock)` : ''}, but no lab seen holds one${ask}`;
   }
   return out;
 }
@@ -548,7 +551,7 @@ export async function startResearchAll(p: Player, names: string[], opts: Place &
       const blocked = s.chain!.filter((c) => c.name !== name && !s.queue.includes(c.name) && (c.trigger || !c.enabled));
       if (blocked.length) { why(`prerequisites not researched: ${blocked.map((c) => (c.trigger ? `${c.name} (researched by an action: ${c.trigger})` : `${c.name} (not available)`)).join(', ')}`); continue; }
       const needsUnmade = s.chain!.flatMap((c) => arr<string>(c.packs).filter((x) => made && !made.has(x)).map((x) => ({ at: c.name, pack: x })))[0];
-      if (needsUnmade) { why(`not queued: ${needsUnmade.at} needs ${needsUnmade.pack}, which nobody makes (none seen made or used in the last hour, and too few in the chests and labs the team has seen); an agent on the planet with the labs can try, or open a lab that holds it with open_entity and call again${found?.short?.[needsUnmade.pack] ?? ''}`); continue; }
+      if (needsUnmade) { why(`not queued: ${needsUnmade.at} needs ${needsUnmade.pack}, ${found?.short?.[needsUnmade.pack] ? `and too little of it is at hand: ${found.short[needsUnmade.pack]} (none seen made or used in the last hour)` : 'which nobody makes (none seen made or used in the last hour, and too few in the chests and labs the team has seen)'}; an agent on the planet with the labs can try, or open a lab that holds it with open_entity and call again`); continue; }
       const from = s.chain!.findIndex(stalls);
       for (const c of from < 0 ? [] : s.chain!.slice(from)) if (!standing.includes(c.name)) still.add(c.name);
       for (const c of s.chain!) for (const x of packs[c.name] ?? []) for (const line of [found?.notes?.[x], found?.stalled?.[x]]) if (line) notes.add(line);
@@ -578,7 +581,7 @@ export async function startResearchAll(p: Player, names: string[], opts: Place &
       out.attempts = r.attempts ?? out.attempts; out.layout = r.layout ?? out.layout;
     }
     if (notFit.length) failed.push(`research queue is full (${QUEUE_MAX}), did not fit: ${notFit.join(', ')}`);
-    if (opts.first && standing.length && still.size) notes.add(`not moved ahead of the running research, for it would stand still: ${[...still].join(', ')}`);
+    if (opts.first && standing.length && still.size) notes.add(`not moved ahead of the running research, for the labs may stand still on it: ${[...still].join(', ')}`);
     if (first) {
       await clearSearch();
       let at = 0;

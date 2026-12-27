@@ -443,6 +443,23 @@ test('packs the lab chests ask for: queued first, nothing to add', async () => {
   assert.deepEqual(f.queue, ['laser', 'lamp']);
 });
 
+test('no lab looked at lately: stocked packs do not go ahead of the running research, and the answer says why', async () => {
+  const f = fakeScreen({ lamp: [], laser: [] }, ['lamp'], { packs: { lamp: [RED], laser: [UTIL] } });
+  const looks = suppliedBy(f, { [UTIL]: 1700 });
+  const of = looks.labSupply!;
+  looks.labSupply = async (p) => ({ ...(await of(p)), inLabs: [], labsSeen: false });
+  const r = await looks.startResearch(['laser'], { first: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['lamp', 'laser']);
+  assert.match(r.notes!.join(' | '), /no lab was looked at lately.*not moved ahead/);
+});
+
+test('too little stock and nobody makes it: the refusal does not say both', async () => {
+  const f = fakeScreen({ scrap: [] }, [], { packs: { scrap: [EM] } });
+  const r = await suppliedBy(f, { [EM]: 20 }).startResearch(['scrap']);
+  assert.ok(!r.ok && /scrap needs electromagnetic-science-pack, and too little of it is at hand: the team saw only 20 /.test(r.reason) && !/nobody makes/.test(r.reason), JSON.stringify(r));
+});
+
 test('a pack nobody has or makes is still refused', async () => {
   const f = fakeScreen({ scrap: [] }, [], { packs: { scrap: [EM] } });
   const r = await suppliedBy(f, {}).startResearch(['scrap']);
