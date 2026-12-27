@@ -3,7 +3,7 @@
 // situations (stuck, out of reach, nothing there) come back as {ok: false, reason}; only broken
 // plumbing (bridge gone, Lua error) throws.
 import { Bridge, READ_ONLY, type Step } from './bridge.ts';
-import { Cancelled, cleanup, givenUp, inCleanup, inputStop, type StopReason } from './cancel.ts';
+import { Cancelled, CLEANUP_MS, cleanup, givenUp, inCleanup, inputStop, type StopReason } from './cancel.ts';
 import { MAGAZINES, betterAmmo } from './routines/arm.ts';
 import * as senses from './senses.ts';
 import { describeRing, findSafeWay, KEEP, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
@@ -1903,7 +1903,7 @@ export class Player {
    * Without a direction the cursor keeps whatever it holds. A red spot comes back with what is in the way.
    * walk false: takes no step; a spot that cannot be clicked from here is 'out of reach'.
    */
-  async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Facing; walk?: boolean } = {}): Promise<Result<{ entity: Entity; direction?: Facing; pipes?: string; tile?: LaidTile }>> {
+  async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Facing; walk?: boolean } = {}): Promise<Result<{ entity: Entity; direction?: Facing; pipes?: string; tile?: LaidTile; note?: string }>> {
     if (item === 'gun-turret') this.seenTurrets?.clear();
     const info: { name: string | false; type?: string | false; rot: boolean; eight?: boolean; pipes?: PipeSide[]; tile?: string | false } = await senses.query(this.bridge,
       `local p = prototypes.item[A.item] local r = p and p.place_result
@@ -1997,10 +1997,12 @@ export class Player {
    * A tile item (landfill, soil, concrete): the same walk, pick and click, with the floor brush made 1 x 1 first. Verified by the
    * bag losing the item and the tile under the click reading differently. The `entity` returned is the tile itself, type 'tile'.
    */
-  private async layTile(item: string, tile: string, pos: Pos, opts: { keepCursor?: boolean; walk?: boolean }): Promise<Result<{ entity: Entity; tile: LaidTile }>> {
+  private async layTile(item: string, tile: string, pos: Pos, opts: { keepCursor?: boolean; walk?: boolean }): Promise<Result<{ entity: Entity; tile: LaidTile; note?: string }>> {
     const at = { x: Math.floor(pos.x) + 0.5, y: Math.floor(pos.y) + 0.5 };
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: await this.noCharacter() };
+    const [guarded] = await guardedPlaces(this.bridge, this.name, [{ name: tile, position: at }], me.render_mode === 'game' ? me.surface : undefined);
+    if (guarded) return { ok: false, reason: `not built: ${at.x}, ${at.y} lies in ${guarded}` };
     const far = () => !inClickReach({ x: at.x - me.position.x, y: at.y - me.position.y }, me.reach!.build);
     if (opts.walk !== false && far()) await this.walkTo(at, me.reach.build - 2);
     const st = await this.standForClick(at, me.reach.build, opts.walk !== false);
@@ -2013,29 +2015,41 @@ export class Player {
       { player: this.name, x: Math.floor(at.x), y: Math.floor(at.y) })).tile_here;
     const was = await look();
     if (was === tile) return { ok: false, reason: `${tile} is already laid at ${at.x}, ${at.y}` };
-    const pick = await this.pickItem(item);
-    if (!pick.ok) return pick;
-    const c = await this.closeGui();
-    if (!c.ok) return c;
-    this.hand = null;
-    // The floor brush is 2 x 2 or wider unless made small (measured): the game shows its size only on screen.
-    for (let i = 0; i < 8; i++) await this.tap('brush-smaller');
-    const done = async <T>(r: T): Promise<T> => { if (!opts.keepCursor) await this.clearCursor(); return r; };
-    const n0 = await this.held(item);
-    const h = await this.hover(at);
-    if (!h.ok) return done(h);
-    const aimed = await this.aim(at, h.screen, { tile: at, belt: false });
-    if (!aimed.ok) return done(aimed);
-    await this.click(aimed.screen);
-    const used = await this.until(() => this.held(item), (n) => n < n0, 1000);
-    const after = await this.until(look, (name) => name !== was, used.held ? 1000 : 0);
-    const laid = n0 - used.value;
-    if (!after.held) return done({ ok: false, reason: laid > 0
-      ? `${laid} ${item} used, but the tile at ${at.x}, ${at.y} is still ${was}: look where they went`
-      : `no tile laid: ${item} was not accepted on ${was} at ${at.x}, ${at.y} (it does not go on that tile, or something is in the way)` });
-    if (laid <= 0) return done({ ok: false, reason: `the tile at ${at.x}, ${at.y} is now ${after.value}, but no ${item} left your bag` });
-    const entity: Entity = { name: after.value, type: 'tile', position: at, box: { left_top: { x: at.x - 0.5, y: at.y - 0.5 }, right_bottom: { x: at.x + 0.5, y: at.y + 0.5 } }, direction: 0, minable: true, dist: dist(now, at) };
-    return done({ ok: true, entity, tile: { name: after.value, was, laid, x: at.x, y: at.y } });
+    /** Empties the hand on the way out; a hand that stays full is said with the result. */
+    const done = async <R extends Result<{ note?: string }>>(r: R): Promise<R> => {
+      if (opts.keepCursor) return r;
+      const c = await this.clearCursor();
+      if (c.ok) return r;
+      return (r.ok ? { ...r, note: c.reason } : { ...r, reason: `${r.reason}; ${c.reason}` }) as R;
+    };
+    try {
+      const pick = await this.pickItem(item);
+      if (!pick.ok) return await done(pick);
+      const c = await this.closeGui();
+      if (!c.ok) return await done(c);
+      this.hand = null;
+      // The floor brush is 2 x 2 or wider unless made small (measured): the game shows its size only on screen.
+      for (let i = 0; i < 8; i++) await this.tap('brush-smaller');
+      const n0 = await this.held(item);
+      const h = await this.hover(at);
+      if (!h.ok) return await done(h);
+      const aimed = await this.aim(at, h.screen, { tile: at, belt: false });
+      if (!aimed.ok) return await done(aimed);
+      await this.click(aimed.screen);
+      const used = await this.until(() => this.held(item), (n) => n < n0, 1000);
+      const after = await this.until(look, (name) => name !== was, used.held ? 1000 : 0);
+      const laid = n0 - used.value;
+      if (!after.held) return await done({ ok: false as const, reason: laid > 0
+        ? `${laid} ${item} used, but the tile at ${at.x}, ${at.y} is still ${was}: look where they went`
+        : `no tile laid: ${item} was not accepted on ${was} at ${at.x}, ${at.y} (it does not go on that tile, or something is in the way)` });
+      if (laid <= 0) return await done({ ok: false as const, reason: `the tile at ${at.x}, ${at.y} is now ${after.value}, but no ${item} left your bag` });
+      const entity: Entity = { name: after.value, type: 'tile', position: at, box: { left_top: { x: at.x - 0.5, y: at.y - 0.5 }, right_bottom: { x: at.x + 0.5, y: at.y + 0.5 } }, direction: 0, minable: true, dist: dist(now, at) };
+      return await done({ ok: true as const, entity, tile: { name: after.value, was, laid, x: at.x, y: at.y } });
+    } catch (e) {
+      // a stopped call leaves no floor item in the hand: the next click would lay it
+      if (e instanceof Cancelled && !opts.keepCursor) await cleanup(() => this.clearCursor(), CLEANUP_MS).catch(() => {});
+      throw e;
+    }
   }
 
   /**

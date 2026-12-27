@@ -118,6 +118,9 @@ const SIZE: Record<string, number> = {
   'transport-belt': 1, 'underground-belt': 1, splitter: 2, inserter: 1, 'burner-inserter': 1, 'long-handed-inserter': 1, 'fast-inserter': 1, 'bulk-inserter': 1, 'stack-inserter': 1, pipe: 1,
 };
 const UNKNOWN_SIZE = 3;
+/** Items that lay a tile (2.1.28: place_as_tile_result): floor, not a building. */
+export const TILE_ITEMS = new Set(['landfill', 'stone-brick', 'concrete', 'hazard-concrete', 'refined-concrete', 'refined-hazard-concrete', 'space-platform-foundation', 'foundation', 'ice-platform',
+  'artificial-yumako-soil', 'overgrowth-yumako-soil', 'artificial-jellynut-soil', 'overgrowth-jellynut-soil']);
 /** The longer side of an entity in tiles, for the footprint of a plan. */
 export const sizeOf = (name: string): number => SIZE[name] ?? UNKNOWN_SIZE;
 const MARGIN = 0.5;
@@ -285,7 +288,9 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
         const label = String(item);
         const stop = await early(label, pos);
         if (stop) return stop;
-        const size = SIZE[label] ?? UNKNOWN_SIZE;
+        // A floor item takes one tile and changes nobody's build: a claim still stops it, nothing stands beside it or over it.
+        const floor = TILE_ITEMS.has(label);
+        const size = floor ? 1 : SIZE[label] ?? UNKNOWN_SIZE;
         const box = around(pos, size / 2 + MARGIN);
         // A thing the claim's holder asked for may go inside the claim; building beside the holder's work is judged below.
         const copts = { help: { item: label } };
@@ -295,7 +300,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
         let beside: { e: any; gap: number } | undefined;
         let pole = false, drawn = false; // drawn: a player planned this very thing here as a ghost
         // Building over something someone else placed is a change of it (the game may "place" onto a machine of the same name that already stands).
-        if (typeof raw.nearby === 'function') {
+        if (!floor && typeof raw.nearby === 'function') {
           let list;
           try { list = await raw.nearby(size + 4, { center: pos, resources: false, limit: 60 }); } catch (e) {
             return { ok: false, refused: true, reason: 'refused: place could not see what stands at ' + at(pos) + ' (' + (e as Error).message.slice(0, 80) + ')' };
@@ -327,7 +332,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
         }
         await before?.();
         const r = await f(item, pos, ...rest);
-        if (r?.ok) {
+        if (r?.ok && !floor && !r.tile) {
           let tick: number | undefined;
           try { tick = await o.tick?.(); } catch { /* the stamp is a nicety */ }
           o.own.record(r.entity?.name ?? label, r.entity?.position ?? pos, tick);

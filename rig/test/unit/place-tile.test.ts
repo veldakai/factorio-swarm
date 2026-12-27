@@ -2,6 +2,8 @@
 // tile name and the bag; a tile that does not take it, or an item that lays nothing, is told plainly.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Cancelled } from '../../src/cancel.ts';
+import { notePlace } from '../../src/place.ts';
 import { Player } from '../../src/player.ts';
 
 function client(o: { tile?: string; accepts?: boolean; perClick?: number; result?: string | false }) {
@@ -57,4 +59,34 @@ test('place: more than one item taken is counted', async () => {
 test('place: an item that is neither a building nor a tile cannot be placed', async () => {
   const r = await client({ result: false }).p.place('iron-plate', { x: 3, y: 0 });
   assert.ok(!r.ok && r.reason === 'item cannot be placed', JSON.stringify(r));
+});
+
+test('place: a tile in a demolisher area is refused with the reason a building gets, before anything is picked', async () => {
+  const { p, st } = client({}) as any;
+  const bridge = (p as any).bridge, raw = bridge.raw;
+  bridge.raw = async (r: any) => r.op === 'lua' && r.code.includes('get_territories')
+    ? { ok: true, result: JSON.stringify({ surface: 'vulcanus', areas: [[[0, 0], [0, -1]]], dark: {} }) }
+    : r.op === 'lua' && r.code.includes('entity') && r.code.includes('supports_direction') && !r.code.includes('place_as_tile_result') ? { ok: true, result: '{}' }
+    : raw(r);
+  notePlace(bridge, { surface: 'vulcanus' });
+  const r = await p.place('landfill', { x: 3, y: 0 });
+  assert.ok(!r.ok && /^not built: 3\.5, 0\.5 lies in /.test(r.reason), JSON.stringify(r));
+  assert.deepEqual([st.clicks, st.cursor], [0, null]);
+});
+
+test('place: a stop while the floor item is in the hand empties it and is thrown on', async () => {
+  const { p, st } = client({}) as any;
+  (p as any).hover = async () => { throw new Cancelled('chat'); };
+  await assert.rejects(p.place('landfill', { x: 3, y: 0 }), Cancelled);
+  assert.equal(st.cursor, null);
+});
+
+test('place: a hand that cannot be emptied is reported, also with a laid tile', async () => {
+  for (const accepts of [true, false]) {
+    const { p } = client({ accepts }) as any;
+    (p as any).clearCursor = async () => ({ ok: false, reason: 'cursor not cleared' });
+    const r = await p.place('landfill', { x: 3, y: 0 });
+    assert.equal(r.ok, accepts);
+    assert.match(accepts ? (r as any).note : (r as any).reason, /cursor not cleared/);
+  }
 });
