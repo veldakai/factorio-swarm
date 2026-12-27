@@ -82,20 +82,23 @@ const most = (nets: Net[], item: string): Net | undefined => [...nets].sort((a, 
 export const storeAt = (v: RobotView, item: string, places: Pos[]): number => { const net = most(netsAt(v, places), item); return net ? holds(net, item) : 0; };
 
 /** Where to get the item from the robots: of these networks (else those that reach the agent) the one that holds the most of it, and its roboport nearest to the agent. */
-export function storeLine(v: RobotView, item: string, count: number, from: Pos, nets = netsAt(v, [from])): string {
+export function storeLine(v: RobotView, item: string, count: number, from: Pos, nets = netsAt(v, [from]), /** What the bag holds of it: bag_request fills up to its number. */ bag = 0): string {
   const net = most(nets, item), n = net ? holds(net, item) : 0;
   if (!n) return '';
   const far = (p: Pos) => Math.hypot(p.x - from.x, p.y - from.y), port = v.ports.filter((p) => p.network === net!.id).sort((a, b) => far(a.position) - far(b.position))[0]?.position;
-  return `the robots' store on this planet holds ${n.toLocaleString('en-US')} ${item}: bag_request ${item} ${Math.max(1, Math.min(n, count))}, robots bring it while you stand in that network${port ? ` (its roboport nearest to you is at ${port.x}, ${port.y})` : ''}`;
+  return `the robots' store on this planet holds ${n.toLocaleString('en-US')} ${item}: bag_request ${item} ${bag + Math.max(1, Math.min(n, count))}, robots bring it while you stand in that network${port ? ` (its roboport nearest to you is at ${port.x}, ${port.y})` : ''}`;
 }
+
+/** What the bag holds of the item. */
+const bagged = (inventory: { name: string; count: number }[] | undefined, item: string): number => (inventory ?? []).reduce((n, s) => n + (s.name === item ? s.count : 0), 0);
 
 /** What a request asks for and the store can bring to the agent or to a place the request names. enough: one network holds all of it; part: some is there. "" when nothing. */
 export async function storeAnswer(h: StoreHands & Pick<Hands, 'self'>, text: string, read: typeof readRobots = readRobots): Promise<{ enough: string; part: string }> {
-  const { position: from, tick } = await h.self(), v = await seenOrLook(h, tick, read);
+  const { position: from, tick, inventory } = await h.self(), v = await seenOrLook(h, tick, read);
   if (!v) return { enough: '', part: '' };
   const asked = Object.entries(askedFor(text, v.networks.flatMap((n) => n.items.map((i) => i.name))));
   const nets = netsAt(v, [from, ...placesIn(text)]), all = nets.find((n) => asked.every(([item, k]) => holds(n, item) >= Math.max(1, k)));
-  const lines = asked.map(([item, n]) => storeLine(v, item, n, from, all ? [all] : nets)).filter(Boolean).join('; ');
+  const lines = asked.map(([item, n]) => storeLine(v, item, n, from, all ? [all] : nets, bagged(inventory, item))).filter(Boolean).join('; ');
   return asked.length && all ? { enough: lines, part: '' } : { enough: '', part: lines };
 }
 
@@ -106,10 +109,10 @@ const FEW = 5;
 
 /** The robots' store that reaches the agent or a place of the text and the team's chests on this planet, where they hold at least so many of the item, in words; "" when none. */
 async function placesOf(h: Hands, item: string, atLeast: number, wanted: number, team?: { board: Board; agent: string }, text = ''): Promise<string> {
-  const { position, tick } = await h.self(), memory = h.looks.memory as Memory, v = await seenOrLook(h as unknown as StoreHands, tick), near = [position, ...placesIn(text)];
+  const { position, tick, inventory } = await h.self(), memory = h.looks.memory as Memory, v = await seenOrLook(h as unknown as StoreHands, tick), near = [position, ...placesIn(text)];
   const chests = team ? await allTeamChests(team.board, team.agent, memory, tick).catch(() => ownChests(memory)) : mergeChests([], ownChests(memory), tick);
   const at = chestsWith(chests, item.replace(/-/g, ' '), position, tick, atLeast);
-  return [v && storeAt(v, item, near) >= atLeast ? storeLine(v, item, wanted, position, netsAt(v, near)) : '', at && `chests here hold it (take_from): ${at}`].filter(Boolean).join('; ');
+  return [v && storeAt(v, item, near) >= atLeast ? storeLine(v, item, wanted, position, netsAt(v, near), bagged(inventory, item)) : '', at && `chests here hold it (take_from): ${at}`].filter(Boolean).join('; ');
 }
 
 /** A place farther than this many tiles from the agent is not named to be opened. */

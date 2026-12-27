@@ -367,8 +367,8 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         const id = String(i.id), state = i.status as 'done' | 'failed';
         if (/^p\d+$/.test(id)) {
           if (state === 'failed' && stored) { // the robots' store may hold what it gives up for (store-check.ts)
-            const need = (await board.orders(agent).catch(() => [])).find((p) => p.id === id)?.needs?.[agent];
-            const { refuse } = await stored(h, String(i.reason), need?.kind === 'item' ? need : undefined);
+            const need = board.need(id, agent); // filtered: the raw entry may be of an older text of the order
+            const { refuse } = await stored(h, String(i.reason), need?.kind === 'item' ? need : undefined, id);
             if (refuse) return { ok: false, reason: refuse };
           }
           const r = await board.report(id, agent, state, String(i.reason), undefined, state === 'done' ? await checkOrder(board, id, productionOf(h)) : undefined);

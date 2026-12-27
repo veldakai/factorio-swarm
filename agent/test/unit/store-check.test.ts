@@ -10,19 +10,19 @@ import { AGAIN_MS, storeCheck } from '../../src/store-check.ts';
 import { ToolRegistry, type Hands, type Tool } from '../../src/tools.ts';
 
 const recipe = (name: string, ingredients: [string, number][], category = 'crafting'): Recipe => ({ name, categories: [category], time: 1, ingredients: ingredients.map(([n, amount]) => ({ name: n, amount })), results: [{ name, amount: 1 }] }) as Recipe;
-const recipes = Object.fromEntries([recipe('pipe', [['iron-plate', 1]]), recipe('pipe-to-ground', [['pipe', 10], ['iron-plate', 5]]), recipe('iron-plate', [['iron-ore', 1]], 'smelting'), recipe('electric-mining-drill', [['iron-plate', 17]])].map((r) => [r.name, r]));
+const recipes = Object.fromEntries([recipe('pipe', [['iron-plate', 1]]), recipe('pipe-to-ground', [['pipe', 10], ['iron-plate', 5]]), recipe('iron-plate', [['iron-ore', 1]], 'smelting'), recipe('electric-mining-drill', [['iron-plate', 17]]), recipe('processing-unit', [['electronic-circuit', 20]])].map((r) => [r.name, r]));
 
 const JUNO = 'the pipe needs 8 more pipe-to-ground and no iron plates are in my bag';
 const OTTO = 'the electric option needs 17 drills and 6 poles and I have 4 iron plates';
 
 /** A check over a supply page of nauvis with this store. */
-function checker(store: Record<string, number>) {
+function checker(store: Record<string, number>, bag: Record<string, number> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'store-check-'));
   let at = 1_000_000;
   fs.writeFileSync(path.join(dir, 'supply-nauvis.json'), JSON.stringify({ game: 'g', at, rows: Object.entries(store).map(([item, n]) => ({ item, store: n })) }));
   const c = storeCheck({ dir, game: () => 'g', recipes: () => recipes, now: () => at });
   const memory = { surface: 'nauvis' };
-  const h = { looks: { memory }, self: async () => ({ position: { x: 0, y: 0 }, tick: 100 }) } as unknown as Hands;
+  const h = { looks: { memory }, self: async () => ({ position: { x: 0, y: 0 }, tick: 100, inventory: Object.entries(bag).map(([name, count]) => ({ name, count })) }) } as unknown as Hands;
   return { ...c, h, pass: (ms: number) => { at += ms; }, say: (text: string) => c.check(h, text) };
 }
 
@@ -42,7 +42,7 @@ test("otto's report is refused for the item it names exactly", async () => {
 test('ingredients in store are named when the item is not there', async () => {
   const c = checker({ pipe: 20, 'iron-plate': 1000 });
   const v = await c.say('I need pipe-to-ground for the crossing');
-  assert.match(v.refuse!, /pipe-to-ground is crafted from pipe \(20 in the robots' store\) and iron-plate \(1,000 in the robots' store\)/);
+  assert.match(v.refuse!, /pipe-to-ground is crafted from pipe \(20 in the robots' store\) and iron-plate \(1,000 in the robots' store\): bag_request pipe 20, bag_request iron-plate 10, then craft pipe-to-ground 2\./);
   assert.deepEqual(await c.say('I need pipe-to-ground for the crossing'), { again: true });
 });
 
@@ -64,7 +64,7 @@ test('after 10 minutes the same item is refused again', async () => {
 test('finish_task: blocked is refused once, then goes past the other refusals; done is not looked at', async () => {
   const c = checker({ 'iron-plate': 9 });
   const reg = (reason: string) => { const r = new ToolRegistry(); r.add({ name: 'finish_task', description: '', input_schema: {}, run: async () => ({ ok: false, reason }) } as unknown as Tool); return r; };
-  const tool = c.finish(reg('named'), reg('plain')).get('finish_task')!;
+  const tool = c.finish(reg('named'), reg('plain'), 20, 'order').get('finish_task')!;
   const call = async (status: string) => (await tool.run(c.h, { status, reason: JUNO })) as { reason: string };
   assert.equal((await call('done')).reason, 'named');
   assert.match((await call('blocked')).reason, /^not taken yet/);
@@ -75,7 +75,7 @@ test("board_done: a failed order is held back once, by its reason or the order's
   const c = checker({ 'iron-plate': 9 });
   const reported: string[] = [];
   const board = {
-    orders: async () => [{ id: 'p1', needs: { juno: { kind: 'item', what: 'iron-plate', count: 4 } } }],
+    need: () => ({ kind: 'item', what: 'iron-plate', count: 4 }),
     report: async (id: string) => { reported.push(id); return { ok: true }; },
   } as unknown as Board;
   const done = boardTools(board, 'juno', undefined, undefined, c.check).find((t) => t.name === 'board_done')!;
@@ -85,4 +85,52 @@ test("board_done: a failed order is held back once, by its reason or the order's
   assert.deepEqual(reported, []);
   assert.equal((await done.run(c.h, { id: 'p1', status: 'failed', reason: 'it cannot be done' }, {} as never)).ok, true);
   assert.deepEqual(reported, ['p1']);
+});
+
+test('the advised count is over what the bag holds: bag_request fills up to it', async () => {
+  const c = checker({ 'iron-plate': 1000 }, { 'iron-plate': 4 });
+  assert.match((await c.say(JUNO)).refuse!, /bag_request iron-plate 54,/);
+  const few = checker({ 'iron-plate': 9 }, { 'iron-plate': 4 });
+  assert.match((await few.say('I need 30 iron plates')).refuse!, /bag_request iron-plate 13,/);
+});
+
+test('crafting counts in what the bag holds and asks for nothing already there', async () => {
+  const c = checker({ pipe: 20, 'iron-plate': 1000 }, { 'iron-plate': 40 });
+  assert.match((await c.say('I need 2 more pipes to ground')).refuse!, /: bag_request pipe 20, then craft pipe-to-ground 2\./);
+});
+
+test('finish_task is not refused in the last 2 steps of a task', async () => {
+  const run = async (before: number) => {
+    const c = checker({ 'iron-plate': 9 }), r = new ToolRegistry();
+    for (const [name, reason] of [['finish_task', 'taken'], ['walk_to', 'walked']]) r.add({ name, description: '', input_schema: {}, run: async () => ({ ok: false, reason }) } as unknown as Tool);
+    const out = c.finish(r, r, 5, 'order');
+    for (let n = 0; n < before; n++) await out.get('walk_to')!.run(c.h, {}, {} as never);
+    return ((await out.get('finish_task')!.run(c.h, { status: 'blocked', reason: JUNO }, {} as never)) as { reason: string }).reason;
+  };
+  assert.match(await run(2), /^not taken yet/); // step 3 of 5
+  assert.equal(await run(3), 'taken'); // step 4
+  assert.equal(await run(4), 'taken');
+});
+
+test('an item counts only as a whole mention of something missing', async () => {
+  const c = () => checker({ pipe: 9, 'pipe-to-ground': 9, 'iron-plate': 9, 'processing-unit': 9 });
+  const items = async (text: string) => [...((await c().say(text)).refuse ?? '').matchAll(/holds 9 ([\w-]+):/g)].map((m) => m[1]);
+  assert.deepEqual(await items('I am out of pipes to ground'), ['pipe-to-ground']);
+  assert.deepEqual(await items('the pipe is not connected'), []);
+  assert.deepEqual(await items('no iron plates'), ['iron-plate']);
+  assert.deepEqual(await items('no pipe-to-ground left'), ['pipe-to-ground']);
+  assert.deepEqual(await items('the assembler lacks processing units'), ['processing-unit']);
+  assert.deepEqual(await items('the pipes at 3, 4 are not yet placed'), []);
+  assert.deepEqual(await items('the drill is not connected and I have no pipe'), ['pipe']);
+});
+
+test('after two refusals of one order in 10 minutes anything is taken; another order is still looked at', async () => {
+  const c = checker({ pipe: 9, 'iron-plate': 9, 'processing-unit': 9 }), of = async (text: string, id: string) => c.check(c.h, text, undefined, id);
+  assert.ok((await of('no pipe', 'p1')).refuse);
+  c.pass(1000);
+  assert.ok((await of('no iron plates', 'p1')).refuse);
+  assert.deepEqual(await of('no processing units', 'p1'), { again: true });
+  assert.ok((await of('no processing units', 'p2')).refuse);
+  c.pass(AGAIN_MS - 1000);
+  assert.ok((await of('no pipe', 'p1')).refuse, 'the first refusal is 10 minutes old');
 });

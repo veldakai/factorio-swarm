@@ -33,6 +33,7 @@ test('the store says how many, how to get them and the nearest roboport of the n
   assert.equal(inStore(v, 'calcite'), 2403);
   assert.equal(storeLine(v, 'calcite', 200, { x: 0, y: 0 }), "the robots' store on this planet holds 2,400 calcite: bag_request calcite 200, robots bring it while you stand in that network (its roboport nearest to you is at 20, 8)");
   assert.match(storeLine(v, 'calcite', 9000, { x: 0, y: 0 }), /bag_request calcite 2400,/);
+  assert.match(storeLine(v, 'calcite', 200, { x: 0, y: 0 }, undefined, 4), /bag_request calcite 204,/, 'bag_request fills up to the count');
   assert.equal(storeLine(v, 'coal', 5, { x: 0, y: 0 }), '');
   assert.match(storeLine(view({ calcite: 2400 }, 0), 'calcite', 5, { x: 0, y: 0 }), /holds 3 calcite/, 'a network without logistic robots brings nothing');
 });
