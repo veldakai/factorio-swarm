@@ -6,14 +6,16 @@
 export type Worked = { at: number; tool: string; args: string; /** platform_go: the platform it planned. */ platform?: string };
 export type ShipPlan = { at: number; plan: string };
 type Input = Record<string, unknown>;
-type Order = { id: string; text: string; at: number; worked?: Record<string, Worked[]> };
+type Order = { id: string; by: string; text: string; at: number; worked?: Record<string, Worked[]> };
 
 export const MAX_WORKED = 3;
 /** An order about a ship: a rough word test, which only words a hint. */
 const OF_SHIP = /\b(?:ship|platform|platform_go|fly)\b/i;
 /** A call this near a place the order names belongs to it. */
 const NEAR_TILES = 3;
-const NO_ACT = /^(board_|look_|walk_|(close_gui|finish_task|wait_until|chat)$)/;
+const NO_ACT = /^(board_|look_|walk_|(drive_to|open_map|close_map|open_entity|read_opened|close_gui|glance|gap_report|finish_task|wait_until|chat)$)/;
+/** What argsOf ends on for a platform_go that sent nothing off. */
+const STAYED = /(hold: not sent off|not started)$/;
 
 const stopsOf = (i: Input): { planet: string; wait_seconds?: number }[] => {
   let v: unknown = i.stops;
@@ -49,13 +51,25 @@ export function argsOf(tool: string, i: Input): string {
   const spot = spotsOf(i)[0], first = Array.isArray(i.entities) ? (i.entities[0] as { name?: unknown } | undefined)?.name : undefined;
   const words = tool === 'platform_go' ? [i.platform, ...stops]
     : [first, ...['name', 'item', 'recipe', 'target', 'platform'].map((k) => i[k]), spot && `${spot.x},${spot.y}`];
-  return words.filter((w) => typeof w === 'string' && w).join(', ').slice(0, 50);
+  const said = words.filter((w) => typeof w === 'string' && w).join(', ').slice(0, 50);
+  if (tool !== 'platform_go' || !stops.length) return said;
+  const stayed = String(i.hold) === 'true' ? 'hold: not sent off' : String(i.start) === 'false' ? 'not started' : '';
+  return stayed ? `${said}, ${stayed}` : said;
 }
 
-/** The calls of an agent on an order with this one added: a repeat takes the place of the one before, the last MAX_WORKED stay. */
-export const withCall = (list: Worked[], w: Worked): Worked[] => [...list.filter((x) => x.tool !== w.tool || x.args !== w.args), w].slice(-MAX_WORKED);
+/**
+ * The calls of an agent on an order with this one added: a repeat takes the place of the one before, the last MAX_WORKED stay. The
+ * latest platform_go, and the latest that sent the ship off, stay before any other call.
+ */
+export function withCall(list: Worked[], w: Worked): Worked[] {
+  const all = [...list.filter((x) => x.tool !== w.tool || x.args !== w.args), w];
+  const flights = all.filter((x) => x.tool === 'platform_go');
+  const kept = new Set([flights.at(-1), flights.findLast((x) => !STAYED.test(x.args))].filter((x) => x !== undefined));
+  const rest = new Set(all.filter((x) => !kept.has(x)).slice(kept.size - MAX_WORKED));
+  return all.filter((x) => kept.has(x) || rest.has(x));
+}
 
-const clock = (ms: number): string => `${new Date(ms).toISOString().slice(11, 16)} UTC`;
+const clock = (ms: number): string => new Date(ms).toISOString().slice(11, 16);
 
 /** The line for a task text; undefined when the agent never worked on the order. open: the open orders, this one among them or not. */
 export function workedLine(order: Order, agent: string, open: Order[], ships: Record<string, ShipPlan>): string | undefined {
@@ -65,10 +79,13 @@ export function workedLine(order: Order, agent: string, open: Order[], ships: Re
   const platforms = [...new Set([...Object.keys(ships), ...calls.flatMap((c) => c.platform ?? [])])];
   const platform = calls.findLast((c) => c.platform)?.platform ?? platforms.find((n) => order.text.includes(n));
   if (platform) {
-    const plan = ships[platform], newer = open.filter((o) => o.at >= order.at && Number(o.id.slice(1)) > Number(order.id.slice(1)) && OF_SHIP.test(o.text)
-      && (o.text.includes(platform) || !platforms.some((n) => o.text.includes(n)))).at(-1);
-    if (plan && plan.at > calls.at(-1)!.at) ship += ` Since then ${platform} got a newer plan (${clock(plan.at)}: ${plan.plan}).`;
-    if (newer) ship += ` A newer open order for that ship: ${newer.id}.`;
+    const plan = ships[platform], flight = calls.findLast((c) => c.tool === 'platform_go') ?? calls.at(-1)!;
+    const newer = open.filter((o) => o.at >= order.at && Number(o.id.slice(1)) > Number(order.id.slice(1))
+      && (o.text.includes(platform) || (/\bplatform_go\b/.test(o.text) && !platforms.some((n) => o.text.includes(n))))).at(-1);
+    if (plan && plan.at > flight.at) ship += ` Newer ${platform} plan ${clock(plan.at)}: ${plan.plan}.`;
+    if (newer) ship += ` Newer open order for that ship: ${newer.id}.`;
   }
-  return `You worked on this order before; answered ok: ${calls.map((c) => `${c.tool} (${c.args}) at ${clock(c.at)}`).join('; ')}.${ship} First check whether it is already fulfilled; if so, close it instead of repeating it.`;
+  // A player's order is never advised closed.
+  const advice = order.by === 'human:lead' ? 'First check: close it only if every part is done; a standing order stays open.' : 'First check what is done and do only what is missing.';
+  return `Done on this order before (UTC, ok): ${calls.map((c) => `${c.tool} (${c.args}) ${clock(c.at)}`).join('; ')}.${ship} ${advice}`;
 }
