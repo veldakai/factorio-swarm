@@ -1,6 +1,7 @@
 // The shore look on a COPY of a real save: pump places at shallow water (gleba) and at a lake as before (nauvis). Read-only.
 //   ./swarm lab real-save --run rig/lab/shore-shallow.ts --only [--server first | --save FILE]
 // Looks for agent kit on gleba near 8,-63 and for an agent on nauvis near its offshore pump, over a square of 300 tiles each.
+import { shoreSpots } from '../src/build.ts';
 import { query } from '../src/senses.ts';
 import { readShoreAvoiding } from '../src/shore.ts';
 import type { Sample, SenseRead } from '../src/sense-smoke.ts';
@@ -27,6 +28,11 @@ async function look(s: Sample, name: string, near: { x: number; y: number }) {
   const v = await readShoreAvoiding({ bridge: s.b, name }, area, near, []);
   console.log(`${name} near ${near.x},${near.y}: ${v.spots.length} spots, ${v.water} water tiles, ${Date.now() - t0} ms`);
   for (const p of v.spots) console.log(`  ${p.position.x},${p.position.y} facing ${p.direction}, stand ${p.stand.x},${p.stand.y}, ${p.distance} tiles`);
+  const t1 = Date.now();
+  const near55 = { left_top: { x: near.x - 55, y: near.y - 55 }, right_bottom: { x: near.x + 55, y: near.y + 55 } };
+  const plain = await shoreSpots(s.b, name, near55, near, 24); // the read setup_power uses
+  console.log(`  shoreSpots within 55 tiles: ${plain.spots.length} spots, ${plain.water} water tiles, ${Date.now() - t1} ms`);
+  if (!plain.spots.length) throw new Error(`shoreSpots finds nothing near ${near.x},${near.y}`);
   return v.spots;
 }
 
