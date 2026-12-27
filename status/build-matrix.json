@@ -3281,8 +3281,9 @@
         {
           "id": "ship-leg-magazines-1",
           "title": "Leg Vulcanus-Nauvis ate 207 magazines on 27 Dec (249 to 42): LEG_MAGAZINES says 150 to 170; go_anyway must name what is left at the end",
-          "state": "todo",
-          "changed": "2026-12-27"
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "reviewing the way-dependent magazine need"
         },
         {
           "id": "robot-circle-1",
@@ -3350,9 +3351,25 @@
         {
           "id": "usage-pace-1",
           "title": "Agents step down to the cheaper model when the plan is used faster than time passes",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "reviewing c470005b: usage pacing steps and tests",
+          "loadable": true,
+          "loadableAt": "b2d98ca6b050013bb5640fb3bc4ff76498278cc0"
+        },
+        {
+          "id": "boiler-self-fed-1",
+          "title": "Agents leave boilers alone whose own feed works",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "reviewing c470005b: usage pacing steps and tests"
+          "note": "re-review of boiler-self-fed-2 3f1c0d51"
+        },
+        {
+          "id": "robot-remove-1",
+          "title": "Tool: robots take down or turn own buildings from the map",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "correction: the previous line with note x was a mistake; re-review of 4c5cc15f"
         }
       ]
     },
