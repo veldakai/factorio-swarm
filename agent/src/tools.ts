@@ -21,7 +21,7 @@ import { nestTeam, whyOff } from './losses-nests.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
-import { allowed, atNest, checkNests, nestsFor, noteRefused, outlineTurrets } from './walk-nests.ts';
+import { allowed, atNest, checkNests, deathBar, nestsFor, noteRefused, outlineTurrets } from './walk-nests.ts';
 import { NEST_TILES, Trips } from './trips.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
@@ -545,6 +545,8 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       }
       const danger = shy && far >= NEAR_LOOK_TILES ? whyOff(to, from, nestsFor(h)) ?? await whyNoTrip(h, from, to) : undefined;
       if (danger) return { ...hint, ok: false, reason: `not walked there: ${danger}. A place the map shows in sight (a roboport or radar near it brings it in sight), look_at reads without a walk`, distance: round(far) };
+      const barred = await deathBar(h, to);
+      if (barred) return { ...hint, ok: false, reason: barred, distance: round(far) };
       recallNests(h.looks);
       const started = Date.now();
       // A short walk keeps the walk's own cap; a long one gets all of it.

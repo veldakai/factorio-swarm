@@ -445,3 +445,75 @@ test('the deaths on gleba: refused, called again it walks; after a death there c
     o.end();
   }
 });
+
+const AT_NEST = { x: -280, y: 73, worm: false }, BODY = { x: -288, y: 38 };
+/** kit on gleba, who knows the nest and died beside it `ago` ms before now. */
+async function diedByNest(ago = 5 * 60_000) {
+  const w = world({ nests: [AT_NEST], from: { x: -200, y: 0 } });
+  w.memory.moveTo('gleba');
+  w.memory.remember('threats', 'me', { lines: [], radius: 320, nests: [AT_NEST] }, { tick: 50, wall: 0 });
+  w.memory.remember(DEATH_KIND, 'past', [{ x: -307, y: 57, surface: 'gleba', at: Date.now() - ago }], { tick: 900, wall: 0 });
+  return w;
+}
+
+test('after a death by the nest take_from on the body does not walk there, also when called again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  const w = await diedByNest();
+  const tool = walkingFirst({ name: 'take_from', description: '', input_schema: {} as never, run: async () => ({ ok: false, reason: 'out of reach' }) } as unknown as Tool, 'out of reach');
+  for (let i = 0; i < 2; i++) {
+    const r = await tool.run(w.p as Hands, { name: 'character-corpse', ...BODY }) as any;
+    assert.match(r.reason, /^not walked there, it lies in reach of a nest: .*you died once near there, last 5 min ago, so calling again does not pass/);
+  }
+  assert.equal(w.legs.length, 0);
+  w.end();
+});
+
+test('after a death there: 3 loaded turrets within 30 tiles leave it refused, 4 open it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  for (const [n, ok] of [[3, false], [4, true]] as const) {
+    const w = await diedByNest();
+    const board = new Board(w.dir, { surface: 'gleba' } as never);
+    useNests(w.memory, board, 'mira');
+    await board.turretLooks('mira', Array.from({ length: n }, (_, i) => ({ x: BODY.x - 6 + i * 4, y: BODY.y - 20, ammo: 10, tick: 1 })));
+    const r = await walkTo.run(w.p as Hands, { ...BODY }) as any;
+    assert.equal(r.ok, ok, `${n} turrets: ${r.reason}`);
+    w.end();
+  }
+});
+
+test('an order opens the place of a death only when given after it and not warning off', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  const cases = [
+    ['fetch your bag at -288,38.', 0, true],
+    ['fetch your bag at -288,38.', -10 * 60_000, false],
+    ['do not go to -288,38.', 0, false],
+    ['your bag at -288,38 stays: not back there.', 0, false],
+    ['stay away from -288,38.', 0, false],
+    ['keep away from the nest by -288,38.', 0, false],
+  ] as const;
+  for (const [text, when, opens] of cases) {
+    const w = await diedByNest();
+    const board = new Board(w.dir, { surface: 'gleba' } as never);
+    useNests(w.memory, board, 'mira');
+    t.mock.timers.setTime(10_000_000 + when);
+    assert.equal((await board.postHuman('human:lead', 'mira', [`NOW mira: ${text}`])).ok, true);
+    t.mock.timers.setTime(10_000_000);
+    assert.equal(await allowed(w.memory, BODY), opens ? 'an order names the place' : undefined, `${text} ${when}`);
+    w.end();
+  }
+});
+
+test('no way round: a target out of every nest reach passes on the second call despite a death near it; in reach after a death it says what works', async () => {
+  const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false }));
+  for (const [to, barred] of [[{ x: 400, y: 0 }, false], [{ x: 150, y: 0 }, true]] as const) {
+    const w = world({ nests: ring, from: { x: 0, y: 0 } });
+    await w.sees();
+    w.memory.remember(DEATH_KIND, 'past', [{ x: to.x, y: 30, surface: 'nauvis', at: Date.now() - 60_000 }], { tick: 900, wall: 0 });
+    const r = await w.p.walkTo(to);
+    assert.equal(r.ok, false);
+    assert.match(r.reason, barred ? /so calling again does not pass: place gun or laser turrets.*ask for a new set on the board/ : /call walk_to for that place again$/);
+    noteRefused(w.memory, to);
+    assert.equal((await w.p.walkTo(to)).ok, !barred);
+    w.end();
+  }
+});

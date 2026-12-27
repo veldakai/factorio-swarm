@@ -858,7 +858,9 @@ export class Player {
     const refuse = async (at: Pos) => {
       if (body) return { ok: false as const, position: at, distance: dist(at, target), reason: `no way ${BODY_TILES} tiles off ${nest} was found, and a body in its way dies: wait a minute until it has moved on, or walk_to a place farther to the side first` };
       const clear = met.died || (await known?.noClearing().catch(() => false)) ? '' : ', or clear the nest (clear_nest, dry_run true)';
-      return { ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first${clear}; if you must go there all the same, call walk_to for that place again` };
+      const barred = await known?.barred?.(target).catch(() => undefined);
+      const must = barred ? `; ${barred}` : '; if you must go there all the same, call walk_to for that place again';
+      return { ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first${clear}${must}` };
     };
     let words = `went round ${nest} to keep clear`;
     if (route.kind === 'blocked') {

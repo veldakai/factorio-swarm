@@ -77,6 +77,8 @@ export function seedNests(b: Bridge, nests: ThreatRead['nests']): void {
 /** What the agent's side knows beyond this client's own looks, for the walks of this client (player.ts): the team's nests and the places
  *  where one of the team died, its loaded turrets, and why a walk past a nest is made all the same (an order, or asked for again). */
 export type Known = { dangers(): Promise<Danger[]>; turrets(): Promise<Pos[]>; allows(to: Pos): Promise<string | undefined>;
+  /** Why asking again does not pass for this place (the agent died there lately); undefined: it does. */
+  barred?(to: Pos): Promise<string | undefined>;
   /** clear_nest refuses every nest now: it is not advised. */
   noClearing(): Promise<boolean>;
   /** Told of a look at the screen: a turret noted as loaded that shows empty there, or does not stand there any more, is not among turrets() until somebody loads it after that look. */
