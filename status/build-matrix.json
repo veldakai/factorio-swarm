@@ -3474,16 +3474,27 @@
         {
           "id": "research-order-stood-1",
           "title": "Labs stood for want of a pack and the research duty did not put a runnable research first",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "review of 2705f17..f421f41"
+          "note": "reviewed, load yes; fix 2 read by the lead; landed d8c7992",
+          "loadable": true,
+          "loadableAt": "d8c79926ad4680da47229830ca21a81fc694bbe3"
         },
         {
           "id": "research-order-stood-2",
           "title": "The supply page records the store of every science pack, used or not",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "reviewed, load yes; fix 2 read by the lead; landed d8c7992",
+          "loadable": true,
+          "loadableAt": "d8c79926ad4680da47229830ca21a81fc694bbe3"
+        },
+        {
+          "id": "order-rests-1",
+          "title": "An order from the lead keeps getting turns until it is done or removed",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "record store counts for every science pack on the supply page"
+          "note": "finding why noted/blocked orders stop getting turns"
         }
       ]
     },
