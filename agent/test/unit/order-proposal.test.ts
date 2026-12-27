@@ -13,6 +13,8 @@ import type { Charter } from '../../src/goals.ts';
 import type { FinishClaim } from '../../src/loop.ts';
 import { Team } from '../../src/team.ts';
 import { createTracer } from '../../src/trace.ts';
+import { emptyRecords, lastOrder, takeEvent } from '../../src/look-back.ts';
+import { orderLines } from '../../../rig/src/orders.ts';
 import { fakeHands } from './helpers.ts';
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'proposal-'));
@@ -76,13 +78,13 @@ const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: 
 const CHANGED = [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'insert_into', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":true}' }] }];
 
 /** One agent on a real board for so many game minutes. Each task of the order lasts a minute and gets work done; act says what it reports. Returns when the tasks began, in minutes. */
-async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: boolean; claim?: FinishClaim }, each?: (min: number, board: Board) => Promise<void>) {
+async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: 'done' | 'failed' | boolean; claim?: FinishClaim }, each?: (min: number, board: Board) => Promise<void>, order = 'clear the belt', cap = 40) {
   const dir = tmp(), T0 = Date.now(), ac = new AbortController();
   let ms = T0;
   t.mock.method(Date, 'now', () => ms);
   const board = new Board(dir, { now: () => ms }), tick = () => Math.floor((ms - T0) * 0.06);
-  assert.ok((await board.postHuman('human:lead', 'juno', ['clear the belt'])).ok);
-  const tasks: number[] = [], prompts: string[] = [];
+  assert.ok((await board.postHuman('human:lead', 'juno', [order])).ok);
+  const tasks: number[] = [], prompts: string[] = [], others: number[] = [], turns: [number, number][] = [];
   await runCharter({
     agent: 'juno', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => tick() }, signal: ac.signal, stay: {},
     sleep: async (n: number) => { ms += n; await each?.((ms - T0) / 60_000, board); if (ms - T0 >= minutes * 60_000) ac.abort(new Error('over')); },
@@ -91,21 +93,67 @@ async function play(t: { mock: { method: any } }, minutes: number, act: (n: numb
     orderEnded: (id, claim, text, needs) => board.orderTaskEnded(id, 'juno', claim, text, needs),
     runOne: async (prompt: string) => {
       const mine = /Your task now is this order/.test(prompt);
-      if (mine) { tasks.push((ms - T0) / 60_000); prompts.push(prompt); }
+      if (mine) { tasks.push((ms - T0) / 60_000); prompts.push(prompt); } else others.push((ms - T0) / 60_000);
+      const from = (ms - T0) / 60_000;
       ms += mine ? 60_000 : 5000;
+      turns.push([from, (ms - T0) / 60_000]);
+      if (!mine && process.env.DBG) console.log(from.toFixed(2), prompt.slice(0, 200).replace(/\n/g, ' | '));
       await each?.((ms - T0) / 60_000, board);
-      if (ms - T0 >= minutes * 60_000 || tasks.length > 40) ac.abort(new Error('over'));
-      if (!mine) return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: [] };
+      if (ms - T0 >= minutes * 60_000 || tasks.length > cap) ac.abort(new Error('over'));
+      if (!mine) return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: CHANGED } as any;
       const a = act(tasks.length), id = board.read()[0]!.id;
-      if (a.propose) await board.report(id, 'juno', 'failed', 'no belt there');
+      if (a.propose) await board.report(id, 'juno', a.propose === 'done' ? 'done' : 'failed', 'no belt there');
       return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: CHANGED, ...(a.claim ? { claim: a.claim } : {}) } as any;
     },
   } as DriverOptions);
-  return { tasks, prompts, board };
+  return { tasks, prompts, board, others, turns };
 }
 
-test('after a proposal by board_done the order rests 10 minutes, though the task did work; the next task is told', async (t) => {
-  const { tasks, prompts } = await play(t, 35, () => ({ propose: true, claim: { status: 'goes_on', reason: 'more to do' } }));
+/** The longest time in minutes without a model turn, to the end of the hour. */
+const longestIdle = (turns: [number, number][], end: number): number => Math.max(...turns.map(([from], i) => from - (turns[i - 1]?.[1] ?? 0)), end - turns.at(-1)![1]);
+
+test('one hour, the lead silent: a failed proposal followed by goes_on turns leaves the order at work', async (t) => {
+  const { tasks } = await play(t, 60, (n) => ({ ...(n === 1 ? { propose: true } : {}), claim: { status: 'goes_on', reason: 'more to do' } }), undefined, undefined, 200);
+  t.diagnostic(`order turns ${tasks.length}`);
+  assert.ok(tasks.length >= 55, `order turns ${tasks.length}`);
+});
+
+test('one hour, the lead silent: after a done proposal on a prose order other work goes on at its pace', async (t) => {
+  const { tasks, others, turns } = await play(t, 60, () => ({ claim: { status: 'done', reason: 'belt cleared' } }), undefined, 'keep the mall tidy', 200);
+  const idle = longestIdle(turns, 60);
+  t.diagnostic(turns.map(([a, b]) => `${a.toFixed(1)}-${b.toFixed(1)}${tasks.includes(a) ? 'O' : ''}`).join(' '));
+  t.diagnostic(`order turns ${tasks.length}, other turns ${others.length}, longest idle ${idle.toFixed(2)} min`);
+  assert.ok(others.length >= 40 && idle <= 2, `other turns ${others.length}, longest idle ${idle}`);
+});
+
+test('blocked, then a proposal two minutes later: both reach the lead', async () => {
+  const { b, clock } = make();
+  const id = await order(b, 'NOW juno: plates to the mall');
+  await b.orderTaskEnded(id, 'juno', { status: 'blocked', reason: 'no plates' });
+  clock.t += 2 * 60_000;
+  await done(b, id, 'failed', 'no plates anywhere');
+  const got = await toLead(b);
+  assert.equal(got.length, 2, got.join(' / '));
+});
+
+test('removing an order with a proposal confirms it: the claims end, look-back reads it as reported; the listing shows it before', async () => {
+  const { b, events } = make();
+  const id = await order(b, 'NOW juno: a belt from 0, 0 to 9, 0');
+  await b.claimArea('juno', { x1: 0, y1: 0, x2: 10, y2: 2 }, 'belt');
+  await done(b, id, 'done', 'belt laid');
+  assert.equal(b.read()[0]!.proposals!.juno!.state, 'proposed-done');
+  assert.equal((await b.list('juno')).claims.length, 1, 'the proposal releases nothing');
+  assert.match(orderLines(b.read(), 1_000_000)[0]!, new RegExp(`^${id} juno 0s proposed-done: a belt .*\\| juno proposed-done: belt laid`));
+  assert.ok((await b.removePlan('human:lead', id)).ok);
+  assert.deepEqual((await b.list('juno')).claims, []);
+  assert.deepEqual(events.filter((e) => e.kind === 'order_reported').map((e) => [e.agent, e.plan, e.status, e.text]), [['juno', id, 'done', 'belt laid']]);
+  const r = emptyRecords();
+  for (const e of events) takeEvent(r, e);
+  assert.equal(lastOrder(r, 'juno', 2_000_000)?.end?.how, 'reported done by you');
+});
+
+test('after a proposal by board_done the order rests 10 minutes, though the task did work (not one that ends goes_on); the next task is told', async (t) => {
+  const { tasks, prompts } = await play(t, 35, () => ({ propose: true }));
   assert.ok(tasks.length >= 3 && tasks.length <= 4, `tasks at ${tasks}`);
   for (let i = 1; i < tasks.length; i++) assert.ok(tasks[i]! - tasks[i - 1]! >= 10, `tasks at ${tasks}`);
   assert.match(prompts[1]!, /is with the lead and the order stays yours/);

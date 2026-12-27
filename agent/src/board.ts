@@ -412,7 +412,7 @@ export type AssaultSpot = { x: number; y: number; until?: number; name?: string 
 export const ALERT_MS = 30_000;
 export type LossBook = { now: number; list: Loss[]; /** The long belts (long-ways.ts). */ ways?: LongWay[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; /** Those that need power, by the last look. */ lasers?: LaserNote[]; /** The game tick of the latest power outage that is on: power seen before it says nothing of now. */ outage?: number; assault: AssaultSpot[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; /** What the team knows to be working, by name and place. */ works?: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean; /** The place is in the zone of another agent that plays now. */ foreign?: (agent: string, p: Pos) => boolean; /** An open order of a human to this agent names a place at or near p. */ ordered?: (agent: string, p: Pos) => boolean };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
-export type Plan = { id: string; by: string; text: string; rect?: Rect; /** Where its places are, when not on Nauvis: where the agent was that posted it, or, for an order by name, the agent it is for. */ surface?: string; at: number; /** What agents said of a NOW order. */ reports?: OrderReport[]; /** Lines on an order that is still open. */ notes?: { by: string; at: number; line: string }[]; /** Agents whose word "done" was not taken, for its number was below the goal (goal-check.ts). */ short?: string[]; /** What it waits for, by agent (needs.ts). A need goes with a note: without notes it is of an older text of the order (need). */ needs?: Record<string, Need>; /** When nobody has the order to do any more (ms, board clock). */ closedAt?: number; /** When each agent's first task for the order began. */ began?: Record<string, number>; /** The acting calls on it that were answered ok, by agent (order-work.ts). */ worked?: Record<string, Worked[]>; /** While its agent has this order to do, alarms call it only to places in these areas (see barred). */ alarms?: Rect[]; /** When the lead was last told it is blocked or reported (ms, board clock). */ toldLead?: number; /** Of an order of the lead: what agents reported, by agent, for the lead to confirm (plan-remove) or decline. It closes nothing. */ proposals?: Record<string, Proposal> };
+export type Plan = { id: string; by: string; text: string; rect?: Rect; /** Where its places are, when not on Nauvis: where the agent was that posted it, or, for an order by name, the agent it is for. */ surface?: string; at: number; /** What agents said of a NOW order. */ reports?: OrderReport[]; /** Lines on an order that is still open. */ notes?: { by: string; at: number; line: string }[]; /** Agents whose word "done" was not taken, for its number was below the goal (goal-check.ts). */ short?: string[]; /** What it waits for, by agent (needs.ts). A need goes with a note: without notes it is of an older text of the order (need). */ needs?: Record<string, Need>; /** When nobody has the order to do any more (ms, board clock). */ closedAt?: number; /** When each agent's first task for the order began. */ began?: Record<string, number>; /** The acting calls on it that were answered ok, by agent (order-work.ts). */ worked?: Record<string, Worked[]>; /** While its agent has this order to do, alarms call it only to places in these areas (see barred). */ alarms?: Rect[]; /** When the lead was last told it is blocked (ms, board clock). */ toldLead?: number; /** The same for a report that waits (proposals), counted apart. */ toldProposal?: number; /** Of an order of the lead: what agents reported, by agent, for the lead to confirm (plan-remove) or decline. It closes nothing. */ proposals?: Record<string, Proposal> };
 /** at: when these words were first said (ms, board clock); times: how often the agent reported, repeats too. */
 export type Proposal = { state: 'proposed-done' | 'proposed-failed'; line: string; at: number; times: number };
 /** Orders of the lead: no agent closes one by its word (report). */
@@ -3102,7 +3102,7 @@ export class Board {
       if (p.by !== by && !by.startsWith(HUMAN_PREFIX)) return { ok: false, reason: `plan ${id} is ${p.by.replace(HUMAN_PREFIX, '')}'s: only its poster or a human changes it` };
       p.text = p.by.startsWith(HUMAN_PREFIX) ? said.text : said.text.slice(0, PLAN_CHARS); // a human editing an agent's plan keeps it short
       if (rect) p.rect = rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 });
-      delete p.reports; delete p.notes; delete p.short; delete p.needs; delete p.proposals; delete p.closedAt; delete p.began; // a changed order is a new one
+      delete p.reports; delete p.notes; delete p.short; delete p.needs; delete p.proposals; delete p.toldProposal; delete p.closedAt; delete p.began; // a changed order is a new one
       if (orderOf(p) !== undefined) { delete p.surface; Object.assign(p, this.orderedOn(s, p)); }
       keepGoal(s, p, this.now());
       emit({ kind: 'plan_edited', agent: by, plan: id, text: p.text });
@@ -3116,6 +3116,12 @@ export class Board {
       const p = (s.plans ?? []).find((x) => x.id === id);
       if (!p) return { ok: false, reason: `no plan ${id}` };
       if (p.by !== by && !by.startsWith(HUMAN_PREFIX)) return { ok: false, reason: `plan ${id} is ${p.by.replace(HUMAN_PREFIX, '')}'s: only its poster or a human removes it` };
+      // Removing an order with reports that wait confirms them: they count as reported, and what was claimed for the order ends.
+      for (const [agent, x] of p.closedAt === undefined ? Object.entries(p.proposals ?? {}) : []) {
+        if (p.reports?.some((r) => r.by === agent)) continue;
+        this.endClaimsFor(s, emit, agent, id);
+        emit({ kind: 'order_reported', agent, plan: id, status: x.state === 'proposed-done' ? 'done' : 'failed', text: x.line });
+      }
       s.plans = (s.plans ?? []).filter((x) => x.id !== id);
       emit({ kind: 'plan_removed', agent: by, plan: id });
       return { ok: true, removed: id };
@@ -3225,8 +3231,8 @@ export class Board {
     (p.proposals ??= {})[agent] = same ? { ...had, times } : { state: proposed, line, at: now, times };
     if (same) return;
     emit({ kind: 'order_proposed', agent, plan: p.id, status: state, text: line });
-    if (now - (p.toldLead ?? -Infinity) < TELL_LEAD_MS) return;
-    p.toldLead = now;
+    if (now - (p.toldProposal ?? -Infinity) < TELL_LEAD_MS) return;
+    p.toldProposal = now;
     this.putMessage(s, emit, agent, 'lead', `Order ${p.id}: I report ${state === 'done' ? 'it done' : 'that it cannot be done'}, yours to confirm or decline: ${line}`);
   }
 

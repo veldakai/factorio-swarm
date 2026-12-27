@@ -935,7 +935,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   let restFrom: number | undefined; // the turns there were when an order began to rest: until there is one more, other work comes at once, not at the stand-by pace
   const restBegan = (): boolean => restFrom === turns.tasks;
   const side = new SideTurns();
-  const underOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).length > 0;
+  let parkedForLead = (_x: string): boolean => false;
+  /** An open order holds other work back, unless it rests on a report that waits for the lead. */
+  const underOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).some((x) => !parkedForLead(x));
   /** Whether work beside the orders may have a turn now (SideTurns). */
   const sideDue = async (): Promise<boolean> => !await underOrder() || side.due(true, await gameTick()); // no order: no reading of the tick
   const sideTook = async (): Promise<void> => (await underOrder() ? side.took(true, await gameTick()) : side.took(false, 0));
@@ -978,6 +980,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** What an order that rests after a block waits for: want, how many there were then (had), the machines its report speaks of that did not work. looked: the tick of the last count. places: where it may be brought to. chat: the newest line of a human then. */
   type Block = { /** Not blocked: its report waits for the lead. */ proposed?: true; /** The orders open then, by text. */ open: Set<string>; tick: number; looked: number; places: Pos[]; chat: number; want?: Wanted; had?: number; broken: string[] };
   const blockOf = new Map<string, Block>();
+  parkedForLead = (x) => pace.blocked(x) && !!blockOf.get(x)?.proposed;
   replaced = (open, x) => { const b = blockOf.get(x); return !!b && open.slice(open.indexOf(x) + 1).some((y) => !b.open.has(textOf(y))); };
   const fetched = new Set<string>(); // order text and item: a block for want of it, while it lay there, had its one task at once
   /** Since the block the lead, a human or a teammate wrote or said something that names the order: its number or its goal. */
@@ -1013,7 +1016,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const resting = orders.filter((x) => pace.blocked(x) && !replaced(orders, x));
     if (!resting.length || off()?.aboard) return undefined;
     const runs = await o.runsOut?.().catch(() => undefined);
-    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do a step of it that needs nothing missing before anything else. Other work is offered at most once in ${SIDE_EVERY_TICKS / 3600} min, and comes in this order: 1. an attack on the base, guns without magazines; 2. what runs out next${runs ? `: ${runs}` : ''}; 3. the pack the labs lack most.`;
+    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do a step of it that needs nothing missing before anything else. ${resting.every(parkedForLead) ? 'Your other work goes on as usual' : `Other work is offered at most once in ${SIDE_EVERY_TICKS / 3600} min`}, and comes in this order: 1. an attack on the base, guns without magazines; 2. what runs out next${runs ? `: ${runs}` : ''}; 3. the pack the labs lack most.`;
   };
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
   const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
@@ -1062,6 +1065,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     arrivedFor.delete(text);
     if (r.kind !== 'claim' && waits.startsWith(FIRST)) triedFor.set(text, begun);
     const goesOnSaid = r.kind === 'claim' && r.claim.status === 'goes_on', did = gotSomethingDone(r.messages, text, pace.been(text)), over = await gameTick();
+    // Work that goes on does not rest for a report on the way: that report has had its rest.
+    const sent = goesOnSaid && did ? proposalOf(text) : undefined;
+    if (sent) heard.set(text, sent.times);
     const claim = r.kind === 'claim' && r.claim.status === 'blocked' ? r.claim : undefined, want = claim && needIn(claim, need);
     // A block that is no reason to rest: a line of the order can go on or nothing is named as missing for its lines, a journey or work with a ship, or the agent is aboard one.
     const goes = !!claim && ((orderLines(text).length > 0 && (!want || linesFree(text, claim.reason).length > 0)) || ofShip(text) || !!off()?.aboard), rests = !!claim && !goes;
@@ -1193,7 +1199,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (!await o.combat?.drops() && await mendTurn()) return true;
     // turrets and teammates keep their place also while every order is parked
     const due = await orderDue();
-    if (!due && (killed || !await underOrder())) return ownTurn();
+    if (!due && (killed || !o.stay || !(await orderTexts()).length)) return ownTurn();
     if (!due) await countParked();
     const job = o.team && !off() ? await o.team.turretsFirst(b.standings()).catch(() => undefined) : undefined;
     if (job) { await assist('help', job, { 'swarm.team_turrets': true }); return true; }

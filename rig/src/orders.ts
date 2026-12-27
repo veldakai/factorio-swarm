@@ -17,8 +17,10 @@ export function orderLines(plans: Plan[], now: number): string[] {
   return rows.map(({ p, agent, text }) => {
     const reports = (p.reports ?? []).map((r) => `${r.by} ${r.state}: ${r.line}`);
     const note = p.notes?.at(-1);
-    const status = reports.length ? 'reported' : note ? 'noted' : 'open';
-    return [`${p.id} ${agent} ${age(now - p.at)} ${status}: ${headline(text)}`, ...(p.alarms ? [alarmText(p.alarms)] : []), ...reports, ...(note ? [`note ${note.by}: ${note.line}`] : [])].join(' | ').replace(/\s+/g, ' ');
+    const waiting = Object.entries(p.proposals ?? {}).filter(([by]) => !p.reports?.some((r) => r.by === by));
+    const proposed = waiting.map(([by, x]) => `${by} ${x.state}: ${x.line}`);
+    const status = waiting.length ? (waiting.some(([, x]) => x.state === 'proposed-failed') ? 'proposed-failed' : 'proposed-done') : reports.length ? 'reported' : note ? 'noted' : 'open';
+    return [`${p.id} ${agent} ${age(now - p.at)} ${status}: ${headline(text)}`, ...(p.alarms ? [alarmText(p.alarms)] : []), ...reports, ...proposed, ...(note ? [`note ${note.by}: ${note.line}`] : [])].join(' | ').replace(/\s+/g, ' ');
   });
 }
 
