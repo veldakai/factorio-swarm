@@ -212,8 +212,8 @@ function laserSwap(board: Board, agent: string, h: Hands, guns: Loss[], plan: La
     },
     missing(): string | undefined {
       const lacks = [fetched, last ? last.lacks : plan.lacks].filter(Boolean).join('; ');
-      return [lacks ? `Gun turrets stand in for lasers, load 10 magazines into each. The job that ends it: ${lacks}.` : '',
-        dark.length ? `NOT done: the laser turret at ${dark.slice(0, 4).map((p) => `${p.x}, ${p.y}`).join(' and at ')} has no power. Bring power there (a pole line from one that has it), set a gun turret with 10 magazines beside it until then, and call again.` : ''].filter(Boolean).join(' ') || undefined;
+      return [lacks ? `Gun turrets stand in for lasers: carry no ammunition to them. The job that ends it: ${lacks}. Then put a laser-turret on power there and take the gun turret down with robot_remove; their rounds go to military science.` : '',
+        dark.length ? `NOT done: the laser turret at ${dark.slice(0, 4).map((p) => `${p.x}, ${p.y}`).join(' and at ')} has no power. Bring power there (a pole line from one that has it) and call again.` : ''].filter(Boolean).join(' ') || undefined;
     },
   };
 }

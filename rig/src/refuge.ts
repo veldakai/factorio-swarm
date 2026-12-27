@@ -178,9 +178,11 @@ export function pickRefuge(c: Pick<Combat, 'tick' | 'position'>, enemy: Pos, kno
 export type FellBack = { /** Turrets that were missing where it went: it stood far behind them. */ short?: number; /** It did not go in: gun turrets that would be needed to hold what was seen. */ need?: number; /** hurt: health was low and falling, whatever the number */ why?: 'hurt'; enemies: number; limit: number; gun: string | null; toward: Refuge['kind']; at: Pos; turrets: number; reached: boolean };
 
 /** What the model reads after falling back. */
-export function fallBackText(f: FellBack): string {
+export function fallBackText(f: FellBack, lasers = false): string {
   const to = `${Math.round(f.at.x)}, ${Math.round(f.at.y)}`;
   const head = f.why ? `your health was low and falling with ${f.enemies} enemies near` : `${f.enemies} enemies seen there, too many to meet in the open with your ${f.gun ?? 'gun'} (about ${f.limit} small biters)`;
+  // with laser turrets researched no gun turret gets ammunition
+  if (lasers) return `${head}; ${f.toward === 'turrets' ? `the gun turrets at ${to} ${f.short ? 'cannot hold them' : `are where you ${f.reached ? 'fell back to' : 'were falling back to'}`}` : f.toward === 'teammate' ? `you ran towards a teammate at ${to}` : 'you stayed out of their reach'}. Put laser-turrets on power there, well back from them, take gun turrets down with robot_remove (their rounds go to military science), and call the team in chat. Do not walk into them.`;
   if (f.toward === 'turrets' && f.short) return `${head}, and the ${f.turrets} loaded gun turrets at ${to} cannot hold them: you stood far behind them. Missing: about ${f.short} more gun turrets with 10 magazines each, or a second agent. Do not go up to them; call the team in chat.`;
   if (f.toward === 'turrets') return `${head}: you ${f.reached ? 'fell back behind' : 'were falling back to'} ${f.turrets} loaded gun turret${f.turrets === 1 ? '' : 's'} at ${to}. Put more gun turrets with ammunition there and call the team in chat.`;
   return `${head}, and no loaded gun turret is known within ${REFUGE_TILES} tiles: you ${f.toward === 'teammate' ? `ran towards a teammate at ${to}` : 'stayed out of their reach and did not go in'}. Missing: ${f.need ? `about ${f.need} gun turrets` : 'gun turrets'} with 10 magazines each between you and them, or a second agent with magazines. Do not walk into them: build the turrets well back from them, or call the team in chat.`;

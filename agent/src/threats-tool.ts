@@ -6,6 +6,7 @@ import { rememberedBurners } from '../../rig/src/routines/refuel.ts';
 import { nearby, tick } from '../../rig/src/senses.ts';
 import { placeNow } from '../../rig/src/place.ts';
 import { seenKinds } from '../../rig/src/refuge.ts';
+import { lasersKnown } from './losses-lasers.ts';
 import { mediumSeen, tooStrong, tooStrongKinds, MEDIUM_PIERCING, PIERCING } from '../../rig/src/routines/clear-nest.ts';
 import { tankAtHand } from '../../rig/src/drive.ts';
 import { FETCH_TILES } from '../../rig/src/routines/drive-to.ts';
@@ -43,7 +44,8 @@ export function turretSpot(b: NestBase): { x: number; y: number } {
   return { x: Math.round(b.nearestMachine.x + (dx / d) * step), y: Math.round(b.nearestMachine.y + (dy / d) * step) };
 }
 
-export function threatLines(t: Threats, radius: number, book = 'defence'): string[] {
+/** lasers: laser turrets are researched, so no advice sends ammunition to a gun turret. */
+export function threatLines(t: Threats, radius: number, book = 'defence', lasers = false): string[] {
   const lines: string[] = [];
   const reach = COMPASS.filter((d) => t.reach[d] !== undefined).map((d) => `${d} ${t.reach[d]}`);
   lines.push(reach.length ? `Pollution reaches from the base (tiles): ${reach.join(', ')}.` : 'No pollution on the map yet.');
@@ -60,13 +62,14 @@ export function threatLines(t: Threats, radius: number, book = 'defence'): strin
     const standing = t.turrets.filter((p) => Math.hypot(p.x - spot.x, p.y - spot.y) <= TURRET_NEAR).length;
     const more = turretsFor(b) - standing;
     const stand = `${standing} gun turret${standing === 1 ? ' stands' : 's stand'}`;
-    const advice = more <= 0 ? `${stand} at about ${at(spot)} already: keep ${standing === 1 ? 'it' : 'each'} loaded.`
+    const advice = lasers ? `Have ${turretsFor(b)} laser-turrets on power on the ${side} side of the base at about ${at(spot)}.${standing ? ` ${stand} there: take ${standing === 1 ? 'it' : 'them'} down with robot_remove once the lasers have power; their rounds go to military science.` : ''}`
+      : more <= 0 ? `${stand} at about ${at(spot)} already: keep ${standing === 1 ? 'it' : 'each'} loaded.`
       : `${standing ? `${stand} there already. ` : ''}Put ${more}${standing ? ' more' : ''} gun turret${more === 1 ? '' : 's'} with 10 firearm magazines each on the ${side} side of the base at about ${at(spot)}.`;
     lines.push(`${why} the nest at ${at(b.center)} (${b.direction})${b.pollution === 'on' ? ': attacks come' : ''}. ${advice}`);
   }
   if (!threat.length) lines.push(t.bases.length ? 'No attack expected from these yet.' : `Nothing near: no nest charted within about ${radius} tiles.`);
   const small = t.bases.filter((b) => b.spawners <= SMALL.spawners && b.worms <= SMALL.worms && b.distance <= SMALL.distance).sort((a, b) => a.distance - b.distance)[0];
-  if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat (playbook ${book}).`);
+  if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: ${lasers ? `call laser_strike at ${at(small.center)} with dry_run true` : 'turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat'} (playbook ${book}).`);
   lines.push('Places outside your view are as the map shows them.');
   return lines;
 }
@@ -80,13 +83,13 @@ export const hasTank = async (h: Pick<Hands, 'self' | 'looks'>): Promise<boolean
 };
 
 /** The advice to clear a nest, turned round once clear_nest refuses every nest: else the two send each other in a circle. tank: one is at hand. */
-export function noCircle(lines: string[], owner: object, tank = false, lasers = false): string[] {
+export function noCircle(lines: string[], owner: object, tank = false, lasers = false, laserTurrets = lasers): string[] {
   const surface = placeNow(owner).surface;
   if (!tooStrong(owner, surface)) {
     if (!mediumSeen(owner, surface)) return lines;
     return lines.map((l) => (l.startsWith('The small nest at ') ? l.replace('spare magazines', `${MEDIUM_PIERCING} ${PIERCING} (medium biters or spitters were seen on this map)`) : l));
   }
-  return lines.map((l) => (l.startsWith('The small nest at ') ? `${l.slice(0, l.indexOf(' is near enough'))} is near, but do not clear it: ${tooStrongKinds(seenKinds(owner, surface)).join(' and ')} seen on this map and clear_nest refuses; ${lasers ? `call laser_strike at ${at(spotOf(l))} with dry_run true.` : `${tank ? `${tankStep(spotOf(l))}.` : 'a tank is what clears it.'} Hold that side with gun turrets (playbook defence).`}` : l));
+  return lines.map((l) => (l.startsWith('The small nest at ') ? `${l.slice(0, l.indexOf(' is near enough'))} is near, but do not clear it: ${tooStrongKinds(seenKinds(owner, surface)).join(' and ')} seen on this map and clear_nest refuses; ${lasers ? `call laser_strike at ${at(spotOf(l))} with dry_run true.` : `${tank ? `${tankStep(spotOf(l))}.` : 'a tank is what clears it.'} Hold that side with ${laserTurrets ? 'laser-turrets on power' : 'gun turrets'} (playbook defence).`}` : l));
 }
 
 /** Whether the last look at the research screen showed robots and laser turrets researched. */
@@ -167,7 +170,7 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
     const now: Clock = { tick: await tick(looks.p.bridge), wall: Date.now() };
     const old = looks.memory.recall<Remembered>('threats', 'me', now);
     recallNests(looks);
-    if (old && !old.invalid && old.ageTicks <= REMEMBER_TICKS) return { ok: true, lines: noCircle(old.value.lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory)), age_ticks: old.ageTicks, remembered: true };
+    if (old && !old.invalid && old.ageTicks <= REMEMBER_TICKS) return { ok: true, lines: noCircle(old.value.lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory), lasersKnown(looks.memory)), age_ticks: old.ageTicks, remembered: true };
     if (old) looks.memory.invalidate('threats', 'me');
     let from = (await h.self()).position;
     let why = 'the map did not open';
@@ -176,7 +179,7 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
         const shown = await looks.map({ left_top: { x: from.x - radius, y: from.y - radius }, right_bottom: { x: from.x + radius, y: from.y + radius } }, { refresh: true, keepOpen: true });
         if (!shown.ok) { why = shown.reason; await h.closeMap(); if (/fit/.test(why)) continue; break; }
         const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
-        const lines = threatLines(assess(read, from), radius, book());
+        const lines = threatLines(assess(read, from), radius, book(), lasersKnown(looks.memory));
         const { left_top: a, right_bottom: z } = shown.value.rect;
         // a fogged nest was not seen by this look: it keeps the time of its last sighting, 0 when none is known
         const seenAt = new Map((old?.value.nests ?? []).map((n) => [`${n.x},${n.y}`, n.last ?? old!.tick]));
@@ -185,7 +188,7 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
           || (read.nests.length >= MAX_NESTS && !read.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5)))
           .map((n) => ({ ...n, last: n.last ?? old!.tick })); // a cut off read drops nothing
         looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...listed] }, now); // the nests survive a restart here
-        return { ok: true, lines: noCircle(lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory)), age_ticks: 0, remembered: false };
+        return { ok: true, lines: noCircle(lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory), lasersKnown(looks.memory)), age_ticks: 0, remembered: false };
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);
         break;

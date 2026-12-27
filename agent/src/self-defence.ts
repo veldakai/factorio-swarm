@@ -93,6 +93,8 @@ export type DefenceOptions = {
   now?: () => number;
   /** Worms and acid on screen, looked at when health falls with nothing to shoot at. */
   screen?: () => Promise<Screen>;
+  /** Whether laser turrets are researched: then no text sends ammunition to a gun turret. */
+  lasers?: () => boolean;
   /** Whose memory of worms and turrets (the bridge); default: its own. */
   owner?: () => object;
   /** Sits in a vehicle: a fight would get out of it among the enemies, so there is none and the model is told. */
@@ -460,9 +462,9 @@ export function selfDefence(o: DefenceOptions): Defence {
       const ammo = r && r.magazines_left < LOW_MAGAZINES ? `; only ${r.magazines_left} magazines left: craft 10 firearm-magazine (4 iron plates each; piercing-rounds-magazine is better)` : '';
       const danger = [r?.worm ? `You left or kept out of a worm's reach. ${wormText(r.worm)}` : '', r?.acid ? 'You stood on acid and left it.' : ''].filter(Boolean).join(' ');
       if (danger) said.push(danger);
-      if (r?.fell_back) said.push(`You were attacked at ${at(c.position)} (done for you): ${fallBackText(r.fell_back)} ${r.ok ? '' : `It ended: ${r.reason}. `}Health ${r.health ?? 'unknown'} of ${c.maxHealth}, ${r.enemies_left} enemies on screen${ammo}. What you were doing was stopped.`);
+      if (r?.fell_back) said.push(`You were attacked at ${at(c.position)} (done for you): ${fallBackText(r.fell_back, !!o.lasers?.())} ${r.ok ? '' : `It ended: ${r.reason}. `}Health ${r.health ?? 'unknown'} of ${c.maxHealth}, ${r.enemies_left} enemies on screen${ammo}. What you were doing was stopped.`);
       else said.push(`You were attacked at ${at(c.position)} by ${seen} and shot back (done for you): ${r?.reason ?? 'the fight did not end by itself'}; ${r?.enemies_left ?? 'some'} left, health ${r?.health ?? 'unknown'} of ${c.maxHealth}` +
-        `${ammo}. What you were doing was stopped: look what is done. Repair what was hit here, and put gun turrets on this side.`);
+        `${ammo}. What you were doing was stopped: look what is done. Repair what was hit here, and put ${o.lasers?.() ? 'laser-turrets on power' : 'gun turrets'} on this side.`);
       o.onFight?.({ ok: r?.ok ?? false, reason: r?.reason ?? 'not settled', enemy: foe.name, left: r?.enemies_left ?? -1, fell_back: r?.fell_back?.toward ?? 'no', health: r?.health ?? -1, magazines: r?.magazines_left ?? -1 });
     } finally {
       trouble(); // also a fight that was given up

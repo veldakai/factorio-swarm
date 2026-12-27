@@ -4,6 +4,7 @@
 // it the place is looked at on the map (rig/src/attack-look.ts): with no enemy there, or turrets that can beat them, it does not go.
 import type { Alert, Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { lasersKnown } from './losses-lasers.ts';
 import { REFUGE_TILES } from '../../rig/src/refuge.ts';
 import { APPROACH_MS, ARRIVE_TILES, fight, FIGHT, MAX_FIGHT_SECONDS, NEST_TILES, STILL_LOSING_MS, threatening, type FightHands, type FightResult } from '../../rig/src/routines/fight.ts';
 import { fallBackText, weigh, crowdLimit } from '../../rig/src/refuge.ts';
@@ -86,19 +87,23 @@ export function noteTurrets(m: Memory | undefined, c: Pick<Combat, 'tick' | 'tur
 }
 
 /** For a large attack: where the nearest loaded turrets are, so that the place named to fight is not in the crowd. */
-export function turretLine(at: { x: number; y: number }, known: SeenTurret[]): string {
+export function turretLine(at: { x: number; y: number }, known: SeenTurret[], lasers = false): string {
   const d = (t: { x: number; y: number }, p: { x: number; y: number }) => Math.hypot(t.x - p.x, t.y - p.y);
   const first = [...known].sort((a, b) => d(a, at) - d(b, at))[0];
-  if (!first || d(first, at) > REFUGE_TILES) return ' No loaded gun turret is known near it: do not walk in; take gun turrets and magazines, or go with a second agent.';
+  if (!first || d(first, at) > REFUGE_TILES) return ` No loaded gun turret is known near it: do not walk in; ${lasers ? 'put a laser-turret on power there' : 'take gun turrets and magazines'}, or go with a second agent.`;
   const group = known.filter((t) => d(t, first) <= GROUP);
   const x = Math.round(group.reduce((n, t) => n + t.x, 0) / group.length), y = Math.round(group.reduce((n, t) => n + t.y, 0) / group.length);
   return ` Nearest loaded turrets you know: ${group.length} at ${x}, ${y}, ${Math.round(d({ x, y }, at))} tiles from it. Call fight there, not at a place among the enemy.`;
 }
 
-const ROUND = 'do one round there (rebuild what fell, repair, magazines into the turrets), then go back to your order';
+/** With laser turrets researched no gun turret gets ammunition. */
+const LASERS_THERE = 'laser-turrets on power there, gun turrets down with robot_remove, their rounds to military science';
+const round = (lasers: boolean) => `do one round there (rebuild what fell, repair, ${lasers ? LASERS_THERE : 'magazines into the turrets'}), then go back to your order`;
+export const turnedBackText = (lasers: boolean) => `You turned back hurt. Do not go there alone again: ${lasers ? 'put a laser-turret on power there first' : 'take gun turrets'}, or a teammate.`;
+export const overAdvice = (rebuild: boolean, lasers: boolean) => `The attack there is over: ${rebuild ? round(lasers) : 'turn back to your work'}.`;
 
 /** me and v: with a board and teammates; without them the line is the one for a player alone. */
-export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: string, v?: AttackVerdict): string {
+export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: string, v?: AttackVerdict, lasers = false): string {
   const at = `${Math.round(a.x)}, ${Math.round(a.y)}`;
   if (v?.bait && !v.bait.lost) return `Attack at ${at}: ${v.bait.of === me ? 'your' : `${v.bait.of}'s`} laser bait block, meant to be hit; nobody goes. Keep on with your work.`;
   if (v?.bait) {
@@ -106,7 +111,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
     return v.call ? `ATTACK at ${at}: the bait block of ${whose} is lost. See to it: laser_strike with dry_run true looks from where you are; a nest's worms may reach the place.`
       : `Attack at ${at}: the bait block of ${whose} is lost; ${v.by ? `${v.by} sees to it` : 'nobody near can'}. Keep on with your work.`;
   }
-  if (v?.over) return `The attack at ${at} is over${v.lost ? `: ${ROUND}` : ': turn back to your work'}. No chat line is wanted.`;
+  if (v?.over) return `The attack at ${at} is over${v.lost ? `: ${round(lasers)}` : ': turn back to your work'}. No chat line is wanted.`;
   if (v?.sentBack) return `Attack at ${at}: you were sent back from there. Keep on with your work; you are called again if more loaded turrets or help make a difference. No chat line is wanted.`;
   if (v?.nobody === 'lone') return `Attack at ${at}: a lone turret, written off; nobody goes. Keep on with your work.`;
   if (v?.nobody === 'bare') return `Attack at ${at}: nothing of ours works there, written off; nobody goes. Keep on with your work.`;
@@ -126,7 +131,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
     : 'You are the nearest and answer it for the team: go and fight (fight tool). If you need the others, send board_message with the word help.';
   const out = v?.outside ? ` The place is outside the area your order gives you for alarms. You are called because something has fallen there and ${v.outside === 'nobody' ? 'it is in nobody\'s area' : 'nobody whose area it is can come now'}.` : '';
   if (v?.stand || v?.noStand) return `ATTACK at the front, ${at}: ${todo.replace(/: go and fight \(fight tool\)\./, ':').replace(/go and fight \(fight tool\)\. ?/, '')} Do not go there: a nest's worms reach it. ${v.stand ? `Stand at the roboport at ${Math.round(v.stand.x)}, ${Math.round(v.stand.y)}, never past it.` : 'No roboport is out of their reach: do not walk, keep on with your work.'}`;
-  return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}${out}${v?.large ? sizeText(v.large) : ''} When it is over, ${ROUND}.`;
+  return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}${out}${v?.large ? sizeText(v.large) : ''} When it is over, ${round(lasers)}.`;
 }
 
 export type AttackWatch = {
@@ -272,8 +277,8 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (called(n) && !n.v?.over && n.v) memory.remember(KIND, 'from', { ...from, [at]: `${Math.round(c!.position.x)}, ${Math.round(c!.position.y)}` }, { tick: c!.tick, wall: Date.now() });
       const back = n.v?.over && from[at] ? ` You were at ${from[at]}.` : '';
       const large = !!n.v?.large || weigh({ enemies: c!.enemies, position: n.a }, n.a).worth > crowdLimit('submachine-gun');
-      const cover = large && !n.v?.over && called(n) ? turretLine(n.a, knownTurrets(memory, c!.tick)) : '';
-      return attackText(n.a, c!, team?.agent, n.v) + cover + back;
+      const cover = large && !n.v?.over && called(n) ? turretLine(n.a, knownTurrets(memory, c!.tick), lasersKnown(memory)) : '';
+      return attackText(n.a, c!, team?.agent, n.v, lasersKnown(memory)) + cover + back;
     },
   };
 }
@@ -437,7 +442,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
       for (const k of ['around', 'at', 'inventory']) h.looks.changed(k);
       if (done || (r.ok && !r.fell_back)) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
     } catch { /* only notes */ }
-    const advice = [ended.signal.aborted && signal.reason === ended.signal.reason && !r.enemies_left ? `The attack there is over: ${r.destroyed.length ? ROUND : 'turn back to your work'}.` : '', r.turned_back && !done ? 'You turned back hurt. Do not go there alone again: take gun turrets, or a teammate.' : '', r.fell_back && !done ? fallBackText(r.fell_back) : '', post && !done && !r.fell_back ? `Fought from behind the loaded turret near ${Math.round(post.x)}, ${Math.round(post.y)}, not before it.` : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
+    const advice = [ended.signal.aborted && signal.reason === ended.signal.reason && !r.enemies_left ? overAdvice(!!r.destroyed.length, lasersKnown(h.looks?.memory)) : '', r.turned_back && !done ? turnedBackText(lasersKnown(h.looks?.memory)) : '', r.fell_back && !done ? fallBackText(r.fell_back, lasersKnown(h.looks?.memory)) : '', post && !done && !r.fell_back ? `Fought from behind the loaded turret near ${Math.round(post.x)}, ${Math.round(post.y)}, not before it.` : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
     return { ...r, ...(advice ? { advice } : {}) } as unknown as ToolResult;
   },
 });

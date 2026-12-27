@@ -266,6 +266,14 @@ test('a turret that refused rounds is not low for the team until it may have fir
   s.end();
 });
 
+test('a refusal mark is the team\'s: another agent\'s look reads it, and its own full turret does not clear it', async () => {
+  const s = setup();
+  await s.board.turretLooks('a1', [{ x: 100, y: 50, ammo: 0, tick: 1, refused: 'firearm-magazine' }]);
+  const [seen] = await s.board.turretLooks('a2', [{ x: 100, y: 50, ammo: 10, tick: 2 }]);
+  assert.equal(seen!.refused, 'firearm-magazine');
+  s.end();
+});
+
 test('the turret job offers laser turrets first once they are researched, with the parts and the look at the power', async () => {
   const s = setup(), memory = new Memory();
   await s.board.turretLooks('a2', [{ x: 100, y: 50, ammo: 0, tick: 1 }]);

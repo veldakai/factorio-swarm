@@ -94,21 +94,22 @@ const far = () => [chest('buffer-chest', 210, 10, { [LASER]: 215 })];
 test('1: without a laser or without power the job fetches the gun turret and magazines as ever and says what is missing', async (t) => {
   for (const [o, why] of [[{ poles: POLE }, /missing: lasers for 1 .*make laser turrets/], [{ bag: { [LASER]: 1 } }, /missing: power for 1 .*run a pole line/], [{ poles: POLE, hidden: 7 }, /networks hold 7, but no chest in sight/]] as const) {
     const s = await setup(t, o), text = (await s.tracker.job())!;
-    assert.deepEqual(s.supplied, [{ turrets: 1, magazines: 10 }]);
-    assert.match(text, /Take gun turrets and magazines from a team stock first/);
-    assert.match(text, /Load 10 magazines into each turret you build/);
+    assert.deepEqual(s.supplied, [{ turrets: 1, magazines: 0 }]);
+    assert.match(text, /Take what it needs from a team stock first/);
+    assert.match(text, /Carry no ammunition to a gun turret you build/);
+    assert.doesNotMatch(text, /magazine/);
     assert.match(text, why);
     assert.doesNotMatch(text, /Take \d* ?laser/);
     const r = await s.rebuild();
     assert.deepEqual([s.stand.map((e) => e.name), s.dropped], [['gun-turret'], []]);
-    assert.match(String(r.lasers_missing), /load 10 magazines/);
+    assert.match(String(r.lasers_missing), /carry no ammunition to them.*robot_remove.*military science/);
   }
 });
 
 test('1: of two lost with one laser to be had, one gun turret and its magazines are fetched', async (t) => {
   const s = await setup(t, { bag: { [LASER]: 1 }, poles: [...POLE, { name: 'small-electric-pole', x: 13.5, y: 10.5 }], lost: [GUN, { ...GUN, x: 14 }] }), text = (await s.tracker.job())!;
-  assert.deepEqual(s.supplied, [{ turrets: 1, magazines: 10 }]);
-  assert.match(text, /You carry the 1 laser turret for it\. Take gun turrets and magazines from a team stock too/);
+  assert.deepEqual(s.supplied, [{ turrets: 1, magazines: 0 }]);
+  assert.match(text, /You carry the 1 laser turret for it\. Take gun turrets from a team stock too/);
 });
 
 test('1: when the look for lasers fails, or before the research, the job is the one without lasers', async (t) => {
@@ -120,8 +121,8 @@ test('1: when the look for lasers fails, or before the research, the job is the 
   assert.deepEqual(s.stand.map((e) => e.name), ['gun-turret']);
   const w = await setup(t), again = lossTracker({ board: w.board, agent: 'mira', memory: w.memory, now: () => w.clock.t, read: async () => ({ tick: 1000, position: { x: 0, y: 0 }, lost: [], hot: [], places: [] }),
     lasers: async () => { throw new Error('no answer'); }, supply: async (n) => { w.supplied.push(n); return undefined; } });
-  assert.doesNotMatch((await again.job())!, /laser/);
-  assert.deepEqual(w.supplied, [{ turrets: 1, magazines: 10 }]);
+  assert.doesNotMatch((await again.job())!, /magazine/);
+  assert.deepEqual(w.supplied, [{ turrets: 1, magazines: 0 }]);
 });
 
 test('2: with the laser in the bag the ghost goes right before the build', async (t) => {
@@ -282,14 +283,14 @@ test('8: a place a teammate has reserved is not written off, and not built by an
 test('9: a laser without power is not done and says what is missing; it is once it has power', async (t) => {
   const s = await setup(t, { bag: { [LASER]: 1 }, poles: POLE, power: false }), r = await s.rebuild();
   assert.deepEqual([r.ok, r.rebuilt, r.still_open], [false, 0, 1]);
-  assert.match(String(r.lasers_missing), /laser turret at 10, 10 has no power\. Bring power there .* gun turret with 10 magazines beside it/);
+  assert.match(String(r.lasers_missing), /laser turret at 10, 10 has no power\. Bring power there \(a pole line from one that has it\) and call again/);
   // the laser that stands there does not close it
   s.seen.places = [{ name: 'gun-turret', x: 10, y: 10, stands: false, taken: true, ends: [] }];
   await s.tracker.fresh();
   assert.ok(!(await s.loss()).done);
   const text = (await s.tracker.job())!;
   assert.match(text, /A laser turret stands without power at 10, 10/);
-  assert.deepEqual(s.supplied, [{ turrets: 1, magazines: 10 }]);
+  assert.deepEqual(s.supplied, [{ turrets: 1, magazines: 0 }]);
   s.seen.power = true;
   assert.equal((await s.rebuild()).ok, true);
   assert.deepEqual([(await s.loss()).done, s.did.filter((d) => d.startsWith('craft'))], [true, []]);
@@ -326,15 +327,15 @@ test('the next step names laser turrets once researched, with the gun turret as 
 /** One job as an agent does it: what the job says, then the call. */
 const oneJob = async (s: Awaited<ReturnType<typeof setup>>) => { const text = await s.tracker.job(); return { text, r: text ? await s.rebuild() : undefined }; };
 const loaded = (s: Awaited<ReturnType<typeof setup>>) => [s.stand.map((e) => e.name), s.dropped, (s.bag['firearm-magazine'] ?? 0) >= 10];
-const GUN_STANDS = [['gun-turret'], [], true];
+const GUN_STANDS = [['gun-turret'], [], false]; // false: no magazines fetched, lasers are researched
 
-test('10: a chest that cannot be reached is left out for 30 min: the second job brings the gun turret and its magazines', async (t) => {
+test('10: a chest that cannot be reached is left out for 30 min: the second job brings the gun turret, without magazines', async (t) => {
   const s = await setup(t, { chests: far(), poles: POLE, barred: true });
   assert.match((await oneJob(s)).text!, /from the buffer-chest at 210, 10/);
   assert.deepEqual([s.stand, s.dropped], [[], []]);
   const { text } = await oneJob(s);
   assert.match(text!, /none could be fetched from the buffer-chest at 210, 10 lately: left out for 30 minutes/);
-  assert.deepEqual([loaded(s), s.supplied], [GUN_STANDS, [{ turrets: 1, magazines: 10 }]]);
+  assert.deepEqual([loaded(s), s.supplied], [GUN_STANDS, [{ turrets: 1, magazines: 0 }]]);
   assert.equal(s.did.filter((d) => d === 'walk 210,10').length, 1);
   // until the 30 min are over, also after a restart of the agent
   const [failedAt] = Object.values(s.memory.snapshot().laser_chest_failed!).map((f) => f.tick), again = new Memory();
@@ -376,7 +377,7 @@ test('11: a turret written off is a loss again when an outage begins', async (t)
   assert.equal((await s.loss()).done, false);
 });
 
-test('12: a pole that nobody saw powered gets a loaded gun turret after one job, and the job says what proves it', async (t) => {
+test('12: a pole that nobody saw powered gets a gun turret after one job, and the job says what proves it', async (t) => {
   const s = await setup(t, { bag: { [LASER]: 1 }, poles: POLE, lasers: [] }), { text, r } = await oneJob(s);
   assert.match(text!, /missing: a sign that the pole there has power, for 1: hover a machine/);
   assert.deepEqual([loaded(s), r!.ok, s.bag[LASER]], [GUN_STANDS, true, 1]);
@@ -453,7 +454,7 @@ test('14: the look for lasers lists more chests than the model is shown', async 
   assert.ok(LASER_CHESTS >= 300 && looks.length === 2 && looks.every((c) => c.includes(`"max_chests":${LASER_CHESTS}`)));
 });
 
-test('15: wherever no laser goes up, one job ends as it does without the research: a loaded gun turret', async (t) => {
+test('15: wherever no laser goes up, one job ends as it does without the research: a gun turret, here without magazines', async (t) => {
   const inserter = { name: 'inserter', x: 11.5, y: 10.5 }, away = [{ name: 'small-electric-pole', x: 18.5, y: 10.5 }];
   const worlds: Record<string, World> = {
     'no laser': { poles: POLE }, 'no pole': { bag: { [LASER]: 1 } }, 'no small pole': { bag: { [LASER]: 1 }, poles: away }, 'an inserter feeds it': { bag: { [LASER]: 1 }, poles: POLE, inserters: [inserter] },
@@ -463,7 +464,7 @@ test('15: wherever no laser goes up, one job ends as it does without the researc
   for (const [name, o] of Object.entries(worlds)) {
     const s = await setup(t, { ...o, bag: { ...o.bag } }), before = await setup(t, { ...o, bag: { ...o.bag }, memory: new Memory() });
     await oneJob(s); await oneJob(before);
-    assert.deepEqual([loaded(s), s.supplied, s.unghosted], [loaded(before), before.supplied, before.unghosted], name);
+    assert.deepEqual([loaded(s).slice(0, 2), s.supplied.map((n) => n.turrets), s.unghosted], [loaded(before).slice(0, 2), before.supplied.map((n) => n.turrets), before.unghosted], name);
     assert.deepEqual(loaded(s), GUN_STANDS, name);
   }
 });

@@ -79,6 +79,7 @@ import { armer, armTalk, DANGER_TILES, Stocks } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, repairKey, CLAIM_MS } from './repair.ts';
 import { keptChests } from './turret-ammo.ts';
+import { lasersKnown } from './losses-lasers.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
 import { wished, withResearchWish, type Order } from './research-order.ts';
@@ -326,7 +327,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     driveAway: () => coded(() => driveOff(hands)), tankShoot: (_signal, over) => coded(() => tankShoots(hands, TANK_SHOOT_MS, over)), carBeside: () => ownCarBeside(hands), sight: () => enemiesInSight(powerHands(hands).bridge, powerHands(hands).name),
     loadGun: (item) => coded(async () => { const h = powerHands(hands) as unknown as FightHands; await h.closeMap(); await h.closeGui(); return h.loadGun?.(item); }),
     farLook: () => coded(() => farLook(powerHands(hands) as unknown as FightHands, combat)),
-    screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge,
+    screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge, lasers: () => lasersKnown(conn.memory),
     rearm: (signal) => trip('magazines before a fight', async () => armed?.urgent(signal)),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
   }) : undefined;

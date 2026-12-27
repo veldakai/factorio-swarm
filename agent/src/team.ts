@@ -87,6 +87,8 @@ export type Turn =
 
 /** A gun turret with fewer magazines than this is low: empty or nearly empty. */
 export const LOW_TURRET = 3;
+/** A laser turret this near a gun turret stands in its place. */
+const LASER_THERE = 4;
 /** Magazines a loading turn puts into each low turret (at one per two minutes, an hour's worth). */
 export const TURRET_LOAD = 30;
 /** Magazines one loading turn asks for at most, and the least it puts into a turret when many are low. */
@@ -139,7 +141,7 @@ export class Team {
    * before the next; feeds: feed turns since the last loading; restUntil: rest after failed loading; feedRest: rest from an unmet feed.
    * Kept in this process only: a restart counts again.
    */
-  private turretRun = { turns: 0, was: [] as string[], round: 0, off: 0, restUntil: 0, feeds: 0, feedRest: 0 };
+  private turretRun = { turns: 0, was: [] as string[], bare: [] as Pos[], round: 0, off: 0, restUntil: 0, feeds: 0, feedRest: 0 };
   private turretOver = false; // the last turretTurn left this agent without an active turret job
   private claimFor?: string; // what the last turn worked: a unit id or the turn's kind
   private readonly claimUnits = new Map<string, string | undefined>(); // claim id to claimFor when the claim first appeared
@@ -556,7 +558,7 @@ export class Team {
     const low = notes.filter((t) => t.ammo < LOW_TURRET && !t.refused && this.now() - t.at < TURRET_FACT_MS).sort((a, b) => a.ammo - b.ammo);
     const feed = this.units.flatMap(turretGoals).filter((g) => g.check?.kind === 'state' && g.check.is === 'runs_itself' && results.get(g.id)?.status !== 'done');
     let holder = await this.board.turretHolder(this.agent);
-    const fresh = () => ({ turns: 0, was: [] as string[], round: 0, off: 0, restUntil: this.turretRun.restUntil, feeds: 0, feedRest: 0 });
+    const fresh = () => ({ turns: 0, was: [] as string[], bare: [] as Pos[], round: 0, off: 0, restUntil: this.turretRun.restUntil, feeds: 0, feedRest: 0 });
     if (low.length && this.turretRun.feedRest) this.turretRun.feedRest = this.turretRun.feeds = 0;
     if (this.now() < this.turretRun.feedRest) return { taken: !!holder && holder !== this.agent, over: true };
     const resume = this.turretRun.feedRest > 0 && !holder; // the feed rest is over: the job is this agent's again
@@ -570,7 +572,11 @@ export class Team {
     if (holder !== this.agent) return { taken: true, over: true };
     this.turretRun.feedRest = 0;
     const run = this.turretRun, key = (t: Pos) => `${t.x},${t.y}`;
-    if (!low.length || notes.some((t) => t.ammo >= LOW_TURRET && run.was.includes(key(t)))) { run.turns = 0; run.was = []; }
+    // With lasers nothing is loaded: the way on is a listed gun turret gone, or a laser where none stood.
+    const lasers = this.laser() ? await this.board.losses(this.agent, (b) => (b.lasers ?? []).filter((l) => !l.dead).map(({ x, y }) => ({ x, y })), { read: true }) : [];
+    const lasered = (t: Pos) => lasers.some((l) => Math.hypot(l.x - t.x, l.y - t.y) <= LASER_THERE);
+    const replaced = this.laser() && (run.was.some((k) => !notes.some((t) => key(t) === k)) || run.bare.some(lasered));
+    if (!low.length || replaced || notes.some((t) => t.ammo >= LOW_TURRET && run.was.includes(key(t)))) { run.turns = 0; run.was = []; run.bare = []; }
     if (!low.length && run.round) { run.off = FEED_TURNS; run.round = 0; }
     if (run.off > 0 && run.off <= FEED_TURNS - FEED_MIN_TURNS && low.some((t) => t.ammo === 0)) run.off = 0;
     const load = low.length > 0 && run.off === 0;
@@ -596,6 +602,7 @@ export class Team {
       run.feeds = 0;
       run.turns++;
       run.was = sent.map(key);
+      run.bare = sent.filter((t) => !lasered(t));
       if (++run.round >= ROUND_TURNS) { run.off = FEED_TURNS; run.round = 0; }
     }
     const places = sent.map((t) => `[gps=${Math.round(t.x)},${Math.round(t.y)}] has ${t.ammo}`).join('; ');

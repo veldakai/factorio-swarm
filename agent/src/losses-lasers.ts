@@ -289,14 +289,16 @@ export function bringText(j: LaserJob): string {
   const short = Math.max(0, j.n - j.bag);
   const lasers = short ? `Take ${many(short, 'laser turret')} first, in one trip, from the ${j.from.map((c) => `${c.name} at ${c.x}, ${c.y} (${c.n} there)`).join(' and the ')}`
     : `You carry the ${many(j.n, 'laser turret')} for it`;
-  return j.guns ? `${lasers}. Take gun turrets and magazines from a team stock too` : lasers;
+  return j.guns ? `${lasers}. Take gun turrets from a team stock too` : lasers;
 }
+/** What the job says of gun turrets once laser turrets are researched. */
+export const NO_ROUNDS = 'Carry no ammunition to a gun turret you build: where no inserter feeds it, put a laser-turret on power there and take the gun turret down with robot_remove; their rounds go to military science.';
 /** What becomes of the turrets, as the job's text says it. */
 export function turretText(j: LaserJob): string {
   return [
-    j.n ? `rebuild_losses puts laser turrets in place of ${many(j.n, 'gun turret')}; they need no magazines.` : '',
-    j.guns ? `Load 10 magazines into each ${j.n ? 'gun ' : ''}turret you build.` : '',
+    j.n ? `rebuild_losses puts laser turrets in place of ${many(j.n, 'gun turret')}; they need no ammunition.` : '',
+    j.guns ? NO_ROUNDS : '',
     j.lacks ? `They would be laser turrets, but there is missing: ${j.lacks}.` : '',
-    j.dark.length ? `A laser turret stands without power at ${j.dark.slice(0, 4).map((p) => `${p.x}, ${p.y}`).join(' and ')}: bring power there (a pole line from one that has it), and until then set a gun turret with 10 magazines beside it.` : '',
+    j.dark.length ? `A laser turret stands without power at ${j.dark.slice(0, 4).map((p) => `${p.x}, ${p.y}`).join(' and ')}: bring power there (a pole line from one that has it).` : '',
   ].filter(Boolean).join(' ');
 }

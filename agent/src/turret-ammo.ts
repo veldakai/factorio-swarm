@@ -1,5 +1,5 @@
 // What is left of the coded ammunition duty for gun turrets, which is gone (laser turrets hold the base): the name of the better
-// magazine and the list of chests the owner keeps, which arming reads (rearm.ts).
+// magazine, and the list of chests the owner keeps, which run.ts reads and hands to arming (rearm.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Pos } from '../../rig/src/senses.ts';

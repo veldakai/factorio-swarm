@@ -423,3 +423,22 @@ test('a simulated hour on old looks', async (ctx) => {
   assert.ok(worst <= 15 * 60, `empty for ${worst} s`);
   s.end();
 });
+
+for (const way of ['gone', 'a laser stands there'] as const) {
+  test(`with lasers the job's turn count starts anew when a listed gun turret is ${way}`, async () => {
+    const s = setup();
+    const mira = s.mk('mira');
+    mira.memory.remember('technologies', 'me', { researched: ['laser-turret'] }, { tick: 1, wall: 0 });
+    for (const x of [10, 30, 50]) mira.look(x, 0);
+    let turns = 0;
+    for (let i = 0; i < 40 && turns < TURRET_TURNS + 2; i++) {
+      s.clock.t += 1000;
+      if ((await mira.team.assign(fed)).kind !== 'turrets' || ++turns !== 3) continue;
+      s.clock.t += 1;
+      if (way === 'gone') await s.board.turretLooks('mira', [{ x: 10, y: 0, ammo: 0, tick: s.clock.t, dead: true }]);
+      else await s.board.laserLooks('mira', [{ x: 12, y: 0, tick: s.clock.t, power: true }]);
+    }
+    assert.equal(turns, TURRET_TURNS + 2, 'it did not say that it failed and rest');
+    s.end();
+  });
+}

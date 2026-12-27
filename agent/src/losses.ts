@@ -9,7 +9,7 @@ import type { Board, LossBook } from './board.ts';
 import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
 import { armedFor, armedMate, ArmsRest, ARMS_REST_MS, hasGun, leadsOutside, loadedTurrets, OWN_ROUNDS, type Arms } from './arms-first.ts';
 import { cutLine } from './cut-line.ts';
-import { bringText, forLaser, ghostGroups, GHOST_TRIES, lasersKnown, placeKey, stillDark, turretText, writeOffCovered, WRITTEN, type LaserJob, type LaserPlan } from './losses-lasers.ts';
+import { bringText, forLaser, ghostGroups, GHOST_TRIES, lasersKnown, NO_ROUNDS, placeKey, stillDark, turretText, writeOffCovered, WRITTEN, type LaserJob, type LaserPlan } from './losses-lasers.ts';
 import { judgeWays, wayAt } from './long-ways.ts';
 import { barred, feeding, fellAgain, judgePlaces, leftLines, newlyLeft, noClearing, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
 
@@ -602,17 +602,18 @@ export function standsStill(group: Loss[], memory: Memory): string | undefined {
 const STILL_TILES = 32;
 
 /** The job as the model reads it: short, the parts themselves are rebuild_losses' business. */
-export function rebuildText(group: Loss[], still?: string, lasers?: LaserJob): string {
+/** researched: laser turrets are, also when this job has no case for one. */
+export function rebuildText(group: Loss[], still?: string, lasers?: LaserJob, researched = !!lasers): string {
   const { unknown } = planOf(group);
   const { what, centre } = summary(group);
   const [x, y] = centre.split(', ').map(Number) as [number, number];
   const radius = Math.ceil(Math.max(...group.map((l) => Math.hypot(l.x - x, l.y - y)))) + 1;
   return [
-    `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). ${lasers?.n ? bringText(lasers) : 'Take gun turrets and magazines from a team stock first'}; craft only what no stock holds. Get the parts all at once.${lasers?.n && lasers.n > lasers.bag ? ' If you cannot get there, call rebuild_losses all the same.' : ''}`,
+    `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). ${lasers?.n ? bringText(lasers) : researched ? 'Take what it needs from a team stock first' : 'Take gun turrets and magazines from a team stock first'}; craft only what no stock holds. Get the parts all at once.${lasers?.n && lasers.n > lasers.bag ? ' If you cannot get there, call rebuild_losses all the same.' : ''}`,
     still ?? '',
     `Then call rebuild_losses with x ${x}, y ${y}, radius ${radius}, reason "": it builds them back as they stood (direction, recipe), crafts what your bag lacks and marks them done.`,
     unknown.length ? `Which way these faced is not known: ${unknown.slice(0, 8).map(unknownLine).join('; ')}${unknown.length > 8 ? ` and ${unknown.length - 8} more` : ''}. Look at what stands beside them (look_around) and build them as the line runs.` : '',
-    !group.some((l) => l.kind === 'ammo-turret') ? '' : lasers ? turretText(lasers) : 'Load 10 magazines into each turret you build.',
+    !group.some((l) => l.kind === 'ammo-turret') ? '' : lasers ? turretText(lasers) : researched ? NO_ROUNDS : 'Load 10 magazines into each turret you build.',
     'Then call finish_task with status done.',
   ].filter(Boolean).join('\n');
 }
@@ -736,7 +737,7 @@ export function lossTracker(o: LossTrackerOptions) {
         const lasers: LaserJob | undefined = plan && want.length ? { n, guns, bag: plan.bag, from: plan.from, dark: want.filter((l) => l.dark !== undefined).map(({ x, y }) => ({ x, y })), ...(plan.lacks ? { lacks: plan.lacks } : {}) } : undefined;
         if (arms && leadsOutside(position, g[0]!, loadedTurrets(book)) && !g.some((l) => book.ordered?.(o.agent, l))) {
           own = OWN_ROUNDS;
-          const load = 10 * guns, mate = armedMate(book, o.agent, load), gun = hasGun(arms);
+          const load = lasersKnown(o.memory) ? 0 : 10 * guns, mate = armedMate(book, o.agent, load), gun = hasGun(arms);
           if (!armedFor(arms, load)) {
             // rounds can be fetched, a gun lies in no stock: without one the walk for rounds is made only when nobody else can go
             const fetch = !fetched && !!o.supply && arms.magazines < own + load && (gun || !mate);
@@ -771,7 +772,7 @@ export function lossTracker(o: LossTrackerOptions) {
         held.turns++;
         turrets = guns;
         const cut = g.find((l) => l.cut)?.cut;
-        return rebuildText(g, cut ? cutLine(cut, book.now) : standsStill(g, o.memory), lasers);
+        return rebuildText(g, cut ? cutLine(cut, book.now) : standsStill(g, o.memory), lasers, lasersKnown(o.memory));
       });
       const look = async (): Promise<string | undefined> => {
         let out = await claim();
@@ -792,7 +793,7 @@ export function lossTracker(o: LossTrackerOptions) {
         text = await look();
       }
       if (left) await o.board.message(o.agent, 'lead', left);
-      if (text && turrets && o.supply) got = [got, await fetchParts({ turrets, magazines: 10 * turrets + own })].filter(Boolean).join('\n');
+      if (text && turrets && o.supply) got = [got, await fetchParts({ turrets, magazines: (lasersKnown(o.memory) ? 0 : 10 * turrets) + own })].filter(Boolean).join('\n');
       return got && text ? `${text}\n${got}` : text;
   };
   return {
