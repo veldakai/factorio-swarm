@@ -9,9 +9,10 @@ const NO_LUA = spawnSync('lua', ['-v']).status === 0 ? false : 'no lua on this m
 type Dir = 'north' | 'east' | 'south' | 'west';
 const DIR = { north: 0, east: 4, south: 8, west: 12 };
 const STEP = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
-/** kind: b belt, i underground entrance, o underground exit, ins inserter, drill, rec recycler, asm assembler (all drop at x, y;
- *  asm with `nodrop` has no drop position). ghost: it only stands as a ghost. */
-type Part = { kind: 'b' | 'i' | 'o' | 'ins' | 'drill' | 'rec' | 'asm'; ghost?: boolean; nodrop?: boolean; x: number; y: number; d?: Dir; item?: string; pair?: [number, number] };
+/** kind: b belt, i underground entrance, o underground exit, sp splitter (one tile here), ins inserter, drill, rec recycler, asm
+ *  assembler (all drop at x, y unless `put` says where; asm with `nodrop` has no drop position), furnace and efurnace (a burner and
+ *  an electric one). pick: where an inserter takes from. ghost: it only stands as a ghost. */
+type Part = { pick?: [number, number]; put?: [number, number]; kind: 'b' | 'i' | 'o' | 'sp' | 'ins' | 'drill' | 'rec' | 'asm' | 'furnace' | 'efurnace'; ghost?: boolean; nodrop?: boolean; x: number; y: number; d?: Dir; item?: string; pair?: [number, number] };
 const b = (x: number, y: number, d: Dir, item?: string): Part => ({ kind: 'b', x, y, d, item });
 
 const lit = (v: unknown): string => Array.isArray(v) ? `{${v.map(lit).join(',')}}` : v && typeof v === 'object'
@@ -22,16 +23,20 @@ local P = {force = {name = 'player', is_chunk_charted = function() return true e
 local all, grid = {}, {}
 local function k(x, y) return math.floor(x) .. ',' .. math.floor(y) end
 local V = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
-local TYPE = {b = 'transport-belt', i = 'underground-belt', o = 'underground-belt', ins = 'inserter', drill = 'mining-drill', rec = 'furnace', asm = 'assembling-machine'}
+local TYPE = {b = 'transport-belt', i = 'underground-belt', o = 'underground-belt', sp = 'splitter', ins = 'inserter', drill = 'mining-drill', rec = 'furnace', asm = 'assembling-machine', furnace = 'furnace', efurnace = 'furnace'}
 for n, p in ipairs(PARTS) do
   local e = {unit_number = n, type = p.ghost and 'entity-ghost' or TYPE[p.kind], ghost_type = p.ghost and TYPE[p.kind] or nil, name = TYPE[p.kind], force = P.force, direction = p.d or 0, position = {x = p.x, y = p.y},
     belt_to_ground_type = p.kind == 'i' and 'input' or p.kind == 'o' and 'output' or nil, pair = p.pair}
+  local proto = {burner_prototype = p.kind == 'furnace' and {} or nil}
+  if p.ghost then e.ghost_prototype, e.prototype = proto, {} else e.prototype = proto end
   e.bounding_box = {left_top = {x = p.x - 0.4, y = p.y - 0.4}, right_bottom = {x = p.x + 0.4, y = p.y + 0.4}}
   e.belt_neighbours = {inputs = {}, outputs = {}}
   e.get_max_transport_line_index = function() return 2 end
   e.get_transport_line = function(i) return {get_contents = function() return p.item and p.item ~= '' and i == 2 and {{name = p.item}} or {} end} end
-  if p.kind ~= 'b' and p.kind ~= 'i' and p.kind ~= 'o' then e.drop_position, e.pickup_position = not p.nodrop and e.position or nil, {x = -999, y = -999}
-  else grid[k(p.x, p.y)] = e end
+  if p.kind ~= 'b' and p.kind ~= 'i' and p.kind ~= 'o' and p.kind ~= 'sp' then
+    e.drop_position = not p.nodrop and (p.put and {x = p.put[1], y = p.put[2]} or e.position) or nil
+    e.pickup_position = p.pick and {x = p.pick[1], y = p.pick[2]} or {x = -999, y = -999}
+  elseif not p.ghost then grid[k(p.x, p.y)] = e end
   all[#all + 1] = e
 end
 for _, e in ipairs(all) do
@@ -45,6 +50,11 @@ for _, e in ipairs(all) do
   end
 end
 P.surface = {find_entities_filtered = function(f)
+  if f.position and not f.type then
+    local at = {}
+    for _, e in ipairs(all) do if k(e.position.x, e.position.y) == k(f.position[1], f.position[2]) then at[#at + 1] = e end end
+    return at
+  end
   if f.position then local e = f.type and grid[k(f.position[1] or f.position.x, f.position[2] or f.position.y)] return {e} end
   if BROKEN and type(f.type) == 'table' then error('the neighbour read failed') end
   local function is(v, want) for _, t in ipairs(type(want) == 'table' and want or {want}) do if v == t then return true end end return false end
@@ -93,7 +103,7 @@ test('an empty piece behind a curve is named, for both turn directions, from any
     for (const at of [{ x: 11.5, y: 10.5 }, { x: 10.5, y: from === 'north' ? 12.5 : 8.5 }, { x: 9.5, y: 10.5 }]) {
       const line = await read(parts, at);
       assert.deepEqual(line.stubs, [{ name: 'transport-belt', x: 9.5, y: 10.5, into: { x: 10.5, y: 10.5 } }], `${from} at ${at.x},${at.y}`);
-      assert.match(lineText(line), /belt piece at 9\.5, 10\.5 is empty and feeds the tile 10\.5, 10\.5 from behind.*carries half\. Next: take the piece up \(pick_up_entity transport-belt at 9\.5, 10\.5\)$/);
+      assert.match(lineText(line), /transport-belt piece at 9\.5, 10\.5 is empty and feeds the tile 10\.5, 10\.5 from behind: the line from the side fills one lane only; if the other lane is not wanted for something else, take the piece up$/);
     }
   }
 });
@@ -118,7 +128,7 @@ test('what can be fed, holds something or feeds no carrying line is not named', 
   for (const [what, parts] of cases) {
     const line = await read(parts);
     assert.equal(line.stubs, undefined, what);
-    assert.ok(!lineText(line).includes('side-load'), what);
+    assert.ok(!lineText(line).includes('one lane only'), what);
   }
 });
 
@@ -138,4 +148,53 @@ test('a neighbour read that throws still returns the line', { skip: NO_LUA }, as
   const line = (await beltLine(world(curve('north', 'east', [stub]), true), 'a1', { x: 11.5, y: 10.5 }))!;
   assert.equal(line.stubs, undefined);
   assert.ok(line.belts > 1);
+});
+
+// The smelting row: all east, ore from the south into 10.5,10.5, an empty piece behind it on purpose, the row going on to x = 10 + n.
+const row = (n: number, extra: Part[] = [], at: Record<number, string> = {}): Part[] => [
+  stub, b(10.5, 11.5, 'north', 'iron-ore'), b(10.5, 12.5, 'north', 'iron-ore'),
+  ...Array.from({ length: n }, (_, i) => b(10.5 + i, 10.5, 'east', at[i] ?? 'iron-ore')), ...extra,
+];
+/** A machine north of the row at x, and the inserter that takes from the row into it. */
+const tap = (x: number, kind: 'furnace' | 'efurnace', ghost = false): Part[] => [
+  { kind, x, y: 8.5, ghost }, { kind: 'ins', x, y: 9.5, pick: [x, 10.5], put: [x, 8.5], ghost },
+];
+const named = async (parts: Part[]) => (await read(parts)).stubs?.length ?? 0;
+
+test('a row whose free lane gets another item further on is not named', { skip: NO_LUA }, async () => {
+  assert.equal(await named(row(60, [], { 45: 'solid-fuel' })), 0);
+  assert.equal(await named(row(60)), 1); // the same row without the fuel
+});
+
+test('a row that feeds burner furnaces is not named, though the fuel lane is empty', { skip: NO_LUA }, async () => {
+  assert.equal(await named(row(30, tap(20.5, 'furnace'))), 0);
+  assert.equal(await named(row(30, tap(20.5, 'furnace', true))), 0);
+  assert.equal(await named(row(30, tap(20.5, 'efurnace'))), 1);
+});
+
+test('a row that something else loads further on is not named', { skip: NO_LUA }, async () => {
+  const cases: [string, Part][] = [
+    ['a belt from the side', b(30.5, 9.5, 'south')],
+    ['a ghost belt from the side', { ...b(30.5, 9.5, 'south'), ghost: true }],
+    ['an inserter', { kind: 'ins', x: 30.5, y: 10.5 }],
+    ['a ghost inserter', { kind: 'ins', x: 30.5, y: 10.5, ghost: true }],
+    ['a machine', { kind: 'rec', x: 30.5, y: 10.5 }],
+  ];
+  for (const [what, part] of cases) assert.equal(await named(row(40, [part])), 0, what);
+});
+
+test('a row longer than the walk follows is not named: the rest is unknown', { skip: NO_LUA }, async () => {
+  assert.equal(await named(row(1500)), 1);
+  assert.equal(await named(row(1501)), 0);
+});
+
+test('a trunk of one item that ends, joins another belt or enters a splitter is named', { skip: NO_LUA }, async () => {
+  assert.equal(await named(row(20)), 1);
+  // it side-loads a belt that carries something else and serves furnaces: that is past the trunk
+  const joined: Part[] = [
+    b(30.5, 9.5, 'south', 'coal'), b(30.5, 10.5, 'south', 'coal'), b(30.5, 11.5, 'south', 'coal'),
+    { kind: 'ins', x: 31.5, y: 11.5, pick: [30.5, 11.5], put: [32.5, 11.5] }, { kind: 'furnace', x: 32.5, y: 11.5 },
+  ];
+  assert.equal(await named(row(20, joined)), 1);
+  assert.equal(await named(row(20, [{ kind: 'sp', x: 30.5, y: 10.5, d: 'east', item: 'coal' }, b(31.5, 10.5, 'east', 'coal'), ...tap(31.5, 'furnace')])), 1);
 });

@@ -60,12 +60,12 @@ local ends = {}
 for _, e in ipairs(down) do if #ends < 4 and #e.belt_neighbours.outputs == 0 and not (e.type == 'underground-belt' and e.belt_to_ground_type == 'input') then ends[#ends + 1] = e.position end end
 -- A leftover piece that feeds a curve from behind makes it a side-load. Named only when it holds nothing and nothing can feed it.
 local function held(e) for i = 1, e.get_max_transport_line_index() do if #e.get_transport_line(i).get_contents() > 0 then return true end end return false end
-local function supplied(e) -- items on the belt that comes in from the side, or a few tiles before it
-  local queue, got, k = {e}, {[e.unit_number] = true}, 1
+local function supplied(e) -- what the line from the side carries, on it or a few tiles before it; nil when nothing
+  local queue, got, k, has = {e}, {[e.unit_number] = true}, 1, {}
   while queue[k] and k <= 8 do
     local n = queue[k]
     if shown(n) then
-      if held(n) then return true end
+      for i = 1, n.get_max_transport_line_index() do for _, c in ipairs(n.get_transport_line(i).get_contents()) do has[c.name] = true end end
       local back = {}
       for _, m in ipairs(n.belt_neighbours.inputs) do back[#back + 1] = m end
       if n.type == 'underground-belt' and n.belt_to_ground_type == 'output' then back[#back + 1] = n.underground_belt_neighbour end
@@ -73,7 +73,7 @@ local function supplied(e) -- items on the belt that comes in from the side, or 
     end
     k = k + 1
   end
-  return false
+  return next(has) and has or nil
 end
 local DROPS = {'inserter', 'mining-drill', 'furnace', 'assembling-machine'} -- a recycler is a furnace
 local function dropped(e) -- something that puts onto this tile, built or still a ghost
@@ -88,6 +88,53 @@ local function dropped(e) -- something that puts onto this tile, built or still 
   return false
 end
 local STEP = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
+local function burns(m)
+  local p
+  if m.type == 'entity-ghost' then p = m.ghost_prototype else p = m.prototype end
+  return p.burner_prototype ~= nil
+end
+local walked = 0 -- tiles followed for all candidates of this call together
+-- Whether the free lane past the fed tile is wanted: something else lies or loads there, or the line serves burners.
+-- What cannot be told (the bound, land not shown) counts as wanted. A side-load onto another belt or a splitter ends the trunk.
+local function wanted(e, has)
+  local path, mine, cur = {}, {}, e
+  while cur do
+    walked = walked + 1
+    if walked > 1500 or not shown(cur) then return true end
+    path[#path + 1] = cur
+    mine[math.floor(cur.position.x) .. ',' .. math.floor(cur.position.y)] = true
+    for i = 1, cur.get_max_transport_line_index() do for _, c in ipairs(cur.get_transport_line(i).get_contents()) do if not has[c.name] then return true end end end
+    local under = cur.type == 'underground-belt' and cur.belt_to_ground_type == 'input'
+    local n
+    if under then n = cur.underground_belt_neighbour else n = cur.belt_neighbours.outputs[1] end
+    if not n or n.type == 'entity-ghost' or n.type == 'splitter' or mine[math.floor(n.position.x) .. ',' .. math.floor(n.position.y)] then break end
+    local inputs = {}
+    for _, m in ipairs(n.belt_neighbours.inputs) do if m.type ~= 'entity-ghost' then inputs[#inputs + 1] = m end end
+    if not under and n.direction ~= cur.direction and (n.type ~= 'transport-belt' or #inputs > 1) then break end
+    for _, m in ipairs(inputs) do if under or m.unit_number ~= cur.unit_number then return true end end
+    cur = n
+  end
+  local area = box(path)
+  local function has_tile(p) return p and on(mine, p) end
+  for _, f in ipairs({{type = DROPS, area = area}, {type = 'entity-ghost', ghost_type = DROPS, area = area}}) do
+    for _, m in ipairs(s.find_entities_filtered(f)) do
+      if has_tile(m.drop_position) then return true end
+      local kind = f.ghost_type and m.ghost_type or m.type
+      if kind == 'inserter' and has_tile(m.pickup_position) then
+        local d = m.drop_position
+        for _, t in ipairs(s.find_entities_filtered{position = {d.x, d.y}}) do if burns(t) then return true end end
+      end
+    end
+  end
+  for _, g in ipairs(s.find_entities_filtered{type = 'entity-ghost', ghost_type = kinds, area = area}) do
+    local v, p = STEP[g.direction], g.position
+    local half = g.ghost_type == 'splitter' and 0.5 or 0
+    if v and not on(mine, p) then for _, o in ipairs({-half, half}) do
+      if on(mine, {x = p.x + v[1] + o * v[2], y = p.y + v[2] + o * v[1]}) then return true end
+    end end
+  end
+  return false
+end
 local function halving(e)
   local v = e.type == 'transport-belt' and STEP[e.direction]
   if not v or not shown(e) then return nil end
@@ -99,7 +146,9 @@ local function halving(e)
   end end
   if count ~= 2 or not behind or not side or not shown(behind) then return nil end
   local lone = behind.type == 'transport-belt' or (behind.type == 'underground-belt' and behind.belt_to_ground_type == 'output' and not behind.underground_belt_neighbour)
-  if not lone or #behind.belt_neighbours.inputs > 0 or held(behind) or dropped(behind) or not supplied(side) then return nil end
+  if not lone or #behind.belt_neighbours.inputs > 0 or held(behind) or dropped(behind) then return nil end
+  local has = supplied(side)
+  if not has or wanted(e, has) then return nil end
   return {name = behind.name, x = behind.position.x, y = behind.position.y, into = {x = e.position.x, y = e.position.y}}
 end
 local sides, seen, stubs = {}, {}, {}
@@ -491,4 +540,4 @@ export function lineText(l: BeltLine): string {
   const say = (c: Count[]) => (c.length ? c.slice(0, 5).map((x) => `${x.count} ${x.name}`).join(', ') : 'nothing');
   return `a line of ${l.belts} belts, loaded by ${say(l.loaded_by)}${l.also_loaded_downstream.length ? `; further along, past this tile, ${say(l.also_loaded_downstream)} also load it` : ''}; it feeds ${say(l.feeds)}${l.ends.length ? `; ends at ${l.ends.map((p) => `${p.x}, ${p.y}`).join(' and ')}` : ''}${l.shut ? `. ${l.shut.join('. ')}` : ''}${(l.stubs ?? []).map(stubText).join('')}`;
 }
-const stubText = (s: Stub) => `. The belt piece at ${s.x}, ${s.y} is empty and feeds the tile ${s.into.x}, ${s.into.y} from behind: the line from the side becomes a side-load and fills one lane only, the line carries half. Next: take the piece up (pick_up_entity ${s.name} at ${s.x}, ${s.y})`;
+const stubText = (s: Stub) => `. The ${s.name} piece at ${s.x}, ${s.y} is empty and feeds the tile ${s.into.x}, ${s.into.y} from behind: the line from the side fills one lane only; if the other lane is not wanted for something else, take the piece up`;
