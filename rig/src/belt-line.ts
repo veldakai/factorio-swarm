@@ -8,7 +8,9 @@ export type Count = { name: string; count: number };
 /** loaded_by: drills (by what they mine) and machines whose inserters drop on it, upstream; also_loaded_downstream: the same for
  *  the rest of the line, past the tile looked at, with the lines that join it there; feeds: machines whose inserters take from it, downstream; ends: the last tiles. */
 export type BeltLine = { belts: number; loaded_by: Count[]; also_loaded_downstream: Count[]; feeds: Count[]; ends: Pos[];
-  /** Where this line, or one that joins it, runs into the side of an underground with items on the shut lane. */ shut?: string[] };
+  /** Where this line, or one that joins it, runs into the side of an underground with items on the shut lane. */ shut?: string[];
+  /** Empty pieces that nothing feeds and that turn a curve of this line into a side-load (two at most). */ stubs?: Stub[] };
+export type Stub = Pos & { name: string; into: Pos };
 
 const LINE = `local P = game.get_player(A.player)
 ` + CHARTED + SIDE_FEED + `local s = P.surface
@@ -56,11 +58,55 @@ for _, d in ipairs(s.find_entities_filtered{type = 'mining-drill', area = box(al
 end
 local ends = {}
 for _, e in ipairs(down) do if #ends < 4 and #e.belt_neighbours.outputs == 0 and not (e.type == 'underground-belt' and e.belt_to_ground_type == 'input') then ends[#ends + 1] = e.position end end
-local sides, seen = {}, {}
+-- A leftover piece that feeds a curve from behind makes it a side-load. Named only when it holds nothing and nothing can feed it.
+local function held(e) for i = 1, e.get_max_transport_line_index() do if #e.get_transport_line(i).get_contents() > 0 then return true end end return false end
+local function supplied(e) -- items on the belt that comes in from the side, or a few tiles before it
+  local queue, got, k = {e}, {[e.unit_number] = true}, 1
+  while queue[k] and k <= 8 do
+    local n = queue[k]
+    if shown(n) then
+      if held(n) then return true end
+      local back = {}
+      for _, m in ipairs(n.belt_neighbours.inputs) do back[#back + 1] = m end
+      if n.type == 'underground-belt' and n.belt_to_ground_type == 'output' then back[#back + 1] = n.underground_belt_neighbour end
+      for _, m in ipairs(back) do if m.type ~= 'entity-ghost' and not got[m.unit_number] then got[m.unit_number] = true queue[#queue + 1] = m end end
+    end
+    k = k + 1
+  end
+  return false
+end
+local function dropped(e) -- an inserter or a drill that puts onto this tile
+  local p = e.position
+  for _, m in ipairs(s.find_entities_filtered{type = {'inserter', 'mining-drill'}, area = {{p.x - 3, p.y - 3}, {p.x + 3, p.y + 3}}}) do
+    local d = m.drop_position
+    if d and math.floor(d.x) == math.floor(p.x) and math.floor(d.y) == math.floor(p.y) then return true end
+  end
+  return false
+end
+local STEP = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
+local function halving(e)
+  local v = e.type == 'transport-belt' and STEP[e.direction]
+  if not v or not shown(e) then return nil end
+  local behind, side, count = nil, nil, 0
+  for _, n in ipairs(e.belt_neighbours.inputs) do if n.type ~= 'entity-ghost' then
+    count = count + 1
+    if n.direction == e.direction and math.floor(n.position.x) == math.floor(e.position.x) - v[1] and math.floor(n.position.y) == math.floor(e.position.y) - v[2] then behind = n
+    elseif math.abs(n.direction - e.direction) % 8 == 4 then side = n end
+  end end
+  if count ~= 2 or not behind or not side or not shown(behind) then return nil end
+  local lone = behind.type == 'transport-belt' or (behind.type == 'underground-belt' and behind.belt_to_ground_type == 'output' and not behind.underground_belt_neighbour)
+  if not lone or #behind.belt_neighbours.inputs > 0 or held(behind) or dropped(behind) or not supplied(side) then return nil end
+  return {name = behind.name, x = behind.position.x, y = behind.position.y, into = {x = e.position.x, y = e.position.y}}
+end
+local sides, seen, stubs = {}, {}, {}
 for _, list in ipairs({all, up}) do for _, e in ipairs(list) do
-  if not seen[e.unit_number] then seen[e.unit_number] = true sides[#sides + 1] = sideFeed(s, e) end
+  if not seen[e.unit_number] then
+    seen[e.unit_number] = true
+    sides[#sides + 1] = sideFeed(s, e)
+    if #stubs < 2 then stubs[#stubs + 1] = halving(e) end
+  end
 end end
-return helpers.table_to_json{sides = sides, belts = #down + #up - 1, loaded_by = out(loads), also_loaded_downstream = out(later), feeds = out(feeds), ends = ends}`;
+return helpers.table_to_json{stubs = stubs, sides = sides, belts = #down + #up - 1, loaded_by = out(loads), also_loaded_downstream = out(later), feeds = out(feeds), ends = ends}`;
 
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table comes as {}
 
@@ -430,10 +476,12 @@ export function supplyText(name: string, s: Supply): string | undefined {
 export async function beltLine(b: Bridge, player: string, at: Pos): Promise<BeltLine | undefined> {
   const r = await query(b, LINE, { player, x: at.x, y: at.y });
   const shut = shutSaid(r.sides);
-  return r.belts === undefined ? undefined : { ...(shut.length ? { shut } : {}), belts: r.belts, loaded_by: list<Count>(r.loaded_by), also_loaded_downstream: list<Count>(r.also_loaded_downstream), feeds: list<Count>(r.feeds), ends: list<Pos>(r.ends) };
+  const stubs = list<Stub>(r.stubs);
+  return r.belts === undefined ? undefined : { ...(shut.length ? { shut } : {}), ...(stubs.length ? { stubs } : {}), belts: r.belts, loaded_by: list<Count>(r.loaded_by), also_loaded_downstream: list<Count>(r.also_loaded_downstream), feeds: list<Count>(r.feeds), ends: list<Pos>(r.ends) };
 }
 /** In words, for a tool result. */
 export function lineText(l: BeltLine): string {
   const say = (c: Count[]) => (c.length ? c.slice(0, 5).map((x) => `${x.count} ${x.name}`).join(', ') : 'nothing');
-  return `a line of ${l.belts} belts, loaded by ${say(l.loaded_by)}${l.also_loaded_downstream.length ? `; further along, past this tile, ${say(l.also_loaded_downstream)} also load it` : ''}; it feeds ${say(l.feeds)}${l.ends.length ? `; ends at ${l.ends.map((p) => `${p.x}, ${p.y}`).join(' and ')}` : ''}${l.shut ? `. ${l.shut.join('. ')}` : ''}`;
+  return `a line of ${l.belts} belts, loaded by ${say(l.loaded_by)}${l.also_loaded_downstream.length ? `; further along, past this tile, ${say(l.also_loaded_downstream)} also load it` : ''}; it feeds ${say(l.feeds)}${l.ends.length ? `; ends at ${l.ends.map((p) => `${p.x}, ${p.y}`).join(' and ')}` : ''}${l.shut ? `. ${l.shut.join('. ')}` : ''}${(l.stubs ?? []).map(stubText).join('')}`;
 }
+const stubText = (s: Stub) => `. The belt piece at ${s.x}, ${s.y} is empty and feeds the tile ${s.into.x}, ${s.into.y} from behind: the line from the side becomes a side-load and fills one lane only, the line carries half. Next: take the piece up (pick_up_entity ${s.name} at ${s.x}, ${s.y})`;
