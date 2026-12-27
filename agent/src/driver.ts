@@ -116,6 +116,8 @@ export type DriverOptions = {
   lineCalled?: () => boolean;
   /** The job of building again what an attack destroyed (agent/src/losses.ts), when it is this agent's turn. Stay mode only. */
   mend?: () => Promise<string | undefined>;
+  /** Mends a broken line this agent is called to (losses-line.ts), by code: always, whatever the orders. Stay mode only. */
+  mendLines?: () => Promise<void>;
   /** The job of closing a gap in poles, belts or pipes (agent/src/ghost-sweep.ts), when it is this agent's. Stay mode only. */
   gaps?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
   /** The job of clearing a reported belt jam (agent/src/belt-duty.ts), when it is this agent's. Stay mode only. */
@@ -922,6 +924,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** An order is open and the side turn is used up: one wait instead of charter work, unless somebody calls. True: it waited. */
   const keptForOrder = async (): Promise<boolean> => {
     if (killed || await sideDue() || await chatWaiting?.().catch(() => false) || await o.attack?.pending()) return false;
+    await o.team?.leaveUnits(`${o.agent} works on an order of the lead first`).catch(() => {}); // nobody holds a unit while it waits
     await waiter.waitFor({ reason: `an order is open: other work at most once in ${SIDE_EVERY_TICKS / 3600} min${await waitsNote()}`, maxMs: MAX_WAIT_MS, wakeOn: ['chat'],
       due: async () => await sideDue() || !!o.lineCalled?.() || await attackCall() || await newOrder() || await orderDue() });
     return true;
@@ -1091,6 +1094,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   /** What biters destroyed is built again before anything else (losses.ts). */
   const mendTurn = async (): Promise<boolean> => {
+    if (o.stay && !killed) await o.mendLines?.().catch(() => {}); // a broken line never waits for the side turn
     // a small gap that stops a lot comes before building turrets, furnaces and drills back
     const gap = o.stay && !killed ? await o.gaps?.().catch(() => undefined) : undefined;
     if (gap) { await assist('help', { kind: 'model', job: 'generic', text: gap.text, done: () => gap.done() }, { 'swarm.team_ghost_gap': true }); return true; }
@@ -1168,12 +1172,21 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (await orderTurn() || await combatTurn()) return true;
     if (o.stay && !killed) await o.watch?.().catch(() => {}); // after the fight and the orders; the combat holder too
     if (!await o.combat?.drops() && await mendTurn()) return true;
-    if (!await orderDue()) return ownTurn();
+    // turrets and teammates keep their place also while every order is parked
+    const due = await orderDue();
+    if (!due && (killed || !await underOrder())) return ownTurn();
+    if (!due) await countParked();
     const job = o.team && !off() ? await o.team.turretsFirst(b.standings()).catch(() => undefined) : undefined;
     if (job) { await assist('help', job, { 'swarm.team_turrets': true }); return true; }
-    const asked = await o.team?.requestsFirst(pace.tasks).catch(() => undefined); // away: what is asked there
+    const asked = await o.team?.requestsFirst(pace.tasks + parkedMinutes).catch(() => undefined); // away: what is asked there
     if (asked) { const { kind } = await assist('help', asked.job, { 'swarm.team_requests': true }); if (kind === 'ordered' || kind === 'model_down') asked.cutOff(); return true; }
-    return orderTurn(true);
+    return due ? orderTurn(true) : ownTurn();
+  };
+  /** RequestPace counts in order tasks, and none come while the orders are parked: each game minute of that counts as one. */
+  let parkedMinutes = 0, countedAt: number | undefined;
+  const countParked = async (): Promise<void> => {
+    const tick = await gameTick();
+    if (countedAt === undefined || tick < countedAt || tick - countedAt >= 3600) { countedAt = tick; parkedMinutes++; }
   };
 
   let awayFor: string | undefined; // the surface the last turn away was for
@@ -1260,12 +1273,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (o.team && b.added.length) try { await o.team.reopen(b.added); b.added = []; } catch { /* the next turn tries again */ }
       if (off()) { await sharePlanets(await gameTick()); if (!await carryTurn()) await awaySlice(); continue; }
       if (o.team) {
+        if (await keptForOrder()) continue; // before assign: an agent that waits takes no unit
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { turn = await o.team.assign(b.reached(), b.standings()); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'work' && turn.tookOver) o.tracer.startSpan('team_takeover', { parent: span, attributes: { 'swarm.team_takeover': turn.tookOver.slice(0, 300), 'swarm.team_takeover_unit': turn.unit.id } }).end();
         if (turn.kind !== 'work' || turn.unit.id !== idle.unit) idle.n = 0; // in a row only: a unit that comes back later starts anew
         if (turn.kind === 'turrets') { await o.team.carryJob(false).catch(() => undefined); await assist('help', turn.job, { 'swarm.team_turrets': true }); continue; }
-        if (turn.kind !== 'end' && await keptForOrder()) continue;
         if ((turn.kind === 'wait' || turn.kind === 'help') && await retryNext()) continue; // a blocked goal that is due comes before helping and waiting, after open work
         if (turn.kind === 'wait') {
           if (await newOrder()) { await playOn(); continue; }

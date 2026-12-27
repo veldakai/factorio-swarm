@@ -624,3 +624,34 @@ test('a newer order drops the parked retry of the old one, as long as it stands'
   assert.ok(r.of('p2').length > 1);
   assert.ok(r.of('p2').every((x) => !/Your order p1 is not done/.test(x.prompt)));
 });
+
+/** A stay run whose one order can never be done: it parks, and the agent waits. */
+const STUCK = { did: false, claim: ['blocked', 'no steel'] as ['blocked', string] };
+
+test('a broken line is mended at once while the side turn is used up', async (t) => {
+  let jobs = 0, broke: number | undefined, mended: number | undefined;
+  await play(t, { orders: ['send steel to the moon'], minutes: 9, act: () => ({ s: 30, ...STUCK }), each: (w) => { if (w.min >= 5) broke ??= w.min; },
+    over: (w) => ({ mend: async () => (jobs++ ? undefined : 'Build the turret again.'), lineCalled: () => broke !== undefined && mended === undefined,
+      mendLines: async () => { if (broke !== undefined) mended ??= w.min; } }) });
+  assert.ok(jobs > 0, 'the side turn was taken by the rebuild job');
+  assert.ok(mended! - broke! <= 0.5, `broke at ${broke}, mended at ${mended}`);
+});
+
+test('an agent that waits for its parked order holds no unit', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-claim-'));
+  try {
+    const board = new Board(dir);
+    let running = false, waits = 0, held = 0;
+    const r = await play(t, { orders: ['send steel to the moon'], minutes: 40, act: () => { running = true; return { s: 30, ...STUCK, end: async () => { running = false; return []; } }; },
+      over: (w) => ({ team: new Team({ board, agent: 'mira', charter, memory: w.memory }) }),
+      meanwhile: async () => { if (running) return; waits++; if ((await board.allTasks('mira')).some((x) => x.state === 'claimed')) held++; } });
+    assert.ok(r.tasks.some((x) => !x.order), 'it did take the unit in its side turn');
+    assert.ok(waits > 20);
+    assert.equal(held, 0, `claimed in ${held} of ${waits} samples`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a teammate is served within 2 minutes while the order is parked and the side turn used up', async (t) => {
+  const r = await asked(t, { s: 30, minutes: 40, asks: [{ min: 3, text: PLATES }, { min: 21, text: 'need a pump here' }], act: (_w, _p, order) => (order ? STUCK : {}) });
+  assert.ok(r.waited.every((x) => x !== undefined && x < 2), `waited ${r.waited}`);
+});

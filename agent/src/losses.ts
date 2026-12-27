@@ -520,7 +520,6 @@ function rank(book: LossBook, l: Loss): number {
   return book.turrets.some((t) => t.ammo > 0 && !same(t, l) && dist(t, l) <= 12) ? 2 : 1;
 }
 
-/** The group this agent rebuilds now, claimed for it; undefined when there is none it may take. */
 /** So near a known nest only robots build: no agent walks there, or past one, for a rebuild job. */
 export const ROBOTS_ONLY_TILES = 60;
 /** From this near a part an agent builds it without a walk. */
@@ -536,10 +535,11 @@ export function nestOffWay(from: Pos, l: Pos, nests: Nest[]): Nest | undefined {
   });
 }
 
-export function claimGroup(book: LossBook, agent: string, from: Pos, nests: Nest[] = [], /** Not for this agent now. */ rests: (l: Loss) => boolean = () => false): Loss[] | undefined {
+/** The group this agent rebuilds now, claimed for it; undefined when there is none it may take. */
+export function claimGroup(book: LossBook, agent: string, from: Pos, nests: Nest[] = [], /** Its group is not for this agent now. */ rests: (l: Loss) => boolean = () => false, /** This part alone is not: the others of its group are. */ never: (l: Loss) => boolean = () => false): Loss[] | undefined {
   const now = book.now;
   const free = (l: Loss) => !l.by || l.by === agent || book.absent(l.by);
-  const all = groups(book.list.filter((l) => isListed(l) && !tired(l, now) && !barred(book, agent, l) && !paused(l, now)));
+  const all = groups(book.list.filter((l) => isListed(l) && !tired(l, now) && !barred(book, agent, l) && !paused(l, now) && !never(l)));
   for (const g of all) { // a new loss joined two holders' groups: one of them has it all, or neither could take it
     const n = new Map<string, number>();
     for (const l of g) if (l.by && !book.absent(l.by)) n.set(l.by, (n.get(l.by) ?? 0) + 1);
@@ -743,16 +743,17 @@ export function lossTracker(o: LossTrackerOptions) {
       let plan: LaserPlan | undefined, ask: Loss[] | undefined, asks = 0; // which lost gun turrets become lasers is looked up once for each group, outside the board's lock
       const planned = new Set<string>();
       const off = new Map<string, string>(); // square -> the note for the board
+      const known = nests.list(); // read once, not under the board's lock for every part
       const offLimits = (l: Loss): boolean => {
-        const n = nestOffWay(position, l, nests.list());
+        const n = nestOffWay(position, l, known);
         if (!n) return false;
         const square = `${Math.floor(l.x / ROBOTS_ONLY_TILES)},${Math.floor(l.y / ROBOTS_ONLY_TILES)}`;
-        if (!noted.has(square)) off.set(square, `Rebuild at ${Math.round(l.x)}, ${Math.round(l.y)} is left to the robots: the nest at ${Math.round(n.x)}, ${Math.round(n.y)} is near it or the way there.`);
+        if (!noted.has(square)) off.set(square, `Rebuild at ${Math.round(l.x)}, ${Math.round(l.y)} is not walked to (robots build it inside their network only): the nest at ${Math.round(n.x)}, ${Math.round(n.y)} is near it or the way there.`);
         return true;
       };
       const claim = () => o.board.losses(o.agent, (book) => {
         short = ask = undefined; turrets = own = 0;
-        const g = claimGroup(book, o.agent, position, nests.list(), (l) => byRobots(l, book.now) || armless.on(spotOf(l), book.now) || offLimits(l));
+        const g = claimGroup(book, o.agent, position, known, (l) => byRobots(l, book.now) || armless.on(spotOf(l), book.now), offLimits);
         if (!g) return undefined;
         const lost = g.slice(0, MAX_JOB).filter((l) => l.kind === 'ammo-turret'), want = o.lasers && asks <= MAX_LOOKS ? lost.filter((l) => forLaser(book, l, o.memory)) : [];
         if (want.some((l) => !planned.has(placeKey(l)))) { ask = want.map((l) => ({ ...l })); return undefined; }

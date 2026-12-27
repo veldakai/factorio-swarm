@@ -2,7 +2,7 @@
 // sent past a nest to rebuild.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nestOffWay, ROBOTS_ONLY_TILES } from '../../src/losses.ts';
+import { claimGroup, nestOffWay, ROBOTS_ONLY_TILES, type Loss } from '../../src/losses.ts';
 import { refuseBlocked, SIDE_EVERY_TICKS, SideTurns } from '../../src/order-pace.ts';
 
 test('beside an open order other work gets one turn in 10 minutes; without one as often as it comes', () => {
@@ -27,4 +27,12 @@ test('a rebuild place near a nest, or past one, is left to the robots', () => {
   assert.equal(nestOffWay(far, { x: -300, y: 40 }, nest), undefined);
   assert.equal(nestOffWay({ x: -20, y: 0 }, { x: -200, y: 0 }, nest), undefined, 'away from a nest it stands by already');
   assert.equal(nestOffWay({ x: -20, y: 0 }, { x: -25, y: 0 }, nest), undefined, 'at hand: no walk');
+});
+
+test('of a group with one part near a nest only that part is left out', () => {
+  const nests = [{ x: 0, y: 0, worm: false }], from = { x: -200, y: 0 };
+  const part = (x: number): Loss => ({ name: 'transport-belt', kind: 'transport-belt', x, y: 0.5, tick: 1, at: 1 });
+  const book = { now: 10 * 60_000, list: [part(-61.5), part(-59.5)], turrets: [], hot: [], absent: () => false } as unknown as Parameters<typeof claimGroup>[0];
+  const g = claimGroup(book, 'mira', from, nests, undefined, (l) => !!nestOffWay(from, l, nests));
+  assert.deepEqual(g?.map((l) => l.x), [-61.5]);
 });
