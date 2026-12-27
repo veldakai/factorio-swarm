@@ -294,7 +294,7 @@ test('a task that ends with an order open is followed by that order; only its en
   assert.deepEqual(ended, [['p650', 'done', 'turn 2']]);
 });
 
-test('stay mode: an order comes before mending, a second one does not wait for the first, and each rests ten minutes after a block', async () => {
+test('stay mode: an order comes before mending, a second one does not wait for the first, and each rests longer after every block', async () => {
   const prompts: string[] = [], texts: string[] = [], ac = new AbortController();
   let waited = 0;
   await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 + (prompts.length + waited) * 3600 }, signal: ac.signal, // a task takes a minute, and so does a wait
@@ -305,9 +305,9 @@ test('stay mode: an order comes before mending, a second one does not wait for t
   const which = prompts.map((p) => p.match(/Your task now is this order[^\n]*?(first|second)/)?.[1]).filter(Boolean);
   assert.match(prompts[0]!, /this order[^\n]*first/);
   assert.match(prompts[1]!, /this order[^\n]*second/);
-  assert.equal(which.filter((x) => x === 'first').length, 3, 'in 26 minutes');
+  assert.equal(which.filter((x) => x === 'first').length, 5, 'in 26 minutes');
   assert.ok(prompts.filter((p) => p.includes('Build the turret again.')).length > 3, 'a rebuild job beside orders that rest after a block: at its normal pace');
-  assert.equal(which.filter((x) => x === 'second').length, 3);
+  assert.equal(which.filter((x) => x === 'second').length, 4);
   assert.equal(texts[0], 'p1 NOW a1: first');
 });
 

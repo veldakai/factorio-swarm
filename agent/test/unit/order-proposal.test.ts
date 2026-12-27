@@ -111,8 +111,8 @@ async function play(t: { mock: { method: any } }, minutes: number, act: (n: numb
 }
 
 /** The longest time in minutes without a model turn, to the end of the hour. */
-/** Order turns in the hour of an order that is never met, measured with this file on main (1ffaa0c3). */
-const BEFORE_NEVER = 6;
+/** The most order turns in the hour of an order that is never met: the rest grows 1, 2, 5, 10 minutes. */
+const MOST_NEVER = 9;
 const longestIdle = (turns: [number, number][], end: number): number => Math.max(...turns.map(([from], i) => from - (turns[i - 1]?.[1] ?? 0)), end - turns.at(-1)![1]);
 
 test('one hour, the lead silent: a failed proposal followed by goes_on turns leaves the order at work', async (t) => {
@@ -179,33 +179,43 @@ test('a message of the lead ends the rest, whatever it says', async (t) => {
 
 const BLOCKED: FinishClaim = { status: 'blocked', reason: 'the pipe tile at -156, 101 cannot be placed' };
 
-test('one hour, the lead silent: turns that alternate work and blocked keep the order going', async (t) => {
-  for (const [name, act] of [
-    ['goes_on with work, then blocked without', (n: number) => (n % 2 ? { claim: { status: 'goes_on' as const, reason: 'more to do' } } : { claim: BLOCKED, work: false })],
-    ['every turn blocked after work', () => ({ claim: BLOCKED })],
+/** Reasons that name different things, one after the other. */
+const other = (n: number): FinishClaim => ({ status: 'blocked', reason: `no ${['steel plate', 'rocket fuel', 'copper cable'][n % 3]}` });
+
+test('one hour, the lead silent: work and blocks with different reasons keep the order going', async (t) => {
+  for (const [name, least, act] of [
+    ['goes_on with work, then blocked without', 40, (n: number) => (n % 2 ? { claim: { status: 'goes_on' as const, reason: 'more to do' } } : { claim: other(n / 2), work: false })],
+    ['every turn blocked after work, another reason each time', 30, (n: number) => ({ claim: other(n) })], // a turn of a minute and a rest of a minute: 30
   ] as const) {
     const { tasks, turns, prompts } = await play(t, 60, act, undefined, undefined, 500);
     const idle = longestIdle(turns, 60);
     t.diagnostic(`${name}: order turns ${tasks.length}, longest idle ${idle.toFixed(2)} min`);
-    // a turn of a minute and a rest of a minute make 30 an hour when every turn ends blocked
-    assert.ok(tasks.length >= (name === 'every turn blocked after work' ? 30 : 40) && idle <= 2, `${name}: ${tasks.length} turns, longest idle ${idle}`);
-    if (name === 'every turn blocked after work') assert.match(prompts[1]!, /last task on it ended as blocked(: "the pipe tile at -156, 101 cannot be placed"| \(the newest report above\))\. Try another way or another step of the order, not the same call again\./);
+    assert.ok(tasks.length >= least && idle <= 2, `${name}: ${tasks.length} turns, longest idle ${idle}`);
+    if (least === 30) assert.match(prompts[1]!, /last task on it ended as blocked(: "no rocket fuel"| \(the newest report above\))\. Try another way or another step of the order, not the same call again\./);
   }
 });
 
-test('one hour, the lead silent: an order that is never met costs no more turns, and other work goes on', async (t) => {
+test('one hour, the lead silent: the same block after a little work each time backs off all the same', async (t) => {
+  const { tasks, turns } = await play(t, 60, () => ({ claim: BLOCKED }), undefined, undefined, 500);
+  const idle = longestIdle(turns, 60);
+  t.diagnostic(`order turns ${tasks.length}, longest idle ${idle.toFixed(2)} min`);
+  assert.ok(tasks.length <= 10 && idle <= 2, `${tasks.length} turns, longest idle ${idle}`);
+});
+
+test('one hour, the lead silent: an order that is never met gets at most 9 turns, and other work goes on', async (t) => {
   const { tasks, others, turns, orderTurns } = await play(t, 60, () => ({ claim: BLOCKED, work: false }), undefined, undefined, 500);
   const idle = longestIdle(turns, 60);
   t.diagnostic(`order turns ${tasks.length} at ${tasks.map((x) => x.toFixed(0))} (${orderTurns.length}), other turns ${others.length}, longest idle ${idle.toFixed(2)} min`);
-  assert.ok(tasks.length <= BEFORE_NEVER, `order turns ${tasks.length}`);
+  assert.ok(tasks.length <= MOST_NEVER, `order turns ${tasks.length}`);
   assert.ok(others.length >= 40 && idle <= 2, `other turns ${others.length}, longest idle ${idle}`);
 });
 
-test('the rest after blocked grows 1, 2, 5, 10 minutes while nothing is done, and work sets it back', async (t) => {
-  const { orderTurns } = await play(t, 40, (n) => ({ claim: BLOCKED, work: n === 1 || n === 6 }), undefined, undefined, 500);
+test('the rest after blocked grows 1, 2, 5, 10 minutes; work sets it back only with another reason', async (t) => {
+  // task 1 and 6 do work with the same reason, from task 7 on the reason is another one, and task 7 does work
+  const { orderTurns } = await play(t, 70, (n) => ({ claim: n < 7 ? BLOCKED : other(0), work: n === 1 || n === 6 || n === 7 }), undefined, undefined, 500);
   const gaps = orderTurns.slice(1).map(([from], i) => from - orderTurns[i]![1]);
   t.diagnostic(gaps.map((x) => x.toFixed(2)).join(' '));
-  for (const [i, min] of [1, 2, 5, 10, 10, 1, 2].entries()) assert.ok(gaps[i]! >= min - 0.001 && gaps[i]! < min + 0.6, `rest ${i + 1}: ${gaps[i]}`);
+  for (const [i, min] of [1, 2, 5, 10, 10, 10, 1, 2, 5].entries()) assert.ok(gaps[i]! >= min - 0.001 && gaps[i]! < min + 0.6, `rest ${i + 1}: ${gaps[i]}`);
 });
 
 test('a lead order that arrives during a rest starts within a minute', async (t) => {
