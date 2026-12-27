@@ -82,6 +82,8 @@ const GHOST_KINDS = 6;
 
 /** Magazines a leg between Nauvis and this planet used on cargo-ship, fewest and most measured (27 Dec 2026). Fewest decides what provably does not last. */
 export const LEG_MAGAZINES: Record<string, readonly [number, number]> = { vulcanus: [150, 170], fulgora: [240, 310] };
+/** Magazines a ship with a plate inserter makes a minute from iron-plate in its hub (PLATES_BETTER), and the minutes of a leg (95 to 140 s measured). */
+export const MADE_A_MINUTE = 12, LEG_MINUTES = 2;
 /** go_anyway with this min_magazines: losing the ship is accepted. No ordinary order carries it. */
 export const LOSE_SHIP = 1;
 export type Leg = { from: string; to: string; least: number; most: number };
@@ -1158,13 +1160,22 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
         if (below.load && load && away && !o.goAnyway && !cutOff && loadLeft(load) && !holds(ready, now.at, need).length)
           refusals.push(`a silo on ${now.at} loads a rocket for this ship, and it is waited for. When it has not come in ${loadLeft(load)} s, the same stops with start true let the ship go without it (${LOAD_TICKS / 60} s without growth of the load, ${LOAD_LATEST / 60} s in all); go_anyway true at once`);
         // Flying straight home is always allowed: over a planet without a silo waiting only costs more.
-        if (need.known && now.at !== null && away && !(now.at !== HOME && next.planet === HOME) && (o.goAnyway || !holds(ready, now.at, need).length)) short(now.at);
+        const planets = given.map((x) => x.planet), homeOnly = (to: string): boolean => now.at !== HOME && to === HOME;
+        if (need.known && now.at !== null && away && !homeOnly(next.planet) && (o.goAnyway || !holds(ready, now.at, need).length)) short(now.at, planets);
+        // Where it stands named first: it leaves by itself once that stop is over, for the planets named after.
+        if (need.known && now.at !== null && !away && (o.start === true || o.dryRun)) {
+          const k = Math.max(0, planets.indexOf(now.at)), round = [...planets.slice(k), ...planets.slice(0, k)], to = round.find((p) => p !== now.at);
+          if (to && !homeOnly(to)) short(now.at, round, next);
+        }
       }
     };
-    const short = (from: string): void => {
-      const legs = legsToLoad(from, given.map((x) => x.planet), (p) => noSupply(p, need)), plates = Math.floor((stock[PLATE] ?? 0) / 4), have = ready.hub_magazines + plates;
+    /** stays: the stop it waits at first. One that itself waits for enough magazines, and lets it go with no fewer, is safe with any number on board. */
+    const short = (from: string, planets: string[], stays?: Shown): void => {
+      const legs = legsToLoad(from, planets, (p) => noSupply(p, need)), inHub = need.plates ? Math.floor((stock[PLATE] ?? 0) / 4) : 0;
+      const plates = Math.min(inHub, legs.length * LEG_MINUTES * MADE_A_MINUTE), have = ready.hub_magazines + plates;
       const total = (k: 'least' | 'most'): number => legs.reduce((n, l) => n + l[k], 0), needed = total('least'), most = total('most'), end = legs.at(-1)?.to;
-      const aboard = `${have} magazines aboard${plates ? ` (${ready.hub_magazines} in the hub, ${plates} from iron-plate)` : ''}`, way = legs.map((l) => `${l.from} to ${l.to} ${l.least}`).join(', ');
+      if (stays && magazinesOf(stays) >= needed && !stays.sinks && !stays.other?.some((x) => x.startsWith('or '))) return;
+      const aboard = `${have} magazines aboard${plates ? ` (${ready.hub_magazines} in the hub, ${plates} made from iron-plate on the way)` : ''}`, way = legs.map((l) => `${l.from} to ${l.to} ${l.least}`).join(', ');
       if (have >= needed) {
         if (have < most) thin = `the magazines may not last: ${aboard}, up to ${most} were measured for ${way.replace(/ \d+/g, '')}`;
         return;
@@ -1173,7 +1184,12 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       let used = 0;
       const dry = legs.find((l) => (used += l.least) > have)!;
       const send = noSupply(from, need) ? `name ${HOME} as the first stop, nothing can be sent up over ${from}` : `send up ${most - have} ${MAGAZINES[0]} with launch_rocket from a silo on ${from}`;
-      refusals.push(`the magazines do not last: ${aboard}, at least ${needed} are needed until it can load again${end && !noSupply(end, need) ? ` over ${end}` : ''} (${way}), it runs dry on the way from ${dry.from} to ${dry.to}; ${send}. Only to lose the ship on purpose: go_anyway true with min_magazines ${LOSE_SHIP}`);
+      // Where the hub gains magazines, more plates than the legs have time for can close the gap by waiting.
+      const gain = need.per_minute[from]?.magazines ?? 0, gap = needed - have;
+      const wait = ready.hub_magazines + inHub < needed || have >= ready.hub_magazines + inHub ? ''
+        : gain > 0 ? `. Or wait: iron-plate needs time to become magazines, about ${Math.ceil(gap / gain)} minutes here over ${from}, then call again`
+        : `. The iron-plate on board needs time, and waiting over ${from} does not gain magazines: its guns use more than it makes`;
+      refusals.push(`the magazines do not last: ${aboard}, at least ${needed} are needed until it can load again${end && !noSupply(end, need) ? ` over ${end}` : ''} (${way}), it runs dry on the way from ${dry.from} to ${dry.to}; ${send}${wait}. Only to lose the ship on purpose: go_anyway true with min_magazines ${LOSE_SHIP}`);
     };
     decide();
     if (o.dryRun || (!stops.length && !o.hold)) {

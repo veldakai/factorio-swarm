@@ -1831,12 +1831,42 @@ test('go_anyway does not send a ship out whose magazines cannot last to the next
   assert.equal((await platformGo(fake(options(630)).h, ask)).ok, true);
   assert.equal((await platformGo(fake(options(629)).h, ask)).ok, false);
   assert.match((await platformGo(fake(options(700)).h, ask)).note!, /the magazines may not last: 700 magazines aboard, up to 790/);
-  assert.equal((await platformGo(fake({ ...options(528), cargo: [['iron-plate', 408, 5]] }).h, ask)).ok, true);
+  // Plates count only for what the legs have time for: 24 a leg.
+  const plates = (hub: number, n: number) => platformGo(fake({ ...options(hub), cargo: [['iron-plate', n, 20]] }).h, ask);
+  assert.equal((await plates(560, 408)).ok, true);
+  for (const [hub, n] of [[528, 40], [528, 408], [150, 2000]]) assert.equal((await plates(hub, n)).ok, false, `${hub}, ${n}`);
+  assert.match((await plates(150, 2000)).reason!, /222 magazines aboard \(150 in the hub, 72 made from iron-plate on the way\).*iron-plate on board needs time, and waiting over vulcanus does not gain magazines/);
+  assert.doesNotMatch((await plates(528, 40)).reason!, /needs time/);
+  const home = await platformGo(fake({ ...options(150), at: 'nauvis', stops: [FACTS, BACK], cargo: [['iron-plate', 2000, 20]] }).h, ask);
+  assert.match(home.reason!, /iron-plate needs time to become magazines, about 41 minutes here over nauvis/);
   const gamble = fake(options(528)), lost = await platformGo(gamble.h, { ...ask, minMagazines: LOSE_SHIP });
   assert.deepEqual([lost.ok, lost.started], [true, true], lost.reason);
   assert.ok(gamble.s.stops.every((x) => x.conditions.every((c) => c.item !== MAG || c.count! > LOSE_SHIP)));
   // Straight home is never refused.
   assert.equal((await platformGo(fake(options(20)).h, { stops: [NAUVIS, VULCANUS], start: true, goAnyway: true })).ok, true);
+});
+
+test('where the ship stands named first does not let it out later with too few magazines', async () => {
+  const options = (hub: number): Options => ({ thruster: CARGO, places: ALL_THREE, at: 'vulcanus', stops: [BACK, FACTS], automatic: true, current: 1, hub, fullTank: true, wires: WIRED });
+  const ask = { stops: [{ planet: 'vulcanus', wait_seconds: 1 }, FULGORA, NAUVIS], start: true };
+  for (const goAnyway of [true, false]) {
+    const f = fake(options(528)), r = await platformGo(f.h, { ...ask, goAnyway });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, /528 magazines aboard, at least 630 are needed/);
+    assert.deepEqual([f.s.history, f.s.automatic, f.s.stops], [[], true, [BACK, FACTS]]);
+    const full = await platformGo(fake(options(900)).h, { ...ask, goAnyway });
+    assert.equal(full.ok, true, full.reason);
+  }
+  // The stop itself waits for enough, or the plan only comes home.
+  const waits = fake(options(528)), held = await platformGo(waits.h, { stops: [{ planet: 'vulcanus', item: MAG, count: 900 }, FULGORA, NAUVIS], start: true, goAnyway: true });
+  assert.equal(held.ok, true, held.reason);
+  assert.equal(held.stops![0].magazines ?? held.stops![0].count, 900);
+  const home = await platformGo(fake({ ...options(100), at: 'nauvis', stops: [FACTS, BACK] }).h, { stops: [NAUVIS, FULGORA], start: true });
+  assert.doesNotMatch(home.reason ?? '', /do not last/);
+  const back = await platformGo(fake(options(100)).h, { stops: [{ planet: 'vulcanus', wait_seconds: 1 }, NAUVIS], start: true, goAnyway: true });
+  assert.equal(back.ok, true, back.reason);
+  const gamble = await platformGo(fake(options(528)).h, { ...ask, goAnyway: true, minMagazines: LOSE_SHIP });
+  assert.equal(gamble.ok, true, gamble.reason);
 });
 
 test('a ship over Fulgora with 200 magazines is let home', async () => {
