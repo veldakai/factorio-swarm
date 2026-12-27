@@ -3058,9 +3058,11 @@
         {
           "id": "pad-takes-ship-cargo-1",
           "title": "Landing pad takes cargo meant for another planet out of the waiting ship; go_anyway does not lift its hold",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "fourth review: record wipe only after a real cargo check"
+          "note": "fourth review: record wipe only after a real cargo check",
+          "loadable": true,
+          "loadableAt": "510981a9cec9446dfdecdd2bf3005464813b59fb"
         },
         {
           "id": "mine-pole-choice-1",
@@ -3141,6 +3143,15 @@
           "note": "reviewing NOW orders get the stronger model",
           "loadable": true,
           "loadableAt": "d601bb92c74befbd7109ebdce05be0d84546e9cd"
+        },
+        {
+          "id": "look-says-gone-1",
+          "title": "look_at and look_by_hand say nothing is there though a gun and lasers stand",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "second review of fixes since 96de08ea",
+          "loadable": true,
+          "loadableAt": "510981a9cec9446dfdecdd2bf3005464813b59fb"
         }
       ]
     },
