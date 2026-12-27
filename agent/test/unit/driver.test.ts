@@ -306,7 +306,7 @@ test('stay mode: an order comes before mending, a second one does not wait for t
   assert.match(prompts[0]!, /this order[^\n]*first/);
   assert.match(prompts[1]!, /this order[^\n]*second/);
   assert.equal(which.filter((x) => x === 'first').length, 3, 'in 26 minutes');
-  assert.ok(prompts.filter((p) => p.includes('Build the turret again.')).length <= 3, 'a rebuild job beside open orders: once in 10 minutes');
+  assert.ok(prompts.filter((p) => p.includes('Build the turret again.')).length > 3, 'a rebuild job beside orders that rest after a block: at its normal pace');
   assert.equal(which.filter((x) => x === 'second').length, 3);
   assert.equal(texts[0], 'p1 NOW a1: first');
 });
