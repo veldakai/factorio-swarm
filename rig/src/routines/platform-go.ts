@@ -20,7 +20,7 @@ import { SLOTS_LUA, type Slot } from './request-window.ts';
 import { pickSignal, takeWire } from './wire.ts';
 import type { Player } from '../player.ts';
 
-export const PLATFORM_GO = { name: 'platform_go', version: 13 } as const;
+export const PLATFORM_GO = { name: 'platform_go', version: 14 } as const;
 /** A plan with facts and latest times over both planets is some 15 conditions, 3 s each, twice that on a loaded machine. */
 export const GO_SECONDS = 180;
 /** A turret with fewer magazines than this keeps the platform from departing. */
@@ -1054,6 +1054,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     ready.jammed = !!full;
     if (o.start) res.hub_cargo = Object.fromEntries(Object.entries(stock).filter(([n]) => !(CRITICAL_SPARES as readonly string[]).includes(n)));
     if (full || hurt.length) res.warning = [full, hurtText(hurt, stock['repair-pack'] ?? 0)].filter(Boolean).join('. ');
+    // What hangs in the drop slots has not gone down, and leaves with the ship.
+    const hung = (o.dryRun || o.start) && now.at !== null ? Object.entries(totals(inHub?.drop ?? [])).map(([n, k]) => `${k} ${n}`).join(', ') : '';
+    if (hung) res.warning = [res.warning, `the drop slots still hold ${hung}: not gone down to ${now.at} yet, a ship that leaves takes them along`].filter(Boolean).join('. ');
     ready.hub_magazines = res.hub_magazines = sum(stock, MAGAZINES);
     if (ship) res.layout = ship.name;
     const requests = wired ? await readAsked(h) : [];
