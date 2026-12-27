@@ -8,6 +8,7 @@ import type { Bridge } from './bridge.ts';
 import { beltsStood, mendBelts, withMend, type Stood } from './routines/belt-guard.ts';
 import { areaWords, AREAS_BUILD_MS, boxInAreas, demolisherAreas } from './demolishers.ts';
 import { query, CHARTED } from './senses.ts';
+import { FLUID_LUA } from './fluid-lua.ts';
 import type { Pos, Box } from './senses.ts';
 
 export type Dir = 'north' | 'east' | 'south' | 'west';
@@ -277,6 +278,36 @@ export async function protos(b: Bridge, names: string[]): Promise<Record<string,
 
 const CAN_PLACE = `local P = game.get_player(A.player)
 ${CHARTED}local out = {}
+${FLUID_LUA}-- a pipe the game refuses on a free tile: the two fluids it would join there, as alt mode shows them on the neighbours
+local function mixes(c)
+  local t = prototypes.entity[c.name] and prototypes.entity[c.name].type
+  if t ~= 'pipe' and t ~= 'pipe-to-ground' then return end
+  local x, y = c.position.x, c.position.y
+  local tile = P.surface.get_tile(math.floor(x), math.floor(y))
+  if tile.prototype.fluid then return end -- water: the plain refusal
+  local first
+  for _, e in ipairs(P.surface.find_entities_filtered{force = P.force, area = {{x - 5, y - 5}, {x + 5, y + 5}}}) do
+    if e.type ~= 'entity-ghost' and e.fluids_count > 0 and shown(e) then
+      for _, box in ipairs(boxes(e)) do
+        for _, k in ipairs(box.conns) do
+          local at = k.target_position
+          if box.fluid and k.connection_type == 'normal' and at and math.abs(at.x - x) < 0.1 and math.abs(at.y - y) < 0.1 then
+            -- a pipe-to-ground opens to one side only, the way it faces
+            local dx, dy = k.position.x - x, k.position.y - y
+            local from = math.abs(dx) > math.abs(dy) and (dx > 0 and 4 or 12) or (dy > 0 and 8 or 0)
+            if t == 'pipe' or from == c.direction then
+              local pipe = e.type == 'pipe' or e.type == 'pipe-to-ground'
+              local who = pipe and 'pipe' or ((box.flow or k.flow_direction) == 'output' and 'output' or 'input') .. ' of ' .. e.name
+              local said = box.fluid .. ' (' .. who .. ' at ' .. e.position.x .. ',' .. e.position.y .. ')'
+              if first and first.fluid ~= box.fluid then return 'would join ' .. first.said .. ' and ' .. said end
+              first = first or {fluid = box.fluid, said = said}
+            end
+          end
+        end
+      end
+    end
+  end
+end
 local function known(c) -- the whole footprint is on the map
   local p = prototypes.entity[c.name]
   local cb = p and p.collision_box
@@ -304,7 +335,9 @@ for i, c in ipairs(A.list) do
       if #hit > 0 then why = table.concat(hit, ', ') end
     end
   end
-  out[i] = {ok, why or false}
+  local mix
+  if not ok and not why then mix = mixes(c) end
+  out[i] = {ok, why or false, false, mix}
   end
 end
 return helpers.table_to_json(out)`;
@@ -346,14 +379,21 @@ return 'false'`;
 
 export const upgradeHint = (old: string, item: string): string => `${old} stands there: use upgrade with "${item}" to swap it where it stands`;
 
+/** The words for a click that put nothing down, from what canPlace says about the spot. A pipe that would join two fluids says so,
+ *  and not "not placed": nothing is retried and no water or reach is guessed for it. */
+export function notPlaced(why: { blockedBy?: string; uncharted?: boolean; mixes?: string } | undefined): string {
+  if (why?.mixes) return why.mixes;
+  return `not placed (blocked or out of reach)${why?.uncharted ? `: ${NOT_CHARTED}` : why?.blockedBy ? `: ${why.blockedBy} in the way` : ''}`;
+}
+
 /** What the build cursor would show at each place: green (ok) or red, and the names of what the player would see in the way when red.
  *  A place on uncharted land is not asked about at all: uncharted. One in the area of a living demolisher is red too, though the game
  *  would allow it: guarded, in words (a character may stand there). */
-export async function canPlace(b: Bridge, player: string, list: { name: string; position: Pos; direction: Facing }[]): Promise<{ ok: boolean; blockedBy?: string; uncharted?: boolean; guarded?: string }[]> {
+export async function canPlace(b: Bridge, player: string, list: { name: string; position: Pos; direction: Facing }[]): Promise<{ ok: boolean; blockedBy?: string; uncharted?: boolean; guarded?: string; mixes?: string }[]> {
   if (!list.length) return [];
-  const r: [boolean, string | false, true?][] = await query(b, CAN_PLACE, { player, list: list.map((c) => ({ name: c.name, position: c.position, direction: DIR_NUM[c.direction] })) });
+  const r: [boolean, string | false, boolean?, string?][] = await query(b, CAN_PLACE, { player, list: list.map((c) => ({ name: c.name, position: c.position, direction: DIR_NUM[c.direction] })) });
   const guarded = await guardedPlaces(b, player, list.map((c) => (c.name === 'character' ? undefined : c)));
-  return r.map(([ok, why, uncharted], i) => (guarded[i] ? { ok: false, blockedBy: guarded[i], guarded: guarded[i] } : ok ? { ok } : uncharted ? { ok, uncharted } : { ok, blockedBy: why || undefined }));
+  return r.map(([ok, why, uncharted, mixes], i) => (guarded[i] ? { ok: false, blockedBy: guarded[i], guarded: guarded[i] } : ok ? { ok } : uncharted ? { ok, uncharted } : mixes ? { ok, mixes } : { ok, blockedBy: why || undefined }));
 }
 
 /** For each thing that would lie in the area of a living demolisher, some of it or all: the area in words (demolishers.ts). surface: where the body was just seen. */

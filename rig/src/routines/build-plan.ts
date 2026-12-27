@@ -504,7 +504,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
       const turret = i.direction && !o.noTurn ? solid.find((x) => x.faces !== undefined && (DIR_NUM[i.direction!] - x.faces) % 8 !== 0
         && Math.abs(x.position.x - i.position.x) < 0.6 && Math.abs(x.position.y - i.position.y) < 0.6) : undefined;
       const why = green[k].uncharted ? NOT_CHARTED : green[k].guarded ? `it lies in ${green[k].guarded}` : turret ? flipOnly(turret.name, turret.faces!, i.direction!) : solid.length ? (solid[0].up ? upgradeHint(solid[0].name, i.name) : `${solid[0].name} at ${at(solid[0].position)} in the way`) : s.water ? 'water in the way'
-        : natural.length ? null : s.type === 'mining-drill' ? 'no ore under it that this drill mines' : green[k].blockedBy ? `${green[k].blockedBy} in the way` : 'the game does not allow it there';
+        : green[k].mixes ? green[k].mixes! : natural.length ? null : s.type === 'mining-drill' ? 'no ore under it that this drill mines' : green[k].blockedBy ? `${green[k].blockedBy} in the way` : 'the game does not allow it there';
       if (why) { problem(i, why); blocked.push(i); return; }
       under.set(i.index, natural);
       for (const t of natural) trees.set(`${t.name}@${t.position.x},${t.position.y}`, t);

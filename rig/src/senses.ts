@@ -4,6 +4,7 @@
 // from their own screen, map or GUIs (own surface, charted chunks, own inventory and force).
 import type { Bridge } from './bridge.ts';
 import { parseGps } from './chat-text.ts';
+import { FLUID_LUA } from './fluid-lua.ts';
 import { WHY_LUA, type Why } from './inserter-why.ts';
 import { LIES_LUA, UNFILLED_LUA, type Lies, type Unfilled } from './request-why.ts';
 
@@ -394,8 +395,9 @@ export type Hovered = {
    */
   electric?: { connected: boolean; charge?: number };
   fluid?: { name: string; amount: number }; // pipes, pipe-to-ground, tanks, fluid turrets: what is in them
-  /** Machines with fluid boxes: the arrows alt mode draws. pipe_tile is the middle of the tile a pipe must stand on to join. */
-  fluid_connections?: { flow: string; fluid?: string; pipe_tile: Pos; joined?: string }[];
+  /** Machines with fluid boxes: the arrows alt mode draws. pipe_tile is the middle of the tile a pipe must stand on to join, side the
+   *  side of the machine it lies on. With a recipe set, flow and fluid are the recipe's, also for an empty box. */
+  fluid_connections?: { flow: string; fluid?: string; side?: string; pipe_tile: Pos; joined?: string }[];
   /** Inserters: what stands where the arrows point (the tile it takes from and the one it puts into); no name means empty ground. */
   ends?: { pickup: InserterEnd; drop: InserterEnd };
   /** Inserters that stand: why, when a player can see it (inserter-why.ts). */
@@ -441,7 +443,7 @@ end
 
 export type InserterEnd = { position: Pos; name?: string; type?: string; ghost?: true };
 
-export const HOVERED = PRE + FILTER_LUA + WHY_LUA + UNFILLED_LUA + LIES_LUA + `
+export const HOVERED = PRE + FILTER_LUA + WHY_LUA + UNFILLED_LUA + LIES_LUA + FLUID_LUA + `
 local e = P.selected
 if not e then return '{}' end
 local t = e.type
@@ -550,26 +552,16 @@ if t == 'pipe' or t == 'pipe-to-ground' or t == 'storage-tank' then
   local f = e.get_fluid(1)
   if f then fluid = {name = f.name, amount = math.floor(f.amount)} end
 elseif e.fluids_count > 0 then
-  local of = {input = {}, output = {}} -- the recipe's fluids, in the order of the machine's boxes
-  local r = t == 'assembling-machine' and e.get_recipe()
-  if r then
-    for _, i in ipairs(r.ingredients) do if i.type == 'fluid' then table.insert(of.input, i.name) end end
-    for _, p in ipairs(r.products) do if p.type == 'fluid' then table.insert(of.output, p.name) end end
-  end
-  if t == 'mining-drill' and e.mining_target then
-    for _, p in ipairs(e.mining_target.prototype.mineable_properties.products or {}) do if p.type == 'fluid' then of.output[1] = p.name end end
-  end
-  local nth = {input = 0, output = 0}
-  for i = 1, e.fluids_count do
-    local conns, held, counted = e.get_fluid_box_pipe_connections(i), e.get_fluid(i), false
-    -- nil for a storage without a fluid box: a fluid turret's internal buffer
-    for _, c in ipairs(conns or {}) do
-      local way = c.flow_direction
+  for _, box in ipairs(boxes(e)) do
+    for _, c in ipairs(box.conns) do
       if c.connection_type == 'normal' and c.target_position then
-        if nth[way] and not counted then nth[way] = nth[way] + 1 counted = true end
+        local side
+        if c.position then
+          local dx, dy = c.target_position.x - c.position.x, c.target_position.y - c.position.y
+          side = math.abs(dx) > math.abs(dy) and (dx > 0 and 'east' or 'west') or (dy > 0 and 'south' or 'north')
+        end
         ports = ports or {}
-        ports[#ports + 1] = {flow = way, fluid = (held and held.name) or (nth[way] and of[way][nth[way]]) or nil,
-          pipe_tile = c.target_position, joined = c.target and c.target.name or nil}
+        ports[#ports + 1] = {flow = box.flow or c.flow_direction, fluid = box.fluid, side = side, pipe_tile = c.target_position, joined = c.target and c.target.name or nil}
       end
     end
   end

@@ -24,7 +24,7 @@ import { shortfall, missingText, missingFix, partialText, scrapOn, gridIndexes, 
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
 import { aboutRange, FEW_SINGLES, clickPlan, firstBatch, planGive, planTransfer, waitsForAll, type ClickPlan, type Give, type Slot, type Way as TransferWay } from './transfer-plan.ts';
 import { fullText, isModule, moduleRefusal, moduleRoom, readModuleFit } from './module-slots.ts';
-import { DIR_NUM, DIRS, dirOf, facingName, pressesFor, turnTo, turnsFor, type Facing, canPlace, guardedPlaces, NOT_CHARTED, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
+import { DIR_NUM, DIRS, dirOf, facingName, pressesFor, turnTo, turnsFor, type Facing, canPlace, guardedPlaces, NOT_CHARTED, notPlaced, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
 
 /** How often an input call may read whether the player is alive (ms). */
 const LIFE_EVERY_MS = 1000;
@@ -1971,9 +1971,8 @@ export class Player {
     if (!opts.keepCursor) { await this.clearCursor(); this.hand = null; }
     if (!used.held && standing.length) return { ok: false, reason: `occupied by an existing ${entity}`, entity: standing[0] };
     if (!r.held) {
-      const why = await canPlace(this.bridge, this.name, [{ name: entity, position: pos, direction: want ?? 'north' }]).catch(() => []);
-      const blocked = why[0]?.uncharted ? `: ${NOT_CHARTED}` : why[0]?.blockedBy ? `: ${why[0].blockedBy} in the way` : '';
-      return { ok: false, reason: `not placed (blocked or out of reach)${blocked}` };
+      const why = await canPlace(this.bridge, this.name, [{ name: entity, position: pos, direction: want ?? (known === null ? 'north' : dirOf(known) ?? 'north') }]).catch(() => []);
+      return { ok: false, reason: notPlaced(why[0]) };
     }
     let placed = r.value[0];
     if (want) {

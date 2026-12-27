@@ -1,6 +1,6 @@
 ---
 name: fulgora-base
-version: 3
+version: 4
 description: "Load when you stand on Fulgora, or pack for it: the first base there step by step, up to electromagnetic science and the silo for the way home; lightning, power for the dark, cargo of three rockets."
 applies: starter-base-60, builder
 ---
@@ -38,7 +38,7 @@ All else comes out of scrap. **Every load**: as soon as the ship is overhead, `o
 - accumulator makers.
 - heavy oil and light oil (heavy-oil: offshore-pump on the oil sea, no pumpjack); refined concrete: put 160 iron-stick into the chest at -58.5, 88.5.
 - `mall_cell` electromagnetic-plant at x -87.5, y 52.5, target 4: opened by 50 cast holmium-plate.
-- electromagnetic plants, electrolyte pipes. electrolyte: electromagnetic-plant (no chemical-plant), from stone, heavy-oil, holmium-solution.
+- electromagnetic plants, electrolyte pipes. electrolyte: electromagnetic-plant (no chemical-plant), from stone, heavy-oil, holmium-solution. `look_at` shows which side of a plant takes which fluid: lay pipes from the plant's connection outward.
 - science pack, opened by the first supercapacitor: electrolyte and holmium-solution (both fluid), supercapacitor, accumulator; no light oil (superconductor takes it). Packs lie at -75.5, 72.5.
 - Before giving a step up over a recipe, `look_recipe`.
 ## D. Power, then home
