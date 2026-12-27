@@ -55,6 +55,7 @@ import { buildCoalFeed, COAL_FEED, FEED_MAX_SECONDS, MAX_BOILERS, MAX_DRILLS, MI
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
+import { HAND } from '../../rig/src/craft-why.ts';
 import type { RateCheck } from './goals.ts';
 import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, PLATFORM_WAIT_SECONDS, type Waiter } from './filler.ts';
 import { upkeepHandsOf } from './upkeep.ts';
@@ -711,6 +712,35 @@ export const lookResearch: Tool = {
   input_schema: schema({ refresh }, []),
   async run(h, i) {
     return seen(await h.looks.research({ refresh: i.refresh as boolean | undefined }), (v) => ({ research: v }));
+  },
+};
+
+/** Self-recycling and unbarrelling give an item back and are no way to make it; scrap-recycling is where Fulgora's things come from. */
+const givesBack = (name: string): boolean => (name.endsWith('-recycling') && name !== 'scrap-recycling') || /^empty-.+-barrel$/.test(name);
+
+/** The recipes that make one item or fluid, from the game's data: what the Factoriopedia shows. It reads no game state. */
+export const lookRecipe: Tool = {
+  name: 'look_recipe',
+  description:
+    'Look up how an item or fluid is made, as the Factoriopedia shows it: every recipe that makes it, the machines that can run it, the ingredients and products with amounts (fluid: true marks a fluid) and the craft seconds at speed 1. ' +
+    'Use it before you give a step up over a recipe. It lists recipes only, not what is mined or pumped, and not whether a recipe is researched (look_technologies).',
+  input_schema: schema({ item: { type: 'string', description: 'Exact item or fluid name, for example "holmium-plate" or "electrolyte".' } }, ['item']),
+  effect: 'read',
+  async run(_h, i) {
+    const { recipes, machines, resources, tiers } = loadGameData(), item = String(i.item);
+    const all = Object.values(recipes), makes = (r: (typeof all)[number]) => r.results.some((p) => p.name === item);
+    const known = item in tiers || Object.values(resources).some((r) => r.results.some((p) => p.name === item)) || all.some((r) => makes(r) || r.ingredients.some((p) => p.name === item));
+    if (!known) return { ok: false, reason: 'no item or fluid of that name', fix: 'give the exact name with hyphens, for example "holmium-plate"' };
+    const amounts = (list: (typeof all)[number]['ingredients']) => list.map((p) => ({ name: p.name, amount: Math.round(p.amount * 1000) / 1000, ...(p.fluid ? { fluid: true } : {}) }));
+    const found = all.filter((r) => makes(r) && !givesBack(r.name)).map((r) => ({
+      recipe: r.name,
+      made_in: [
+        ...Object.values(machines).filter((m) => m.categories.some((c) => r.categories.includes(c))).map((m) => m.name),
+        ...(r.categories.some((c) => HAND.has(c)) && !r.ingredients.some((p) => p.fluid) ? ['your own hands (craft)'] : []),
+      ],
+      ingredients: amounts(r.ingredients), products: amounts(r.results), seconds: r.time,
+    }));
+    return { ok: true, item, recipes: found, ...(found.length ? {} : { note: 'no recipe makes it: it is mined, pumped, gathered or grown' }) };
   },
 };
 
@@ -2764,7 +2794,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   // Shadows the module's tool, so the list below needs no wrapper on its own line (that line is shared with other items).
   const repairTool = fromSafeSide(plainRepair());
   return new ToolRegistry().add(...[
-    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, findOnMap, lookPatchRichness, lookCrafting, lookResearch,
+    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, findOnMap, lookPatchRichness, lookCrafting, lookResearch, lookRecipe,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(robotsReach(walkingFirst(rotate, REACH_WHYS)), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(robotsReach(pickUpEntity), { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildLayoutTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(wireTool, REACH_WHYS)), robotsTool(),
     walkingFirst(openEntity, REACH_WHYS, WALK_FIRST_MAX_TILES, true), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,

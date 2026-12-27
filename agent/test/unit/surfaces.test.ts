@@ -450,6 +450,8 @@ test('what the model reads: nothing on Nauvis; the planet, the platform with wha
   w.now(HOME);
   assert.equal(w.news(), 'You are back on Nauvis.');
   assert.match(awayText(VULCANUS), /never walk to them/);
+  assert.match(awayText(VULCANUS), /You stand on Vulcanus\. Coordinates in an order, a plan or a message are on the planet it names for them, or on Vulcanus when it names none for them/);
+  assert.doesNotMatch(awayText(VULCANUS), /are on Nauvis unless/);
 });
 
 const fuel = { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } as const;

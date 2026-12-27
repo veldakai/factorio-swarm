@@ -34,12 +34,13 @@ All else comes out of scrap. **Every load**: as soon as the ship is overhead, `o
 ## C. Science
 `build_layout` fulgora-science with `dry_run` true lists the missing parts. `craft` them from the sort chests into the storage-chest; keep pipe-to-ground in your bag, only you lay it. Then for each group `from` its name, `groups` 1. The tool sets requests and limits too: call it again while `settings` has `not_set`. By hand is only what stands here:
 - two more roboports: one after the other.
-- holmium: machines (foundry of rocket 2), then holmium: pipes.
+- holmium: machines (foundry of rocket 2), then holmium: pipes. holmium-plate takes holmium-solution: a foundry or an assembling-machine-2 or 3.
 - accumulator makers.
-- heavy oil and light oil; refined concrete: put 160 iron-stick into the chest at -58.5, 88.5.
+- heavy oil and light oil (heavy-oil: offshore-pump on the oil sea, no pumpjack); refined concrete: put 160 iron-stick into the chest at -58.5, 88.5.
 - `mall_cell` electromagnetic-plant at x -87.5, y 52.5, target 4: opened by 50 cast holmium-plate.
-- electromagnetic plants, electrolyte pipes.
-- science pack, opened by the first supercapacitor. Packs lie at -75.5, 72.5.
+- electromagnetic plants, electrolyte pipes. electrolyte: electromagnetic-plant (no chemical-plant), from stone, heavy-oil, holmium-solution.
+- science pack, opened by the first supercapacitor: electrolyte and holmium-solution (both fluid), supercapacitor, accumulator; no light oil (superconductor takes it). Packs lie at -75.5, 72.5.
+- Before giving a step up over a recipe, `look_recipe`.
 ## D. Power, then home
 - `mall_cell` efficiency-module at x -87.5, y 59.5, target 80. `insert_into` 3 in each drill, recycler, electromagnetic plant and the foundry: 78. Never dark again.
 - `craft` rocket-silo. From rocket 3: 200 electric-engine-unit, 200 steel-plate. From the base: 800 steel-plate, 1000 concrete, 200 processing-unit, 100 pipe.

@@ -10,7 +10,7 @@ Build it right once: every input by belt or pipe, every output taken away. Numbe
 
 ## Order
 
-1. Pumpjacks on crude, refineries (recipe basic-oil-processing: **petroleum gas only**), power for both.
+1. Pumpjacks on crude, refineries (recipe basic-oil-processing: **petroleum gas only**), power for both. This holds for Nauvis; on Fulgora heavy-oil comes from an offshore-pump.
 2. Plastic, its output into a chest until red circuits stand.
 3. Red circuits (with green circuits and cable), then steel and engines.
 4. Sulfur (needs water too), last the blue pack and its labs.

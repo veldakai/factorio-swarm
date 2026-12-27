@@ -15,14 +15,17 @@ const title = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
 export const placeName = (p: Place): string =>
   (p.platform === undefined ? title(p.surface) : `the space platform ${JSON.stringify(p.platform)}, ${p.over ? `which stands over ${title(p.over)}` : 'which is on its way'}`);
 
-const HOME_PLACES = 'Positions in the owner\'s orders to all, in plans and in messages are on Nauvis unless they name another surface or the line beside an order says otherwise: never walk to them from here.';
+/** Which planet coordinates belong to. here: the planet stood on; none aboard a platform. */
+const places = (here?: string): string =>
+  `${here ? `You stand on ${here}.` : 'You stand on no planet.'} Coordinates in an order, a plan or a message are on the planet it names for them${here ? `, or on ${here} when it names none for them` : ''}, unless the line beside an order says otherwise. ` +
+  'A planet named in one sentence holds for the places it is said of, not for every step. Places meant for another planet: never walk to them from here.';
 
 /** What the model reads in each task while it is not on Nauvis. has: whether it has this tool. */
 export function awayText(p: Place, has: (tool: string) => boolean = () => false): string {
-  if (p.platform === undefined) return `You are on ${placeName(p)}, not on Nauvis. What you know, claim and ask for on the board is of ${title(p.surface)} only; board_message reaches the others. ${HOME_PLACES}`;
+  if (p.platform === undefined) return `You are on ${placeName(p)}, not on Nauvis. What you know, claim and ask for on the board is of ${title(p.surface)} only; board_message reaches the others. ${places(title(p.surface))}`;
   const can = [has('platform_look') ? 'look at it (platform_look)' : '', has('platform_build') ? 'order things built (platform_build: the hub builds them)' : '', 'answer in chat and on the board',
     p.over ? `drop to ${title(p.over)}${has('drop_to_planet') ? ' (drop_to_planet)' : ''}` : '', has('wait_until') ? 'wait until it stands over the planet you want (wait_until platform)' : 'wait'].filter(Boolean);
-  return `You are aboard ${placeName(p)}. There is no walking, mining, crafting for the base or building by hand here. You can ${can.join(', ')}. An order to travel to a planet is done when you stand on it, not when you are aboard. board_message reaches the others, board_request only who is aboard with you. With nothing to do, call finish_task: you wait without being asked, and an order still open goes on when the platform arrives over a planet. ${HOME_PLACES}`;
+  return `You are aboard ${placeName(p)}. There is no walking, mining, crafting for the base or building by hand here. You can ${can.join(', ')}. An order to travel to a planet is done when you stand on it, not when you are aboard. board_message reaches the others, board_request only who is aboard with you. With nothing to do, call finish_task: you wait without being asked, and an order still open goes on when the platform arrives over a planet. ${places()}`;
 }
 
 const PLANETS = ['nauvis', 'vulcanus', 'gleba', 'fulgora', 'aquilo'];
