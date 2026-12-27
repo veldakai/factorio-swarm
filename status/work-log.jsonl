@@ -2081,3 +2081,5 @@
 {"at":"2026-12-27T07:01:47.585Z","item":"nest-guard-after-death-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"close remaining ways back to a death beside a nest"}
 {"at":"2026-12-27T07:03:27.223Z","item":"nest-guard-after-death-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of round two"}
 {"at":"2026-12-27T07:05:10.559Z","item":"nest-guard-after-death-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"allowed() sees client-remembered worms"}
+{"at":"2026-12-27T07:09:53.573Z","item":"shore-shallow-water-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"shore finds pump places at shallow water"}
+{"at":"2026-12-27T07:11:34.005Z","item":"shore-shallow-water-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing shore water detection"}

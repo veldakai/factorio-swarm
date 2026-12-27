@@ -3314,14 +3314,29 @@
         {
           "id": "nest-guard-after-death-1",
           "title": "walk_to lets the second identical call into a nest: kit died 4 times on gleba 27 Dec 06:43 to 06:50 fetching the bag beside a nest",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "allowed() sees client-remembered worms"
+          "note": "allowed() sees client-remembered worms",
+          "loadable": true,
+          "loadableAt": "ad1c584bc8976d65afdb780353d3008135a8afdc"
         },
         {
           "id": "shore-shallow-water-1",
           "title": "look_shore and setup_power see shallow water (gleba): 3,161 pump places round kit's base, tool said none",
           "state": "doing",
+          "changed": "2026-12-27",
+          "note": "reviewing shore water detection"
+        },
+        {
+          "id": "blocked-belt-fuel-lane-1",
+          "title": "Belt-blocked alarm: a full fuel lane beside a moving ore lane is no jam; before a feeder is removed, look at what it feeds (row y 116 dark 05:05 to 07:01)",
+          "state": "todo",
+          "changed": "2026-12-27"
+        },
+        {
+          "id": "rate-goal-closes-on-rate-1",
+          "title": "An order with a rate goal closes only on a 10-minute rate, not on a store (p11134 closed at 06:15, blue fell to 38 at 06:32)",
+          "state": "todo",
           "changed": "2026-12-27"
         }
       ]
