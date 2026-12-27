@@ -3537,9 +3537,25 @@
         {
           "id": "blocked-store-check-1",
           "title": "A block or failed order over a missing item is answered with where the item lies or what makes it",
+          "state": "done",
+          "changed": "2026-12-27",
+          "note": "landed 04a0049..143c23b; reviewed (accept with fixes), fix 88c52714 read by the lead; unit tests only",
+          "loadable": true,
+          "loadableAt": "143c23bfbe746397393cd81a2616d6c9a763a631"
+        },
+        {
+          "id": "order-close-1",
+          "title": "Done or failed on an order of the lead is a proposal until the lead confirms",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "review fixes: executable advice, step guard, whole-item matching"
+          "note": "agent reports on lead orders become proposals"
+        },
+        {
+          "id": "recipe-lookup-1",
+          "title": "Tool: recipe lookup (machine, inputs, fluids); Fulgora playbook facts; surface in whereabouts",
+          "state": "doing",
+          "changed": "2026-12-27",
+          "note": "look_recipe tool, Fulgora playbook and whereabouts text"
         }
       ]
     },

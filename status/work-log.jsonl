@@ -2139,3 +2139,5 @@
 {"at":"2026-12-27T20:17:59.761Z","item":"blocked-store-check-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ad96a937"}
 {"at":"2026-12-27T20:19:04.127Z","item":"blocked-store-check-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of ad96a937: accept with fixes"}
 {"at":"2026-12-27T20:19:36.220Z","item":"blocked-store-check-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review fixes: executable advice, step guard, whole-item matching"}
+{"at":"2026-12-27T20:39:57.725Z","item":"order-close-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"agent reports on lead orders become proposals"}
+{"at":"2026-12-27T20:41:26.400Z","item":"recipe-lookup-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"look_recipe tool, Fulgora playbook and whereabouts text"}
