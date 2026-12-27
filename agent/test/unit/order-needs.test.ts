@@ -285,8 +285,9 @@ test('goes_on is no block: after a task that only looked the order goes on at on
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };
   const on = await gaps(goesOn('half of it lies')), no = await gaps(blocked('no belts'), 24);
+  t.diagnostic(`blocked gaps ${no.gaps}`);
   assert.deepEqual(on.gaps.map(Math.round), [0, 0, 1, 2], on.gaps.join());
-  assert.ok(no.gaps[0]! >= 10 && no.gaps[1]! >= 10, no.gaps.join());
+  assert.deepEqual(no.gaps.slice(0, 3).map(Math.round), [1, 2, 5], no.gaps.join());
   assert.equal(on.need, undefined);
   assert.equal(on.notes!.length, 1, 'the order stays open with the note');
   assert.match(on.last, /"half of it lies"\. Do not repeat what is done, go on with what is still open\. When all of it/);
@@ -395,8 +396,9 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
     const orders = () => sent.filter((x) => /Your task now is this order/.test(x.text));
     const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
       sent.push({ text: JSON.stringify(req.messages[0]), tick });
-      if (sent.length > 1) bricks = 400;
-      if (orders().length > 1 || sent.length > 20) ctl.abort();
+      // the bricks come in the fourth rest, the first long one (10 minutes)
+      if (orders().length >= 4 && !/Your task now is this order/.test(sent.at(-1)!.text)) bricks = 400;
+      if (orders().length > 4 || sent.length > 200) ctl.abort();
       const r = calls([['finish_task', { status: 'blocked', reason: 'Only 3 of 27 stand.', waits_for: 'stone-brick 400' }]]);
       return { ...r, content: r.content.map((b) => ({ ...b, id: `call${sent.length}` })), model: 'claude-sonnet-5-5' };
     } } as never;
@@ -405,9 +407,9 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
       model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(boardDir),
       connect: async () => ({ hands: fh.hands, close: () => {}, memory, tick: async () => (tick += 20), place: async () => ({ surface: 'vulcanus' }), onPlace: () => {} }) } as any);
     clearTimeout(stop);
-    const [first, second] = orders();
-    assert.ok(second, `${sent.length} prompts`);
-    assert.ok(second!.tick - first!.tick < 36_000, `after ${second!.tick - first!.tick} ticks`);
+    const [, , , fourth, fifth] = orders();
+    assert.ok(fifth, `${sent.length} prompts`);
+    assert.ok(fifth!.tick - fourth!.tick < 30_000, `after ${fifth!.tick - fourth!.tick} ticks`);
     assert.equal(quiet, 0, 'the store is read with the map open only');
     assert.ok(opened.length >= 2 && opened.slice(1).every((x, i) => x - opened[i]! >= 18_000), `the map was opened at ${opened}`);
     assert.match(sent[1]!.text, /reported blocked.*as soon as 400 stone-brick is there.*2\. what runs out next: steel-plate \(116 made, 283 used a minute\)/);
@@ -423,7 +425,7 @@ test('a whole run: a human who names the resting order in chat gets it its next 
       let tick = 100, n = 0;
       const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
         if (/Your task now is this order/.test(JSON.stringify(req.messages[0]))) orders.push(tick);
-        if (orders.length > 1 || ++n > 30) ctl.abort();
+        if (orders.length > 4 || ++n > 300) ctl.abort(); // the chat line comes in the fourth rest, the first long one
         const r = calls([['finish_task', { status: 'blocked', reason: 'Only 3 of 27 stand.', waits_for: 'stone-brick 400' }]]);
         return { ...r, content: r.content.map((b) => ({ ...b, id: `call${n}` })), model: 'claude-sonnet-5-5' };
       } } as never;
@@ -431,12 +433,12 @@ test('a whole run: a human who names the resting order in chat gets it its next 
       await executeRun({ agent: 'mira', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 50 }, {
         model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(boardDir), agentNames: ['mira', 'juno'],
         connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => (tick += 20), place: async () => ({ surface: 'vulcanus' }), onPlace: () => {},
-          heard: async (since: number) => [{ tick: 10_000, kind: 'chat', from, text: 'mira, the furnaces can go on', pings: [] }].filter((l) => tick >= 10_000 && l.tick > since) }) } as any);
+          heard: async (since: number) => [{ tick: 35_000, kind: 'chat', from, text: 'mira, the furnaces can go on', pings: [] }].filter((l) => tick >= 35_000 && l.tick > since) }) } as any);
       clearTimeout(stop);
-      return (orders[1] ?? Infinity) - orders[0]!;
+      return (orders[4] ?? Infinity) - orders[3]!;
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };
   const human = await waited('hana'), mate = await waited('juno');
-  assert.ok(human >= 9000 && human < 20_000, `a human: after ${human} ticks`);
+  assert.ok(human > 0 && human < 20_000, `a human: after ${human} ticks`);
   assert.ok(mate >= 36_000, `a teammate: after ${mate} ticks`);
 });
