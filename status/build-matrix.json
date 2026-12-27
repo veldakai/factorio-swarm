@@ -3521,7 +3521,7 @@
           "title": "Research duty: a mention is not an order; never front a research whose packs are at 0",
           "state": "doing",
           "changed": "2026-12-27",
-          "note": "research duty: wishes only when asked, no front for packs at 0"
+          "note": "review fixes: order parsing, dry-pack fallback, hysteresis, shared backoff"
         },
         {
           "id": "order-first-1",
