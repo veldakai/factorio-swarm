@@ -1,7 +1,7 @@
 ---
 name: gleba-base
-version: 4
-description: "Load when you stand on Gleba, or pack for it: the first base there step by step, from rocket loads and landing to agricultural science made by machines and shipped home; a cell for build_plan, what rots, pentapods, usual faults."
+version: 5
+description: "Load when you stand on Gleba, or pack for it: the first base there step by step, from rocket loads and landing to agricultural science made by machines and shipped home; a cell for base_layout, what rots, pentapods, usual faults."
 applies: starter-base-60, builder
 ---
 # The first base on Gleba (2.1.28)
@@ -65,7 +65,7 @@ A tree gives 50 fruits every 5 minutes: 60 packs need 4 cells, 11 yumako-tree an
 3. `craft` 75 jellynut-processing: 300 jelly, after 4 minutes 300 spoilage. `craft` 10 nutrients-from-spoilage: opens the biochamber. Keep 200 spoilage.
 4. `craft` 80 firearm-magazine: 20 for the nest, 60 for the 12 gun-turret, 5 each. `craft` piercing-rounds-magazine, count 15: 30 of the 60 become better. `take_from` the steel-chest 500 stone, `craft` 10 landfill.
 5. **Eggs**: 4 gun-turret and 20 magazines to the small nest (gleba-spawner-small, 100 health, only wrigglers). Turrets 15 tiles off on dry ground, 4 magazines each, 4 in your gun; when no wriggler comes any more `fight` the nest (`clear_nest` is for biters). Walk over the 1 to 3 eggs. **They hatch after 15 minutes**: straight home. You need two, one for E, one to breed. **Only one?** Shoot another small nest. None near: `craft` and `place` E with the one before it hatches, fetch the second (big nests have stompers), then start the rounds with 10 new nutrients from the other 100 spoilage.
-6. `craft` 10 nutrients-from-spoilage, at once 1 biochamber: it takes 5, the other 5 are the first fuel. `place` it as E of the cell, water to it, run it by hand as below. Then `craft` 5 biochamber: N, M, J, B, S.
+6. `base_layout` gleba-science-cell, find true: take a place `at`. `craft` 10 nutrients-from-spoilage, at once 1 biochamber: it takes 5, the other 5 are the first fuel. `place` it as E, at `at`+(5,3) facing south, water to it, run it by hand as below. Then `craft` 5 biochamber: N, M, J, B, S.
 7. The cell. 100 bioflux open the pack; N makes the rest of the 500 nutrients.
 8. Hands off for ten minutes. Then stop the eggs (What rots): without a silo packs rot.
 
@@ -88,15 +88,30 @@ A tree gives 50 fruits every 5 minutes: 60 packs need 4 cells, 11 yumako-tree an
 | substation, 2 | 18 | 18 x 18 | in the cell, joined to a big or medium one |
 
 Between two kinds the shorter wire counts. Engines, drill and cell must be one net: `look_at` the drill and an inserter.
+## Build the cell with base_layout
+**Not yet tried in a game.** `base_layout` gleba-science-cell, group cell: find true, then `dry_run` true, then false. It places everything in the tables below, with the belt, recipes, directions and filters. Call it again after 100 bioflux: it sets the recipe of S. Then by hand, places from the anchor `at`:
+| Step | Call | At |
+|-|-|-|
+| requests | `chest_request` requester-chest, radius 0: yumako 50 | (0,-6) |
+| | jellynut 20 | (8,-6) |
+| | bioflux 20 | (-3,-6); (8,6) |
+| limit | `limit_chest` passive-provider-chest, slots "1" | (5,-6) |
+| water | `look_at` E and the boiler: `route_pipe` fluid water from the pump to the pipe_tile each names for water | E about (6,5); boiler (14,1) |
+| boiler | `insert_into` boiler rocket-fuel or spoilage until the belt feeds it | (16,0.5) |
+| guns | `insert_into` gun-turret firearm-magazine, count 10 | (1.5,3.5); (1.5,5.5) |
+| robots | `insert_into` roboport logistic-robot, count 6 | (-1.5,3.5) |
+| fuel | `insert_into` biochamber nutrients, count 20 | (-3,-3); (1,-3); (5,-3); (9,-3); (9,3) |
+| egg | `put_in_slot` biochamber pentapod-egg, input slot 1 | (5,3) |
+
 ## The cell: 10 to 18 packs a minute (untried)
-Dry ground, 23 x 13 tiles. `build_plan`, `dry_run` true first, then `route_belt` fast-transport-belt from -3.5, 0.5 to 13.5, 0.5.
+Dry ground, 23 x 13 tiles. For reference. Places here and below are `at` + (place - 0.5 in x and in y); the belt runs from -3.5, 0.5 to 13.5, 0.5.
 | biochamber | At | Recipe | Its work |
 |-|-|-|-|
 | N | -2.5, -2.5 | nutrients-from-bioflux | first on the belt, south lane |
 | M | 1.5, -2.5 | yumako-processing | mash into B |
 | B | 5.5, -2.5 | bioflux | `limit_chest` its provider chest to 1 slot |
 | J | 9.5, -2.5 | jellynut-processing | jelly into B |
-| E | 5.5, 3.5, direction south | pentapod-egg | eggs onto the north lane; water at 4.5, 5.5 |
+| E | 5.5, 3.5, direction south | pentapod-egg | eggs onto the north lane; water at its port (`look_at`) |
 | S | 9.5, 3.5 | agricultural-science-pack | takes the eggs E leaves |
 
 | fast-inserter carries | `set_filter` whitelist | At |
@@ -124,12 +139,12 @@ Dry ground, 23 x 13 tiles. `build_plan`, `dry_run` true first, then `route_belt`
 | passive-provider-chest | 5.5, -5.5; 10.5, 6.5 |
 | steel-chest | 2.5, -5.5; 10.5, -5.5 |
 | substation | -4, 2; 13, -2 |
-| roboport | 0, 9 |
+| roboport | -1, 4 |
 | boiler, north | 16.5, 1 |
 | steam-engine, north | 16.5, -2.5 |
 | gun-turret, for eggs that hatch | 2, 4; 2, 6 |
 
-- Water: from the pump to boiler 1, to the boiler of the cell, to E. Start: 20 nutrients by hand into each biochamber, one egg into E as above. Until towers run put the fruit into the chests.
+- Water: from the pump to boiler 1 too. Until towers run put the fruit into the chests.
 - More: the same cell again, one rocket and 6 eggs each.
 ## What rots
 | Item | Minutes | Becomes |

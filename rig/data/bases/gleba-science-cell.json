@@ -1,0 +1,99 @@
+{
+  "name": "gleba-science-cell",
+  "planet": "gleba",
+  "about": "A cell for agricultural science packs on dry Gleba ground, 23 x 13, untried in a game. x, y: tiles from the middle of the anchor tile, which is the belt's fifth tile from the west. An inserter's direction is the side it takes from; base_layout sets the filters. Chest requests, the limit of the bioflux chest, water, fuel, the first nutrients and egg are by hand: playbook gleba-base",
+  "game": "2.1.28",
+  "unlock": {
+    "agricultural-science-pack": "make 100 bioflux, the cell does that; then the same call again"
+  },
+  "anchors": {
+    "cell": {
+      "is": "the fifth tile of the belt from its west end",
+      "choose": "x -5 to 17, y -6 to 6 free of water",
+      "find": {
+        "free": [
+          -5,
+          -6,
+          17,
+          6
+        ]
+      }
+    }
+  },
+  "stages": [
+    {
+      "id": "A",
+      "name": "science cell",
+      "groups": [
+        {
+          "name": "cell",
+          "anchor": "cell",
+          "rows": [
+            {"name":"biochamber","x":-3,"y":-3,"direction":"north","recipe":"nutrients-from-bioflux"},
+            {"name":"biochamber","x":1,"y":-3,"direction":"north","recipe":"yumako-processing"},
+            {"name":"biochamber","x":5,"y":-3,"direction":"north","recipe":"bioflux"},
+            {"name":"biochamber","x":9,"y":-3,"direction":"north","recipe":"jellynut-processing"},
+            {"name":"biochamber","x":5,"y":3,"direction":"south","recipe":"pentapod-egg"},
+            {"name":"biochamber","x":9,"y":3,"direction":"north","recipe":"agricultural-science-pack","later":true},
+            {"name":"fast-inserter","x":-3,"y":-1,"direction":"south","filters":["nutrients"]},
+            {"name":"fast-inserter","x":1,"y":-1,"direction":"south","filters":["nutrients"]},
+            {"name":"fast-inserter","x":4,"y":-1,"direction":"south","filters":["nutrients"]},
+            {"name":"fast-inserter","x":9,"y":-1,"direction":"south","filters":["nutrients"]},
+            {"name":"fast-inserter","x":6,"y":1,"direction":"north","filters":["nutrients","pentapod-egg"]},
+            {"name":"fast-inserter","x":8,"y":1,"direction":"north","filters":["nutrients","pentapod-egg"]},
+            {"name":"fast-inserter","x":-2,"y":-1,"direction":"north","filters":["spoilage"]},
+            {"name":"fast-inserter","x":6,"y":-1,"direction":"north","filters":["spoilage"]},
+            {"name":"fast-inserter","x":5,"y":1,"direction":"south","filters":["spoilage"]},
+            {"name":"fast-inserter","x":10,"y":1,"direction":"south","filters":["spoilage"]},
+            {"name":"fast-inserter","x":2,"y":-5,"direction":"south","filters":["yumako-seed","spoilage"]},
+            {"name":"fast-inserter","x":10,"y":-5,"direction":"south","filters":["jellynut-seed","spoilage"]},
+            {"name":"fast-inserter","x":-4,"y":-1,"direction":"north","filters":["nutrients"]},
+            {"name":"fast-inserter","x":3,"y":-3,"direction":"west","filters":["yumako-mash"]},
+            {"name":"fast-inserter","x":7,"y":-3,"direction":"east","filters":["jelly"]},
+            {"name":"fast-inserter","x":5,"y":-5,"direction":"south","filters":["bioflux"]},
+            {"name":"fast-inserter","x":8,"y":5,"direction":"south","filters":["bioflux"]},
+            {"name":"fast-inserter","x":-3,"y":-5,"direction":"north","filters":["bioflux"]},
+            {"name":"fast-inserter","x":4,"y":1,"direction":"south","filters":["pentapod-egg"]},
+            {"name":"fast-inserter","x":10,"y":5,"direction":"north","filters":["agricultural-science-pack"]},
+            {"name":"fast-inserter","x":0,"y":-5,"direction":"north","filters":["yumako"]},
+            {"name":"fast-inserter","x":8,"y":-5,"direction":"north","filters":["jellynut"]},
+            {"name":"fast-inserter","x":14,"y":0,"direction":"west","filters":["spoilage","pentapod-egg"]},
+            {"name":"requester-chest","x":0,"y":-6},
+            {"name":"requester-chest","x":8,"y":-6},
+            {"name":"requester-chest","x":-3,"y":-6},
+            {"name":"requester-chest","x":8,"y":6},
+            {"name":"passive-provider-chest","x":5,"y":-6},
+            {"name":"passive-provider-chest","x":10,"y":6},
+            {"name":"steel-chest","x":2,"y":-6},
+            {"name":"steel-chest","x":10,"y":-6},
+            {"name":"substation","x":-4.5,"y":1.5},
+            {"name":"substation","x":12.5,"y":-2.5},
+            {"name":"roboport","x":-1.5,"y":3.5},
+            {"name":"boiler","x":16,"y":0.5,"direction":"north"},
+            {"name":"steam-engine","x":16,"y":-3,"direction":"north"},
+            {"name":"gun-turret","x":1.5,"y":3.5},
+            {"name":"gun-turret","x":1.5,"y":5.5},
+            {"name":"fast-transport-belt","x":-4,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":-3,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":-2,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":-1,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":0,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":1,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":2,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":3,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":4,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":5,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":6,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":7,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":8,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":9,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":10,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":11,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":12,"y":0,"direction":"east"},
+            {"name":"fast-transport-belt","x":13,"y":0,"direction":"east"}
+          ]
+        }
+      ]
+    }
+  ]
+}
