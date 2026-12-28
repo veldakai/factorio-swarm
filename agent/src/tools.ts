@@ -1564,10 +1564,12 @@ export const routePipeTool = (interrupted?: () => Promise<boolean>): Tool => cha
     `Lay a pipe for water, oil or another fluid from one tile to another over charted land (up to ${PIPE_MAX_RUN} tiles). It goes mostly underground with pipe-to-ground pairs, passes under belts, buildings and other fluids\' pipes, goes round what it cannot pass, and lays no plain pipe beside anything with a fluid box except at the two ends; a plain pipe on an end tile is joined only when it is a lone stub (empty or of the same fluid, beside no other pipe or tank and at most one machine port for that fluid). ` +
     'The ends are the free tiles beside the fluid connections: look_at the pumpjack or machine, fluid_connections gives each pipe_tile with its way in or out and its fluid. ' +
     'With dry_run true it only says needs (pipe, pipe-to-ground), tunnels (the pairs it would place), missing in your bag and the iron plates. Call it again with the same ends to finish or repair a run. ' +
+    'With fluid (a fluid name) the line is for that fluid: standing pipes, pipe-to-ground, tanks and machine ports holding or set to it may be tapped, passed beside and ended on, and a line joined to such a port is extended; every other fluid stays foreign. ' +
     'Returns from_end and to_end: what each end joined and the fluid in the pipe; an empty joined means that end tile is beside no connection. Fails with "the last tile X,Y is taken" or "no way for a pipe", each naming what stands in the way, or "the bag is short of".',
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first pipe tile.' }, from_y: { type: 'number', description: 'World y of it.' },
     to_x: { type: 'number', description: 'World x of the last pipe tile.' }, to_y: { type: 'number', description: 'World y of it.' },
+    fluid: { type: 'string', description: 'The fluid the line carries, as its name (water, holmium-solution), to tap or extend a standing line of it; empty text for none.' },
     dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
   }),
   routine: { name: ROUTE_PIPE.name, version: ROUTE_PIPE.version },
@@ -1576,7 +1578,7 @@ export const routePipeTool = (interrupted?: () => Promise<boolean>): Tool => cha
   deadlineSeconds: () => PIPE_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
   watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
-    const r = await layPipe(routeHands(h), { from: { x: i.from_x as number, y: i.from_y as number }, to: { x: i.to_x as number, y: i.to_y as number }, dryRun: i.dry_run === true, ...ctx });
+    const r = await layPipe(routeHands(h), { from: { x: i.from_x as number, y: i.from_y as number }, to: { x: i.to_x as number, y: i.to_y as number }, dryRun: i.dry_run === true, ...(typeof i.fluid === 'string' && i.fluid ? { fluid: i.fluid } : {}), ...ctx });
     const { failed, already, cleared, ...rest } = r;
     return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), already_there: already, ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed) } as ToolResult;
   },

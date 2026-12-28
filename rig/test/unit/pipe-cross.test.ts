@@ -177,5 +177,5 @@ test('no way between foreign lines: the blocking pipes are named, with a next st
   const w = world(new Map(ring), walls, P(0, 0));
   const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -12), dryRun: true });
   assert.ok(!r.ok, JSON.stringify(r));
-  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12\. Blocking: (pipe at -?\d+,-?\d+ \(water\)(, )?){1,4}\. Next: take up or move those pieces, or choose another end$/);
+  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12\. Blocking: (pipe at -?\d+,-?\d+ \(water\)(, )?){1,4}\. Next: take up or move those pieces, or choose another end\. If this line is to carry that fluid, call again with fluid set to it$/);
 });

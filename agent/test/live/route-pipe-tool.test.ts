@@ -29,7 +29,7 @@ test('route_pipe lays 30 tiles through the guarded hands', async () => {
     P.insert{name = 'pipe', count = 20} P.insert{name = 'pipe-to-ground', count = 10} return true`);
   await new Promise((r) => setTimeout(r, 1500));
   const tool = guardTools(defaultTools({ interrupted: async () => false }), new Board(dir), p.name).get('route_pipe')!;
-  const r = await callTool(tool, hands, { from_x: o.x + 2.5, from_y: o.y + 0.5, to_x: o.x + 32.5, to_y: o.y + 0.5, dry_run: false }, { limitMs: 200_000 });
+  const r = await callTool(tool, hands, { from_x: o.x + 2.5, from_y: o.y + 0.5, to_x: o.x + 32.5, to_y: o.y + 0.5, fluid: '', dry_run: false }, { limitMs: 200_000 });
   assert.equal(r.result.ok, true, JSON.stringify(r.result));
   const n = await truth(`return #P.surface.find_entities_filtered{name = {'pipe', 'pipe-to-ground'}, area = {{${o.x}, ${o.y}}, {${o.x + 34}, ${o.y + 1}}}}`);
   assert.equal(n, Object.values(r.result.needs as Record<string, number>).reduce((a, b) => a + b, 0));

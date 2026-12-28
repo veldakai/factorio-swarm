@@ -339,3 +339,77 @@ test('another end is never of another fluid: a nearer port, a tile a foreign pip
   assert.match((fed as any).reason, /the last tile 21,40 is taken/);
   assert.doesNotMatch((fed as any).reason, /to_x 20.5, to_y 40.5/);
 });
+
+// ---------- a fluid named: standing lines of it are tapped and extended ----------
+
+const SOL = 'holmium-solution';
+/** An empty feed line from 0,0 west into the port of a plant, and a standing line of the solution at 10,0 and east of it. */
+function feed() {
+  const w = world();
+  w.machines.push({ name: 'electromagnetic-plant', x0: -5, y0: -1, x1: -3, y1: 1, conns: [{ at: P(-2, 0), fluid: SOL }] });
+  for (let x = -2; x <= 0; x++) w.at.set(`${x},0`, { name: 'pipe', d: 0 });
+  w.pipes(SOL, P(10, 0), P(11, 0), P(12, 0));
+  return w;
+}
+const TAP = { from: P(0, 0), to: P(10, 0), fluid: SOL };
+
+test('without a fluid the feed line joined to a port is refused, with the hint', async () => {
+  const w = feed(), r = await layPipe(w.h, { from: TAP.from, to: TAP.to, build: w.builder(999) });
+  assert.ok(!r.ok && /electromagnetic-plant holding holmium-solution at -3,0, which is not of this line.*call again with fluid set to it$/.test(r.reason), JSON.stringify(r));
+});
+
+test('with the fluid the start line joined to its port is extended onto the standing pipe of it', async () => {
+  const w = feed(), r = await layPipe(w.h, { ...TAP, build: w.builder(999) });
+  assert.ok(r.ok && !r.next, JSON.stringify(r));
+  assert.ok(w.at.size > 6, JSON.stringify([...w.at]));
+});
+
+test('with the fluid a way ends beside a standing pipe of it and joins', async () => {
+  const w = world();
+  w.pipes(SOL, P(11, 0), P(12, 0));
+  const r = await layPipe(w.h, { ...TAP, build: w.builder(999) });
+  assert.ok(r.ok && !r.next && w.at.has('10,0'), JSON.stringify(r));
+});
+
+test('with the fluid a standing pipe-to-ground of it is ended on at its mouth', async () => {
+  const w = world();
+  w.at.set('10,0', { name: 'pipe-to-ground', d: 12, fluid: SOL });
+  const r = await layPipe(w.h, { ...TAP, build: w.builder(999) });
+  assert.ok(r.ok && !r.next && w.at.has('9,0'), JSON.stringify(r));
+  const had = w.at.size, again = await layPipe(w.h, { ...TAP, build: w.builder(999) });
+  assert.ok(again.ok && w.at.size === had, JSON.stringify(again));
+});
+
+test('with the fluid a pipe of another fluid in the way still refuses and is named', async () => {
+  const w = feed();
+  for (const t of [P(10, -1), P(10, 1), P(13, 0)]) w.pipes('water', t);
+  w.pipes(SOL, P(10, 0));
+  w.walls.add('9,0');
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(9, -3), fluid: SOL, dryRun: true });
+  w.walls.add('8,-3'); w.walls.add('10,-3'); w.walls.add('9,-4'); w.pipes('water', P(9, -2));
+  const no = await layPipe(w.h, { from: P(0, 0), to: P(9, -3), fluid: SOL, build: w.builder(999) });
+  assert.ok(r.ok && !no.ok && /Blocking: pipe at 9,-2 \(water\)/.test(no.reason) && !/fluid set to it/.test(no.reason), JSON.stringify([r, no]));
+});
+
+test('with the fluid a port of another fluid at an end, and an empty pipe of another line, are refused', async () => {
+  const w = world();
+  w.machines.push({ name: 'chemical-plant', x0: 11, y0: -1, x1: 13, y1: 1, conns: [{ at: P(10, 0), fluid: 'water' }] });
+  const port = await layPipe(w.h, { ...TAP, build: w.builder(999) });
+  assert.ok(!port.ok && /takes or gives water at 10,0/.test(port.reason) && w.at.size === 0, JSON.stringify(port));
+  const e = world();
+  for (const t of [P(10, 0), P(11, 0), P(12, 0)]) e.at.set(key(t), { name: 'pipe', d: 0 });
+  const empty = await layPipe(e.h, { ...TAP, build: e.builder(999) });
+  assert.ok(!empty.ok && /the pipe on the last tile 10,0 is joined to/.test(empty.reason) && e.at.size === 3, JSON.stringify(empty));
+});
+
+for (const [what, second, hint] of [['one fluid', 'water', true], ['two fluids', 'light-oil', false]] as const) {
+  test(`no way past pipes of ${what}: the hint is ${hint ? 'said' : 'left out'}`, async () => {
+    const w = world();
+    for (const t of ['29,0', '31,0', '30,1', '30,-1']) w.walls.add(t);
+    w.pipes('water', P(30, 3));
+    w.pipes(second, P(30, -3));
+    const r = await layPipe(w.h, { from: P(0, 0), to: P(30, 0), dryRun: true });
+    assert.ok(!r.ok && /Blocking: /.test(r.reason), JSON.stringify(r));
+    assert.equal(/call again with fluid set to it$/.test((r as any).reason), hint, (r as any).reason);
+  });
+}

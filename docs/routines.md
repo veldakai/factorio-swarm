@@ -15,7 +15,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 7 | working; unit and live tests pass (see below) |
 | `long_belt` | 2 | working; unit tests pass and live runs over 1000 tiles of natural ground (see [long_belt](#long_belt)) |
-| `route_pipe` | 5 | working; unit and live tests pass (see below) |
+| `route_pipe` | 6 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_mine` | 2 | working with electric drills (unit and one live test); big drills: unit tests only, not yet built in a game (see below) |
 | `move_drills` | 1 | working (`build_mine` with `move_empty`); unit and live tests pass on Nauvis and Vulcanus (2.1.28); see [move_drills](#move_drills) |
@@ -524,6 +524,18 @@ A plain pipe on an end tile is joined only when it is a lone stub: empty or of t
 fluid, and beside nothing but the line and at most one machine port that takes that fluid
 (or has none set). Another pipe, pipe-to-ground, tank, pump or second port beside it is a
 refusal that names it.
+
+With `fluid` named (optional in the routine, empty text for none in the tool; not yet run in the game), the line is for that
+fluid:
+
+| Standing thing | Treated as |
+|---|---|
+| Pipe, pipe-to-ground, tank or machine port holding or set to that fluid | Of the line: tapped, passed beside, ended on (a pipe-to-ground at its mouth). A start line joined to such a port is extended |
+| Anything of another fluid, and such a port on an end tile | Foreign: never joined, never passed beside with a plain pipe |
+| Empty piece | Of the line only when joined to the start tile, or a lone stub as above |
+
+Without `fluid`, a refusal whose named pieces all hold one fluid says to call again with it.
+
 Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 
 | Rule | Why |
