@@ -454,3 +454,28 @@ test('a pipe on a tile that pairs run under on both axes is taken, not "not char
   assert.equal(to(true).reason, 'the last tile 5,5 is taken');
   assert.match(to(false).reason, /tile 0,0 is not charted yet/);
 });
+
+test('shallow water and wetland (water_tile only) are not ground: a pair passes over, no part stands on them', { skip: !hasLua }, () => {
+  const rows: string[] = JSON.parse(execFileSync('lua', ['-'], { encoding: 'utf8', timeout: 10_000, input: `
+bit32 = {bor = function(a, b) local r, p = 0, 1 while a > 0 or b > 0 do if a % 2 + b % 2 > 0 then r = r + p end a, b, p = a // 2, b // 2, p * 2 end return r end}
+helpers = {table_to_json = function(rows) return '["' .. table.concat(rows, '","') .. '"]' end}
+local A = {player = 'a1', x = 0, y = 0, w = 10, h = 3, belt = 'transport-belt', under = 'underground-belt'}
+local force = {name = 'player', is_chunk_charted = function() return true end, is_chunk_visible = function() return true end}
+-- a stream of shallows two tiles wide: a player walks through, so only the water_tile layer finds it
+local s = {find_entities_filtered = function() return {} end, find_tiles_filtered = function(q)
+  local out = {}
+  if q.collision_mask == 'water_tile' then for x = 4, 5 do for y = 0, 2 do out[#out + 1] = {position = {x = x, y = y}} end end end
+  return out
+end}
+game = {get_player = function() return {surface = s, force = force} end}
+local function read()
+${GROUND}
+end
+io.write(read())` }));
+  const g = groundOf(0, 0, 10, 3);
+  rows.forEach((row, y) => [...row].forEach((c, x) => mark(g, P(x, y), parseInt(c, 36))));
+  assert.equal(routeBelt(P(0, 1), P(9, 1), g).ok, false);
+  const r = routeBelt(P(0, 1), P(9, 1), g, { underground: 4 }) as Route;
+  assert.equal(r.undergrounds, 1);
+  for (const e of r.entities) assert.ok(![4, 5].includes(Math.floor(e.x)), `${e.name} in the water at ${e.x},${e.y}`);
+});

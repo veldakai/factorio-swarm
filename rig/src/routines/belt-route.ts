@@ -14,7 +14,7 @@ import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
 import { besideSaid, endsBeside, KIND } from './base-plan.ts';
 import { buildPlan, IDLE_MS, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
-export const ROUTE_BELT = { name: 'route_belt', version: 7 } as const;
+export const ROUTE_BELT = { name: 'route_belt', version: 8 } as const;
 export const BELT = 'transport-belt', UNDER = 'underground-belt';
 
 // ---------- the grid ----------
@@ -365,6 +365,8 @@ local beside = {}
 local function isOwn(e) for _, p in ipairs(A.own or {}) do if p.x == math.floor(e.position.x) and p.y == math.floor(e.position.y) then return true end end return false end
 local function isEnd(x, y) for _, p in ipairs(A.ends or {}) do if p.x == x and p.y == y then return true end end return false end
 for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'player'}) do set(math.floor(t.position.x), math.floor(t.position.y), 1) end
+-- Shallow water and wetland let a player walk and nothing be built: they have water_tile only. A pair still passes over them.
+for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'water_tile'}) do set(math.floor(t.position.x), math.floor(t.position.y), 1) end
 for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'lava_tile'}) do set(math.floor(t.position.x), math.floor(t.position.y), 15) end
 local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true, character = true}
 local step = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
