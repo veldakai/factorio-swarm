@@ -2245,3 +2245,5 @@
 {"at":"2026-12-28T16:33:04.208Z","item":"fulgora-cell-layout-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"playbook: coverage, inlets, chest contents; refusal names each base's planet"}
 {"at":"2026-12-28T16:38:35.532Z","item":"fulgora-cell-layout-1","phase":"accepted","note":"review ACCEPT WITH FIXES; text fixes 959084c1 read by the lead, no re-review; lab run passed"}
 {"at":"2026-12-28T17:10:57.274Z","item":"pipe-route-fluid-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"route_pipe: optional fluid argument to tap and extend lines of that fluid"}
+{"at":"2026-12-28T17:19:48.447Z","item":"pipe-route-fluid-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing route_pipe fluid argument"}
+{"at":"2026-12-28T17:21:59.181Z","item":"pipe-route-fluid-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"route_pipe fluid: review fixes"}

@@ -3731,7 +3731,7 @@
           "title": "route_pipe: a named fluid lets the line tap and extend standing lines of that fluid",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "route_pipe: optional fluid argument to tap and extend lines of that fluid"
+          "note": "route_pipe fluid: review fixes"
         }
       ]
     },
