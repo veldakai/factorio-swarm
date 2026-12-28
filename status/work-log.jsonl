@@ -2168,3 +2168,5 @@
 {"at":"2026-12-28T02:36:37.825Z","item":"route-pipe-cross-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing pipe crossing: fluid mixing risk"}
 {"at":"2026-12-28T02:40:18.484Z","item":"order-withdrawn-text-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing order replacement text"}
 {"at":"2026-12-28T02:55:45.993Z","item":"ship-wait-conditions-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"schedule read and ship wait-condition tool"}
+{"at":"2026-12-28T03:12:41.328Z","item":"ship-wait-conditions-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ship_wait tool"}
+{"at":"2026-12-28T03:14:37.760Z","item":"ship-wait-conditions-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: pause during edits, stop-loss check, tool description"}

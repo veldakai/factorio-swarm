@@ -3620,7 +3620,7 @@
           "title": "An agent can read and change a ship's wait conditions at a stop (item count, time), like a player in the schedule window",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "schedule read and ship wait-condition tool"
+          "note": "review fixes: pause during edits, stop-loss check, tool description"
         }
       ]
     },
