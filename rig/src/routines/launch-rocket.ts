@@ -168,24 +168,30 @@ export function shownSilo({ parts, parts_needed, ...s }: SiloState): ShownSilo {
   return { ...s, ...(built(s.stage) ? { next_rocket_parts: `${parts} of ${parts_needed}` } : { parts, parts_needed }) };
 }
 
+const autoCall = (p: Pos): string => `silo_auto with x ${p.x}, y ${p.y}, on "true"`;
+/** Puts the words about the box before everything else the answer says. */
+function sayOff(res: LaunchResult, off: string): void {
+  res.automatic = 'off';
+  if (res.reason !== undefined) res.reason = `${off}. ${res.reason}`;
+  else res.line = res.line ? `${off}. ${res.line}` : off;
+}
+
 /**
  * silo_auto unticked this silo's box so that it could be loaded by hand. After a launch the box is ticked again, with silo_auto's own
  * gesture. Where that did not happen the answer begins with OFF and the call; before a launch it stays off, a tick would trash the cargo.
  */
-async function boxAgain(h: LaunchHands, p: Pos, res: LaunchResult, stopped: boolean): Promise<void> {
-  const call = `silo_auto with x ${p.x}, y ${p.y}, on "true"`;
-  const flown = res.ok && res.launched;
-  const set = flown && !stopped ? await siloAuto(h, { at: p, on: true }) : undefined;
+async function boxAgain(h: LaunchHands, p: Pos, res: LaunchResult, clicked: boolean, stopped: boolean): Promise<void> {
+  const call = autoCall(p), off = `AUTOMATIC IS OFF on the silo at ${at(p)}`;
+  const set = res.launched && !stopped ? await siloAuto(h, { at: p, on: true }) : undefined;
   if (set?.automatic) {
     res.automatic = 'on again (silo_auto had unticked it for this launch)';
-    res.line = `${res.line}. Automatic requests of the silo are on again`;
+    const on = 'Automatic requests of the silo are on again';
+    res.line = res.line ? `${res.line}. ${on}` : on;
     return;
   }
-  const off = flown ? `AUTOMATIC IS OFF on the silo at ${at(p)}: call ${call}${set?.reason ? ` (it could not be ticked here: ${set.reason})` : ''}`
-    : `AUTOMATIC IS OFF on the silo at ${at(p)} (silo_auto unticked it): the launch by this tool ticks it again; if you give up on the launch, call ${call}, which moves cargo put in by hand into the silo's trash`;
-  res.automatic = 'off';
-  if (res.reason !== undefined) res.reason = `${off}. ${res.reason}`;
-  else res.line = res.line ? `${off}. ${res.line}` : off;
+  sayOff(res, res.launched ? `${off}: call ${call}${set?.reason ? ` (it could not be ticked here: ${set.reason})` : ''}`
+    : clicked ? `${off} (silo_auto unticked it): the launch was clicked and not confirmed, so it was not ticked again. When a look with dry_run shows the rocket gone, call ${call}`
+    : `${off} (silo_auto unticked it): the launch by this tool ticks it again; if you give up on the launch, call ${call}, which moves cargo put in by hand into the silo's trash`);
 }
 
 /** One line for a person: whether a rocket stands and what it carries, how far the one in work is, what is missing. */
@@ -737,7 +743,12 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
   }
   if (!stopped) await leave(); // a stopped call may send no input: its caller puts the view back
   if (Object.keys(put).length) res.put_in = put;
-  if (silo && wasUnticked(h, silo.position)) await boxAgain(h, silo.position, res, stopped);
+  if (silo && wasUnticked(h, silo.position)) await boxAgain(h, silo.position, res, clicked, stopped);
+  // Off with no memory of unticking it (a restart, another player): said, not ticked, someone may want it off.
+  else if (silo && (auto as Auto | null)?.on === false && (res.launched || clicked)) {
+    const p = silo.position, call = autoCall(p);
+    sayOff(res, `AUTOMATIC IS OFF on the silo at ${at(p)}: ${res.launched ? `to turn it on call ${call}` : `the launch was clicked and not confirmed. To turn it on, when a look with dry_run shows the rocket gone, call ${call}`}`);
+  }
   // The words before the lists: a reader who stops early has read what matters.
   const { ok, reason, line, next, ...rest } = res;
   return { ok, ...(reason === undefined ? {} : { reason }), ...(line === undefined ? {} : { line }), ...(next === undefined ? {} : { next }), ...rest };

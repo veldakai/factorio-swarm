@@ -2022,9 +2022,9 @@ silo at `x`, `y` and reads it back; `on` "look" only looks. It works [from the m
 
 With the box on nobody can put cargo in by hand. `launch_rocket` says so (`automatic` in its answer) and loads nothing; cargo the
 robots brought it still launches. Untick and launch: after a launch `launch_rocket` ticks again a box that `silo_auto` unticked,
-with the same gesture, and says so (`automatic`). While it has not (no launch, or the tick failed) its answer begins with
-`AUTOMATIC IS OFF` and the call. The agent process remembers this: not after a restart, and not for a box another player unticked.
-Proven against a fake only.
+with the same gesture, and says so (`automatic`). Where the box stays off (no launch, a stop, a launch clicked and not confirmed,
+or the tick failed) its answer begins with `AUTOMATIC IS OFF` and the call. After a restart, or for a box another player
+unticked, there is no memory of it: a launch then leaves the box off and the answer begins the same way. Proven against a fake only.
 
 Ticking it moves cargo put in by hand from the rocket into the silo's trash (300 plastic-bar, seen on a copy of a real game). The
 answer names it (`to_trash`), and a later look says what still lies there. A look also says when a finished rocket fills no request. Send the half-loaded rocket first, or take the cargo out.

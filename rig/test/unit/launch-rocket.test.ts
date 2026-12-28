@@ -667,7 +667,7 @@ test('a request the pad has filled holds nothing back; one short of one piece do
 });
 
 /** A ready rocket with the pack in it, a silo whose box can be clicked, and a launch to a new platform that works; lost: the box does not take the last click. */
-function boxed(on: boolean, o: { lost?: boolean; open?: () => Opened } = {}) {
+function boxed(on: boolean, o: { lost?: boolean; open?: () => Opened; hub?: boolean; unmade?: boolean } = {}) {
   const platforms: Platform[] = [], box = { on };
   const { h, log } = hands({ platforms, open: o.open ?? (() => silo({ stage: 'rocket_ready', cargo: { [STARTER_PACK]: 1 } })) });
   let shows = 'RocketSiloGui', boxClicks = 0;
@@ -683,7 +683,7 @@ function boxed(on: boolean, o: { lost?: boolean; open?: () => Opened } = {}) {
     log.push('click');
     if (p.y > 190) { boxClicks++; if (!(o.lost && boxClicks > 1)) box.on = !box.on; }
     else if (shows === 'RocketSiloGui') shows = 'NewSpacePlatformGui';
-    else { shows = 'RocketSiloGui'; platforms.push(mike); }
+    else { shows = 'RocketSiloGui'; if (!o.unmade) platforms.push({ ...mike, hub: o.hub ?? true }); }
   }) as never;
   return { h, log, box };
 }
@@ -698,12 +698,39 @@ test('the box was on and silo_auto unticked it: after the launch by hand it is o
   assert.match(r.line!, /Automatic requests of the silo are on again$/);
 });
 
-test('the box was off before: it stays off after the launch, also after silo_auto was asked to turn it off', async () => {
+test('the box was off before: it stays off after the launch and the answer begins with OFF and the call', async () => {
   const { h, box, log } = boxed(false);
   await siloAuto(h, { at, on: false });
   const r = await launchRocket(h, { at, target: 'new' });
-  assert.deepEqual([r.ok, box.on, r.automatic, log.filter((l) => l === 'click').length], [true, false, undefined, 2], r.reason);
-  assert.doesNotMatch(r.line!, /utomatic|AUTOMATIC/);
+  assert.deepEqual([r.ok, box.on, r.automatic, log.filter((l) => l === 'click').length], [true, false, 'off', 2], r.reason);
+  assert.match(r.line!, /^AUTOMATIC IS OFF on the silo at 0.5, 0.5: to turn it on call silo_auto with x 0.5, y 0.5, on "true"\. launched: /);
+});
+
+test('a restart between untick and launch: the box is not ticked, the answer begins with OFF and the call', async () => {
+  const { h, box } = boxed(true);
+  await siloAuto(h, { at, on: false });
+  Object.assign(h, { bridge: { raw: h.bridge.raw } }); // the memory goes with the process
+  const r = await launchRocket(h, { at, target: 'new' });
+  assert.deepEqual([r.launched, box.on, r.automatic], [true, false, 'off']);
+  assert.match(r.line!, /^AUTOMATIC IS OFF on the silo at 0.5, 0.5: to turn it on call silo_auto with x 0.5, y 0.5, on "true"/);
+});
+
+test('launched with no hub seen yet: the box is ticked again all the same', async () => {
+  const { h, box } = boxed(true, { hub: false });
+  await siloAuto(h, { at, on: false });
+  const r = await launchRocket(h, { at, target: 'new' });
+  assert.deepEqual([r.ok, r.launched, box.on], [false, true, true]);
+  assert.match(r.reason!, /has no hub yet/);
+  assert.match(r.line!, /Automatic requests of the silo are on again$/);
+});
+
+test('clicked and not confirmed: the box is left off and the answer says to call silo_auto', async () => {
+  const { h, box } = boxed(true, { unmade: true });
+  await siloAuto(h, { at, on: false });
+  const r = await launchRocket(h, { at, target: 'new' });
+  assert.deepEqual([r.launched, box.on, r.automatic], [false, false, 'off']);
+  assert.match(r.reason!, /^AUTOMATIC IS OFF .*not confirmed.*call silo_auto with x 0.5, y 0.5, on "true"/);
+  assert.doesNotMatch(r.reason!, /ticks it again/);
 });
 
 test('the box cannot be ticked again: the answer begins with OFF and the call', async () => {
