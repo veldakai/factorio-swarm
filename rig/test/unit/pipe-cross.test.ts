@@ -1,0 +1,112 @@
+// Unit: route_pipe across other fluids' pipes: one pipe-to-ground pair over a row, a pair from the first tile when a foreign pipe is
+// right ahead, a standing underground line left alone, and a refusal that names what is in the way. The world is a fake.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { BESIDE, groundOf, mark, routeBelt, TAKEN, UNDER_NS, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
+import { layPipe, PIPES, WHAT, type PipeOptions } from '../../src/routines/pipe-route.ts';
+import { DIR_NUM, tileOf } from '../../src/build.ts';
+import { Memory } from '../../src/memory.ts';
+
+type T = { x: number; y: number };
+const P = (x: number, y: number): T => ({ x, y });
+const key = (t: T) => `${t.x},${t.y}`;
+const SIDES = [P(0, -1), P(1, 0), P(0, 1), P(-1, 0)];
+const add = (a: T, b: T) => P(a.x + b.x, a.y + b.y);
+const good = (r: ReturnType<typeof routeBelt>): Route => { assert.ok(r.ok, JSON.stringify(r)); return r; };
+const at = (r: Route) => r.entities.map((e) => `${e.name === 'pipe' ? 'p' : 'u'}${key(tileOf(e))}`);
+
+/** A foreign pipe row at y across the whole land, as the look marks it: taken, the tiles above and below beside. */
+const row = (g: ReturnType<typeof groundOf>, y: number) => { for (let x = g.x; x < g.x + g.w; x++) { mark(g, P(x, y), TAKEN); mark(g, P(x, y - 1), BESIDE); mark(g, P(x, y + 1), BESIDE); } };
+
+test('a foreign pipe row between start and goal is crossed by one pair', () => {
+  const g = groundOf(-10, -10, 21, 21);
+  row(g, 0);
+  const r = good(routeBelt(P(0, 4), P(0, -4), g, { pipe: true, underground: 9 }));
+  assert.equal(r.undergrounds, 1);
+  for (const e of r.entities.filter((x) => x.name === 'pipe')) assert.ok(Math.abs(tileOf(e).y) > 1, `plain pipe beside the row: ${at(r)}`);
+});
+
+test('a standing underground of another fluid on the same column is not run along', () => {
+  const g = groundOf(-10, -10, 21, 21);
+  row(g, 0);
+  for (let y = -10; y <= 10; y++) mark(g, P(0, y), UNDER_NS);
+  const r = good(routeBelt(P(0, 4), P(0, -4), g, { pipe: true, underground: 9 }));
+  for (let i = 0; i + 1 < r.entities.length; i++) {
+    const a = tileOf(r.entities[i]!), b = tileOf(r.entities[i + 1]!);
+    if (Math.abs(a.y - b.y) > 1) assert.notEqual(a.x, 0, `a north-south pair on the taken column: ${at(r)}`);
+  }
+});
+
+type Pipe = { fluid: string };
+/** Foreign pipes, walls (a name per tile) and one machine port below the start that gives electrolyte. */
+function world(pipes: Map<string, Pipe>, walls: Map<string, string>, port: T) {
+  const own = new Map<string, { name: string; d: number }>();
+  const machine = { x0: port.x, y0: port.y + 1, x1: port.x, y1: port.y + 1 };
+  const taken = (t: T) => pipes.has(key(t)) || walls.has(key(t)) || own.has(key(t)) || key(t) === key(P(machine.x0, machine.y0));
+  const piece = (name: string, t: T, fluid: string | undefined, conns: object[], d = 0) => ({ name, type: name, d, x0: t.x, y0: t.y, x1: t.x, y1: t.y, fluid, conns });
+  const parse = (k: string) => { const [x, y] = k.split(',').map(Number); return P(x!, y!); };
+  const pieces = () => [
+    piece('chemical-plant', P(machine.x0, machine.y0), 'electrolyte', [{ at: port, fluid: 'electrolyte', ...(own.has(key(port)) ? { to: port } : {}) }]),
+    ...[...pipes].map(([k, p]) => piece('pipe', parse(k), p.fluid, SIDES.map((s) => ({ at: add(parse(k), s) })))),
+    ...[...own].map(([k, p]) => piece(p.name, parse(k), 'electrolyte', [], p.d)),
+  ];
+  const ground = (a: any) => Array.from({ length: a.h }, (_, j) => Array.from({ length: a.w }, (_, i) => {
+    const t = P(a.x + i, a.y + j);
+    if (taken(t)) return '1';
+    return !a.ends.some((e: T) => key(e) === key(t)) && SIDES.some((s) => pipes.has(key(add(t, s)))) ? BESIDE.toString(36) : '0';
+  }).join(''));
+  const h = {
+    name: 'a1', looks: { memory: new Memory(), map: async (box: any) => ({ ok: true, value: { rect: box } }) },
+    window: { w: 1280, h: 720, pxPerPt: 2 },
+    closeMap: async () => ({ ok: true }), closeGui: async () => ({ ok: true }), releaseAll: async () => {}, clearCursor: async () => ({ ok: true }),
+    self: async () => ({ tick: 1, render_mode: 'chart', inventory: [{ name: 'pipe', count: 500 }, { name: 'pipe-to-ground', count: 500 }] }),
+    view: async () => ({ position: P(0, 0), zoom: 1, render_mode: 'chart', density: 2 }),
+    bridge: { raw: async (r: any) => {
+      const A = JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]), code: string = r.code;
+      const on = (t: T) => walls.has(key(t)) ? [{ name: walls.get(key(t)), ...t }] : pipes.has(key(t)) ? [{ name: 'pipe', fluid: pipes.get(key(t))!.fluid, box: true, ...t }] : [];
+      const answer = code.includes(WHAT.slice(-200)) ? { on: on(A), beside: SIDES.flatMap((s) => on(add(P(A.x, A.y), s))) }
+        : code.includes(PIPES.slice(-200)) ? pieces()
+        : code.includes('fluidbox_prototypes') ? { 'pipe-to-ground': { name: 'pipe-to-ground', pipe_underground: 10, box: { left_top: P(0, 0), right_bottom: P(1, 1) }, fluidboxes: {} } }
+        : code.includes('string.format') ? ground(A)
+        : code.includes('iron(') ? [1, 5]
+        : {};
+      return { ok: true, result: JSON.stringify(answer) };
+    } },
+  } as unknown as RouteHands;
+  const build: PipeOptions['build'] = async (_h, list, o) => {
+    for (const e of list) own.set(key(tileOf(e)), { name: e.name, d: e.direction ? DIR_NUM[e.direction] : 0 });
+    o.into!.placed.pipe = (o.into!.placed.pipe ?? 0) + list.length;
+    return o.into!;
+  };
+  return { h, own, build };
+}
+const rowOf = (y: number, fluid: string, from = -40, to = 40) => Array.from({ length: to - from + 1 }, (_, i) => [key(P(from + i, y)), { fluid }] as [string, Pipe]);
+
+test('a start with a foreign pipe directly ahead tunnels under it from the first tile, and is built to the end', async () => {
+  // as at juno's electrolyte output: holmium solution right ahead, light oil further on
+  const w = world(new Map([...rowOf(-1, 'holmium-solution'), ...rowOf(-6, 'light-oil')]), new Map(), P(0, 0));
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -10), build: w.build });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(w.own.get('0,0'), { name: 'pipe-to-ground', d: DIR_NUM.south }, 'its mouth to the output');
+  for (const [k, p] of w.own) if (p.name === 'pipe') assert.ok(![-2, 0, -5, -7].includes(Number(k.split(',')[1])), `plain pipe beside a foreign row at ${k}`);
+});
+
+test('a boxed-in goal: the answer names the tile and what stands there, and that a tunnel was tried', async () => {
+  const goal = P(0, -12), walls = new Map<string, string>();
+  for (let i = -13; i <= 13; i++) for (const t of [P(i, -13), P(i, 13), P(-13, i), P(13, i)]) walls.set(key(add(goal, t)), 'stone-wall');
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (dx || dy) walls.set(key(add(goal, P(dx, dy))), 'roboport');
+  // and nothing to come up from: every tile in a line with the goal is built on as far as a pair reaches
+  for (let n = 1; n <= 11; n++) for (const s of SIDES) walls.set(key(P(goal.x + s.x * n, goal.y + s.y * n)), 'roboport');
+  const w = world(new Map(), walls, P(0, 0));
+  const r = await layPipe(w.h, { from: P(0, 0), to: goal, dryRun: true });
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12; in the way: roboport at -?\d+,-?\d+\. Pipe-to-ground pairs \(at most 9 tiles between the ends\) were tried$/);
+});
+
+test('an end that is taken says by what, and a dry run lists its tunnels', async () => {
+  const taken = world(new Map(), new Map([['0,-8', 'roboport']]), P(0, 0));
+  const r = await layPipe(taken.h, { from: P(0, 0), to: P(0, -8), dryRun: true });
+  assert.ok(!r.ok && /the last tile 0,-8 is taken; in the way: roboport at 0,-8\. No pipe-to-ground was tried: an end tile must be free/.test(r.reason), JSON.stringify(r));
+  const d = await layPipe(world(new Map(rowOf(-4, 'water')), new Map(), P(0, 0)).h, { from: P(0, 0), to: P(0, -8), dryRun: true });
+  assert.ok(d.ok && d.tunnels?.length === 1 && /^0,-\d to 0,-\d$/.test(d.tunnels[0]!), JSON.stringify(d));
+});

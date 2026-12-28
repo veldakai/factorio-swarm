@@ -1560,10 +1560,10 @@ export const longBeltTool = (interrupted?: () => Promise<boolean>): Tool => chan
 export const routePipeTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'route_pipe',
   description:
-    `Lay a pipe for water, oil or another fluid from one tile to another over charted land (up to ${PIPE_MAX_RUN} tiles). It goes mostly underground with pipe-to-ground pairs, passes under belts, goes round water, cliffs and buildings, and keeps one tile off anything with a fluid box except at the two ends. ` +
+    `Lay a pipe for water, oil or another fluid from one tile to another over charted land (up to ${PIPE_MAX_RUN} tiles). It goes mostly underground with pipe-to-ground pairs, passes under belts, buildings and other fluids\' pipes, goes round what it cannot pass, and lays no plain pipe beside anything with a fluid box except at the two ends. ` +
     'The ends are the free tiles beside the fluid connections: look_at the pumpjack or machine, fluid_connections gives each pipe_tile with its way in or out and its fluid. ' +
-    'With dry_run true it only says needs (pipe, pipe-to-ground), missing in your bag and the iron plates. Call it again with the same ends to finish or repair a run. ' +
-    'Returns from_end and to_end: what each end joined and the fluid in the pipe; an empty joined means that end tile is beside no connection. Fails with "the last tile X,Y is taken", "no way for a pipe" or "the bag is short of".',
+    'With dry_run true it only says needs (pipe, pipe-to-ground), tunnels (the pairs it would place), missing in your bag and the iron plates. Call it again with the same ends to finish or repair a run. ' +
+    'Returns from_end and to_end: what each end joined and the fluid in the pipe; an empty joined means that end tile is beside no connection. Fails with "the last tile X,Y is taken" or "no way for a pipe", each naming what stands in the way, or "the bag is short of".',
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first pipe tile.' }, from_y: { type: 'number', description: 'World y of it.' },
     to_x: { type: 'number', description: 'World x of the last pipe tile.' }, to_y: { type: 'number', description: 'World y of it.' },

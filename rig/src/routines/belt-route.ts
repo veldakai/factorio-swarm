@@ -22,6 +22,8 @@ export const BELT = 'transport-belt', UNDER = 'underground-belt';
 /** What a tile means to a belt, as bits. */
 export const TAKEN = 1; // no belt on the surface
 export const UNDER_NS = 2, UNDER_EW = 4; // an underground belt runs or ends here on that axis: another one on the same axis would join it
+/** For a pipe only (it never meets BELTS): free, but a plain pipe here would join something beside it. A pipe-to-ground stands here. */
+export const BESIDE = 16;
 export const NATURAL = 8; // a tree or rock: can be cleared, so it costs a little
 export const ORE = 32; // ore lies here and nothing else: drills go there, so a belt passes by when it can
 export const BELTS = 16; // a belt, underground or splitter stands here (with TAKEN): a belt that faces it would feed it
@@ -59,7 +61,13 @@ export type RouteOptions = {
   /** A pipe instead of a belt: pipe and pipe-to-ground, pairs preferred at any length, single pipes at both ends. underground is then
    *  the most tiles a pipe pair passes under. */
   pipe?: boolean;
+  /** Pipe only: what the first and the last tile allow (PipeEndRule); absent: a single pipe stands there. */
+  first?: PipeEndRule;
+  last?: PipeEndRule;
 };
+/** dive: the ways a pipe-to-ground on that end may run so that its mouth meets what is to be joined (first tile: away from it, last: towards
+ *  it). tight: a plain pipe there would join something foreign, so it must be a pipe-to-ground. */
+export type PipeEndRule = { dive: Dir[]; tight: boolean };
 export type Route = {
   ok: true;
   /** In the order items travel, ready for buildPlan. */
@@ -71,7 +79,7 @@ export type Route = {
   /** The tile of the standing belt the last belt feeds (only with join), and the way the last belt faces. */
   joins?: Pos & { direction: Dir };
 };
-export type NoRoute = { ok: false; reason: string; at?: Pos };
+export type NoRoute = { ok: false; reason: string; at?: Pos; /** The tile nearest the goal that the search came to and could not use. */ blocked?: Pos };
 
 // Costs in tiles of belt. A turn is worth a detour of 2, a dive one of 8 (two undergrounds cost as much iron as about ten belts), a tree one of 4.
 const TURN = 2, DIVE = 8, CLEAR = 4, ON_ORE = 8;
@@ -188,9 +196,10 @@ function* search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ba
     if (c & TAKEN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is taken`, at: t };
   }
   if (A.x === B.x && A.y === B.y) {
+    if (o.first?.tight) return { ok: false, reason: `no way for a pipe on ${A.x},${A.y}: a single pipe there would join another fluid`, blocked: A };
     const direction = o.endDirection ?? o.arrive ?? 'east';
     if (o.arrive && direction === opposite(o.arrive)) return { ok: false, reason: 'the last belt would face back the way the items come', at: B };
-    const t = ahead(direction);
+    const t = o.pipe ? undefined : ahead(direction);
     if (t && !o.join) return feeds(t);
     const u = sideInto(direction);
     if (u) return shut(u);
@@ -213,8 +222,8 @@ function* search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ba
   const push = (cell: number, d: number, dived: number, c: number, p: number, x: number, y: number) => {
     const s = (cell * 4 + d) * 2 + dived;
     if ((cost[s] && c >= cost[s]) || (guide && !guide[cell]) || (cell === goal && end >= 0 && (end === (d + 2) % 4 || (dived && end !== d)))) return;
-    if (banned.states.has(s) || (o.pipe && dived && cell === goal)) return;
-    if (cell === goal && !o.join) { const t = ahead(DIRS[end >= 0 ? end : d]); if (t) { fed = t; return; } }
+    if (banned.states.has(s) || (o.pipe && cell === goal && (dived ? !o.last?.dive.includes(DIRS[d]) : o.last?.tight))) return;
+    if (cell === goal && !o.join && !o.pipe) { const t = ahead(DIRS[end >= 0 ? end : d]); if (t) { fed = t; return; } }
     if (cell === goal) { const u = sideInto(DIRS[end >= 0 ? end : d]); if (u) { sided = u; return; } }
     cost[s] = c; prev[s] = p + 1;
     heap.push(c + left(x, y) + (cell === goal && end >= 0 && end !== d ? TURN : 0), s);
@@ -231,7 +240,9 @@ function* search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ba
     const dived = s & 1, d = (s >> 1) & 3, cell = s >> 3;
     if (cell === goal) { last = s; break; }
     const x = cell % w, y = (cell - x) / w, c = cost[s];
-    for (let q = 0; q < 4; q++) {
+    // a pipe tile that may not hold a plain pipe: the only way on from it is a pipe-to-ground pair
+    const tight = !!o.pipe && !dived && (cell === first ? !!o.first?.tight : !!(cells[cell] & BESIDE));
+    for (let q = 0; q < 4 && !tight; q++) {
       if (q === (d + 2) % 4 || (dived && q !== d) || (cell === first && !o.arrive && q !== d)) continue;
       const nx = x + DX[q], ny = y + DY[q];
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
@@ -239,7 +250,7 @@ function* search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ba
       if (!(cells[n] & TAKEN)) push(n, q, 0, c + 1 + (q !== d ? TURN : 0) + (cells[n] & NATURAL ? CLEAR : 0) + (cells[n] & ORE ? ON_ORE : 0), s, nx, ny);
     }
     // A dive goes on the way the items arrive: an entrance fed from the side takes only one lane. The first tile qualifies when it is known what feeds it.
-    if (max < 1 || dived || (cell === first && (o.pipe || !o.arrive)) || (cells[cell] & axis[d])) continue;
+    if (max < 1 || dived || (cell === first && (o.pipe ? !o.first?.dive.includes(DIRS[d]) : !o.arrive)) || (cells[cell] & axis[d])) continue;
     for (let k = 1; k <= max + 1; k++) {
       const nx = x + DX[d] * k, ny = y + DY[d] * k;
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) break;
@@ -250,6 +261,19 @@ function* search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ba
   }
   if (last < 0 && fed) return feeds(fed);
   if (last < 0 && sided) return shut(sided);
+  if (last < 0 && o.pipe) {
+    // what stopped it: of the tiles beside those reached, the one nearest the goal that is taken or lets only a pipe-to-ground stand
+    let blocked: Pos | undefined, least = Infinity;
+    for (let s = 0; s < N; s++) {
+      if (!done[s]) continue;
+      const cell = s >> 3, x = cell % w, y = (cell - x) / w;
+      for (let q = 0; q < 4; q++) {
+        const nx = x + DX[q], ny = y + DY[q], far = Math.abs(nx - bx) + Math.abs(ny - by);
+        if (far && far < least && nx >= 0 && ny >= 0 && nx < w && ny < h && cells[ny * w + nx] & (TAKEN | BESIDE)) { least = far; blocked = { x: ground.x + nx, y: ground.y + ny }; }
+      }
+    }
+    return { ok: false, reason: `no way for a pipe from ${A.x},${A.y} to ${B.x},${B.y}${ground.guarded ? '; the areas of living demolishers in between (red on the map) are not built on' : ''}`, ...(blocked ? { blocked } : {}) };
+  }
   if (last < 0) return { ok: false, reason: `no way for a belt from ${A.x},${A.y} to ${B.x},${B.y}${max ? '' : ' on the surface: allow undergrounds'}${ground.guarded ? '; the areas of living demolishers in between (red on the map) are not built on' : ''}` };
 
   const states: number[] = [];
@@ -274,7 +298,7 @@ function* search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ba
   });
   let length = 1;
   for (let i = 1; i < entities.length; i++) length += Math.abs(entities[i].x - entities[i - 1].x) + Math.abs(entities[i].y - entities[i - 1].y);
-  const out = entities[entities.length - 1].direction, t = out && ahead(out);
+  const out = entities[entities.length - 1].direction, t = out && !o.pipe ? ahead(out) : undefined;
   return { ok: true, entities, length, turns, undergrounds, bill: billOf(entities), cost: cost[last], ...(t && out ? { joins: { ...t, direction: out } } : {}) };
 }
 
@@ -386,7 +410,7 @@ for _, e in ipairs(s.find_entities_filtered{area = A.fluid and {{X - 1, Y - 1}, 
     end
   end
 end
-for _, b in ipairs(beside) do set(b[1], b[2], 1) end
+for _, b in ipairs(beside) do set(b[1], b[2], 16) end
 if A.ore then
   for _, e in ipairs(s.find_entities_filtered{area = area, type = 'resource'}) do
     local x, y = math.floor(e.position.x), math.floor(e.position.y)

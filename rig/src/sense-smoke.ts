@@ -4,7 +4,7 @@ import type { Bridge, Reply, Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import { BLOCK, readBlock, readNames } from './wayfind.ts';
 import * as build from './build.ts';
-import { pipeEnd, PIPES } from './routines/pipe-route.ts';
+import { pipeEnd, PIPES, WHAT } from './routines/pipe-route.ts';
 import { lookUpgrade } from './routines/upgrade.ts';
 import { REPLACEABLE } from './build.ts';
 import { beltLine, beltStakes, supplyStakes } from './belt-line.ts';
@@ -264,7 +264,10 @@ export const READS: SenseRead[] = [
     if (!r) throw new Error('beltsStood gave null');
     return r;
   }, noUnder),
-  read('routines/belt-route.ts', 'GROUND', (s) => lua(s, GROUND, { ...around(s), belt: BELT, under: UNDER, start: { x: Math.floor(s.pos.x), y: Math.floor(s.pos.y) }, ore: true })),
+  read('routines/belt-route.ts', 'GROUND', async (s) => [
+    await lua(s, GROUND, { ...around(s), belt: BELT, under: UNDER, start: { x: Math.floor(s.pos.x), y: Math.floor(s.pos.y) }, ore: true }),
+    await lua(s, GROUND, { ...around(s), belt: 'pipe', under: 'pipe-to-ground', fluid: true, ends: [], reach: 10, own: [] }), // the ground for a pipe
+  ]),
   read('routines/long-belt.ts', 'readRun', (s) => readRun(hands<Parameters<typeof readRun>[0]>(s), s.box), noBelt),
   read('routines/belt-route.ts', 'JOINED', (s) => lua(s, JOINED, { x: spot(s).x, y: spot(s).y }), noBelt),
   read('routines/belt-route.ts', 'standing', (s) => standing(hands<Parameters<typeof standing>[0]>(s), [{ name: BELT, ...spot(s), direction: dirName(belt(s)) }]), noBelt),
@@ -280,7 +283,7 @@ export const READS: SenseRead[] = [
     await lookUpgrade(hands(s), { item: 'fast-transport-belt', points: [spot(s)] }),
   ]),
   read('routines/pipe-route.ts', 'PIPES', (s) => lua(s, PIPES, around(s))),
-  read('routines/mine.ts', 'MINE_LOOK', (s) => lua(s, MINE_LOOK, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
+  read('routines/pipe-route.ts', 'WHAT', (s) => lua(s, WHAT, { x: spot(s).x, y: spot(s).y })),  read('routines/mine.ts', 'MINE_LOOK', (s) => lua(s, MINE_LOOK, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
   read('routines/mine.ts', 'MINE_DRILLS', (s) => lua(s, MINE_DRILLS, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
   read('dry-drills.ts', 'readDrills', (s) => readDrills(s.b, s.player, [{ name: 'electric-mining-drill', x: 1e5, y: 1e5, drop: { x: 1e5, y: 1e5 }, empty: true }])),
   read('dry-drills.ts', 'LINE_ORES', (s) => lua(s, LINE_ORES, { at: [{ x: Math.floor(s.pos.x), y: Math.floor(s.pos.y) }] })),
@@ -405,6 +408,7 @@ export const EXCEPTIONS: Record<string, string> = {
   'routines/long-belt.ts:layLongBelt': 'builds; its reads are readRun and JOINED',
   'routines/pipe-route.ts:layPipe': 'builds; its reads are IRON, PIPES and pipeEnd',
   'routines/pipe-route.ts:piecesIn': 'its read is PIPES',
+  'routines/pipe-route.ts:whatStands': 'its read is WHAT',
   'routines/coal-feed.ts:onScreenBelts': 'needs a looked-at screen; its read is ON_BELT',
 };
 

@@ -6,9 +6,9 @@
 // with a connection into it, is never joined. The path is planned anew from the last own tile, or the call stops and names the tile.
 // Without a remembered path (a reload, another agent) the standing line is followed from the start tile by its pipe connections.
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
-import { centre, DIR_NUM, NOT_CHARTED, protos, tileOf } from '../build.ts';
+import { centre, DIR_NUM, DIRS, NOT_CHARTED, opposite, protos, tileOf, vec } from '../build.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
-import { billOf, boxAround, buildParts, cellAt, copyGround, intoArea, lacking, lookGround, leftOut, opensPair, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, UNKNOWN, type Built, type Ground, type Route, type RouteHands } from './belt-route.ts';
+import { billOf, boxAround, buildParts, cellAt, copyGround, intoArea, lacking, lookGround, leftOut, opensPair, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, UNKNOWN, type Built, type Ground, type PipeEndRule, type Route, type RouteHands, type RouteOptions } from './belt-route.ts';
 import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
 import { besideSaid, endsBeside, KIND } from './base-plan.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
@@ -213,11 +213,30 @@ function trouble(w: Pieces, entries: PlanEntry[], line: Map<string, Piece>, from
     const on = pieceAt(w, t);
     if (on) return { at: home(on), piece: on };
     if (i === 0 || i === entries.length - 1) continue; // the ends are there to join
-    for (const [key, p] of w) if (!line.has(key) && p.conns.some((c) => !c.under && k(c.at) === k(t))) return { at: home(p), piece: p };
+    // a pipe-to-ground joins only at its mouth: what stands on its other sides is no trouble
+    const e = entries[i]!, mouth = e.name === PIPE_UNDER && e.direction ? { x: t.x + vec(e.direction).x, y: t.y + vec(e.direction).y } : undefined;
+    for (const [key, p] of w) if (!line.has(key) && (!mouth || covers(p, mouth)) && p.conns.some((c) => !c.under && k(c.at) === k(t))) return { at: home(p), piece: p };
   }
   return undefined;
 }
 const named = (x: { at: Pos; piece: Piece }) => `the ${x.piece.name}${x.piece.fluid ? ` holding ${x.piece.fluid}` : ''} at ${x.at.x},${x.at.y}`;
+
+/** What an end tile allows: a plain pipe there joins all four neighbours. side: the first tile's pipe-to-ground runs away from what it
+ *  meets, the last tile's towards it. */
+function endRule(w: Pieces, line: Map<string, Piece>, t: Pos, fluid: string | undefined, side: 'first' | 'last'): PipeEndRule {
+  const rule: PipeEndRule = { dive: [], tight: false };
+  if (pieceAt(w, t)) return rule;
+  for (const d of DIRS) {
+    const n = { x: t.x + vec(d).x, y: t.y + vec(d).y }, p = pieceAt(w, n), c = p && connAt(p, t);
+    if (!p || !c) continue;
+    const theirs = isPipe(p) ? p.fluid : c.fluid;
+    if (!line.has(k(home(p))) && theirs && fluid && theirs !== fluid) rule.tight = true;
+    else rule.dive.push(side === 'first' ? opposite(d) : d);
+  }
+  return rule;
+}
+const rulesFor = (w: Pieces, line: Map<string, Piece>, A: Pos, B: Pos, fluid: string | undefined): Pick<RouteOptions, 'first' | 'last'> =>
+  ({ first: endRule(w, line, A, fluid, 'first'), last: endRule(w, line, B, fluid, 'last') });
 
 /** Follows the standing line from the start tile through pipes and pipe-to-ground holding its fluid or none. */
 async function followLine(h: RouteHands, w: Pieces, start: Pos, fluid: string | undefined): Promise<Map<string, Piece>> {
@@ -261,10 +280,51 @@ function openEnds(w: Pieces, line: Map<string, Piece>, goal: Pos): { ends: { tai
 
 // ---------- the way ----------
 
+/** What stands on a tile that stopped a way, and the fluid things beside it. Read where the land was just looked at. */
+export const WHAT = `local P = game.get_player(A.player)
+${CHARTED}local s = P.surface
+local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true, character = true}
+local function things(x, y)
+  local out = {}
+  for _, e in ipairs(s.find_entities_filtered{area = {{x + 0.1, y + 0.1}, {x + 0.9, y + 0.9}}}) do
+    local m = e.prototype.collision_mask
+    if not skip[e.type] and m and next(m.layers) and shown(e) then
+      local f = e.fluids_count > 0 and e.get_fluid(1)
+      out[#out + 1] = {name = e.name, x = math.floor(e.position.x), y = math.floor(e.position.y), fluid = f and f.name or nil, box = e.fluids_count > 0 or nil}
+    end
+  end
+  return out
+end
+local x, y = A.x, A.y
+if not P.force.is_chunk_charted(s, {math.floor(x / 32), math.floor(y / 32)}) then return '{}' end
+local beside = {}
+for _, q in ipairs({{0, -1}, {1, 0}, {0, 1}, {-1, 0}}) do
+  for _, t in ipairs(things(x + q[1], y + q[2])) do if t.box then beside[#beside + 1] = t end end
+end
+local tile = s.get_tile(x, y)
+return helpers.table_to_json({on = things(x, y), beside = beside, ground = tile.collides_with('player') and tile.name or nil})`;
+type Stands = { name: string; x: number; y: number; fluid?: string };
+/** The words for what stands on or beside a tile. A read that fails is said, not swallowed. */
+async function whatStands(h: Pick<RouteHands, 'bridge' | 'name'>, t: Pos): Promise<string> {
+  const of = (e: Stands) => `${e.name}${e.fluid ? ` holding ${e.fluid}` : ''} at ${e.x},${e.y}`;
+  try {
+    const r = await query(h.bridge, WHAT, { player: h.name, x: t.x, y: t.y }) as { on?: unknown; beside?: unknown; ground?: string };
+    const on = listOf<Stands>(r.on)[0], by = listOf<Stands>(r.beside)[0];
+    if (on) return of(on);
+    if (r.ground) return `${r.ground} at ${t.x},${t.y}`;
+    if (by) return `${t.x},${t.y}, beside the ${of(by)}`;
+    return `${t.x},${t.y} (nothing seen there: uncharted, kept for a ready base, or not to be built on)`;
+  } catch (e) {
+    return `${t.x},${t.y} (what stands there could not be read: ${e instanceof Error ? e.message : String(e)})`;
+  }
+}
+
 /** Plans from a tile to the other end over land looked at now. own: the standing piece the new way goes on from. crosses: the groups of a
  *  ready base that still need ground it lies on, when no way keeps off it. */
-async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, own?: Pos): Promise<{ ok: true; route: Route; crosses: string[] } | { ok: false; reason: string }> {
-  let why = '';
+async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, rules: Pick<RouteOptions, 'first' | 'last'>, own?: Pos): Promise<{ ok: true; route: Route; crosses: string[] } | { ok: false; reason: string }> {
+  let why = '', stop: Pos | undefined, atEnd = false;
+  /** The reason with the tile and thing that stopped the way, and whether a pipe-to-ground was tried. */
+  const told = async () => (stop && !why.includes(NOT_CHARTED) ? `${why}; in the way: ${await whatStands(h, stop)}. ${atEnd ? 'No pipe-to-ground was tried: an end tile must be free' : reach ? `Pipe-to-ground pairs (at most ${reach - 1} tiles between the ends) were tried` : 'No pipe-to-ground is known, so none was tried'}` : why);
   const kept = await reservedGround(h, [A, B], { reach }), looked: Ground[] = [];
   for (const keep of kept ? [kept, undefined] : [undefined]) {
     for (const [n, grow] of MARGINS.entries()) {
@@ -274,14 +334,19 @@ async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, own?: Pos): Pr
         if (own && k(own) === k(A)) g.ground.cells[(A.y - g.ground.y) * g.ground.w + A.x - g.ground.x] = 0;
         looked[n] = g.ground;
       }
-      const ground = keep ? keep.on(looked[n]!) : looked[n]!, o = { pipe: true, underground: reach ? reach - 1 : 0 };
-      const r = routeBelt(A, B, ground, o);
+      const ground = keep ? keep.on(looked[n]!) : looked[n]!, o = { pipe: true, underground: reach ? reach - 1 : 0, ...rules };
+      // first with single pipes at both ends; only then may a pipe-to-ground begin or end the run where what it meets is known
+      const plain = (e?: PipeEndRule) => e && (e.tight ? e : { dive: [], tight: false });
+      let r = routeBelt(A, B, ground, { ...o, first: plain(rules.first), last: plain(rules.last) });
+      if (!r.ok && !r.at && (rules.first?.dive.length || rules.last?.dive.length)) r = routeBelt(A, B, ground, o);
       if (r.ok) return { ok: true, route: r, crosses: kept?.under(r.entities) ?? [] };
       why = uncharted(ground, A, B, o) ?? r.reason.replace('a belt', 'a pipe').replace(': allow undergrounds', '');
-      if (r.at && !why.includes(NOT_CHARTED)) return { ok: false, reason: why }; // an end that is taken stays taken
+      stop = r.blocked ?? r.at;
+      atEnd = !!r.at;
+      if (r.at && !why.includes(NOT_CHARTED)) return { ok: false, reason: await told() }; // an end that is taken stays taken
     }
   }
-  return { ok: false, reason: why };
+  return { ok: false, reason: await told() };
 }
 
 /** The pipe-to-ground pieces of a path that stand without the other end of their pair, by index. */
@@ -323,6 +388,7 @@ type PipeSummary = {
   /** It lies on ground that a group of a ready base still needs. */ crosses?: string;
   /** An end lies beside an open end of a line of a ready base: the right tile. */ beside?: string;
   /** Ends of pairs that could not be finished, taken up again. */ taken_up?: Pos[];
+  /** A dry run: the pipe-to-ground pairs it would place, entrance and exit (the first TUNNELS). */ tunnels?: string[];
   /** Iron plates for everything needed, and for what the bag lacks. */ iron_plates?: { all: number; missing: number };
   from_end?: PipeEnd; to_end?: PipeEnd;
   /** Tiles still to get a piece (those passed underground are free), and the longest unbroken stretch of pieces. */ surface_tiles?: number; longest_wall?: number;
@@ -332,6 +398,10 @@ export type PipeResult = ({ ok: true; interrupted?: StopReason; next?: string } 
 
 /** Lone ends of its own line one call takes up before it plans on. */
 const LONE_TRIED = 3;
+
+/** Pairs a dry run lists. */
+const TUNNELS = 20;
+const tunnelsOf = (l: PlanEntry[]): string[] => l.flatMap((e, i) => (opensPair(l, i) ? [`${k(tileOf(e))} to ${k(tileOf(l[i + 1]!))}`] : [])).slice(0, TUNNELS);
 
 /** Ends of a pipe that lie beside an open end of a line of a ready base and join nothing, with the right tile. */
 async function pipeBeside(h: RouteHands, ends: Pos[], route: Route, w: Pieces, line: Map<string, Piece>): Promise<string | undefined> {
@@ -352,6 +422,7 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
   const summary = (): PipeSummary => ({
     ...(began ? { began_at: began } : {}), ...(crosses ? { crosses } : {}), ...(beside ? { beside } : {}), ...(takenUp.length ? { taken_up: takenUp } : {}),
     ...(route ? { tiles: route.length, turns: route.turns, pairs: route.undergrounds, needs: route.bill, surface_tiles: surface, longest_wall: longestWall(route.entities) } : {}),
+    ...(route && o.dryRun ? { tunnels: tunnelsOf(route.entities) } : {}),
     ...(Object.keys(missing).length ? { missing } : {}), ...(iron ? { iron_plates: iron } : {}), ...ends,
     placed: b.placed, already: b.already, cleared: b.cleared, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
   });
@@ -409,7 +480,7 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
         if (!hit) { route = { ...route!, entities: kept }; return undefined; }
       }
       if (!line.size) {
-        const p = await plan(h, A, B, reach);
+        const p = await plan(h, A, B, reach, rulesFor(world, line, A, B, fluid));
         if (!p.ok) return p.reason;
         route = p.route; built = 0; crosses = p.crosses.length ? crossesSaid(p.crosses) : undefined;
         return undefined;
@@ -438,7 +509,7 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       let first = '';
       for (const next of open.ends) {
         end = next;
-        p = await plan(h, end.start, B, reach, end.tail);
+        p = await plan(h, end.start, B, reach, rulesFor(world, line, end.start, B, fluid), end.tail);
         if (p.ok) break;
         first ||= p.reason;
       }
