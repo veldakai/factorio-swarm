@@ -2202,3 +2202,5 @@
 {"at":"2026-12-28T05:49:50.755Z","item":"platform-go-keeps-waits-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"three guard gaps: stopped-call repeat only, hold keeps the mark, record changed ship_wait"}
 {"at":"2026-12-28T05:57:38.350Z","item":"platform-go-keeps-waits-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 9a34f6e..9cfb637"}
 {"at":"2026-12-28T05:59:01.548Z","item":"platform-go-keeps-waits-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"hold in the stopped-call key; hold refusal wording"}
+{"at":"2026-12-28T06:37:33.529Z","item":"goes-on-in-place-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"goes_on pacing, empty waits_for, need check against bag"}
+{"at":"2026-12-28T06:37:33.832Z","item":"no-wait-for-own-ok-1","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"refuse waiting for an ok over own or unrecorded tiles"}
