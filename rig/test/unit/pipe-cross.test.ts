@@ -39,15 +39,16 @@ test('a standing underground of another fluid on the same column is not run alon
 
 type Pipe = { fluid: string };
 /** Foreign pipes, walls (a name per tile) and one machine port below the start that gives electrolyte. */
-function world(pipes: Map<string, Pipe>, walls: Map<string, string>, port: T) {
+function world(pipes: Map<string, Pipe>, walls: Map<string, string>, port: T, plants: { at: T; port: T; fluid: string }[] = []) {
   const own = new Map<string, { name: string; d: number }>();
   const machine = { x0: port.x, y0: port.y + 1, x1: port.x, y1: port.y + 1 };
-  const taken = (t: T) => pipes.has(key(t)) || walls.has(key(t)) || own.has(key(t)) || key(t) === key(P(machine.x0, machine.y0));
+  const taken = (t: T) => pipes.has(key(t)) || plants.some((m) => key(m.at) === key(t)) || walls.has(key(t)) || own.has(key(t)) || key(t) === key(P(machine.x0, machine.y0));
   const piece = (name: string, t: T, fluid: string | undefined, conns: object[], d = 0) => ({ name, type: name, d, x0: t.x, y0: t.y, x1: t.x, y1: t.y, fluid, conns });
   const parse = (k: string) => { const [x, y] = k.split(',').map(Number); return P(x!, y!); };
   const pieces = () => [
     piece('chemical-plant', P(machine.x0, machine.y0), 'electrolyte', [{ at: port, fluid: 'electrolyte', ...(own.has(key(port)) ? { to: port } : {}) }]),
-    ...[...pipes].map(([k, p]) => piece('pipe', parse(k), p.fluid, SIDES.map((s) => ({ at: add(parse(k), s) })))),
+    ...plants.map((m) => piece('chemical-plant', m.at, '', [{ at: m.port, fluid: m.fluid }])),
+    ...[...pipes].map(([k, p]) => piece('pipe', parse(k), p.fluid, SIDES.map((s) => { const n = add(parse(k), s); return { at: n, ...(pipes.has(key(n)) ? { to: n } : {}) }; }))),
     ...[...own].map(([k, p]) => piece(p.name, parse(k), 'electrolyte', [], p.d)),
   ];
   const ground = (a: any) => Array.from({ length: a.h }, (_, j) => Array.from({ length: a.w }, (_, i) => {
@@ -123,6 +124,15 @@ test('an end on a pipe of another fluid is refused with the fluid and what to do
   const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -8), dryRun: true });
   assert.ok(!r.ok, JSON.stringify(r));
   assert.match(r.reason, /last tile 0,-8 holds water, this line carries electrolyte: never joined\. Take that pipe up first/);
+});
+
+test('an empty end pipe leading through a second one to a port of another fluid is refused, naming the machine', async () => {
+  const pipes = new Map([['0,-8', { fluid: '' }], ['1,-8', { fluid: '' }]]);
+  const w = world(pipes, new Map(), P(0, 0), [{ at: P(2, -8), port: P(1, -8), fluid: 'holmium-solution' }]);
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -8), build: w.build });
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.equal(r.reason, "the pipe on the last tile 0,-8 leads to a port of the chemical-plant at 2,-8 for holmium-solution, this line carries electrolyte: never joined. End on a port that takes the line's fluid");
+  assert.equal(w.own.size, 0);
 });
 
 test('no way between foreign lines: the blocking pipes are named, with a next step', async () => {

@@ -178,12 +178,25 @@ const endFluid = (w: Pieces, ends: Pos[]): string | undefined => {
   return undefined;
 };
 
-/** What a plain pipe on a tile would bring into a line of this fluid: the other fluid it holds or leads to. Empty when it may be joined. */
-function broughtIn(w: Pieces, p: Piece, fluid: string | undefined): string | undefined {
-  const t = home(p), seen = [fluid, p.fluid];
-  for (const q of w.values()) { const c = q !== p ? connAt(q, t) : undefined; if (c) seen.push(isPipe(q) ? q.fluid : c.fluid); }
-  const all = [...new Set(seen.filter((f): f is string => !!f))];
-  return all.length > 1 ? all.find((f) => f !== fluid) : undefined;
+/** What a plain pipe on a tile would bring into a line of this fluid: the other fluid held or taken anywhere in the pipes connected to
+ *  it, and the machine when only a port of one gives it. Nothing when it may be joined. */
+function broughtIn(w: Pieces, p: Piece, fluid: string | undefined): { other: string; port?: Piece } | undefined {
+  const seen: { f?: string; port?: Piece }[] = [{ f: fluid }], net = new Set([p]);
+  for (const n of net) {
+    const t = home(n);
+    seen.push({ f: n.fluid });
+    for (const q of w.values()) {
+      const c = q !== n ? connAt(q, t) : undefined;
+      // beside the end pipe every pipe counts; farther on only those connected, and every machine port that touches
+      if (c && !isPipe(q)) seen.push({ f: c.fluid, port: q });
+      else if (c && n === p) seen.push({ f: q.fluid });
+    }
+    for (const c of n.conns) { const q = c.to && pieceAt(w, c.to); if (q && isPipe(q)) net.add(q); }
+  }
+  const first = seen.find((x) => x.f)?.f, others = seen.filter((x) => x.f && x.f !== first);
+  if (!others.length) return undefined;
+  const other = others.find((x) => x.f !== fluid)?.f ?? others[0]!.f!, from = seen.filter((x) => x.f === other);
+  return { other, ...(from.every((x) => x.port) ? { port: from[0]!.port } : {}) };
 }
 /** The end tiles that hold a plain pipe the line may end (or begin) on. */
 const joinsAt = (w: Pieces, ends: Pos[], fluid: string | undefined): Pos[] =>
@@ -191,8 +204,12 @@ const joinsAt = (w: Pieces, ends: Pos[], fluid: string | undefined): Pos[] =>
 /** Why a plain pipe on an end tile cannot be joined. */
 function foreignEnd(w: Pieces, line: Map<string, Piece>, A: Pos, B: Pos, fluid: string | undefined): string | undefined {
   for (const [t, what] of [[A, 'first'], [B, 'last']] as const) {
-    const p = pieceAt(w, t), other = p?.type === 'pipe' && !line.has(k(home(p))) ? broughtIn(w, p, fluid) : undefined;
-    if (other) return `the pipe on the ${what} tile ${t.x},${t.y} ${p!.fluid === other ? 'holds' : 'leads to'} ${other}${fluid ? `, this line carries ${fluid}` : ''}: never joined. Take that pipe up first, then call again`;
+    const p = pieceAt(w, t), bad = p?.type === 'pipe' && !line.has(k(home(p))) ? broughtIn(w, p, fluid) : undefined;
+    if (!bad) continue;
+    const { other, port } = bad, carries = fluid ? `, this line carries ${fluid}` : '';
+    const where = `the pipe on the ${what} tile ${t.x},${t.y}`;
+    if (port) return `${where} leads to a port of the ${port.name} at ${port.x0},${port.y0} for ${other}${carries}: never joined. End on a port that takes the line's fluid`;
+    return `${where} ${p!.fluid === other ? 'holds' : 'leads to'} ${other}${carries}: never joined. Take that pipe up first, then call again`;
   }
   return undefined;
 }
@@ -276,18 +293,19 @@ function endRule(w: Pieces, line: Map<string, Piece>, t: Pos, fluid: string | un
 const rulesFor = (w: Pieces, line: Map<string, Piece>, A: Pos, B: Pos, fluid: string | undefined): Pick<RouteOptions, 'first' | 'last'> =>
   ({ first: endRule(w, line, A, fluid, 'first'), last: endRule(w, line, B, fluid, 'last') });
 
-/** Follows the standing line from the start tile through pipes and pipe-to-ground holding its fluid or none. */
-async function followLine(h: RouteHands, w: Pieces, start: Pos, fluid: string | undefined): Promise<Map<string, Piece>> {
-  const line = new Map<string, Piece>(), queue = [start], looked: Pos[] = [start];
+/** Follows the standing line from the start tile through pipes and pipe-to-ground holding its fluid or none. all: every connected pipe,
+ *  whatever it holds, with no limit, so that the whole network of an end pipe is in the world read. */
+async function followLine(h: RouteHands, w: Pieces, start: Pos, fluid: string | undefined, all = false): Promise<Map<string, Piece>> {
+  const line = new Map<string, Piece>(), queue = [start], looked: Pos[] = all ? [] : [start];
   while (queue.length) {
     const t = queue.pop()!;
     // the land round a tile is looked at when the last look may not have reached it
     if (!looked.some((c) => Math.abs(c.x - t.x) <= 12 && Math.abs(c.y - t.y) <= 12)) { await lookPipes(h, boxAround([t], 24), w); looked.push(t); }
     const p = pieceAt(w, t);
-    if (!p || line.has(k(home(p))) || !isPipe(p) || (p.fluid && p.fluid !== fluid)) continue;
+    if (!p || line.has(k(home(p))) || !isPipe(p) || (!all && p.fluid && p.fluid !== fluid)) continue;
     line.set(k(home(p)), p);
     for (const c of p.conns) if (c.to) queue.push(c.to);
-    if (line.size > PIPE_MAX_RUN * 2) break;
+    if (!all && line.size > PIPE_MAX_RUN * 2) break;
   }
   return line;
 }
@@ -557,6 +575,11 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       }
       const bad = joinedForeign(world, line, fluid, [A, B]);
       if (bad) return `the line is joined to ${named(bad)}, which is not of this line: pick that piece up, then call again`;
+      // an end pipe is judged by everything connected to it, so all of that is looked at
+      for (const t of [A, B]) {
+        const p = pieceAt(world, t);
+        if (p?.type === 'pipe' && !line.has(k(home(p)))) await followLine(h, world, t, fluid, true);
+      }
       const refused = foreignEnd(world, line, A, B, fluid);
       if (refused) return refused;
       // an empty line takes the fluid of the pipe it ends on
