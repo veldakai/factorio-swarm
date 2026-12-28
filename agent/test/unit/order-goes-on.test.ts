@@ -529,7 +529,9 @@ test('which orders are a journey or work with a ship', () => {
     ['unload the train at the smelter', false], ['craft 2 foundry', false], ['send steel to the smelter', false], ['lay a belt', false],
     // the team's board, not a ship: these three orders of 27 Dec never rested after a block
     ['cast iron at the cell. Board every 15 minutes.', false], ['power the lasers. Board after it: lasers powered yes or no.', false], ['take the spawner. Board each step.', false],
-    ['board the platform Test Ship', true], ['board Rex2432 and fly', true]] as const) assert.equal(ofShip(`p1: NOW mira: ${text}`), is, text);
+    ['board the platform Test Ship', true], ['board Rex2432 and fly', true],
+    ['Board at 19:00', false], ['Board every 15 minutes: ore a minute. ... NAUVIS', false], ['Board after each step.', false], ['say on the board how many', false],
+    ['board Rex2432 and travel to nauvis', true], ['Board the platform when it arrives', true]] as const) assert.equal(ofShip(`p1: NOW mira: ${text}`), is, text);
 });
 
 test('an order to travel or on a ship never rests after a block, on the ground either: it waits 1, 2 and 5 minutes as before', async (t) => {

@@ -19,10 +19,16 @@ export function names(text: string, places: string[]): boolean {
   const said = text.replace(/^NOW(?: +[\w-]+)? *: */, '');
   return places.some((p) => p && new RegExp(`(?<![\\p{L}\\p{N}_-])${p.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}(?![\\p{L}\\p{N}_-])`, 'iu').test(said));
 }
-/** An order to travel, not to load or build: one of its clauses begins with the journey. */
-const TRAVEL = /^\s*(?:(?:urgent|now|then|and|also|please|you|yourself)\s+)*(?:travel\b|fly (?:with|to)\b|(?:go|get) aboard\b|(?:go|ride) up\b|drop to\b|board_platform\b|drop_to_planet\b|board (?!(?:of|is|and)\b)\S)/i;
+/** An order to travel, not to load or build: one of its clauses begins with the journey.
+ *  "board" is one only before a ship or its name: "Board every 15 minutes" reports on the team's board. */
+const TRAVEL = /^\s*(?:(?:urgent|now|then|and|also|please|you|yourself)\s+)*(?:travel\b|fly (?:with|to)\b|(?:go|get) aboard\b|(?:go|ride) up\b|drop to\b|board_platform\b|drop_to_planet\b|board (?=\S))/i;
+/** What may follow "board": no i flag, a name is told by its capital or its quotes. */
+const ABOARD = /^(?:(?:[Tt]he|[Aa]|[Yy]our|[Oo]ur|[Mm]y|[Tt]hat|[Tt]his) +)?(?:(?:[Pp]latform|[Ss]hip|[Rr]ocket)s?\b|["'“‘]|\p{Lu})/u;
 export const tellsToTravel = (text: string): boolean =>
-  text.replace(/^NOW(?: +[\w-]+)? *: */, '').split(/[.,;:!?\n]+/).some((c) => TRAVEL.test(c));
+  text.replace(/^NOW(?: +[\w-]+)? *: */, '').split(/[.,;:!?\n]+/).some((c) => {
+    const m = TRAVEL.exec(c);
+    return !!m && (!/board $/i.test(m[0]) || ABOARD.test(c.slice(m[0].length).trimStart()));
+  });
 /** What the team's board says of a journey; withBoard puts it into the call (ToolContext). Without a board nobody orders one. */
 export type Journey = { ordered: Ordered; reserve: Reserve };
 const NO_BOARD: Partial<Journey> & Pick<Journey, 'ordered'> = { ordered: async () => false };

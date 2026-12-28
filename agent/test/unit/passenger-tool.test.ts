@@ -69,8 +69,8 @@ test('on the board: only an open order for this agent counts, and it is read at 
       return Promise.all(f.asked.map((a) => a.ordered?.(['mike', 'vulcanus'])));
     };
     assert.deepEqual(await may(), [false, false]);
-    await board.addPlan('human:owner', 'NOW mira: board mike');
-    await board.addPlan('juno', 'NOW juno: board mike'); // no agent orders itself away
+    await board.addPlan('human:owner', 'NOW mira: board "mike"');
+    await board.addPlan('juno', 'NOW juno: board "mike"'); // no agent orders itself away
     assert.deepEqual(await may(), [false, false]);
     const id = ((await board.addPlan('human:owner', 'NOW juno: travel to Vulcanus')) as unknown as { plan: { id: string } }).plan.id;
     assert.deepEqual(await may(), [true, true]);
@@ -102,12 +102,25 @@ test('the drop says in a sentence of its own that Vulcanus has no way back', () 
   assert.match(dropTool(undefined).description, /\. No way back from Vulcanus without a silo there\.$/);
 });
 
+const REPORTS = ['Board at 19:00', 'Board every 15 minutes: ore a minute. ... NAUVIS', 'Board after each step.'];
+const ABOARD_ORDERS = ['board Rex2432 and travel to nauvis', 'Board the platform when it arrives'];
+
+test('"board" is a journey only before a ship or its name; every other one is the team\'s board', async () => {
+  for (const t of [...REPORTS, 'Board each step', 'write on the board', 'say on the board how many', 'Board: ore a minute', 'board mike'])
+    assert.equal(tellsToTravel(`NOW juno: ${t}`), false, t);
+  for (const t of [...ABOARD_ORDERS, 'Board the ship when it arrives', 'board "mike"', 'board your rocket']) assert.equal(tellsToTravel(`NOW juno: ${t}`), true, t);
+  const ordered = (text: string) => journeyOf({ dir: '', orders: async () => [{ text: `NOW juno: ${text}` }] }, 'juno').ordered(['nauvis', 'vulcanus', 'Rex2432']);
+  for (const t of REPORTS) assert.equal(await ordered(`${t} Rex2432 is at vulcanus.`), false, t);
+  assert.equal(await ordered(ABOARD_ORDERS[0]!), true);
+  assert.equal(await ordered(`${ABOARD_ORDERS[1]} at nauvis`), true);
+});
+
 test('an order to build or load the ship is no order to travel', () => {
   for (const t of ['build the ship to Vulcanus on platform mike', 'load mike so it can travel to Vulcanus',
     'put 900 magazines on board mike for Vulcanus', 'do not travel to Vulcanus, only load mike', 'the platform mike will travel to Vulcanus',
     'The ship stands complete ... Every 10 minutes platform_go for Test Ship to vulcanus, dry_run true ... NEVER dry_run false'])
     assert.equal(tellsToTravel(`NOW juno: ${t}`), false, t);
-  for (const t of ['travel to Vulcanus', 'load mike, then fly with it to Vulcanus', 'board mike', 'URGENT go up to platform mike', 'Please go aboard mike and drop to Vulcanus'])
+  for (const t of ['travel to Vulcanus', 'load mike, then fly with it to Vulcanus', 'board Mike', 'URGENT go up to platform mike', 'Please go aboard mike and drop to Vulcanus'])
     assert.equal(tellsToTravel(`NOW juno: ${t}`), true, t);
   assert.equal(tellsToTravel('NOW mira: URGENT: Fly to Vulcanus with the ship Test Ship'), true);
 });
