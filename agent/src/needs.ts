@@ -6,7 +6,7 @@
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { placesIn } from './store.ts';
-import { FINISH_TOOL, ToolRegistry, type Hands, type PlacedHands, type ToolResult } from './tools.ts';
+import { FINISH_TOOL, type ToolRegistry, type Hands, type PlacedHands, type ToolResult } from './tools.ts';
 import { CHEST_TICKS, namedItems, type Chest } from './chests.ts';
 import type { FinishClaim } from './loop.ts';
 import { causesOf, LACKS, missingIn, RAW, sameReason, sameThing } from './order-pace.ts';
@@ -90,15 +90,15 @@ export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegist
     refused = true;
     return `not ended: ${at} yours (or nobody's on record): take up, move or rebuild them yourself now; you need no ok for your own build. Ask only when the records name another player or agent.`;
   };
-  const tools = new ToolRegistry();
-  for (const { name } of reg.specs()) {
-    const tool = reg.get(name)!;
-    tools.add({ ...tool, async run(h, i, ...rest): Promise<ToolResult> {
+  const tools = Object.create(reg) as ToolRegistry; // the registry itself, its specs as they are; only running passes through here
+  tools.get = (name) => {
+    const tool = reg.get(name);
+    return tool && { ...tool, async run(h, i, ...rest): Promise<ToolResult> {
       used++;
       const no = name === FINISH_TOOL ? check(h, i) : undefined;
       return no ? { ok: false, reason: no } : tool.run(h, i, ...rest);
-    } });
-  }
+    } };
+  };
   return { tools, named: (claim) => (built ? { ...claim, reason: `Built there by ${built}. ${claim.reason}` } : claim) };
 }
 
