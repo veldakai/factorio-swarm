@@ -3701,6 +3701,20 @@
           "title": "Layout fulgora-scrap: surplus recyclers in chains ending in chests, no return belt (it locks)",
           "state": "todo",
           "changed": "2026-12-28"
+        },
+        {
+          "id": "pipe-route-beside-lines-1",
+          "title": "route_pipe: join an existing empty end pipe, never join a foreign line, say which pieces block",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "finish: resume test expectations, doc line, land"
+        },
+        {
+          "id": "fulgora-cell-layout-1",
+          "title": "base_layout: a Fulgora science cell placed in one call (data, default by planet, oil ground, power link)",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "part B: default base by planet"
         }
       ]
     },
