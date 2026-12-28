@@ -41,7 +41,7 @@ test('every file in rig/data/bases: anchors with a rule the search knows, rows t
 test('a name that is not there lists what there is; an empty one is the file of the planet; a group is found without its stage', () => {
   const b = readBase('', undefined, 'vulcanus') as Base;
   assert.deepEqual([b.name, b.planet], ['vulcanus-first', 'vulcanus']);
-  assert.match((readBase('nope') as { error: string }).error, /no base is called "nope"; there is: vulcanus-first.*build_layout has: .*liquefaction-nauvis/);
+  assert.match((readBase('nope') as { error: string }).error, /no base is called "nope"; there is: .*vulcanus-first.*build_layout has: .*liquefaction-nauvis/);
   assert.equal((readBase('liquefaction-nauvis') as { error: string }).error, '"liquefaction-nauvis" is a build layout, not a ready base: call build_layout with name liquefaction-nauvis');
   assert.equal((pickGroup(b, '', 'Iron') as any).stage.id, 'C');
   assert.match((pickGroup(b, 'Z', 'iron') as any).error, /no stage "Z"; there is: A \(power\)/);
