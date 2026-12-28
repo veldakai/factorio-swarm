@@ -15,7 +15,10 @@ export type Item = { name: string; count: number; quality?: string };
 export type SelfState = {
   name: string;
   tick: number;
-  surface: string;
+  surface: string; // the viewed one (a remote view shows another than the body's)
+  /** Where the body is, and the platform's name when that is a space platform. */
+  body_surface?: string;
+  body_platform?: string;
   position: Pos;
   zoom: number;
   render_mode: 'game' | 'chart' | 'chart_zoomed_in';
@@ -111,6 +114,7 @@ local r = P.force.current_research
 local m = P.mining_state
 return J{
   name = P.name, tick = game.tick, surface = P.surface.name, position = P.position,
+  body_surface = P.physical_surface.name, body_platform = P.physical_surface.platform and P.physical_surface.platform.name or nil,
   zoom = P.zoom, render_mode = rev(defines.render_mode, P.render_mode),
   aboard = (P.physical_surface.platform and P.surface == P.physical_surface) or nil,
   resolution = P.display_resolution, scale = P.display_scale, density = P.display_density_scale,

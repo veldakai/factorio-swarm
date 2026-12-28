@@ -9,7 +9,7 @@ type LookKey = keyof Hands['looks'];
 const MOTOR_LOOKS = ['startResearch', 'setRecipe', 'feedLab', 'reach', 'availablePacks'] as const; // motor primitives reached through the looks: no memory
 
 const SELF = {
-  name: 'a1', tick: 1, surface: 'nauvis', position: { x: 1.04, y: 2 }, zoom: 1, render_mode: 'game', resolution: { width: 1, height: 1 }, scale: 1.25, density: 2,
+  name: 'a1', tick: 1, surface: 'nauvis', body_surface: 'nauvis', position: { x: 1.04, y: 2 }, zoom: 1, render_mode: 'game', resolution: { width: 1, height: 1 }, scale: 1.25, density: 2,
   walking: { walking: false, direction: 0 }, mining: { mining: false, progress: 0 }, selected: { name: 'tree-01' }, cursor: null, cursor_ghost: null, opened: 'none', health: 250,
   reach: { build: 10, reach: 10, resource: 2.7 }, inventory: [{ name: 'wood', count: 4 }], crafting: [{ recipe: 'x', count: 1 }], research: { name: 'r', progress: 0.5 },
 };

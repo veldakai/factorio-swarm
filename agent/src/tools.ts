@@ -327,7 +327,7 @@ export const glance: Tool = {
   input_schema: NONE,
   async run(h) {
     const s = await h.self();
-    return { ok: true, position: pos(s.position), ...standsOn(s.surface), health: s.health, cursor: s.cursor, opened: s.opened, map_open: s.render_mode !== 'game', walking: s.walking.walking, mining: s.mining.mining, ...await unclaimedShown(h) };
+    return { ok: true, position: pos(s.position), ...standsOn(s.body_surface, s.body_platform), health: s.health, cursor: s.cursor, opened: s.opened, map_open: s.render_mode !== 'game', walking: s.walking.walking, mining: s.mining.mining, ...await unclaimedShown(h) };
   },
 };
 
@@ -521,7 +521,7 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       const first = await tool.run(h, i, ctx);
       if (first.ok || !whys.some((w) => String(first.reason ?? '').includes(w))) return first;
       const to = { x: i.x as number, y: i.y as number };
-      const { position: from, surface } = await h.self();
+      const { position: from, body_surface, body_platform } = await h.self();
       const far = Math.hypot(to.x - from.x, to.y - from.y);
       if (far <= WALK_FIRST_TOLERANCE) return first;
       let refuse: string | undefined;
@@ -563,16 +563,16 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       const walked = { from: pos(from), to: pos(at), tiles: round(tiles), ...took };
       // What the walk said about nests on its way.
       const note = w.ok && typeof w.note === 'string' && (far > maxTiles || /nest|worm|killed/.test(w.note)) ? { walk_note: w.note } : {};
-      if (beside && (beside.ok || !whys.some((x) => String(beside.reason ?? '').includes(x)))) return { ...beside, walked, now_at: pos(at), ...standsOn(surface), ...hint };
+      if (beside && (beside.ok || !whys.some((x) => String(beside.reason ?? '').includes(x)))) return { ...beside, walked, now_at: pos(at), ...standsOn(body_surface, body_platform), ...hint };
       if (!w.ok) {
         if (NO_WAY_ROUND.test(String(w.reason))) noteRefused(h.looks?.memory, to);
         const left = Math.hypot(to.x - at.x, to.y - at.y);
         // Cut on a long way (an alarm, a chat line, the time cap): the same call takes it up from here.
         const goes = far > TIMED_WALK_TILES && left <= far - 10 ? `; came ${Math.round(tiles)} tiles${tiles > TIMED_WALK_TILES ? ` in ${seconds} s` : ''}, the same call goes on from here` : '';
-        return { ok: false, reason: `could not walk there first: ${w.reason}${goes}`, stopped_at: pos(at), ...standsOn(surface), tiles_from_target: round(left), ...hint };
+        return { ok: false, reason: `could not walk there first: ${w.reason}${goes}`, stopped_at: pos(at), ...standsOn(body_surface, body_platform), tiles_from_target: round(left), ...hint };
       }
       const r = await tool.run(h, i, ctx);
-      return { ...r, walked, now_at: pos(at), ...standsOn(surface), ...note, ...hint };
+      return { ...r, walked, now_at: pos(at), ...standsOn(body_surface, body_platform), ...note, ...hint };
     },
   };
 }
@@ -839,7 +839,7 @@ export const walkTo: Tool = {
     recallNests(h.looks);
     const near = await atNest(h, target);
     if (near && 'refuse' in near) return { ok: false, reason: near.refuse };
-    const { position: from, surface } = await (async () => await h.self())().catch(() => ({ position: undefined, surface: undefined })); // the walk itself answers for a body that cannot be read
+    const { position: from, body_surface, body_platform } = await (async () => await h.self())().catch(() => ({ position: undefined, body_surface: undefined, body_platform: undefined })); // the walk itself answers for a body that cannot be read
     const end = Date.now() + WALK_SECONDS * 1000;
     let r = await h.walkTo(target, i.tolerance as number | undefined);
     // No way to the tile itself (dense buildings, a wall, water): the nearest the path finder reaches, trying wider circles.
@@ -859,7 +859,7 @@ export const walkTo: Tool = {
     const bridge = (h.looks as { p?: { bridge?: object } } | undefined)?.p?.bridge;
     const worm = bridge && reaching(target, noteWorms(bridge, []));
     const warning = [near?.warning, worm ? wormText(worm) : undefined].filter(Boolean).join(' ');
-    return { ...r, ...standsOn(surface), ...(warning ? { warning } : {}) };
+    return { ...r, ...standsOn(body_surface, body_platform), ...(warning ? { warning } : {}) };
   },
 };
 

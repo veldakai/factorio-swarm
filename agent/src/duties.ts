@@ -137,7 +137,7 @@ function merged(list: UpkeepReport[]): UpkeepReport | undefined {
   return said.length === 1 ? main : { ...main, ran: said.some((r) => r.ran), ok: said.every((r) => r.ok), line: said.map((r) => r.line).join(' ') };
 }
 
-type Stand = { position: Pos; surface?: string; inventory: { name: string; count: number }[] };
+type Stand = { position: Pos; body_surface?: string; body_platform?: string; inventory: { name: string; count: number }[] };
 /** What changed in the bag, item by item. */
 function bagLine(was: Stand['inventory'], is: Stand['inventory']): string {
   const n = new Map<string, number>();
@@ -153,7 +153,7 @@ export async function tellMove(step: () => Promise<UpkeepReport | undefined>, st
   const is = was && await stand().catch(() => undefined);
   const tiles = was && is ? Math.hypot(is.position.x - was.position.x, is.position.y - was.position.y) : 0;
   if (!was || (is && tiles <= MOVED_TILES) || (!is && !r)) { if (failed) throw failed.e; return r; }
-  const line = is ? `You stand ${placeOf(is.surface, is.position)} now, ${Math.round(tiles)} tiles from where you were; in your bag: ${bagLine(was.inventory, is.inventory)}.` : 'Where you stand now could not be read.';
+  const line = is ? `You stand ${placeOf(is.body_surface, is.position, is.body_platform)} now, ${Math.round(tiles)} tiles from where you were; in your bag: ${bagLine(was.inventory, is.inventory)}.` : 'Where you stand now could not be read.';
   if (failed) return { ran: true, ok: false, line: `Fuel upkeep failed: ${(failed.e instanceof Error ? failed.e.message : String(failed.e)).slice(0, 200)}. ${line}` };
   if (r && !r.quiet) return { ...r, line: `${r.line.replace(/([^.])$/, '$1.')} ${line}` };
   // no shortage, so a reminder (turn.ts)

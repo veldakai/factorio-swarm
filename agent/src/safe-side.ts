@@ -256,7 +256,7 @@ const rank = (seen: Visits, item: string, t: Pos) => seen.find((v) => v.item ===
 
 const stoodBehind = async (h: Hands, r: ToolResult): Promise<ToolResult> => {
   const me = await h.self();
-  return { ...r, stood: 'behind the turrets, away from where attacks come', now_at: me.position, ...standsOn(me.surface) } as ToolResult;
+  return { ...r, stood: 'behind the turrets, away from where attacks come', now_at: me.position, ...standsOn(me.body_surface, me.body_platform) } as ToolResult;
 };
 
 /**

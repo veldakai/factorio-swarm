@@ -678,7 +678,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       title = goal.match(/^Your goal (?:now|after that): (.+)$/m)?.[1]?.trim().slice(0, 80) ?? title;
       // Safety net: owed lines the in-task follow-up (loop.ts) did not settle (the task ended on a text reply, a timeout, an error) are settled here, also when runTask throws.
       // Where the body is, with the planet, in every task (stand-on.ts). Aboard a platform there is no ground position to give.
-      const stand = where.aboard ? undefined : `You stand ${placeOf(where.place.surface, await hands.self().then((s) => s.position, () => undefined))}.`;
+      // From the self read alone: a failed read names no planet (where.place starts at Nauvis).
+      const me = where.aboard ? undefined : await hands.self().catch(() => undefined);
+      const stand = me?.body_surface ? `You stand ${placeOf(me.body_surface, me.position, me.body_platform)}.` : undefined;
       const state = [stand, where.home ? await research?.line() : where.away()!.text, goal.startsWith('Combat role') ? undefined : fighter?.besides(), where.aboard ? undefined : planetBookLine(where.place.surface, bookSource)].filter(Boolean).join('\n');
       try { return await runTask(taskOpts([supplyFuel?.(), goal, state].filter(Boolean).join('\n'), t, hooks)); }
       finally {

@@ -337,6 +337,12 @@ test('every task says where the agent stands, with the planet', async () => {
     model.call = (...a: Parameters<typeof call>) => { seen.push(JSON.stringify(a)); return call(...a); };
     await executeRun(args, deps(dir, model).d);
     assert.match(seen[0]!, /You stand on NAUVIS at 1, 2\./);
+    // A read that fails names no planet.
+    seen.length = 0;
+    const t = deps(dir, model), hands = fakeHands().hands;
+    hands.self = async () => { throw new Error('no answer'); };
+    await executeRun(args, { ...t.d, connect: async () => ({ hands, close: () => {} }) });
+    assert.doesNotMatch(seen[0]!, /You stand (on|aboard)|NAUVIS at/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
