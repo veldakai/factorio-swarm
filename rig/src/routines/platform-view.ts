@@ -21,11 +21,14 @@ const OWN_TILES = 0.5;
 export const CLEAR = { x0: 185, x1: 1100, y0: 40, y1: 640 };
 /** The camera counts as on the hub within this many tiles. */
 const CENTRED_TILES = 2;
+/** Zoomed out further than this, the remote view draws the chart: nothing on a platform can be pointed at or clicked. platform_build
+ *  zooms no further out; the hub was selected at this zoom (measured, 2.1.28). */
+const POINT_ZOOM = 0.2;
 /** The longest drag as a share of the window, and the way out that makes a press a drag (points). */
 const DRAG = 0.35;
 const NUDGE = 80;
 
-export type ViewHands = Pick<Player, 'bridge' | 'name' | 'window' | 'view' | 'toScreen' | 'click' | 'moveMouse' | 'seq' | 'tap' | 'openMap' | 'closeMap' | 'releaseAll'>;
+export type ViewHands = Pick<Player, 'bridge' | 'name' | 'window' | 'view' | 'toScreen' | 'click' | 'moveMouse' | 'seq' | 'tap' | 'openMap' | 'closeMap' | 'releaseAll' | 'zoom'>;
 /** What every routine on a platform reports. */
 export type ViewResult = { ok: boolean; reason?: string; interrupted?: StopReason; platform?: string; next?: string };
 
@@ -148,6 +151,17 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     }
     return (await off(hub)).tiles <= CENTRED_TILES;
   };
+  /** The view keeps the zoom it was last left at: wheel in until things can be pointed at again. */
+  const nearEnough = async (): Promise<void> => {
+    for (let i = 0; i < 3; i++) {
+      const { zoom } = await screen();
+      if (!(zoom < POINT_ZOOM * 0.99)) return;
+      await guard();
+      await h.zoom(Math.ceil(Math.log(POINT_ZOOM / zoom) / Math.log(2 ** (1 / 3)) - 1e-6));
+      await wait(200);
+    }
+    if ((await screen()).zoom < POINT_ZOOM * 0.99) refuse('the remote view is zoomed too far out to click and the wheel did not bring it in. Next: call again; when it stays so, tell a person');
+  };
   let hubAt: Pos | null = null;
   const pointOf = async (p: Pos): Promise<Pos> => {
     const at = h.toScreen(p, await h.view());
@@ -187,6 +201,7 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     hubAt = s.hub!;
     await emptyHand();
     await closeWindows();
+    await nearEnough();
     if (!(await centreOn(hubAt))) {
       // Once more on a view opened afresh.
       await h.closeMap();

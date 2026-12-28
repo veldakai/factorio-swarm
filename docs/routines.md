@@ -1752,7 +1752,8 @@ read. The alert and health looks run twice a second. Outside this tool the agent
 ## orbital_drop
 
 `orbitalDrop` (`rig/src/routines/orbital-drop.ts`, tool `orbital_drop`) sends items from an own platform's hub down to the
-planet it orbits. It opens the hub's window in remote view, as `platform_build` opens the view
+planet it orbits. A view left zoomed out to the chart (under 0.2) is wheeled in first: nothing can be clicked there
+(all tools that work on a platform). It opens the hub's window in remote view, as `platform_build` opens the view
 (`rig/src/routines/platform-view.ts`, with the same watch on the character), and moves stacks into the drop slots.
 
 | Input | Meaning |

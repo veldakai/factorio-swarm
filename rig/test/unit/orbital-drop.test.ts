@@ -55,15 +55,15 @@ test('hub slots are numbered by their place, also in a hub that scrolls; another
   assert.equal(hubSlots(parseTree({ widgets: gui(59).widgets.slice(0, 1) }, 2), 59), null);
 });
 
-type FakeOptions = { main?: [string, number][]; size?: number; location?: string | false; pads?: { x: number; y: number }[]; stuck?: boolean; noPod?: boolean; dropFull?: boolean; pods?: number; throwPadRead?: number; throwHubRead?: number; stores?: unknown[]; throwAfterClicks?: number; health?: number | null };
+type FakeOptions = { main?: [string, number][]; size?: number; location?: string | false; pads?: { x: number; y: number }[]; stuck?: boolean; noPod?: boolean; dropFull?: boolean; pods?: number; throwPadRead?: number; throwHubRead?: number; stores?: unknown[]; throwAfterClicks?: number; health?: number | null; zoom?: number };
 /** A platform with a hub: Shift moves the stack clicked, Control every stack of its item that fits; a pod empties the drop slots when read again. */
 function fake(o: FakeOptions = {}) {
   let main: Omit<Stack, 'slot'>[] = (o.main ?? []).map(([name, count]) => ({ name, count })), drop: Omit<Stack, 'slot'>[] = o.dropFull ? Array.from({ length: 10 }, () => ({ name: 'coal', count: 1 })) : [];
-  const size = o.size ?? 59, state = { mode: 1, open: false, scrolled: 0, clicks: 0, keys: new Set<string>(), used: [] as string[], down: 0, pods: 0, padReads: 0, hubReads: 0, lua: '' };
+  const size = o.size ?? 59, state = { mode: 1, open: false, scrolled: 0, clicks: 0, keys: new Set<string>(), used: [] as string[], down: 0, pods: 0, padReads: 0, hubReads: 0, lua: '', zoom: o.zoom ?? 0.5, notches: [] as number[] };
   const numbered = (l: Omit<Stack, 'slot'>[]) => l.map((s, i) => ({ slot: i + 1, ...s }));
   const reply = (lua: string): unknown => {
     if (lua.includes('physical_position')) return { health: o.health === undefined ? 300 : o.health, now: 0, alerts: [] };
-    if (lua.includes('cursor_ghost')) return { surface: state.mode === 3 ? 'platform-1' : 'nauvis', mode: state.mode, zoom: 0.5, opened: state.open ? 1 : 0, tick: 1 };
+    if (lua.includes('cursor_ghost')) return { surface: state.mode === 3 ? 'platform-1' : 'nauvis', mode: state.mode, zoom: state.zoom, opened: state.open ? 1 : 0, tick: 1 };
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'Ramon', location: o.location ?? 'nauvis', state: 'paused', hub: true }] };
     if (lua.includes('q.surface.name')) return { name: 'platform-1' };
     if (lua.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [], tileGhosts: [], things: [] };
@@ -98,11 +98,12 @@ function fake(o: FakeOptions = {}) {
     closeMap: async () => { state.mode = 1; state.open = false; return { ok: true }; },
     releaseAll: async () => { state.keys.clear(); },
     tap: async (key: string) => { if (key === 'toggle-menu') state.open = false; },
-    view: async () => ({ position: { x: 0, y: 0 }, zoom: 0.5, render_mode: 'chart_zoomed_in', density: 2 }),
+    zoom: async (n: number) => { state.notches.push(n); state.zoom *= 2 ** (n / 3); return { ok: true }; },
+    view: async () => ({ position: { x: 0, y: 0 }, zoom: state.zoom, render_mode: 'chart_zoomed_in', density: 2 }),
     toScreen: () => ({ x: 640, y: 360 }),
     moveMouse: async () => {},
     wheel: async (n: number) => { state.scrolled = Math.max(0, Math.min(Math.ceil((size + 1) / 10) - 18, state.scrolled - n)); },
-    click: async () => { state.open = true; },
+    click: async () => { state.open = state.zoom >= 0.198; },
     seq: async (steps: { op: string; x?: number; y?: number; key?: string; down?: boolean }[]) => {
       let at = { x: 0, y: 0 };
       for (const s of steps) {
@@ -296,4 +297,14 @@ test('a stop ends the call and says why', async () => {
   const r = await stoppable(() => orbitalDrop(f.h, { item: CHUNK }), { hands: {}, limitMs: 20_000, signals: [stop.signal] });
   assert.equal(r.value!.interrupted, 'takeover');
   ended(f);
+});
+
+test('a view left zoomed out to the chart is wheeled in before the hub is clicked; at 0.2 the wheel rests', async () => {
+  const far = fake({ main: [[CHUNK, 5]], zoom: 0.00390625 });
+  const r = await orbitalDrop(far.h, { item: CHUNK });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(far.state.notches, [18]);
+  const near = fake({ main: [[CHUNK, 5]], zoom: 0.2 });
+  assert.equal((await orbitalDrop(near.h, { item: CHUNK })).ok, true);
+  assert.deepEqual(near.state.notches, []);
 });
