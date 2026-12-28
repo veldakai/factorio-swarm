@@ -26,7 +26,7 @@ export const shipWaitTool = (run: typeof shipWait = shipWait): Tool => ({
   description:
     'Read and change the wait conditions of a space platform\'s flight plan, from the ground, in the hub window. action "look" returns every stop: it waits until one of its groups holds, a group being conditions joined by "and". ' +
     '"set" changes the number of one condition (count of an item or fluid; item "time": seconds), "add" puts an item-count condition at the end of the last group or, with group one higher, begins a new group, "remove" takes a condition away. ' +
-    'Name stop and group as look numbers them; dry_run shows before and after without clicking. The ship may leave at once when what remains already holds. platform_go adds what its own call asks for and may rebuild a plan with groups it does not know: look again after it.',
+    'Name stop and group as look numbers them; dry_run shows before and after without clicking. The ship may leave at once when what remains already holds. add and remove pause an automatic platform meanwhile and set it back when the plan reads as meant. platform_go does not keep your edit: where its own plan differs it sets other stops\' values back and restores conditions you removed, so look again after it.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'action', 'stop', 'group', 'item', 'comparator', 'value', 'dry_run'],
     properties: {

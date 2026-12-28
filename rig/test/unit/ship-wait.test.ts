@@ -1,7 +1,7 @@
 // ship_wait: how a stop's conditions read in words, what an edit makes of them, and what the tool refuses before any click.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupsOf, planEdit, sameConditions, stopText, type WaitEdit } from '../../src/routines/ship-wait.ts';
+import { editStop, groupsOf, planEdit, sameConditions, stopText, type WaitEdit, type WaitWindow } from '../../src/routines/ship-wait.ts';
 import type { Condition } from '../../src/routines/platform-go.ts';
 import { waitEdit, shipWaitTool } from '../../../agent/src/ship-wait-tool.ts';
 import { onlyLooked } from '../../../agent/src/team.ts';
@@ -64,4 +64,79 @@ test('the cross of a condition is not the stop\'s remove button; a row at an edg
   assert.equal(schedulePart(pane, { stop: 0, condition: 3, part: 'number' }), 'down');
   assert.equal(schedulePart(pane, { stop: 0, condition: 1, part: 'number' }), 'up');
   assert.equal(schedulePart(pane, { stop: 0, condition: 2, part: 'time' }), null);
+});
+
+/** A hub window of two stops that does what the clicks say; each click and the thrust at it are recorded. */
+function fakeWindow(o: { deaf?: boolean; eats?: 'cross' | 'add' } = {}) {
+  const plan = { name: 'ship', current: 1, automatic: true, interrupts: 0, stops: [
+    { planet: 'vulcanus', conditions: [item('calcite', 1000), item('tungsten-plate', 500)] },
+    { planet: 'nauvis', conditions: [item('iron-plate', 200)] },
+  ] };
+  const clicks: string[] = [];
+  let listed = '';
+  const log = (what: string) => clicks.push(`${what} ${plan.automatic ? 'automatic' : 'paused'}`);
+  const refuse = (why: string): never => { throw new Error(why); };
+  const window: WaitWindow = {
+    refuse,
+    read: async () => structuredClone(plan),
+    until: async (read, ok) => { const value = await read(); return { held: ok(value), value }; },
+    press: async (part) => {
+      if (typeof part === 'string') { log(part); plan.automatic = part === 'automatic'; return; }
+      const name = part.part;
+      log(name);
+      if (name === o.eats) { plan.stops.pop(); return; }
+      listed = name;
+      if (name === 'mode') plan.stops[part.stop]!.conditions[(part as { condition: number }).condition]!.mode = 'or';
+      if (name === 'cross') plan.stops[part.stop]!.conditions.splice((part as { condition: number }).condition, 1);
+    },
+    row: async (kind) => {
+      log(`row ${kind}`);
+      if (kind === 'conditions' && !o.deaf) plan.stops[0]!.conditions.push({ type: 'item_count', mode: 'and', sign: '<', count: 0 });
+      if (kind === 'compare') plan.stops[0]!.conditions.at(-1)!.sign = '≥';
+      listed = '';
+    },
+    number: async (n) => { log(`number ${listed}`); plan.stops[0]!.conditions.at(-1)!.count = n; },
+    pick: async (name, press) => { await press(); log('pick'); plan.stops[0]!.conditions.at(-1)!.item = name; },
+  };
+  return { plan, clicks, window };
+}
+const run = async (f: ReturnType<typeof fakeWindow>, e: Partial<WaitEdit>) => {
+  const was = structuredClone(f.plan), edit: WaitEdit = { do: 'add', stop: 1, group: 2, item: 'ice', value: 50, ...e }, state: Parameters<typeof editStop>[4] = { changed: false, held: false };
+  const planned = planEdit(was.stops[0]!.conditions, edit);
+  assert.ok('after' in planned);
+  const error = await editStop(f.window, was, edit, planned, state).then(() => '', (x: Error) => x.message);
+  return { error, state };
+};
+
+test('add pauses before the first edit click and sets automatic back after the read-back', async () => {
+  const f = fakeWindow(), r = await run(f, {});
+  assert.equal(r.error, '');
+  assert.equal(f.clicks[0], 'paused automatic');
+  assert.equal(f.clicks.at(-1), 'automatic paused');
+  assert.ok(f.clicks.slice(1).every((c) => c.endsWith(' paused')), f.clicks.join(', '));
+  assert.equal(f.plan.automatic, true);
+  assert.equal(r.state.held, false);
+});
+
+test('a read-back that fails leaves the platform paused and says so', async () => {
+  const f = fakeWindow({ deaf: true }), r = await run(f, {});
+  assert.match(r.error, /was not added/);
+  assert.equal(f.plan.automatic, false);
+  assert.equal(r.state.held, true);
+});
+
+test('a click that deletes a stop ends the call at once and names the loss', async () => {
+  for (const [eats, e] of [['cross', { do: 'remove', group: 1, item: 'calcite' }], ['add', {}]] as const) {
+    const f = fakeWindow({ eats }), r = await run(f, e);
+    assert.match(r.error, /1 stops, before 2; lost or changed: 2\. nauvis: group 1 \[iron-plate ≥ 200\]\. It reads now: 1\. vulcanus/);
+    assert.equal(f.clicks.at(-1), `${eats} paused`);
+    assert.equal(r.state.held, true);
+    assert.equal(r.state.plan?.length, 1);
+  }
+});
+
+test('set clicks no switch of the thrust', async () => {
+  const f = fakeWindow(), r = await run(f, { do: 'set', group: 1, item: 'calcite' });
+  assert.ok(!f.clicks.some((c) => /^(paused|automatic) /.test(c)), f.clicks.join(', '));
+  assert.equal(r.state.held, false);
 });

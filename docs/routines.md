@@ -2037,15 +2037,27 @@ hub window, from the ground. A stop waits until one of its groups holds; a group
 | `add` | an item-count condition at the end of the last group, or a new group after it |
 | `remove` | one condition; the other groups stay apart. Not the only condition of a stop |
 
-`dry_run` shows the stop before and after without clicking. The thrust switch is not touched, so the ship may leave at once when what
-is left already holds.
+`dry_run` shows the stop before and after without clicking.
+
+| Guard | What happens |
+|---|---|
+| `add` or `remove` on an automatic platform | thrust is paused before the first click (a half-made condition holds at once) and set to automatic again only when the plan reads as meant. The ship may then leave at once when the new plan holds |
+| The call fails while it has the ship paused | it stays paused; `reason` and `line` begin with `LEFT PAUSED` |
+| A click removes a stop or changes another one | no further click; `reason` names what was lost, `plan` is the plan as it reads now |
+| The ship is under way | it is paused for the edit too and loses speed; `note` says for how long |
+| `set` | thrust is not touched |
+
+Live checked on a copy of the live save (2.1.28): an `add` of an OR group and its `remove` on a ship waiting over Nauvis. The pause,
+the ship staying and automatic coming back were seen. A failed edit and a lost stop are unit tested only. Not measured: whether
+pausing makes the stop's time condition start anew.
 
 | Not done | Why |
 |---|---|
 | Adding to a group that is not the last | the window adds at the end of the list; moving a row needs a drag, not built |
 | Adding or removing a stop, time or fuel conditions | `platform_go` does that |
 
-`platform_go` adds what its own call asks for and may rebuild a plan with groups it does not know: look again after it.
+`platform_go` does not keep an edit: where its own plan differs, it sets other stops' values back and restores removed conditions.
+Look again after it.
 
 ## platform_go
 

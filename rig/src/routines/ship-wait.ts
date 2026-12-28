@@ -1,6 +1,7 @@
 // ship_wait: reads the wait conditions of a space platform's flight plan from its open hub window and changes one of them as a player does:
-// the number of a condition (item count, fluid, time), a new item-count condition at the end of a stop, a condition removed. The switch
-// between automatic and paused thrust is not touched. Measured on 2.1.28 (docs/routines.md, ship_wait).
+// the number of a condition (item count, fluid, time), a new item-count condition at the end of a stop, a condition removed. While a condition
+// is added or removed an automatic platform is paused, and set back only when the plan reads as meant. Measured on 2.1.28
+// (docs/routines.md, ship_wait).
 import { centre } from '../layout.ts';
 import type { Pos } from '../senses.ts';
 import { readItems } from '../item-filter.ts';
@@ -73,72 +74,135 @@ export const sameConditions = (a: Condition[], b: Condition[]): boolean => a.len
   return conditionText(x) === conditionText(y) && x.type === y.type && (!i || (x.mode ?? 'and') === (y.mode ?? 'and'));
 });
 
-export type WaitHands = ViewHands & Pick<Player, 'wheel' | 'type' | 'until'>;
-export async function shipWait(h: WaitHands, o: { platform?: string; edit?: WaitEdit; dryRun?: boolean }): Promise<WaitResult> {
-  const res: WaitResult = { ok: false };
-  const remote = platformView(h, res), { refuse, until, tree } = remote;
-  const again = 'Next: call again; when it stays so, tell a person';
-  const { press, open, row, number } = scheduleWindow(h, remote, again);
-  const e = o.edit;
-  await remote.run(async () => {
-    await remote.guard();
-    const { hub, platform } = await remote.enter(o.platform);
-    if (e && e.item !== 'time' && e.item !== 'unfinished' && e.do === 'add' && (await readItems(h, '-', [e.item])).unknown.length) refuse(`no such item: ${e.item}; nothing was changed`);
-    await h.click(await remote.pointOf(hub as Pos));
-    if (!(await until(() => readStops(h), (x) => !!x, 2000)).held) refuse(`the hub window did not open. ${again}`);
-    const plan = async () => {
-      const p = (await readStops(h)) ?? refuse(`the hub window closed during the call. ${again}`);
-      return p.name === platform.name ? p : refuse(`the hub window that opened is of ${p.name}, not of ${platform.name}: changed nothing there. Next: call again`);
-    };
-    const was = await plan();
-    const texts = (p: typeof was): string[] => p.stops.map((s, i) => `${i + 1}. ${stopText(s.planet, s.conditions)}`);
-    res.plan = texts(was);
-    res.line = `the plan of ${platform.name}, stop ${was.current} is next, thrust ${was.automatic ? 'automatic' : 'paused'}${was.interrupts ? `, ${was.interrupts} interrupts not shown` : ''}`;
-    if (!e) { res.ok = true; return; }
-    const i = e.stop - 1, stop = was.stops[i] ?? refuse(`the plan has ${was.stops.length} stops, no stop ${e.stop}; nothing was changed`);
-    const edit = planEdit(stop.conditions, e);
-    if ('fault' in edit) return refuse(`${edit.fault}; nothing was changed`);
-    const { at, after } = edit;
-    res.before = stopText(stop.planet, stop.conditions);
-    res.after = stopText(stop.planet, after);
-    if (o.dryRun || sameConditions(stop.conditions, after)) { res.ok = true; res.changed = false; res.note = o.dryRun ? 'dry run: nothing was clicked in the plan' : 'it reads so already'; return; }
+type Plan = NonNullable<Awaited<ReturnType<typeof readStops>>>;
+type Stops = Plan['stops'];
+const planTexts = (p: Plan): string[] => p.stops.map((s, i) => `${i + 1}. ${stopText(s.planet, s.conditions)}`);
+/** What a click did to the plan beyond the stop being edited (i, from 0): '' while there are as many stops and the others read as before. */
+export function planLoss(was: Plan, now: Plan, i: number): string {
+  const same = (a: Stops[number], b: Stops[number] | undefined): boolean => !!b && a.planet === b.planet && sameConditions(a.conditions, b.conditions);
+  if (now.stops.length === was.stops.length && was.stops.every((s, n) => (n === i ? s.planet === now.stops[n]!.planet : same(s, now.stops[n])))) return '';
+  const left = [...now.stops];
+  const gone = was.stops.flatMap((s, n) => {
+    if (n === i) return [];
+    const k = left.findIndex((x) => same(s, x));
+    if (k < 0) return [n];
+    left.splice(k, 1);
+    return [];
+  });
+  if (!gone.length && now.stops.length < was.stops.length) gone.push(i);
+  const lost = gone.length ? `; lost or changed: ${gone.map((n) => planTexts(was)[n]).join('; ')}` : '';
+  return `the plan has ${now.stops.length} stops, before ${was.stops.length}${lost}. It reads now: ${planTexts(now).join('; ') || 'no stops'}`;
+}
 
-    const now = async (): Promise<Condition[]> => (await plan()).stops[i]?.conditions ?? [];
-    const taken = async (ok: (c: Condition[]) => boolean, what: string): Promise<void> => {
-      if (!(await until(now, ok, 1500)).held) refuse(`${what}. ${again}`);
-    };
-    const cond = (k: number, part: 'time' | 'item' | 'compare' | 'number' | 'mode' | 'cross') => press({ stop: i, condition: k, part });
-    res.changed = true;
+/** The open hub window as an edit uses it. */
+export type WaitWindow = Pick<ReturnType<typeof scheduleWindow>, 'press' | 'row' | 'number'> & {
+  read: () => Promise<Plan | null>;
+  until: <T>(read: () => Promise<T>, ok: (v: T) => boolean, ms: number) => Promise<{ held: boolean; value: T }>;
+  refuse: (why: string) => never;
+  pick: (item: string, press: () => Promise<unknown>, chosen: () => Promise<string | undefined>) => Promise<void>;
+};
+/** The clicks of one edit. After each one that can change the plan the other stops are read again, and a loss ends the call there.
+ *  add and remove pause an automatic platform first: a half-made condition (item >= 0) holds at once. held stays true while this
+ *  call has left the platform paused. */
+export async function editStop(w: WaitWindow, was: Plan, e: WaitEdit, planned: { at: number; after: Condition[] }, state: { changed: boolean; held: boolean; plan?: string[] }): Promise<void> {
+  const { at, after } = planned, i = e.stop - 1, again = 'Next: call again; when it stays so, tell a person';
+  const intact = async (): Promise<Plan> => {
+    const p = (await w.read()) ?? w.refuse(`the hub window closed during the call. ${again}`);
+    const loss = planLoss(was, p, i);
+    if (!loss) return p;
+    state.plan = planTexts(p);
+    return w.refuse(`a click changed more than the condition, so nothing more was clicked: ${loss}. Next: tell a person`);
+  };
+  const step = async (click: () => Promise<void>): Promise<void> => { await intact(); await click(); await intact(); };
+  const now = async (): Promise<Condition[]> => (await intact()).stops[i]!.conditions;
+  const taken = async (ok: (c: Condition[]) => boolean, what: string): Promise<void> => {
+    if (!(await w.until(now, ok, 1500)).held) w.refuse(`${what}. ${again}`);
+  };
+  const cond = (k: number, part: 'time' | 'item' | 'compare' | 'number' | 'mode' | 'cross') => step(() => w.press({ stop: i, condition: k, part }));
+  const thrust = async (automatic: boolean): Promise<void> => {
+    await step(() => w.press(automatic ? 'automatic' : 'paused'));
+    if (!(await w.until(intact, (p) => p.automatic === automatic, 1500)).held) w.refuse(`the switch between automatic and paused thrust did not move. ${again}`);
+  };
+  const pause = was.automatic && e.do !== 'set';
+  try {
+    if (pause) { state.held = true; await thrust(false); }
+    state.changed = true;
     if (e.do === 'set') {
-      const time = after[at]!.type === 'time';
-      await cond(at, time ? 'time' : 'number');
-      await number(e.value!);
+      await cond(at, after[at]!.type === 'time' ? 'time' : 'number');
+      await step(() => w.number(e.value!));
     } else if (e.do === 'remove') {
       await cond(at, 'cross');
       await taken((c) => c.length === after.length, 'the condition was not removed');
       const next = after[at];
       if (at && next && ((await now())[at]?.mode ?? 'and') !== (next.mode ?? 'and')) await cond(at, 'mode');
     } else {
-      await press({ stop: i, part: 'add' });
-      await row('conditions', CONDITION_ROWS.item, CONDITION_ROWS.all);
+      await step(() => w.press({ stop: i, part: 'add' }));
+      await step(() => w.row('conditions', CONDITION_ROWS.item, CONDITION_ROWS.all));
       await taken((c) => c.length === after.length, 'the wait condition was not added');
       const want = after[at]!;
       if (at && want.mode === 'or') { await cond(at, 'mode'); await taken((c) => c[at]?.mode === 'or', 'the switch between and and or did not move'); }
-      await pickSignal(h, want.item!, { press: () => cond(at, 'item'), chosen: async () => (await now())[at]?.item, refuse, tree, open });
+      await w.pick(want.item!, () => cond(at, 'item'), async () => (await now())[at]?.item);
       for (let n = 0; n < 2; n++) { // the choice was lost once on a fast lab server
         await cond(at, 'compare');
-        await row('compare', COMPARE[want.sign as Sign], COMPARE.all);
-        if ((await until(now, (c) => c[at]?.sign === want.sign, 1000)).held) break;
+        await step(() => w.row('compare', COMPARE[want.sign as Sign], COMPARE.all));
+        if ((await w.until(now, (c) => c[at]?.sign === want.sign, 1000)).held) break;
       }
-      if ((await now())[at]?.count !== want.count) { await cond(at, 'number'); await number(want.count!); }
+      if ((await now())[at]?.count !== want.count) { await cond(at, 'number'); await step(() => w.number(want.count!)); }
     }
     await taken((c) => sameConditions(c, after), 'the plan did not take the change');
-    const end = await plan(), kept = (s: typeof was.stops[number], n: number): boolean => n === i || (s.planet === end.stops[n]?.planet && sameConditions(s.conditions, end.stops[n]!.conditions));
-    if (end.stops.length !== was.stops.length || !was.stops.every(kept)) refuse(`another stop changed: ${texts(end).join('; ')}. Next: tell a person`);
+    if (pause) { await thrust(true); state.held = false; }
+  } catch (err) {
+    // A click that deleted something may show only as the next button missing: read once more, without clicking.
+    const p = await w.read().catch(() => null), loss = p ? planLoss(was, p, i) : '';
+    if (p && loss) {
+      state.plan = planTexts(p);
+      if (!(err as Error).message.includes(loss)) (err as Error).message = `${loss}. ${(err as Error).message}`;
+    }
+    if (p && pause) state.held = !p.automatic;
+    throw err;
+  }
+}
+
+export type WaitHands = ViewHands & Pick<Player, 'wheel' | 'type' | 'until'>;
+export async function shipWait(h: WaitHands, o: { platform?: string; edit?: WaitEdit; dryRun?: boolean }): Promise<WaitResult> {
+  const res: WaitResult = { ok: false };
+  const remote = platformView(h, res), { refuse, until, tree } = remote;
+  const again = 'Next: call again; when it stays so, tell a person';
+  const { press, open, row, number } = scheduleWindow(h, remote, again);
+  const e = o.edit, state: Parameters<typeof editStop>[4] = { changed: false, held: false };
+  await remote.run(async () => {
+    await remote.guard();
+    const { hub, platform } = await remote.enter(o.platform);
+    if (e && e.item !== 'time' && e.item !== 'unfinished' && e.do === 'add' && (await readItems(h, '-', [e.item])).unknown.length) refuse(`no such item: ${e.item}; nothing was changed`);
+    await h.click(await remote.pointOf(hub as Pos));
+    if (!(await until(() => readStops(h), (x) => !!x, 2000)).held) refuse(`the hub window did not open. ${again}`);
+    const read = async (): Promise<Plan | null> => {
+      const p = await readStops(h);
+      return !p || p.name === platform.name ? p : refuse(`the hub window that opened is of ${p.name}, not of ${platform.name}: changed nothing there. Next: call again`);
+    };
+    const was = (await read()) ?? refuse(`the hub window closed during the call. ${again}`);
+    res.plan = planTexts(was);
+    res.line = `the plan of ${platform.name}, stop ${was.current} is next, thrust ${was.automatic ? 'automatic' : 'paused'}${was.interrupts ? `, ${was.interrupts} interrupts not shown` : ''}`;
+    if (!e) { res.ok = true; return; }
+    const i = e.stop - 1, stop = was.stops[i] ?? refuse(`the plan has ${was.stops.length} stops, no stop ${e.stop}; nothing was changed`);
+    const edit = planEdit(stop.conditions, e);
+    if ('fault' in edit) return refuse(`${edit.fault}; nothing was changed`);
+    res.before = stopText(stop.planet, stop.conditions);
+    res.after = stopText(stop.planet, edit.after);
+    if (o.dryRun || sameConditions(stop.conditions, edit.after)) { res.ok = true; res.changed = false; res.note = o.dryRun ? 'dry run: nothing was clicked in the plan' : 'it reads so already'; return; }
+
+    const underWay = was.automatic && e.do !== 'set' && (await readFlight(h))?.at === null, t0 = Date.now();
+    await editStop({ press, row, number, read, until, refuse, pick: (item, press, chosen) => pickSignal(h, item, { press, chosen, refuse, tree, open }) }, was, e, edit, state);
+    if (underWay) res.note = `the ship was under way: paused for the edit for about ${Math.round((Date.now() - t0) / 1000)} s, it lost speed`;
     res.ok = true;
   }, SHIP_WAIT_SECONDS);
 
+  if (state.changed) res.changed = true;
+  if (state.plan) res.plan = state.plan;
   if (!res.ok && res.changed) res.note = 'the change did not finish: look again (action look). A condition may be left not filled in; remove it with item "unfinished"';
   if (!res.ok && !res.next) res.next = 'action look shows the plan as it is';
-  return res;
+  if (!state.held) return res;
+  const left = `LEFT PAUSED: ${res.platform} was on automatic, this call paused it and did not set it back. Check the plan (action look), then set it to automatic (platform_go or a person).`;
+  const { ok: _ok, reason, line: _line, ...rest } = res;
+  return { ok: false, reason: `${left} ${reason ?? ''}`.trim(), line: left, ...rest };
 }
