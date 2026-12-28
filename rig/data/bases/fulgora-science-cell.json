@@ -1,0 +1,59 @@
+{
+  "name": "fulgora-science-cell",
+  "planet": "fulgora",
+  "about": "A compact cell for electromagnetic science packs on free Fulgora ground: one plant makes electrolyte, one makes the packs. x, y: tiles from the middle of the anchor tile; entities with an even side lie on .5. An inserter's direction is the side it takes from, a pipe-to-ground's the side of its open end. Bring holmium-solution from the south into the open end at 0,2 and heavy-oil from the west into the open end at -6,0. Put the requests in by hand: stone at -3,-4, accumulator at 2,-4, supercapacitor at 3,-4; packs come out at 4,-4. From the lab-built layout docs/layouts/fulgora-science.json; this cell as a whole has not been built in a game yet",
+  "game": "2.1.28",
+  "anchors": {
+    "cell": {
+      "is": "the tile of the holmium-solution pipe beside the west port of the science plant",
+      "choose": "x -7 to 6, y -5 to 3 free of cliffs and oil sea",
+      "find": {
+        "free": [
+          -7,
+          -5,
+          6,
+          3
+        ]
+      }
+    }
+  },
+  "stages": [
+    {
+      "id": "A",
+      "name": "science cell",
+      "groups": [
+        {
+          "name": "cell",
+          "anchor": "cell",
+          "rows": [
+            {"name":"electromagnetic-plant","x":-2.5,"y":-0.5,"direction":"north","recipe":"electrolyte"},
+            {"name":"electromagnetic-plant","x":2.5,"y":-0.5,"direction":"south","recipe":"electromagnetic-science-pack"},
+            {"name":"requester-chest","x":-3,"y":-4},
+            {"name":"fast-inserter","x":-3,"y":-3,"direction":"north"},
+            {"name":"requester-chest","x":2,"y":-4},
+            {"name":"fast-inserter","x":2,"y":-3,"direction":"north"},
+            {"name":"requester-chest","x":3,"y":-4},
+            {"name":"fast-inserter","x":3,"y":-3,"direction":"north"},
+            {"name":"passive-provider-chest","x":4,"y":-4},
+            {"name":"fast-inserter","x":4,"y":-3,"direction":"south"},
+            {"name":"substation","x":-0.5,"y":-3.5},
+            {"name":"lightning-rod","x":-5,"y":-4},
+            {"name":"pipe","x":0,"y":-1},
+            {"name":"pipe","x":0,"y":0},
+            {"name":"pipe-to-ground","x":0,"y":1,"direction":"north"},
+            {"name":"pipe-to-ground","x":0,"y":2,"direction":"south"},
+            {"name":"pipe-to-ground","x":-5,"y":0,"direction":"east"},
+            {"name":"pipe-to-ground","x":-6,"y":0,"direction":"west"},
+            {"name":"pipe","x":-2,"y":2},
+            {"name":"pipe-to-ground","x":-1,"y":2,"direction":"west"},
+            {"name":"pipe-to-ground","x":4,"y":2,"direction":"east"},
+            {"name":"pipe","x":5,"y":2},
+            {"name":"pipe","x":5,"y":1},
+            {"name":"pipe","x":5,"y":0},
+            {"name":"pipe","x":5,"y":-1}
+          ]
+        }
+      ]
+    }
+  ]
+}
