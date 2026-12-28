@@ -3627,9 +3627,11 @@
         {
           "id": "power-duty-leash-1",
           "title": "The power duty does not walk an agent far from its order to a dry boiler; it reports it instead",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "dead outpost network must not repeat blackout alarm"
+          "note": "Power duty: no walk over 150 tiles to a boiler, tells once; blackout text only while the newest read network is dead. Four parts, reviews: last ACCEPT (kit: 0 texts an hour)",
+          "loadable": true,
+          "loadableAt": "dd9ba8c9005f72be8f9c91416a3396e9fbfb12af"
         },
         {
           "id": "rest-gives-work-1",

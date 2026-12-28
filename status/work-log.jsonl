@@ -2187,3 +2187,4 @@
 {"at":"2026-12-28T04:54:54.067Z","item":"power-duty-leash-1","phase":"fix","agent":"rig-developer","model":"claude-sonnet-5-6","note":"dead outpost network must not repeat blackout alarm"}
 {"at":"2026-12-28T05:02:58.406Z","item":"rest-gives-work-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of rest fixes"}
 {"at":"2026-12-28T05:04:40.969Z","item":"rest-gives-work-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"resting place and far-project test use only the own planet"}
+{"at":"2026-12-28T05:07:08.575Z","item":"power-duty-leash-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review: blackout from latest dead read only"}
