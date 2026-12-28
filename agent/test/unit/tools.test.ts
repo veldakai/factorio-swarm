@@ -173,11 +173,17 @@ test('long look outputs are bounded and say what was left out', async () => {
   assert.deepEqual(a.counts, { 'tree-01': 100, 'iron-ore': 100 });
   assert.equal(a.entities[0].distance, 1);
   const i = await run('look_inventory', hands);
-  assert.equal(Object.keys(i.items).length, 40);
-  assert.equal(i.other_items, 15); // the five smallest stacks: 1+2+3+4+5
   const o = await run('read_opened', hands);
   assert.deepEqual([o.opened.inventories.contents.items.length, o.opened.inventories.contents.omitted], [30, 30]);
   assert.ok(JSON.stringify(a).length < 3000);
+});
+
+test('look_inventory lists every kind in the bag, also the smallest stacks', async () => {
+  const bulk = Array.from({ length: 60 }, (_, i) => ({ name: 'bulk-' + i, count: 100 + i }));
+  const few = [{ name: 'foundry', count: 3 }, { name: 'electromagnetic-plant', count: 1 }];
+  const { hands } = fakeHands({}, { inventory: async () => ({ ok: true, value: [...bulk, ...few], tick: 1, ageTicks: 0, remembered: false }) });
+  const i = await run('look_inventory', hands);
+  assert.deepEqual([i.items.foundry, i.items['electromagnetic-plant'], Object.keys(i.items).length, i.other_items], [3, 1, 62, undefined]);
 });
 
 test('motor tools pass the primitive result through, including {ok: false}', async () => {

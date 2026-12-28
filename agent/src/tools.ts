@@ -337,14 +337,14 @@ export const lookInventory: Tool = {
   name: 'look_inventory',
   description:
     'Open the character screen (E) and read your inventory, then close it. Prefer it before crafting or building to know what you carry. ' +
-    'Returns item totals by name (the bag), guns and ammo_slot (your weapon slots at the bottom left of the screen: magazines you carry there are not counted in items; crafted or taken ones may land there, and insert_into hands them out), the age of the answer in game ticks (60 per second) and whether it was remembered; it is read again after your own changes. free_slots is given when fewer than 5 are empty.',
+    'Returns item totals by name (the bag: every kind it holds, most first, so a name that is not listed is not in the bag), guns and ammo_slot (your weapon slots at the bottom left of the screen: magazines you carry there are not counted in items; crafted or taken ones may land there, and insert_into hands them out), the age of the answer in game ticks (60 per second) and whether it was remembered; it is read again after your own changes. free_slots is given when fewer than 5 are empty.',
   input_schema: schema({ refresh }, []),
   async run(h, i) {
     const r = await h.looks.inventory({ refresh: i.refresh as boolean | undefined });
     const w = r.ok ? await h.looks.weapons() : null; // the slots read in the same look
     return seen(r, (v: Item[]) => {
-      const c = countBy(v, (e) => e.name, (e) => e.count, 40);
-      return { ...(w?.free !== undefined && w.free < FEW_SLOTS ? { free_slots: w.free } : {}), items: c.counts, ...(c.other ? { other_items: c.other } : {}), ...(w ? { guns: countBy(w.guns, (e) => e.name, (e) => e.count, 10).counts, ammo_slot: countBy(w.ammo, (e) => e.name, (e) => e.count, 10).counts } : {}) };
+      const c = countBy(v, (e) => e.name, (e) => e.count, Infinity); // every kind: a top list hid the few foundries a job needs
+      return { ...(w?.free !== undefined && w.free < FEW_SLOTS ? { free_slots: w.free } : {}), items: c.counts, ...(w ? { guns: countBy(w.guns, (e) => e.name, (e) => e.count, 10).counts, ammo_slot: countBy(w.ammo, (e) => e.name, (e) => e.count, 10).counts } : {}) };
     });
   },
 };
