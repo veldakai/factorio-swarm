@@ -4728,11 +4728,11 @@
         {
           "id": "no-turns-while-waiting-on-teammate-1",
           "title": "An agent whose order waits on a named deliverable of a teammate takes no turns until it exists (kit: 40 blocked turns)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
           "note": "review caveats: urgent orders not parked, ride orders rest at most 2 min",
           "loadable": true,
-          "loadableAt": "9418d10404690fcc964eaf539c8dba512fdca56b"
+          "loadableAt": "71a9ee062bfb7339085488ab7ec856117a704237"
         },
         {
           "id": "gap-report-unreachable-goods-1",

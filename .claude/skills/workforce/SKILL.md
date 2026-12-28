@@ -46,7 +46,8 @@ Surroundings, in two or three lines: who else is working on what right now, what
 - One item per builder. Two unrelated fixes are two builders, in parallel.
 - Every brief states a limit (minutes and roughly how many tool calls) and says: when you reach it, stop and report where you are.
 - Check on a builder that has run past about ten minutes. Stop one that is looping and fix the brief.
-- A live game check only where a unit test cannot prove the point; say in the brief which one.
+- Tests in proportion (owner, 27 Dec 2026): ask only for tests that prove the changed behaviour, usually one unit test per changed rule; no test for what the type check or an existing test already shows. No running Factorio for an ordinary change. A real game run only where a unit test cannot prove the point and a miss would hurt the live game: a new or changed client Lua read gets one short sense smoke on a lab copy of the save (a read once desynced a live client), a new input gesture is first watched in the live game on one agent. Say in the brief which one, and never a whole scenario.
+- Reviewers judge the same way: a missing test is a finding only when it names what could break unseen.
 - A message to a running builder is for a correction that would otherwise waste its work, not for adding scope.
 
 ## Parallel work

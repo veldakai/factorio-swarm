@@ -32,6 +32,9 @@ The run's charter and goal tree, the episode level (1 action, 2 behaviour, 3 mil
 - Server logs (runtime/servers/NAME) are in local time; traces are UTC.
 - runtime/traces/RUN/AGENT.jsonl holds one span per line: task, step, chat (one model call) and tool spans. AGENT.model.jsonl beside it holds the full model requests and responses.
 - Tool spans: attributes swarm.tool.ok and swarm.tool.reason; the tool name is in the span name. Chat spans: swarm.text (what the model said), swarm.tool_calls, swarm.cost_usd, swarm.rung, the gen_ai usage attributes, swarm.playbooks (which playbooks were loaded).
+- A live play session writes one run directory per agent and per restart (runtime/traces/YYYYMMDD-HHMMSS/ holds one AGENT.jsonl and its AGENT.model.jsonl): sort the directories by time and take, for each agent, every directory inside the hour. Span times are startTimeUnixNano and endTimeUnixNano (UTC); the call's input is swarm.tool.arguments. AGENT.model.jsonl lines carry step, at, request, response: tool results and the order texts the agent saw are there.
+- Count separately: a call cut by an alarm (the reason says "something needs you at once" or "your side is attacked"), and a task ended by a new order taking over. The owner's in-game chat reaches an agent as text starting with the owner's name and a colon.
+- For a play session the lead runs: node runtime/ops/lead.mjs acts AGENT N (last N steps, short), orders (open orders with the agents' notes), check (state of the game now, read-only).
 - The task span carries the outcome (done, blocked, capped, stopped) and the stop reason. A charter run prints each goal's state; compare with ground truth over RCON.
 - The Agents page in Grafana (http://127.0.0.1:3030/) charts tool failures by tool and reason for the same runs.
 
