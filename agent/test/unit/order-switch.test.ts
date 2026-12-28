@@ -73,8 +73,23 @@ test('a changed order stops its long tool within 2 s, and the next task hears it
   assert.equal(seen.aborted, true);
   assert.ok(stoppedAfter < 2000, `${stoppedAfter} ms`);
   assert.equal(orderIn(s.m.prompts[1]!), 'coal to the boilers');
-  assert.match(s.m.prompts[1]!, /^Your order was withdrawn\./);
+  assert.match(s.m.prompts[1]!, /^Order p1 \("upgrade machines"\) was removed because it is replaced/);
   assert.equal(s.m.n, 2, 'no model call for the old order after the change');
+});
+
+test('a removed order that a newer one replaces says so and does not say to stop', async () => {
+  const own = 'p14518: NOW otto: otto, well built: two substations';
+  const line = await orderWatch({ posted: async () => ['p14544: NOW otto: lay the belt'], known: new KnownOrders(), own })();
+  assert.equal(line, 'Order p14518 ("otto, well built: two substations") was removed because it is replaced: the order below is the one to work on now.');
+  assert.doesNotMatch(line!, /Stop what you did/);
+});
+
+test('a removed order with nothing standing for it says to stop: none, an older one, or a newer one already reported', async () => {
+  const own = 'p5: NOW a1: one two three four five six seven eight nine\nmore';
+  for (const [posted, open] of [[[], []], [['p2: NOW a1: old'], ['p2: NOW a1: old']], [['p9: NOW a1: done'], []]] as string[][][]) {
+    const line = await orderWatch({ posted: async () => posted!, open: async () => open!, known: new KnownOrders(), own })();
+    assert.equal(line, 'Order p5 ("one two three four five six seven eight ...") was removed and nothing replaces it. Stop what you did for it.');
+  }
 });
 
 test('an edited order says what it says now', async () => {

@@ -196,7 +196,7 @@ function charge(r: Records, agent: string, at: number): { spent: Spent[]; work: 
     while (ti + 1 < tasks.length && tasks[ti + 1]!.start <= c.start) ti++;
     while (ai < answers.length && answers[ai]!.t <= c.end) ai++;
     const task = tasks[ti], last = answers[ai - 1], attack = last && c.end - last.t <= ATTACK ? last : undefined;
-    const goal = (task && task.start <= c.start && task.end >= c.start ? task.goal : '').replace(/^You are \w+, one of the players[^\n]*\n/, '').replace(/^Your order was withdrawn[^\n]*\n/, '');
+    const goal = (task && task.start <= c.start && task.end >= c.start ? task.goal : '').replace(/^You are \w+, one of the players[^\n]*\n/, '').replace(/^(Your order was withdrawn|Order p\d+ \()[^\n]*\n/, '');
     let kind = c.kind, place = c.at;
     if (c.tool === 'fight' && !attack && (goal.startsWith('Combat role') || /\b(nest|strike|creep)\b/.test(goal.slice(0, 900)))) kind = 'nest';
     if (attack && kind === 'move' && place && dist(place, attack) <= 60) kind = 'keep'; // the way to an attack

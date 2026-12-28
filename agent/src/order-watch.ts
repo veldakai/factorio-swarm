@@ -10,6 +10,19 @@ export const idOf = (order: string): string => order.slice(0, order.indexOf(':')
 /** An order whose own text starts with URGENT or POWER also stops the task of another order. */
 export const urgentOrder = (order: string): boolean => /^NOW(?: +[\w-]+)? *: *(URGENT|POWER)\b/.test(textOf(order));
 
+/** The number and first words of an order: p4 ("coal to the boilers"). */
+const orderName = (order: string): string => {
+  const words = textOf(order).replace(/^NOW(?: +[\w-]+)? *: */, '').split('\n')[0]!.trim().split(/\s+/);
+  return `${idOf(order)} (${JSON.stringify(words.slice(0, 8).join(' ') + (words.length > 8 ? ' ...' : ''))})`;
+};
+const numberOf = (order: string): number => Number(idOf(order).slice(1));
+
+/** The line for an own order that is gone; open holds the orders still to be done. A newer one among them replaces it. */
+const removedLine = (own: string, open: string[]): string =>
+  open.some((x) => numberOf(x) > numberOf(own))
+    ? `Order ${orderName(own)} was removed because it is replaced: the order below is the one to work on now.`
+    : `Order ${orderName(own)} was removed and nothing replaces it. Stop what you did for it.`;
+
 /** Whether a line of orderWatch tells of such an order. */
 export const saysUrgent = (line: string): boolean => /^An urgent order\b/.test(line) || /^A new order [^"]*"(?:[^":]+: )?NOW(?: +[\w-]+)? *: *(URGENT|POWER)\b/.test(line);
 
@@ -71,7 +84,7 @@ export function orderWatch(o: OrderWatchOptions): (inFight?: boolean, idle?: boo
     const own = o.own;
     if (own && !inFight && !now.some((x) => textOf(x) === textOf(own))) {
       const edited = now.find((x) => idOf(x) === idOf(own));
-      return said = edited ? `${CHANGED_ORDER}: ${JSON.stringify(headline(edited))}. Stop what you did for the old one.` : 'Your order was withdrawn. Stop what you did for it.';
+      return said = edited ? `${CHANGED_ORDER}: ${JSON.stringify(headline(edited))}. Stop what you did for the old one.` : removedLine(own, open);
     }
     o.known.keep(open);
     const all = open.filter((x) => !o.known.has(x) && (inFight || o.urgentOnly ? URGENT.test(textOf(x)) && textOf(x) !== textOf(own ?? '') : !own || urgentOrder(x))), fresh = all.findLast(urgentOrder) ?? all[0];
