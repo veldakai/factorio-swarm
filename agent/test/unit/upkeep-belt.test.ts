@@ -73,7 +73,7 @@ test('two hours, 9 belt-fed boilers 200 tiles away, three agents: at most 3 walk
 });
 
 test('the coal runs out without a sign: a click on a pole notices it within 90 s, and one agent goes', async () => {
-  const s = setup();
+  const s = setup(IN_REACH);
   await s.board.addPlan('human:lead', 'NOW ada: build the line');
   await s.run(1800);
   const before = s.sum('rows');
@@ -99,7 +99,7 @@ test('two hours, 11 boilers 200 tiles away, three agents, no outage: at most 3 w
 });
 
 test('power at its limit with every boiler fed: one walk and one message, again only when clearly worse', async () => {
-  const s = setup(HOMES, eleven);
+  const s = setup(IN_REACH, eleven);
   s.world.sat = 0.95;
   await s.run(7200);
   assert.ok(s.sum('walks') <= 3, String(s.sum('walks')));
@@ -135,7 +135,7 @@ test('no pole near and an order open: a power icon on the screen is enough', asy
 });
 
 test('a boiler look that was broken off is tried again at once, three times at most', async () => {
-  const s = setup();
+  const s = setup(IN_REACH);
   await s.run(1800);
   const before = s.sum('rows');
   Object.assign(s.world, { coal: 0, broken: 99 });
@@ -215,7 +215,7 @@ test('boundary: two fed looks prove the belt at exactly 10 minutes apart, one ti
 });
 
 test('dead with every boiler fed, then recovery, then the coal runs out: somebody goes again', async () => {
-  const s = setup();
+  const s = setup(IN_REACH);
   s.world.sat = 0.05;
   await s.run(1800);
   assert.equal(await shortSaid(s), 1);
@@ -227,7 +227,7 @@ test('dead with every boiler fed, then recovery, then the coal runs out: somebod
 });
 
 test('one outage, found fed and later dry: at most one message per agent', async () => {
-  const s = setup({ ada: HOMES.ada! });
+  const s = setup({ ada: IN_REACH.ada! });
   s.world.sat = 0.5;
   await s.run(1800);
   s.world.coal = 0;

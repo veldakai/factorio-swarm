@@ -48,6 +48,8 @@ export const PLANT_TILES = 150, STARVED_COAL = 15, STARVED_SOLID = 5;
 export const STARVED_HOLD_MS = 5 * 60_000, STARVED_SILENT_MS = 60_000, STARVED_PASSED_MS = 3 * 60_000, STARVED_KEEP_MS = 15 * 60_000;
 /** After a visit that found no fuel known anywhere nobody is sent for this long, unless somebody has fuel. */
 export const STARVED_EMPTY_MS = 10 * 60_000;
+/** While all power is out and the boiler lies beyond the leash, the agent hears it again after this many ticks (10 min). */
+export const BLACKOUT_AGAIN_TICKS = 10 * 3600;
 /** That a plant needs a belt is said once in this time. */
 export const HAND_FED_SAY_MS = 3600_000;
 type Starved = Pos & { since: number; last: number; asked: Record<string, number>; /** agent -> passed over until */ passed: Record<string, number>; by?: string; until?: number; said?: number; none?: number; /** boilers seen empty, and the tick of the look */ dry?: Record<string, Pos & { tick: number }> };
@@ -1027,17 +1029,45 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     return now - heldBack.get(at(p))!.since < HELD_MS ? undefined : (work) => o.trips!.anyway(work, 'a boiler has waited a minute for an attack');
   };
   let shortageFailedAt: number | undefined; // this agent's own look that did not see every boiler
+  /** The blackout beyond the leash that this agent was told of, until it ends; a new process starts without it. */
+  let farDark: { places: Pos[]; saidAt: number } | undefined;
+  let farShortSaid = false; // the open alarm of a short (not dead) network beyond the leash was told
+  const netsOut = async (): Promise<{ out?: boolean; read?: number }[]> => (await shortage((box) => Object.values(box.power ?? {}).map((p: { out?: boolean; read?: number }) => ({ out: p.out, read: p.read })))) ?? [];
+  /** No power at all, not merely short (the board's "out" means short): a sign of the last minutes, and no network seen good after it. */
+  const blackout = async (tick: number, alarmDead = false): Promise<boolean> => {
+    const signs = [outAt, darkAt].flatMap((t) => (t !== undefined && Math.abs(tick - t) <= SHORTAGE_END_TICKS ? [t + 1] : []));
+    if (alarmDead) signs.push(tick);
+    if (!signs.length) return false;
+    const good = Math.max(-Infinity, ...(await netsOut()).filter((p) => !p.out).map((p) => p.read ?? -Infinity));
+    return signs.some((t) => good < t);
+  };
+  /** The words for a blackout at a plant beyond the leash: the nearest of the places. */
+  const darkReport = (places: Pos[], me: Pos, tick: number, more = ''): UpkeepReport => {
+    farDark = { places, saidAt: tick };
+    const p = places.reduce((a, b) => (dist(me, b) < dist(me, a) ? b : a));
+    const stopped = new Set(o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, { tick, wall: 0 })?.value).flatMap((v) => (v?.status === 'no_power' ? [v.name] : [])));
+    return { ran: false, ok: false, line: `ALL POWER IS OUT at ${at(p)}, ${Math.round(dist(me, p))} tiles from you (the boiler there)${more}.${stopped.size ? ` Stopped without power: ${[...stopped].join(', ')}.` : ''} Fuel upkeep walks at most ${LEASH_TILES} tiles, so it does not take you there. walk_to is open to you: going there now, against your order, is your decision.`, detail: { boiler: true, power: true, far: true } };
+  };
+  /** Says the blackout again every BLACKOUT_AGAIN_TICKS until no network is out any more. */
+  const darkAgain = async (tick: number): Promise<UpkeepReport | undefined> => {
+    if (!farDark) return undefined;
+    if (!(await blackout(tick)) && !(await netsOut()).some((p) => p.out)) { farDark = undefined; return undefined; }
+    if (tick >= farDark.saidAt && tick - farDark.saidAt < BLACKOUT_AGAIN_TICKS) return undefined;
+    const me = await o.hands.position();
+    return farDark.places.every((p) => dist(me, p) > LEASH_TILES) ? darkReport(farDark.places, me, tick) : undefined;
+  };
   /** Tells the agent and the board of boilers beyond the leash that need fuel: nobody walks there from here. */
   const tellFar = async (boilers: BoilerFact[], me: Pos, secsOf: (b: BoilerFact) => number, goal: number, rate: number, tick: number, s: { signal?: AbortSignal }): Promise<UpkeepReport> => {
-    const lines: string[] = [];
-    let heard = true;
+    const lines: string[] = [], needs: string[] = [];
     for (const b of boilers) {
       const dry = secsOf(b), need = Math.max(1, goal - Math.floor(dry * rate));
       farSaid.add(keyOf(b.m));
-      if (s.signal?.reason !== ORDER_STOP) heard = !!(await o.boilerTeam?.report(b.m, { short: { runsDryInSeconds: dry, wanted: `about ${need} coal are needed: bring coal` } }).catch(() => false)) && heard;
+      if (s.signal?.reason !== ORDER_STOP) await o.boilerTeam?.report(b.m, { short: { runsDryInSeconds: dry, wanted: `about ${need} coal are needed: bring coal` } }).catch(() => false);
+      needs.push(`about ${need} coal at ${at(b.m.position)}`);
       lines.push(`the boiler at ${at(b.m.position)} ${dry > 0 ? `runs dry in about ${mins(dry)}` : 'is dry'} and lies ${Math.round(dist(me, b.m.position))} tiles from you (about ${need} coal are needed)`);
     }
-    return { ran: false, ok: false, ...(o.boilerTeam && heard ? { quiet: true } : {}), line: `${lines.join('; ')}: fuel upkeep walks at most ${LEASH_TILES} tiles to a boiler, so it did not take you there. Stay with your work.`, detail: { boiler: true, far: true } };
+    if (await blackout(tick)) return darkReport(boilers.map((b) => b.m.position), me, tick, `; needed: ${needs.join(', ')}`);
+    return { ran: false, ok: false, line: `${lines.join('; ')}: fuel upkeep walks at most ${LEASH_TILES} tiles to a boiler, so it did not take you there. walk_to is open to you.`, detail: { boiler: true, far: true } };
   };
   /** The one look of an episode, at all boilers (nothing is put in): the board decides who goes, and again only after SHORTAGE_LOOK_TICKS, or sooner when it gets worse after all were found fuelled. */
   const shortageLook = async (boilers: BoilerFact[], episode: number, tick: number, s: { signal?: AbortSignal }, leftOut = false): Promise<UpkeepReport | undefined> => { // leftOut: a far dry one is not looked at, so not all are fed
@@ -1335,7 +1365,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const hand = due.filter((b) => !far(b));
     const low = hand.length ? [] : watered.filter((b) => { const f = feeds.get(b); return !!f && !f.broken && !held.has(b) && !robotFed(b) && f.coal < FEED_CHEST_LOW; });
     const serve = low.filter((b) => !far(b));
-    const untold = [...due, ...low].filter((b) => far(b) && !farSaid.has(keyOf(b.m)));
+    const unsaidDark = !farDark && [...due, ...low].some(far) && (await blackout(tick)); // told before as an ordinary dry one
+    const untold = [...due, ...low].filter((b) => far(b) && (!farSaid.has(keyOf(b.m)) || unsaidDark));
     if (untold.length && !hand.length && !serve.length) return await tellFar(untold, body, secsOf, boilerTarget(rate, plain), rate, tick, s);
     if (!hand.length) {
       const looked = watered.filter((b) => !(feedState(newest(b), now)?.ok && feeding(b, now)?.chest && feeding(b, now)!.checked >= episode!));
@@ -1877,12 +1908,22 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   /** The one agent sent by the alarm looks at the boiler row, whatever order or gap, and tells the team what it saw. */
   const powerCheck = async (tick: number, now: { tick: number; wall: number }, s: { signal?: AbortSignal }): Promise<UpkeepReport | undefined> => {
     const team = o.boilerTeam?.power, alarm = team && (await team.powerAlarm());
+    if (!alarm) farShortSaid = false;
     if (!team || !alarm || (await o.hands.guiOpen()) || (await o.hands.cursor())) return undefined;
-    const places = await boilerPlaces(now, alarm.boilers);
-    if (!places.length) return undefined;
+    const all = await boilerPlaces(now, alarm.boilers);
+    if (!all.length) return undefined;
     const me = await o.hands.position(), coal = ((await o.hands.carried('coal')) ?? 0) > 0;
-    places.sort((a, b) => dist(me, a) - dist(me, b));
-    const way = await wayTo(places[0]!, tick, alarm.satisfaction !== undefined && alarm.satisfaction <= NO_POWER);
+    all.sort((a, b) => dist(me, a) - dist(me, b));
+    const dead = alarm.satisfaction !== undefined && alarm.satisfaction <= NO_POWER;
+    // No walk beyond the leash: the agent is told, and the alarm stays open for a nearer one.
+    const places = all.filter((p) => dist(me, p) <= LEASH_TILES);
+    if (!places.length) {
+      if (await blackout(tick, dead)) return farDark ? undefined : darkReport(all, me, tick);
+      if (farShortSaid) return undefined;
+      farShortSaid = true;
+      return { ran: false, ok: false, line: `power is short. The nearest boiler known is at ${at(all[0]!)}, ${Math.round(dist(me, all[0]!))} tiles from you: fuel upkeep walks at most ${LEASH_TILES} tiles, so it does not take you there. walk_to is open to you.`, detail: { boiler: true, power: true, far: true } };
+    }
+    const way = await wayTo(places[0]!, tick, dead);
     if (!way) return undefined; // the alarm stays open
     if (!(await team.powerTake(o.boilerTeam!.name ?? '', alarm.net, { coal, dist: dist(me, places[0]!) }, tick))) return undefined;
     try {
@@ -1902,7 +1943,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       }
       const line = `power is short. Boilers: ${dry.length ? `dry at ${dry.map((b) => at(b.m.position)).join('; ')}` : facts.length ? 'all seen have coal' : 'none seen'}${facts.length < places.length ? ` (${places.length - facts.length} not seen)` : ''}${belt === undefined ? '' : belt ? '; fuel is on the belt' : '; no fuel on the belt'}`;
       // Dry is an answer; all fed is one only when every boiler was seen. Else the round failed and the alarm opens again.
-      const found = dry.length ? 'dry' : facts.length >= places.length ? 'fed' : 'failed';
+      const found = dry.length ? 'dry' : facts.length >= all.length ? 'fed' : 'failed';
       if (await team.powerDone(alarm.net, found, at1, places, alarm.satisfaction) && (await firstOfOutage())) await o.boilerTeam!.say?.(line, at1);
       return { ran: true, ok: r.ok, line, detail: { boiler: true, power: true } };
     } catch (e) {
@@ -1933,7 +1974,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const tick = await o.tick(), now = { tick, wall: 0 };
     tickNow = tick;
     await dropRemoved();
-    return (await powerStep(tick, now, s)) ?? (await boilerStep(tick, now, s));
+    return (await powerStep(tick, now, s)) ?? (await darkAgain(tick)) ?? (await boilerStep(tick, now, s));
   };
   const rungs = async (s: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec; vital?: boolean } = {}): Promise<UpkeepReport | undefined> => {
     if (rounds >= maxRounds && !told) {

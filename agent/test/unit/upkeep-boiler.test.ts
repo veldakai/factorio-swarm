@@ -9,7 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, boilerRate, boilerTarget, lastsSeconds, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { ALL_FED_LINE, makeUpkeep, boardBoilerTeam, ADVICE_TICKS, ADVICE_MODEL_TICKS, FED_PROOF_TICKS, BOILER_SOON_SECONDS, QUICK_GAP_TICKS, MAX_BOILER_TRIES, TIDY_TICKS, type BoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
+import { ALL_FED_LINE, makeUpkeep, boardBoilerTeam, ADVICE_TICKS, ADVICE_MODEL_TICKS, FED_PROOF_TICKS, BOILER_SOON_SECONDS, QUICK_GAP_TICKS, BLACKOUT_AGAIN_TICKS, MAX_BOILER_TRIES, TIDY_TICKS, type BoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
@@ -890,4 +890,45 @@ test('in a power shortage a far dry boiler is left out of the look, and the rest
   assert.ok(a.st.looked.length > 0, 'the near one is looked at');
   assert.ok(a.st.looked.every((p) => p.x === BOILER.x), JSON.stringify(a.st.looked));
   assert.ok(!(await a.board.list('lead')).messages.some((m) => m.text === ALL_FED_LINE));
+});
+
+/** A dead network whose alarm is open, with its boiler this many tiles from the body. */
+async function alarmed(tiles: number) {
+  const a = farDry(tiles, 60);
+  a.memory.forget('at', `boiler@${a.at.x},${a.at.y}`);
+  await a.board.powerSeen(1, true, [a.at], 0, 0);
+  return a;
+}
+
+test('a blackout alarm 240 tiles off: no walk, told at once, again after 10 minutes and not before', async () => {
+  const a = await alarmed(240);
+  const first = (await a.up.step())!;
+  assert.match(first.line, /^ALL POWER IS OUT at -240, 0, 240 tiles from you/);
+  assert.match(first.line, /walk_to is open to you: going there now, against your order, is your decision/);
+  assert.ok(!first.quiet);
+  a.st.tick.v = BLACKOUT_AGAIN_TICKS - 1;
+  assert.doesNotMatch((await a.up.step())?.line ?? '', /ALL POWER/);
+  a.st.tick.v = BLACKOUT_AGAIN_TICKS;
+  assert.match((await a.up.step())!.line, /^ALL POWER IS OUT/);
+  assert.deepEqual([a.st.rounds.length, a.st.looked.length], [0, 0]);
+  assert.equal((await a.board.powerAlarm())?.net, 1, 'left open for a nearer agent');
+  await a.board.powerSeen(1, false, [], BLACKOUT_AGAIN_TICKS + 10, 1);
+  a.st.tick.v = 2 * BLACKOUT_AGAIN_TICKS + 10;
+  assert.doesNotMatch((await a.up.step())?.line ?? '', /ALL POWER/);
+});
+
+test('a blackout alarm 20 tiles off: walks and looks as before', async () => {
+  const a = await alarmed(20);
+  for (let i = 0; i < 4; i++) { a.st.tick.v = i * 600; await a.up.step(); }
+  assert.ok(a.st.looked.some((p) => p.x === -20));
+});
+
+test('an ordinary far dry boiler: one report that the model reads, with walk_to open and no order to stay', async () => {
+  const a = farDry(240, 0);
+  const rep = (await a.up.step())!;
+  assert.match(rep.line, /walk_to is open to you\.$/);
+  assert.doesNotMatch(rep.line, /Stay with your work|ALL POWER/);
+  assert.ok(!rep.quiet);
+  a.st.tick.v = BLACKOUT_AGAIN_TICKS + 10;
+  assert.doesNotMatch((await a.up.step())?.line ?? '', /240 tiles/);
 });
