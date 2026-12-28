@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "states": [
     "todo",
     "doing",
@@ -3751,8 +3751,8 @@
           "id": "gleba-science-cell-1",
           "title": "Gleba agricultural science cell as a base layout (rig/data/bases/gleba-science-cell.json) with its playbook section",
           "state": "doing",
-          "changed": "2026-12-28",
-          "note": "gleba science cell layout"
+          "changed": "2026-12-29",
+          "note": "gleba cell playbook: review fixes"
         }
       ]
     },
