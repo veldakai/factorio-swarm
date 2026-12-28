@@ -16,6 +16,7 @@ import { discardServer, mapLine, mapVerdict, notCheckedLine, pickMap, pickMapRef
 import { createServer, freePorts, loadServer, serverRunning, setAutoPause, setGamePassword, startServer, stopServer } from './server.ts';
 import { cleanAtStart, clientRunning, loadClient, setProfile, startClient, stopClient } from './client.ts';
 import { startTile } from './obs.ts';
+import { nodeBin } from './node-bin.ts';
 import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/slots.ts';
 import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
@@ -302,7 +303,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     const restartedAt = new Map<string, number[]>(Object.entries(s.restartHistory ?? {}));
     const launch = (p: (typeof plan)[number], again = false): void => {
       const log = fs.createWriteStream(path.join(sessionDir(o.name), `agent-${p.name}.log`), { flags: 'a' });
-      const child = spawn(process.execPath, p.argv, { cwd: ROOT, env: p.env, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(nodeBin(), p.argv, { cwd: ROOT, env: p.env, stdio: ['ignore', 'pipe', 'pipe'] });
       children.set(p.name, child);
       const a = s.agents.find((x) => x.name === p.name)!;
       a.pid = child.pid; a.state = 'running'; delete a.exit; delete a.retry;
@@ -402,7 +403,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
           release(); // the new supervisor takes the lock of the session
           const out = fs.openSync(path.join(sessionDir(o.name), 'supervisor.log'), 'a');
           const nextEnv = (): NodeJS.ProcessEnv => { const e = { ...process.env }; if (o.name !== 'rl') delete e.FSWARM_TEST_HOLD_DONE; return e; }; // the hold is for the session rl only
-          child = spawn(process.execPath, [cli, 'play', 'adopt', '--name', o.name], { cwd: path.resolve(path.dirname(cli), '../..'), env: nextEnv(), detached: true, stdio: ['ignore', out, out] });
+          child = spawn(nodeBin(), [cli, 'play', 'adopt', '--name', o.name], { cwd: path.resolve(path.dirname(cli), '../..'), env: nextEnv(), detached: true, stdio: ['ignore', out, out] });
           child.unref();
           ceded = true; // from here the new supervisor owns session.json
         },
@@ -533,11 +534,14 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
  * Asks the code a reload would start, in the environment it would inherit, whether its agents will have a Claude login. Its lines about Claude; throws
  * with its reason when not. The value after --login keeps older code, which does not know it, from refusing the flag.
  */
-export function askNewCode(cli: string, name: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<string[]> {
+export function askNewCode(cli: string, name: string, env: NodeJS.ProcessEnv, timeoutMs: number, bin: string = nodeBin()): Promise<string[]> {
   return new Promise((resolve, reject) => {
-    execFile(process.execPath, [cli, 'play', 'adopt', '--name', name, '--check', '--login', 'yes'], { cwd: path.resolve(path.dirname(cli), '../..'), env, timeout: timeoutMs, encoding: 'utf8' }, (err, out, errOut) => {
+    execFile(bin, [cli, 'play', 'adopt', '--name', name, '--check', '--login', 'yes'], { cwd: path.resolve(path.dirname(cli), '../..'), env, timeout: timeoutMs, encoding: 'utf8' }, (err, out, errOut) => {
       if (!err) return resolve(out.split('\n').filter((l) => l.startsWith('claude ')));
-      reject(new Error(((errOut || out || 'the login check did not finish') + '').trim().split('\n').at(-1)!.replace(/^swarm: /, '').slice(0, 700)));
+      // A string code (ENOENT, EACCES) is from starting it; a numeric one is its exit code and its output says why.
+      const code = err.killed ? 'ETIMEDOUT' : typeof err.code === 'string' ? err.code : !`${errOut}${out}`.trim() ? err.signal ?? `exit ${err.code}` : undefined;
+      if (code) return reject(new Error(`could not start ${bin}: ${code}`));
+      reject(new Error((errOut || out).trim().split('\n').at(-1)!.replace(/^swarm: /, '').slice(0, 700)));
     });
   });
 }
@@ -619,7 +623,7 @@ async function reloadCommand(name: string, caps: Caps = {}, root: string = ROOT,
   }
   out(`session ${name}: supervisor pid ${s!.supervisor}; checking that the code on disk loads and the server and clients are there`);
   const here = path.join(root, 'rig/src/cli.ts');
-  const chk = spawnSync(process.execPath, [here, 'play', 'adopt', '--name', name, '--check'], { cwd: root, encoding: 'utf8', timeout: 40_000 });
+  const chk = spawnSync(nodeBin(), [here, 'play', 'adopt', '--name', name, '--check'], { cwd: root, encoding: 'utf8', timeout: 40_000 });
   if (chk.status !== 0) throw new Error(`not reloading, nothing was touched: ${((chk.stderr || chk.stdout || 'the check did not finish') + '').trim().split('\n').slice(-3).join(' | ')}`);
   if (agents && !knowsAgents(chk.stdout)) throw new Error('not reloading, nothing was touched: the code to be loaded does not know --agents or --remove; reload without them, or load newer code');
   if (stream !== undefined && !chk.stdout.split('\n').includes(STREAM_KNOWN)) throw new Error('not reloading, nothing was touched: the code to be loaded does not know --stream or --no-stream; reload without them, or load newer code');

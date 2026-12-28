@@ -338,6 +338,11 @@ kept: the board and ownership records (already on disk), the plan.
 | 6 | The new supervisor starts the agents with the same arguments, 3 s apart. With the stream option it then reuses or starts the stream control server and puts hidden clients into the watch profile (at most 30 s; a failure is a note). Then it reports done |
 | 7 | The old supervisor leaves only when the new one reports done (120 s limit) |
 
+**Node replaced by a package update.** A running session then starts its agents, the new
+supervisor and the login check with the `node` on PATH (or in `/opt/homebrew/bin`,
+`/usr/local/bin`), and logs `Node at OLD is gone (package update?): starting children with
+NEW`. A start that fails anyway reads `could not start NODE_PATH: CODE` in the login check.
+
 Every wait prints a line at least every 10 s: what it waits for, how long it has waited, the most it will wait, and how long the whole reload has left. The whole reload has one limit of
 **180 s** from the signal; after that the fallback below runs, whatever step it is in.
 

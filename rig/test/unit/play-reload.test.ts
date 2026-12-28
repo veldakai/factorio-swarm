@@ -141,7 +141,10 @@ test('the login check asks the new code in the given environment, and its refusa
   assert.deepEqual(await askNewCode(cli, 'rl', env('/good'), 20_000), ['claude login: play adopt --name rl --check --login yes']);
   await assert.rejects(askNewCode(cli, 'rl', env('/bad'), 20_000), /^Error: no login in \/bad$/);
   fs.writeFileSync(cli, 'setTimeout(() => {}, 20_000);');
-  await assert.rejects(askNewCode(cli, 'rl', env('/good'), 300), /did not finish/);
+  await assert.rejects(askNewCode(cli, 'rl', env('/good'), 300), /^Error: could not start .+: ETIMEDOUT$/);
+  await assert.rejects(askNewCode(cli, 'rl', env('/good'), 20_000, '/gone/node'), /^Error: could not start \/gone\/node: ENOENT$/);
+  fs.writeFileSync(cli, 'process.exit(3);');
+  await assert.rejects(askNewCode(cli, 'rl', env('/good'), 20_000), /^Error: could not start .+: exit 3$/);
 
   const o = base().opts!, deps = (ok: boolean, e: Record<string, string> = {}) => ({ env: e, listModels: async () => { throw new Error('401'); }, claudeLogin: async () => (ok ? { ok: true as const, plan: 'max' } : { ok: false as const, why: 'claude is not signed in' }), plan: () => undefined });
   assert.deepEqual(await reloadChecks(o, deps(true)), ["claude login: subscription (max): the agents' calls are not billed"]);
