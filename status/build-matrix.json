@@ -3638,7 +3638,7 @@
           "title": "An agent whose order rests after a block gets other work of its planet instead of standing by",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "resting place and far-project test use only the own planet"
+          "note": "placesIn ignores counts and clock times"
         },
         {
           "id": "own-tiles-yours-1",
