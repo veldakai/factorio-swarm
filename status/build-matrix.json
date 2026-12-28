@@ -4719,10 +4719,11 @@
         {
           "id": "route-tools-name-a-fix-1",
           "title": "route_pipe and route_belt refusals name a way out (27 of 32 route_pipe calls failed 08:35 to 10:35)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
           "note": "pipe-to-ground mouth only; tests for other-fluid filters",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "c838fd01519129aee1e1c0417b93c31a672893a8"
         },
         {
           "id": "no-turns-while-waiting-on-teammate-1",
@@ -4733,6 +4734,19 @@
         {
           "id": "gap-report-unreachable-goods-1",
           "title": "gap_report flags goods that lie where robots cannot take them (coal in an iron chest cost 43 minutes)",
+          "state": "todo",
+          "changed": "2026-12-28"
+        },
+        {
+          "id": "launch-restores-silo-auto-1",
+          "title": "launch_rocket by hand puts the silo automatic requests back on after the launch (off for 20 minutes on 28 Dec, no cargo went up)",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "review fixes: unsaid unticked automatic box; unconfirmed launch text"
+        },
+        {
+          "id": "silo-auto-from-other-planet-1",
+          "title": "silo_auto works on a silo of another planet through the map (kit on Gleba could not switch the Nauvis silo)",
           "state": "todo",
           "changed": "2026-12-28"
         }

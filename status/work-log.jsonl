@@ -2217,3 +2217,6 @@
 {"at":"2026-12-28T10:42:39.035Z","item":"route-tools-name-a-fix-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"tabulate route refusals, make top ones name a next call"}
 {"at":"2026-12-28T10:45:18.875Z","item":"route-tools-name-a-fix-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing d186f109"}
 {"at":"2026-12-28T10:48:30.781Z","item":"route-tools-name-a-fix-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"pipe-to-ground mouth only; tests for other-fluid filters"}
+{"at":"2026-12-28T11:10:50.269Z","item":"launch-restores-silo-auto-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"launch_rocket restores silo automatic requests"}
+{"at":"2026-12-28T11:13:45.262Z","item":"launch-restores-silo-auto-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 3742a9e5"}
+{"at":"2026-12-28T11:15:36.706Z","item":"launch-restores-silo-auto-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: unsaid unticked automatic box; unconfirmed launch text"}
