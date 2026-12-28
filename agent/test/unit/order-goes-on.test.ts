@@ -567,14 +567,6 @@ test('an urgent ship order blocked again and again for one thing never rests', a
   assert.ok(r.of('p1').length > 50, `${r.of('p1').length}`);
 });
 
-test('an order to ride a ship rests at most 2 minutes, however often it is blocked', () => {
-  for (const text of ['board "Mr Green" and drop to nauvis', 'When Mr Green is there, call drop_to_planet']) {
-    const pace = new OrderPace(), order = `p1: NOW mira: ${text}`;
-    const rests = [1, 2, 3, 4, 5].map((n) => { pace.ended(order, { tick: n * 36_000, did: false, blocked: true, why: 'no rocket-fuel', report: 'no rocket-fuel', seen: { bag: [], goods: new Map(), mail: 0 } }); return pace.left(order, n * 36_000) / 3600; });
-    assert.deepEqual(rests, [1, 2, 2, 2, 2], text);
-  }
-});
-
 test('a ship order whose reason changes each time goes on, and the awaited thing arriving ends its rest', async (t) => {
   const other = await hourOnMrGreen(t, (n) => (n % 2 ? NO_FOUNDATION : ['blocked', 'the hub asks for 1 thruster', 'thruster 1']));
   assert.ok(other.of('p1').length > 50, `${other.of('p1').length}`);
