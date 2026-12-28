@@ -409,6 +409,7 @@ export const EXCEPTIONS: Record<string, string> = {
   'routines/pipe-route.ts:layPipe': 'builds; its reads are IRON, PIPES and pipeEnd',
   'routines/pipe-route.ts:piecesIn': 'its read is PIPES',
   'routines/pipe-route.ts:whatStands': 'its read is WHAT',
+  'routines/pipe-route.ts:otherEnd': 'its read is WHAT',
   'routines/coal-feed.ts:onScreenBelts': 'needs a looked-at screen; its read is ON_BELT',
 };
 
