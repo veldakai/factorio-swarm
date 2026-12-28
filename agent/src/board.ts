@@ -23,7 +23,7 @@ import type { DeadBody } from './bodies.ts';
 import { CHEST_TICKS, type Chest } from './chests.ts';
 import { madeOn, type Planets } from './planets.ts';
 import type { NumberCheck } from './goal-check.ts';
-import { BACK_MS, howToEnd, inNoChest, isLive, MAX_OPEN, MAX_TURNS, needWords, Projects, projectText, PROVE_MS, type Opening, type Project, type TurnEnd, type Wanted } from './projects.ts';
+import { BACK_MS, BEHIND_MS, howToEnd, inNoChest, isLive, MAX_OPEN, MAX_TURNS, needWords, Projects, projectText, PROVE_MS, type Opening, type Project, type TurnEnd, type Wanted } from './projects.ts';
 import { allPlans, turnPlans } from './board-view.ts';
 import { urgentOrder } from './order-watch.ts';
 import { acted, argsOf, speaksOf, withCall, workedLine, type ShipPlan, type Worked } from './order-work.ts';
@@ -2646,6 +2646,19 @@ export class Board {
       || (s.damage ?? []).some((d) => during(d, d.from, d.last)) || (s.raids ?? []).some((r) => r.times?.some((t) => during(r, t, t)));
   }
 
+  /** While set for an agent, carryJob gives it no job whose text this is true of, and it lets go of such a project: far from where a resting order holds it (driver.ts). This process only. */
+  readonly leftFar = new Map<string, (text: string) => boolean>();
+
+  /** Where the agent stands, from its last position note; none when that is old or it is dead. */
+  positionOf(agent: string): Pos | undefined {
+    const fields = this.file.fields();
+    if (!fields) return undefined;
+    const s = this.open(own(fields));
+    openPage(s, this.surface); // positions are of the surface's page
+    const w = s.where?.[agent];
+    return w?.alive && this.now() - w.at <= POSITION_FRESH_MS ? { x: w.x, y: w.y } : undefined;
+  }
+
   /**
    * The review or project this agent has, or takes now, with what it is told: one agent at a time has it. free: it has no order and nothing of its own
    * to do; false: something else goes first, so it lets go of a review, and of its projects after BEHIND_MS; 'unit': it has a part of its own, so it takes a
@@ -2664,8 +2677,11 @@ export class Board {
           return undefined;
         }
         ps.free(agent);
+        const far = this.leftFar.get(agent), let_go = far ? ps.here().filter((p) => p.owner === agent && isLive(p) && far(this.projectLine(s, p, researched))) : [];
+        for (const p of let_go) p.behind = this.now() - BEHIND_MS; // tidy releases it at once, for a teammate
+        if (let_go.length) ps.tidy();
         // a review is one short turn: it comes before a new project
-        const held = ps.heldBy(agent), t = mine[0] ?? (held ? undefined : reviews.find((x) => !this.reviewed(s, x) && (free === true || !reviews.some((y) => this.reviewed(s, y)))));
+        const held = ps.heldBy(agent), t = mine[0] ?? (held ? undefined : reviews.find((x) => !this.reviewed(s, x) && !far?.(x.goal) && (free === true || !reviews.some((y) => this.reviewed(s, y)))));
         if (t) {
           if (t !== mine[0]) { t.state = 'claimed'; t.agent = agent; t.since = this.now(); emit({ kind: 'task_claimed', task: t.id, agent }); }
           return { id: t.id, goal: t.goal, text: reviewLine(t.id, t.goal) };
@@ -2684,7 +2700,8 @@ export class Board {
   /** An upgrade goes on for hours: one in UPGRADE_TURN_MS is taken before the others, the rest after them. */
   private nextProject(s: State, ps: Projects, agent: string, free: true | 'unit'): Project | undefined {
     const turn = this.now() - (s.techs?.turn ?? -Infinity) >= UPGRADE_TURN_MS, held = ps.here().filter((p) => p.state === 'held');
-    return ps.next(agent, (p) => (p.tech && !turn ? 1 : p.tech ? -1 : 0), (p) => free === true || (this.now() - p.opened >= CARRY_OPEN_MS && !held.some((q) => !q.tech === !p.tech)));
+    const far = this.leftFar.get(agent);
+    return ps.next(agent, (p) => (p.tech && !turn ? 1 : p.tech ? -1 : 0), (p) => !far?.(this.projectLine(s, p)) && (free === true || (this.now() - p.opened >= CARRY_OPEN_MS && !held.some((q) => !q.tech === !p.tech))));
   }
 
   /** Whether carryJob has something to give or to write; it changes nothing. */

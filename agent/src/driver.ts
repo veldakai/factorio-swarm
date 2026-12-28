@@ -5,6 +5,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import { deathsNear, ownBodies } from './bodies.ts';
 import { deathLine, DEATH_KIND, type DeathFact, type DeathWatch } from './death.ts';
 import type { Pos } from '../../rig/src/senses.ts';
+import { namesSurface } from './board-surface.ts';
 import { Beliefs, type LatchState } from './beliefs.ts';
 import { contradicted, knownLines, knownNames, knownSignature, knownThings, staleOf, toldLines } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
@@ -48,6 +49,7 @@ export const MAX_TEAM_WAIT_MS = 10 * 60_000;
 export const WAIT_WORK_AFTER_MS = 30_000;
 /** Tasks one run spends helping a partner's part; after that it waits. */
 export const MAX_HELP_TURNS = 8;
+const PLANETS = ['nauvis', 'vulcanus', 'gleba', 'fulgora', 'aquilo'];
 /** A stage end that has not closed this long after every goal first read done is said once on the board and in a span, with what is open. */
 export const STAGE_BOUND_MS = 6 * 60_000;
 
@@ -688,7 +690,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const had = want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined;
     blockOf.set(x, { proposed: true, open: new Set((await orderTexts()).map(textOf)), tick, looked: tick, places, chat: Math.max(blockOf.get(x)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: lacking ? brokenIn(lacking, want) : [], ...(had === undefined ? {} : { had }) });
     pace.park(x, { tick, report: lacking, seen: { ...goodsNow(), mail: Math.max(0, ...(await mail()).map((m) => m.id)) } });
-    restFrom = turns.tasks; restDid = undefined;
+    restFrom = turns.tasks; restDid = undefined; restStood = stoodAt();
   };
   /** The lead wrote since the report: any word of his ends the rest. */
   const answered = async (x: string): Promise<boolean> => !!blockOf.get(x)?.proposed && (await mail()).some((m) => m.id > pace.mail(x) && (m.from === 'lead' || m.from === 'human:lead'));
@@ -715,6 +717,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
    */
   const carryJob = async (unit = false): Promise<{ id: string; line: string } | undefined> => {
     if (!o.stay || !o.team || killed || o.stay.stopped?.()) return undefined;
+    const away = off(), resting = away && !away.aboard ? await restingOrders() : [], left = o.team['board'].leftFar;
+    if (resting.length) left.set(o.agent, (line) => farFrom(line, resting, LEASH_TILES)); else left.delete(o.agent); // away only: the order comes back to where it is
     try { return await o.team.carryJob(!(await awake(await orderTexts())).length && !off()?.aboard && await sideDue() && (unit ? 'unit' : true)); } catch { return undefined; } // the board is busy: the next turn has it
   };
   /** withFirst: the orders too. carry: the project or review as well, for an agent with nothing of its own to do. Ghosts seen somewhere are no job
@@ -943,6 +947,20 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const restBegan = (): boolean => restFrom === turns.tasks;
   /** Whether the last turn away during the current rest did something; unset: none has run. Kept for this run only. */
   let restDid: boolean | undefined;
+  /** Where the agent stood when the current rest began. */
+  let restStood: Pos | undefined;
+  const stoodAt = (): Pos | undefined => o.team?.['board'].positionOf(o.agent);
+  /** The first coordinates a resting order gives on this planet: a planet named in a sentence holds for the places after it. */
+  const placeOfOrder = (orders: string[], here: string): Pos | undefined => orders.map((x) => {
+    let planet = o.orderPlace?.(idOf(x)) ? '' : here; // filed elsewhere: only what the text itself puts here
+    for (const part of textOf(x).split(/(?<=[.!?;])\s+|\n/)) {
+      const named = PLANETS.filter((p) => namesSurface(part, p));
+      if (named.length) planet = named.includes(here) ? here : named[0]!;
+      const [at] = planet === here ? placesIn(part) : [];
+      if (at) return at;
+    }
+    return undefined;
+  }).find((at) => !!at);
   /** The orders, when every one of them rests and at least one after a block; else none. */
   const restingOrders = async (): Promise<string[]> => { const orders = await orderTexts(); return (await awake(orders)).length ? [] : orders.filter((x) => pace.blocked(x) && !replaced(orders, x)); };
   const side = new SideTurns();
@@ -1084,7 +1102,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const places = placesIn(`${text} ${claim?.reason ?? ''} ${claim?.waits_for ?? ''}`), had = rests && want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined, there = had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
     const blocked = rests && !(there && !fetched.has(key));
     if (there) fetched.add(key);
-    if (blocked) { restFrom = turns.tasks; restDid = undefined; }
+    if (blocked) { restFrom = turns.tasks; restDid = undefined; restStood = stoodAt(); }
     if (!blocked) blockOf.delete(text);
     else blockOf.set(text, { open: new Set((await orderTexts()).map(textOf)), tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim.reason} ${claim.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) });
     pace.ended(text, { tick: over, did, goesOn: goesOnSaid, done: r.kind === 'claim' && r.claim.status === 'done', blocked, why: claim?.reason, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
@@ -1119,9 +1137,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (!o.team || !o.stay || killed || await chatWaiting?.().catch(() => false)) return false;
     if (await dropped()) { await o.team.carryJob(false).catch(() => undefined); return false; }
     const job = await carryJob(unit);
-    if (!job) return false;
-    if (farFrom(job.line, await restingOrders(), LEASH_TILES)) return false; // the order comes back to where it is: nothing far from there meanwhile
-    goalNext = true;
+    if (!job) return false;    goalNext = true;
     await sideTook();
     await assist('help', await o.team.carryTurn(job, unit), { 'swarm.team_carry': job.id });
     return true;
@@ -1251,7 +1267,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (!chat && !attacked) await sideTook();
       awayFor = here.surface;
       const attack = await o.attack?.line(), orders = await orderTexts(), rest = (await awake(orders)).length ? undefined : await restLine(orders, await gameTick());
-      const near = resting.length ? ` Your order comes back to you: go no farther than ${LEASH_TILES} tiles from ${placesIn(resting.join('\n')).length ? 'the places it names' : 'where you stand'}.` : '';
+      const from = resting.length ? placeOfOrder(resting, here.surface) ?? (restStood ??= stoodAt()) : undefined; // fixed for the rest, so the agent does not drift
+      const near = resting.length ? ` Your order comes back to you: go no farther than ${LEASH_TILES} tiles from ${from ? `${Math.round(from.x * 10) / 10}, ${Math.round(from.y * 10) / 10}` : 'where you stand'}.` : '';
       const r = await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now.${near} Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard ? [] : goals.length ? goals : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
         { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': why } });
       if (resting.length) restDid = ranItsCourse(r) && gotSomethingDone(r.messages);
