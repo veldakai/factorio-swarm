@@ -2178,3 +2178,5 @@
 {"at":"2026-12-28T04:30:45.426Z","item":"power-duty-leash-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix review: far power alarm must not walk; blackout wording and 10 min repeat"}
 {"at":"2026-12-28T04:34:27.360Z","item":"own-tiles-yours-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"own-tiles rule in the agent prompt"}
 {"at":"2026-12-28T04:34:28.959Z","item":"rest-gives-work-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"rest of a lead order gets other work"}
+{"at":"2026-12-28T04:37:13.738Z","item":"power-duty-leash-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix range 148e44c..dffd2fb"}
+{"at":"2026-12-28T04:39:08.071Z","item":"power-duty-leash-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"blackout text repeats only while network reads dead"}

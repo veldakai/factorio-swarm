@@ -3629,7 +3629,7 @@
           "title": "The power duty does not walk an agent far from its order to a dry boiler; it reports it instead",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "fix review: far power alarm must not walk; blackout wording and 10 min repeat"
+          "note": "blackout text repeats only while network reads dead"
         },
         {
           "id": "rest-gives-work-1",
