@@ -1,7 +1,7 @@
 // Host sampler: what this Mac is doing (GPU, CPU, memory, swap, thermal), every 10 s, as swarm_host_* metrics.
-// One long-lived process. It reads one long-lived "top -l 0" and starts two short commands per sample:
+// One long-lived process. It reads one long-lived "top -l 0" (restarted if it dies or goes silent) and starts two short commands per sample:
 // ioreg, and sysctl (every 6th sample notifyutil instead). No root, nothing touched, numbers only.
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,11 @@ import { RUNTIME, readJson, serversRoot } from '../rig/src/paths.ts';
 import { sendMetrics, type MetricSet } from './otlp.ts';
 
 export const SAMPLE_S = 10;
+/** top is restarted after it exits or says nothing for this long, waiting longer each time up to the cap. */
+export const SILENT_MS = 60_000;
+export const RESTART_MIN_MS = 10_000;
+export const RESTART_MAX_MS = 300_000;
+
 /** Every this many samples notifyutil (thermal) runs instead of sysctl (swap, pressure), which change slowly. */
 export const THERMAL_EVERY = 6;
 
@@ -144,20 +149,23 @@ export function cutFrames(buffer: string): { frames: string[]; rest: string } {
   return { frames: parts.slice(0, -1).filter((p) => p.startsWith('Processes:')), rest: parts.at(-1) ?? '' };
 }
 
+/** The wait before the next top: doubles from the last one, and starts over after a top that ran healthy for a minute. */
+export const restartDelay = (last: number, healthyMs: number): number =>
+  healthyMs >= SILENT_MS || !last ? RESTART_MIN_MS : Math.min(last * 2, RESTART_MAX_MS);
+
 const run = (cmd: string, args: string[]): Promise<string> =>
-  new Promise((resolve) => execFile(cmd, args, { timeout: 5000, encoding: 'utf8', maxBuffer: 8 << 20 }, (e, out) => resolve(e ? '' : out)));
+  new Promise((resolve) => execFile(cmd, args, { timeout: 5000, killSignal: 'SIGKILL', encoding: 'utf8', maxBuffer: 8 << 20 }, (e, out) => resolve(e ? '' : out)));
 
 const PAGE_MB = 16384 / 1048576; // Apple silicon page size
 
 function main(): void {
-  const top = spawn('top', ['-l', '0', '-s', String(SAMPLE_S), '-stats', 'pid,cpu,mem,command'], { stdio: ['ignore', 'pipe', 'ignore'] });
-  let buffer = '', n = 0, busy = false, failing = false;
+  let top: ChildProcess | undefined;
+  let n = 0, busy = false, failing = false;
   let before: { at: number; gpu: Gpu; frame: Frame } | undefined;
   const slow: Slow = { swapUsedMb: null, pressure: null, freePct: null, thermal: null };
-  const stop = (code: number): void => { top.kill(); process.exit(code); };
-  process.on('SIGINT', () => stop(0));
-  process.on('SIGTERM', () => stop(0));
-  top.on('exit', (code) => { console.log('top ended with ' + code); process.exit(1); });
+  const stop = (): void => { top?.kill('SIGKILL'); process.exit(0); };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
 
   const sample = async (text: string): Promise<void> => {
     const frame = parseTop(text);
@@ -180,19 +188,40 @@ function main(): void {
     if (ok === failing) { console.log(new Date().toISOString() + (ok ? ' sending again' : ' the collector does not answer')); failing = !ok; }
   };
 
-  let first = true;
-  top.stdout.setEncoding('utf8');
-  top.stdout.on('data', (chunk: string) => {
-    const cut = cutFrames(buffer + chunk);
-    buffer = cut.rest;
-    for (const f of cut.frames) {
-      if (first) { first = false; continue; } // top's first frame has no CPU figures
-      if (busy) continue;
-      busy = true;
-      sample(f).catch((e: Error) => console.log('sample failed: ' + e.message)).finally(() => { busy = false; });
-    }
-  });
-  console.log('sampling every ' + SAMPLE_S + ' s (top pid ' + top.pid + ')');
+  // Only the close of one top starts the next, so there are never two.
+  let delay = 0;
+  const start = (): void => {
+    const child = spawn('top', ['-l', '0', '-s', String(SAMPLE_S), '-stats', 'pid,cpu,mem,command'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    top = child;
+    const startedAt = Date.now();
+    let heardAt = startedAt, buffer = '', first = true;
+    const watch = setInterval(() => {
+      if (Date.now() - heardAt <= SILENT_MS) return;
+      console.log(new Date().toISOString() + ' top is silent, killing it');
+      child.kill('SIGKILL');
+    }, SAMPLE_S * 1000);
+    child.on('error', (e) => console.log('top failed: ' + e.message));
+    child.on('close', (code, signal) => {
+      clearInterval(watch);
+      delay = restartDelay(delay, heardAt - startedAt);
+      console.log(new Date().toISOString() + ' top ended with ' + (signal ?? code) + ', again in ' + delay / 1000 + ' s');
+      setTimeout(start, delay);
+    });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      heardAt = Date.now();
+      const cut = cutFrames(buffer + chunk);
+      buffer = cut.rest;
+      for (const f of cut.frames) {
+        if (first) { first = false; continue; } // top's first frame has no CPU figures
+        if (busy) continue;
+        busy = true;
+        sample(f).catch((e: Error) => console.log('sample failed: ' + e.message)).finally(() => { busy = false; });
+      }
+    });
+    console.log('sampling every ' + SAMPLE_S + ' s (top pid ' + child.pid + ')');
+  };
+  start();
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

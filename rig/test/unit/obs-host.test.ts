@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cutFrames, gpuByPid, hostMetrics, parseIoreg, parseSysctl, parseThermal, parseTop, procGroup, sizeMb } from '../../../obs/host.ts';
+import { cutFrames, gpuByPid, hostMetrics, parseIoreg, parseSysctl, parseThermal, parseTop, procGroup, restartDelay, sizeMb } from '../../../obs/host.ts';
 
 const TOP = `Processes: 599 total, 9 running
 Load Avg: 15.08, 20.72, 22.73
@@ -75,4 +75,12 @@ test('metrics: groups summed, absent readings send no point', () => {
   assert.deepEqual(get('swarm.host.cpu_pct'), [['windowserver', 81.1], ['client-kit', 43], ['factorio-other', 50.8], ['obs', 34.3], ['rest', 1]]);
   assert.equal(get('swarm.host.swap_used_mb'), undefined);
   assert.equal(get('swarm.host.gpu_util_pct'), undefined);
+});
+
+test('top restart delays double from 10 s to 300 s and start over after a healthy minute', () => {
+  const delays: number[] = [];
+  for (let d = 0, i = 0; i < 7; i++) delays.push((d = restartDelay(d, 0)));
+  assert.deepEqual(delays, [10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000]);
+  assert.equal(restartDelay(300_000, 59_999), 300_000);
+  assert.equal(restartDelay(300_000, 60_000), 10_000);
 });
