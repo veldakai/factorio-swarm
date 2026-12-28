@@ -34,7 +34,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready, nor to a planet its layout was never flown to. ' +
     'hold true keeps it longer where it is. dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for magazines and fuel home. Steps: playbook ship-flight.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'turn_round', 'hold', 'dry_run'],
+    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'turn_round', 'hold', 'dry_run', 'replace_schedule'],
     properties: {
       platform: { type: 'string', description: 'Empty when there is one.' },
       stops: loose({
@@ -56,6 +56,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       turn_round: zeroWhenMissing(loose({ type: 'boolean', description: 'true: a ship between planets flies back to the first stop named. It pauses for about 8 s, the way so far is lost, a whole crossing costs about 400 magazines. Only if its magazines last for the way back or that way is at most half of the way on.' })),
       hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait, min_magazines counts too. The whole wait of that stop starts anew, over nauvis the long one, and what you add stays for later trips. The rest of the plan stays, start is not used.' })),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
+      replace_schedule: zeroWhenMissing(loose({ type: 'boolean', description: 'true: stops may take away or change wait conditions that are set.' })),
     },
   },
   routine: { name: PLATFORM_GO.name, version: PLATFORM_GO.version },
@@ -70,7 +71,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     try {
       const launched = String(i.start) === 'true' ? readLaunches(h) : [];
       const r = await go(powerHands(h) as unknown as GoHands, {
-        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.turn_round) === 'true' ? { turnRound: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}), ...(launched.length ? { launched } : {}),
+        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.turn_round) === 'true' ? { turnRound: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}), ...(String(i.replace_schedule) === 'true' ? { replaceSchedule: true } : {}), ...(launched.length ? { launched } : {}),
       });
       // A start whose cargo was looked for is done with all that was launched; a ship seen elsewhere with what was launched here.
       const started = r.ok && r.cargo_checked;

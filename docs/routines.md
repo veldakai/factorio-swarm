@@ -40,7 +40,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 14 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_go` | 15 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -2054,8 +2054,8 @@ pausing makes the stop's time condition start anew.
 | Adding to a group that is not the last | the window adds at the end of the list; moving a row needs a drag, not built |
 | Adding or removing a stop, time or fuel conditions | `platform_go` does that |
 
-`platform_go` does not keep an edit: where its own plan differs, it sets other stops' values back and restores removed conditions.
-Look again after it.
+`platform_go` with stops does not overwrite an edit: see `replace_schedule` under [platform_go](#platform_go). With `stops` empty
+it only starts or pauses.
 
 ## platform_go
 
@@ -2072,6 +2072,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship; to leave a planet in `per_minute` of the layout (Vulcanus) 400. A number holds the ship over any planet. One under what the ship needs there is refused without `go_anyway`; in the plan it never lowers a wait then. The answer names the number used, in the field of the same name |
 | `hold` | true: stay longer where it is. `stops` is that one planet with the new wait, `start` is not used, see [Staying longer](#staying-longer-and-turning-round) |
 | `go_anyway` | true: departs now, whatever the table below holds back, also to a planet the ship was not proven for. The planet where it stands named first: it stays there, on automatic, see [Round trips](#round-trips). Only without a thruster it does not. The plan is the safe one all the same: later stops wait. It does not turn a ship between planets |
+| `replace_schedule` | Stops for the same planets that would remove, change or add wait conditions of the plan in force are refused before anything changes, naming up to four (`dry_run` says the same). true: they are written, and the answer lists what changed. A plan that is kept as it is, `hold`, and the repeat of a stopped call are not affected |
 | `turn_round` | true: a ship between planets flies back to the first stop named, see [Staying longer](#staying-longer-and-turning-round) |
 | `dry_run` | only look |
 

@@ -42,6 +42,16 @@ test('go_anyway is handed on only when it is true, as text too', async () => {
   assert.deepEqual(got.map((o) => o.goAnyway), [true, true, undefined, undefined]);
 });
 
+test('replace_schedule is in the schema and handed on only when it is true', async () => {
+  const got: { replaceSchedule?: boolean }[] = [], t = goTool(undefined, (async (_h: unknown, o: { replaceSchedule?: boolean }) => { got.push(o); return { ok: true }; }) as never);
+  for (const more of [{ replace_schedule: true }, { replace_schedule: 'true' }, { replace_schedule: false }, {}]) {
+    const input = { platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 0, dry_run: false, go_anyway: false, ...more };
+    assert.equal(validateInput(t.input_schema, input), null);
+    await t.run({ looks: { changed: () => {} } } as never, input);
+  }
+  assert.deepEqual(got.map((o) => o.replaceSchedule), [true, true, undefined, undefined]);
+});
+
 test('turn_round is handed on only when it is true; a call without it is valid; its text names the cost, and go_anyway turns nothing', async () => {
   const got: { turnRound?: boolean }[] = [], t = goTool(undefined, (async (_h: unknown, o: { turnRound?: boolean }) => { got.push(o); return { ok: true }; }) as never);
   for (const more of [{ turn_round: true }, { turn_round: 'true' }, { turn_round: false }, {}]) {
