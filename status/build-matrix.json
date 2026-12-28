@@ -3573,9 +3573,18 @@
         {
           "id": "order-rest-hold-1",
           "title": "The rest after a blocked order turn holds: own notes and messages do not end it, same reason three times parks the order",
+          "state": "done",
+          "changed": "2026-12-28",
+          "note": "landed 10d6148..fcbcb94 in three rounds; reviewed twice (accept with fixes, then code holds); unit tests and simulations only; to observe after loading: rests hold despite team messages",
+          "loadable": true,
+          "loadableAt": "fcbcb940ed4e9835f1fe5c1f32ed6210e28203f8"
+        },
+        {
+          "id": "own-planet-1",
+          "title": "An agent always knows which planet it stands on: stated in its own-state text each turn",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "fix round 1: report phrases like Board every 15 minutes never travel or ship work"
+          "note": "find what otto was told about its own planet, then state it in turn text"
         }
       ]
     },
