@@ -3672,9 +3672,11 @@
         {
           "id": "no-wait-for-own-ok-1",
           "title": "An agent does not wait for an ok or a clearance over tiles that are its own or nobody's",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "fix review findings: refusal wording, negated enemy words, needLine after accepted ok"
+          "note": "finish_task blocked on an ok or a clear over tiles nobody else is on record for is refused once (23 of juno's 25 real waits); a human's build: ask; next prompt says rebuild it yourself; reviewed, fix spot-checked from the diff",
+          "loadable": true,
+          "loadableAt": "46e8362aac68e0e27dcc6a1fd1def44f0c6defb4"
         },
         {
           "id": "goes-on-in-place-1",
@@ -3683,7 +3685,14 @@
           "changed": "2026-12-28",
           "note": "goes_on without work waits 60 s then 120 s at most, changed numbers still posted, quote-only waits_for is empty; reviewed, fix spot-checked from the diff",
           "loadable": true,
-          "loadableAt": "cecff781b398c18a4f384f18359494188dbfe7cd"
+          "loadableAt": "46e8362aac68e0e27dcc6a1fd1def44f0c6defb4"
+        },
+        {
+          "id": "recycler-sink-chain-1",
+          "title": "Fulgora playbook: surplus goes into a straight chain of recyclers, never a loop",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "playbook section: sinking surplus scrap"
         }
       ]
     },
