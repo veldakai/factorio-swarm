@@ -1922,6 +1922,8 @@ test('the real schedules: what platform_go would have taken from the tuned one i
     `nauvis ${MAG} ≥ 400 would become 841`, `nauvis ${MAG} ≥ 300 would become 841`, 'nauvis tungsten-plate = 0 would be removed',
   ]);
   assert.equal(lossRefusal(WHO, loss), `mira tuned this ship's wait conditions with ship_wait at 05:07; these stops would replace them: ${loss.slice(0, 4).join('; ')}; and ${loss.length - 4} more. A waiting ship leaves by itself when one group of its wait conditions is met: ship_wait look shows which condition holds it, ship_wait set changes that one. To replace the whole schedule on purpose call again with replace_schedule: true`);
+  assert.match(lossRefusal(WHO, loss, true), /changes that one\. To hold it anyway call again with replace_schedule: true$/);
+  assert.ok(lossRefusal(WHO, loss, true).length < 600);
 });
 
 test('no loss: the same conditions, no plan, a condition not filled in; another planet loses the old one', () => {
@@ -1968,6 +1970,20 @@ test('a hold writes no wait conditions over: the mark of ship_wait stays', async
   const r = await platformGo(f.h, { stops: [{ planet: 'vulcanus', wait_seconds: 2400 }], hold: true, tuned, replaceSchedule: true });
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.schedule_written, undefined);
+});
+
+test('a stopped hold does not let the same stops without hold past the guard', async () => {
+  const stops = [{ planet: 'vulcanus', conditions: [at(1200), has(MAG, '≥', 400)] }, { planet: 'nauvis', conditions: [at(120)] }];
+  const make = (n: number) => fake({ stops: structuredClone(stops) as never, at: 'vulcanus', automatic: true, ship: n });
+  const hold: GoOptions = { stops: [{ planet: 'vulcanus', wait_seconds: 2400 }], hold: true, tuned, replaceSchedule: true };
+  const steps = await stoppedAt(make(91_000), hold, Infinity, 'chat');
+  for (const [k, n] of steps.entries()) {
+    const f = make(91_001 + k);
+    await stoppedAt(f, hold, n, 'chat');
+    const left = structuredClone(f.s.stops), r = await platformGo(f.h, { ...hold, hold: false, replaceSchedule: false });
+    assert.match(r.reason ?? '', /^nothing was changed: mira tuned/, `stopped at input ${n}`);
+    assert.deepEqual(f.s.stops, left);
+  }
 });
 
 test('a ship nobody tuned is written as before', async () => {

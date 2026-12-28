@@ -567,8 +567,8 @@ export function conditionLoss(now: { planet: string; conditions: Condition[] }[]
   return [...lost, ...added];
 }
 /** The answer to stops over wait conditions that were tuned with ship_wait. */
-export const lossRefusal = (who: Tuned, loss: string[]): string =>
-  `${who.by} tuned this ship's wait conditions with ship_wait at ${new Date(who.at).toTimeString().slice(0, 5)}; these stops would replace them: ${loss.slice(0, 4).join('; ')}${loss.length > 4 ? `; and ${loss.length - 4} more` : ''}. A waiting ship leaves by itself when one group of its wait conditions is met: ship_wait look shows which condition holds it, ship_wait set changes that one. To replace the whole schedule on purpose call again with replace_schedule: true`;
+export const lossRefusal = (who: Tuned, loss: string[], hold = false): string =>
+  `${who.by} tuned this ship's wait conditions with ship_wait at ${new Date(who.at).toTimeString().slice(0, 5)}; these stops would replace them: ${loss.slice(0, 4).join('; ')}${loss.length > 4 ? `; and ${loss.length - 4} more` : ''}. A waiting ship leaves by itself when one group of its wait conditions is met: ship_wait look shows which condition holds it, ship_wait set changes that one. ${hold ? 'To hold it anyway' : 'To replace the whole schedule on purpose'} call again with replace_schedule: true`;
 /** The stops of a call turned to begin with the one the ship stands at (i, from 0), when it asks for the same planets in the same round; else null. */
 export function sameWay(asked: Stop[], shown: Shown[], i: number): Stop[] | null {
   if (asked.length < 2 || asked.length !== shown.length) return null;
@@ -793,7 +793,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   /** Who tuned this ship's wait conditions since they were last written. */
   let tuned: Tuned | undefined;
   /** The stops as asked: kept with the pause record, for a call that only repeats a stopped one finishes it. */
-  const call = JSON.stringify(o.stops ?? []), pausedFor = (key: string, p: Paused): void => recordPaused(key, { ...p, call } as Paused);
+  const call = JSON.stringify([o.stops ?? [], !!o.hold]), pausedFor = (key: string, p: Paused): void => recordPaused(key, { ...p, call } as Paused);
   const gamble = o.goAnyway === true && o.minMagazines === LOSE_SHIP;
   if (gamble) o = { ...o, minMagazines: undefined }; // the plan keeps its own numbers
   /** Said when the magazines last for the thriftiest flight measured but not for the worst. */
@@ -1215,7 +1215,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     let loss: string[] = [];
     const keep = async (): Promise<void> => {
       loss = await loses();
-      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss)}`);
+      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss, o.hold)}`);
     };
     const replacedWords = (loss: string[]): string => (loss.length ? `replace_schedule changes these wait conditions: ${loss.join('; ')}` : '');
     if (o.dryRun || (!stops.length && !o.hold)) {
