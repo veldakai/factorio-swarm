@@ -4740,9 +4740,11 @@
         {
           "id": "launch-restores-silo-auto-1",
           "title": "launch_rocket by hand puts the silo automatic requests back on after the launch (off for 20 minutes on 28 Dec, no cargo went up)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "review fixes: unsaid unticked automatic box; unconfirmed launch text"
+          "note": "review fixes: unsaid unticked automatic box; unconfirmed launch text",
+          "loadable": true,
+          "loadableAt": "862597a6e0601101d4c18dcf8e3713c998b164ff"
         },
         {
           "id": "silo-auto-from-other-planet-1",
@@ -4800,6 +4802,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "playbook rates with the inserters our tools place"
+        },
+        {
+          "id": "mall-per-planet-1",
+          "title": "Playbooks: every planet (and every separate robot network) has its own mall; build a mall_cell instead of reporting no mall in reach",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "one mall per planet rule in the playbooks"
         }
       ]
     },
@@ -5000,6 +5009,13 @@
           "note": "ship names remembered, waiting page reported in stream check, load order in the docs",
           "loadable": true,
           "loadableAt": "91e128bba1694518d9e4cf34b94e1105b2a8bb7a"
+        },
+        {
+          "id": "host-resources-dashboard-1",
+          "title": "Grafana: this machine's resource use, GPU first (GPU load, WindowServer, load average, memory pressure, per game client)",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "host sampler: restart a dead or silent top with back-off, SIGKILL stuck helpers"
         }
       ]
     },
