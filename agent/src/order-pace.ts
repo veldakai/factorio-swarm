@@ -8,6 +8,7 @@ import type { FinishClaim } from './loop.ts';
 import { namedItems } from './chests.ts';
 import { idOf, textOf } from './order-watch.ts';
 import { MAGAZINES } from './stocks.ts';
+import { placesIn } from './store.ts';
 import { tellsToTravel } from './passenger-tool.ts';
 import { okCalls } from './team.ts';
 import { didWork } from './tool-work.ts';
@@ -24,6 +25,15 @@ export const ORDER_WAIT_TICKS = [1, 2, 5].map((min) => min * 3600);
 export const BLOCK_REST_TICKS = [...ORDER_WAIT_TICKS, ORDER_REST_TICKS];
 /** So many goes_on tasks in a row without tool work, then the next one waits. */
 export const WORKLESS_FREE = 3;
+/** While every order rests after a block, an agent on another planet that just did something there gets its next such turn this long after it, not at the stand-by pace. */
+export const REST_WORK_MS = 60_000;
+
+/** The work names places, and every one of them is farther than tiles from every place the orders name. Without places on either side nothing is far. */
+export function farFrom(work: string, orders: string[], tiles: number): boolean {
+  const there = placesIn(orders.map(textOf).join('\n')), at = placesIn(work);
+  return !!there.length && !!at.length && at.every((a) => there.every((b) => Math.hypot(a.x - b.x, a.y - b.y) > tiles));
+}
+
 /** So near a place the order names, in tiles, is there. */
 export const THERE_TILES = 5;
 

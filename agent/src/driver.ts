@@ -26,7 +26,8 @@ import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
-import { blockedText, goOnText, gotSomethingDone, linesFree, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, sameReason, SIDE_EVERY_TICKS, SideTurns, type Seen } from './order-pace.ts';
+import { blockedText, goOnText, gotSomethingDone, linesFree, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, sameReason, SIDE_EVERY_TICKS, SideTurns, farFrom, REST_WORK_MS, type Seen } from './order-pace.ts';
+import { LEASH_TILES } from './trips.ts';
 import { FIRST, isMet, needIn, needLine, needRule, needWords, type Known, type Need, type NeedRule } from './needs.ts';
 import type { Wanted } from './projects.ts';
 import { headline, shortNote, type Msg, type Proposal } from './board.ts';
@@ -687,7 +688,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const had = want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined;
     blockOf.set(x, { proposed: true, open: new Set((await orderTexts()).map(textOf)), tick, looked: tick, places, chat: Math.max(blockOf.get(x)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: lacking ? brokenIn(lacking, want) : [], ...(had === undefined ? {} : { had }) });
     pace.park(x, { tick, report: lacking, seen: { ...goodsNow(), mail: Math.max(0, ...(await mail()).map((m) => m.id)) } });
-    restFrom = turns.tasks;
+    restFrom = turns.tasks; restDid = undefined;
   };
   /** The lead wrote since the report: any word of his ends the rest. */
   const answered = async (x: string): Promise<boolean> => !!blockOf.get(x)?.proposed && (await mail()).some((m) => m.id > pace.mail(x) && (m.from === 'lead' || m.from === 'human:lead'));
@@ -940,6 +941,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const doubted = new Map<string, string>(); // order text -> what its next task is told, because it was reported done aboard; once per order and process
   let restFrom: number | undefined; // the turns there were when an order began to rest: until there is one more, other work comes at once, not at the stand-by pace
   const restBegan = (): boolean => restFrom === turns.tasks;
+  /** Whether the last turn away during the current rest did something; unset: none has run. Kept for this run only. */
+  let restDid: boolean | undefined;
+  /** The orders, when every one of them rests and at least one after a block; else none. */
+  const restingOrders = async (): Promise<string[]> => { const orders = await orderTexts(); return (await awake(orders)).length ? [] : orders.filter((x) => pace.blocked(x) && !replaced(orders, x)); };
   const side = new SideTurns();
   /** An open order holds other work back, unless it rests after a block or on a report that waits for the lead. */
   const underOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).some((x) => !pace.blocked(x));
@@ -1079,7 +1084,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const places = placesIn(`${text} ${claim?.reason ?? ''} ${claim?.waits_for ?? ''}`), had = rests && want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined, there = had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
     const blocked = rests && !(there && !fetched.has(key));
     if (there) fetched.add(key);
-    if (blocked) restFrom = turns.tasks;
+    if (blocked) { restFrom = turns.tasks; restDid = undefined; }
     if (!blocked) blockOf.delete(text);
     else blockOf.set(text, { open: new Set((await orderTexts()).map(textOf)), tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim.reason} ${claim.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) });
     pace.ended(text, { tick: over, did, goesOn: goesOnSaid, done: r.kind === 'claim' && r.claim.status === 'done', blocked, why: claim?.reason, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
@@ -1115,6 +1120,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (await dropped()) { await o.team.carryJob(false).catch(() => undefined); return false; }
     const job = await carryJob(unit);
     if (!job) return false;
+    if (farFrom(job.line, await restingOrders(), LEASH_TILES)) return false; // the order comes back to where it is: nothing far from there meanwhile
     goalNext = true;
     await sideTook();
     await assist('help', await o.team.carryTurn(job, unit), { 'swarm.team_carry': job.id });
@@ -1236,13 +1242,19 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (on.length) return;
     }
     const chat = await chatWaiting?.().catch(() => false), attacked = !!await o.attack?.pending();
-    const due = async () => !here.aboard && (awayFor !== here.surface || (wakeDue() && await sideDue()));
+    // While the orders rest after a block, work of this planet does not wait for the stand-by pace: goals worked here, or more of what just did something.
+    const resting = here.aboard ? [] : await restingOrders(), goals = resting.length ? await goalsHere(here.surface) : [];
+    const working = (): boolean => !!resting.length && (restDid === undefined ? !!goals.length : restDid && Date.now() - turns.lastAt >= REST_WORK_MS);
+    const due = async () => !here.aboard && (awayFor !== here.surface || ((wakeDue() || working()) && await sideDue()));
     if (chat || attacked || await due()) {
+      const why = chat ? 'chat' : attacked ? 'attack' : awayFor === here.surface && !wakeDue() ? 'rest_work' : 'timer';
       if (!chat && !attacked) await sideTook();
       awayFor = here.surface;
       const attack = await o.attack?.line(), orders = await orderTexts(), rest = (await awake(orders)).length ? undefined : await restLine(orders, await gameTick());
-      await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now. Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard ? [] : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
-        { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': chat ? 'chat' : attacked ? 'attack' : 'timer' } });
+      const near = resting.length ? ` Your order comes back to you: go no farther than ${LEASH_TILES} tiles from ${placesIn(resting.join('\n')).length ? 'the places it names' : 'where you stand'}.` : '';
+      const r = await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now.${near} Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard ? [] : goals.length ? goals : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
+        { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': why } });
+      if (resting.length) restDid = ranItsCourse(r) && gotSomethingDone(r.messages);
       return;
     }
     await waiter.waitFor({ reason: here.aboard ? 'aboard a platform, nothing to do' : `on ${here.surface}, nothing to do now${await waitsNote()}`, maxMs: MAX_WAIT_MS, wakeOn: ['chat'],

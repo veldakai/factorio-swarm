@@ -13,9 +13,11 @@ import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { calls } from '../../src/model.ts';
 import { Ownership } from '../../src/ownership.ts';
-import { gotSomethingDone, linesFree, linesLeft, missingIn, namesGoal, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, sameThing } from '../../src/order-pace.ts';
+import { farFrom, gotSomethingDone, linesFree, linesLeft, missingIn, namesGoal, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, sameThing } from '../../src/order-pace.ts';
 import { executeRun } from '../../src/run.ts';
 import { madeAChange, Team } from '../../src/team.ts';
+import { loadCharter } from '../../src/goals.ts';
+import { rememberByHand } from '../../src/by-hand-tool.ts';
 import { LOOK_TOOLS, WORK_TOOLS } from '../../src/tool-work.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
@@ -663,4 +665,74 @@ test('an agent that waits for its parked order holds no unit', async (t) => {
 test('a teammate is served within 2 minutes while the order is parked and the side turn used up', async (t) => {
   const r = await asked(t, { s: 30, minutes: 40, asks: [{ min: 3, text: PLATES }, { min: 21, text: 'need a pump here' }], act: (_w, _p, order) => (order ? STUCK : {}) });
   assert.ok(r.waited.every((x) => x !== undefined && x < 2), `waited ${r.waited}`);
+});
+
+/** A resting order on another planet (rest-gives-work-1): what comes while it rests. */
+const HELD: Act = { s: 60, steps: 6, claim: ['blocked', 'No steel plates at all, and none are coming.'] };
+const LOOK = 'most useful thing there is to do on this planet';
+/** The wake turns away from home of an hour with one order nobody can do; other turns take a minute and 4 calls. */
+const restHour = (t: { mock: { method: any } }, did: boolean, over?: (w: World) => Partial<DriverOptions>) =>
+  play(t, { orders: ['send steel to the moon'], place: VULCANUS, minutes: 60, ...(over ? { over } : {}), act: (order) => (order ? HELD : { s: 60, steps: 4, did, claim: ['done', 'looked'] }) });
+const waitsOf = (r: { spans: SpanRecord[] }) => r.spans.filter((s) => s.name === 'team_wait').length;
+
+test('a simulated hour with an order that can never be met: turns by kind and model calls', async (t) => {
+  for (const [name, did] of [['other work does something', true], ['nothing to do', false]] as const) {
+    const r = await restHour(t, did), order = r.of('p1').length, idle = 60 - r.tasks.reduce((n, x) => n + Math.min(60, x.to) - x.from, 0);
+    t.diagnostic(`${name}: ${order} order turns, ${r.tasks.length - order} other turns, ${r.calls} model calls, ${waitsOf(r)} waits, idle ${idle.toFixed(0)} min`);
+  }
+});
+
+test('while its order rests, an agent that just did something there goes on a minute later, not at the stand-by pace; with nothing done it stands by', async (t) => {
+  const busy = await restHour(t, true), dull = await restHour(t, false);
+  const between = (r: typeof busy) => r.tasks.slice(1).flatMap((x, i) => (!x.order && !r.tasks[i]!.order ? [x.from - r.tasks[i]!.to] : []));
+  assert.ok(between(busy).length >= 15 && between(busy).every((g) => g >= 0.9 && g <= 1.6), `${between(busy)}`);
+  assert.ok(between(dull).every((g) => g >= 2.9), `${between(dull)}`);
+  assert.ok(waitsOf(dull) > 0);
+  assert.ok(busy.calls <= 2 * dull.calls, `${busy.calls} against ${dull.calls}`);
+  assert.ok(busy.of('p1').length >= 4, 'the order comes back when its rest ends');
+  assert.match(busy.tasks.find((x) => x.prompt.includes(LOOK))!.prompt, /go no farther than 150 tiles from where you stand/);
+});
+
+test('a resting order with a goal worked on this planet gives that turn, not a wait', async (t) => {
+  const base = loadCharter('automated-base-1'), plastic: Charter = { ...base, goals: base.goals.filter((g) => g.id === 'scarce-item') };
+  const tick = 60_000_000, memory = new Memory();
+  memory.moveTo('vulcanus');
+  memory.remember('production_10m', 'me', { frame: '10m', rows: [{ item: 'plastic-bar', produced: 80, consumed: 0 }] }, { tick, wall: 0 });
+  rememberByHand(memory, { left_top: { x: 0, y: 0 }, right_bottom: { x: 100, y: 10 } }, [{ name: 'chemical-plant', x: 2, y: 5, status: 'working', makes: ['plastic-bar'], inputs: 1, missing: [] }], { tick, wall: 0 });
+  const r = await restHour(t, true, () => ({ charter: plastic, memory }));
+  const at = r.tasks.findIndex((x) => x.order === 'p1'), next = r.tasks[at + 1]!;
+  assert.match(next.prompt, /Goals of the team that are worked here/);
+  assert.equal(next.from - r.tasks[at]!.to, 0);
+});
+
+test('a lead message during the other work returns to the order at the next turn', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rest-work-'));
+  try {
+    const board = new Board(dir, { now: () => Date.now() });
+    let wrote = -1;
+    const r = await play(t, { orders: ['send steel to the moon'], place: VULCANUS, minutes: 20, over: () => ({ team: new Team({ board, agent: 'mira', charter }) }),
+      act: (order) => (order ? HELD : { s: 60, steps: 4, did: true, end: async () => { if (wrote < 0) { wrote = 1; await board.message('lead', 'mira', 'p1: the steel is in the chest now', null); } return []; } }) });
+    const first = r.tasks.findIndex((x) => x.prompt.includes(LOOK));
+    assert.equal(r.tasks[first + 1]!.order, 'p1');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a project far from the places of the resting order is not taken up, a near one is', async (t) => {
+  const order = 'put a drill at 10.5, 10.5';
+  assert.ok(farFrom('feed the drill at 161.5, 10.5', [order], 150));
+  assert.ok(!farFrom('feed the drill at 160.5, 10.5', [order], 150), 'at the leash is near');
+  assert.ok(!farFrom('feed the drill', [order], 150) && !farFrom('at 900, 900', ['put a drill down'], 150), 'no place: nothing is far');
+  for (const [at, taken] of [['500.5, 500.5', false], ['20.5, 20.5', true]] as const) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rest-work-'));
+    try {
+      const board = new Board(dir, { now: () => Date.now() });
+      const r = await play(t, { orders: [order], place: VULCANUS, minutes: 6, act: (o) => (o ? HELD : { s: 60, steps: 4 }), over: () => {
+        const team = new Team({ board, agent: 'mira', charter });
+        team.carryJob = async (free) => (free ? { id: 'j1', line: `Fix the belt at ${at}.` } : undefined);
+        team.carryTurn = async (job) => ({ kind: 'model', job: 'carry', text: job.line });
+        return { team };
+      } });
+      assert.equal(r.spans.some((s) => s.name === 'team_help' && s.attributes['swarm.team_carry'] === 'j1'), taken, at);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
 });
