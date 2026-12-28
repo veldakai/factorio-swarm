@@ -3716,7 +3716,7 @@
           "title": "base_layout: a Fulgora science cell placed in one call (data, default by planet, oil ground, power link)",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "part D: lab run of the cell on a copy of the save, docs"
+          "note": "playbook: coverage, inlets, chest contents; refusal names each base's planet"
         },
         {
           "id": "pipe-route-start-port-1",

@@ -2241,3 +2241,5 @@
 {"at":"2026-12-28T16:12:48.678Z","item":"pipe-route-beside-lines-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of redesigned joining rule 8d3998e..861c838"}
 {"at":"2026-12-28T16:14:33.098Z","item":"pipe-route-beside-lines-1","phase":"accepted","note":"third review ACCEPT at 861c838: lone stub rule, network walk removed"}
 {"at":"2026-12-28T16:17:49.183Z","item":"fulgora-cell-layout-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"part D: lab run of the cell on a copy of the save, docs"}
+{"at":"2026-12-28T16:31:13.049Z","item":"fulgora-cell-layout-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of parts A-D"}
+{"at":"2026-12-28T16:33:04.208Z","item":"fulgora-cell-layout-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"playbook: coverage, inlets, chest contents; refusal names each base's planet"}
