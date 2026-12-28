@@ -169,6 +169,17 @@ test('one hour, the lead silent: an order proposed done is never served again, a
   assert.equal(board.read()[0]!.closedAt, undefined);
 });
 
+test('a newer order that is proposed done replaces nothing: the older blocked one is served again', async (t) => {
+  let posted = false;
+  const { prompts } = await play(t, 60, (n) => ({ claim: n === 2 ? { status: 'done', reason: 'belt laid' } : BLOCKED, work: false }), async (min, board) => {
+    if (min >= 1.5 && !posted) { posted = true; assert.ok((await board.addPlan('human:lead', 'NOW juno: lay the belt')).ok); }
+  });
+  const what = prompts.map((p) => (/Your task now is this order[^\n]*?lay the belt/.test(p) ? 'new' : 'old'));
+  assert.deepEqual(what.slice(0, 2), ['old', 'new']);
+  assert.ok(what.slice(2).includes('old'), what.join());
+  assert.equal(what.slice(2).includes('new'), false, what.join());
+});
+
 test('a message of the lead ends the rest, whatever it says', async (t) => {
   let sent = false;
   const { tasks } = await play(t, 9, (n) => (n === 1 ? { propose: true } : { claim: { status: 'blocked', reason: 'the gate is shut and no key' }, work: false }), async (min, board) => {

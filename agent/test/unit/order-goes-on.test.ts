@@ -115,14 +115,14 @@ test('at home a low turret gets its turn between two tasks of a long order, and 
 
 type Ask = { min: number; text: string; /** The surface it is made on. */ on?: string; /** Nobody can meet it. */ never?: boolean; /** Not made again when it lapses. */ once?: boolean };
 /** Mira on a long order that goes forward, its tasks s seconds long; juno makes each request at its minute, and again when it lapses, until a task that is told of it meets it. */
-async function asked(t: { mock: { method: any } }, o: { s: number; serveS?: number; asks: Ask[]; meets?: () => boolean; minutes?: number; place?: Place; act?: (w: World, prompt: string, order?: string) => Partial<Act>; over?: (w: World) => Partial<DriverOptions> }) {
+async function asked(t: { mock: { method: any } }, o: { s: number; serveS?: number; asks: Ask[]; /** Without one: FOUR. */ order?: string; meets?: () => boolean; minutes?: number; place?: Place; act?: (w: World, prompt: string, order?: string) => Partial<Act>; over?: (w: World) => Partial<DriverOptions> }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-ask-'));
   try {
     const here = o.place?.surface ?? 'nauvis', on = (surface: string) => { const b = new Board(dir, { now: () => Date.now() }); b.surface = surface; return b; }, board = on(here);
     const asks = o.asks.map((a) => ({ ...a, board: on(a.on ?? here), ids: [] as string[], at: -Infinity, met: undefined as number | undefined }));
     const juno = new Team({ board: on('nauvis'), agent: 'juno', charter, memory: new Memory() });
     let signOfLife = -Infinity;
-    const r = await play(t, { orders: [FOUR], minutes: o.minutes ?? 120, ...(o.place ? { place: o.place } : {}),
+    const r = await play(t, { orders: [o.order ?? FOUR], minutes: o.minutes ?? 120, ...(o.place ? { place: o.place } : {}),
       act: (order, w, prompt) => ({ s: order ? o.s : o.serveS ?? 60, did: true, ...o.act?.(w, prompt, order), end: async () => {
         const out: unknown[] = [];
         for (const a of asks) if (!order && !a.never && o.meets?.() !== false && a.met === undefined && a.ids.some((id) => prompt.includes(`${id} from juno`))) {
@@ -711,6 +711,15 @@ test('an agent that waits for its parked order holds no unit', async (t) => {
 test('a teammate is served within 2 minutes while the order is parked and the side turn used up', async (t) => {
   const r = await asked(t, { s: 30, minutes: 40, asks: [{ min: 3, text: PLATES }, { min: 21, text: 'need a pump here' }], act: (_w, _p, order) => (order ? STUCK : {}) });
   assert.ok(r.waited.every((x) => x !== undefined && x < 2), `waited ${r.waited}`);
+});
+
+test('a teammate\'s request turn while the order rests is told of the resting order, and no prompt has it as the FIRST job', async (t) => {
+  const r = await asked(t, { s: 30, minutes: 12, order: 'send steel to the moon', asks: [{ min: 3, text: PLATES }], act: (_w, _p, order) => (order ? STUCK : {}) });
+  const turns = r.tasks.filter((x) => !x.order);
+  const ask = turns.find((x) => /A teammate asks for something/.test(x.prompt))!;
+  assert.match(ask.prompt, /Your order p1 is not done: it was reported blocked [^\n]*It is your task again [^\n]*Do a step of it that needs nothing missing before anything else; only an attack on the base and guns without magazines come before it\./);
+  assert.doesNotMatch(ask.prompt, /other work goes on|labs lack|runs out next/);
+  for (const x of turns) assert.doesNotMatch(x.prompt, /Your FIRST job|Your task now is this order/);
 });
 
 /** A resting order on another planet (rest-gives-work-1): what comes while it rests. */

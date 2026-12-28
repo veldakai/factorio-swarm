@@ -1013,7 +1013,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** What an order that rests after a block waits for: want, how many there were then (had), the machines its report speaks of that did not work. looked: the tick of the last count. places: where it may be brought to. chat: the newest line of a human then. */
   type Block = { /** Not blocked: its report waits for the lead. */ proposed?: true; /** The orders open then, by text. */ open: Set<string>; tick: number; looked: number; places: Pos[]; chat: number; want?: Wanted; had?: number; broken: string[] };
   const blockOf = new Map<string, Block>();
-  replaced = (_open, x) => { const b = blockOf.get(x); return !!b && allOpen.slice(allOpen.indexOf(x) + 1).some((y) => !b.open.has(textOf(y))); };
+  replaced = (_open, x) => { const b = blockOf.get(x); return !!b && allOpen.slice(allOpen.indexOf(x) + 1).some((y) => !b.open.has(textOf(y)) && proposalOf(y)?.state !== 'proposed-done'); };
   const fetched = new Set<string>(); // order text and item: a block for want of it, while it lay there, had its one task at once
   /** Since the block the lead or a human wrote or said something that names the order (its number or its goal), or a teammate wrote its number: agents post every few minutes. */
   const spokenOf = async (x: string): Promise<boolean> => (await mail()).some((m) => m.id > pace.mail(x) && pace.names(x, m.text, m.from === 'lead' || m.from === 'human:lead'))
@@ -1043,12 +1043,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (n !== undefined) b.had ??= n;
     return n !== undefined && had !== undefined && had < enough && n >= enough;
   };
-  /** For an agent whose orders all rest: which, until when, and the other work in its order. */
+  /** For an agent whose orders all rest: which, until when, and what comes before them. */
   const restLine = async (orders: string[], tick: number): Promise<string | undefined> => {
     const resting = orders.filter((x) => pace.blocked(x) && !replaced(orders, x));
     if (!resting.length || off()?.aboard) return undefined;
-    const runs = await o.runsOut?.().catch(() => undefined);
-    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do a step of it that needs nothing missing before anything else. Your other work goes on as usual, and comes in this order: 1. an attack on the base, guns without magazines; 2. what runs out next${runs ? `: ${runs}` : ''}; 3. the pack the labs lack most.`;
+    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do a step of it that needs nothing missing before anything else; only an attack on the base and guns without magazines come before it.`;
   };
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
   const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
