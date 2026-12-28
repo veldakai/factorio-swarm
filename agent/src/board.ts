@@ -570,7 +570,7 @@ export const POWER_WORSE = 0.1;
 /** A boiler round that failed opens the alarm again, this often in a row. */
 export const POWER_TRIES = 3;
 /** fed: the satisfaction at which all boilers were last found with coal. */
-type PowerNet = { looked?: number; /** The last window that was read. */ read?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; /** The last read showed no power at all. */ dead?: boolean; /** The game tick of the first look that showed it short. */ outTick?: number; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
+type PowerNet = { looked?: number; /** The last window that was read. */ read?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; /** The last read showed no power at all. */ dead?: boolean; /** Where the pole last read stands. */ pole?: Pos; /** The game tick of the first look that showed it short. */ outTick?: number; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
 
 /** Satisfaction at or under this is no power at all. */
 export const NO_POWER = 0.01;
@@ -3642,10 +3642,11 @@ export class Board {
   }
 
   /** What a look showed: a short network opens its alarm (once per POWER_ALARM_TICKS), a fed one closes it. */
-  async powerSeen(net: number, short: boolean, boilers: Pos[], tick: number, satisfaction?: number): Promise<void> {
+  async powerSeen(net: number, short: boolean, boilers: Pos[], tick: number, satisfaction?: number, pole?: Pos): Promise<void> {
     await this.withLock((s) => {
       const p = ((s.power ??= {})[net] ??= {});
       p.read = tick;
+      if (pole) p.pole = { x: pole.x, y: pole.y };
       const known = p.fed !== undefined && (satisfaction === undefined || satisfaction >= p.fed - POWER_WORSE); // at its limit, and said
       if (short && satisfaction !== undefined && satisfaction <= NO_POWER) p.dead = true;
       else delete p.dead;

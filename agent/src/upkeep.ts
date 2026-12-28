@@ -1029,33 +1029,49 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   };
   let shortageFailedAt: number | undefined; // this agent's own look that did not see every boiler
   /** The blackout beyond the leash that this agent was told of, until it ends; a new process starts without it. */
-  let farDark: { places: Pos[]; saidAt: number } | undefined;
+  let farDark: { places: Pos[]; saidAt: number; what: string } | undefined;
   let farShortSaid = false; // the open alarm of a short (not dead) network beyond the leash was told
-  const netsOut = async (): Promise<{ out?: boolean; dead?: boolean; read?: number }[]> => (await shortage((box) => Object.values(box.power ?? {}).map((p: { out?: boolean; dead?: boolean; read?: number }) => ({ out: p.out, dead: p.dead, read: p.read })))) ?? [];
+  type NetRead = { out?: boolean; dead?: boolean; read?: number; pole?: Pos };
+  const netsOut = async (): Promise<NetRead[]> => (await shortage((box) => Object.values(box.power ?? {}).map((p: NetRead) => ({ out: p.out, dead: p.dead, read: p.read, pole: p.pole })))) ?? [];
+  const lastRead = (nets: NetRead[]) => Math.max(-Infinity, ...nets.map((p) => p.read ?? -Infinity));
+  /** The dead network that was read after every network with some power; undefined: none, so a dead one is a far outpost's and no blackout. */
+  const deadLast = (nets: NetRead[]): NetRead | undefined => {
+    const good = lastRead(nets.filter((p) => !p.dead));
+    return nets.filter((p) => p.dead && (p.read ?? -Infinity) > good).sort((a, b) => b.read! - a.read!)[0];
+  };
+  /** Where the dead network's plant is: the boiler nearest its pole that was not last seen with coal and is not nearer a pole with power; else the pole itself. */
+  const deadPlant = async (all: Pos[], now: { tick: number; wall: number }): Promise<{ place: Pos; boiler: boolean } | undefined> => {
+    const nets = await netsOut(), dead = deadLast(nets)?.pole;
+    const fed = [...boilerFacts(now).filter((b) => b.items > 0).map((b) => b.m.position), ...((await o.boilerTeam?.looks?.()) ?? []).filter((l) => l.coal > 0).map((l) => l.position)];
+    const near = (p: Pos) => (dead ? dist(p, dead) : 0);
+    const place = all.filter((p) => !fed.some((q) => dist(p, q) < 0.5) && !nets.some((n) => !n.dead && n.pole && dist(p, n.pole) < near(p))).sort((a, b) => near(a) - near(b))[0];
+    return place ? { place, boiler: true } : dead ? { place: dead, boiler: false } : undefined;
+  };
   /** No power at all, not merely short (the board's "out" means short): a sign of the last minutes, and no network read with some power after it. */
   const blackout = async (tick: number, alarmDead = false): Promise<boolean> => {
     const signs = [outAt, darkAt].flatMap((t) => (t !== undefined && Math.abs(tick - t) <= SHORTAGE_END_TICKS ? [t + 1] : []));
-    if (alarmDead) signs.push(tick);
+    const nets = await netsOut(), dead = alarmDead ? deadLast(nets) : undefined;
+    if (dead) signs.push(dead.read!); // when it was read, not now: a later look at a network with power answers it
     if (!signs.length) return false;
-    const good = Math.max(-Infinity, ...(await netsOut()).filter((p) => !p.dead).map((p) => p.read ?? -Infinity));
+    const good = lastRead(nets.filter((p) => !p.dead));
     return signs.some((t) => good < t);
   };
   /** The words for a blackout at a plant beyond the leash: the nearest of the places. */
-  const darkReport = (places: Pos[], me: Pos, tick: number, more = ''): UpkeepReport => {
-    farDark = { places, saidAt: tick };
+  const darkReport = (places: Pos[], me: Pos, tick: number, more = '', what = 'the boiler there'): UpkeepReport => {
+    farDark = { places, saidAt: tick, what };
     const p = places.reduce((a, b) => (dist(me, b) < dist(me, a) ? b : a));
     const stopped = new Set(o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, { tick, wall: 0 })?.value).flatMap((v) => (v?.status === 'no_power' ? [v.name] : [])));
-    return { ran: false, ok: false, line: `ALL POWER IS OUT at ${at(p)}, ${Math.round(dist(me, p))} tiles from you (the boiler there)${more}.${stopped.size ? ` Stopped without power: ${[...stopped].join(', ')}.` : ''} Fuel upkeep walks at most ${LEASH_TILES} tiles, so it does not take you there. walk_to is open to you: going there now, against your order, is your decision.`, detail: { boiler: true, power: true, far: true } };
+    return { ran: false, ok: false, line: `ALL POWER IS OUT at ${at(p)}, ${Math.round(dist(me, p))} tiles from you (${what})${more}.${stopped.size ? ` Stopped without power: ${[...stopped].join(', ')}.` : ''} Fuel upkeep walks at most ${LEASH_TILES} tiles, so it does not take you there. walk_to is open to you: going there now, against your order, is your decision.`, detail: { boiler: true, power: true, far: true } };
   };
   /** Says the blackout again every BLACKOUT_AGAIN_TICKS while a network reads dead; forgotten when no network is out any more. */
   const darkAgain = async (tick: number): Promise<UpkeepReport | undefined> => {
     if (!farDark) return undefined;
     const nets = await netsOut();
     if (!nets.some((p) => p.out) && !(await blackout(tick))) { farDark = undefined; return undefined; }
-    if (!nets.some((p) => p.dead)) return undefined;
+    if (!deadLast(nets)) return undefined;
     if (tick >= farDark.saidAt && tick - farDark.saidAt < BLACKOUT_AGAIN_TICKS) return undefined;
     const me = await o.hands.position();
-    return farDark.places.every((p) => dist(me, p) > LEASH_TILES) ? darkReport(farDark.places, me, tick) : undefined;
+    return farDark.places.every((p) => dist(me, p) > LEASH_TILES) ? darkReport(farDark.places, me, tick, '', farDark.what) : undefined;
   };
   /** Tells the agent and the board of boilers beyond the leash that need fuel: nobody walks there from here. */
   const tellFar = async (boilers: BoilerFact[], me: Pos, secsOf: (b: BoilerFact) => number, goal: number, rate: number, tick: number, s: { signal?: AbortSignal }): Promise<UpkeepReport> => {
@@ -1880,7 +1896,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     if (!(await team.powerDue(net, tick))) return;
     const seen = await o.hands.powerLook(pole, async (w) => !!w.planet && Math.max(w.max, w.demand) >= PLANT_WATTS && !!(await team.plantDue?.(w.planet, tick, net)));
     if (seen) outAt = seen.satisfaction <= NO_POWER ? tick : undefined;
-    if (seen) await team.powerSeen(net, powerShort(seen), await boilerPlaces(now), tick, seen.satisfaction);
+    if (seen) await team.powerSeen(net, powerShort(seen), await boilerPlaces(now), tick, seen.satisfaction, pole.position);
     // The alarm above is settled: nothing that goes wrong from here on touches it.
     try {
       if (seen?.plantFailed) throw new Error(`the look at the power plants failed: ${seen.plantFailed}`);
@@ -1919,7 +1935,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     // No walk beyond the leash: the agent is told, and the alarm stays open for a nearer one.
     const places = all.filter((p) => dist(me, p) <= LEASH_TILES);
     if (!places.length) {
-      if (await blackout(tick, dead)) return farDark ? undefined : darkReport(all, me, tick);
+      const plant = !farDark && (await blackout(tick, dead)) ? await deadPlant(all, now) : undefined;
+      if (plant) return darkReport([plant.place], me, tick, '', plant.boiler ? undefined : 'a pole read without power there');
+      if (farDark && (await blackout(tick, dead))) return undefined;
       if (farShortSaid) return undefined;
       farShortSaid = true;
       return { ran: false, ok: false, line: `power is short. The nearest boiler known is at ${at(all[0]!)}, ${Math.round(dist(me, all[0]!))} tiles from you: fuel upkeep walks at most ${LEASH_TILES} tiles, so it does not take you there. walk_to is open to you.`, detail: { boiler: true, power: true, far: true } };

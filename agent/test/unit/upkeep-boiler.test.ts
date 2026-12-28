@@ -930,6 +930,48 @@ test('a blackout that gets some power back is not repeated, and is again when th
   assert.match((await a.up.step())!.line, /^ALL POWER IS OUT/);
 });
 
+/** A healthy boiler and network (1) 200 tiles off, and a dead outpost network (2) with its empty boiler 400 tiles off. */
+async function twoNets(deadAt: number, mainAt: number, mainDead = false) {
+  const a = farDry(400, 60), main = { x: -200, y: 0 };
+  see(a.memory, hover({ position: main, fuel: [{ name: 'coal', count: 30 }] }), 0);
+  await a.board.powerSeen(2, true, [main, a.at], deadAt, 0, a.at);
+  await a.board.powerSeen(1, mainDead, [main, a.at], mainAt, mainDead ? 0 : 1, main);
+  return { ...a, main };
+}
+/** The blackout texts of one simulated hour, a step every 20 seconds. */
+async function hour(a: Awaited<ReturnType<typeof twoNets>>) {
+  const said: string[] = [];
+  for (let t = 1200; t <= 60 * 3600; t += 1200) {
+    a.st.tick.v = t;
+    const line = (await a.up.step())?.line ?? '';
+    if (/ALL POWER/.test(line)) said.push(line);
+  }
+  return said;
+}
+
+test('a dead outpost network beside a main network read healthy later: no blackout for an hour', async () => {
+  assert.deepEqual(await hour(await twoNets(0, 60)), []);
+});
+
+test('the main network read dead last: the blackout names its plant, not a fed boiler, and repeats', async () => {
+  // Here network 2 is the one with power, at the far place with the fed boiler; network 1 is dead and read last.
+  const a = farDry(200, 60), dead = { x: -400, y: 0 }; // the fed boiler is the nearer one
+  see(a.memory, hover({ position: a.at, fuel: [{ name: 'coal', count: 30 }] }), 0);
+  see(a.memory, hover({ position: dead, status: 'no_fuel', fuel: undefined }), 0);
+  await a.board.powerSeen(2, false, [], 0, 1, a.at);
+  await a.board.powerSeen(1, true, [a.at, dead], 60, 0, dead);
+  const said = await hour(a as Awaited<ReturnType<typeof twoNets>>);
+  assert.ok(said.length >= 5, String(said.length));
+  for (const line of said) assert.match(line, /^ALL POWER IS OUT at -400, 0,/);
+});
+
+test('a dead network with no boiler but a fed one known: the pole read is named', async () => {
+  const a = farDry(400, 60), pole = { x: -300, y: 40 };
+  see(a.memory, hover({ position: a.at, fuel: [{ name: 'coal', count: 30 }] }), 0);
+  await a.board.powerSeen(1, true, [a.at], 60, 0, pole);
+  assert.match((await a.up.step())!.line, /^ALL POWER IS OUT at -300, 40, \d+ tiles from you \(a pole read without power there\)/);
+});
+
 test('a blackout alarm 20 tiles off: walks and looks as before', async () => {
   const a = await alarmed(20);
   for (let i = 0; i < 4; i++) { a.st.tick.v = i * 600; await a.up.step(); }
