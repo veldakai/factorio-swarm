@@ -2195,3 +2195,6 @@
 {"at":"2026-12-28T05:27:14.970Z","item":"rest-gives-work-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"final re-review 893e973..3578a42 and whole item"}
 {"at":"2026-12-28T05:31:52.948Z","item":"platform-go-keeps-waits-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"platform_go refuses to replace tuned wait conditions"}
 {"at":"2026-12-28T05:31:53.761Z","item":"node-path-survives-update-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"resolve the Node binary at each spawn; name the login-check failure"}
+{"at":"2026-12-28T05:37:44.491Z","item":"platform-go-keeps-waits-1","phase":"blocked","note":"committed on branch, not landed: stops [] with start true only looks, so the briefed refusal text is untrue"}
+{"at":"2026-12-28T05:37:58.489Z","item":"node-path-survives-update-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 3578a42..7ec54c4"}
+{"at":"2026-12-28T05:39:15.417Z","item":"platform-go-keeps-waits-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"second builder: guard only when ship_wait tuned the schedule"}

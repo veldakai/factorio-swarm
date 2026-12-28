@@ -3656,14 +3656,16 @@
           "title": "platform_go with stops says that it replaces the ship's schedule and refuses unless asked",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "platform_go refuses to replace tuned wait conditions"
+          "note": "second builder: guard only when ship_wait tuned the schedule"
         },
         {
           "id": "node-path-survives-update-1",
           "title": "Supervisor starts children from a Node path that survives a package update",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "resolve the Node binary at each spawn; name the login-check failure"
+          "note": "Supervisor finds a living Node binary for its children after a package update; start failures name the path and code. Review ACCEPT; effective from the next reload",
+          "loadable": true,
+          "loadableAt": "7ec54c4494aa4ef0facba52466d2e149ba72ebbb"
         }
       ]
     },
