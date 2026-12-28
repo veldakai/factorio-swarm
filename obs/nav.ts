@@ -18,6 +18,7 @@ export const TABS = [
   { uid: 'swarm-agents', slug: 'game-agents', label: 'Agents', title: 'Game agents', purpose: 'Servers, clients and the agents playing' },
   { uid: 'swarm-eval', slug: 'evaluation', label: 'Eval', title: 'Evaluation', purpose: 'Which cases pass on which seeds, and where we stand against the gate' },
   { uid: 'swarm-item', slug: 'item', label: 'Item', title: 'Item', purpose: 'One build-matrix item: phases, runs, commits, events' },
+  { uid: 'swarm-host', slug: 'machine', label: 'Machine', title: 'Machine', purpose: 'What this Mac is doing: GPU, CPU, memory' },
 ];
 
 /** The stream dashboards (OBS browser sources): no navigation row, no visible variables. */

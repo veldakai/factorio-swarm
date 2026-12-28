@@ -18,7 +18,7 @@ const KNOWN = new Set(['postgres', 'prometheus', 'loki', 'tempo', '-- Grafana --
 
 test('every dashboard has a stable uid, the swarm tag, a refresh and the navigation row', () => {
   const ds = readDashboards();
-  assert.deepEqual(ds.map((d) => d.uid).sort(), ['swarm-agents', 'swarm-cost', 'swarm-eval', 'swarm-flow', 'swarm-home', 'swarm-item', 'swarm-live', 'swarm-matrix', 'swarm-stream-agent', 'swarm-stream-team']);
+  assert.deepEqual(ds.map((d) => d.uid).sort(), ['swarm-agents', 'swarm-cost', 'swarm-eval', 'swarm-flow', 'swarm-home', 'swarm-host', 'swarm-item', 'swarm-live', 'swarm-matrix', 'swarm-stream-agent', 'swarm-stream-team']);
   for (const d of ds) {
     assert.ok(d.tags?.includes('swarm'), d.uid);
     assert.match(String(d.refresh), /^\d+s$/, d.uid);

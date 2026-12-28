@@ -305,6 +305,33 @@ async function stopTile(): Promise<string> {
   return 'tile stopped';
 }
 
+// The host sampler (obs/host.ts): GPU, CPU and memory of this Mac into Prometheus.
+const HOST_PID = path.join(DATA_DIR, 'host.pid');
+export const HOST_LOG = path.join(DATA_DIR, 'host.log');
+const HOST_NEEDLE = 'obs/host.ts';
+const hostPid = (): number | undefined => {
+  try {
+    const pid = Number(fs.readFileSync(HOST_PID, 'utf8'));
+    return isRunning(pid, HOST_NEEDLE) ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+};
+export function startHost(): string {
+  const running = hostPid();
+  if (running) return `host sampler already running (pid ${running}, log ${HOST_LOG})`;
+  const pid = spawnDetached(process.execPath, [path.join(ROOT, HOST_NEEDLE)], { cwd: ROOT, outFile: HOST_LOG });
+  fs.writeFileSync(HOST_PID, String(pid));
+  return `host sampler started (pid ${pid}, log ${HOST_LOG})`;
+}
+export async function stopHost(): Promise<string> {
+  const pid = hostPid();
+  if (!pid) return 'host sampler not running';
+  await stopProcess(pid, HOST_NEEDLE, 'SIGTERM', 10_000);
+  fs.rmSync(HOST_PID, { force: true });
+  return 'host sampler stopped';
+}
+
 /** Called by the watching loader after each pass: a sign of life for swarm obs status. */
 export const loaderBeat = (): void => fs.writeFileSync(LOADER_BEAT, String(Date.now()));
 const loaderFresh = (): boolean => { try { return Date.now() - Number(fs.readFileSync(LOADER_BEAT, 'utf8')) < 60_000; } catch { return false; } };
@@ -325,6 +352,7 @@ export async function obsUp(): Promise<void> {
   await (await import('../../obs/check.ts')).configureOrg();
   console.log(startLoader());
   console.log(startTile());
+  console.log(startHost());
   console.log(urls().join('\n'));
 }
 
@@ -333,6 +361,7 @@ export async function obsDown(): Promise<void> {
   if (!exists('pod', POD)) return void console.log('stack not created');
   console.log(await stopLoader());
   console.log(await stopTile());
+  console.log(await stopHost());
   need(['pod', 'stop', '-t', '30', POD], 120_000);
   console.log('stack stopped, data kept');
 }
@@ -346,6 +375,7 @@ export async function obsStatus(): Promise<void> {
     rows.push([p.part, state(c) === 'true' ? 'yes' : 'no', String(p.port), (await p.check()) ? 'yes' : 'no']);
   }
   rows.push(['stream tile', tilePid() ? 'yes' : 'no', '3031', tilePid() ? 'yes' : 'no']);
+  rows.push(['host sampler', hostPid() ? 'yes' : 'no', '-', hostPid() ? 'yes' : 'no']);
   rows.push(['loader (watch)', loaderPid() ? 'yes' : 'no', '-', loaderPid() && loaderFresh() ? 'yes' : 'no']);
   const w = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   console.log(rows.map((r) => r.map((c, i) => c.padEnd(w[i])).join('  ').trimEnd()).join('\n'));
@@ -358,6 +388,7 @@ export async function obsReset(): Promise<void> {
   requirePodman();
   await stopLoader();
   await stopTile();
+  await stopHost();
   if (exists('pod', POD)) need(['pod', 'rm', '-f', '-t', '10', POD], 120_000);
   for (const v of [LGTM.volume, PG.volume]) if (exists('volume', v)) need(['volume', 'rm', '-f', v]);
   console.log('stack and data volumes removed (credentials in runtime/obs/obs.env kept)');

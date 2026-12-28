@@ -314,6 +314,33 @@ show both; `seen_s_ago` above 60 s means the loader is not running. Rows follow 
 client's row is deleted. Unit-tested; the `running` and `answers` states have not been seen live
 (nothing was running when this was built).
 
+### Machine page (the Mac itself)
+
+<http://127.0.0.1:3030/d/swarm-host/machine> answers "why is the computer sluggish". Working;
+measured on an M5 Pro, 48 GB, macOS 27. `swarm obs up` starts the sampler (`obs/host.ts`, log
+`runtime/obs/host.log`), `swarm obs down` stops it, `swarm obs status` shows it. A new sample
+every 10 s: one long-lived `top` (about 3 percent of a core) plus two short commands (`ioreg`,
+and `sysctl`, every sixth time `notifyutil` for the thermal level).
+
+| Prometheus name (prefix `swarm_host_`) | Meaning |
+| --- | --- |
+| `gpu_util_pct{engine}` | whole GPU: device, renderer, tiler |
+| `gpu_memory_mb` | system memory the GPU holds |
+| `gpu_proc_pct{proc}` | share of the interval a process kept the GPU busy |
+| `cpu_pct{proc}`, `proc_memory_mb{proc}` | CPU (100 = one core) and footprint |
+| `cpu_total_pct{mode}`, `load{window}`, `cores` | all cores, load averages |
+| `memory_mb{kind}` | used, wired, compressor, unused |
+| `swap_used_mb`, `swap_mb_per_s{dir}` | swap held and swap traffic |
+| `memory_pressure_level` | 1 normal, 2 warning, 4 critical |
+| `memory_free_pct`, `thermal_level` | free share; 0 nominal, 1 moderate, 2 heavy |
+
+`proc` is one of: `client-NAME`, `server-NAME`, `factorio-other` (a game the swarm did not
+start), `obs`, `windowserver`, `kernel`, `podman-vm`, `node`, `rest`. The "Agent run starts"
+switch at the top marks agent runs on the curves (off by default: there are many).
+
+Not collected, because macOS needs root for it (`powermetrics`): GPU, CPU and package power
+in watts, core and GPU clock speeds, and energy per process.
+
 ### Machine row and Evaluation page
 
 The **Machine** row on Home and Game agents: memory and CPU per client over time (Prometheus
