@@ -3,7 +3,7 @@
 import collections, glob, json, os, sys, time
 
 HOURS = float(sys.argv[1]) if len(sys.argv) > 1 else 4
-RUNTIME = sys.argv[2] if len(sys.argv) > 2 else '/Users/veldak/code/veldak/factorio-swarm/runtime'
+RUNTIME = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'runtime')
 KINDS = {
     'carry': 'insert_into take_from feed_lab pick_from_slot refuel_round gear_up',
     'craft by hand': 'craft', 'gather': 'gather mine',
