@@ -120,6 +120,20 @@ test('the ground of every planner: a belt goes round the area, an end in it is r
   assert.match((end as { reason: string }).reason, /the last tile 70,10 lies in the area of a living demolisher .*tiles west/);
 });
 
+test('a free tile pipes pass under on both axes, inside an area, is in the area and not "not charted"', async () => {
+  const w = world({ areas: [[[2, 0]]] });
+  const raw = w.bridge.raw;
+  w.bridge.raw = async (r: { op: string; code?: string }) => {
+    const out = await raw(r);
+    if (!r.code?.includes('string.format')) return out;
+    return { ok: true, result: JSON.stringify((JSON.parse(out.result) as string[]).map((row) => row.replaceAll('0', '6'))) };
+  };
+  const h = { bridge: w.bridge, name: 'a', self: async () => ({ render_mode: 'chart' }), looks: { map: async (a: unknown) => ({ ok: true, value: { rect: a } }) } } as any;
+  const g = await lookGround(h, { left_top: { x: 40, y: 0 }, right_bottom: { x: 120, y: 20 } });
+  assert.ok(g.ok);
+  assert.match((routeBelt({ x: 70, y: 10 }, { x: 50, y: 10 }, g.ground) as { reason: string }).reason, /the first tile 70,10 lies in the area/);
+});
+
 /** A real Player whose steer is replaced: it goes to each point it is given and tells of it. */
 function walker(w: ReturnType<typeof world>, from: Pos, at = { ...from }) {
   const p = new Player(w.bridge, 'a') as any, legs: Pos[] = [];

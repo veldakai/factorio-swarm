@@ -418,6 +418,8 @@ if A.ore then
   end
 end
 local rows = {}
+-- '7' says not charted. A taken tile that pipe or belt pairs run under on both axes has the same three bits: it gets 8 too.
+for i = 1, W * H do if c[i] == 7 then c[i] = 15 end end
 for y = 0, H - 1 do
   local r = {}
   for x = 0, W - 1 do r[x + 1] = charted(X + x, Y + y) and string.format('%c', (c[y * W + x + 1] < 10 and 48 or 87) + c[y * W + x + 1]) or '7' end
@@ -458,7 +460,7 @@ export async function readTiles(h: Pick<RouteHands, 'bridge' | 'name'>, { left_t
   const g = groundOf(a.x, a.y, w, hh);
   rows.forEach((r, y) => { for (let x = 0; x < w; x++) g.cells[y * w + x] = parseInt(r[x], 36); });
   const areas = await demolisherAreas(h.bridge, h.name, { maxAgeMs: AREAS_BUILD_MS });
-  if (areas.chunks.size) for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) if (inAreas(areas, { x: a.x + x + 0.5, y: a.y + y + 0.5 })) { g.cells[y * w + x] |= TAKEN; g.guarded = areas; }
+  if (areas.chunks.size) for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) if (inAreas(areas, { x: a.x + x + 0.5, y: a.y + y + 0.5 })) { g.cells[y * w + x] |= g.cells[y * w + x] === (UNDER_NS | UNDER_EW) ? TAKEN | NATURAL : TAKEN; g.guarded = areas; }
   return { ok: true, ground: g };
 }
 

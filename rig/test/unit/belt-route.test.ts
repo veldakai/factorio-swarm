@@ -1,13 +1,15 @@
 // Unit: the pure belt router (paths, turns, undergrounds, speed), the split into parts, and layRoute's way through failures on fake hands.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BELTS, ORE, cellAt, groundOf, layRoute, mark, NATURAL, parts, routeBelt, TAKEN, UNDER_EW, UNDER_NS, UNKNOWN, type Ground, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
+import { BELTS, GROUND, ORE, cellAt, groundOf, layRoute, mark, NATURAL, parts, routeBelt, TAKEN, UNDER_EW, UNDER_NS, UNKNOWN, type Ground, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
 import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
 import { dirBetween, opposite, vec, type Dir } from '../../src/build.ts';
 import { Memory } from '../../src/memory.ts';
 import { notePlace } from '../../src/place.ts';
 import { keyOf, readBase, type Base } from '../../src/routines/base-plan.ts';
 import { protosOf } from './base-protos.ts';
+import { execFileSync } from 'node:child_process';
+import { hasLua } from './lua-fake.ts';
 import type { PlanEntry } from '../../src/routines/build-plan.ts';
 
 const P = (x: number, y: number) => ({ x, y });
@@ -425,4 +427,30 @@ test('a belt goes round an ore patch when it can, and across it when an end lies
   assert.ok(round.ok && on(round) === 0, 'it passes the patch at its side');
   const inside = routeBelt(P(20, 30), P(25, 55), g);
   assert.ok(inside.ok && on(inside) > 0);
+});
+
+/** The route look over charted land with a pipe on 5,5, a pipe-to-ground east of it and one south of it, both running under that tile. */
+const groundUnderPairs = (charted: boolean): string[] => JSON.parse(execFileSync('lua', ['-'], { encoding: 'utf8', timeout: 10_000, input: `
+bit32 = {bor = function(a, b) local r, p = 0, 1 while a > 0 or b > 0 do if a % 2 + b % 2 > 0 then r = r + p end a, b, p = a // 2, b // 2, p * 2 end return r end}
+helpers = {table_to_json = function(rows) return '["' .. table.concat(rows, '","') .. '"]' end}
+local A = {player = 'a1', x = 0, y = 0, w = 12, h = 12, belt = 'pipe', under = 'pipe-to-ground', fluid = true, reach = 10, ends = {}, own = {}}
+local force = {name = 'player', is_chunk_charted = function() return ${charted} end, is_chunk_visible = function() return true end}
+local function ent(type, x, y, direction) return {type = type, force = force, direction = direction, fluids_count = 0, position = {x = x, y = y},
+  bounding_box = {left_top = {x = x - 0.4, y = y - 0.4}, right_bottom = {x = x + 0.4, y = y + 0.4}}, prototype = {collision_mask = {layers = {object = true}}}} end
+local ents = {ent('pipe', 5.5, 5.5, 0), ent('pipe-to-ground', 8.5, 5.5, 4), ent('pipe-to-ground', 5.5, 8.5, 8)}
+local s = {find_tiles_filtered = function() return {} end, find_entities_filtered = function() return ents end}
+game = {get_player = function() return {surface = s, force = force} end}
+local function read()
+${GROUND}
+end
+io.write(read())` }));
+
+test('a pipe on a tile that pairs run under on both axes is taken, not "not charted"', { skip: !hasLua }, () => {
+  const to = (charted: boolean) => {
+    const g = groundOf(0, 0, 12, 12);
+    groundUnderPairs(charted).forEach((row, y) => [...row].forEach((c, x) => mark(g, P(x, y), parseInt(c, 36))));
+    return routeBelt(P(0, 0), P(5, 5), g, { pipe: true, underground: 9 }) as { reason: string };
+  };
+  assert.equal(to(true).reason, 'the last tile 5,5 is taken');
+  assert.match(to(false).reason, /tile 0,0 is not charted yet/);
 });
