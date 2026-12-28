@@ -301,7 +301,7 @@ test('goes_on is no block: after a task that only looked the order waits from th
   };
   const on = await gaps(goesOn('half of it lies')), no = await gaps(blocked('no belts'), 24);
   t.diagnostic(`blocked gaps ${no.gaps}`);
-  assert.deepEqual(on.gaps.map(Math.round), [1, 2], on.gaps.join());
+  assert.deepEqual(on.gaps.map(Math.round), [1, 2, 2], on.gaps.join());
   assert.deepEqual(no.gaps.slice(0, 3).map(Math.round), [1, 2, 5], no.gaps.join());
   assert.equal(on.need, undefined);
   assert.equal(on.notes!.length, 1, 'the order stays open with the note');

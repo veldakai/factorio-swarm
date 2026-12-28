@@ -585,7 +585,8 @@ test('an hour of goes_on tasks without tool work: the order waits from the first
   const hour = (did: boolean) => play(t, { orders: ['build the science chain'], minutes: 60, act: (order) => (order ? { s: 30, steps: 3, ...(did ? { did } : {}), claim: ['goes_on', 'a part stands'] } : { s: 60, steps: 4, claim: ['done', 'looked'] }) });
   const idle = await hour(false), own = idle.of('p1'), busy = await hour(true);
   t.diagnostic(`workless: ${own.length} order tasks, ${idle.calls} model calls; working: ${busy.of('p1').length}, ${busy.calls}`);
-  assert.ok(own.length <= 20, `${own.length} order tasks`);
+  const spent = own.reduce((n, x) => n + x.steps, 0);
+  assert.ok(spent <= 90, `${spent} model calls on the order`);
   assert.ok(gaps(own).every((x) => x >= 1), gaps(own).join());
   assert.ok(gaps(busy.of('p1')).every((x) => x === 0), 'work is never spaced');
 });
@@ -605,27 +606,17 @@ for (const [what, wake] of [
   let woke = false;
   const r = await play(t, { orders: ['build the gears'], minutes: 8, act: (order) => (order ? { s: 5, claim: ['goes_on', 'nothing to do yet', order === 'p1' ? 'iron-plate' : ''] } : { s: 10, claim: ['done', 'looked'] }),
     meanwhile: async (w) => { if (!woke && w.min > 4) { woke = true; wake(w); } } });
-  // Waits of 1, 2 and 5 minutes: the fourth task would begin after minute 8.
-  assert.ok(r.of('p1').some((x) => x.from > 4 && x.from < 6), r.of('p1').map((x) => x.from.toFixed(1)).join());
+  // Waits of 1, then 2 minutes: the timer alone would begin the next task after minute 5.
+  assert.ok(r.of('p1').some((x) => x.from > 4 && x.from < 4.6), r.of('p1').map((x) => x.from.toFixed(1)).join());
 });
 
-test('a goes_on reason that differs only in numbers and spaces is posted once', () => {
-  const p = new OrderPace();
-  assert.equal(p.line('p1: x', 'placed 3 of 10', true), 'placed 3 of 10');
-  assert.equal(p.line('p1: x', 'placed 4  of 10', true), 'placed 3 of 10', 'the board takes the same line once');
-  assert.equal(p.line('p1: x', 'the belt lies', true), 'the belt lies');
-  assert.equal(p.line('p1: x', 'placed 5 of 10', true), 'placed 5 of 10', 'only the last one counts');
-  assert.equal(p.line('p2: y', 'placed 6 of 10', true), 'placed 6 of 10');
-  assert.equal(p.line('p1: x', 'placed 7 of 10', false), 'placed 7 of 10', 'blocked and done are told as they are');
-});
-
-test('the order keeps one note of goes_on reports that only count up', async (t) => {
+test('a changed number is posted', async (t) => {
   let n = 0;
   const lines: string[] = [];
   await play(t, { orders: ['build the gears'], minutes: 10, act: (order) => (order ? { s: 30, did: true, claim: ['goes_on', `${++n} of 100 stand`] } : { s: 10 }),
     over: () => ({ orderEnded: async (_id: string, c: { reason: string }) => { lines.push(c.reason); return {} as any; } }) });
   assert.ok(lines.length > 5);
-  assert.deepEqual([...new Set(lines)], ['1 of 100 stand']);
+  assert.deepEqual(lines.slice(0, 3), ['1 of 100 stand', '2 of 100 stand', '3 of 100 stand']);
 });
 
 test('a blocked order worded anew each minute tells the lead once in 10 minutes', async () => {

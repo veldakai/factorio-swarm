@@ -1104,8 +1104,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     // The same order posted again meanwhile has another id: the report goes to the one that stands now.
     else if (r.kind === 'claim') try {
       const now = await orderTexts(), at = now.includes(text) ? text : now.find((x) => textOf(x) === textOf(text)) ?? text;
-      const said = { ...r.claim, reason: pace.line(textOf(at), r.claim.reason, goesOnSaid) };
-      await o.orderEnded?.(idOf(at), said, textOf(at), needRule(said, textOf(at), await knownNow(r.claim.status !== 'done'), met || held, waits, begun));
+      await o.orderEnded?.(idOf(at), r.claim, textOf(at), needRule(r.claim, textOf(at), await knownNow(r.claim.status !== 'done'), met || held, waits, begun));
     } catch { /* the order stays open and comes again */ }
     await awake([text]); // a report of this task that waits for the lead: the order rests from here
     if (!killed) await check();
