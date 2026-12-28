@@ -2,6 +2,9 @@
 // when there is nothing, the lines name their ends as world places.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { APART, anchorAt, baseNames, beltState, endsBeside, keyOf, lineNext, pipeState, polesBetween, realPlace, runsOf, standsOff, type PipeThing, type Thing, findPlaces, footprint, inWorld, L_BLOCKED, L_GUARDED, L_LAVA, L_NATURE, L_THING, L_UNKNOWN, linesOf, markClaims, pickGroup, PLACES, readBase, rivalOf, waysTo, type Base, type Group, type Land } from '../../src/routines/base-plan.ts';
 import { DIR_NUM, type Proto } from '../../src/build.ts';
 
@@ -35,14 +38,25 @@ test('every file in rig/data/bases: anchors with a rule the search knows, rows t
   }
 });
 
-test('a name that is not there lists what there is; an empty one is the only file; a group is found without its stage', () => {
-  const b = readBase('') as Base;
+test('a name that is not there lists what there is; an empty one is the file of the planet; a group is found without its stage', () => {
+  const b = readBase('', undefined, 'vulcanus') as Base;
   assert.deepEqual([b.name, b.planet], ['vulcanus-first', 'vulcanus']);
   assert.match((readBase('nope') as { error: string }).error, /no base is called "nope"; there is: vulcanus-first.*build_layout has: .*liquefaction-nauvis/);
   assert.equal((readBase('liquefaction-nauvis') as { error: string }).error, '"liquefaction-nauvis" is a build layout, not a ready base: call build_layout with name liquefaction-nauvis');
   assert.equal((pickGroup(b, '', 'Iron') as any).stage.id, 'C');
   assert.match((pickGroup(b, 'Z', 'iron') as any).error, /no stage "Z"; there is: A \(power\)/);
   assert.match((pickGroup(b, 'A', 'iron') as any).error, /no group "iron"; there is: A: power/);
+});
+
+test('an empty name: one base of the planet is the default, two or none are refused with the names; a name still loads', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bases-'));
+  try {
+    for (const [n, planet] of [['one', 'vulcanus'], ['two', 'fulgora'], ['three', 'fulgora']]) fs.writeFileSync(path.join(dir, n + '.json'), JSON.stringify({ name: n, planet, about: '', anchors: {}, stages: [] }));
+    assert.equal((readBase('', dir, 'vulcanus') as Base).name, 'one');
+    assert.equal((readBase('', dir, 'fulgora') as { error: string }).error, 'name a layout, several are for fulgora: three, two');
+    assert.equal((readBase('', dir, 'nauvis') as { error: string }).error, 'no base is for nauvis; name a layout: one, three, two');
+    assert.equal((readBase('two', dir, 'vulcanus') as Base).name, 'two');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a well: a rich one where all groups fit comes first, then a rich one that lacks a group, then a poor one, each with why', () => {

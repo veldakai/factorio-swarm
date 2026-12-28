@@ -1544,6 +1544,9 @@ memory is saved every 5 s: after a kill within that time of the first part the p
 [the base on Vulcanus](vulcanus.md); the order and the hand work are in the playbook
 [vulcanus-base](../playbooks/vulcanus-base.md).
 
+An empty `layout` is the base file whose `planet` is the one the body stands on; with several or none for it the call is
+refused and names them (all names when there is none).
+
 | Call | Answer |
 |---|---|
 | no `group`, no `stage` (or a stage of which no group has a place) | The cargo of each trip; stages and groups: what for, the rule for the place, parts, what the bag lacks, and as `choice` which of two groups that replace each other to build and why |

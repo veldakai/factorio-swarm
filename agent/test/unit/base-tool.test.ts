@@ -15,7 +15,7 @@ import { loadPlaybook } from '../../src/playbooks.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { baseNames, readBase, type Base } from '../../../rig/src/routines/base-plan.ts';
 
-const hands = () => { const stale: string[] = []; return { stale, h: { looks: { changed: (k: string) => stale.push(k), memory: { invalidate: (k: string) => stale.push(k) } } } as any }; };
+const hands = (surface = 'vulcanus') => { const stale: string[] = []; return { stale, h: { self: async () => ({ surface: 'nauvis', body_surface: surface }), looks: { changed: (k: string) => stale.push(k), memory: { invalidate: (k: string) => stale.push(k) } } } as any }; };
 const EMPTY = { layout: '', stage: '', group: '', x: 0, y: 0, find: false, dry_run: true };
 
 test('the tool hands on what was typed; empty is not given; only a build makes old looks stale', async () => {
@@ -39,6 +39,16 @@ test('an unknown layout and a place that is no number are refused; without dry_r
   assert.equal(got.length, 0);
   await t.run(h, { ...EMPTY, group: 'iron', dry_run: undefined });
   assert.equal(got[0].dryRun, true);
+});
+
+test('an empty layout is the base of the planet the body stands on; with none for it the names are listed and nothing runs', async () => {
+  const got: any[] = [], t = baseTool(undefined, (async (_h: unknown, o: any) => { got.push(o.base.name); return { ok: true, seconds: 0 }; }) as any);
+  assert.match(String((await t.run(hands('aquilo').h, EMPTY)).reason), /no base is for aquilo; name a layout: .*vulcanus-first/);
+  const dead = { ...hands().h, self: async () => { throw new Error('no character'); } };
+  assert.match(String((await t.run(dead, EMPTY)).reason), /could not read which planet you stand on.*vulcanus-first/);
+  assert.deepEqual(got, []);
+  await t.run(dead, { ...EMPTY, layout: 'vulcanus-first' });
+  assert.deepEqual(got, ['vulcanus-first']);
 });
 
 test('claimOn only asks: owner and reason of a claim, with the board file, its events and the refusal counts as they were', async () => {

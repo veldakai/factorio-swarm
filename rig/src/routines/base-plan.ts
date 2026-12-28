@@ -27,16 +27,17 @@ export type Base = { name: string; /** The surface it is for: a search, a check 
 
 export const BASE_DIR = fileURLToPath(new URL('../../data/bases/', import.meta.url));
 export const baseNames = (dir = BASE_DIR): string[] => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
-/** The file by name; an empty name is the only one there is. */
-export function readBase(name: string, dir = BASE_DIR): Base | { error: string } {
-  const known = baseNames(dir), pick = name || (known.length === 1 ? known[0]! : '');
+const fileOf = (name: string, dir: string): Base => JSON.parse(fs.readFileSync(path.join(dir, name + '.json'), 'utf8')) as Base;
+/** The file by name; an empty name is the one base of the planet, when exactly one is for it. */
+export function readBase(name: string, dir = BASE_DIR, planet?: string): Base | { error: string } {
+  const known = baseNames(dir), here = name ? [] : known.filter((n) => fileOf(n, dir).planet === planet), pick = name || (here.length === 1 ? here[0]! : '');
   if (!known.includes(pick)) {
-    if (!name) return { error: `name a layout: ${known.join(', ')}` };
+    if (!name) return { error: here.length ? `name a layout, several are for ${planet}: ${here.join(', ')}` : `no base is for ${planet ?? 'an unknown planet'}; name a layout: ${known.join(', ')}` };
     const builds = layoutNames();
     if (builds.includes(name)) return { error: `"${name}" is a build layout, not a ready base: call build_layout with name ${name}` };
     return { error: `no base is called "${name}"; there is: ${known.join(', ')} (base_layout). No build layout is called that either; build_layout has: ${builds.join(', ')}` };
   }
-  const base = JSON.parse(fs.readFileSync(path.join(dir, pick + '.json'), 'utf8')) as Base, all = base.stages.flatMap((s) => s.groups);
+  const base = fileOf(pick, dir), all = base.stages.flatMap((s) => s.groups);
   for (const g of all) if (g.like) g.rows = all.find((o) => o.name === g.like)!.rows;
   return base;
 }
