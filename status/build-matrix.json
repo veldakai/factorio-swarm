@@ -3738,7 +3738,8 @@
           "title": "A lead order keeps the agent: no review, project or charter turn while it rests as blocked; proposed-done is not served again",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "lead order holds the agent while it rests"
+          "note": "order holds attention: review fixes",
+          "loadable": false
         }
       ]
     },
