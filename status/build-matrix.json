@@ -3674,7 +3674,7 @@
           "title": "An agent does not wait for an ok or a clearance over tiles that are its own or nobody's",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "refuse waiting for an ok over own or unrecorded tiles"
+          "note": "fix review findings: refusal wording, negated enemy words, needLine after accepted ok"
         },
         {
           "id": "goes-on-in-place-1",
