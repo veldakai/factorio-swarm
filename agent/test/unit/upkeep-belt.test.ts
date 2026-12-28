@@ -17,6 +17,8 @@ const boilers: Pos[] = Array.from({ length: 9 }, (_, i) => ({ x: -12 + 3 * i, y:
 const boiler = (p: Pos, coal: number): Hovered => ({ name: 'boiler', type: 'boiler', position: p, status: coal ? 'working' : 'no_fuel', ...(coal ? { fuel: [{ name: 'coal', count: coal }] } : {}) } as Hovered);
 const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick, wall: 0 });
 const HOMES: Record<string, Pos> = { ada: { x: -10, y: 142 }, mira: { x: 0, y: 160 }, pax: { x: 40, y: 170 } };
+// Within the leash (150 tiles): a boiler found empty is fuelled by hand only from here.
+const IN_REACH: Record<string, Pos> = { ada: { x: -10, y: 80 }, mira: { x: 0, y: 82 }, pax: { x: 30, y: 80 } };
 
 function setup(homes = HOMES, at = boilers) {
   const board = new Board(memDir('belt-board-')), tick = { v: 0 }, world = { fight: false, coal: 5, sat: 1, pole: true, icon: false, broken: 0, throwCalm: false, throwPole: false };
@@ -158,7 +160,7 @@ test('production at its maximum with demand above it is a shortage; a stray piec
 });
 
 test('a cut coal belt is looked at after about 4 minutes, before the boilers are empty; then the empty boiler is filled', async () => {
-  const s = setup();
+  const s = setup(IN_REACH);
   await s.run(1800); // proven
   const before = s.sum('walks');
   await s.run(2000);
@@ -235,7 +237,7 @@ test('one outage, found fed and later dry: at most one message per agent', async
 
 for (const broken of ['throwCalm', 'throwPole'] as const) {
   test(`a power read that throws (${broken}) does not stop hand fuelling`, async () => {
-    const s = setup();
+    const s = setup(IN_REACH);
     await s.run(1800);
     Object.assign(s.world, { [broken]: true, coal: 0 });
     await s.cut();
@@ -244,8 +246,8 @@ for (const broken of ['throwCalm', 'throwPole'] as const) {
 }
 
 /** Proven boilers 200 tiles off, then a test on them. */
-async function proven() {
-  const s = setup();
+async function proven(homes = HOMES) {
+  const s = setup(homes);
   await s.run(1800);
   const before = s.sum('rows');
   return { s, walked: () => s.sum('rows') - before }; // rows: looks at the boilers (a drill's own refill is no walk for a sign)
@@ -375,7 +377,7 @@ test('the sign marks are a field on the board, not messages', async () => {
 });
 
 test('a belt lost while no coal path is remembered: coal lying on the belt does not settle it, the second look finds the boilers empty', async () => {
-  const { s, walked } = await proven();
+  const { s, walked } = await proven(IN_REACH);
   await s.cut();
   await s.run(1800 + 270);
   assert.equal(walked(), 1);

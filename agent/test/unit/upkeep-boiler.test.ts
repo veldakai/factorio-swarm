@@ -9,7 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, boilerRate, boilerTarget, lastsSeconds, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, boardBoilerTeam, ADVICE_TICKS, ADVICE_MODEL_TICKS, FED_PROOF_TICKS, BOILER_SOON_SECONDS, QUICK_GAP_TICKS, MAX_BOILER_TRIES, TIDY_TICKS, type BoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
+import { ALL_FED_LINE, makeUpkeep, boardBoilerTeam, ADVICE_TICKS, ADVICE_MODEL_TICKS, FED_PROOF_TICKS, BOILER_SOON_SECONDS, QUICK_GAP_TICKS, MAX_BOILER_TRIES, TIDY_TICKS, type BoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
@@ -836,4 +836,58 @@ test('a belt that is doubted loses its feeding memory: after a hand fill the dry
   a.st.tick.v += 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 5 }] }), a.st.tick.v); // seen after the hand fill
   await a.up.step();
   assert.ok(said.length && !said.some((h) => /its feed works/.test(h ?? '')), String(said));
+});
+
+/** A dry boiler this many tiles from the body (at 0, 0), on a board. */
+function farDry(tiles: number, carried: number, chest?: number) {
+  const board = tmpBoard(), at = { x: -tiles, y: 0 };
+  const a = agent({ carried, board, name: 'kit', ...(chest === undefined ? {} : { chestCoal: chest }) });
+  lab(a.memory); see(a.memory, hover({ position: at, status: 'no_fuel', fuel: undefined }), 0);
+  const said = async () => (await board.list('lead')).messages.filter((m) => /^boiler-dry/.test(m.text));
+  return { ...a, board, at, said };
+}
+
+for (const [what, carried, chest] of [['coal in the bag', 60, undefined], ['coal in a known chest', 0, 40], ['no coal anywhere', 0, undefined]] as const) {
+  test(`a dry boiler 240 tiles off, ${what}: nobody walks, it is told once`, async () => {
+    const a = farDry(240, carried, chest);
+    if (chest !== undefined) chestOf(a.memory, chest);
+    const rep = (await a.up.step())!;
+    assert.equal(rep.ran, false);
+    assert.match(rep.line, /^the boiler at -240, 0 is dry and lies 240 tiles from you \(about \d+ coal are needed\): fuel upkeep walks at most 150 tiles/);
+    for (let i = 1; i <= 3; i++) {
+      a.st.tick.v = i * (QUICK_GAP_TICKS + 10);
+      const again = await a.up.step();
+      assert.ok(!again || !/240 tiles/.test(again.line), again?.line);
+    }
+    assert.deepEqual([a.st.rounds.length, a.st.looked.length, a.st.calls.length], [0, 0, 0], 'no fill, no look, no take');
+    assert.equal((await a.said()).length, 1);
+    assert.match((await a.said())[0]!.text, /bring coal/);
+  });
+}
+
+test('the leash of a dry boiler: fuelled at 20 and at 150 tiles, told at 151', async () => {
+  for (const [tiles, rounds] of [[20, 1], [150, 1], [151, 0]] as const) {
+    const a = farDry(tiles, 60);
+    await a.up.step();
+    assert.equal(a.st.rounds.length, rounds, String(tiles));
+  }
+});
+
+test('a far dry boiler does not hold up a near one, and is told after it', async () => {
+  const a = farDry(240, 100);
+  see(a.memory, hover({ fuel: [{ name: 'coal', count: 1 }] }), 0);
+  await a.up.step();
+  assert.deepEqual(a.st.roundAt, [BOILER]);
+  a.st.tick.v = QUICK_GAP_TICKS + 10;
+  assert.match((await a.up.step())!.line, /-240, 0 is dry and lies 240 tiles/);
+});
+
+test('in a power shortage a far dry boiler is left out of the look, and the rest are not called all fed', async () => {
+  const a = farDry(240, 0);
+  see(a.memory, hover({ fuel: [{ name: 'coal', count: 30 }] }), 0);
+  see(a.memory, { name: 'lab', type: 'lab', position: { x: 5, y: 5 }, status: 'no_power' }, 0);
+  for (let i = 0; i < 3; i++) { a.st.tick.v = i * 600; await a.up.step(); }
+  assert.ok(a.st.looked.length > 0, 'the near one is looked at');
+  assert.ok(a.st.looked.every((p) => p.x === BOILER.x), JSON.stringify(a.st.looked));
+  assert.ok(!(await a.board.list('lead')).messages.some((m) => m.text === ALL_FED_LINE));
 });

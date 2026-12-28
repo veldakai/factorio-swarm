@@ -138,14 +138,14 @@ test('three agents, seven belt-fed boilers, one hour: one near agent looks, each
 
 test('steps 130 s apart: the yield to a nearer teammate still ends', async () => {
   const board = tmpBoard(), tick = { v: 100 };
-  const kit = agent(board, 'kit', { x: -230, y: 258 }, tick, 0);
+  const kit = agent(board, 'kit', { x: -10, y: 80 }, tick, 0);
   for (let i = 0; i < 2; i++, tick.v += 130 * 60) { await stand(board, 'ada', NEAR); await kit.up.step(); }
   assert.equal(kit.st.fills, 1);
 });
 
 test('a dry boiler is left to a clearly nearer teammate, and fuelled after all when nobody takes it', async () => {
   const board = tmpBoard(), tick = { v: 100 };
-  const kit = agent(board, 'kit', { x: -230, y: 258 }, tick, 0);
+  const kit = agent(board, 'kit', { x: -10, y: 80 }, tick, 0);
   await stand(board, 'ada', { x: -10, y: -40 });
   await kit.up.step(); // the look of an unproven boiler is too far
   assert.deepEqual(kit.st, { looks: 0, fills: 0, tiles: 0 });

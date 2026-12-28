@@ -8,7 +8,7 @@
 import { Memory } from '../../rig/src/memory.ts';
 import { placeOf } from './stand-on.ts';
 import { withThreatsReminder } from './threats-tool.ts';
-import { HELD_BACK } from './trips.ts';
+import { HELD_BACK, LEASH_TILES } from './trips.ts';
 import { ANSWERED_MS, POSITION_FRESH_MS, type Board, type FuelFact, type Removal, type ShortageBox } from './board.ts';
 import { loadsOf } from './carry.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
@@ -1027,8 +1027,20 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     return now - heldBack.get(at(p))!.since < HELD_MS ? undefined : (work) => o.trips!.anyway(work, 'a boiler has waited a minute for an attack');
   };
   let shortageFailedAt: number | undefined; // this agent's own look that did not see every boiler
+  /** Tells the agent and the board of boilers beyond the leash that need fuel: nobody walks there from here. */
+  const tellFar = async (boilers: BoilerFact[], me: Pos, secsOf: (b: BoilerFact) => number, goal: number, rate: number, tick: number, s: { signal?: AbortSignal }): Promise<UpkeepReport> => {
+    const lines: string[] = [];
+    let heard = true;
+    for (const b of boilers) {
+      const dry = secsOf(b), need = Math.max(1, goal - Math.floor(dry * rate));
+      farSaid.add(keyOf(b.m));
+      if (s.signal?.reason !== ORDER_STOP) heard = !!(await o.boilerTeam?.report(b.m, { short: { runsDryInSeconds: dry, wanted: `about ${need} coal are needed: bring coal` } }).catch(() => false)) && heard;
+      lines.push(`the boiler at ${at(b.m.position)} ${dry > 0 ? `runs dry in about ${mins(dry)}` : 'is dry'} and lies ${Math.round(dist(me, b.m.position))} tiles from you (about ${need} coal are needed)`);
+    }
+    return { ran: false, ok: false, ...(o.boilerTeam && heard ? { quiet: true } : {}), line: `${lines.join('; ')}: fuel upkeep walks at most ${LEASH_TILES} tiles to a boiler, so it did not take you there. Stay with your work.`, detail: { boiler: true, far: true } };
+  };
   /** The one look of an episode, at all boilers (nothing is put in): the board decides who goes, and again only after SHORTAGE_LOOK_TICKS, or sooner when it gets worse after all were found fuelled. */
-  const shortageLook = async (boilers: BoilerFact[], episode: number, tick: number, s: { signal?: AbortSignal }): Promise<UpkeepReport | undefined> => {
+  const shortageLook = async (boilers: BoilerFact[], episode: number, tick: number, s: { signal?: AbortSignal }, leftOut = false): Promise<UpkeepReport | undefined> => { // leftOut: a far dry one is not looked at, so not all are fed
     if (!boilers.length) return undefined;
     if (shortageFailedAt !== undefined && tick - shortageFailedAt < SHORTAGE_LOOK_TICKS && tick >= shortageFailedAt) return undefined;
     if ((await o.hands.guiOpen()) || (await o.hands.cursor())) return undefined;
@@ -1056,7 +1068,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const seen = order.map((b) => facts.find((x) => dist(x.m.position, b.m.position) < 0.5 && x.lookTick > b.lookTick));
       for (const x of seen) if (x) await noteLook(x);
       complete = seen.every((x) => !!x);
-      const fed = seen.every((x) => !!x && x.items > 0);
+      const fed = !leftOut && seen.every((x) => !!x && x.items > 0);
       if (complete) await shortage((box) => {
         const c = box.shortage as Episode | undefined;
         if (!c) return;
@@ -1202,7 +1214,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const last = newest(b), rose = Math.max(team?.rose ?? -1, last.items > (boilerHad.get(k) ?? Infinity) ? last.lookTick : -1);
       if (last.items >= 3) fillingSince.delete(k);
       // It got fuel, however little: when it runs dry again, that is said again.
-      if (last.items >= 3 || rose > (boilerRose.get(k) ?? Infinity)) { drySaid.delete(k); boilerShortSaid.delete(`${k} true`); boilerShortSaid.delete(`${k} not seen`); }
+      if (last.items >= 3 || rose > (boilerRose.get(k) ?? Infinity)) { drySaid.delete(k); farSaid.delete(k); boilerShortSaid.delete(`${k} true`); boilerShortSaid.delete(`${k} not seen`); }
       boilerHad.set(k, last.items); boilerRose.set(k, Math.max(rose, boilerRose.get(k) ?? -1));
     }
     const empty = watered.filter((x) => newest(x).items <= 0);
@@ -1317,10 +1329,18 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const proven = (b: BoilerFact) => { const at0 = fedProof.get(keyOf(b.m)); return at0 !== undefined && tick - at0 < FED_PROOF_TICKS; };
     // A belt-fed boiler was seen with coal: the slot of 5 lasts seconds by the reckoning, but the belt refills it. When what was seen must have burnt
     // it is looked at: coal still there proves the belt, and from then on a look every 5 minutes does; none means a fill by hand.
-    const hand = watered.filter((b) => { const f = feeds.get(b); return !held.has(b) && !robotFed(b) && !belted.has(b) && (!f || f.broken || f.coal <= 0 || (secsOf(b) < BOILER_DRY_SECONDS && !proven(b))) && worth(b) && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick); }).sort((a, b) => secsOf(a) - secsOf(b));
-    const serve = hand.length ? [] : watered.filter((b) => { const f = feeds.get(b); return !!f && !f.broken && !held.has(b) && !robotFed(b) && f.coal < FEED_CHEST_LOW; });
+    const due = watered.filter((b) => { const f = feeds.get(b); return !held.has(b) && !robotFed(b) && !belted.has(b) && (!f || f.broken || f.coal <= 0 || (secsOf(b) < BOILER_DRY_SECONDS && !proven(b))) && worth(b) && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick); }).sort((a, b) => secsOf(a) - secsOf(b));
+    // No walk of this duty leads beyond the leash to a boiler that needs fuel, whoever it fell to and whatever the outage: it is told, once.
+    const body = await o.hands.position(), far = (b: BoilerFact) => dist(body, b.m.position) > LEASH_TILES;
+    const hand = due.filter((b) => !far(b));
+    const low = hand.length ? [] : watered.filter((b) => { const f = feeds.get(b); return !!f && !f.broken && !held.has(b) && !robotFed(b) && f.coal < FEED_CHEST_LOW; });
+    const serve = low.filter((b) => !far(b));
+    const untold = [...due, ...low].filter((b) => far(b) && !farSaid.has(keyOf(b.m)));
+    if (untold.length && !hand.length && !serve.length) return await tellFar(untold, body, secsOf, boilerTarget(rate, plain), rate, tick, s);
     if (!hand.length) {
-      const look = episode === undefined ? await beltLook([...belted], watered, secsOf, rate, tick, now, s) : await shortageLook(watered.filter((b) => !(feedState(newest(b), now)?.ok && feeding(b, now)?.chest && feeding(b, now)!.checked >= episode)), episode, tick, s);
+      const looked = watered.filter((b) => !(feedState(newest(b), now)?.ok && feeding(b, now)?.chest && feeding(b, now)!.checked >= episode!));
+      const reach = looked.filter((b) => !(far(b) && secsOf(b) <= 0));
+      const look = episode === undefined ? await beltLook([...belted], watered, secsOf, rate, tick, now, s) : await shortageLook(reach, episode, tick, s, reach.length < looked.length);
       if (look) return look;
       if (!serve.length) return undefined;
     }
@@ -1547,6 +1567,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const unseen = new Map<string, { since: number; looks: number }>();
   /** Boiler -> when it was last said to be dry with nothing at hand to put in, and since when one was seen dry with fuel before its inserter. */
   const drySaid = new Map<string, number>(), fillingSince = new Map<string, number>();
+  const farSaid = new Set<string>(); // boilers beyond the leash that were reported, until one is seen with fuel
   /** Why a belt-fed boiler was seen dry, from the screen and the belt in front of it; undefined: not found. */
   const beltCause = async (b: Machine, belt: BeltFeed, way: FuelWay, tick: number): Promise<'filling' | string | undefined> => {
     await o.hands.screen?.().catch(() => {});

@@ -548,7 +548,7 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
         return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles ${refuse}; walk_to a nearer place, then try again`, distance: round(far), ...hint };
       }
       const danger = shy && far >= NEAR_LOOK_TILES ? whyOff(to, from, nestsFor(h)) ?? await whyNoTrip(h, from, to) : undefined;
-      if (danger) return { ...hint, ok: false, reason: `not walked there: ${danger}. A place the map shows in sight (a roboport or radar near it brings it in sight), look_at reads without a walk`, distance: round(far) };
+      if (danger) return { ...hint, ok: false, reason: `not walked there: ${danger}. This rule is for looks only, walk_to is not barred by it. A place the map shows in sight (a roboport or radar near it brings it in sight), look_at reads without a walk`, distance: round(far) };
       const barred = await deathBar(h, to);
       if (barred) return { ...hint, ok: false, reason: barred, distance: round(far) };
       recallNests(h.looks);

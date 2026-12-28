@@ -47,7 +47,7 @@ test('a place out of sight with a nest near is not walked to, by look_at and by 
     nestAt(memory, 100, 0);
     const r = await run(tool, hands, { x: 60, y: 0 });
     assert.equal(r.ok, false, tool);
-    assert.match(r.reason, /^not walked there: a spawner at 100, 0 is 40 tiles from it\. .*roboport or radar/, tool);
+    assert.match(r.reason, /^not walked there: a spawner at 100, 0 is 40 tiles from it\. .*walk_to is not barred by it\. .*roboport or radar/, tool);
     assert.doesNotMatch(r.reason, /look_map|look_robots/, tool);
     assert.equal(walks(calls), 0, tool);
   }

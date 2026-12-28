@@ -66,9 +66,9 @@ test('a far coal drill and a far boiler are served as before', async () => {
   await drill.up.step();
   assert.deepEqual(drill.st.rounds, [['burner-mining-drill@150']]);
   const boiler = rig();
-  boiler.see('boiler', 150.5, { type: 'boiler', status: 'no_fuel' });
+  boiler.see('boiler', 150, { type: 'boiler', status: 'no_fuel' });
   await boiler.up.step({ boundary: false });
-  assert.deepEqual(boiler.st.rounds, [['boiler@150.5']]);
+  assert.deepEqual(boiler.st.rounds, [['boiler@150']]);
 });
 
 test('a machine a teammate took down is forgotten; a new one at the same spot counts again', async () => {
