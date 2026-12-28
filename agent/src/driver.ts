@@ -1090,7 +1090,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (sent) heard.set(text, sent.times);
     const claim = r.kind === 'claim' && r.claim.status === 'blocked' ? r.claim : undefined, want = claim && needIn(claim, need);
     // A block that is no reason to rest: a line of the order can go on or nothing is named as missing for its lines, a journey or work with a ship, or the agent is aboard one.
-    const goes = !!claim && ((orderLines(text).length > 0 && (!want || linesFree(text, claim.reason).length > 0)) || ofShip(text) || !!off()?.aboard), rests = !!claim && !goes;
+    // A journey or ship order blocked twice in a row on the same named thing rests after all: it waits for that thing, not for where a ship stands.
+    const before = pace.why(text), stuck = !!want && before !== undefined && sameReason(before, claim!.reason);
+    const goes = !!claim && ((orderLines(text).length > 0 && (!want || linesFree(text, claim.reason).length > 0)) || (ofShip(text) && !stuck) || !!off()?.aboard), rests = !!claim && !goes;
     // What it waits for lies there already: the next task is told to fetch it (needLine), once.
     const places = placesIn(`${text} ${claim?.reason ?? ''} ${claim?.waits_for ?? ''}`), had = rests && want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined, there = had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
     const blocked = rests && !(there && !fetched.has(key));

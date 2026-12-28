@@ -544,6 +544,32 @@ test('an order to travel or on a ship never rests after a block, on the ground e
   }
 });
 
+/** Order p16431 of 28 Dec, shortened: "Do not fly it" makes it an order with a ship. */
+const MR_GREEN = 'platform_build platform "Mr Green" layout cargo-ship, ship_request what it asks for from nauvis, until it says finished. Do not fly it.';
+const NO_FOUNDATION: Act['claim'] = ['blocked', 'Mr Green waits for 17 space-platform-foundation in the Nauvis chests; only a player on Nauvis can make them.', 'space-platform-foundation 17'];
+const hourOnMrGreen = (t: Parameters<typeof play>[0], claim: (n: number) => Act['claim'] = () => NO_FOUNDATION, each?: (w: World) => void) => {
+  let n = 0;
+  return play(t, { orders: [MR_GREEN], place: VULCANUS, minutes: 60, over: () => ({ inStore: async () => 0 }), ...(each ? { each } : {}), act: (order) => (order ? { s: 20, steps: 4, did: true, claim: claim(++n) } : { s: 30, steps: 1, did: true }) });
+};
+
+test('an hour with an order that can never be met, work done in each task: a ship order blocked twice for one thing rests too', async (t) => {
+  const r = await hourOnMrGreen(t), own = r.of('p1'), calls = own.reduce((n, x) => n + x.steps, 0), g = gaps(own);
+  t.diagnostic(`${own.length} order tasks, ${calls} model calls on the order, ${r.calls} model calls in all; waits ${g.map((x) => x.toFixed(1))}`);
+  assert.ok(g[0]! < 0.5, 'the first block: the order goes on as a ship order does');
+  assert.ok(g[1]! >= 1, `the second parks it: ${g}`);
+  assert.ok(g.slice(-3).every((x) => x >= 9.9), `and the waits grow to 10 minutes: ${g}`);
+  assert.ok(own.length <= 11, `${own.length} tasks`);
+  assert.ok(r.tasks.some((x) => !x.order), 'other work meanwhile');
+});
+
+test('a ship order whose reason changes each time goes on, and the awaited thing arriving ends its rest', async (t) => {
+  const other = await hourOnMrGreen(t, (n) => (n % 2 ? NO_FOUNDATION : ['blocked', 'the hub asks for 1 thruster', 'thruster 1']));
+  assert.ok(other.of('p1').length > 50, `${other.of('p1').length}`);
+  let came = false;
+  const r = await hourOnMrGreen(t, undefined, (w) => { if (w.min >= 30 && !came) { came = true; w.memory.remember('inventory', 'me', [{ name: 'space-platform-foundation', count: 17 }], { tick: Math.floor(w.ms * 0.06), wall: 0 }); } });
+  assert.ok(r.of('p1').some((x) => x.from >= 30 && x.from < 31.5), r.of('p1').map((x) => x.from.toFixed(1)).join());
+});
+
 test('an hour aboard with a blocked order that names something missing: it does not rest, every arrival it may wait for gives it a task', async (t) => {
   const over: Place = { surface: 'platform-1', platform: 'Lab', over: 'nauvis' }, flying: Place = { surface: 'platform-1', platform: 'Lab' };
   const run = async (order: string, start: Place, board = 0) => {
