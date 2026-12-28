@@ -32,6 +32,8 @@ export type Need = Wanted & {
   since: number; at: number; times: number;
   /** Of the item: how many the bag held when this count of it was named (less when some were used since), and the most the bag and the team's chests held. */
   had?: number; stock?: number;
+  /** A clear or an ok over what nobody else is on record for: the agent's own to do. */
+  own?: boolean;
   /** When the lead and the team were told. */
   told?: number;
   /** When the last task began that was to get it all the same after that. */
@@ -39,6 +41,8 @@ export type Need = Wanted & {
   /** What the order's tasks named in turn with it, the latest first. */
   others?: Need[];
 };
+/** A claim that passed okGate over what nobody else is on record for or named: the next task is told to do it itself. */
+type Claimed = FinishClaim & { own?: boolean };
 /** What a task that ended makes of the need its order had: the one it has now, and what the team is told. */
 export type NeedRule = (old: Need | undefined, now: number) => { need?: Need; tell?: string };
 
@@ -54,6 +58,10 @@ const Y_NEAR_X = /\by\s*(-?\d+(?:\.\d+)?)\s*(?:near|at)\s*x\s*(-?\d+(?:\.\d+)?)/
 const ASKS_OK = /\b(?:an? ok|ok(?:ay)? (?:to|from|for)|okay|permission|approval|allowed|decision)\b|^ok\b/i;
 /** Nests are no build of anyone: only the combat role clears them, and the others ask it (projects.ts howToEnd). */
 const ENEMIES = /\b(?:nests?|spawners?|worms?|biters?|spitters?|pentapods?|demolishers?)\b/i;
+/** A sentence that says there is no enemy names none. */
+const NEGATED = /\b(?:no|not|without)\b/i;
+const unnegated = (text: string): string => text.split(/(?<=[.!?;])\s+/).filter((s) => !NEGATED.test(s)).join(' ');
+const OWN = 'If a human player built it, say so and ask; otherwise take up, move or rebuild it yourself now: you need no ok for your own build.';
 /** A record this near a named spot counts as built there (tiles). */
 const BUILT_TILES = 4;
 /** finish_task is not refused in so many of a task's last steps: it would end with no report. */
@@ -64,13 +72,14 @@ const spotsIn = (text: string): Pos[] => [...placesIn(text), ...[...text.matchAl
  * The same tools of one task: finish_task blocked on a place to be cleared, or on an ok, over tiles no other agent is on record for is refused
  * once; the next call passes. named: the claim as it is kept, with who built at the place when the records name others.
  */
-export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegistry; named: (claim: FinishClaim) => FinishClaim } {
-  let used = 0, refused = false, built = '';
+export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegistry; named: (claim: FinishClaim) => Claimed } {
+  let used = 0, refused = false, built = '', own = false;
   const check = (h: Hands, i: Record<string, unknown>): string | undefined => {
     const waits = String(i.waits_for ?? '').replace(/"/g, '').trim(), reason = String(i.reason ?? '').trim();
     built = '';
+    own = false;
     const clear = /^(?:the )?clear\b/i.test(waits);
-    if (i.status !== 'blocked' || !reason || !(clear || ASKS_OK.test(waits || reason)) || ENEMIES.test(`${waits} ${reason}`)) return undefined;
+    if (i.status !== 'blocked' || !reason || !(clear || ASKS_OK.test(waits || reason)) || ENEMIES.test(`${waits} ${unnegated(reason)}`)) return undefined;
     const places = (h as PlacedHands).places;
     const spots = spotsIn(waits).length ? spotsIn(waits) : spotsIn(reason);
     let at = '';
@@ -78,17 +87,18 @@ export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegist
       const found = places?.builders?.(spots, BUILT_TILES);
       if (!found) return undefined; // no records to judge by
       if (found.there.length) { built = found.there.join(' and '); return undefined; }
-      at = `the tiles at ${spots.slice(0, 3).map((p) => `${p.x},${p.y}`).join(' and ')} are`;
+      at = `at ${spots.slice(0, 3).map((p) => `${p.x},${p.y}`).join(' and ')}`;
+      own = !others(places).test(`${waits} ${reason}`);
     } else {
       // no place: only a wait for the ok itself, with nobody else named to give it
       const kind = waits ? readWaitsFor(waits)?.kind : 'other';
-      const who = ['lead', 'owner', ...(places?.builders?.([], 0).team ?? [])];
-      if (kind !== 'other' || new RegExp(`\\b(?:${who.join('|')})\\b`, 'i').test(`${waits} ${reason}`)) return undefined;
-      at = 'what you would ask an ok for is';
+      if (kind !== 'other' || others(places).test(`${waits} ${reason}`)) return undefined;
+      at = 'for what you would ask an ok for';
+      own = true;
     }
     if (refused || used > maxSteps - LAST_STEPS) return undefined;
     refused = true;
-    return `not ended: ${at} yours (or nobody's on record): take up, move or rebuild them yourself now; you need no ok for your own build. Ask only when the records name another player or agent.`;
+    return `not ended: nobody else is on record ${at}. ${OWN}`;
   };
   const tools = Object.create(reg) as ToolRegistry; // the registry itself, its specs as they are; only running passes through here
   tools.get = (name) => {
@@ -99,8 +109,11 @@ export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegist
       return no ? { ok: false, reason: no } : tool.run(h, i, ...rest);
     } };
   };
-  return { tools, named: (claim) => (built ? { ...claim, reason: `Built there by ${built}. ${claim.reason}` } : claim) };
+  return { tools, named: (claim) => (built ? { ...claim, reason: `Built there by ${built}. ${claim.reason}` } : own ? { ...claim, own } : claim) };
 }
+
+/** Anybody else who could be named as the one to give an ok. */
+const others = (places: PlacedHands['places']): RegExp => new RegExp(`\\b(?:${['lead', 'owner', ...(places?.builders?.([], 0).team ?? [])].join('|')})\\b`, 'i');
 
 /** What waits_for names: a technology, a place, or the first item with the number beside it. Undefined when it is empty. */
 export function readWaitsFor(text: string): Wanted | undefined {
@@ -156,7 +169,7 @@ export const isMet = (n: Need, k: Pick<Known, 'bag' | 'researched'>): boolean =>
  * need, unless it is blocked or the task was told to leave the need alone. order: its text, for the message. line: what the task was told of
  * the need (needLine), and begun: when it began.
  */
-export function needRule(claim: FinishClaim, order: string, k: Known, met = false, line = '', begun = k.now): NeedRule {
+export function needRule(claim: Claimed, order: string, k: Known, met = false, line = '', begun = k.now): NeedRule {
   return (last, now) => {
     const old = last && last.told !== undefined && line.startsWith(FIRST) ? { ...last, tried: begun } : last;
     const blocked = claim.status === 'blocked', wants = blocked ? needIn(claim, old) : readWaitsFor(claim.waits_for ?? '');
@@ -168,7 +181,7 @@ export function needRule(claim: FinishClaim, order: string, k: Known, met = fals
     const same = open.find((n) => sameNeed(n, wants)), more = !!same && (stock > (same.stock ?? Infinity) || (wants.count ?? Infinity) < (same.count ?? 0));
     const gotOn = more || open.length < all.length, others = open.filter((n) => n !== same && (n.told !== undefined || !gotOn)).slice(0, MAX_OTHERS);
     const need: Need = {
-      ...wants, why, since: same?.since ?? now, at: now, times: same && (!more || same.told !== undefined) ? same.times + 1 : 1,
+      ...wants, ...(claim.own ? { own: true } : {}), why, since: same?.since ?? now, at: now, times: same && (!more || same.told !== undefined) ? same.times + 1 : 1,
       ...(wants.kind === 'item' ? { had: same?.count === wants.count ? Math.min(same?.had ?? had, had) : had, stock: Math.max(same?.stock ?? 0, stock) } : {}),
       ...(same?.told === undefined ? {} : { told: same.told }), ...(same?.tried === undefined ? {} : { tried: same.tried }), ...(others.length ? { others } : {}),
     };
@@ -200,6 +213,8 @@ export const FIRST = ' FIRST get', ASIDE = ' It waits for';
 /** What the next task of the order is told of it; after the notes. */
 export function needLine(n: Need, k: Known, from: Pos | undefined, tick: number, lastNote?: string): string {
   if (isMet(n, k)) return ` What it waited for is there now: ${n.kind === 'item' ? `${k.bag.get(n.what)} ${n.what} in your bag` : needWords(n)}. Go on with the order itself.`;
+  const why = n.why && lastNote?.slice(0, WHY_CHARS) !== n.why ? ` (why, data: ${JSON.stringify(n.why)})` : '';
+  if (n.own) return `${FIRST} what it waits for: ${needWords(n)}${why}. Nobody else is on record for it. ${OWN}`;
   const chests = whereItIs(n, k, from, tick), all = chests && chests.kind !== 'part';
   if (n.told !== undefined && k.now - (n.tried ?? (all ? -Infinity : n.told)) < TRY_AGAIN_MS) return `${ASIDE} ${needWords(n)}: ${n.times} task${n.times === 1 ? '' : 's'} named that, and the lead and the team know. Do not try for it again now: work another part of the order that does not need it. If nothing else of it can be done, call finish_task with status blocked and the same waits_for.`;
   const made = n.kind === 'item' ? k.madeOn?.(n.what) : undefined, part = chests && !all ? `A part of it is there: ${chests.text}. For the rest ` : '';
@@ -207,6 +222,5 @@ export function needLine(n: Need, k: Known, from: Pos | undefined, tick: number,
     ?? (all ? `Fetch it${chests.kind === 'together' ? ' from these together' : ''}: ${chests.text}.`
     : made ? `${part || 'No chest known here holds it. '}${part ? 'ask' : 'Ask'} with board_request to have it sent from ${made.surface}, where ${made.n} a minute are made.`
     : `${part ? `${part}make it` : 'No chest known holds it: ask with board_request whether a teammate has it, else make it'}, or build what makes it when it will be needed again.`);
-  const why = n.why && lastNote?.slice(0, WHY_CHARS) !== n.why ? ` (why, data: ${JSON.stringify(n.why)})` : '';
   return `${FIRST} what it waits for: ${needWords(n)}${why}. ${how} Do not try before that what needs it. When you have it, or it is not lacking any more, go on with the order.`;
 }
