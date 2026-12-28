@@ -5,7 +5,7 @@
 // The world is looked at again before going on and before each part: a fluid thing that is not of this line, on the remaining way or
 // with a connection into it, is never joined. The path is planned anew from the last own tile, or the call stops and names the tile.
 // Without a remembered path (a reload, another agent) the standing line is followed from the start tile by its pipe connections.
-// A plain pipe on an end tile that is empty or holds the line's fluid is joined: the run ends on it.
+// A plain pipe on an end tile is joined only when it is a lone stub (notStub): the run ends on it.
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { centre, DIR_NUM, DIRS, NOT_CHARTED, opposite, protos, tileOf, vec } from '../build.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
@@ -178,38 +178,34 @@ const endFluid = (w: Pieces, ends: Pos[]): string | undefined => {
   return undefined;
 };
 
-/** What a plain pipe on a tile would bring into a line of this fluid: the other fluid held or taken anywhere in the pipes connected to
- *  it, and the machine when only a port of one gives it. Nothing when it may be joined. */
-function broughtIn(w: Pieces, p: Piece, fluid: string | undefined): { other: string; port?: Piece } | undefined {
-  const seen: { f?: string; port?: Piece }[] = [{ f: fluid }], net = new Set([p]);
-  for (const n of net) {
-    const t = home(n);
-    seen.push({ f: n.fluid });
-    for (const q of w.values()) {
-      const c = q !== n ? connAt(q, t) : undefined;
-      // beside the end pipe every pipe counts; farther on only those connected, and every machine port that touches
-      if (c && !isPipe(q)) seen.push({ f: c.fluid, port: q });
-      else if (c && n === p) seen.push({ f: q.fluid });
-    }
-    for (const c of n.conns) { const q = c.to && pieceAt(w, c.to); if (q && isPipe(q)) net.add(q); }
-  }
-  const first = seen.find((x) => x.f)?.f, others = seen.filter((x) => x.f && x.f !== first);
-  if (!others.length) return undefined;
-  const other = others.find((x) => x.f !== fluid)?.f ?? others[0]!.f!, from = seen.filter((x) => x.f === other);
-  return { other, ...(from.every((x) => x.port) ? { port: from[0]!.port } : {}) };
+/** Things that are no machine port: a stub touching one of these is never joined. */
+const NOT_A_PORT = new Set(['pipe', 'pipe-to-ground', 'infinity-pipe', 'storage-tank', 'pump']);
+/** Why a plain pipe cannot be joined to a line of this fluid. Only a lone stub is joined: empty or of the line's fluid, and beside
+ *  nothing but the line itself and at most one machine port, which takes that fluid or has none set. */
+function notStub(w: Pieces, line: Map<string, Piece>, p: Piece, fluid: string | undefined): { neighbour?: Piece; port?: Piece; other?: string } | undefined {
+  const t = home(p), beside = new Set<Piece>();
+  for (const q of w.values()) if (q !== p && connAt(q, t)) beside.add(q);
+  for (const c of p.conns) { const q = c.to && pieceAt(w, c.to); if (q && q !== p) beside.add(q); }
+  const [first, second] = [...beside].filter((q) => !line.has(k(home(q))));
+  const bad = first && NOT_A_PORT.has(first.type) ? first : second && (NOT_A_PORT.has(second.type) ? second : first);
+  if (bad) return { neighbour: bad };
+  const want = first ? connAt(first, t)?.fluid : undefined;
+  if (first && want && fluid && want !== fluid) return { port: first, other: want };
+  return p.fluid && p.fluid !== (fluid ?? want ?? p.fluid) ? { other: p.fluid } : undefined;
 }
 /** The end tiles that hold a plain pipe the line may end (or begin) on. */
-const joinsAt = (w: Pieces, ends: Pos[], fluid: string | undefined): Pos[] =>
-  ends.filter((t) => { const p = pieceAt(w, t); return p?.type === 'pipe' && !broughtIn(w, p, fluid); });
-/** Why a plain pipe on an end tile cannot be joined. */
-function foreignEnd(w: Pieces, line: Map<string, Piece>, A: Pos, B: Pos, fluid: string | undefined): string | undefined {
+const joinsAt = (w: Pieces, line: Map<string, Piece>, ends: Pos[], fluid: string | undefined): Pos[] =>
+  ends.filter((t) => { const p = pieceAt(w, t); return p?.type === 'pipe' && !notStub(w, line, p, fluid); });
+/** Why a plain pipe on an end tile cannot be joined. alone: the first tile's pipe is all the line there is, with no remembered path. */
+function foreignEnd(w: Pieces, line: Map<string, Piece>, A: Pos, B: Pos, fluid: string | undefined, alone: boolean): string | undefined {
   for (const [t, what] of [[A, 'first'], [B, 'last']] as const) {
-    const p = pieceAt(w, t), bad = p?.type === 'pipe' && !line.has(k(home(p))) ? broughtIn(w, p, fluid) : undefined;
-    if (!bad) continue;
-    const { other, port } = bad, carries = fluid ? `, this line carries ${fluid}` : '';
-    const where = `the pipe on the ${what} tile ${t.x},${t.y}`;
-    if (port) return `${where} leads to a port of the ${port.name} at ${port.x0},${port.y0} for ${other}${carries}: never joined. End on a port that takes the line's fluid`;
-    return `${where} ${p!.fluid === other ? 'holds' : 'leads to'} ${other}${carries}: never joined. Take that pipe up first, then call again`;
+    const p = pieceAt(w, t);
+    const why = p?.type === 'pipe' && (!line.has(k(home(p))) || (alone && what === 'first')) ? notStub(w, line, p, fluid) : undefined;
+    if (!why) continue;
+    const where = `the pipe on the ${what} tile ${t.x},${t.y}`, carries = fluid ? `, this line carries ${fluid}` : '';
+    if (why.neighbour) { const n = why.neighbour; return `${where} is joined to the ${n.name} at ${n.x0},${n.y0}: never joined. Take the stub up and call again, or end on another tile`; }
+    if (why.port) return `${where} leads to a port of the ${why.port.name} at ${why.port.x0},${why.port.y0} for ${why.other}${carries}: never joined. End on a port that takes ${fluid}`;
+    return `${where} holds ${why.other}${carries}: never joined. Take that pipe up first, then call again`;
   }
   return undefined;
 }
@@ -293,19 +289,18 @@ function endRule(w: Pieces, line: Map<string, Piece>, t: Pos, fluid: string | un
 const rulesFor = (w: Pieces, line: Map<string, Piece>, A: Pos, B: Pos, fluid: string | undefined): Pick<RouteOptions, 'first' | 'last'> =>
   ({ first: endRule(w, line, A, fluid, 'first'), last: endRule(w, line, B, fluid, 'last') });
 
-/** Follows the standing line from the start tile through pipes and pipe-to-ground holding its fluid or none. all: every connected pipe,
- *  whatever it holds, with no limit, so that the whole network of an end pipe is in the world read. */
-async function followLine(h: RouteHands, w: Pieces, start: Pos, fluid: string | undefined, all = false): Promise<Map<string, Piece>> {
-  const line = new Map<string, Piece>(), queue = [start], looked: Pos[] = all ? [] : [start];
+/** Follows the standing line from the start tile through pipes and pipe-to-ground holding its fluid or none. */
+async function followLine(h: RouteHands, w: Pieces, start: Pos, fluid: string | undefined): Promise<Map<string, Piece>> {
+  const line = new Map<string, Piece>(), queue = [start], looked: Pos[] = [start];
   while (queue.length) {
     const t = queue.pop()!;
     // the land round a tile is looked at when the last look may not have reached it
     if (!looked.some((c) => Math.abs(c.x - t.x) <= 12 && Math.abs(c.y - t.y) <= 12)) { await lookPipes(h, boxAround([t], 24), w); looked.push(t); }
     const p = pieceAt(w, t);
-    if (!p || line.has(k(home(p))) || !isPipe(p) || (!all && p.fluid && p.fluid !== fluid)) continue;
+    if (!p || line.has(k(home(p))) || !isPipe(p) || (p.fluid && p.fluid !== fluid)) continue;
     line.set(k(home(p)), p);
     for (const c of p.conns) if (c.to) queue.push(c.to);
-    if (!all && line.size > PIPE_MAX_RUN * 2) break;
+    if (line.size > PIPE_MAX_RUN * 2) break;
   }
   return line;
 }
@@ -430,7 +425,7 @@ async function otherEnd(h: RouteHands, w: Pieces, at: Pos, other: Pos, end: 'fir
     if (!seen.beside || listOf(seen.on).length || seen.ground) continue;
     if (++tried > OTHER_ENDS) break;
     const [A, B] = end === 'first' ? [t, other] : [other, t];
-    if (!(await plan(h, A, B, reach, rulesFor(w, line, A, B, want), own, joinsAt(w, [A, B], want))).ok) continue;
+    if (!(await plan(h, A, B, reach, rulesFor(w, line, A, B, want), own, joinsAt(w, line, [A, B], want))).ok) continue;
     const what = machine ? `a free port of the ${machine.name}${port ? ` (${port})` : ''}` : on && isPipe(on) ? `beside it, where a pipe joins its ${on.fluid ?? 'empty line'}` : 'the free tile beside it';
     const arg = end === 'first' ? 'from' : 'to';
     return `. Call again with ${arg}_x ${t.x + 0.5}, ${arg}_y ${t.y + 0.5}: ${what}, and there is a way to it`;
@@ -575,21 +570,16 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       }
       const bad = joinedForeign(world, line, fluid, [A, B]);
       if (bad) return `the line is joined to ${named(bad)}, which is not of this line: pick that piece up, then call again`;
-      // an end pipe is judged by everything connected to it, so all of that is looked at
-      for (const t of [A, B]) {
-        const p = pieceAt(world, t);
-        if (p?.type === 'pipe' && !line.has(k(home(p)))) await followLine(h, world, t, fluid, true);
-      }
-      const refused = foreignEnd(world, line, A, B, fluid);
+      const refused = foreignEnd(world, line, A, B, fluid, !kept && line.size === 1);
       if (refused) return refused;
       // an empty line takes the fluid of the pipe it ends on
-      fluid ??= joinsAt(world, [B], fluid).map((t) => pieceAt(world, t)!.fluid).find(Boolean);
+      fluid ??= joinsAt(world, line, [B], fluid).map((t) => pieceAt(world, t)!.fluid).find(Boolean);
       if (kept && line.size) {
-        const hit = trouble(world, kept, line, 0, kept.length, joinsAt(world, [A, B], fluid));
+        const hit = trouble(world, kept, line, 0, kept.length, joinsAt(world, line, [A, B], fluid));
         if (!hit) { route = { ...route!, entities: kept }; return undefined; }
       }
       if (!line.size) {
-        const p = await plan(h, A, B, reach, rulesFor(world, line, A, B, fluid), undefined, joinsAt(world, [A, B], fluid));
+        const p = await plan(h, A, B, reach, rulesFor(world, line, A, B, fluid), undefined, joinsAt(world, line, [A, B], fluid));
         if (!p.ok) return noWay(p.reason, world, line, [A, B], fluid) + await hint(p.at, A, B);
         route = p.route; built = 0; crosses = p.crosses.length ? crossesSaid(p.crosses) : undefined;
         return undefined;
@@ -618,14 +608,14 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       let first = '';
       for (const next of open.ends) {
         end = next;
-        p = await plan(h, end.start, B, reach, rulesFor(world, line, end.start, B, fluid), end.tail, joinsAt(world, [B], fluid));
+        p = await plan(h, end.start, B, reach, rulesFor(world, line, end.start, B, fluid), end.tail, joinsAt(world, line, [B], fluid));
         if (p.ok) break;
         first ||= p.reason;
       }
       if (!p.ok) {
         const theirs = open.ends.length && open.lone && !open.lone.mine ? `; ${open.reason}` : '';
         const why = (open.ends.length > 1 ? `${first} (tried ${open.ends.length} open ends of the line)` : first || p.reason) + theirs;
-        const hit = kept ? trouble(world, kept, line, 0, kept.length, joinsAt(world, [A, B], fluid)) : undefined;
+        const hit = kept ? trouble(world, kept, line, 0, kept.length, joinsAt(world, line, [A, B], fluid)) : undefined;
         // planned from the nearest open end of the standing line, as the next call would
         const near = open.ends[0];
         const other = near && p.at && k(p.at) === k(B) ? await hint(p.at, near.start, B, near.tail) : '';
@@ -648,7 +638,7 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
     done = count();
     beside = await pipeBeside(h, [A, B], route!, world, line);
     // an end pipe that is joined stands already: nothing is needed for it
-    const joined = joinsAt(world, [A, B], fluid);
+    const joined = joinsAt(world, line, [A, B], fluid);
     const rest = route!.entities.filter((e) => !line.has(k(tileOf(e))) && !(joined.some((t) => k(t) === k(tileOf(e))) && stands(world, e)));
     surface = rest.length;
     const todo = billOf(rest);
@@ -673,7 +663,7 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       await lookAlong(part);
       const bad = joinedForeign(world, line, fluid, [A, B]);
       if (bad) return fail(`the line is joined to ${named(bad)}, which is not of this line: pick that piece up, then call again`);
-      const hit = trouble(world, route!.entities, line, i, i + part.length, joinsAt(world, [A, B], fluid));
+      const hit = trouble(world, route!.entities, line, i, i + part.length, joinsAt(world, line, [A, B], fluid));
       if (hit) {
         if (++replans > REPLANS) return fail(`${named(hit)} is in the way, after ${REPLANS} new ways: ${goOn()}`);
         const again = await survey(route!.entities);

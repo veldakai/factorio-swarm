@@ -520,7 +520,10 @@ belt; a spawner put 20 tiles beside the way is gone round at 42 tiles, and when 
 Status: working, unit and live tested (`rig/test/live/pipe-route.test.ts`). `layPipe(hands, {from, to})`
 (`rig/src/routines/pipe-route.ts`, tool `route_pipe`) lays a pipe for any fluid, up to 600 tiles. Look, path, bill check,
 build and the repeat call work as in `route_belt`; the same pure router is used with `pipe: true`.
-A plain pipe on an end tile, empty or of the line's fluid, is joined.
+A plain pipe on an end tile is joined only when it is a lone stub: empty or of the line's
+fluid, and beside nothing but the line and at most one machine port that takes that fluid
+(or has none set). Another pipe, pipe-to-ground, tank, pump or second port beside it is a
+refusal that names it.
 Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 
 | Rule | Why |
