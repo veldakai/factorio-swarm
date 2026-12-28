@@ -89,17 +89,18 @@ A tree: 50 fruits per 5 minutes. 60 packs need 4 cells, 11 yumako-tree and 5 jel
 
 Between kinds the shorter wire counts. Engines, drill and cell must be one net: `look_at` the drill and an inserter.
 ## Build the cell with base_layout
-**Untried.** `base_layout` gleba-science-cell, group cell: find, dry run, build (belt, filters). Again after 100 bioflux (S). By hand, at `at`+:
+`base_layout` gleba-science-cell, group cell: find, dry run, build (run untried). Again after 100 bioflux (S). By hand, at `at`+:
 | Call | At |
 |-|-|
 | `chest_request` yumako 50; jellynut 20; bioflux 20 | (0,-6); (8,-6); (-3,-6), (8,6) |
 | `limit_chest` slots "1" | (5,-6) |
-| `route_pipe` fluid water; tiles: the pipe_tile `look_at` names | boiler 1's free water end to the cell's boiler, then its other end to E |
+| `route_pipe` fluid water | boiler 1's free end to (14,1); then (18,1) to E at (4,5) |
 | `insert_into` rocket-fuel; magazines 10; logistic-robot 6 | (16,0.5); (1.5,3.5), (1.5,5.5); (-1.5,3.5) |
 | `insert_into` nutrients 20 | (-3,-3), (1,-3), (5,-3), (9,-3), (9,3), (5,3) |
 | `put_in_slot` pentapod-egg, input slot 1 | (5,3) |
 | then `put_in_slot` nutrients 30, input slot 2 | (5,3) |
 
+- `route_pipe`: mine a tree on an end; no pipe on wetland: landfill (untried).
 ## The cell: 10 to 18 packs a minute (untried)
 23 x 13 dry tiles. Places here and below: `at` + (place - 0.5); belt -3.5, 0.5 to 13.5, 0.5.
 | biochamber | At | Recipe |

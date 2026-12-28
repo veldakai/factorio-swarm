@@ -1,7 +1,7 @@
 {
   "name": "gleba-science-cell",
   "planet": "gleba",
-  "about": "A cell for agricultural science packs on dry Gleba ground, 23 x 13, untried in a game. x, y: tiles from the middle of the anchor tile, which is the belt's fifth tile from the west. An inserter's direction is the side it takes from; base_layout sets the filters. Chest requests, the limit of the bioflux chest, water, fuel, the first nutrients and egg are by hand: playbook gleba-base",
+  "about": "A cell for agricultural science packs on dry Gleba ground, 23 x 13, placed once on a copy of a game (2.1.28), not yet run. x, y: tiles from the middle of the anchor tile, which is the belt's fifth tile from the west. An inserter's direction is the side it takes from; base_layout sets the filters. Chest requests, the limit of the bioflux chest, water, fuel, the first nutrients and egg are by hand: playbook gleba-base",
   "game": "2.1.28",
   "unlock": {
     "agricultural-science-pack": "make 100 bioflux, the cell does that; then the same call again"
