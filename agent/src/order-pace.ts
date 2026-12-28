@@ -119,8 +119,8 @@ export class OrderPace {
   }
   /** A teammate's message names this order, or a thing its last report said was missing. */
   isAbout(x: string, message: string): boolean { return message.split(/[^\w-]+/).includes(idOf(x)) || sameThing(message, this.of.get(x)?.lacks ?? ''); }
-  /** A message names this order: its number or its goal. */
-  names(x: string, message: string): boolean { return message.split(/[^\w-]+/).includes(idOf(x)) || namesGoal(x, message); }
+  /** A message names this order: its number, or with goal also what it is about. */
+  names(x: string, message: string, goal = true): boolean { return message.split(/[^\w-]+/).includes(idOf(x)) || (goal && namesGoal(x, message)); }
   /** The newest message there was when its last task ended. */
   mail(x: string): number { return this.of.get(x)?.mail ?? 0; }
 }

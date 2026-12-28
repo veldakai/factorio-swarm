@@ -987,8 +987,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const blockOf = new Map<string, Block>();
   replaced = (open, x) => { const b = blockOf.get(x); return !!b && open.slice(open.indexOf(x) + 1).some((y) => !b.open.has(textOf(y))); };
   const fetched = new Set<string>(); // order text and item: a block for want of it, while it lay there, had its one task at once
-  /** Since the block the lead, a human or a teammate wrote or said something that names the order: its number or its goal. */
-  const spokenOf = async (x: string): Promise<boolean> => (await mail()).some((m) => m.id > pace.mail(x) && pace.names(x, m.text))
+  /** Since the block the lead or a human wrote or said something that names the order (its number or its goal), or a teammate wrote its number: agents post every few minutes. */
+  const spokenOf = async (x: string): Promise<boolean> => (await mail()).some((m) => m.id > pace.mail(x) && pace.names(x, m.text, m.from === 'lead' || m.from === 'human:lead'))
     || (await o.humansSaid?.(blockOf.get(x)?.chat ?? 0).catch(() => []) ?? []).some((l) => pace.names(x, l.text));
   /** In the bag, the chests the team saw and the robots' store. Undefined: the store could not be read. */
   const stockOf = async (item: string, places: Pos[]): Promise<number | undefined> => {

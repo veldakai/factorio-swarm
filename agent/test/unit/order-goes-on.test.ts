@@ -226,7 +226,7 @@ test('what the block named ends its rest: a new item in the bag, a product in a 
   assert.ok(await waited(say('I build walls in the west')) >= 5, 'a message about something else');
   assert.ok(await waited(put('inventory', 'me', [{ name: 'lubricant-barrel', count: 1 }])) < 2, 'the bag');
   assert.ok(await waited(put('at', 'foundry@1,1', { name: 'foundry', contents: [{ name: 'iron-plate', count: 5 }] })) < 2, 'the machine');
-  assert.ok(await waited(say('the lubricant is in the chest at 5, 5')) < 2, 'a message on what the order is about');
+  assert.ok(await waited(say('the lubricant is in the chest at 5, 5')) >= 5, 'a teammate that only names what the order is about');
   assert.ok(await waited(say('I make iron plates and circuits')) >= 5, 'a message on what it only lacks is not the thing');
   assert.ok(await waited(put('inventory', 'me', [{ name: 'electronic-circuit', count: 1 }])) < 2, 'an item named in short');
   assert.ok(await waited(say('p1 can go on')) < 2, 'a message that names the order');
@@ -503,10 +503,11 @@ async function toldInRest(t: { mock: { method: any } }, tell: (b: Board) => Prom
     return r.of('p1').map((x) => x.from);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-test('a message in a rest that names the resting order gives it its next task at once: of the lead, a teammate, a human in chat', async (t) => {
+test('a message in a rest gives the order its next task at once: of the lead or a human by number or goal, of a teammate by number only', async (t) => {
   const none = async () => {};
   for (const [who, tell, chat] of [
-    ['lead, number', (b: Board) => b.message('lead', 'mira', 'p1: take the units from the red chest', null)], ['teammate, goal', (b: Board) => b.message('juno', 'all', 'I have a foundry left over', null)],
+    ['lead, number', (b: Board) => b.message('lead', 'mira', 'p1: take the units from the red chest', null)], ['teammate, number', (b: Board) => b.message('juno', 'all', 'I have a foundry left over for p1', null)],
+    ['lead, goal', (b: Board) => b.message('lead', 'mira', 'the foundries can be crafted now', null)],
     ['human in chat, goal', none, 'mira the foundries can be crafted now'], ['human in chat, number', none, 'mira, p1 can go on'],
   ] as [string, (b: Board) => Promise<unknown>, string?][]) {
     const at = await toldInRest(t, tell, chat), i = at.findIndex((x) => x >= 5.5 && x < 6.5);
@@ -514,7 +515,7 @@ test('a message in a rest that names the resting order gives it its next task at
     // a word of the lead also sets the rest back to the shortest; after another message the long one follows
     assert.equal(at[i + 1] !== undefined && at[i + 1]! - at[i]! < 2.6, who.startsWith('lead'), `${who}: ${at}`);
   }
-  for (const [who, tell, chat] of [['other work', (b: Board) => b.message('juno', 'all', '100 processing units a minute are the goal', null)], ['chat on other things', none, 'nice wall in the west']] as [string, (b: Board) => Promise<unknown>, string?][])
+  for (const [who, tell, chat] of [['teammate, goal', (b: Board) => b.message('juno', 'all', 'I have a foundry left over', null)], ['other work', (b: Board) => b.message('juno', 'all', '100 processing units a minute are the goal', null)], ['chat on other things', none, 'nice wall in the west']] as [string, (b: Board) => Promise<unknown>, string?][])
     assert.ok((await toldInRest(t, tell, chat)).every((x) => x < 5.5 || x >= 6.9), who);
 });
 
