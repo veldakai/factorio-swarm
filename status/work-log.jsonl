@@ -2166,3 +2166,5 @@
 {"at":"2026-12-28T02:22:22.171Z","item":"route-pipe-cross-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"route_pipe: tunnel across foreign pipes, name the blocker"}
 {"at":"2026-12-28T02:33:26.323Z","item":"order-withdrawn-text-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"clearer replaced-order line"}
 {"at":"2026-12-28T02:36:37.825Z","item":"route-pipe-cross-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing pipe crossing: fluid mixing risk"}
+{"at":"2026-12-28T02:40:18.484Z","item":"order-withdrawn-text-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing order replacement text"}
+{"at":"2026-12-28T02:55:45.993Z","item":"ship-wait-conditions-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"schedule read and ship wait-condition tool"}

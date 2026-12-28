@@ -3600,16 +3600,27 @@
         {
           "id": "route-pipe-cross-1",
           "title": "route_pipe crosses foreign pipe rows by underground pairs and names what blocks it",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "reviewing pipe crossing: fluid mixing risk"
+          "note": "landed f3f7a43..9f76954; reviewed (accept; 1588 random worlds, 0 fluid joins); failures name the blocking tile and thing; pair ends may stand beside foreign pipes with the mouth facing the route; open: an unknown-fluid start beside a foreign pipe (pipe-route.ts:233), predates this item",
+          "loadable": true,
+          "loadableAt": "88a80f1b26496fe59438ec2d29547e95a6ab71a3"
         },
         {
           "id": "order-withdrawn-text-1",
           "title": "A replaced order is told as replaced: the turn names the old order number and that the new one stands",
+          "state": "done",
+          "changed": "2026-12-28",
+          "note": "landed 9f76954..88a80f1; reviewed (accept); a removed order is named by number and first words; replaced orders say so without Stop; open minor: a newer resting order counts as replacement, no cap on quoted words (order-watch.ts:15-22)",
+          "loadable": true,
+          "loadableAt": "88a80f1b26496fe59438ec2d29547e95a6ab71a3"
+        },
+        {
+          "id": "ship-wait-conditions-1",
+          "title": "An agent can read and change a ship's wait conditions at a stop (item count, time), like a player in the schedule window",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "clearer replaced-order line"
+          "note": "schedule read and ship wait-condition tool"
         }
       ]
     },
