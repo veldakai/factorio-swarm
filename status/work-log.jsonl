@@ -2172,3 +2172,5 @@
 {"at":"2026-12-28T03:14:37.760Z","item":"ship-wait-conditions-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: pause during edits, stop-loss check, tool description"}
 {"at":"2026-12-28T03:22:44.910Z","item":"ship-wait-conditions-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix ce24e98..afd9893"}
 {"at":"2026-12-28T03:23:47.589Z","item":"ship-wait-conditions-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"ship_wait: never leave ship paused silently; set pauses like add"}
+{"at":"2026-12-28T03:28:24.217Z","item":"ship-wait-conditions-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix range afd9893..d6b1193"}
+{"at":"2026-12-28T04:20:40.889Z","item":"power-duty-leash-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"leash on the power duty's walk to a dry boiler"}

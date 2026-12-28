@@ -3618,9 +3618,18 @@
         {
           "id": "ship-wait-conditions-1",
           "title": "An agent can read and change a ship's wait conditions at a stop (item count, time), like a player in the schedule window",
+          "state": "done",
+          "changed": "2026-12-28",
+          "note": "landed 88a80f1..d6b1193 in three parts; reviewed three times (accept); ship_wait reads a platform's schedule and sets, adds or removes wait conditions by mouse in the schedule window, pausing the ship during the edit and saying LEFT PAUSED when it cannot restore; lab on autosave copies: 0 desyncs; open: add reaches only the last group or a new one; platform_go with a differing plan restores removed conditions",
+          "loadable": true,
+          "loadableAt": "d6b1193a7a44e64f700e472261bf080b31c434ff"
+        },
+        {
+          "id": "power-duty-leash-1",
+          "title": "The power duty does not walk an agent far from its order to a dry boiler; it reports it instead",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "ship_wait: never leave ship paused silently; set pauses like add"
+          "note": "leash on the power duty's walk to a dry boiler"
         }
       ]
     },
