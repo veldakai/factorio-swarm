@@ -3629,7 +3629,7 @@
           "title": "The power duty does not walk an agent far from its order to a dry boiler; it reports it instead",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "blackout text repeats only while network reads dead"
+          "note": "dead outpost network must not repeat blackout alarm"
         },
         {
           "id": "rest-gives-work-1",
