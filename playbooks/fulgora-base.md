@@ -1,6 +1,6 @@
 ---
 name: fulgora-base
-version: 4
+version: 5
 description: "Load when you stand on Fulgora, or pack for it: the first base there step by step, up to electromagnetic science and the silo for the way home; lightning, power for the dark, cargo of three rockets."
 applies: starter-base-60, builder
 ---
@@ -31,6 +31,12 @@ All else comes out of scrap. **Every load**: as soon as the ship is overhead, `o
 2. `craft` 26 fast-inserter, 16 passive-provider-chest. `from` "2", `groups` 2: landing pad and stations. The tool also sets the 16 filters and four chest limits, and lays no belt before the filters are right. **Before any belt runs** call it again until group 3 stands and `settings` has no `not_set`.
 3. What the full chests do not take becomes iron-plate, green circuits, copper, plastic.
 4. `craft` 89 fast-transport-belt, 5 recycler. With these in the storage-chest `pick_up_entity` the three steel-chests, then `build_layout` with `from` "" and `groups` 0. Then `craft` 5 more recycler and 81 accumulator, and call it again until nothing is open.
+## Surplus: never a lock
+A recycler that cannot drop takes no new input. So its drop tile must always have room: the next recycler, or a chest robots empty. Never bare ground or a belt that can fill, above all none back to itself or the sort belt: it locks for good (processing-unit, low-density-structure, advanced-circuit even multiply).
+- Chain: an inserter takes surplus off the sort belt's end into recycler 1; 2 and 3 stand directly behind, same facing, no inserter or belt between; last drop tile: active-provider-chest. E.g. recyclers -210,87 -210,91 -210,95 facing south, chest -209.5,97.5. Each destroys three quarters.
+- Add chains until no scrap recycler waits for space.
+- Locked: empty its output by hand once, fix its drop tile.
+- `fulgora-scrap`'s surplus recyclers feed a return belt: they can lock. Use chains.
 ## C. Science
 `build_layout` fulgora-science with `dry_run` true lists the missing parts. `craft` them from the sort chests into the storage-chest; keep pipe-to-ground in your bag, only you lay it. Then for each group `from` its name, `groups` 1. The tool sets requests and limits too: call it again while `settings` has `not_set`. By hand is only what stands here:
 - two more roboports: one after the other.

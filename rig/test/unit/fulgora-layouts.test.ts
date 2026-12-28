@@ -81,5 +81,5 @@ test('the playbook names every group of the science block and leaves to build_la
   assert.doesNotMatch(playbook, /`(set_filter|chest_request|limit_chest)`/);
   const slots = (at: string) => rows.find((r) => `${r.x}, ${r.y}` === at)?.slots;
   assert.deepEqual(['-82.5, 42.5', '-60.5, 47.5', '-64.5, 47.5'].map(slots), [5, 1, 1]);
-  assert.ok(playbook.split(/\s+/).length < 900);
+  assert.ok(playbook.split(/\s+/).length < 1050);
 });
