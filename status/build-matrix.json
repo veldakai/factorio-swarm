@@ -3753,6 +3753,13 @@
           "state": "doing",
           "changed": "2026-12-29",
           "note": "gleba cell: lab proof"
+        },
+        {
+          "id": "route-ground-water-1",
+          "title": "Pipe and belt routes do not plan over shallow water",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "routes: shallow water is not ground"
         }
       ]
     },
