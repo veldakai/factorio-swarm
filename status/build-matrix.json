@@ -3641,9 +3641,11 @@
         {
           "id": "own-tiles-yours-1",
           "title": "Agents choose tiles and sides of their own builds themselves: try, look, undo; no question to the lead",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "own-tiles rule in the agent prompt"
+          "note": "landed dffd2fb..01e693e; prompt rule (396 characters): tiles, sides and layout of your own build are yours; reviewer skipped by the lead (one prompt paragraph with its test; rule text read); open: finish_task could refuse a first tile-blocked finish (run.ts:656)",
+          "loadable": true,
+          "loadableAt": "01e693e0e5aa18d9077012a00dce7c806f7ca81e"
         }
       ]
     },
