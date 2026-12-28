@@ -526,7 +526,10 @@ test('when a message names the goal of an order', () => {
 
 test('which orders are a journey or work with a ship', () => {
   for (const [text, is] of [['travel to vulcanus', true], ['URGENT: Fly to Vulcanus with the ship Test Ship', true], ['get power up, then fly the ship to Gleba', true], ['unload the ship', true], ['unload Lab', true], ['send the platform to fulgora', true],
-    ['unload the train at the smelter', false], ['craft 2 foundry', false], ['send steel to the smelter', false], ['lay a belt', false]] as const) assert.equal(ofShip(`p1: NOW mira: ${text}`), is, text);
+    ['unload the train at the smelter', false], ['craft 2 foundry', false], ['send steel to the smelter', false], ['lay a belt', false],
+    // the team's board, not a ship: these three orders of 27 Dec never rested after a block
+    ['cast iron at the cell. Board every 15 minutes.', false], ['power the lasers. Board after it: lasers powered yes or no.', false], ['take the spawner. Board each step.', false],
+    ['board the platform Test Ship', true], ['board Rex2432 and fly', true]] as const) assert.equal(ofShip(`p1: NOW mira: ${text}`), is, text);
 });
 
 test('an order to travel or on a ship never rests after a block, on the ground either: it waits 1, 2 and 5 minutes as before', async (t) => {

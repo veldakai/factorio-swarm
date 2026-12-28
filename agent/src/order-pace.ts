@@ -185,8 +185,10 @@ export function namesGoal(order: string, message: string): boolean {
   });
 }
 
-/** An order to travel, or to fly or unload a ship: it goes on by where the ship stands, so it never rests after a block. */
-export const ofShip = (order: string): boolean => { const text = textOf(order).replace(ADDRESS, ''); return tellsToTravel(text) || text.split(/[.;:!?\n]+/).some((c) => /\b(?:fly|unload|platform_go)\b|\bsend\b.*\b(?:ship|platform)\b/i.test(c) && !/\b(?:train|wagon|car)s?\b/i.test(c)); };
+/** An order to travel, or to fly or unload a ship: it goes on by where the ship stands, so it never rests after a block.
+ *  "Board every 15 minutes" reports on the team's board and boards nothing. */
+const TO_THE_BOARD = /\bboard (?=(?:at \d|\d|every|each|after|where|when|once|it|them|that|this|what|whether|if|only|yes|your|a line|one line)\b)/gi;
+export const ofShip = (order: string): boolean => { const text = textOf(order).replace(ADDRESS, '').replace(TO_THE_BOARD, 'post '); return tellsToTravel(text) || text.split(/[.;:!?\n]+/).some((c) => /\b(?:fly|unload|platform_go)\b|\bsend\b.*\b(?:ship|platform)\b/i.test(c) && !/\b(?:train|wagon|car)s?\b/i.test(c)); };
 
 /** What can be lacking and is no recipe's name. */
 export const RAW = ['coal', 'stone', 'wood', 'iron-ore', 'copper-ore', 'uranium-ore', 'tungsten-ore', 'calcite', 'scrap', 'water', 'steam', 'crude-oil', 'petroleum-gas', 'light-oil', 'heavy-oil', 'power'];

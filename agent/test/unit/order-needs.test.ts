@@ -13,6 +13,7 @@ import type { Charter } from '../../src/goals.ts';
 import type { FinishClaim } from '../../src/loop.ts';
 import { DRIVE_TILES, isMet, NAMED_ENOUGH, needIn, needLine, needRule, readWaitsFor, SAME_PLACE_TILES, sameNeed, TRY_AGAIN_MS, type Known, type Need } from '../../src/needs.ts';
 import { calls } from '../../src/model.ts';
+import { Team } from '../../src/team.ts';
 import { executeRun } from '../../src/run.ts';
 import { defaultTools, finishTask, validateInput } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -27,9 +28,9 @@ const chest = (items: Record<string, number>, o: Partial<Chest> = {}): Chest => 
 const need = (o: Partial<Need> = {}): Need => ({ kind: 'item', what: 'stone-brick', count: 400, why: 'no bricks', since: 1, at: 1, times: 1, had: 0, stock: 0, ...o });
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'order-needs-'));
 
-type Act = { s?: number; did?: boolean; claim?: FinishClaim; /** What it leaves in the bag. */ bag?: Record<string, number> };
+type Act = { s?: number; did?: boolean; claim?: FinishClaim; /** What it leaves in the bag. */ bag?: Record<string, number>; /** What it says on the board after it. */ say?: string };
 /** Agents one after another on one real board, wired as run.ts does it: each works its order for so many game minutes. */
-async function play(t: { mock: { method: any } }, dir: string, agent: string, o: { minutes: number; act: (n: number, prompt: string) => Act; chests?: () => Chest[]; memory?: Memory; /** Called whenever time passes, with the game minute. */ each?: (min: number) => void }) {
+async function play(t: { mock: { method: any } }, dir: string, agent: string, o: { minutes: number; act: (n: number, prompt: string) => Act; chests?: () => Chest[]; memory?: Memory; /** With the team, as with --team: board messages reach the driver. */ team?: boolean; /** Called whenever time passes, with the game minute. */ each?: (min: number) => void }) {
   const T0 = Date.now(), ac = new AbortController(), memory = o.memory ?? new Memory(), events: BoardEvent[] = [];
   let ms = T0;
   t.mock.method(Date, 'now', () => ms);
@@ -40,11 +41,13 @@ async function play(t: { mock: { method: any } }, dir: string, agent: string, o:
     agent, charter, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => tick() }, signal: ac.signal, stay: {}, sleep: pass, away: () => ({ surface: 'vulcanus', aboard: false, text: 'You are on Vulcanus.' }) as any,
     orders: async () => (await board.orders(agent)).map((p) => `${p.id}: ${p.text}`), orderNotes: (id) => (board.read().find((p) => p.id === id)?.notes ?? []).map((x) => x.line),
     orderEnded: (id, claim, text, needs) => board.orderTaskEnded(id, agent, claim, text, needs), orderNeed: (id) => board.need(id, agent),
+    ...(o.team ? { team: new Team({ board, agent, charter, memory, now: () => ms }) } : {}),
     ...(o.chests ? { chests: async () => o.chests!() } : {}), where: async () => ({ x: 0, y: 0 }),
     runOne: async (prompt: string) => {
       if (!/Your task now is this order/.test(prompt)) { await pass(5000); return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: [] }; }
       const a = o.act(tasks.length + 1, prompt), from = (ms - T0) / 60_000;
       await pass((a.s ?? 60) * 1000);
+      if (a.say) await board.message(agent, 'all', a.say, null);
       if (a.bag) memory.remember('inventory', 'me', Object.entries(a.bag).map(([name, count]) => ({ name, count })), { tick: tick(), wall: 0 });
       tasks.push({ prompt, from, to: (ms - T0) / 60_000 });
       if (tasks.length > 60) ac.abort(new Error('too many'));
@@ -291,6 +294,36 @@ test('goes_on is no block: after a task that only looked the order goes on at on
   assert.equal(on.need, undefined);
   assert.equal(on.notes!.length, 1, 'the order stays open with the note');
   assert.match(on.last, /"half of it lies"\. Do not repeat what is done, go on with what is still open\. When all of it/);
+});
+
+const P13775 = 'NOW otto: otto, done confirmed. The ore by the foundries at 100,12 is nearly gone, so build nothing more there. One goal, yours turn after turn: casting-iron over 1,800 a minute at the cell -165,87. Set your 7 foundry there as melters and casters. Board every 15 minutes.';
+/** A game hour of the order of 27 Dec that never rested: each task ends blocked for the same thing, after its note and an own message on the board. lead: he writes of it at that minute. */
+async function hour(t: { mock: { method: any }; diagnostic: (s: string) => void }, lead?: number) {
+  const dir = tmp();
+  try {
+    await orderOf(dir, 'otto', P13775);
+    const id = new Board(dir).read()[0]!.id;
+    let wrote: number | undefined, writing: Promise<unknown> | undefined;
+    const r = await play(t, dir, 'otto', { minutes: 60, team: true, act: (n) => ({ s: 15, did: false, claim: blocked(`board_platform refuses travel: no open order says travel to vulcanus (task ${n})`, 'travel to vulcanus'), say: `Order ${id}: casting-iron is on Vulcanus and I cannot travel there.` }),
+      each: (min) => { if (lead !== undefined && !writing && min >= lead) { wrote = min; writing = new Board(dir).message('lead', 'otto', `${id}: go on with the casting cell`, null); } } });
+    await writing;
+    const gaps = r.tasks.slice(1).map((x, i) => x.from - r.tasks[i]!.to);
+    t.diagnostic(`order turns in the hour: ${r.tasks.length}; gaps ${gaps.map((g) => g.toFixed(1))}`);
+    return { tasks: r.tasks, gaps, wrote };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('the order of 27 Dec, "Board every 15 minutes": the same block rests 1, 2, 5, 10 minutes, the agent\'s own note and board message end none', async (t) => {
+  const { tasks, gaps } = await hour(t);
+  assert.deepEqual(gaps.slice(0, 5).map(Math.round), [1, 2, 5, 10, 10], gaps.join());
+  assert.ok(tasks.length <= 9, `${tasks.length} tasks`);
+});
+
+test('a lead who writes of that order at minute 20 ends its rest, and the rests begin short again', async (t) => {
+  const { tasks, gaps, wrote } = await hour(t, 20);
+  const next = tasks.findIndex((x) => x.from >= wrote!);
+  assert.ok(tasks[next]!.from - wrote! < 1.5, `at ${tasks[next]!.from}, written at ${wrote}`);
+  assert.deepEqual(gaps.slice(next, next + 3).map(Math.round), [1, 2, 5], gaps.join());
 });
 
 test('what came ends the wait once: a second task with the same need is no loop', async (t) => {
