@@ -1,7 +1,7 @@
 // ship_wait: how a stop's conditions read in words, what an edit makes of them, and what the tool refuses before any click.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editStop, groupsOf, planEdit, sameConditions, stopText, type WaitEdit, type WaitWindow } from '../../src/routines/ship-wait.ts';
+import { editStop, groupsOf, leftPaused, planEdit, sameConditions, stopText, type WaitEdit, type WaitWindow } from '../../src/routines/ship-wait.ts';
 import type { Condition } from '../../src/routines/platform-go.ts';
 import { waitEdit, shipWaitTool } from '../../../agent/src/ship-wait-tool.ts';
 import { onlyLooked } from '../../../agent/src/team.ts';
@@ -135,8 +135,28 @@ test('a click that deletes a stop ends the call at once and names the loss', asy
   }
 });
 
-test('set clicks no switch of the thrust', async () => {
-  const f = fakeWindow(), r = await run(f, { do: 'set', group: 1, item: 'calcite' });
-  assert.ok(!f.clicks.some((c) => /^(paused|automatic) /.test(c)), f.clicks.join(', '));
+test('set pauses before the first edit click and sets automatic back after the read-back', async () => {
+  const f = fakeWindow(), r = await run(f, { do: 'set', group: 1, item: 'tungsten-plate', value: 700 });
+  assert.equal(r.error, '');
+  assert.equal(f.clicks[0], 'paused automatic');
+  assert.equal(f.clicks.at(-1), 'automatic paused');
+  assert.ok(f.clicks.slice(1).every((c) => c.endsWith(' paused')), f.clicks.join(', '));
+  assert.equal(f.plan.stops[0]!.conditions[1]!.count, 700);
+  assert.equal(f.plan.automatic, true);
   assert.equal(r.state.held, false);
+});
+
+test('a pause that applies late, after the thrust still read automatic, is reported as LEFT PAUSED', async () => {
+  const f = fakeWindow(), press = f.window.press;
+  let late = async (): Promise<void> => {};
+  f.window.press = async (part) => { if (part === 'paused') late = () => press(part); else await press(part); };
+  const r = await run(f, {});
+  assert.match(r.error, /did not move/);
+  assert.equal(f.plan.automatic, true); // every read of the call saw automatic
+  await late();
+  assert.equal(f.plan.automatic, false);
+  assert.equal(r.state.held, true);
+  const res = leftPaused({ ok: false, platform: 'ship', reason: r.error, line: 'the plan' }, r.state.held);
+  assert.match(res.reason!, /^LEFT PAUSED: ship /);
+  assert.match(res.line!, /^LEFT PAUSED: ship /);
 });

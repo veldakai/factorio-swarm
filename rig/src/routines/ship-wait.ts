@@ -1,6 +1,6 @@
 // ship_wait: reads the wait conditions of a space platform's flight plan from its open hub window and changes one of them as a player does:
-// the number of a condition (item count, fluid, time), a new item-count condition at the end of a stop, a condition removed. While a condition
-// is added or removed an automatic platform is paused, and set back only when the plan reads as meant. Measured on 2.1.28
+// the number of a condition (item count, fluid, time), a new item-count condition at the end of a stop, a condition removed. While the plan is
+// edited an automatic platform is paused, and set back only when the plan reads as meant. Measured on 2.1.28
 // (docs/routines.md, ship_wait).
 import { centre } from '../layout.ts';
 import type { Pos } from '../senses.ts';
@@ -102,8 +102,9 @@ export type WaitWindow = Pick<ReturnType<typeof scheduleWindow>, 'press' | 'row'
   pick: (item: string, press: () => Promise<unknown>, chosen: () => Promise<string | undefined>) => Promise<void>;
 };
 /** The clicks of one edit. After each one that can change the plan the other stops are read again, and a loss ends the call there.
- *  add and remove pause an automatic platform first: a half-made condition (item >= 0) holds at once. held stays true while this
- *  call has left the platform paused. */
+ *  Every edit pauses an automatic platform first: a half-made condition or number (item >= 0) holds at once. held is true from the
+ *  pause click until automatic is read back after the restore; a read of "automatic" after a failed step does not clear it, for the
+ *  pause may still take effect. */
 export async function editStop(w: WaitWindow, was: Plan, e: WaitEdit, planned: { at: number; after: Condition[] }, state: { changed: boolean; held: boolean; plan?: string[] }): Promise<void> {
   const { at, after } = planned, i = e.stop - 1, again = 'Next: call again; when it stays so, tell a person';
   const intact = async (): Promise<Plan> => {
@@ -120,12 +121,11 @@ export async function editStop(w: WaitWindow, was: Plan, e: WaitEdit, planned: {
   };
   const cond = (k: number, part: 'time' | 'item' | 'compare' | 'number' | 'mode' | 'cross') => step(() => w.press({ stop: i, condition: k, part }));
   const thrust = async (automatic: boolean): Promise<void> => {
-    await step(() => w.press(automatic ? 'automatic' : 'paused'));
+    await step(() => { if (!automatic) state.held = true; return w.press(automatic ? 'automatic' : 'paused'); });
     if (!(await w.until(intact, (p) => p.automatic === automatic, 1500)).held) w.refuse(`the switch between automatic and paused thrust did not move. ${again}`);
   };
-  const pause = was.automatic && e.do !== 'set';
   try {
-    if (pause) { state.held = true; await thrust(false); }
+    if (was.automatic) await thrust(false);
     state.changed = true;
     if (e.do === 'set') {
       await cond(at, after[at]!.type === 'time' ? 'time' : 'number');
@@ -150,17 +150,23 @@ export async function editStop(w: WaitWindow, was: Plan, e: WaitEdit, planned: {
       if ((await now())[at]?.count !== want.count) { await cond(at, 'number'); await step(() => w.number(want.count!)); }
     }
     await taken((c) => sameConditions(c, after), 'the plan did not take the change');
-    if (pause) { await thrust(true); state.held = false; }
+    if (was.automatic) { await thrust(true); state.held = false; }
   } catch (err) {
     // A click that deleted something may show only as the next button missing: read once more, without clicking.
     const p = await w.read().catch(() => null), loss = p ? planLoss(was, p, i) : '';
     if (p && loss) {
       state.plan = planTexts(p);
       if (!(err as Error).message.includes(loss)) (err as Error).message = `${loss}. ${(err as Error).message}`;
-    }
-    if (p && pause) state.held = !p.automatic;
-    throw err;
+    }    throw err;
   }
+}
+
+/** A result of a call that left the platform paused says so first, in reason and line. */
+export function leftPaused(res: WaitResult, held: boolean): WaitResult {
+  if (!held) return res;
+  const left = `LEFT PAUSED: ${res.platform} was on automatic, this call paused it and did not see it set back. Check the plan (action look), then set it to automatic (platform_go or a person).`;
+  const { ok: _ok, reason, line: _line, ...rest } = res;
+  return { ok: false, reason: `${left} ${reason ?? ''}`.trim(), line: left, ...rest };
 }
 
 export type WaitHands = ViewHands & Pick<Player, 'wheel' | 'type' | 'until'>;
@@ -191,7 +197,7 @@ export async function shipWait(h: WaitHands, o: { platform?: string; edit?: Wait
     res.after = stopText(stop.planet, edit.after);
     if (o.dryRun || sameConditions(stop.conditions, edit.after)) { res.ok = true; res.changed = false; res.note = o.dryRun ? 'dry run: nothing was clicked in the plan' : 'it reads so already'; return; }
 
-    const underWay = was.automatic && e.do !== 'set' && (await readFlight(h))?.at === null, t0 = Date.now();
+    const underWay = was.automatic && (await readFlight(h))?.at === null, t0 = Date.now();
     await editStop({ press, row, number, read, until, refuse, pick: (item, press, chosen) => pickSignal(h, item, { press, chosen, refuse, tree, open }) }, was, e, edit, state);
     if (underWay) res.note = `the ship was under way: paused for the edit for about ${Math.round((Date.now() - t0) / 1000)} s, it lost speed`;
     res.ok = true;
@@ -201,8 +207,5 @@ export async function shipWait(h: WaitHands, o: { platform?: string; edit?: Wait
   if (state.plan) res.plan = state.plan;
   if (!res.ok && res.changed) res.note = 'the change did not finish: look again (action look). A condition may be left not filled in; remove it with item "unfinished"';
   if (!res.ok && !res.next) res.next = 'action look shows the plan as it is';
-  if (!state.held) return res;
-  const left = `LEFT PAUSED: ${res.platform} was on automatic, this call paused it and did not set it back. Check the plan (action look), then set it to automatic (platform_go or a person).`;
-  const { ok: _ok, reason, line: _line, ...rest } = res;
-  return { ok: false, reason: `${left} ${reason ?? ''}`.trim(), line: left, ...rest };
+  return leftPaused(res, state.held);
 }

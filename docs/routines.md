@@ -2041,14 +2041,12 @@ hub window, from the ground. A stop waits until one of its groups holds; a group
 
 | Guard | What happens |
 |---|---|
-| `add` or `remove` on an automatic platform | thrust is paused before the first click (a half-made condition holds at once) and set to automatic again only when the plan reads as meant. The ship may then leave at once when the new plan holds |
-| The call fails while it has the ship paused | it stays paused; `reason` and `line` begin with `LEFT PAUSED` |
+| `set`, `add` or `remove` on an automatic platform | thrust is paused before the first click (a half-made condition holds at once) and set to automatic again only when the plan reads as meant. The ship may then leave at once when the new plan holds |
+| The call fails after its pause click, before automatic is read back | taken as paused, also when thrust still reads automatic; `reason` and `line` begin with `LEFT PAUSED` |
 | A click removes a stop or changes another one | no further click; `reason` names what was lost, `plan` is the plan as it reads now |
 | The ship is under way | it is paused for the edit too and loses speed; `note` says for how long |
-| `set` | thrust is not touched |
-
 Live checked on a copy of the live save (2.1.28): an `add` of an OR group and its `remove` on a ship waiting over Nauvis. The pause,
-the ship staying and automatic coming back were seen. A failed edit and a lost stop are unit tested only. Not measured: whether
+the ship staying and automatic coming back were seen. A failed edit, a lost stop and the pause for `set` are unit tested only. Not measured: whether
 pausing makes the stop's time condition start anew.
 
 | Not done | Why |
