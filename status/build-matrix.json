@@ -4701,9 +4701,20 @@
         {
           "id": "hub-window-from-gleba-1",
           "title": "Ship tools open the hub window from Gleba (ship_wait, platform_go, orbital_drop)",
+          "state": "done",
+          "changed": "2026-12-28",
+          "note": "live lab check of the zoom-in step",
+          "loadable": true,
+          "loadableAt": "62044471533743147acee11a3172d49b79a2feee"
+        },
+        {
+          "id": "route-pipe-uncharted-1",
+          "title": "route_pipe refuses a visible tile as not charted (juno -170,105 on Fulgora, otto -120,126 on Nauvis)",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "live lab check of the zoom-in step"
+          "note": "reviewing commit 632ab2a7",
+          "loadable": true,
+          "loadableAt": "62044471533743147acee11a3172d49b79a2feee"
         }
       ]
     },

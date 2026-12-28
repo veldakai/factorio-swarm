@@ -2212,3 +2212,5 @@
 {"at":"2026-12-28T08:31:45.115Z","item":"hub-window-from-gleba-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"find why the hub window does not open from Gleba"}
 {"at":"2026-12-28T08:36:56.356Z","item":"hub-window-from-gleba-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 63c89138"}
 {"at":"2026-12-28T08:38:40.665Z","item":"hub-window-from-gleba-1","phase":"fix","agent":"typescript-builder","model":"claude-sonnet-5-6","note":"live lab check of the zoom-in step"}
+{"at":"2026-12-28T09:41:44.222Z","item":"route-pipe-uncharted-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"finding why route_pipe says an end tile is not charted"}
+{"at":"2026-12-28T09:49:19.896Z","item":"route-pipe-uncharted-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing commit 632ab2a7"}
