@@ -23,7 +23,7 @@ import { viewRect } from '../looks.ts';
 import { buildPlan, type PlanEntry, type Problem } from './build-plan.ts';
 import { BELT, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, standing, TAKEN, UNKNOWN, type Built, type Ground, type RouteHands } from './belt-route.ts';
 
-export const SMELTER = { name: 'build_smelter', version: 2 } as const;
+export const SMELTER = { name: 'build_smelter', version: 3 } as const;
 export const MIN_FURNACES = 4;
 export const MAX_FURNACES = 24;
 /** One stone furnace: a plate (or a brick) every 3.2 s. */

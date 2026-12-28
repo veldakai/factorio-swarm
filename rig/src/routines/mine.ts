@@ -22,7 +22,7 @@ import { DRILLS } from '../dry-drills.ts';
 import { loadGameData, type Recipe } from '../gamedata.ts';
 import { shortfall } from '../craft-why.ts';
 
-export const MINE = { name: 'build_mine', version: 3 } as const;
+export const MINE = { name: 'build_mine', version: 4 } as const;
 export const MIN_DRILLS = 4;
 export const MAX_DRILLS = 60;
 /** One electric mining drill: 0.5 ore a second. */

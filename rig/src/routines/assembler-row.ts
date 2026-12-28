@@ -22,7 +22,7 @@ import { brokenSaid, type BrokenBelt } from './belt-guard.ts';
 import { BELT, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, standing, TAKEN, UNKNOWN, type Built, type Ground } from './belt-route.ts';
 import { endOf, lanesAt, nextBelt, type Belt, type BeltEnd, type SmelterHands } from './smelter.ts';
 
-export const ASSEMBLERS = { name: 'build_assemblers', version: 2 } as const;
+export const ASSEMBLERS = { name: 'build_assemblers', version: 3 } as const;
 export const MAX_MACHINES = 12;
 export const MAX_LABS = 10;
 export const MACHINES = ['assembling-machine-1', 'assembling-machine-2'] as const;

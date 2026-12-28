@@ -14,7 +14,7 @@ import { BELT, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, lacking
   type Built, type Ground, type RouteHands } from './belt-route.ts';
 import { coalPatches } from './refuel.ts';
 
-export const COAL_FEED = { name: 'coal_feed', version: 2 } as const;
+export const COAL_FEED = { name: 'coal_feed', version: 3 } as const;
 export const DRILL = 'burner-mining-drill', ARM = 'burner-inserter';
 export const FEED_MAX_SECONDS = 360;
 export const MIN_DRILLS = 2, MAX_DRILLS = 8;

@@ -18,7 +18,7 @@ import { atOnce, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, groun
 import { stepBack } from './fight.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 
-export const LONG_BELT = { name: 'long_belt', version: 2 } as const;
+export const LONG_BELT = { name: 'long_belt', version: 3 } as const;
 /** Longest run, as tiles straight across and down. */
 export const LONG_MAX = 1600;
 /** One call builds this long. */

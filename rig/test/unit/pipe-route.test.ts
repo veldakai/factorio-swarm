@@ -1,6 +1,9 @@
 // Unit: the pipe side of the pure router: long pipe-to-ground pairs, single pipes at ends and corners, facings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { WHAT } from '../../src/routines/pipe-route.ts';
+import { hasLua } from './lua-fake.ts';
 import { groundOf, mark, routeBelt, TAKEN, type Route } from '../../src/routines/belt-route.ts';
 
 const P = (x: number, y: number) => ({ x, y });
@@ -31,4 +34,22 @@ test('a corner is a plain pipe, a wall is passed under, a wall wider than a pair
   const thick = groundOf(-5, -20, 50, 40);
   for (let x = 10; x <= 22; x++) for (let y = -10; y <= 10; y++) mark(thick, P(x, y), TAKEN);
   assert.ok(good(routeBelt(P(0, 0), P(30, 0), thick, { pipe: true, underground: 9 })).turns >= 2);
+});
+
+test('a tile with water_tile only (wetland) is ground in the way, told as water; lava and dry land are not water', { skip: !hasLua }, () => {
+  const read = (...layers: string[]) => execFileSync('lua', ['-'], { encoding: 'utf8', timeout: 10_000, input: `
+helpers = {table_to_json = function(r) return tostring(r.ground) .. ' ' .. tostring(r.water) end}
+local A = {player = 'a1', x = 3, y = 4}
+local has = {${layers.map((l) => `${l} = true`).join(', ')}}
+local tile = {name = 'the-tile', collides_with = function(l) return has[l] == true end}
+local s = {find_entities_filtered = function() return {} end, get_tile = function() return tile end}
+game = {get_player = function() return {surface = s, force = {is_chunk_charted = function() return true end, is_chunk_visible = function() return true end}} end}
+local function read()
+${WHAT}
+end
+io.write(read())` });
+  assert.equal(read('water_tile'), 'the-tile true');
+  assert.equal(read('water_tile', 'player'), 'the-tile true');
+  assert.equal(read('water_tile', 'player', 'lava_tile'), 'the-tile nil');
+  assert.equal(read(), 'nil nil');
 });

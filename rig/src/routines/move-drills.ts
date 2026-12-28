@@ -20,7 +20,7 @@ import { seenSoFar } from '../threats.ts';
 import { BELT, billOf, boxAround, buildParts, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, TAKEN, UNDER, type Built, type Ground, type RouteHands } from './belt-route.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 
-export const MOVE_DRILLS = { name: 'move_drills', version: 1 } as const;
+export const MOVE_DRILLS = { name: 'move_drills', version: 2 } as const;
 export const MOVE_SECONDS = 420;
 /** Ground with less ore than this many minutes of digging under a drill is no place for it. */
 export const MIN_MINUTES = 60;

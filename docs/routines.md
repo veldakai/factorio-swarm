@@ -14,13 +14,13 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_layout` | 4 | robots and hand; unit tests and lab runs (see below) |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 8 | working; unit and live tests pass (see below) |
-| `long_belt` | 2 | working; unit tests pass and live runs over 1000 tiles of natural ground (see [long_belt](#long_belt)) |
-| `route_pipe` | 6 | working; unit and live tests pass (see below) |
-| `build_smelter` | 2 | working; unit and live tests pass (see below) |
-| `build_mine` | 2 | working with electric drills (unit and one live test); big drills: unit tests only, not yet built in a game (see below) |
-| `move_drills` | 1 | working (`build_mine` with `move_empty`); unit and live tests pass on Nauvis and Vulcanus (2.1.28); see [move_drills](#move_drills) |
-| `build_assemblers` | 2 | working; unit and live tests pass (see below) |
-| `coal_feed` | 2 | working; unit and live tests pass (see below) |
+| `long_belt` | 3 | working; unit tests pass and live runs over 1000 tiles of natural ground (see [long_belt](#long_belt)) |
+| `route_pipe` | 7 | working; unit and live tests pass (see below) |
+| `build_smelter` | 3 | working; unit and live tests pass (see below) |
+| `build_mine` | 4 | working with electric drills (unit and one live test); big drills: unit tests only, not yet built in a game (see below) |
+| `move_drills` | 2 | working (`build_mine` with `move_empty`); unit and live tests pass on Nauvis and Vulcanus (2.1.28); see [move_drills](#move_drills) |
+| `build_assemblers` | 3 | working; unit and live tests pass (see below) |
+| `coal_feed` | 3 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 | `clear_nest` | 13 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
@@ -41,7 +41,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 15 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
-| `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
+| `base_layout` | 5 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
 | `kill_demolisher` | 1 | working against a small demolisher with 100 gun turrets, damage 5 and shooting speed 4 (live tested, 2.1.28); medium and big ones are refused; see [kill_demolisher](#kill_demolisher) |

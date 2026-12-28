@@ -16,7 +16,7 @@ import { reservedGround } from './reserved.ts';
 import { mismatch, readSite, settleFront, type Item, type PlanEntry, type Site } from './build-plan.ts';
 import { anchorAt, apartFrom, beltState, BIG_POLE, entryOf, findPlaces, inWorld, keyOf, KIND, lineNext, pipeState, polesBetween, realPlace, runsOf, SAME_PLACE, samePlace, standsOff, L_LAVA, L_BLOCKED, L_GUARDED, L_OUTSIDE, L_UNKNOWN, landAt, linesOf, markClaims, ownRows, pickGroup, place, rivalOf, tilesIn, words, type Base, type Found, type Group, type Land, type Line, type LineRun, type LineState, type PoleAt, type Rock, type Row, type Stage, type Thing } from './base-plan.ts';
 
-export const BASE_LAYOUT = { name: 'base_layout', version: 4 } as const;
+export const BASE_LAYOUT = { name: 'base_layout', version: 5 } as const;
 /** One call's time for building; a call before that ends at a safe point and the next one goes on. */
 export const BASE_SECONDS = 200;
 /** Half side of the land the search looks at, round the point given. */

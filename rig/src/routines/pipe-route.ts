@@ -15,7 +15,7 @@ import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
 import { besideSaid, endsBeside, KIND } from './base-plan.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 
-export const ROUTE_PIPE = { name: 'route_pipe', version: 6 } as const;
+export const ROUTE_PIPE = { name: 'route_pipe', version: 7 } as const;
 export const PIPE_MAX_SECONDS = 240;
 /** Longest run asked for, as tiles straight across and down. */
 export const PIPE_MAX_RUN = 600;
@@ -367,16 +367,18 @@ for _, q in ipairs({{0, -1}, {1, 0}, {0, 1}, {-1, 0}}) do
   for _, t in ipairs(things(x + q[1], y + q[2])) do if t.box then beside[#beside + 1] = t end end
 end
 local tile = s.get_tile(x, y)
-return helpers.table_to_json({on = things(x, y), beside = beside, ground = tile.collides_with('player') and tile.name or nil})`;
+-- shallow water and wetland have water_tile only: a player walks there, nothing is built
+local wet = tile.collides_with('water_tile') and not tile.collides_with('lava_tile')
+return helpers.table_to_json({on = things(x, y), beside = beside, ground = (wet or tile.collides_with('player')) and tile.name or nil, water = wet or nil})`;
 type Stands = { name: string; x: number; y: number; fluid?: string };
 /** The words for what stands on or beside a tile. A read that fails is said, not swallowed. */
 async function whatStands(h: Pick<RouteHands, 'bridge' | 'name'>, t: Pos): Promise<string> {
   const of = (e: Stands) => `${e.name}${e.fluid ? ` holding ${e.fluid}` : ''} at ${e.x},${e.y}`;
   try {
-    const r = await query(h.bridge, WHAT, { player: h.name, x: t.x, y: t.y }) as { on?: unknown; beside?: unknown; ground?: string };
+    const r = await query(h.bridge, WHAT, { player: h.name, x: t.x, y: t.y }) as { on?: unknown; beside?: unknown; ground?: string; water?: boolean };
     const on = listOf<Stands>(r.on)[0], by = listOf<Stands>(r.beside)[0];
     if (on) return of(on);
-    if (r.ground) return `${r.ground} at ${t.x},${t.y}`;
+    if (r.ground) return r.water ? `water (${r.ground}) at ${t.x},${t.y}` : `${r.ground} at ${t.x},${t.y}`;
     if (by) return `${t.x},${t.y}, beside the ${of(by)}`;
     return `${t.x},${t.y} (nothing seen there: uncharted, kept for a ready base, or not to be built on)`;
   } catch (e) {
