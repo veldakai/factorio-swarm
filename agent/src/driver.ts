@@ -718,7 +718,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const carryJob = async (unit = false): Promise<{ id: string; line: string } | undefined> => {
     if (!o.stay || !o.team || killed || o.stay.stopped?.()) return undefined;
     const away = off(), resting = away && !away.aboard ? await restingOrders() : [], left = o.team['board'].leftFar;
-    if (resting.length) left.set(o.agent, (line) => farFrom(line, resting, LEASH_TILES)); else left.delete(o.agent); // away only: the order comes back to where it is
+    const at = resting.length ? restPlace(resting, away!.surface) : undefined; // away only: the order comes back to where it is
+    if (at) left.set(o.agent, (line) => farFrom(line, [`at: ${at.x}, ${at.y}`], LEASH_TILES)); else left.delete(o.agent);
     try { return await o.team.carryJob(!(await awake(await orderTexts())).length && !off()?.aboard && await sideDue() && (unit ? 'unit' : true)); } catch { return undefined; } // the board is busy: the next turn has it
   };
   /** withFirst: the orders too. carry: the project or review as well, for an agent with nothing of its own to do. Ghosts seen somewhere are no job
@@ -947,20 +948,23 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const restBegan = (): boolean => restFrom === turns.tasks;
   /** Whether the last turn away during the current rest did something; unset: none has run. Kept for this run only. */
   let restDid: boolean | undefined;
-  /** Where the agent stood when the current rest began. */
-  let restStood: Pos | undefined;
-  const stoodAt = (): Pos | undefined => o.team?.['board'].positionOf(o.agent);
-  /** The first coordinates a resting order gives on this planet: a planet named in a sentence holds for the places after it. */
+  /** Where the agent stood when the current rest began, and on which planet. */
+  let restStood: (Pos & { surface: string }) | undefined;
+  const stoodAt = (): (Pos & { surface: string }) | undefined => { const board = o.team?.['board'], at = board?.positionOf(o.agent); return at ? { ...at, surface: board!.surface } : undefined; };
+  /** The first coordinates a resting order gives on this planet: a pair belongs to the planet named last before it; in a text that names none, to this one. */
   const placeOfOrder = (orders: string[], here: string): Pos | undefined => orders.map((x) => {
-    let planet = o.orderPlace?.(idOf(x)) ? '' : here; // filed elsewhere: only what the text itself puts here
-    for (const part of textOf(x).split(/(?<=[.!?;])\s+|\n/)) {
-      const named = PLANETS.filter((p) => namesSurface(part, p));
-      if (named.length) planet = named.includes(here) ? here : named[0]!;
-      const [at] = planet === here ? placesIn(part) : [];
-      if (at) return at;
-    }
-    return undefined;
+    // split at the planet names: the odd parts are the names, each even part is what follows one
+    const parts = textOf(x).split(new RegExp(`(?<![\\w-])(${PLANETS.join('|')})(?![\\w-])`, 'i'));
+    if (parts.length === 1) return o.orderPlace?.(idOf(x)) ? undefined : placesIn(parts[0]!)[0]; // filed elsewhere: not of this planet
+    return parts.flatMap((part, i) => (i % 2 === 0 && parts[i - 1]?.toLowerCase() === here ? placesIn(part) : []))[0];
   }).find((at) => !!at);
+  /** The point on this planet a resting order holds the agent to: the order's place here, else where the rest began here; none: no point. */
+  const restPlace = (orders: string[], here: string): Pos | undefined => {
+    const ordered = placeOfOrder(orders, here);
+    if (ordered) return ordered;
+    if (restStood?.surface !== here) restStood = stoodAt(); // another planet's position says nothing here; else fixed for the rest, so the agent does not drift
+    return restStood?.surface === here ? restStood : undefined;
+  };
   /** The orders, when every one of them rests and at least one after a block; else none. */
   const restingOrders = async (): Promise<string[]> => { const orders = await orderTexts(); return (await awake(orders)).length ? [] : orders.filter((x) => pace.blocked(x) && !replaced(orders, x)); };
   const side = new SideTurns();
@@ -1267,7 +1271,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (!chat && !attacked) await sideTook();
       awayFor = here.surface;
       const attack = await o.attack?.line(), orders = await orderTexts(), rest = (await awake(orders)).length ? undefined : await restLine(orders, await gameTick());
-      const from = resting.length ? placeOfOrder(resting, here.surface) ?? (restStood ??= stoodAt()) : undefined; // fixed for the rest, so the agent does not drift
+      const from = resting.length ? restPlace(resting, here.surface) : undefined;
       const near = resting.length ? ` Your order comes back to you: go no farther than ${LEASH_TILES} tiles from ${from ? `${Math.round(from.x * 10) / 10}, ${Math.round(from.y * 10) / 10}` : 'where you stand'}.` : '';
       const r = await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now.${near} Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard ? [] : goals.length ? goals : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
         { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': why } });
