@@ -3690,9 +3690,17 @@
         {
           "id": "recycler-sink-chain-1",
           "title": "Fulgora playbook: surplus goes into a straight chain of recyclers, never a loop",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "playbook section: sinking surplus scrap"
+          "note": "playbooks/fulgora-base.md v5: Surplus: never a lock (chain of recyclers ending in a chest); text only, reviewer skipped, section read by the lead",
+          "loadable": true,
+          "loadableAt": "c12573d6965db0645c2c1849105a2a6dce255422"
+        },
+        {
+          "id": "fulgora-scrap-layout-chain-1",
+          "title": "Layout fulgora-scrap: surplus recyclers in chains ending in chests, no return belt (it locks)",
+          "state": "todo",
+          "changed": "2026-12-28"
         }
       ]
     },
@@ -4689,6 +4697,13 @@
           "state": "doing",
           "changed": "2026-12-24",
           "note": "lab first: does a nest of 35 and 50 fall whole or in parts"
+        },
+        {
+          "id": "hub-window-from-gleba-1",
+          "title": "Ship tools open the hub window from Gleba (ship_wait, platform_go, orbital_drop)",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "live lab check of the zoom-in step"
         }
       ]
     },

@@ -2209,3 +2209,6 @@
 {"at":"2026-12-28T06:54:11.387Z","item":"no-wait-for-own-ok-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ok gate with juno's real texts"}
 {"at":"2026-12-28T06:56:42.811Z","item":"no-wait-for-own-ok-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix review findings: refusal wording, negated enemy words, needLine after accepted ok"}
 {"at":"2026-12-28T07:21:31.674Z","item":"recycler-sink-chain-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"playbook section: sinking surplus scrap"}
+{"at":"2026-12-28T08:31:45.115Z","item":"hub-window-from-gleba-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"find why the hub window does not open from Gleba"}
+{"at":"2026-12-28T08:36:56.356Z","item":"hub-window-from-gleba-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 63c89138"}
+{"at":"2026-12-28T08:38:40.665Z","item":"hub-window-from-gleba-1","phase":"fix","agent":"typescript-builder","model":"claude-sonnet-5-6","note":"live lab check of the zoom-in step"}
