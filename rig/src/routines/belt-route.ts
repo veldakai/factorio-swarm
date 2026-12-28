@@ -272,7 +272,7 @@ function* search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ba
         if (far && far < least && nx >= 0 && ny >= 0 && nx < w && ny < h && cells[ny * w + nx] & (TAKEN | BESIDE)) { least = far; blocked = { x: ground.x + nx, y: ground.y + ny }; }
       }
     }
-    return { ok: false, reason: `no way for a pipe from ${A.x},${A.y} to ${B.x},${B.y}${ground.guarded ? '; the areas of living demolishers in between (red on the map) are not built on' : ''}`, ...(blocked ? { blocked } : {}) };
+    return { ok: false, reason: `no way for a belt from ${A.x},${A.y} to ${B.x},${B.y}${max ? '' : ' on the surface: allow undergrounds'}${ground.guarded ? '; the areas of living demolishers in between (red on the map) are not built on' : ''}`, ...(blocked ? { blocked } : {}) };
   }
   if (last < 0) return { ok: false, reason: `no way for a belt from ${A.x},${A.y} to ${B.x},${B.y}${max ? '' : ' on the surface: allow undergrounds'}${ground.guarded ? '; the areas of living demolishers in between (red on the map) are not built on' : ''}` };
 
