@@ -3736,10 +3736,23 @@
         {
           "id": "order-holds-attention-1",
           "title": "A lead order keeps the agent: no review, project or charter turn while it rests as blocked; proposed-done is not served again",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
           "note": "order holds attention: review fixes",
           "loadable": false
+        },
+        {
+          "id": "duty-under-order-1",
+          "title": "Fall duty and drill duty give no job to an agent whose lead order is open or resting; one board line instead",
+          "state": "todo",
+          "changed": "2026-12-28"
+        },
+        {
+          "id": "gleba-science-cell-1",
+          "title": "Gleba agricultural science cell as a base layout (rig/data/bases/gleba-science-cell.json) with its playbook section",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "gleba science cell layout"
         }
       ]
     },

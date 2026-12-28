@@ -2250,3 +2250,4 @@
 {"at":"2026-12-28T19:46:15.152Z","item":"order-holds-attention-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"lead order holds the agent while it rests"}
 {"at":"2026-12-28T20:06:53.372Z","item":"order-holds-attention-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing landed order-holds-attention-1"}
 {"at":"2026-12-28T20:10:37.081Z","item":"order-holds-attention-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"order holds attention: review fixes"}
+{"at":"2026-12-28T22:55:45.511Z","item":"gleba-science-cell-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"gleba science cell layout"}
