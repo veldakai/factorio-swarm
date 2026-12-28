@@ -26,17 +26,11 @@ export const BLOCK_REST_TICKS = [...ORDER_WAIT_TICKS, ORDER_REST_TICKS];
 /** While every order rests after a block, an agent on another planet that just did something there gets its next such turn this long after it, not at the stand-by pace. */
 export const REST_WORK_MS = 60_000;
 
-/** The work names places, and every one of them is farther than tiles from every place the orders name. Without places on either side nothing is far. */
-export function farFrom(work: string, orders: string[], tiles: number): boolean {
-  const there = placesIn(orders.map(textOf).join('\n')), at = placesIn(work);
-  return !!there.length && !!at.length && at.every((a) => there.every((b) => Math.hypot(a.x - b.x, a.y - b.y) > tiles));
-}
-
 /** So near a place the order names, in tiles, is there. */
 export const THERE_TILES = 5;
 
-/** While an agent holds an open order of the lead that does not rest after a block, all other work together (projects, reviews, charter, rebuild and bring-back jobs, its own
- *  ideas) gets one turn in this time. Attacks, chat, turrets and broken lines keep their place. Kept for this run only. */
+/** While an agent holds an open order of the lead that does not rest after a block, rebuild and bring-back jobs, dry drills and its own ideas together get one turn in
+ *  this time. Attacks, chat, turrets and broken lines keep their place; reviews, projects and goals get none (driver.ts, holds). Kept for this run only. */
 export const SIDE_EVERY_TICKS = ORDER_REST_TICKS;
 export class SideTurns {
   private at: number | undefined;

@@ -423,7 +423,7 @@ test('the tool says it in few words', () => {
   assert.ok(JSON.stringify(spec).length < 1250, String(JSON.stringify(spec).length));
 });
 
-test('a whole run: the rest after a block ends when the robots\' store holds the item, and the prompts meanwhile name what runs out next', { timeout: 60_000 }, async () => {
+test('a whole run: the rest after a block ends when the robots\' store holds the item, and nothing else calls the model meanwhile', { timeout: 60_000 }, async () => {
   const dir = tmp(), boardDir = path.join(dir, 'board'), ctl = new AbortController(), sent: { text: string; tick: number }[] = [];
   try {
     await orderOf(boardDir, 'mira', 'upgrade the furnaces');
@@ -437,12 +437,11 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
     const self = fh.hands.self.bind(fh.hands);
     Object.assign(fh.hands, { self: async () => ({ ...(await self()), tick }), openMap: async () => { map = true; opened.push(tick); return { ok: true, render_mode: 'chart' }; }, closeMap: async () => { map = false; return { ok: true }; } });
     (fh.hands.looks as any).memory = memory; // as in Looks
-    (fh.hands.looks as any).p = { name: 'mira', bridge: { raw: async (q: { code?: string }) => { if (q.code?.includes('get_contents') && !map) quiet++; return { ok: true, result: JSON.stringify({ ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1 }], chests: [], networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'stone-brick', count: bricks }] }] }) }; } } };
+    (fh.hands.looks as any).p = { name: 'mira', bridge: { raw: async (q: { code?: string }) => { if (q.code?.includes('get_contents') && !map) quiet++; // the bricks come in the fourth rest, the first long one (10 minutes)
+      const last = orders()[3]; if (last && tick > last.tick + 6000) bricks = 400; return { ok: true, result: JSON.stringify({ ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1 }], chests: [], networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'stone-brick', count: bricks }] }] }) }; } } };
     const orders = () => sent.filter((x) => /Your task now is this order/.test(x.text));
     const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
       sent.push({ text: JSON.stringify(req.messages[0]), tick });
-      // the bricks come in the fourth rest, the first long one (10 minutes)
-      if (orders().length >= 4 && !/Your task now is this order/.test(sent.at(-1)!.text)) bricks = 400;
       if (orders().length > 4 || sent.length > 200) ctl.abort();
       const r = calls([['finish_task', { status: 'blocked', reason: 'Only 3 of 27 stand.', waits_for: 'stone-brick 400' }]]);
       return { ...r, content: r.content.map((b) => ({ ...b, id: `call${sent.length}` })), model: 'claude-sonnet-5-5' };
@@ -457,7 +456,7 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
     assert.ok(fifth!.tick - fourth!.tick < 30_000, `after ${fifth!.tick - fourth!.tick} ticks`);
     assert.equal(quiet, 0, 'the store is read with the map open only');
     assert.ok(opened.length >= 2 && opened.slice(1).every((x, i) => x - opened[i]! >= 18_000), `the map was opened at ${opened}`);
-    assert.match(sent[1]!.text, /reported blocked.*as soon as 400 stone-brick is there.*2\. what runs out next: steel-plate \(116 made, 283 used a minute\)/);
+    assert.equal(sent.length, orders().length, 'no model call beside the order');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

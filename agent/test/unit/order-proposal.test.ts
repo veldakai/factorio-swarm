@@ -162,9 +162,10 @@ test('after a proposal by board_done the order rests 10 minutes, though the task
   assert.match(prompts[1]!, /is with the lead and the order stays yours/);
 });
 
-test('a finish_task done on a lead order rests the same way', async (t) => {
-  const { tasks, board } = await play(t, 25, () => ({ claim: { status: 'done', reason: 'belt cleared' } }));
-  assert.ok(tasks.length >= 2 && tasks.length <= 3, `tasks at ${tasks}`);
+test('one hour, the lead silent: an order proposed done is never served again, and the waiting goal is given', async (t) => {
+  const { tasks, others, board } = await play(t, 60, () => ({ claim: { status: 'done', reason: 'belt cleared' } }), undefined, undefined, 500);
+  assert.equal(tasks.length, 1, `tasks at ${tasks}`);
+  assert.ok(others.length >= 40, `other turns ${others.length}`);
   assert.equal(board.read()[0]!.closedAt, undefined);
 });
 
@@ -196,18 +197,16 @@ test('one hour, the lead silent: work and blocks with different reasons keep the
 });
 
 test('one hour, the lead silent: the same block after a little work each time backs off all the same', async (t) => {
-  const { tasks, turns } = await play(t, 60, () => ({ claim: BLOCKED }), undefined, undefined, 500);
-  const idle = longestIdle(turns, 60);
-  t.diagnostic(`order turns ${tasks.length}, longest idle ${idle.toFixed(2)} min`);
-  assert.ok(tasks.length <= 10 && idle <= 2, `${tasks.length} turns, longest idle ${idle}`);
+  const { tasks, others } = await play(t, 60, () => ({ claim: BLOCKED }), undefined, undefined, 500);
+  t.diagnostic(`order turns ${tasks.length}, other turns ${others.length}`);
+  assert.ok(tasks.length <= 10 && !others.length, `${tasks.length} turns, ${others.length} other`);
 });
 
-test('one hour, the lead silent: an order that is never met gets at most 9 turns, and other work goes on', async (t) => {
-  const { tasks, others, turns, orderTurns } = await play(t, 60, () => ({ claim: BLOCKED, work: false }), undefined, undefined, 500);
-  const idle = longestIdle(turns, 60);
-  t.diagnostic(`order turns ${tasks.length} at ${tasks.map((x) => x.toFixed(0))} (${orderTurns.length}), other turns ${others.length}, longest idle ${idle.toFixed(2)} min`);
+test('one hour, the lead silent: an order that is never met gets at most 9 turns, and no model call is made beside them', async (t) => {
+  const { tasks, others, orderTurns } = await play(t, 60, () => ({ claim: BLOCKED, work: false }), undefined, undefined, 500);
+  t.diagnostic(`order turns ${tasks.length} at ${tasks.map((x) => x.toFixed(0))} (${orderTurns.length}), other turns ${others.length}`);
   assert.ok(tasks.length <= MOST_NEVER, `order turns ${tasks.length}`);
-  assert.ok(others.length >= 40 && idle <= 2, `other turns ${others.length}, longest idle ${idle}`);
+  assert.equal(others.length, 0);
 });
 
 test('the rest after blocked grows 1, 2, 5, 10 minutes; work sets it back only with another reason', async (t) => {
