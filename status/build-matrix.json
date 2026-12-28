@@ -3584,7 +3584,7 @@
           "title": "An agent always knows which planet it stands on: stated in its own-state text each turn",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "find what otto was told about its own planet, then state it in turn text"
+          "note": "body surface instead of viewed surface in the stand-on text; failed read states no planet"
         }
       ]
     },
