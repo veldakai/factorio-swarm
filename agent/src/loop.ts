@@ -9,6 +9,7 @@ import { FINISH_TOOL, validateInput, type CostedHands, type Hands, type Tool, ty
 import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable, type EndWish, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
 import { withoutFuelLine } from './supply-duty.ts';
+import { okGate } from './needs.ts';
 import { saysUrgent } from './order-watch.ts';
 import { BoardBusy } from './board-file.ts';
 import type { Defence } from './self-defence.ts';
@@ -147,8 +148,12 @@ export async function runTask(o: RunTaskOptions): Promise<Outcome> {
   const clock = activeClock(o.clockTickMs);
   const body = { clean: false };
   let out: Outcome | undefined;
+  const gate = okGate(o.tools, o.maxSteps); // no wait for an ok over what nobody else built
+  o = { ...o, tools: gate.tools };
   try {
-    return out = await runLoop(o, clock, body);
+    out = await runLoop(o, clock, body);
+    if (out.kind === 'done' && out.claim) out.claim = gate.named(out.claim);
+    return out;
   } finally {
     if (out?.kind !== 'done' && !body.clean) await release(o, clock);
     clock.stop();

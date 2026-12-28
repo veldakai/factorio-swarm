@@ -199,6 +199,16 @@ export class Ownership {
       return agent && agent !== this.me && f === surfaceFile(`owned-${agent}.json`, this.surface) ? [{ agent, saved: load(path.join(this.dir, f)) }] : [];
     });
   }
+  /** The other agents with something on record within so many tiles of this spot, on this surface. */
+  builtNear(p: Pos, tiles: number): string[] {
+    return this.others().filter((o) => o.saved.placed.some((r) => Math.hypot(r.x - p.x, r.y - p.y) <= tiles)).map((o) => o.agent);
+  }
+  /** Every other agent that keeps a record, on any surface. */
+  teammates(): string[] {
+    let files: string[] = [];
+    try { files = fs.readdirSync(this.dir); } catch { return []; }
+    return [...new Set(files.flatMap((f) => /^owned-([^@]+)(@.+)?\.json$/.exec(f)?.[1] ?? []))].filter((a) => a !== this.me);
+  }
   /** The agent that placed this entity, when some other agent's record has it. */
   ownerOf(name: string, p: Pos): string | undefined {
     return this.others().find((o) => o.saved.placed.some((r) => r.name === name && near(r, p)))?.agent;

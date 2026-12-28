@@ -10,6 +10,8 @@ export type OwnPlaces = {
   own(name: string | undefined, at: Pos): Promise<boolean>;
   /** A chest much nearer to `from` that holds `item`, or without one what the chest at `at` holds, as words; undefined: none known. */
   nearer(at: Pos, from: Pos, item?: string): Promise<string | undefined>;
+  /** By the records (no look): the other agents that built within so many tiles of these spots, and all agents that keep a record. Absent: no records. */
+  builders?(at: Pos[], tiles: number): { there: string[]; team: string[] };
 };
 
 /** A position this close names the same thing (as look_at allows). */
@@ -29,7 +31,9 @@ export function ownPlaces(o: { agent: string; memory: Memory; tick?: () => Promi
   }));
   const chests = async (): Promise<Chest[]> => (await o.board?.chests(o.agent, (l) => l).catch(() => undefined)) ?? [];
   const written = async (): Promise<Thing[]> => (await o.board?.losses(o.agent, (b) => [...b.list, ...b.anchors, ...b.turrets.map((t) => ({ name: 'gun-turret', x: t.x, y: t.y }))], { read: true }).catch(() => undefined)) ?? [];
+  const records = o.own;
   return {
+    ...(records ? { builders: (at: Pos[], tiles: number) => ({ there: [...new Set(at.flatMap((p) => records.builtNear(p, tiles)))], team: records.teammates() }) } : {}),
     async own(name, at) {
       if (name && (isNatural(name) || ENEMY.test(name))) return false;
       if (name && o.own?.owns(name, at)) return true;

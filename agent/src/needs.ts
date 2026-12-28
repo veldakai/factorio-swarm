@@ -5,6 +5,8 @@
 // Pure rules: the board (board.ts, orderTaskEnded) keeps the need and sends the message.
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Pos } from '../../rig/src/senses.ts';
+import { placesIn } from './store.ts';
+import { FINISH_TOOL, ToolRegistry, type Hands, type PlacedHands, type ToolResult } from './tools.ts';
 import { CHEST_TICKS, namedItems, type Chest } from './chests.ts';
 import type { FinishClaim } from './loop.ts';
 import { causesOf, LACKS, missingIn, RAW, sameReason, sameThing } from './order-pace.ts';
@@ -46,6 +48,59 @@ const spaced = (item: string): string => item.replace(/-/g, ' ');
 /** The technologies' names in the game; none when there is no game data. */
 const techNames = (): string[] => { try { return Object.keys(loadGameData().techs); } catch { return []; } };
 const PLACE = /(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/;
+
+/** A spot written as "y 83.5 near x -174", which names no pair. */
+const Y_NEAR_X = /\by\s*(-?\d+(?:\.\d+)?)\s*(?:near|at)\s*x\s*(-?\d+(?:\.\d+)?)/gi;
+const ASKS_OK = /\b(?:an? ok|ok(?:ay)? (?:to|from|for)|okay|permission|approval|allowed|decision)\b|^ok\b/i;
+/** Nests are no build of anyone: only the combat role clears them, and the others ask it (projects.ts howToEnd). */
+const ENEMIES = /\b(?:nests?|spawners?|worms?|biters?|spitters?|pentapods?|demolishers?)\b/i;
+/** A record this near a named spot counts as built there (tiles). */
+const BUILT_TILES = 4;
+/** finish_task is not refused in so many of a task's last steps: it would end with no report. */
+const LAST_STEPS = 2;
+const spotsIn = (text: string): Pos[] => [...placesIn(text), ...[...text.matchAll(Y_NEAR_X)].map((m) => ({ x: Number(m[2]), y: Number(m[1]) }))];
+
+/**
+ * The same tools of one task: finish_task blocked on a place to be cleared, or on an ok, over tiles no other agent is on record for is refused
+ * once; the next call passes. named: the claim as it is kept, with who built at the place when the records name others.
+ */
+export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegistry; named: (claim: FinishClaim) => FinishClaim } {
+  let used = 0, refused = false, built = '';
+  const check = (h: Hands, i: Record<string, unknown>): string | undefined => {
+    const waits = String(i.waits_for ?? '').replace(/"/g, '').trim(), reason = String(i.reason ?? '').trim();
+    built = '';
+    const clear = /^(?:the )?clear\b/i.test(waits);
+    if (i.status !== 'blocked' || !reason || !(clear || ASKS_OK.test(waits || reason)) || ENEMIES.test(`${waits} ${reason}`)) return undefined;
+    const places = (h as PlacedHands).places;
+    const spots = spotsIn(waits).length ? spotsIn(waits) : spotsIn(reason);
+    let at = '';
+    if (spots.length) {
+      const found = places?.builders?.(spots, BUILT_TILES);
+      if (!found) return undefined; // no records to judge by
+      if (found.there.length) { built = found.there.join(' and '); return undefined; }
+      at = `the tiles at ${spots.slice(0, 3).map((p) => `${p.x},${p.y}`).join(' and ')} are`;
+    } else {
+      // no place: only a wait for the ok itself, with nobody else named to give it
+      const kind = waits ? readWaitsFor(waits)?.kind : 'other';
+      const who = ['lead', 'owner', ...(places?.builders?.([], 0).team ?? [])];
+      if (kind !== 'other' || new RegExp(`\\b(?:${who.join('|')})\\b`, 'i').test(`${waits} ${reason}`)) return undefined;
+      at = 'what you would ask an ok for is';
+    }
+    if (refused || used > maxSteps - LAST_STEPS) return undefined;
+    refused = true;
+    return `not ended: ${at} yours (or nobody's on record): take up, move or rebuild them yourself now; you need no ok for your own build. Ask only when the records name another player or agent.`;
+  };
+  const tools = new ToolRegistry();
+  for (const { name } of reg.specs()) {
+    const tool = reg.get(name)!;
+    tools.add({ ...tool, async run(h, i, ...rest): Promise<ToolResult> {
+      used++;
+      const no = name === FINISH_TOOL ? check(h, i) : undefined;
+      return no ? { ok: false, reason: no } : tool.run(h, i, ...rest);
+    } });
+  }
+  return { tools, named: (claim) => (built ? { ...claim, reason: `Built there by ${built}. ${claim.reason}` } : claim) };
+}
 
 /** What waits_for names: a technology, a place, or the first item with the number beside it. Undefined when it is empty. */
 export function readWaitsFor(text: string): Wanted | undefined {
