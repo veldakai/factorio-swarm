@@ -5013,7 +5013,7 @@
         {
           "id": "host-resources-dashboard-1",
           "title": "Grafana: this machine's resource use, GPU first (GPU load, WindowServer, load average, memory pressure, per game client)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
           "note": "host sampler: restart a dead or silent top with back-off, SIGKILL stuck helpers"
         }
