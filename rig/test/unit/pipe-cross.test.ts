@@ -110,3 +110,27 @@ test('an end that is taken says by what, and a dry run lists its tunnels', async
   const d = await layPipe(world(new Map(rowOf(-4, 'water')), new Map(), P(0, 0)).h, { from: P(0, 0), to: P(0, -8), dryRun: true });
   assert.ok(d.ok && d.tunnels?.length === 1 && /^0,-\d to 0,-\d$/.test(d.tunnels[0]!), JSON.stringify(d));
 });
+
+test('an end on an empty pipe joins it', async () => {
+  const w = world(new Map([['0,-8', { fluid: '' }]]), new Map(), P(0, 0));
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -8), build: w.build });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(w.own.has('0,-7'), 'the run comes up to the pipe');
+});
+
+test('an end on a pipe of another fluid is refused with the fluid and what to do', async () => {
+  const w = world(new Map([['0,-8', { fluid: 'water' }]]), new Map(), P(0, 0));
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -8), dryRun: true });
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.match(r.reason, /last tile 0,-8 holds water, this line carries electrolyte: never joined\. Take that pipe up first/);
+});
+
+test('no way between foreign lines: the blocking pipes are named, with a next step', async () => {
+  const walls = new Map<string, string>();
+  for (let n = 2; n <= 11; n++) for (const s of SIDES) walls.set(key(P(s.x * n, -12 + s.y * n)), 'roboport');
+  const ring = SIDES.map((s) => [key(add(P(0, -12), s)), { fluid: 'water' }] as [string, Pipe]);
+  const w = world(new Map(ring), walls, P(0, 0));
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -12), dryRun: true });
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12\. Blocking: (pipe at -?\d+,-?\d+ \(water\)(, )?){1,4}\. Next: take up or move those pieces, or choose another end$/);
+});
