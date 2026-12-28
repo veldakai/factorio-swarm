@@ -3712,9 +3712,9 @@
         {
           "id": "fulgora-cell-layout-1",
           "title": "base_layout: a Fulgora science cell placed in one call (data, default by planet, oil ground, power link)",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2026-12-28",
-          "note": "part B: default base by planet"
+          "note": "part A on branch fulgora-cell-layout-1-a, not landed: base-plan.test.ts:44 expects vulcanus-first first in the base list; needs a one-line edit outside the builder's paths"
         }
       ]
     },

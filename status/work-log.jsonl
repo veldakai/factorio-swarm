@@ -2231,3 +2231,5 @@
 {"at":"2026-12-28T15:44:27.761Z","item":"fulgora-cell-layout-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"part B: default base by planet"}
 {"at":"2026-12-28T15:45:16.902Z","item":"pipe-route-beside-lines-1","phase":"blocked","note":"committed 3c164759, not landed: pipe-resume.test.ts (outside brief) expects the old taken-end refusals; patch ready"}
 {"at":"2026-12-28T15:45:36.197Z","item":"pipe-route-beside-lines-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"finish: resume test expectations, doc line, land"}
+{"at":"2026-12-28T15:50:10.266Z","item":"fulgora-cell-layout-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"part A: cell data and its test"}
+{"at":"2026-12-28T15:51:40.908Z","item":"fulgora-cell-layout-1","phase":"blocked","note":"part A on branch fulgora-cell-layout-1-a, not landed: base-plan.test.ts:44 expects vulcanus-first first in the base list; needs a one-line edit outside the builder's paths"}
