@@ -4710,11 +4710,31 @@
         {
           "id": "route-pipe-uncharted-1",
           "title": "route_pipe refuses a visible tile as not charted (juno -170,105 on Fulgora, otto -120,126 on Nauvis)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
           "note": "reviewing commit 632ab2a7",
           "loadable": true,
-          "loadableAt": "62044471533743147acee11a3172d49b79a2feee"
+          "loadableAt": "fa663bb205f168e30fa05bf6c2843068786ac103"
+        },
+        {
+          "id": "route-tools-name-a-fix-1",
+          "title": "route_pipe and route_belt refusals name a way out (27 of 32 route_pipe calls failed 08:35 to 10:35)",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "pipe-to-ground mouth only; tests for other-fluid filters",
+          "loadable": false
+        },
+        {
+          "id": "no-turns-while-waiting-on-teammate-1",
+          "title": "An agent whose order waits on a named deliverable of a teammate takes no turns until it exists (kit: 40 blocked turns)",
+          "state": "todo",
+          "changed": "2026-12-28"
+        },
+        {
+          "id": "gap-report-unreachable-goods-1",
+          "title": "gap_report flags goods that lie where robots cannot take them (coal in an iron chest cost 43 minutes)",
+          "state": "todo",
+          "changed": "2026-12-28"
         }
       ]
     },
