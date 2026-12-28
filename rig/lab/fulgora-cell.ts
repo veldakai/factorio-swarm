@@ -30,13 +30,19 @@ const lua = async <T>(s: Sample, code: string): Promise<T> => {
   const rcon = await Rcon.connect('127.0.0.1', info.rconPort, info.rconPassword);
   try {
     const out = await rcon.lua(code.replace(/--[^\n]*/g, '').replace(/\n/g, ' '));
-    try { return JSON.parse(out) as T; } catch { throw new Error(`rcon: ${out.slice(0, 300)}`); }
+    try { return JSON.parse(out) as T; } catch { console.log(`rcon: ${out.slice(0, 600)}`); throw new Error('rcon answered no JSON'); }
   } finally { rcon.close(); }
 };
 const tick = (s: Sample) => query(s.b, 'return helpers.table_to_json{tick = game.tick}', { player: s.player });
 
-type Box = { fluid?: string; segment?: number; to: { name: string; x: number; y: number }[] };
+type Box = { fluid?: string; amount?: number; segment?: number; to: { name: string; x: number; y: number }[] };
 type Entity = { name: string; x: number; y: number; direction: number; recipe?: string; network?: number; connected?: boolean; boxes: Box[] };
+/** Holmium-solution and heavy-oil into the two inlets and stone into the electrolyte plant: the game then shows which port each fluid reaches. */
+const FEED = (x: number, y: number) => `local s = game.surfaces.fulgora
+local function at(dx, dy, type) return s.find_entities_filtered{position = {${x} + dx, ${y} + dy}, radius = 0.4, type = type}[1] end
+local south, west, plant = at(0, 2, 'pipe-to-ground'), at(-6, 0, 'pipe-to-ground'), at(-2.5, -0.5, 'assembling-machine')
+local o = {holmium = south.insert_fluid{name = 'holmium-solution', amount = 100}, oil = west.insert_fluid{name = 'heavy-oil', amount = 100}, stone = plant.insert{name = 'stone', count = 10}}
+rcon.print(helpers.table_to_json(o))`;
 /** Everything of the force in a rectangle of Fulgora, with what each fluid box is joined to. */
 const BACK = (x0: number, y0: number, x1: number, y1: number) => `local o = {}
 for _, e in ipairs(game.surfaces.fulgora.find_entities_filtered{area = {{${x0}, ${y0}}, {${x1}, ${y1}}}, force = 'player'}) do
@@ -45,10 +51,11 @@ for _, e in ipairs(game.surfaces.fulgora.find_entities_filtered{area = {{${x0}, 
     if e.type == 'assembling-machine' then local rec = e.get_recipe() r.recipe = rec and rec.name end
     r.network = e.electric_network_id
     if e.prototype.electric_energy_source_prototype then r.connected = e.is_connected_to_electric_network() end
-    for i = 1, #e.fluidbox do
-      local b = {to = {}, segment = e.fluidbox.get_fluid_segment_id(i), fluid = e.fluidbox.get_locked_fluid(i)}
-      for _, c in ipairs(e.fluidbox.get_pipe_connections(i)) do
-        if c.target then local t = c.target.owner b.to[#b.to + 1] = {name = t.name, x = t.position.x, y = t.position.y} end
+    for i = 1, e.fluids_count do
+      local f = e.get_fluid(i)
+      local b = {to = {}, segment = e.get_fluid_segment_id(i), fluid = f and f.name or nil, amount = f and math.floor(f.amount) or nil}
+      for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
+        if c.target then local t = c.target b.to[#b.to + 1] = {name = t.name, x = t.position.x, y = t.position.y} end
       end
       r.boxes[i] = b
     end
@@ -73,7 +80,12 @@ async function build(s: Sample): Promise<void> {
   };
   const common = { base, stage: 'A', group: 'cell' };
   const found = await call('find', { ...common, at: NEAR, find: true });
-  const at = found.places?.[0] as unknown as { x: number; y: number } | undefined;
+  // The free block by the science area first (dry runs), else the best place found.
+  let at: { x: number; y: number } | undefined;
+  for (const p of [{ x: -184.5, y: 93.5 }, { x: -185.5, y: 93.5 }, { x: -184.5, y: 92.5 }]) {
+    if ((await call(`dry run at the free block ${p.x}, ${p.y}`, { ...common, at: p, dryRun: true })).ok) { at = p; break; }
+  }
+  at ??= found.places?.[0];
   if (!at) throw new Error('no place found');
   const area = [at.x - 9, at.y - 7, at.x + 9, at.y + 7] as const;
   job.before = await lua<Entity[]>(s, BACK(...area));
@@ -81,7 +93,8 @@ async function build(s: Sample): Promise<void> {
   await call('dry run', { ...common, at, dryRun: true });
   job.calls.push(await call('build', { ...common, at }));
   if (!job.calls[0]!.finished) job.calls.push(await call('build again', { ...common, at }));
-  await sleep(5000);
+  console.log(`fed: ${JSON.stringify(await lua(s, FEED(Math.floor(at.x) + 0.5, Math.floor(at.y) + 0.5)))}`);
+  await sleep(8000);
   const after = await lua<Entity[]>(s, BACK(...area));
   report(base, at, job.before, after);
   const sub = after.find((e) => e.name === 'substation' && !job.before!.some((b) => b.name === e.name && b.x === e.x && b.y === e.y));
@@ -98,7 +111,7 @@ function report(base: Base, found: { x: number; y: number }, before: Entity[], a
   rows.forEach((r, i) => {
     const e = stood[i], rel = (p: { x: number; y: number }) => `${p.x - at.x},${p.y - at.y}`;
     if (!e) return console.log(`MISSING ${r.name} ${r.x},${r.y}`);
-    const boxes = (Array.isArray(e.boxes) ? e.boxes : []).map((b, n) => `${n + 1}:${b.fluid ?? '-'} seg ${b.segment} [${(Array.isArray(b.to) ? b.to : []).map((t) => `${t.name} ${rel(t)}${mine.has(`${t.x},${t.y}`) ? '' : ' FOREIGN'}`).join('; ')}]`);
+    const boxes = (Array.isArray(e.boxes) ? e.boxes : []).map((b, n) => `${n + 1}:${b.fluid ?? '-'} ${b.amount ?? ''} seg ${b.segment} [${(Array.isArray(b.to) ? b.to : []).map((t) => `${t.name} ${rel(t)}${mine.has(`${t.x},${t.y}`) ? '' : ' FOREIGN'}`).join('; ')}]`);
     console.log(`${r.name} ${r.x},${r.y} dir ${e.direction}${e.recipe ? ` recipe ${e.recipe}` : ''}${e.network !== undefined ? ` net ${e.network}` : ''}${e.connected !== undefined ? ` connected ${e.connected}` : ''} ${boxes.join(' ')}`);
   });
   for (const e of after) for (const b of Array.isArray(e.boxes) ? e.boxes : []) for (const t of Array.isArray(b.to) ? b.to : []) {
@@ -138,7 +151,7 @@ o.surface = P.surface.name o.x = P.position.x o.y = P.position.y rcon.print(help
     const log = fs.readFileSync(path.join(serverDir(s.player), 'server.out'), 'utf8');
     console.log(`desync lines in the server log: ${log.split('\n').filter((l) => /playerDesynced/.test(l)).length}`);
     if (!job.done) throw new Error('base_layout is still running');
-    if (job.error) throw new Error(job.error);
+    if (job.error) { console.log(job.error); throw new Error('base_layout run failed, see above'); }
   }),
 ];
 export default reads;

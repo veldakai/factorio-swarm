@@ -1,6 +1,6 @@
 ---
 name: fulgora-base
-version: 6
+version: 7
 description: "Load when you stand on Fulgora, or pack for it: the first base there step by step, up to electromagnetic science and the silo for the way home; lightning, power for the dark, cargo of three rockets."
 applies: starter-base-60, builder
 ---
@@ -44,8 +44,7 @@ A recycler that cannot drop takes no new input. So its drop tile must always hav
 - accumulator makers.
 - heavy oil and light oil (heavy-oil: offshore-pump on the oil sea, no pumpjack); refined concrete: put 160 iron-stick into the chest at -58.5, 88.5.
 - `mall_cell` electromagnetic-plant at x -87.5, y 52.5, target 4: opened by 50 cast holmium-plate.
-- electromagnetic plants, electrolyte pipes. electrolyte: electromagnetic-plant (no chemical-plant), from stone, heavy-oil, holmium-solution. `look_at` shows which side of a plant takes which fluid: lay pipes from the plant's connection outward.
-- science pack, opened by the first supercapacitor: electrolyte and holmium-solution (both fluid), supercapacitor, accumulator; no light oil (superconductor takes it). Packs lie at -75.5, 72.5.
+- electromagnetic plants, electrolyte pipes, science pack (opened by the first supercapacitor): build them as one cell, `base_layout` fulgora-science-cell, group cell (find true first). Then `route_pipe` holmium-solution to its south inlet and heavy-oil to its west one, and request stone, accumulator and supercapacitor in its requester chests.
 - Before giving a step up over a recipe, `look_recipe`.
 ## D. Power, then home
 - `mall_cell` efficiency-module at x -87.5, y 59.5, target 80. `insert_into` 3 in each drill, recycler, electromagnetic plant and the foundry: 78. Never dark again.

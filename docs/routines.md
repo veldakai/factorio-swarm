@@ -1545,7 +1545,8 @@ A process killed at 8 of 19 parts was followed by a new one that finished the gr
 memory is saved every 5 s: after a kill within that time of the first part the place is known only by `find` near it.
 `baseLayout(hands, {base, stage, group, at, find, dryRun})` (`rig/src/routines/base-layout.ts`, pure part `base-plan.ts`, tool
 `base_layout`) builds a ready base from `rig/data/bases/NAME.json`, one group a call. The first one is
-[the base on Vulcanus](vulcanus.md); the order and the hand work are in the playbook
+[the base on Vulcanus](vulcanus.md), another is the Fulgora science cell (`fulgora-science-cell`, one group,
+12 x 7 tiles); the order and the hand work are in the playbook
 [vulcanus-base](../playbooks/vulcanus-base.md).
 
 An empty `layout` is the base file whose `planet` is the one the body stands on; with several or none for it the call is
@@ -1580,6 +1581,8 @@ refused and names them (all names when there is none).
 | Without an engine of the base on the map looked at the power is `not seen`: neither the group nor the stage is finished, and `next` names a machine to look at | Not seen is not the same as powered |
 | Whether a machine works is told only where its chunk is in sight, as the hover shows it; else `not_in_sight` | The player cannot know it from the map |
 | The search for big poles pauses about every 20 ms of work | On wide land it takes seconds, and the agent has to go on hearing and seeing |
+| Liquid a character can wade through (the oil sea of Fulgora) counts as taken, like water and lava | No building stands on it |
+| A base of one group that makes no power (the science cell) hangs on any line that has a source outside the group (engine, solar panel, accumulator, lightning rod or collector, generator): the nearest such pole within 130 tiles is joined with big poles from the bag | It has no plant of its own, and Fulgora has no engines |
 | Land that is not charted is never proposed | The player cannot know it |
 | A geyser is proposed only when the tile where its pipe begins and the next one are free | A cliff before the pumpjack leaves no way for the pipe |
 | Lines to groups that are only wanted sometimes (`when`) and have no place are left out, and so is a line where two groups meet | There is nothing to lay |
@@ -1611,6 +1614,11 @@ bag has all its machines.
 The place, the power link, the line states and the check of a stage are unit tested (`rig/test/unit/base-layout-stage-d.test.ts`).
 Seen live on stage D set up by script on flattened land (2.1.28): the check with the chemistry remembered a tile off and a coal mine
 94 tiles from the network and out of sight, and the join of that mine. Lines laid by hand and joined were not checked live.
+
+Seen live on a copy of the play save (2.1.28, Fulgora): the land read without a desync, and the science cell of 25 parts
+built in one call in 30 s on the place `find` named first, power linked; holmium-solution and heavy-oil put into its inlets
+reached the right ports and the electrolyte reached the science plant. Packs were not produced. Run it with
+`./swarm lab real-save --run rig/lab/fulgora-cell.ts --only`.
 
 Not handled: moving or turning a layout, fetching items, the lines themselves. In a corner between two slanting cliffs the walk can
 end with `enclosed`, though there is a way out; the same call from another side goes on.
