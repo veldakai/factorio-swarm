@@ -3575,7 +3575,7 @@
           "title": "The rest after a blocked order turn holds: own notes and messages do not end it, same reason three times parks the order",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "find why blocked orders do not rest; fix in order-pace/driver"
+          "note": "fix round 1: report phrases like Board every 15 minutes never travel or ship work"
         }
       ]
     },
