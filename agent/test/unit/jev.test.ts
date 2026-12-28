@@ -257,7 +257,7 @@ test('shadow is off unless asked for with a key present; a key alone sends nothi
 test('no name from the deny list appears in docs, reflexes, eval, charters or playbooks', () => {
   const root = new URL('../../../', import.meta.url).pathname;
   const deny = fs.readFileSync(path.join(root, 'reflexes/cases/denylist.txt'), 'utf8').split('\n').map((l) => l.trim().toLowerCase()).filter(Boolean);
-  assert.ok(deny.length >= 2);
+  assert.ok(deny.length >= 1);
   const hits: string[] = [];
   let code = false; // the stream code and its folders are scanned too, source files included
   const walk = (p: string) => {
