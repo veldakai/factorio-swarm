@@ -48,6 +48,11 @@ function world(uncharted: (t: T) => boolean = () => false) {
     if (at.has(key(t)) || walls.has(key(t)) || machines.some((m) => covers(m, t)) || (!end && port(t))) return '1';
     return !end && [0, 4, 8, 12].some((d) => { const u = add(t, STEP[d]); return at.has(key(u)) && !own.has(key(u)); }) ? '1' : '0';
   }).join(''));
+  /** What stands on a tile, as the WHAT read says it. */
+  const what = (t: T) => {
+    const x = at.get(key(t)), m = machines.find((m) => covers(m, t));
+    return { on: x ? [{ name: x.name, x: t.x, y: t.y, fluid: x.fluid }] : m ? [{ name: m.name, x: t.x, y: t.y }] : walls.has(key(t)) ? [{ name: 'medium-electric-pole', x: t.x, y: t.y }] : {}, beside: {} };
+  };
   let mapOpen = false;
   const h = {
     name: 'a1', looks: { memory: new Memory(), map: async (box: any) => { mapOpen = true; return { ok: true, value: { rect: box } }; } },
@@ -64,6 +69,7 @@ function world(uncharted: (t: T) => boolean = () => false) {
         : code.includes('string.format') ? ground(A)
         : code.includes('e.ghost') || code.includes('c.under') || code.includes("connection_type == 'underground'") ? pieces(A)
         : code.includes('iron(') ? [1, 5]
+        : code.includes('local function things') ? what(P(A.x, A.y))
         : {};
       return { ok: true, result: JSON.stringify(answer) };
     } },
@@ -294,4 +300,19 @@ test('a start wedged in: the way begins at the nearest open end of the line that
 test('six wedged open ends are tried and no more', async () => {
   const w = wedged(6), r = await layPipe(w.h, { from: P(0, 0), to: P(40, 0), build: w.builder(999) });
   assert.ok(!r.ok && /tried 6 open ends/.test(r.reason), JSON.stringify(r));
+});
+
+test('a taken last tile names another end that has a way: a free port, the tile beside a standing pipe, and never another fluid', async () => {
+  const w = world();
+  w.machines.push({ name: 'chemical-plant', x0: 20, y0: -1, x1: 22, y1: 1, conns: [{ at: P(19, 0), fluid: 'water' }] });
+  const port = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
+  assert.match((port as any).reason, /the last tile 21,0 is taken.*Call again with to_x 19.5, to_y 0.5: a free port of the chemical-plant \(water\), and there is a way to it/);
+  w.pipes('water', P(0, 20), P(21, 20));
+  const join = await layPipe(w.h, { from: P(0, 20), to: P(21, 20), dryRun: true });
+  assert.match((join as any).reason, /Call again with to_x 20.5, to_y 20.5: beside it, where a pipe joins its water/);
+  w.pipes('water', P(0, 40));
+  w.pipes('heavy-oil', P(21, 40));
+  const other = await layPipe(w.h, { from: P(0, 40), to: P(21, 40), dryRun: true });
+  assert.match((other as any).reason, /It holds heavy-oil, not water: never joined/);
+  assert.doesNotMatch((other as any).reason, /Call again/);
 });

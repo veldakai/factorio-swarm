@@ -321,7 +321,7 @@ async function whatStands(h: Pick<RouteHands, 'bridge' | 'name'>, t: Pos): Promi
 
 /** Plans from a tile to the other end over land looked at now. own: the standing piece the new way goes on from. crosses: the groups of a
  *  ready base that still need ground it lies on, when no way keeps off it. */
-async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, rules: Pick<RouteOptions, 'first' | 'last'>, own?: Pos): Promise<{ ok: true; route: Route; crosses: string[] } | { ok: false; reason: string }> {
+async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, rules: Pick<RouteOptions, 'first' | 'last'>, own?: Pos): Promise<{ ok: true; route: Route; crosses: string[] } | { ok: false; reason: string; /** The end tile that is taken. */ at?: Pos }> {
   let why = '', stop: Pos | undefined, atEnd = false;
   /** The reason with the tile and thing that stopped the way, and whether a pipe-to-ground was tried. */
   const told = async () => (stop && !why.includes(NOT_CHARTED) ? `${why}; in the way: ${await whatStands(h, stop)}. ${atEnd ? 'No pipe-to-ground was tried: an end tile must be free' : reach ? `Pipe-to-ground pairs (at most ${reach - 1} tiles between the ends) were tried` : 'No pipe-to-ground is known, so none was tried'}` : why);
@@ -343,10 +343,41 @@ async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, rules: Pick<Ro
       why = uncharted(ground, A, B, o) ?? r.reason.replace('a belt', 'a pipe').replace(': allow undergrounds', '');
       stop = r.blocked ?? r.at;
       atEnd = !!r.at;
-      if (r.at && !why.includes(NOT_CHARTED)) return { ok: false, reason: await told() }; // an end that is taken stays taken
+      if (r.at && !why.includes(NOT_CHARTED)) return { ok: false, reason: await told(), at: r.at }; // an end that is taken stays taken
     }
   }
   return { ok: false, reason: await told() };
+}
+
+/** Tiles tried with a plan for another end. */
+const OTHER_ENDS = 3;
+
+/** For an end tile that is taken: another end that has a way, checked by planning it. A machine gives its free ports, anything else the
+ *  free tiles beside it. A tile is free when nothing is seen on it and no connection of another fluid leads there. Empty when none. */
+async function otherEnd(h: RouteHands, w: Pieces, at: Pos, other: Pos, end: 'first' | 'last', fluid: string | undefined, reach: number, line: Map<string, Piece>, own?: Pos): Promise<string> {
+  await lookPipes(h, boxAround([at], 16), w);
+  const on = pieceAt(w, at), machine = on && !isPipe(on) ? on : undefined;
+  if (on && isPipe(on) && on.fluid && fluid && on.fluid !== fluid) return `. It holds ${on.fluid}, not ${fluid}: never joined, end somewhere else`;
+  const tiles = machine ? machine.conns.filter((c) => !c.under).map((c) => ({ t: c.at, want: fluid ?? c.fluid, port: c.fluid }))
+    : DIRS.map((d) => ({ t: { x: at.x + vec(d).x, y: at.y + vec(d).y }, want: fluid ?? (on && isPipe(on) ? on.fluid : undefined), port: undefined }));
+  let tried = 0;
+  for (const { t, want, port } of tiles.filter((c) => !fluid || !c.port || c.port === fluid).sort((a, b) => gap(a.t, other) - gap(b.t, other))) {
+    if (k(t) === k(other) || pieceAt(w, t)) continue;
+    const foreign = [...w.values()].some((p) => p.conns.some((c) => {
+      const theirs = isPipe(p) ? p.fluid : c.fluid;
+      return !c.under && k(c.at) === k(t) && !!theirs && theirs !== want;
+    }));
+    if (foreign) continue;
+    const seen = await query(h.bridge, WHAT, { player: h.name, x: t.x, y: t.y }) as { on?: unknown; beside?: unknown; ground?: string };
+    if (!seen.beside || listOf(seen.on).length || seen.ground) continue;
+    if (++tried > OTHER_ENDS) break;
+    const [A, B] = end === 'first' ? [t, other] : [other, t];
+    if (!(await plan(h, A, B, reach, rulesFor(w, line, A, B, want), own)).ok) continue;
+    const what = machine ? `a free port of the ${machine.name}${port ? ` (${port})` : ''}` : on && isPipe(on) ? `beside it, where a pipe joins its ${on.fluid ?? 'empty line'}` : 'the free tile beside it';
+    const arg = end === 'first' ? 'from' : 'to';
+    return `. Call again with ${arg}_x ${t.x + 0.5}, ${arg}_y ${t.y + 0.5}: ${what}, and there is a way to it`;
+  }
+  return '';
 }
 
 /** The pipe-to-ground pieces of a path that stand without the other end of their pair, by index. */
@@ -458,6 +489,17 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
     };
     const remember = async () => h.looks.memory.remember('route', key, { ...route!, built, fluid, began } satisfies Kept, { tick: (await h.self()).tick, wall: now() });
 
+    /** What to do about a taken end, to go behind the reason. A hint that cannot be worked out is left away: the reason stands. */
+    const hint = async (at: Pos | undefined, A: Pos, B: Pos, /** The standing piece the way goes on from. */ own?: Pos): Promise<string> => {
+      const end = at && k(at) === k(A) ? 'first' : at && k(at) === k(B) ? 'last' : undefined;
+      if (!at || !end) return '';
+      try {
+        return await otherEnd(h, world, at, end === 'first' ? B : A, end, fluid, reach, line, own);
+      } catch (e) {
+        return `. Another end could not be looked for: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    };
+
     /** The standing line as it is now, its path, and a new way where the old one is not free. A reason when it cannot go on. */
     const survey = async (kept: PlanEntry[] | undefined): Promise<string | undefined> => {
       if (kept) {
@@ -481,7 +523,7 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       }
       if (!line.size) {
         const p = await plan(h, A, B, reach, rulesFor(world, line, A, B, fluid));
-        if (!p.ok) return p.reason;
+        if (!p.ok) return p.reason + await hint(p.at, A, B);
         route = p.route; built = 0; crosses = p.crosses.length ? crossesSaid(p.crosses) : undefined;
         return undefined;
       }
@@ -517,7 +559,10 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
         const theirs = open.ends.length && open.lone && !open.lone.mine ? `; ${open.reason}` : '';
         const why = (open.ends.length > 1 ? `${first} (tried ${open.ends.length} open ends of the line)` : first || p.reason) + theirs;
         const hit = kept ? trouble(world, kept, line, 0, kept.length) : undefined;
-        return hit ? `${named(hit)} is across the way and there is none round it: ${why}` : why;
+        // planned from the nearest open end of the standing line, as the next call would
+        const near = open.ends[0];
+        const other = near && p.at && k(p.at) === k(B) ? await hint(p.at, near.start, B, near.tail) : '';
+        return (hit ? `${named(hit)} is across the way and there is none round it: ${why}` : why) + other;
       }
       crosses = p.crosses.length ? crossesSaid(p.crosses) : undefined;
       if (!stood.length) began = end.tail;
