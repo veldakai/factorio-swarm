@@ -2054,8 +2054,8 @@ pausing makes the stop's time condition start anew.
 | Adding to a group that is not the last | the window adds at the end of the list; moving a row needs a drag, not built |
 | Adding or removing a stop, time or fuel conditions | `platform_go` does that |
 
-`platform_go` with stops does not overwrite an edit: see `replace_schedule` under [platform_go](#platform_go). With `stops` empty
-it only starts or pauses.
+A change (not `look`, not `dry_run`) is noted on the team board: `platform_go` then refuses stops that would replace it,
+see `replace_schedule` under [platform_go](#platform_go). With `stops` empty it only looks.
 
 ## platform_go
 
@@ -2072,7 +2072,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship; to leave a planet in `per_minute` of the layout (Vulcanus) 400. A number holds the ship over any planet. One under what the ship needs there is refused without `go_anyway`; in the plan it never lowers a wait then. The answer names the number used, in the field of the same name |
 | `hold` | true: stay longer where it is. `stops` is that one planet with the new wait, `start` is not used, see [Staying longer](#staying-longer-and-turning-round) |
 | `go_anyway` | true: departs now, whatever the table below holds back, also to a planet the ship was not proven for. The planet where it stands named first: it stays there, on automatic, see [Round trips](#round-trips). Only without a thruster it does not. The plan is the safe one all the same: later stops wait. It does not turn a ship between planets |
-| `replace_schedule` | Stops for the same planets that would remove, change or add wait conditions of the plan in force are refused before anything changes, naming up to four (`dry_run` says the same). true: they are written, and the answer lists what changed. A plan that is kept as it is, `hold`, and the repeat of a stopped call are not affected |
+| `replace_schedule` | Once `ship_wait` changed this platform's wait conditions, stops that would replace them are refused before anything changes (also `dry_run` and `hold`), naming up to four, until `platform_go` writes the schedule again. true: they are written and the answer lists them. A ship nobody tuned is written as asked |
 | `turn_round` | true: a ship between planets flies back to the first stop named, see [Staying longer](#staying-longer-and-turning-round) |
 | `dry_run` | only look |
 

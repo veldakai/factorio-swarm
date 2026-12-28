@@ -5,6 +5,35 @@ import { goTool, stopRows } from '../../src/go-tool.ts';
 import { loadPlaybook } from '../../src/playbooks.ts';
 import { loadCharter } from '../../src/goals.ts';
 import { validateInput } from '../../src/tools.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Board } from '../../src/board.ts';
+import { useNests } from '../../src/losses-nests.ts';
+import { Memory } from '../../../rig/src/memory.ts';
+import { shipWaitTool } from '../../src/ship-wait-tool.ts';
+
+test('ship_wait notes a change for platform_go, not a look or a dry run; platform_go reads it and clears it when it wrote', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuned-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const board = new Board(dir), memory = new Memory();
+  useNests(memory, board, 'mira');
+  const h = { looks: { memory, changed: () => {} } } as never;
+  const wait = shipWaitTool((async () => ({ ok: true, platform: 'Rex' })) as never);
+  const call = { platform: '', action: 'set', stop: 1, group: 1, item: 'calcite', comparator: '', value: 5, dry_run: false };
+  for (const more of [{ action: 'look' }, { dry_run: true }]) await wait.run(h, { ...call, ...more });
+  assert.equal(board.tunedShip('Rex'), undefined);
+  await wait.run(h, call);
+  assert.equal(board.tunedShip('Rex')?.by, 'mira');
+  const go = (wrote: boolean) => goTool(undefined, (async (_h: unknown, o: { tuned?: (p: string) => { by: string } | undefined }) => {
+    assert.equal(o.tuned!('Rex')?.by, 'mira');
+    return { ok: true, platform: 'Rex', ...(wrote ? { schedule_written: true } : {}) };
+  }) as never).run(h, { platform: '', stops: [{ planet: 'nauvis' }], start: false, min_magazines: 0, dry_run: false, go_anyway: false });
+  await go(false);
+  assert.ok(board.tunedShip('Rex'));
+  assert.equal('schedule_written' in await go(true), false);
+  assert.equal(board.tunedShip('Rex'), undefined);
+});
 
 test('stops: objects or JSON text, numbers as text, empty fields not given', () => {
   const want = { stops: [{ planet: 'nauvis', wait_seconds: 30 }, { planet: 'vulcanus', item: 'coal', count: 5, requests: true }] };

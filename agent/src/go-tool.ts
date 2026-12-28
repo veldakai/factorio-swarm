@@ -4,6 +4,8 @@ import { platformGo, DEFAULT_WAIT, GO_SECONDS, HUB_MAGAZINES, LOAD_WAIT, PLATFOR
 import { loose, zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 import { markShip, readLaunches } from './launch-record.ts';
+import { nestTeam } from './losses-nests.ts';
+import type { Board } from './board.ts';
 
 const FORM = '{"planet": "vulcanus", "item": "plastic-bar", "count": 2000}';
 const unjson = (v: unknown): unknown => {
@@ -56,7 +58,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       turn_round: zeroWhenMissing(loose({ type: 'boolean', description: 'true: a ship between planets flies back to the first stop named. It pauses for about 8 s, the way so far is lost, a whole crossing costs about 400 magazines. Only if its magazines last for the way back or that way is at most half of the way on.' })),
       hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait, min_magazines counts too. The whole wait of that stop starts anew, over nauvis the long one, and what you add stays for later trips. The rest of the plan stays, start is not used.' })),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
-      replace_schedule: zeroWhenMissing(loose({ type: 'boolean', description: 'true: stops may take away or change wait conditions that are set.' })),
+      replace_schedule: zeroWhenMissing(loose({ type: 'boolean', description: 'true: write the stops although ship_wait tuned the wait conditions since they were last written.' })),
     },
   },
   routine: { name: PLATFORM_GO.name, version: PLATFORM_GO.version },
@@ -70,12 +72,20 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     if (min !== undefined && !(Number.isInteger(min) && min >= 0)) return { ok: false, reason: '"min_magazines" must be a whole number; nothing was changed' };
     try {
       const launched = String(i.start) === 'true' ? readLaunches(h) : [];
+      const board = (h.looks.memory && nestTeam(h.looks.memory))?.board as Partial<Board> | undefined;
       const r = await go(powerHands(h) as unknown as GoHands, {
+        ...(board?.tunedShip ? { tuned: (p: string) => board.tunedShip!(p) } : {}),
         platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.turn_round) === 'true' ? { turnRound: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}), ...(String(i.replace_schedule) === 'true' ? { replaceSchedule: true } : {}), ...(launched.length ? { launched } : {}),
       });
       // A start whose cargo was looked for is done with all that was launched; a ship seen elsewhere with what was launched here.
       const started = r.ok && r.cargo_checked;
       delete r.cargo_checked;
+      const wrote = r.schedule_written;
+      delete r.schedule_written;
+      if (board?.untuneShip && wrote && r.platform) {
+        try { await board.untuneShip(r.platform); }
+        catch (e) { r.note = [r.note, `the mark of the ship_wait change could not be cleared (${(e as Error).message}): call again with replace_schedule true when stops are refused`].filter(Boolean).join('. '); }
+      }
       if (r.platform && (started || r.state)) {
         try { markShip(h, r.platform, started ? undefined : r.at); }
         catch (e) { r.note = [r.note, `the launches for this ship could not be marked (${(e as Error).message})`].filter(Boolean).join('. '); }

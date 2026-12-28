@@ -130,7 +130,8 @@ export const needOf = (ship: Layout | null, asked?: number, anyway = true, trip:
 
 type Eyes = Pick<Player, 'bridge' | 'name'>;
 export type GoHands = ViewHands & Pick<Player, 'type' | 'zoom' | 'wheel'>;
-export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dryRun?: boolean; minMagazines?: number; /** Depart now whatever is missing, also to a planet the ship was not proven for. The plan is the safe one all the same. */ goAnyway?: boolean; /** Only stay longer at the stop where it is: stops holds that one and its new wait. */ hold?: boolean; /** Between planets: fly back to the first stop named, when the magazines last. Without it nothing turns the ship. */ turnRound?: boolean; /** What the team sent up by rocket lately, of every platform. */ launched?: Launched[]; /** Stops may take away or change wait conditions of the plan in force. */ replaceSchedule?: boolean };
+export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dryRun?: boolean; minMagazines?: number; /** Depart now whatever is missing, also to a planet the ship was not proven for. The plan is the safe one all the same. */ goAnyway?: boolean; /** Only stay longer at the stop where it is: stops holds that one and its new wait. */ hold?: boolean; /** Between planets: fly back to the first stop named, when the magazines last. Without it nothing turns the ship. */ turnRound?: boolean; /** What the team sent up by rocket lately, of every platform. */ launched?: Launched[]; /** Who tuned this platform's wait conditions with ship_wait since platform_go last wrote them, and when (ms). Without it stops are written as asked. */ tuned?: (platform: string) => Tuned | undefined; /** Write the stops over conditions that were tuned. */ replaceSchedule?: boolean };
+export type Tuned = { by: string; at: number };
 /** One rocket: the game tick of its launch, the platform and the planet it stood over, and what it carried. */
 export type Launched = { tick: number; platform: string; over: string; items: Record<string, number> };
 /** So long a launch is looked for in the hub. */
@@ -148,7 +149,7 @@ export function notAboard(launched: Launched[], platform: string, at: string, ti
   return Object.entries(sent).filter(([n, k]) => !USED_UP.test(n) && n !== FOUNDATION && !(plates && n === PLATE) && (stock[n] ?? 0) < k).map(([n, k]) => `${stock[n] ?? 0} of ${k} ${n}`);
 }
 export type GoResult = ViewResult & {
-  line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean; /** Set when the launched cargo was looked for in the hub in this call. */ cargo_checked?: boolean;
+  line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean; /** Set when tuned wait conditions were written over (the tool drops the mark of them). */ schedule_written?: boolean; /** Set when the launched cargo was looked for in the hub in this call. */ cargo_checked?: boolean;
   fuel?: number; oxidizer?: number; thrusters?: Ready['thrusters']; turrets?: Ready['turrets']; hub_magazines?: number; /** With start true: what the hub holds, without the ship's critical spares. */ hub_cargo?: Record<string, number>; /** What the hub must hold to leave where it is, as used in this call. */ min_magazines?: number;
   /** The ready layout this ship is, when it is one. */ layout?: string;
   damaged?: string[]; /** What is missing or broken; line, note and reason say whether it holds the platform. */ not_ready?: string[]; note?: string;
@@ -539,18 +540,17 @@ export function templateConditions(s: Stop): Condition[] {
   for (const c of s.counts ?? []) item(c.item, c.sign, c.count);
   return out;
 }
-/** What writing these stops would take from the plan in force: lost or changed conditions, then added ones. Empty when the planets
- *  differ (another plan altogether) or every stop waits for the same. A condition that is not filled in counts for nothing. */
+/** What writing these stops would take from the plan in force: lost or changed conditions, then added ones. Empty when every stop
+ *  waits for the same. A condition that is not filled in counts for nothing. */
 export function conditionLoss(now: { planet: string; conditions: Condition[] }[], stops: Stop[]): string[] {
-  const planets = (l: { planet: string }[]): string => l.map((s) => s.planet).sort().join();
-  if (!now.length || planets(now) !== planets(stops)) return [];
   const value = (c: Condition): number | undefined => (c.type === 'time' ? (c.ticks ?? 0) / 60 : c.count);
   const kind = (c: Condition): string => `${c.type} ${c.item ?? ''} ${c.item ? c.sign : ''}`;
   const word = (c: Condition): string => (c.type === 'time' ? 'time' : c.item ? `${c.item} ${c.sign}` : c.type.replaceAll('_', ' '));
   const num = (c: Condition): string => (c.type === 'time' ? ` ${value(c)} s` : c.item ? ` ${value(c) ?? 0}` : '');
   const lost: string[] = [], added: string[] = [], left = [...stops];
   for (const stop of now) {
-    const want = templateConditions(left.splice(left.findIndex((s) => s.planet === stop.planet), 1)[0]);
+    const at = left.findIndex((s) => s.planet === stop.planet);
+    const want = at < 0 ? [] : templateConditions(left.splice(at, 1)[0]);
     const has = stop.conditions.filter((c) => !openEnd(c)).filter((c) => {
       const k = want.findIndex((w) => kind(w) === kind(c) && value(w) === value(c));
       if (k >= 0) want.splice(k, 1);
@@ -563,11 +563,12 @@ export function conditionLoss(now: { planet: string; conditions: Condition[] }[]
     }
     added.push(...want.map((w) => `${stop.planet} ${word(w)}${num(w)} would be added`));
   }
+  if (now.length) for (const s of left) added.push(...templateConditions(s).map((w) => `${s.planet} ${word(w)}${num(w)} would be added`));
   return [...lost, ...added];
 }
-/** The answer to stops that would take conditions from the plan in force. */
-export const lossRefusal = (loss: string[]): string =>
-  `these stops would replace wait conditions that are set: ${loss.slice(0, 4).join('; ')}${loss.length > 4 ? `; and ${loss.length - 4} more` : ''}. To start the ship without changing the schedule call platform_go with stops [] and start true; to change one condition use ship_wait; to replace the whole schedule on purpose pass replace_schedule true`;
+/** The answer to stops over wait conditions that were tuned with ship_wait. */
+export const lossRefusal = (who: Tuned, loss: string[]): string =>
+  `${who.by} tuned this ship's wait conditions with ship_wait at ${new Date(who.at).toTimeString().slice(0, 5)}; these stops would replace them: ${loss.slice(0, 4).join('; ')}${loss.length > 4 ? `; and ${loss.length - 4} more` : ''}. A waiting ship leaves by itself when one group of its wait conditions is met: ship_wait look shows which condition holds it, ship_wait set changes that one. To replace the whole schedule on purpose call again with replace_schedule: true`;
 /** The stops of a call turned to begin with the one the ship stands at (i, from 0), when it asks for the same planets in the same round; else null. */
 export function sameWay(asked: Stop[], shown: Shown[], i: number): Stop[] | null {
   if (asked.length < 2 || asked.length !== shown.length) return null;
@@ -789,6 +790,8 @@ export const toGo = (f: Flight, target?: string): number | undefined =>
 
 export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   const res: GoResult = { ok: false };
+  /** Who tuned this ship's wait conditions since they were last written. */
+  let tuned: Tuned | undefined;
   const gamble = o.goAnyway === true && o.minMagazines === LOSE_SHIP;
   if (gamble) o = { ...o, minMagazines: undefined }; // the plan keeps its own numbers
   /** Said when the magazines last for the thriftiest flight measured but not for the worst. */
@@ -1198,11 +1201,23 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       refusals.push(`the magazines do not last: ${aboard}, at least ${needed} are needed until it can load again${end && !noSupply(end, need) ? ` over ${end}` : ''} (${way}), it runs dry on the way from ${dry.from} to ${dry.to}; ${send}${wait}. Only to lose the ship on purpose: go_anyway true with min_magazines ${LOSE_SHIP}`);
     };
     decide();
-    /** What this call's stops would take from the conditions in force: nothing when it writes none, or finishes a stopped call. */
-    const loses = async (): Promise<string[]> => (known || cut || !stops.length || o.hold || !flies ? [] : conditionLoss((await readStops(h))?.stops ?? [], place ?? stops));
+    tuned = stops.length ? o.tuned?.(res.platform!) : undefined;
+    /** What this call's stops would take from tuned conditions: nothing when it writes none, or finishes a stopped call. */
+    const loses = async (): Promise<string[]> => {
+      if (!tuned || known || cut || !flies) return [];
+      const now = (await readStops(h))?.stops ?? [];
+      if (!o.hold) return conditionLoss(now, place ?? stops);
+      const i = s.current - 1, p = s.stops[i];
+      return p && now[i] && given[0]?.planet === p.planet ? conditionLoss([now[i]], [holdStop(p, given[0]) ?? p]) : [];
+    };
+    let loss: string[] = [];
+    const keep = async (): Promise<void> => {
+      loss = await loses();
+      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss)}`);
+    };
     const replacedWords = (loss: string[]): string => (loss.length ? `replace_schedule changes these wait conditions: ${loss.join('; ')}` : '');
     if (o.dryRun || (!stops.length && !o.hold)) {
-      const loss = await loses();
+      await keep();
       const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(now.at, leaves ? 'here' : s.automatic && now.at === null ? 'next' : '');
       const goesOn = (held: string[]): boolean => (waitsThere(s, now.at, need) && planHolds(s, ready.hub_magazines, need) && onlyHub(ready, now.at, held, stop)) || waitsFuel(ready, now.at, held, place?.[0]);
       const loose = flies && !asked.length ? say(unsafePlan(s, need, now.at), byClock(s, need, now.at)) : '';
@@ -1216,14 +1231,19 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       res.next = planned ? finish : !flies ? 'this platform cannot fly: name another platform' : say(blind, unknown && ship ? `${unknown}; ${anyway}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
       const short = here && s.automatic && stop.item && (stock[stop.item] ?? 0) < stop.count! ? stop.item : '', asks = short && await readShip(h), why = asks ? whyWaits(asks, short) : '';
       if (why) res.note = say(res.note ?? '', why);
-      if (loss.length) res.note = say(res.note ?? '', o.replaceSchedule ? replacedWords(loss) : `with stops refused: ${lossRefusal(loss)}`);
+      if (loss.length) res.note = say(res.note ?? '', replacedWords(loss));
       if (now.at !== null && s.automatic) res.note = say(res.note ?? '', hangs(now) ? 'the game shows no schedule: the plan was touched while a rocket was loaded for the ship or on its way up, and does not go on by itself. ' + (groups && below.load && wasEmptied(groups.key) ? AGAIN(s.stops.find((x) => x.planet !== now.at)?.planet) : 'The same stops with start true start it') : '') || undefined;
       res.ok = true;
       return;
     }
     if (planned) refuse(`the thruster of this platform is still a ghost, it cannot fly yet; nothing was changed. Next: ${finish}`);
     if (!flies) refuse('this platform has no thruster and cannot fly; nothing was changed. Next: name another platform');
-    if (o.hold) return holdHere(now, s, given[0], given.length, stock, ready.hub_magazines, o.minMagazines || undefined, groups?.key ?? '', cut);
+    if (o.hold) {
+      await keep();
+      await holdHere(now, s, given[0], given.length, stock, ready.hub_magazines, o.minMagazines || undefined, groups?.key ?? '', cut);
+      if (loss.length) res.note = say(res.note ?? '', replacedWords(loss));
+      return;
+    }
     if (unknown && ship && !o.goAnyway) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}, or the same call again: ${anyway}`);
     if (turned) refuse(`${turned}. Nothing was changed`);
     const doneAlready = (): void => {
@@ -1240,11 +1260,6 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (odd) refuse(`${odd}. Nothing was changed`);
     };
     refused();
-    let loss: string[] = [];
-    const keep = async (): Promise<void> => {
-      loss = await loses();
-      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(loss)}`);
-    };
     await keep();
     const gone = o.start && now.at !== null ? notAboard(o.launched ?? [], res.platform!, now.at, below.tick, stock, need.plates) : [];
     if (gone.length) {
@@ -1267,6 +1282,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (repeats()) known = true;
     // Written before the first click, for whoever repeats a call that is stopped now: that it was paused, and where it flew.
     if (groups && (!known || !s.automatic)) recordPaused(groups.key, { on: o.start === true, ...(heads ? { to: heads } : {}), ...stood(s, now.at, cut) });
+    if (tuned && !known) res.schedule_written = true;
     if (!known && ((place && here) || (((arrived && here) || circle) && !broken))) s = await changeHere(i, place ?? stops, places);
     else if (!known) {
       const all = place ?? stops;
@@ -1388,6 +1404,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     // A higher number is one click. Anything else is unfinished for a moment and starts the clock of the stop anew: it is paused meanwhile.
     const pause = s.automatic && (want!.wait_seconds !== undefined || !!longer.requests !== !!p.requests || longer.item !== p.item || (longer.magazines === undefined) !== (p.magazines === undefined) || tally(longer) !== tally(p));
     if (pause) { recordPaused(key, { on: true, hold: true, ...stood(s, place, cut) }); half = true; await setSwitch(false); }
+    if (tuned) res.schedule_written = true;
     await setWaits(i, longer);
     const wants = s.stops.map((x, k) => (k === i ? longer : x)), got = await plan();
     if (!samePlan(got.stops.map((x) => ({ ...x, other: undefined })), wants.map((x) => ({ ...x, other: undefined }))) || got.current !== s.current) refuse(`the plan reads: ${planText(got.stops)}. ${again}`);
