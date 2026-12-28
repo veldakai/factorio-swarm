@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "states": [
     "todo",
     "doing",
@@ -3569,6 +3569,13 @@
           "note": "landed 1ffaa0c..54844a4; reviewed (accept with fixes), brake fix read by the lead, its one-hour counts meet the reviewer's bounds (9, 8, 40); unit tests only",
           "loadable": true,
           "loadableAt": "54844a4d538578f98ea8384aa487d2afc3f8c50c"
+        },
+        {
+          "id": "order-rest-hold-1",
+          "title": "The rest after a blocked order turn holds: own notes and messages do not end it, same reason three times parks the order",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "find why blocked orders do not rest; fix in order-pace/driver"
         }
       ]
     },
@@ -3702,9 +3709,11 @@
         {
           "id": "look-at-fluids-1",
           "title": "look_at names the fluid on every connection; pipe refusals say which fluids would join",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-27",
-          "note": "name fluids per connection in look_at; fluid-mix refusal text"
+          "note": "landed 54844a4..10d6148; lab-copy smoke by the builder (0 desyncs); reviewed: accept with fixes; open: empty pipe held by a segment filter gets the old refusal text, tank wording, clash through an underground pair, route_pipe text",
+          "loadable": true,
+          "loadableAt": "10d6148111d566e158f9a36e24da7ad709b77b3a"
         }
       ]
     },
