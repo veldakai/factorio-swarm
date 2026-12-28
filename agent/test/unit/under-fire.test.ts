@@ -114,7 +114,7 @@ test('one call builds what is calm and leaves the rest: ghosts_left counts what 
   s.w.enemies = WAVE;
   const r = await s.build({ x: -340, y: -40 });
   assert.deepEqual([r.ok, s.w.built, r.ghosts_left, r.next], [true, [{ x: -340, y: -40 }], 0, undefined]);
-  assert.match(r.not_now!, /3 ghosts there wait .*Stay away from there: you are safe where you stand, -340, -30/);
+  assert.match(r.not_now!, /3 ghosts there wait .*Stay away from there: you are safe where you stand, on NAUVIS at -340, -30/);
   s.end();
 });
 

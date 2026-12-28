@@ -93,7 +93,7 @@ test('validateInput checks required, unknown, type, range and enum', () => {
 test('glance shows only what the HUD shows: no inventory, no entities', async () => {
   const { hands, calls } = fakeHands();
   const g = await run('glance', hands);
-  assert.deepEqual(Object.keys(g).sort(), ['cursor', 'health', 'map_open', 'mining', 'ok', 'opened', 'position', 'walking']);
+  assert.deepEqual(Object.keys(g).sort(), ['cursor', 'health', 'map_open', 'mining', 'ok', 'opened', 'position', 'walking', 'you_stand_on']);
   assert.deepEqual(g.position, { x: 1, y: 2 });
   assert.equal(g.map_open, false);
   assert.deepEqual(calls.map((c) => c[0]), ['self']); // no look, no gesture
@@ -182,7 +182,7 @@ test('long look outputs are bounded and say what was left out', async () => {
 
 test('motor tools pass the primitive result through, including {ok: false}', async () => {
   const { hands, calls } = fakeHands({ mine: async () => ({ ok: false, reason: 'not found' }) });
-  assert.deepEqual(await run('walk_to', hands, { x: 3, y: 4 }), { ok: true, position: { x: 3, y: 4 } });
+  assert.deepEqual(await run('walk_to', hands, { x: 3, y: 4 }), { ok: true, position: { x: 3, y: 4 }, you_stand_on: 'NAUVIS' });
   assert.deepEqual(await run('mine', hands, { name: 'tree', x: 1, y: 2 }), { ok: false, reason: 'not found' });
   await run('place', hands, { item: 'iron-chest', x: 5, y: 6 });
   await run('craft', hands, { recipe: 'iron-gear-wheel', count: 2 });

@@ -447,7 +447,7 @@ test('a run in which coded work moves the body: the next step of the model reads
   let x = 0;
   const me = await fakeHands().hands.self();
   const { read } = await teamRun({ steps: 3, hands: { self: async () => ({ ...me, position: { x: (x += 10), y: 0 } }) } });
-  assert.match(read, /You stand at \d+, 0 now, \d+ tiles from where you were; in your bag: nothing changed\./);
+  assert.match(read, /You stand on NAUVIS at \d+, 0 now, \d+ tiles from where you were; in your bag: nothing changed\./);
 });
 
 test('a run: an empty boiler beside an attack is walked to at once when no other burns, else after a minute', async () => {

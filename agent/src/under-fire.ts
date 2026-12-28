@@ -3,6 +3,7 @@
 // the line for open ghosts go by it. It reads what the combat look, the memory and the board have; no look of its own.
 import type { Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { placeOf } from './stand-on.ts';
 import { HOME } from '../../rig/src/place.ts';
 import { CROWD_TILES, moves, pickRefuge, REFUGE_TILES, spot } from '../../rig/src/refuge.ts';
 import type { Pos } from '../../rig/src/senses.ts';
@@ -106,15 +107,15 @@ export async function fireNow(h: Sees, o: { team?: Team; combat?: Combat; kept?:
       if (memory) hold(memory, c.tick, trouble.map((p) => ({ x: p.x, y: p.y, until: Date.now() + (dead && dist(p, dead) < 1 ? DEATH_HOLD_MS - dead.ago : LULL_MS) })));
       const why = [now, dead && `${dead.by === 'you' ? 'you were' : `${dead.by} was`} killed at ${at(dead)} ${Math.max(0, Math.round(dead.ago / 60_000))} min ago`].filter(Boolean).join('; ');
       const minutes = dead ? Math.max(1, Math.ceil((DEATH_HOLD_MS - dead.ago) / 60_000)) : 1, first = things[0]!;
-      return `not now: ${why}. ${things.length} ghost${things.length > 1 ? 's' : ''} there wait${things.length > 1 ? '' : 's'} (${first.name} at ${first.x}, ${first.y}), also when an order names the place. ${waitAt(c, trouble, turrets, nests)}. Go on with other work, call again in ${minutes} min, and report them as waiting, not as done. A single one within reach of where you stand can be set with place`;
+      return `not now: ${why}. ${things.length} ghost${things.length > 1 ? 's' : ''} there wait${things.length > 1 ? '' : 's'} (${first.name} at ${first.x}, ${first.y}), also when an order names the place. ${waitAt(c, trouble, turrets, nests, memory?.surface)}. Go on with other work, call again in ${minutes} min, and report them as waiting, not as done. A single one within reach of where you stand can be set with place`;
     },
   };
 }
 
 /** Where it is safe to stand: here when that is far enough, behind loaded turrets that are not in the fight, else away from the enemy. */
-function waitAt(c: Combat, trouble: Pos[], turrets: Pos[], nests: Pos[]): string {
+function waitAt(c: Combat, trouble: Pos[], turrets: Pos[], nests: Pos[], surface?: string): string {
   const me = c.position, from = (p: Pos, list: Pos[]) => Math.min(...list.map((t) => dist(t, p)));
-  if (from(me, trouble) >= SAFE_TILES) return `Stay away from there: you are safe where you stand, ${at(me)}`;
+  if (from(me, trouble) >= SAFE_TILES) return `Stay away from there: you are safe where you stand, ${placeOf(surface)} at ${at(me)}`;
   const enemy = [...trouble].sort((a, b) => dist(a, me) - dist(b, me))[0]!;
   const calm = [...(c.turrets ?? []).filter((t) => t.loaded), ...turrets].filter((t) => from(t, trouble) > CROWD_TILES && dist(t, me) <= REFUGE_TILES);
   const behind = pickRefuge(c, enemy, { turrets: new Map(calm.map((t) => [spot(t), { x: t.x, y: t.y, tick: c.tick }])), friends: new Map() });

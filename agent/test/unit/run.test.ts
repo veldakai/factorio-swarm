@@ -328,3 +328,16 @@ test('the run wires the science line of the team, with the stock of the robots\'
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('every task says where the agent stands, with the planet', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    const seen: string[] = [];
+    const model = new ScriptedModel([say('all done')]), call = model.call.bind(model);
+    model.call = (...a: Parameters<typeof call>) => { seen.push(JSON.stringify(a)); return call(...a); };
+    await executeRun(args, deps(dir, model).d);
+    assert.match(seen[0]!, /You stand on NAUVIS at 1, 2\./);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

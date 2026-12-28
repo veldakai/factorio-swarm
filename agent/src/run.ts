@@ -112,6 +112,7 @@ import { farLook, fight, type FightHands } from '../../rig/src/routines/fight.ts
 import { isMedium, mediumSeen, readScreen } from '../../rig/src/routines/clear-nest.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { orderFrom, Whereabouts } from './whereabouts.ts';
+import { placeOf } from './stand-on.ts';
 import { onPlace, readPlace, type Place } from '../../rig/src/place.ts';
 import { ownPlaces } from './own-places.ts';
 import { placedByMe, Team, unitsOf, unitText } from './team.ts';
@@ -676,7 +677,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       }
       title = goal.match(/^Your goal (?:now|after that): (.+)$/m)?.[1]?.trim().slice(0, 80) ?? title;
       // Safety net: owed lines the in-task follow-up (loop.ts) did not settle (the task ended on a text reply, a timeout, an error) are settled here, also when runTask throws.
-      const state = [where.home ? await research?.line() : where.away()!.text, goal.startsWith('Combat role') ? undefined : fighter?.besides(), where.aboard ? undefined : planetBookLine(where.place.surface, bookSource)].filter(Boolean).join('\n');
+      // Where the body is, with the planet, in every task (stand-on.ts). Aboard a platform there is no ground position to give.
+      const stand = where.aboard ? undefined : `You stand ${placeOf(where.place.surface, await hands.self().then((s) => s.position, () => undefined))}.`;
+      const state = [stand, where.home ? await research?.line() : where.away()!.text, goal.startsWith('Combat role') ? undefined : fighter?.besides(), where.aboard ? undefined : planetBookLine(where.place.surface, bookSource)].filter(Boolean).join('\n');
       try { return await runTask(taskOpts([supplyFuel?.(), goal, state].filter(Boolean).join('\n'), t, hooks)); }
       finally {
         const owed = ears?.owedText(title);

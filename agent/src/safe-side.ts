@@ -1,6 +1,7 @@
 // Work at a gun turret of a block is done from the side away from where attacks came, and the body keeps magazines for its own gun.
 // Only what this agent saw is used: enemies and alarms of its own screen reads, nests it looked up on the map, what stands round it.
 import type { Memory } from '../../rig/src/memory.ts';
+import { standsOn } from './stand-on.ts';
 import { MAGAZINES } from '../../rig/src/routines/arm.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import { query, type Pos } from '../../rig/src/senses.ts';
@@ -253,7 +254,10 @@ const visits = (memory: Memory): Visits => memory.recall<Visits>(VISITS, 'me', {
 /** Lower waits longer: 0 for a turret never visited with this item. */
 const rank = (seen: Visits, item: string, t: Pos) => seen.find((v) => v.item === item && same(v, t))?.n ?? 0;
 
-const stoodBehind = async (h: Hands, r: ToolResult): Promise<ToolResult> => ({ ...r, stood: 'behind the turrets, away from where attacks come', now_at: (await h.self()).position }) as ToolResult;
+const stoodBehind = async (h: Hands, r: ToolResult): Promise<ToolResult> => {
+  const me = await h.self();
+  return { ...r, stood: 'behind the turrets, away from where attacks come', now_at: me.position, ...standsOn(me.surface) } as ToolResult;
+};
 
 /**
  * Loads the turrets from as few places as reach them all from their own depth or behind. The place behind is tried once: when

@@ -6,6 +6,7 @@
 // full furnaces, and supply(), the final sequence's version of the same supply. A failure is reported to the model, never thrown.
 // State lives in this object: a new process starts with fresh caps.
 import { Memory } from '../../rig/src/memory.ts';
+import { placeOf } from './stand-on.ts';
 import { withThreatsReminder } from './threats-tool.ts';
 import { HELD_BACK } from './trips.ts';
 import { ANSWERED_MS, POSITION_FRESH_MS, type Board, type FuelFact, type Removal, type ShortageBox } from './board.ts';
@@ -2079,7 +2080,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const beltAdvice = fuelRun && handFed >= HAND_FED_MANY && (beltAdviceAt === undefined || tick - beltAdviceAt >= ADVICE_TICKS);
       if (beltAdvice) { beltAdviceAt = tick; bits.push(`${handFed} furnaces and burner drills live on coal that is carried to them, and these walks take a third of your time: end it with one coal belt from the coal drills past the smelters (route_belt, in stretches), then build_smelter on it and electric drills; add no more furnaces that need coal carried`); }
       const line = r.ok
-        ? `${label} (done for you, it walked): ${[...why, ...bits].join('; ')}${fuelRun ? `; the bag now holds about ${r.left} coal` : ''}${where ? `; you stand at ${at(where)}` : ''}.`
+        ? `${label} (done for you, it walked): ${[...why, ...bits].join('; ')}${fuelRun ? `; the bag now holds about ${r.left} coal` : ''}${where ? `; you stand ${placeOf(o.memory.surface)} at ${at(where)}` : ''}.`
         : `${label} failed: ${r.reason}${added ? ` (${bits.join('; ')})` : ''}. ${fuelDue ? `Low: ${names(low)}.` : ''}`;
       return { ran: true, ok: r.ok, ...(watch.length ? { watch: true } : {}), line, detail: { low: low.length, added, took, unreachable: r.unreachable.length, watched: watch.length } };
     } finally {
