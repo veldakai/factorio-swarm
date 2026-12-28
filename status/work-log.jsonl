@@ -2198,3 +2198,5 @@
 {"at":"2026-12-28T05:37:44.491Z","item":"platform-go-keeps-waits-1","phase":"blocked","note":"committed on branch, not landed: stops [] with start true only looks, so the briefed refusal text is untrue"}
 {"at":"2026-12-28T05:37:58.489Z","item":"node-path-survives-update-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 3578a42..7ec54c4"}
 {"at":"2026-12-28T05:39:15.417Z","item":"platform-go-keeps-waits-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"second builder: guard only when ship_wait tuned the schedule"}
+{"at":"2026-12-28T05:47:42.663Z","item":"platform-go-keeps-waits-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing guard range 7ec54c4..9a34f6e"}
+{"at":"2026-12-28T05:49:50.755Z","item":"platform-go-keeps-waits-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"three guard gaps: stopped-call repeat only, hold keeps the mark, record changed ship_wait"}

@@ -3656,7 +3656,9 @@
           "title": "platform_go with stops says that it replaces the ship's schedule and refuses unless asked",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "second builder: guard only when ship_wait tuned the schedule"
+          "note": "three guard gaps: stopped-call repeat only, hold keeps the mark, record changed ship_wait",
+          "loadable": true,
+          "loadableAt": "9a34f6eb85313940dade521faf63d2ea2b0efb6c"
         },
         {
           "id": "node-path-survives-update-1",
