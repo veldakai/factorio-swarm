@@ -3602,7 +3602,7 @@
           "title": "route_pipe crosses foreign pipe rows by underground pairs and names what blocks it",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "route_pipe: tunnel across foreign pipes, name the blocker"
+          "note": "reviewing pipe crossing: fluid mixing risk"
         },
         {
           "id": "order-withdrawn-text-1",
