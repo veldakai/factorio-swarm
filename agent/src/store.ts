@@ -70,8 +70,19 @@ export const PLAIN_CHEST = /^(wooden|iron|steel)-chest$/;
 export const inStore = (v: RobotView, item: string): number => v.networks.reduce((s, n) => s + holds(n, item), 0);
 /** Numbers that count lines or steps of an order are no places. */
 const COUNTED = /\b(?:(?:line|step)\s+\d+|(?:lines|steps)\s+\d+(?:\s*(?:,|and|to|-)\s*\d+)*)\b/gi;
+/** Clock times, so that a list of them is no place. */
+const CLOCK = /\b\d{1,2}:\d{2}(?::\d{2})?(?!\d)/g;
+/** A number written like 2,000. A signed or decimal one is a coordinate. */
+const THOUSANDS = /(?<![-\d.])\d{1,3}(?:,\d{3})+(?!\d|\.\d)/g;
+const GOODS = 'calcite|plates?|ore|coal|stone|science|packs?';
+/** What stands after a count, or before it. */
+const UNIT_AFTER = new RegExp(`^(?:[kM]\\b|\\s*(?:[kMG]W\\b|/\\s*min\\b|(?:a|per) minute\\b|(?:${GOODS})\\b))`, 'i');
+const COUNT_BEFORE = new RegExp(`(?:\\b(?:${GOODS})|[<>≤≥]=?)\\s*$`, 'i');
+/** 115,110 is a place, as coordinates are often written so. It is a count with a group that starts with 0 (no coordinate does), with two commas, or beside a unit, goods or a comparison sign. */
+const uncounted = (m: string, at: number, text: string): string =>
+  /,0|,.*,/.test(m) || UNIT_AFTER.test(text.slice(at + m.length)) || COUNT_BEFORE.test(text.slice(0, at)) ? ';' : m;
 /** The places a text gives as x, y. */
-export const placesIn = (text: string): Pos[] => [...text.replace(COUNTED, ' ').matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+export const placesIn = (text: string): Pos[] => [...text.replace(COUNTED, ' ').replace(CLOCK, ';').replace(THOUSANDS, uncounted).matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
 /** The networks whose logistic robots come to one of these places: it lies in the logistic square of a roboport of theirs that is not known to be off. */
 export function netsAt(v: RobotView, places: Pos[]): Net[] {
   const ids = new Set(v.ports.filter((p) => p.on !== false && places.some((q) => Math.abs(p.position.x - q.x) <= p.logistic && Math.abs(p.position.y - q.y) <= p.logistic)).map((p) => p.network));

@@ -191,3 +191,12 @@ test('places are read from a text; the numbers of its lines and steps are none',
   assert.deepEqual(placesIn('lines 2, 3, 4 and steps 3 to 7 are open'), []);
   assert.deepEqual(placesIn('line 2, 78,57 needs power'), [{ x: 78, y: 57 }]);
 });
+
+test('counts and clock times in an order are no places', () => {
+  for (const text of ['calcite 2,000', '1,089', '2,000', '12,000 plates', '3,429k', '3,429k iron', '05:08, 05:09', '05:40 UTC', 'at 05:40, 06:10 and 07:00',
+    '115,110 calcite', '150,250 plates', '300,500 a minute', '120,500k', '250,300 MW', 'calcite 115,110', 'ore > 115,110', '>= 200,500', '1,234,567'])
+    assert.deepEqual(placesIn(text), [], text);
+  const keep: [string, number, number][] = [['7,8', 7, 8], ['115,110', 115, 110], ['-155,115', -155, 115], ['70.5,110.5', 70.5, 110.5], ['100.5, 12.5', 100.5, 12.5], ['-216,88', -216, 88],
+    ['x -200 to -190, y 74', -190, 74], ['470,-120', 470, -120], ['360.5,-124.5', 360.5, -124.5], ['at 115,110 by 05:40', 115, 110]];
+  for (const [text, x, y] of keep) assert.deepEqual(placesIn(text), [{ x, y }], text);
+});
