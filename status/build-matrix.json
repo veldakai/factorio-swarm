@@ -3679,9 +3679,11 @@
         {
           "id": "goes-on-in-place-1",
           "title": "goes_on does not start a chain of empty turns; an empty waits_for is empty",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "waits 1 then 2 min; changed numbers posted"
+          "note": "goes_on without work waits 60 s then 120 s at most, changed numbers still posted, quote-only waits_for is empty; reviewed, fix spot-checked from the diff",
+          "loadable": true,
+          "loadableAt": "cecff781b398c18a4f384f18359494188dbfe7cd"
         }
       ]
     },
