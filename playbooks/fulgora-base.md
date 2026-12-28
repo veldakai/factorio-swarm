@@ -1,6 +1,6 @@
 ---
 name: fulgora-base
-version: 5
+version: 6
 description: "Load when you stand on Fulgora, or pack for it: the first base there step by step, up to electromagnetic science and the silo for the way home; lightning, power for the dark, cargo of three rockets."
 applies: starter-base-60, builder
 ---
@@ -15,7 +15,7 @@ Three layouts for `build_layout`: `fulgora-start`, `fulgora-scrap`, `fulgora-sci
 - Rocket 2: 6 big-mining-drill, 1 foundry, 10 construction-robot, 14 logistic-robot.
 - Rocket 3: 200 electric-engine-unit, 200 steel-plate.
 
-All else comes out of scrap. **Every load**: as soon as the ship is overhead, `orbital_drop` each kind, count 0. The ship stays 15 minutes at most and leaves at once at 440 magazines. Then `take_from` the pods within 15 tiles of 0, 0, or the cargo-landing-pad at -60, 62 once it stands.
+All else comes out of scrap. Fulgora needs its own mall (playbook mall), fed from the sort chests. **Every load**: as soon as the ship is overhead, `orbital_drop` each kind, count 0. The ship stays 15 minutes at most and leaves at once at 440 magazines. Then `take_from` the pods within 15 tiles of 0, 0, or the cargo-landing-pad at -60, 62 once it stands.
 ## A. The first hour, alone, with rocket 1
 1. `drop_to_planet`, then bring down rocket 1, the parts of the rods first: steel-plate, copper-cable, stone-brick.
 2. `craft` lightning-rod 5 (25 s). After a storm `walk_to` -57, 86 (20 s, the only way in).

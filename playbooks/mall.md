@@ -1,13 +1,18 @@
 ---
 name: mall
-version: 8
-description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand.
+version: 9
+description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand, and on any planet when a part is missing.
 applies: starter-base-60, builder
 ---
 # Mall
 
 The mall is the part of the factory that makes what the factory is built from: belts, inserters, poles, assembling
 machines, drills, turrets, magazines, pipes, furnaces. It ends hand-crafting. Later, construction bots draw from it.
+
+## One mall per planet and per robot network
+Items do not cross space or water by themselves. A part is missing and no cell on your network makes it: build the
+cell there (`mall_cell`, in a roboport's square; playbook robots) from what the planet gives, and say in chat where
+it stands. Craft by hand only the first few that build the cell. "No mall in reach" means: start one.
 
 ## Rules
 - Build it early: right after the first plates by machine, before widening science.

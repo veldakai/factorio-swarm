@@ -1,6 +1,6 @@
 ---
 name: gleba-base
-version: 3
+version: 4
 description: "Load when you stand on Gleba, or pack for it: the first base there step by step, from rocket loads and landing to agricultural science made by machines and shipped home; a cell for build_plan, what rots, pentapods, usual faults."
 applies: starter-base-60, builder
 ---
@@ -17,12 +17,13 @@ Make little, use it at once, burn the rest.
 
 - Rockets 1 and 2 fly together. `craft` the rest there. Short of iron: smelt the 45 or so iron-ore of an iron-stromatolite.
 - Rocket 3: once you have mined a copper-stromatolite. Then four for the silo: 1000 steel-plate, 200 electric-engine-unit, 200 processing-unit, 100 iron-plate, 2 assembling-machine-2, 1 electric-furnace.
-- On the way: as for Fulgora in playbook ship-flight (800 magazines, spare thruster, second stop `nauvis`). `platform_go` refuses the first flight without `go_anyway`: the lead decides.
+- On the way: as Fulgora in playbook ship-flight (800 magazines, spare thruster, second stop `nauvis`). `platform_go` refuses the first flight without `go_anyway`: the lead decides.
 - **Every load**: ship overhead, `orbital_drop` each kind, count 0, then `take_from` the pods near 0, 0.
 ## The land
 - No iron, copper, coal or oil in the ground. Hills have stone and carry buildings; soil and nests lie in the wetland, which takes landfill first.
+- Own mall: playbook mall.
 - On the map yumako soil is yellow, jellynut soil magenta; `look_around` lists yumako-tree and jellystem.
-- From 0, 0: stone about 55 tiles off, yumako soil 215, jellynut soil 215 **on nearly the opposite side**, on the side of the stone. A small nest 145 off, some 25 degrees beside the way to the jellynut; big nests from 285.
+- From 0, 0: stone about 55 tiles off, yumako soil 215, jellynut soil 215 **on nearly the opposite side**, on the side of the stone. A small nest 145 off, 25 degrees beside the way to the jellynut; big nests from 285.
 - Build near the stone, within 20 tiles of water (`look_shore`), 150 or more from any big nest (`look_threats`).
 ## What unlocks what
 No packs: `look_technologies` shows these under by_action.

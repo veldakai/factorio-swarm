@@ -1,6 +1,6 @@
 ---
 name: vulcanus-base
-version: 12
+version: 13
 description: "Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, plastic (a small group or a block of 60 to 180 a minute), structures and rocket fuel from Vulcanus coal, where not to build (demolishers, lava), and where the cargo lists are."
 applies: starter-base-60, builder
 ---
@@ -12,6 +12,7 @@ applies: starter-base-60, builder
 3. The same group at that place, `dry_run` true: what is in the way, what is missing.
 4. `dry_run` false: it builds what the bag has parts for. Do what `next` says, then the same call again; x 0, y 0 is the place it has, also after a restart in the middle of a call.
 5. Do the hand work that `next` names. Lay its `lines` with `route_belt` and `route_pipe`, the ends exactly as given. Carry a big pole for every 25 tiles: with them it joins a group to the network. `stage` with `group` "" checks the whole stage: do its `next` until it is finished.
+- Vulcanus needs its own mall (playbook mall), fed from the block's chests.
 ## Hand work: rocks, ash trees, calcite
 - `gather` collects them in bulk: resource "calcite", "rock" (volcanic rocks: tungsten ore, iron and copper ore, stone) or "ash-tree" (2 carbon each). Call it again until the bag has the carbon and ore of the table below.
 - It finds rocks and ash trees on the screen and on the charted map. When it finds none: walk on 100 tiles over free land, which charts more, then `gather` again there.

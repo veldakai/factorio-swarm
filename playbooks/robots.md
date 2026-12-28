@@ -1,6 +1,6 @@
 ---
 name: robots
-version: 8
+version: 9
 description: Load once construction or logistic robotics is researched, and before building anything with roboports or robots. Parts, where roboports go, construction and repair first, then the mall by logistic chests.
 applies: starter-base-60, builder
 ---
@@ -42,6 +42,8 @@ Settings, requests, filters, recipes and ghosts are done from where you stand: c
 6. `laser_strike`: robots place a block of lasers beside a nest and take it back later (playbook defence). `remove_ghosts` takes ghosts off the map; other deconstruction is still a human's tool.
 
 ## Then the mall by logistic chests: the owner's cell
+
+One mall per planet and per separate robot network: no cell here makes the part, build one here (playbook mall).
 
 `mall_cell` builds it, inside one roboport's 50 x 50; one makes too few: `cells` 3 (`target`: their stock together), for small numbers (limit below). A recipe with one fluid (concrete) too: then lay the pipe with `route_pipe` to the `pipe_tile` it names. By hand copy it exactly, from the middle of the machine:
 
