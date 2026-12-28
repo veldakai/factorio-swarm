@@ -3636,9 +3636,11 @@
         {
           "id": "rest-gives-work-1",
           "title": "An agent whose order rests after a block gets other work of its planet instead of standing by",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "resting place is only where the rest began, not read from order text"
+          "note": "Away agents with a resting order get other work after 60 s; held to where the rest began (150 tiles); far projects not claimed. Five build rounds, last review ACCEPT",
+          "loadable": true,
+          "loadableAt": "3578a42c3a5627a73d45db76a513bcd47f525828"
         },
         {
           "id": "own-tiles-yours-1",
@@ -3648,6 +3650,20 @@
           "note": "landed dffd2fb..01e693e; prompt rule (396 characters): tiles, sides and layout of your own build are yours; reviewer skipped by the lead (one prompt paragraph with its test; rule text read); open: finish_task could refuse a first tile-blocked finish (run.ts:656)",
           "loadable": true,
           "loadableAt": "01e693e0e5aa18d9077012a00dce7c806f7ca81e"
+        },
+        {
+          "id": "platform-go-keeps-waits-1",
+          "title": "platform_go with stops says that it replaces the ship's schedule and refuses unless asked",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "platform_go refuses to replace tuned wait conditions"
+        },
+        {
+          "id": "node-path-survives-update-1",
+          "title": "Supervisor starts children from a Node path that survives a package update",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "resolve the Node binary at each spawn; name the login-check failure"
         }
       ]
     },

@@ -2192,3 +2192,6 @@
 {"at":"2026-12-28T05:14:45.606Z","item":"rest-gives-work-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"placesIn ignores counts and clock times"}
 {"at":"2026-12-28T05:20:07.947Z","item":"rest-gives-work-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of placesIn count fix"}
 {"at":"2026-12-28T05:21:45.298Z","item":"rest-gives-work-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"resting place is only where the rest began, not read from order text"}
+{"at":"2026-12-28T05:27:14.970Z","item":"rest-gives-work-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"final re-review 893e973..3578a42 and whole item"}
+{"at":"2026-12-28T05:31:52.948Z","item":"platform-go-keeps-waits-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"platform_go refuses to replace tuned wait conditions"}
+{"at":"2026-12-28T05:31:53.761Z","item":"node-path-survives-update-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"resolve the Node binary at each spawn; name the login-check failure"}
