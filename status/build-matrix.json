@@ -3714,15 +3714,24 @@
         {
           "id": "fulgora-cell-layout-1",
           "title": "base_layout: a Fulgora science cell placed in one call (data, default by planet, oil ground, power link)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "playbook: coverage, inlets, chest contents; refusal names each base's planet"
+          "note": "review ACCEPT WITH FIXES; text fixes 959084c1 read by the lead, no re-review; lab run passed",
+          "loadable": true,
+          "loadableAt": "38687267c9a89b714f2ff5c03d4d8548ccd3b29b"
         },
         {
           "id": "pipe-route-start-port-1",
           "title": "route_pipe: on resume, refuse a start-tile port set to another fluid unless the line starts from it; doc line on resume",
           "state": "todo",
           "changed": "2026-12-28"
+        },
+        {
+          "id": "pipe-route-fluid-1",
+          "title": "route_pipe: a named fluid lets the line tap and extend standing lines of that fluid",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "route_pipe: optional fluid argument to tap and extend lines of that fluid"
         }
       ]
     },
