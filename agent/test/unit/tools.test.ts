@@ -958,6 +958,7 @@ test('mine says how grown a plant was, looked at before it is gone; other things
 test('route_pipe takes a fluid name, empty for none', () => {
   const s = defaultTools().get('route_pipe')!.input_schema;
   const run = { from_x: 0, from_y: 0, to_x: 1, to_y: 0, dry_run: true, reason: 'r' };
+  assert.equal(validateInput(s, run), null);
   assert.equal(validateInput(s, { ...run, fluid: '' }), null);
   assert.equal(validateInput(s, { ...run, fluid: 'water' }), null);
 });

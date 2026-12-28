@@ -292,7 +292,10 @@ function endRule(w: Pieces, line: Map<string, Piece>, t: Pos, fluid: string | un
     const n = { x: t.x + vec(d).x, y: t.y + vec(d).y }, p = pieceAt(w, n), c = p && connAt(p, t);
     if (!p || !c) continue;
     const theirs = isPipe(p) ? p.fluid : c.fluid;
-    if (!line.has(k(home(p))) && theirs && fluid && theirs !== fluid) rule.tight = true;
+    const out = !line.has(k(home(p)));
+    // with a fluid named, an empty pipe or tank of another line is joined only when it is a lone stub
+    const strange = !!w.tap && !theirs && (isPipe(p) || p.type === 'storage-tank') && !!notStub(w, line, p, fluid);
+    if (out && (strange || (theirs && fluid && theirs !== fluid))) rule.tight = true;
     else rule.dive.push(side === 'first' ? opposite(d) : d);
   }
   return rule;

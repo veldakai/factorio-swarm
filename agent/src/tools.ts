@@ -1569,7 +1569,7 @@ export const routePipeTool = (interrupted?: () => Promise<boolean>): Tool => cha
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first pipe tile.' }, from_y: { type: 'number', description: 'World y of it.' },
     to_x: { type: 'number', description: 'World x of the last pipe tile.' }, to_y: { type: 'number', description: 'World y of it.' },
-    fluid: { type: 'string', description: 'The fluid the line carries, as its name (water, holmium-solution), to tap or extend a standing line of it; empty text for none.' },
+    fluid: zeroWhenMissing({ type: 'string', description: 'The fluid the line carries, as its name (water, holmium-solution), to tap or extend a standing line of it; empty text for none.' } as const),
     dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
   }),
   routine: { name: ROUTE_PIPE.name, version: ROUTE_PIPE.version },

@@ -413,3 +413,15 @@ for (const [what, second, hint] of [['one fluid', 'water', true], ['two fluids',
     assert.equal(/call again with fluid set to it$/.test((r as any).reason), hint, (r as any).reason);
   });
 }
+
+for (const [end, at, beyond] of [['to', TAP.to, P(11, 0)], ['from', TAP.from, P(-1, 0)]] as const) {
+  test(`with the fluid an empty line beside the '${end}' end that leads to another fluid is not joined`, async () => {
+    const w = world();
+    w.pipes(SOL, beyond);
+    for (const dy of [1, 2]) w.at.set(key(P(at.x, dy)), { name: 'pipe', d: 0 });
+    w.machines.push({ name: 'chemical-plant', x0: at.x - 1, y0: 3, x1: at.x + 1, y1: 5, conns: [{ at: P(at.x, 2), fluid: 'light-oil' }] });
+    const r = await layPipe(w.h, { ...TAP, build: w.builder(999) });
+    const built = w.at.get(key(at));
+    assert.ok(r.ok && !r.next && built?.name === 'pipe-to-ground', JSON.stringify([r, built]));
+  });
+}

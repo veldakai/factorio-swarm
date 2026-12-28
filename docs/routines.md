@@ -530,9 +530,10 @@ fluid:
 
 | Standing thing | Treated as |
 |---|---|
-| Pipe, pipe-to-ground, tank or machine port holding or set to that fluid | Of the line: tapped, passed beside, ended on (a pipe-to-ground at its mouth). A start line joined to such a port is extended |
+| Pipe, pipe-to-ground or tank holding or set to that fluid | Of the line: tapped, passed beside, ended on (a pipe-to-ground at its mouth) |
+| Machine port holding or set to that fluid | Ended on, not passed beside. A start line joined to it is extended |
 | Anything of another fluid, and such a port on an end tile | Foreign: never joined, never passed beside with a plain pipe |
-| Empty piece | Of the line only when joined to the start tile, or a lone stub as above |
+| Empty piece | Of the line only when joined to the start tile, or a lone stub as above. Any other one beside an end tile is not joined |
 
 Without `fluid`, a refusal whose named pieces all hold one fluid says to call again with it.
 
