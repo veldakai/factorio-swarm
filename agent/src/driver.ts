@@ -49,7 +49,6 @@ export const MAX_TEAM_WAIT_MS = 10 * 60_000;
 export const WAIT_WORK_AFTER_MS = 30_000;
 /** Tasks one run spends helping a partner's part; after that it waits. */
 export const MAX_HELP_TURNS = 8;
-const PLANETS = ['nauvis', 'vulcanus', 'gleba', 'fulgora', 'aquilo'];
 /** A stage end that has not closed this long after every goal first read done is said once on the board and in a span, with what is open. */
 export const STAGE_BOUND_MS = 6 * 60_000;
 
@@ -718,7 +717,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const carryJob = async (unit = false): Promise<{ id: string; line: string } | undefined> => {
     if (!o.stay || !o.team || killed || o.stay.stopped?.()) return undefined;
     const away = off(), resting = away && !away.aboard ? await restingOrders() : [], left = o.team['board'].leftFar;
-    const at = resting.length ? restPlace(resting, away!.surface) : undefined; // away only: the order comes back to where it is
+    const at = resting.length ? restPlace(away!.surface) : undefined; // away only: the order comes back to where the rest began
     if (at) left.set(o.agent, (line) => farFrom(line, [`at: ${at.x}, ${at.y}`], LEASH_TILES)); else left.delete(o.agent);
     try { return await o.team.carryJob(!(await awake(await orderTexts())).length && !off()?.aboard && await sideDue() && (unit ? 'unit' : true)); } catch { return undefined; } // the board is busy: the next turn has it
   };
@@ -951,20 +950,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** Where the agent stood when the current rest began, and on which planet. */
   let restStood: (Pos & { surface: string }) | undefined;
   const stoodAt = (): (Pos & { surface: string }) | undefined => { const board = o.team?.['board'], at = board?.positionOf(o.agent); return at ? { ...at, surface: board!.surface } : undefined; };
-  /** The first coordinates a resting order gives on this planet: a pair belongs to the planet named last before it; in a text that names none, to this one. */
-  const placeOfOrder = (orders: string[], here: string): Pos | undefined => orders.map((x) => {
-    // split at the planet names: the odd parts are the names, each even part is what follows one
-    const parts = textOf(x).split(new RegExp(`(?<![\\w-])(${PLANETS.join('|')})(?![\\w-])`, 'i'));
-    if (parts.length === 1) return o.orderPlace?.(idOf(x)) ? undefined : placesIn(parts[0]!)[0]; // filed elsewhere: not of this planet
-    return parts.flatMap((part, i) => (i % 2 === 0 && parts[i - 1]?.toLowerCase() === here ? placesIn(part) : []))[0];
-  }).find((at) => !!at);
-  /** The point on this planet a resting order holds the agent to: the order's place here, else where the rest began here; none: no point. */
-  const restPlace = (orders: string[], here: string): Pos | undefined => {
-    const ordered = placeOfOrder(orders, here);
-    if (ordered) return ordered;
-    if (restStood?.surface !== here) restStood = stoodAt(); // another planet's position says nothing here; else fixed for the rest, so the agent does not drift
-    return restStood?.surface === here ? restStood : undefined;
-  };
+  /** The point on this planet a resting agent is held to: where the rest began here, never a place read from the order's text; none: no point. */
+  const restPlace = (here: string): Pos | undefined => (restStood?.surface === here ? restStood : undefined);
   /** The orders, when every one of them rests and at least one after a block; else none. */
   const restingOrders = async (): Promise<string[]> => { const orders = await orderTexts(); return (await awake(orders)).length ? [] : orders.filter((x) => pace.blocked(x) && !replaced(orders, x)); };
   const side = new SideTurns();
@@ -1271,7 +1258,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (!chat && !attacked) await sideTook();
       awayFor = here.surface;
       const attack = await o.attack?.line(), orders = await orderTexts(), rest = (await awake(orders)).length ? undefined : await restLine(orders, await gameTick());
-      const from = resting.length ? restPlace(resting, here.surface) : undefined;
+      const from = resting.length ? restPlace(here.surface) : undefined;
       const near = resting.length ? ` Your order comes back to you: go no farther than ${LEASH_TILES} tiles from ${from ? `${Math.round(from.x * 10) / 10}, ${Math.round(from.y * 10) / 10}` : 'where you stand'}.` : '';
       const r = await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now.${near} Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard ? [] : goals.length ? goals : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
         { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': why } });

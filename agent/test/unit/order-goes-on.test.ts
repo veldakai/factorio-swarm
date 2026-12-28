@@ -727,15 +727,37 @@ const projectAt = async (at: string, surface = 'vulcanus') => {
 };
 const DRILL = 'put a drill at 10.5, 10.5';
 
-test('away, a project far from the places of the resting order is not claimed and a teammate can take it; a near one is taken up', async (t) => {
+/** An order full of counts and of places on other planets and on this one: none of them is the resting place. */
+const COUNTS = 'on NAUVIS at 100.5,12.5 and on VULCANUS at 500.5,600.5: bring calcite 1,155 of 1,500, the store 12,643';
+const saidFrom = (prompt: string) => /tiles from ([^.]*(?:\.\d[^.]*)*)\./.exec(prompt)?.[1];
+
+test('away, the other work of a rest is leashed to where the rest began, whatever places and counts the order gives', async (t) => {
+  for (const order of [COUNTS, DRILL]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rest-work-'));
+    try {
+      const board = new Board(dir, { now: () => Date.now() });
+      board.surface = 'vulcanus';
+      const stand = (x: number) => async () => { await board.standing('mira', { x, y: 44, alive: true }); return []; };
+      const r = await play(t, { orders: [order], place: VULCANUS, minutes: 12, over: () => ({ team: new Team({ board, agent: 'mira', charter }) }),
+        act: (o) => (o ? { ...HELD, end: stand(33) } : { s: 50, steps: 4, did: true, end: stand(400) }) });
+      const said = r.tasks.filter((x) => x.prompt.includes(LOOK)).map((x) => saidFrom(x.prompt));
+      assert.ok(said.length > 3, `${said.length}`);
+      assert.deepEqual([...new Set(said)], ['33, 44'], order);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('away, a project 200 tiles from where the rest began is not claimed and a teammate can take it; one 100 tiles away is taken up', async (t) => {
   assert.ok(farFrom('feed the drill at 161.5, 10.5', [DRILL], 150));
   assert.ok(!farFrom('feed the drill at 160.5, 10.5', [DRILL], 150), 'at the leash is near');
   assert.ok(!farFrom('feed the drill', [DRILL], 150) && !farFrom('at 900, 900', ['put a drill down'], 150), 'no place: nothing is far');
-  for (const [at, taken, order] of [['500.5, 500.5', false, DRILL], ['20.5, 20.5', true, DRILL], ['500.5, 500.5', true, 'on Nauvis put a drill at 10.5, 10.5']] as const) {
+  // the far one stands beside a place the order names, the near one far from it
+  for (const [at, taken, order] of [['233, 44', false, 'on VULCANUS put a drill at 233, 44'], ['133, 44', true, COUNTS]] as const) {
     const s = await projectAt(at);
     try {
       let claimed = false, teammate: string | undefined;
-      const r = await play(t, { orders: [order], place: VULCANUS, minutes: 6, act: (o) => (o ? HELD : { s: 60, steps: 4 }), over: () => ({ team: s.team }),
+      const stand = async () => { await s.board.standing('mira', { x: 33, y: 44, alive: true }); return []; };
+      const r = await play(t, { orders: [order], place: VULCANUS, minutes: 6, act: (o) => (o ? { ...HELD, end: stand } : { s: 60, steps: 4 }), over: () => ({ team: s.team }),
         meanwhile: async (w) => { // looked at during the run: its end releases what mira holds
           claimed ||= s.project().owner === 'mira';
           if (!taken && w.min > 4) teammate ??= (await s.board.carryJob('juno', true))?.id;
@@ -754,34 +776,20 @@ test('at home a resting order leaves projects as they were: a far one is taken u
   } finally { s.end(); }
 });
 
-test('the other work of a rest is leashed to fixed coordinates: the order\'s place on this planet, else where the rest began', async (t) => {
-  for (const [order, from] of [[DRILL, '10.5, 10.5'], ['On Nauvis see 1, 2. Then on Vulcanus put a drill at 7, 8', '7, 8'], ['on NAUVIS at 100.5,12.5 and on VULCANUS at 70.5,110.5', '70.5, 110.5'], ['on NAUVIS at 100.5,12.5 and on VULCANUS, then at 70.5,110.5', '70.5, 110.5'], ['send steel to the moon', '33, 44'], ['on Nauvis put a drill at 7, 8', '33, 44']] as const) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rest-work-'));
-    try {
-      const board = new Board(dir, { now: () => Date.now() });
-      board.surface = 'vulcanus';
-      const stand = (x: number) => async () => { await board.standing('mira', { x, y: 44, alive: true }); return []; };
-      const r = await play(t, { orders: [order], place: VULCANUS, minutes: 12, over: () => ({ team: new Team({ board, agent: 'mira', charter }) }),
-        act: (o) => (o ? { ...HELD, end: stand(33) } : { s: 50, steps: 4, did: true, end: stand(400) }) });
-      const said = r.tasks.filter((x) => x.prompt.includes(LOOK)).map((x) => /tiles from ([^.]*(?:\.\d[^.]*)*)\./.exec(x.prompt)?.[1]);
-      assert.ok(said.length > 3, `${said.length}`);
-      assert.deepEqual([...new Set(said)], [from]);
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  }
-});
-
-test('after travel, the place the rest began on another planet is not named', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rest-work-'));
+test('after travel there is no resting place on the new planet: none is named and no project there is left out', async (t) => {
+  const s = await projectAt('500.5, 500.5', 'gleba');
   try {
-    const board = new Board(dir, { now: () => Date.now() });
+    const { board } = s;
     board.surface = 'vulcanus';
     let movedAt = Infinity;
     const stand = (x: number) => async () => { await board.standing('mira', { x, y: 44, alive: true }); return []; };
-    const r = await play(t, { orders: ['send steel to the moon'], place: VULCANUS, minutes: 8, over: () => ({ team: new Team({ board, agent: 'mira', charter }) }),
+    const r = await play(t, { orders: ['send steel to the moon'], place: VULCANUS, minutes: 8, over: () => ({ team: s.team }),
       each: (w) => { if (w.min >= 4 && movedAt === Infinity) { movedAt = w.min; board.surface = 'gleba'; w.at.now({ surface: 'gleba' }); } },
       act: (o) => (o ? { ...HELD, end: stand(movedAt < Infinity ? 55 : 33) } : { s: 50, steps: 4, did: true, end: stand(movedAt < Infinity ? 70 : 400) }) });
-    const said = r.tasks.filter((x) => x.prompt.includes(LOOK)).map((x) => /tiles from ([^.]*(?:\.\d[^.]*)*)\./.exec(x.prompt)?.[1]);
-    assert.ok(said[0] === '33, 44' && r.tasks.some((x) => x.from >= movedAt && x.prompt.includes(LOOK)), `${said}`);
-    assert.ok(r.tasks.filter((x) => x.prompt.includes(LOOK) && x.from >= movedAt).every((x) => !x.prompt.includes('from 33, 44')), `${said}`);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    const later = r.tasks.filter((x) => x.from >= movedAt), again = later.findIndex((x) => x.order), before = later.slice(0, again < 0 ? later.length : again);
+    assert.equal(r.tasks.map((x) => saidFrom(x.prompt)).find(Boolean), '33, 44');
+    assert.ok(before.length > 0, 'a turn on the new planet before the order rests anew');
+    assert.deepEqual(before.map((x) => saidFrom(x.prompt)).filter((x) => x && x !== 'where you stand'), []);
+    assert.ok(r.spans.some((x) => x.name === 'team_help' && x.attributes['swarm.team_carry'] === s.project().id));
+  } finally { s.end(); }
 });
