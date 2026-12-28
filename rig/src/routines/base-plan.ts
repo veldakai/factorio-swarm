@@ -32,7 +32,7 @@ const fileOf = (name: string, dir: string): Base => JSON.parse(fs.readFileSync(p
 export function readBase(name: string, dir = BASE_DIR, planet?: string): Base | { error: string } {
   const known = baseNames(dir), here = name ? [] : known.filter((n) => fileOf(n, dir).planet === planet), pick = name || (here.length === 1 ? here[0]! : '');
   if (!known.includes(pick)) {
-    if (!name) return { error: here.length ? `name a layout, several are for ${planet}: ${here.join(', ')}` : `no base is for ${planet ?? 'an unknown planet'}; name a layout: ${known.join(', ')}` };
+    if (!name) return { error: here.length ? `name a layout, several are for ${planet}: ${here.join(', ')}` : `no ready base exists for ${planet ?? 'an unknown planet'}; each base works on its own planet only: ${known.map((n) => `${n} (${fileOf(n, dir).planet})`).join(', ')}` };
     const builds = layoutNames();
     if (builds.includes(name)) return { error: `"${name}" is a build layout, not a ready base: call build_layout with name ${name}` };
     return { error: `no base is called "${name}"; there is: ${known.join(', ')} (base_layout). No build layout is called that either; build_layout has: ${builds.join(', ')}` };

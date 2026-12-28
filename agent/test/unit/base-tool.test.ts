@@ -43,7 +43,7 @@ test('an unknown layout and a place that is no number are refused; without dry_r
 
 test('an empty layout is the base of the planet the body stands on; with none for it the names are listed and nothing runs', async () => {
   const got: any[] = [], t = baseTool(undefined, (async (_h: unknown, o: any) => { got.push(o.base.name); return { ok: true, seconds: 0 }; }) as any);
-  assert.match(String((await t.run(hands('aquilo').h, EMPTY)).reason), /no base is for aquilo; name a layout: .*vulcanus-first/);
+  assert.match(String((await t.run(hands('aquilo').h, EMPTY)).reason), /no ready base exists for aquilo; .*vulcanus-first \(vulcanus\)/);
   const dead = { ...hands().h, self: async () => { throw new Error('no character'); } };
   assert.match(String((await t.run(dead, EMPTY)).reason), /could not read which planet you stand on.*vulcanus-first/);
   assert.deepEqual(got, []);

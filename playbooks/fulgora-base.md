@@ -44,7 +44,7 @@ A recycler that cannot drop takes no new input. So its drop tile must always hav
 - accumulator makers.
 - heavy oil and light oil (heavy-oil: offshore-pump on the oil sea, no pumpjack); refined concrete: put 160 iron-stick into the chest at -58.5, 88.5.
 - `mall_cell` electromagnetic-plant at x -87.5, y 52.5, target 4: opened by 50 cast holmium-plate.
-- electromagnetic plants, electrolyte pipes, science pack (opened by the first supercapacitor): build them as one cell, `base_layout` fulgora-science-cell, group cell (find true first). Then `route_pipe` holmium-solution to its south inlet and heavy-oil to its west one, and request stone, accumulator and supercapacitor in its requester chests.
+- electromagnetic plants, electrolyte pipes, science pack (opened by the first supercapacitor): `base_layout` fulgora-science-cell, group cell. Near a roboport, find true; take a place `at` with all chests within 25 tiles of it in x and y, else requests go unfilled. `route_pipe` holmium-solution to end at `at`+(0,3), heavy-oil at `at`+(-7,0), never swapped. Request stone at `at`+(-3,-4), accumulator +(2,-4), supercapacitor +(3,-4); packs: +(4,-4).
 - Before giving a step up over a recipe, `look_recipe`.
 ## D. Power, then home
 - `mall_cell` efficiency-module at x -87.5, y 59.5, target 80. `insert_into` 3 in each drill, recycler, electromagnetic plant and the foundry: 78. Never dark again.

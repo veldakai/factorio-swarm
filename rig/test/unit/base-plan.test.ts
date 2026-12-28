@@ -54,7 +54,7 @@ test('an empty name: one base of the planet is the default, two or none are refu
     for (const [n, planet] of [['one', 'vulcanus'], ['two', 'fulgora'], ['three', 'fulgora']]) fs.writeFileSync(path.join(dir, n + '.json'), JSON.stringify({ name: n, planet, about: '', anchors: {}, stages: [] }));
     assert.equal((readBase('', dir, 'vulcanus') as Base).name, 'one');
     assert.equal((readBase('', dir, 'fulgora') as { error: string }).error, 'name a layout, several are for fulgora: three, two');
-    assert.equal((readBase('', dir, 'nauvis') as { error: string }).error, 'no base is for nauvis; name a layout: one, three, two');
+    assert.equal((readBase('', dir, 'nauvis') as { error: string }).error, 'no ready base exists for nauvis; each base works on its own planet only: one (vulcanus), three (fulgora), two (fulgora)');
     assert.equal((readBase('two', dir, 'vulcanus') as Base).name, 'two');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
