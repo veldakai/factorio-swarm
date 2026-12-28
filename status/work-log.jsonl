@@ -2180,3 +2180,6 @@
 {"at":"2026-12-28T04:34:28.959Z","item":"rest-gives-work-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"rest of a lead order gets other work"}
 {"at":"2026-12-28T04:37:13.738Z","item":"power-duty-leash-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix range 148e44c..dffd2fb"}
 {"at":"2026-12-28T04:39:08.071Z","item":"power-duty-leash-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"blackout text repeats only while network reads dead"}
+{"at":"2026-12-28T04:45:49.738Z","item":"rest-gives-work-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 01e693e..46ed4cb"}
+{"at":"2026-12-28T04:49:09.485Z","item":"rest-gives-work-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"verdict: accept with fixes; loadable not set"}
+{"at":"2026-12-28T04:50:47.836Z","item":"rest-gives-work-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix review findings: claim before far filter, home path, fixed coordinates"}

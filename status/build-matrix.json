@@ -3636,7 +3636,7 @@
           "title": "An agent whose order rests after a block gets other work of its planet instead of standing by",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "rest of a lead order gets other work"
+          "note": "fix review findings: claim before far filter, home path, fixed coordinates"
         },
         {
           "id": "own-tiles-yours-1",
