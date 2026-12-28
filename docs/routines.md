@@ -15,7 +15,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 7 | working; unit and live tests pass (see below) |
 | `long_belt` | 2 | working; unit tests pass and live runs over 1000 tiles of natural ground (see [long_belt](#long_belt)) |
-| `route_pipe` | 4 | working; unit and live tests pass (see below) |
+| `route_pipe` | 5 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_mine` | 2 | working with electric drills (unit and one live test); big drills: unit tests only, not yet built in a game (see below) |
 | `move_drills` | 1 | working (`build_mine` with `move_empty`); unit and live tests pass on Nauvis and Vulcanus (2.1.28); see [move_drills](#move_drills) |
@@ -520,6 +520,7 @@ belt; a spawner put 20 tiles beside the way is gone round at 42 tiles, and when 
 Status: working, unit and live tested (`rig/test/live/pipe-route.test.ts`). `layPipe(hands, {from, to})`
 (`rig/src/routines/pipe-route.ts`, tool `route_pipe`) lays a pipe for any fluid, up to 600 tiles. Look, path, bill check,
 build and the repeat call work as in `route_belt`; the same pure router is used with `pipe: true`.
+A plain pipe on an end tile, empty or of the line's fluid, is joined.
 Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 
 | Rule | Why |

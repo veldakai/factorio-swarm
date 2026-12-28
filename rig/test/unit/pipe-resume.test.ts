@@ -309,11 +309,11 @@ test('a taken last tile names another end that has a way: a free port, the tile 
   assert.match((port as any).reason, /the last tile 21,0 is taken.*Call again with to_x 19.5, to_y 0.5: a free port of the chemical-plant \(water\), and there is a way to it/);
   w.pipes('water', P(0, 20), P(21, 20));
   const join = await layPipe(w.h, { from: P(0, 20), to: P(21, 20), dryRun: true });
-  assert.match((join as any).reason, /Call again with to_x 20.5, to_y 20.5: beside it, where a pipe joins its water/);
+  assert.ok(join.ok, 'a standing pipe of the same water is ended on: ' + JSON.stringify(join));
   w.pipes('water', P(0, 40));
   w.pipes('heavy-oil', P(21, 40));
   const other = await layPipe(w.h, { from: P(0, 40), to: P(21, 40), dryRun: true });
-  assert.match((other as any).reason, /It holds heavy-oil, not water: never joined/);
+  assert.match((other as any).reason, /the last tile 21,40 holds heavy-oil, this line carries water: never joined/);
   assert.doesNotMatch((other as any).reason, /Call again/);
 });
 
@@ -332,9 +332,10 @@ test('another end is never of another fluid: a nearer port, a tile a foreign pip
   w.pipes('water', P(19, -1));
   const port = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
   assert.match((port as any).reason, /Call again with to_x 23.5, to_y 0.5: a free port of the chemical-plant \(water\)/);
-  w.pipes('water', P(21, 40));
+  // a pipe-to-ground has one tile to offer, its mouth to the west
+  w.at.set('21,40', { name: 'pipe-to-ground', d: 12, fluid: 'water' });
   w.pipes('heavy-oil', P(19, 40));
   const fed = await layPipe(w.h, { from: P(0, 40), to: P(21, 40), dryRun: true });
-  assert.match((fed as any).reason, /Call again/);
+  assert.match((fed as any).reason, /the last tile 21,40 is taken/);
   assert.doesNotMatch((fed as any).reason, /to_x 20.5, to_y 40.5/);
 });
