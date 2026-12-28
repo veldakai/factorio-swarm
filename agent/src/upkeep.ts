@@ -9,7 +9,8 @@ import { Memory } from '../../rig/src/memory.ts';
 import { placeOf } from './stand-on.ts';
 import { withThreatsReminder } from './threats-tool.ts';
 import { HELD_BACK, LEASH_TILES } from './trips.ts';
-import { ANSWERED_MS, POSITION_FRESH_MS, type Board, type FuelFact, type Removal, type ShortageBox } from './board.ts';
+import { ANSWERED_MS, NO_POWER, POSITION_FRESH_MS, type Board, type FuelFact, type Removal, type ShortageBox } from './board.ts';
+export { NO_POWER };
 import { loadsOf } from './carry.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { Cancelled } from '../../rig/src/cancel.ts';
@@ -164,8 +165,6 @@ export const powerShort = (w: PowerWindow): boolean => (w.max > 0 || w.demand >=
 const PLANT_WATTS = 1e6;
 /** A game day where the sun does not set. */
 const DAY_TICKS = 25000;
-/** Satisfaction at or under this is no power at all. */
-export const NO_POWER = 0.01;
 /** An inserter at a boiler is this near its centre. */
 const HALF_ROW = 4;
 /** This near to a boiler nobody walks to it (REACH of refuel_round). */
@@ -1032,13 +1031,13 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   /** The blackout beyond the leash that this agent was told of, until it ends; a new process starts without it. */
   let farDark: { places: Pos[]; saidAt: number } | undefined;
   let farShortSaid = false; // the open alarm of a short (not dead) network beyond the leash was told
-  const netsOut = async (): Promise<{ out?: boolean; read?: number }[]> => (await shortage((box) => Object.values(box.power ?? {}).map((p: { out?: boolean; read?: number }) => ({ out: p.out, read: p.read })))) ?? [];
-  /** No power at all, not merely short (the board's "out" means short): a sign of the last minutes, and no network seen good after it. */
+  const netsOut = async (): Promise<{ out?: boolean; dead?: boolean; read?: number }[]> => (await shortage((box) => Object.values(box.power ?? {}).map((p: { out?: boolean; dead?: boolean; read?: number }) => ({ out: p.out, dead: p.dead, read: p.read })))) ?? [];
+  /** No power at all, not merely short (the board's "out" means short): a sign of the last minutes, and no network read with some power after it. */
   const blackout = async (tick: number, alarmDead = false): Promise<boolean> => {
     const signs = [outAt, darkAt].flatMap((t) => (t !== undefined && Math.abs(tick - t) <= SHORTAGE_END_TICKS ? [t + 1] : []));
     if (alarmDead) signs.push(tick);
     if (!signs.length) return false;
-    const good = Math.max(-Infinity, ...(await netsOut()).filter((p) => !p.out).map((p) => p.read ?? -Infinity));
+    const good = Math.max(-Infinity, ...(await netsOut()).filter((p) => !p.dead).map((p) => p.read ?? -Infinity));
     return signs.some((t) => good < t);
   };
   /** The words for a blackout at a plant beyond the leash: the nearest of the places. */
@@ -1048,10 +1047,12 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const stopped = new Set(o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, { tick, wall: 0 })?.value).flatMap((v) => (v?.status === 'no_power' ? [v.name] : [])));
     return { ran: false, ok: false, line: `ALL POWER IS OUT at ${at(p)}, ${Math.round(dist(me, p))} tiles from you (the boiler there)${more}.${stopped.size ? ` Stopped without power: ${[...stopped].join(', ')}.` : ''} Fuel upkeep walks at most ${LEASH_TILES} tiles, so it does not take you there. walk_to is open to you: going there now, against your order, is your decision.`, detail: { boiler: true, power: true, far: true } };
   };
-  /** Says the blackout again every BLACKOUT_AGAIN_TICKS until no network is out any more. */
+  /** Says the blackout again every BLACKOUT_AGAIN_TICKS while a network reads dead; forgotten when no network is out any more. */
   const darkAgain = async (tick: number): Promise<UpkeepReport | undefined> => {
     if (!farDark) return undefined;
-    if (!(await blackout(tick)) && !(await netsOut()).some((p) => p.out)) { farDark = undefined; return undefined; }
+    const nets = await netsOut();
+    if (!nets.some((p) => p.out) && !(await blackout(tick))) { farDark = undefined; return undefined; }
+    if (!nets.some((p) => p.dead)) return undefined;
     if (tick >= farDark.saidAt && tick - farDark.saidAt < BLACKOUT_AGAIN_TICKS) return undefined;
     const me = await o.hands.position();
     return farDark.places.every((p) => dist(me, p) > LEASH_TILES) ? darkReport(farDark.places, me, tick) : undefined;

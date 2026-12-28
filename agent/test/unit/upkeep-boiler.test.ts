@@ -917,6 +917,19 @@ test('a blackout alarm 240 tiles off: no walk, told at once, again after 10 minu
   assert.doesNotMatch((await a.up.step())?.line ?? '', /ALL POWER/);
 });
 
+test('a blackout that gets some power back is not repeated, and is again when the network is dead again', async () => {
+  const a = await alarmed(240);
+  assert.match((await a.up.step())!.line, /^ALL POWER IS OUT/);
+  await a.board.powerSeen(1, true, [a.at], 600, 0.6);
+  for (const n of [1, 2]) {
+    a.st.tick.v = n * BLACKOUT_AGAIN_TICKS;
+    assert.doesNotMatch((await a.up.step())?.line ?? '', /ALL POWER/);
+  }
+  a.st.tick.v = 3 * BLACKOUT_AGAIN_TICKS;
+  await a.board.powerSeen(1, true, [a.at], a.st.tick.v, 0);
+  assert.match((await a.up.step())!.line, /^ALL POWER IS OUT/);
+});
+
 test('a blackout alarm 20 tiles off: walks and looks as before', async () => {
   const a = await alarmed(20);
   for (let i = 0; i < 4; i++) { a.st.tick.v = i * 600; await a.up.step(); }

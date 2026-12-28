@@ -570,8 +570,10 @@ export const POWER_WORSE = 0.1;
 /** A boiler round that failed opens the alarm again, this often in a row. */
 export const POWER_TRIES = 3;
 /** fed: the satisfaction at which all boilers were last found with coal. */
-type PowerNet = { looked?: number; /** The last window that was read. */ read?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; /** The game tick of the first look that showed it short. */ outTick?: number; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
+type PowerNet = { looked?: number; /** The last window that was read. */ read?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; /** The last read showed no power at all. */ dead?: boolean; /** The game tick of the first look that showed it short. */ outTick?: number; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
 
+/** Satisfaction at or under this is no power at all. */
+export const NO_POWER = 0.01;
 /** The team looks at the power plants of a planet once per this many ticks (5 minutes). */
 export const PLANT_LOOK_TICKS = 18000;
 /** What was told of the power plants of a planet (power-forecast.ts), in game ticks. stands: the kinds of parts that stood at the last look; fewer: told, and at the last look it was over. */
@@ -3628,6 +3630,8 @@ export class Board {
       const p = ((s.power ??= {})[net] ??= {});
       p.read = tick;
       const known = p.fed !== undefined && (satisfaction === undefined || satisfaction >= p.fed - POWER_WORSE); // at its limit, and said
+      if (short && satisfaction !== undefined && satisfaction <= NO_POWER) p.dead = true;
+      else delete p.dead;
       if (short) { p.out = true; p.outTick = Math.min(p.outTick ?? tick, tick); } // an older save goes back in time
       else {
         if (p.out) delete (s as ShortageBox).outageTold;
