@@ -316,3 +316,25 @@ test('a taken last tile names another end that has a way: a free port, the tile 
   assert.match((other as any).reason, /It holds heavy-oil, not water: never joined/);
   assert.doesNotMatch((other as any).reason, /Call again/);
 });
+
+test('a taken pipe-to-ground names only the tile at its mouth', async () => {
+  const w = world();
+  w.at.set('21,0', { name: 'pipe-to-ground', d: 4, fluid: 'water' });
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
+  assert.match((r as any).reason, /Call again with to_x 22.5, to_y 0.5: /);
+});
+
+test('another end is never of another fluid: a nearer port, a tile a foreign pipe feeds', async () => {
+  const w = world();
+  w.pipes('water', P(0, 0), P(0, 40));
+  // both nearer tiles could be joined by a pipe-to-ground that turns its mouth to the water beside them
+  w.machines.push({ name: 'chemical-plant', x0: 20, y0: -1, x1: 22, y1: 1, conns: [{ at: P(19, 0), fluid: 'heavy-oil' }, { at: P(23, 0), fluid: 'water' }] });
+  w.pipes('water', P(19, -1));
+  const port = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
+  assert.match((port as any).reason, /Call again with to_x 23.5, to_y 0.5: a free port of the chemical-plant \(water\)/);
+  w.pipes('water', P(21, 40));
+  w.pipes('heavy-oil', P(19, 40));
+  const fed = await layPipe(w.h, { from: P(0, 40), to: P(21, 40), dryRun: true });
+  assert.match((fed as any).reason, /Call again/);
+  assert.doesNotMatch((fed as any).reason, /to_x 20.5, to_y 40.5/);
+});

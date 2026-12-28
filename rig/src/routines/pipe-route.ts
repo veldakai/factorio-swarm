@@ -352,13 +352,15 @@ async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, rules: Pick<Ro
 /** Tiles tried with a plan for another end. */
 const OTHER_ENDS = 3;
 
-/** For an end tile that is taken: another end that has a way, checked by planning it. A machine gives its free ports, anything else the
- *  free tiles beside it. A tile is free when nothing is seen on it and no connection of another fluid leads there. Empty when none. */
+/** For an end tile that is taken: another end that has a way, checked by planning it. A machine gives its free ports, a pipe-to-ground the
+ *  tile at its mouth, anything else the free tiles beside it. A tile is free when nothing is seen on it and no connection of another fluid leads there. Empty when none. */
 async function otherEnd(h: RouteHands, w: Pieces, at: Pos, other: Pos, end: 'first' | 'last', fluid: string | undefined, reach: number, line: Map<string, Piece>, own?: Pos): Promise<string> {
   await lookPipes(h, boxAround([at], 16), w);
   const on = pieceAt(w, at), machine = on && !isPipe(on) ? on : undefined;
   if (on && isPipe(on) && on.fluid && fluid && on.fluid !== fluid) return `. It holds ${on.fluid}, not ${fluid}: never joined, end somewhere else`;
+  // a pipe-to-ground joins only at its mouth
   const tiles = machine ? machine.conns.filter((c) => !c.under).map((c) => ({ t: c.at, want: fluid ?? c.fluid, port: c.fluid }))
+    : on?.type === 'pipe-to-ground' ? on.conns.filter((c) => !c.under).map((c) => ({ t: c.at, want: fluid ?? on.fluid, port: undefined }))
     : DIRS.map((d) => ({ t: { x: at.x + vec(d).x, y: at.y + vec(d).y }, want: fluid ?? (on && isPipe(on) ? on.fluid : undefined), port: undefined }));
   let tried = 0;
   for (const { t, want, port } of tiles.filter((c) => !fluid || !c.port || c.port === fluid).sort((a, b) => gap(a.t, other) - gap(b.t, other))) {
