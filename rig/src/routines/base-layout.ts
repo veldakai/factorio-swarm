@@ -57,12 +57,14 @@ export type GroupCheck = { group: string; at?: string; stands: string; power?: s
 
 // What the map shows of a piece of land, one base-32 digit a tile (the bits L_ of base-plan.ts), "?" where it is not charted: lava, other
 // liquid and tiles a cliff blocks, things, rocks and trees, the areas of living demolishers (the map draws them); ore by kind; wells with
-// their yield (the hover text); of the own things those named in A.own, or all of them.
+// their yield (the hover text); of the own things those named in A.own, or all of them, with the network of those that feed one.
 export const LAND = `local P = game.get_player(A.player)
 ${CHARTED}${LIVING}local s = P.surface
 local X, Y, W, H = A.x, A.y, A.w, A.h
 local c, o, ores, idOf, wells, rocks, cliffs, own, want = {}, {}, {}, {}, {}, {}, {}, {}, {}
 local ways = {['transport-belt'] = true, ['underground-belt'] = true, splitter = true, inserter = true, ['pipe-to-ground'] = true}
+-- The types that feed a network: their line is given with them.
+local feeds = {['solar-panel'] = true, accumulator = true, ['lightning-attractor'] = true, ['fusion-generator'] = true, ['burner-generator'] = true}
 if A.own ~= 'all' then for _, n in ipairs(A.own or {}) do want[n] = true end end
 for i = 1, W * H do c[i] = 0 o[i] = '.' end
 local function at(x, y) if x >= X and y >= Y and x < X + W and y < Y + H then return (y - Y) * W + (x - X) + 1 end end
@@ -77,7 +79,7 @@ for _, e in ipairs(s.find_entities_filtered{area = area}) do
   local m = e.prototype.collision_mask
   if not skip[e.type] and shown(e) then
     local b, p = e.bounding_box, e.position
-    if e.force == P.force and (A.own == 'all' or want[e.name]) then own[#own + 1] = {name = e.name, x = p.x, y = p.y, dir = ways[e.type] and e.direction or nil} end
+    if e.force == P.force and (A.own == 'all' or want[e.name]) then own[#own + 1] = {name = e.name, x = p.x, y = p.y, dir = ways[e.type] and e.direction or nil, network = feeds[e.type] and e.electric_network_id or nil} end
     if e.type == 'resource' then
       if e.prototype.infinite_resource then
         wells[#wells + 1] = {name = e.name, x = p.x, y = p.y, yield = math.floor(e.amount / e.prototype.normal_resource_amount * 100 + 0.5)}
@@ -310,17 +312,11 @@ const plantOf = (base: Base): string | undefined => {
   const all = base.stages.flatMap((s) => s.groups), first = all[0]!;
   return all.length > 1 || first.rows.some((r) => SOURCE_ROW.test(r.name)) ? first.anchor : undefined;
 };
-// The things that put power into a network and are no engine, on charted land. Without a plant of its own a base has only these to
-// tell a powered line from a dead one (Fulgora has no engines).
-export const SOURCES = `local P = game.get_player(A.player)
-${CHARTED}local out, bx = {}, A.box
-local found = P.surface.find_entities_filtered{area = {{bx.left_top.x, bx.left_top.y}, {bx.right_bottom.x, bx.right_bottom.y}}, type = {'solar-panel', 'accumulator', 'lightning-attractor', 'fusion-generator', 'burner-generator'}, force = P.force}
-for _, e in ipairs(found) do
-  if shown(e) and e.electric_network_id then out[#out + 1] = {name = e.name, position = e.position, network = e.electric_network_id} end
-end
-return helpers.table_to_json(out)`;
+/** What puts power into a network and is no engine. Without a plant of its own a base has only these to tell a powered line from a
+ *  dead one (Fulgora has no engines); the land read gives the line each one is on. */
+const SOURCES = ['solar-panel', 'accumulator', 'lightning-rod', 'lightning-collector', 'fusion-generator', 'burner-generator'];
 /** The power lines looked at; sources only for a base without a plant of its own. */
-type Net = PowerLines & { sources?: { name: string; position: Pos; network: number }[] };
+type Net = PowerLines & { sources?: { name: string; position: Pos; network?: number }[] };
 /** The power lines of a group: on the network of the base, apart from it (the poles of both lines), or not seen. */
 type Link = { on: true } | { on: false; from: PoleAt[]; to: PoleAt[] } | { unseen: string; next: string };
 
@@ -334,7 +330,7 @@ async function lookNet(h: BaseHands, spots: Pos[], places: Record<string, Pos>, 
     net = await powerLines(h.bridge, h.name, s.box);
     if (net.engines.some((e) => e.network !== undefined && !own(e))) break;
   }
-  if (sources) net.sources = listOf(await query(h.bridge, SOURCES, { player: h.name, box: shown }));
+  if (sources) net.sources = (((await readLand(h, shown!, SOURCES)).own ?? []) as { name: string; x: number; y: number; network?: number }[]).map((t) => ({ name: t.name, position: { x: t.x, y: t.y }, network: t.network }));
   return net;
 }
 /** The land without what belongs to the groups of the other anchors at their places: rows that repeat fit those too. */

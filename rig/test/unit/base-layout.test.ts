@@ -433,7 +433,11 @@ test('a base of one group that makes no power is linked to the nearest powered p
   const own = { name: 'substation', position: P(21, 11), network: 1 }, dead = { name: 'substation', position: P(31, 11), network: 2 }, live = { name: 'substation', position: P(51, 11), network: 3 };
   const call = async (poles: object[], sources: object[], group?: string) => {
     const w = world({ surface: 'fulgora', ents: [{ name: 'substation', x: 21, y: 11, dir: 0 }] }), bridge = (w.h as any).bridge, ask = bridge.raw;
-    bridge.raw = async (r: any) => (r.code.includes('lightning-attractor') ? { ok: true, result: JSON.stringify(sources) } : r.code.includes('boilers') ? { ok: true, result: JSON.stringify({ poles, engines: {}, boilers: {} }) } : ask(r));
+    bridge.raw = async (r: any) => {
+      if (r.code.includes('boilers')) return { ok: true, result: JSON.stringify({ poles, engines: {}, boilers: {} }) };
+      const res = await ask(r);
+      return r.code.includes('get_territory_for_chunk') && r.code.includes('lightning-collector') ? { ok: true, result: JSON.stringify({ ...JSON.parse(res.result), own: sources }) } : res;
+    };
     if (!group) return baseLayout(w.h, { base: b, group: 'cell', at: P(21, 11), dryRun: true });
     w.h.looks.memory!.remember(KIND, keyOf(b, 'spot'), P(21, 11), { tick: 1, wall: 0 });
     return baseLayout(w.h, { base: b, stage: 'A' });
@@ -441,7 +445,7 @@ test('a base of one group that makes no power is linked to the nearest powered p
   const none = await call([own, dead], []);
   assert.equal(none.power, 'not seen: no powered pole within 130 tiles of its poles', JSON.stringify(none));
   assert.match(none.next!, /run big-electric-pole from the standing network .* lightning-rod and accumulator/);
-  const rod = { name: 'lightning-rod', position: P(51, 14), network: 3 };
+  const rod = { name: 'lightning-rod', x: 51, y: 14, network: 3 };
   assert.equal((await call([{ ...own, network: 3 }, live], [rod])).power, 'its poles are in the network of the base');
   const checked = await call([own, dead, live], [rod], 'check');
   assert.ok(checked.check, JSON.stringify(checked));
