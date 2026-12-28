@@ -3582,9 +3582,18 @@
         {
           "id": "own-planet-1",
           "title": "An agent always knows which planet it stands on: stated in its own-state text each turn",
+          "state": "done",
+          "changed": "2026-12-28",
+          "note": "landed fcbcb94..2e3a7b2 in two rounds; reviewed twice (body surface fix accepted); unit tests and one lab smoke (0 desyncs); to observe after loading: no agent names a planet other than its own",
+          "loadable": true,
+          "loadableAt": "2e3a7b2ed6c921c9bc826cd57ccfced79f4a74ba"
+        },
+        {
+          "id": "bag-read-1",
+          "title": "An agent's bag read agrees with the game: items it holds are not reported as missing",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "body surface instead of viewed surface in the stand-on text; failed read states no planet"
+          "note": "diagnosing bag reads from recorded turns"
         }
       ]
     },
