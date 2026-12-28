@@ -3707,7 +3707,7 @@
           "title": "route_pipe: join an existing empty end pipe, never join a foreign line, say which pieces block",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "finish: resume test expectations, doc line, land"
+          "note": "end pipe: whole network checked for foreign fluid; port message"
         },
         {
           "id": "fulgora-cell-layout-1",
