@@ -1949,6 +1949,27 @@ test('a tuned ship: stops are refused before anything changes, also as dry_run; 
   assert.match(done.note!, /replace_schedule changes these wait conditions: vulcanus firearm-magazine ≥ 3000 /);
 });
 
+test('a stopped call is finished by the same stops only: any others are still refused over tuned conditions', async () => {
+  const call: GoOptions = { stops: STOPS, start: true, goAnyway: true, tuned, replaceSchedule: true }, make = (n: number) => fake({ stops: structuredClone(TUNED) as never, at: 'vulcanus', automatic: true, ship: n });
+  const steps = await stoppedAt(make(90_001), call, Infinity, 'chat'), n = steps[Math.floor(steps.length / 2)];
+  const f = make(90_002);
+  await stoppedAt(f, call, n, 'chat');
+  assert.equal(f.s.automatic, false);
+  const left = structuredClone(f.s.stops), other = await platformGo(f.h, { ...call, replaceSchedule: false, stops: [{ ...STOPS[0], wait_seconds: 900 }, STOPS[1]] });
+  assert.match(other.reason!, /^nothing was changed: mira tuned/);
+  assert.deepEqual(f.s.stops, left);
+  const same = await platformGo(f.h, { ...call, replaceSchedule: false });
+  assert.equal(same.ok, true, same.reason);
+});
+
+test('a hold writes no wait conditions over: the mark of ship_wait stays', async () => {
+  const stops = [{ planet: 'vulcanus', conditions: [at(1200), has(MAG, '≥', 400)] }, { planet: 'nauvis', conditions: [at(120)] }];
+  const f = fake({ stops: structuredClone(stops) as never, at: 'vulcanus', automatic: true });
+  const r = await platformGo(f.h, { stops: [{ planet: 'vulcanus', wait_seconds: 2400 }], hold: true, tuned, replaceSchedule: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.schedule_written, undefined);
+});
+
 test('a ship nobody tuned is written as before', async () => {
   const f = ship(), r = await platformGo(f.h, { stops: STOPS, start: true, goAnyway: true, tuned: () => undefined });
   assert.equal(r.ok, true, r.reason);

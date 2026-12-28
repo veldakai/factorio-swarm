@@ -13,6 +13,19 @@ import { useNests } from '../../src/losses-nests.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { shipWaitTool } from '../../src/ship-wait-tool.ts';
 
+test('ship_wait notes a change that did not finish: half-way or left paused', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'half-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const board = new Board(dir), memory = new Memory();
+  useNests(memory, board, 'mira');
+  const h = { looks: { memory, changed: () => {} } } as never, call = { platform: '', action: 'set', stop: 1, group: 1, item: 'calcite', comparator: '', value: 5, dry_run: false };
+  const run = (platform: string, changed: boolean) => shipWaitTool((async () => ({ ok: false, platform, ...(changed ? { changed } : {}) })) as never).run(h, call);
+  await run('Ann', false);
+  assert.equal(board.tunedShip('Ann'), undefined);
+  await run('Rex', true);
+  assert.equal(board.tunedShip('Rex')?.by, 'mira');
+});
+
 test('ship_wait notes a change for platform_go, not a look or a dry run; platform_go reads it and clears it when it wrote', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuned-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

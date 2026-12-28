@@ -792,6 +792,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   const res: GoResult = { ok: false };
   /** Who tuned this ship's wait conditions since they were last written. */
   let tuned: Tuned | undefined;
+  /** The stops as asked: kept with the pause record, for a call that only repeats a stopped one finishes it. */
+  const call = JSON.stringify(o.stops ?? []), pausedFor = (key: string, p: Paused): void => recordPaused(key, { ...p, call } as Paused);
   const gamble = o.goAnyway === true && o.minMagazines === LOSE_SHIP;
   if (gamble) o = { ...o, minMagazines: undefined }; // the plan keeps its own numbers
   /** Said when the magazines last for the thriftiest flight measured but not for the worst. */
@@ -1097,7 +1099,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     // A person or another call has let it go meanwhile: what was left unfinished is over.
     if (groups && s.automatic) { recordPaused(groups.key, undefined); if (!hangs(now)) recordEmptied(groups.key, undefined); }
     /** A call stopped half way has paused it, and its plan may lack stops and conditions. */
-    const cut = groups ? leftPaused(groups.key) : undefined;
+    const cut: (Paused & { call?: string }) | undefined = groups ? leftPaused(groups.key) : undefined;
     const low = (from: string | null, hold: 'here' | 'next' | ''): string => (flies && !noSupply(from ?? heads, need) && !lowTanks(ready, from, need).length ? lowFuel(res.fuel!, res.oxidizer!, from, hold) : '');
     const say = (...parts: string[]): string => parts.filter(Boolean).join('. ');
     /** The plan waits for fluids it does not see: true of a look, and of a call that changed nothing. */
@@ -1202,9 +1204,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     };
     decide();
     tuned = stops.length ? o.tuned?.(res.platform!) : undefined;
-    /** What this call's stops would take from tuned conditions: nothing when it writes none, or finishes a stopped call. */
+    /** What this call's stops would take from tuned conditions: nothing when it writes none, or repeats a stopped call. */
     const loses = async (): Promise<string[]> => {
-      if (!tuned || known || cut || !flies) return [];
+      if (!tuned || known || cut?.call === call || !flies) return [];
       const now = (await readStops(h))?.stops ?? [];
       if (!o.hold) return conditionLoss(now, place ?? stops);
       const i = s.current - 1, p = s.stops[i];
@@ -1281,7 +1283,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     // The same round is changed where it differs, each stop where it is: only another round is set from nothing.
     if (repeats()) known = true;
     // Written before the first click, for whoever repeats a call that is stopped now: that it was paused, and where it flew.
-    if (groups && (!known || !s.automatic)) recordPaused(groups.key, { on: o.start === true, ...(heads ? { to: heads } : {}), ...stood(s, now.at, cut) });
+    if (groups && (!known || !s.automatic)) pausedFor(groups.key, { on: o.start === true, ...(heads ? { to: heads } : {}), ...stood(s, now.at, cut) });
     if (tuned && !known) res.schedule_written = true;
     if (!known && ((place && here) || (((arrived && here) || circle) && !broken))) s = await changeHere(i, place ?? stops, places);
     else if (!known) {
@@ -1334,7 +1336,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const p = await plan(), asks = p.stops[p.current - 1]?.planet === (await flight()).at && (await conditions(p.current - 1)).some((c) => c.type === 'all_requests_satisfied');
     const key = (await readGroups(h))?.key ?? '';
     let once = asks && wasEmptied(key);
-    recordPaused(key, { on: true, ...(hold ? { hold: true } : {}), ...stood({ ...p, automatic: true }, (await flight()).at) });
+    pausedFor(key, { on: true, ...(hold ? { hold: true } : {}), ...stood({ ...p, automatic: true }, (await flight()).at) });
     for (const end = Date.now() + RISE_MS; ;) {
       const free: boolean = !(asks && once) && !!(await readBelow(h)).load && await freed(asks);
       once ||= free;
@@ -1403,8 +1405,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (!longer) return refuse(`the stop over ${place} waits for two items already: ${planText([p, p])}. ${none}`);
     // A higher number is one click. Anything else is unfinished for a moment and starts the clock of the stop anew: it is paused meanwhile.
     const pause = s.automatic && (want!.wait_seconds !== undefined || !!longer.requests !== !!p.requests || longer.item !== p.item || (longer.magazines === undefined) !== (p.magazines === undefined) || tally(longer) !== tally(p));
-    if (pause) { recordPaused(key, { on: true, hold: true, ...stood(s, place, cut) }); half = true; await setSwitch(false); }
-    if (tuned) res.schedule_written = true;
+    if (pause) { pausedFor(key, { on: true, hold: true, ...stood(s, place, cut) }); half = true; await setSwitch(false); }
     await setWaits(i, longer);
     const wants = s.stops.map((x, k) => (k === i ? longer : x)), got = await plan();
     if (!samePlan(got.stops.map((x) => ({ ...x, other: undefined })), wants.map((x) => ({ ...x, other: undefined }))) || got.current !== s.current) refuse(`the plan reads: ${planText(got.stops)}. ${again}`);

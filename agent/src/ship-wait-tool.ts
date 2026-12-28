@@ -53,7 +53,7 @@ export const shipWaitTool = (run: typeof shipWait = shipWait): Tool => ({
       const res = await run(powerHands(h) as unknown as WaitHands, { platform: String(i.platform ?? '').trim() || undefined, ...r, dryRun });
       const team = h.looks.memory && nestTeam(h.looks.memory);
       const board = team?.board as Partial<Board> | undefined;
-      if (board?.tuneShip && r.edit && !dryRun && res.ok && res.platform) {
+      if (board?.tuneShip && r.edit && !dryRun && (res.ok || res.changed) && res.platform) {
         try { await board.tuneShip(team!.agent, res.platform); }
         catch (e) { res.note = [res.note, `this change could not be noted for platform_go (${(e as Error).message}): platform_go may write over it`].filter(Boolean).join('. '); }
       }
