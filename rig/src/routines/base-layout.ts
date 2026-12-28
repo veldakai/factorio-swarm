@@ -69,6 +69,8 @@ local function at(x, y) if x >= X and y >= Y and x < X + W and y < Y + H then re
 local function set(x, y, b) local i = at(x, y) if i then c[i] = bit32.bor(c[i], b) end end
 local area = {{X, Y}, {X + W, Y + H}}
 for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'player'}) do set(math.floor(t.position.x), math.floor(t.position.y), 2) end
+-- Liquid a character wades through (the oil sea of Fulgora): every building collides with its layer, the ghost of one is red there.
+for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'water_tile'}) do set(math.floor(t.position.x), math.floor(t.position.y), 2) end
 for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'lava_tile'}) do set(math.floor(t.position.x), math.floor(t.position.y), 1) end
 local skip = {['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true, character = true}
 for _, e in ipairs(s.find_entities_filtered{area = area}) do
@@ -301,20 +303,38 @@ const NET_MARGIN = 24, NET_HALF = 130;
 const END_FREE = 3;
 /** Times big poles are planned anew round places the game refuses. */
 const POLE_TRIES = 4;
-/** The anchor where the power of the base comes from: its groups are the network. */
-const plantOf = (base: Base): string => base.stages[0]!.groups[0]!.anchor;
+/** Rows that make or keep power. A lightning rod is none: a consumer block has one for protection. */
+const SOURCE_ROW = /^(solar-panel|accumulator|steam-engine|steam-turbine|fusion-generator|burner-generator)$/;
+/** The anchor where the power of the base comes from: its groups are the network. A base of one group that makes no power has none. */
+const plantOf = (base: Base): string | undefined => {
+  const all = base.stages.flatMap((s) => s.groups), first = all[0]!;
+  return all.length > 1 || first.rows.some((r) => SOURCE_ROW.test(r.name)) ? first.anchor : undefined;
+};
+// The things that put power into a network and are no engine, on charted land. Without a plant of its own a base has only these to
+// tell a powered line from a dead one (Fulgora has no engines).
+export const SOURCES = `local P = game.get_player(A.player)
+${CHARTED}local out, bx = {}, A.box
+local found = P.surface.find_entities_filtered{area = {{bx.left_top.x, bx.left_top.y}, {bx.right_bottom.x, bx.right_bottom.y}}, type = {'solar-panel', 'accumulator', 'lightning-attractor', 'fusion-generator', 'burner-generator'}, force = P.force}
+for _, e in ipairs(found) do
+  if shown(e) and e.electric_network_id then out[#out + 1] = {name = e.name, position = e.position, network = e.electric_network_id} end
+end
+return helpers.table_to_json(out)`;
+/** The power lines looked at; sources only for a base without a plant of its own. */
+type Net = PowerLines & { sources?: { name: string; position: Pos; network: number }[] };
 /** The power lines of a group: on the network of the base, apart from it (the poles of both lines), or not seen. */
 type Link = { on: true } | { on: false; from: PoleAt[]; to: PoleAt[] } | { unseen: string; next: string };
 
 /** Shows the land with these poles and the places of the base and reads the lines there, wider when no engine outside `own` is on it. */
-async function lookNet(h: BaseHands, spots: Pos[], places: Record<string, Pos>, own: (e: { name: string; position: Pos }) => boolean): Promise<PowerLines> {
-  let net: PowerLines = { poles: [], engines: [], boilers: [] };
+async function lookNet(h: BaseHands, spots: Pos[], places: Record<string, Pos>, own: (e: { name: string; position: Pos }) => boolean, /** Of a base without a plant. */ sources: boolean): Promise<Net> {
+  let net: Net = { poles: [], engines: [], boilers: [] }, shown: Box | undefined;
   for (const box of [boxAround([...spots, ...Object.values(places)], NET_MARGIN), boxAround(spots, NET_HALF)]) {
     const s = await showBox(h, box);
     if (!s.ok) throw new Error(s.reason);
+    shown = s.box;
     net = await powerLines(h.bridge, h.name, s.box);
     if (net.engines.some((e) => e.network !== undefined && !own(e))) break;
   }
+  if (sources) net.sources = listOf(await query(h.bridge, SOURCES, { player: h.name, box: shown }));
   return net;
 }
 /** The land without what belongs to the groups of the other anchors at their places: rows that repeat fit those too. */
@@ -328,14 +348,24 @@ const rowOf = (base: Base, anchor: string, at: Pos, known: Record<string, Proto>
   return (e: { name: string; position: Pos }): boolean => all.some((r) => r.name === e.name && near(r.position, e.position));
 };
 /** The network of the base is the one with the most engines outside this group's own place. */
-async function linkOf(h: BaseHands, net: PowerLines, poles: Item[], own: ReturnType<typeof rowOf>, /** Of the group. */ name: string): Promise<Link> {
+async function linkOf(h: BaseHands, net: Net, poles: Item[], own: ReturnType<typeof rowOf>, /** Of the group. */ name: string): Promise<Link> {
   const mine = poles.map((p) => net.poles.find((q) => q.name === p.name && near(q.position, p.position)));
   if (mine.some((p) => !p)) return { unseen: 'its poles were not on the map looked at', next: `walk to ${place(poles[0]!.position)}, then the same call again: it looks at the power of ${name}` };
-  const count = new Map<number, number>();
-  for (const e of net.engines) if (e.network !== undefined && !own(e)) count.set(e.network, (count.get(e.network) ?? 0) + 1);
-  const home = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
-  if (home === undefined) return { unseen: 'no steam engine of the base was on the map looked at', next: `look_at a machine of ${name} near ${place(poles[0]!.position)}: when it has power that is well, else fix_power there` };
-  const off = mine.find((p) => p!.network !== home);
+  let home: number | undefined, joined: (network: number) => boolean;
+  if (net.sources) { // no plant: any line with a source outside the group is powered, and the nearest pole of one is joined
+    const live = new Set([...net.engines, ...net.sources].filter((e) => e.network !== undefined && !own(e)).map((e) => e.network));
+    joined = (n) => live.has(n);
+    const gap = (p: Pos) => Math.min(...mine.map((m) => dist(m!.position, p)));
+    home = net.poles.filter((p) => live.has(p.network)).sort((a, b) => gap(a.position) - gap(b.position))[0]?.network;
+    if (home === undefined) return { unseen: `no powered pole within ${NET_HALF} tiles of its poles`, next: `run ${BIG_POLE} from the standing network to within ${NET_HALF} tiles of ${place(poles[0]!.position)}, or place a lightning-rod and accumulator under the poles of ${name}, then the same call again` };
+  } else {
+    const count = new Map<number, number>();
+    for (const e of net.engines) if (e.network !== undefined && !own(e)) count.set(e.network, (count.get(e.network) ?? 0) + 1);
+    home = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (home === undefined) return { unseen: 'no steam engine of the base was on the map looked at', next: `look_at a machine of ${name} near ${place(poles[0]!.position)}: when it has power that is well, else fix_power there` };
+    joined = (n) => n === home;
+  }
+  const off = mine.find((p) => !joined(p!.network));
   if (!off) return { on: true };
   const known = await protos(h.bridge, [...new Set([BIG_POLE, ...net.poles.map((p) => p.name)])]);
   const line = (n: number): PoleAt[] => net.poles.filter((p) => p.network === n).map((p) => ({ name: p.name, ...p.position, wire: known[p.name]?.wireReach ?? 0 }));
@@ -480,7 +510,7 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
     const power = async (make: boolean): Promise<StopReason | undefined> => {
       const poles = c.items.filter((i) => isPole(i.name));
       if (!poles.length || group.anchor === plantOf(base) || !poles.every((p) => c.stands.includes(p))) return undefined;
-      const own = rowOf(base, group.anchor, at, known), read = async () => linkOf(h, await lookNet(h, poles.map((p) => p.position), places, own), poles, own, group.name);
+      const own = rowOf(base, group.anchor, at, known), read = async () => linkOf(h, await lookNet(h, poles.map((p) => p.position), places, own, !plantOf(base)), poles, own, group.name);
       const l = await read();
       if ('unseen' in l) { Object.assign(res, { finished: false, power: `not seen: ${l.unseen}`, next: res.next === GROUP_DONE ? l.next : `${res.next}; then ${l.next}` }); return undefined; }
       if (l.on) { res.power = 'its poles are in the network of the base'; return undefined; }
@@ -662,7 +692,7 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
     if (wired.length) {
       const owns = new Map(wired.map(([g]) => [g.anchor, rowOf(base, g.anchor, places[g.anchor]!, known)]));
       // Every group is judged by the engines outside its own place, so the look needs one that lies outside the place of each.
-      const net = await lookNet(h, wired.flatMap(([, l]) => l.map((p) => p.position)), places, (e) => [...owns.values()].some((own) => own(e)));
+      const net = await lookNet(h, wired.flatMap(([, l]) => l.map((p) => p.position)), places, (e) => [...owns.values()].some((own) => own(e)), !plantOf(base));
       for (const [g, l] of wired) {
         const link = await linkOf(h, net, l, owns.get(g.anchor)!, g.name), r = rows.get(g)!;
         if ('unseen' in link) { r.power = `not seen: ${link.unseen}`; unseen++; next.push(link.next); } else if (link.on) r.power = 'yes';

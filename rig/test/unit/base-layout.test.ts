@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { baseLayout, LAND, LATE_MS, type BaseHands } from '../../src/routines/base-layout.ts';
-import type { Base } from '../../src/routines/base-plan.ts';
+import { keyOf, KIND, type Base } from '../../src/routines/base-plan.ts';
 import { GROUND, groundOf, LAVA, mark, routeBelt, TAKEN, type Ground } from '../../src/routines/belt-route.ts';
 import { buildPlan } from '../../src/routines/build-plan.ts';
 import { Memory } from '../../src/memory.ts';
@@ -24,7 +24,7 @@ type Ent = { name: string; x: number; y: number; dir: number; recipe?: string; e
 /** type, half side, machine front (Site.front) */
 const TYPES: Record<string, [string, number, ('always' | 'late')?]> = {
   plant: ['assembling-machine', 1.2, 'always'], foundry: ['assembling-machine', 2.2, 'late'], chest: ['container', 0.35], 'electric-mining-drill': ['mining-drill', 1.2],
-  rock: ['simple-entity', 0.8], cliff: ['cliff', 1], 'transport-belt': ['transport-belt', 0.4], 'underground-belt': ['underground-belt', 0.4],
+  substation: ['electric-pole', 0.9], 'big-electric-pole': ['electric-pole', 0.9], rock: ['simple-entity', 0.8], cliff: ['cliff', 1], 'transport-belt': ['transport-belt', 0.4], 'underground-belt': ['underground-belt', 0.4],
 };
 const box = (e: { name: string; x: number; y: number }) => { const h = TYPES[e.name]![1]; return { left_top: P(e.x - h, e.y - h), right_bottom: P(e.x + h, e.y + h) }; };
 const cut = (a: any, b: any) => a.left_top.x < b.right_bottom.x && b.left_top.x < a.right_bottom.x && a.left_top.y < b.right_bottom.y && b.left_top.y < a.right_bottom.y;
@@ -405,7 +405,7 @@ local neutral, ents = {name = 'neutral'}, {}
 local function ent(name, type, x, y, more) local e = {name = name, type = type, position = {x = x, y = y}, force = neutral, minable = true, direction = 0, fluids_count = 0, bounding_box = {left_top = {x = x - 0.4, y = y - 0.4}, right_bottom = {x = x + 0.4, y = y + 0.4}},
   prototype = {collision_mask = {layers = {object = true}}, infinite_resource = more ~= nil, normal_resource_amount = 1000}, amount = more} ents[#ents+1] = e end
 for _, x in ipairs{0, 32} do ent('rock', 'simple-entity', x + 5.5, 1.5) ent('geyser', 'resource', x + 7.5, 1.5, 2400) ent('calcite', 'resource', x + 9.5, 1.5) end
-local s = {find_tiles_filtered = function(q) local o = {} for _, x in ipairs{0, 32} do o[#o+1] = {position = {x = x + 1, y = 1}} if q.collision_mask == 'player' then o[#o+1] = {position = {x = x + 3, y = 1}} end end return o end,
+local s = {find_tiles_filtered = function(q) local o = {} for _, x in ipairs{0, 32} do o[#o+1] = {position = {x = x + 1, y = 1}} if q.collision_mask == 'player' then o[#o+1] = {position = {x = x + 3, y = 1}} end if q.collision_mask == 'water_tile' then o[#o+1] = {position = {x = x + 13, y = 1}} end end return o end,
   find_entities_filtered = function(q) local o = {} for _, e in ipairs(ents) do if not q.type or q.type == e.type then o[#o+1] = e end end return o end, can_place_entity = function() return true end,
   get_territory_for_chunk = function(c) return (${territory})[c[1]] end}
 local mine = {name = 'player', is_chunk_charted = function(_, c) return c[1] == 0 or ${chunk1} end, is_chunk_visible = function() return true end}
@@ -422,6 +422,30 @@ test('the land read: lava, water, rock, ore and yield of charted land; nothing a
   assert.equal(r.rows[1].slice(32), '?'.repeat(32));
   assert.deepEqual([r.wells, r.rocks.length, r.ore[1].replaceAll('.', '')], [[{ name: 'geyser', x: 7.5, y: 1.5, yield: 240 }], 1, 'a']);
   assert.equal(lua(LAND, { x: 0, y: 0, w: 64, h: 3 }, 'true').wells.length, 2);
+});
+
+test('the land read: liquid that can be waded but not built on is not free', { skip: !hasLua }, () => {
+  assert.equal(lua(LAND, { x: 0, y: 0, w: 64, h: 3 }, 'false').rows[1][13], '2');
+});
+
+test('a base of one group that makes no power is linked to the nearest powered pole; without one it says so', async () => {
+  const b: Base = { name: 'cell', planet: 'fulgora', about: 'A cell.', anchors: { spot: { is: 'a pole', choose: 'flat' } }, stages: [{ id: 'A', name: 'cell', groups: [{ name: 'cell', anchor: 'spot', rows: [{ name: 'substation', x: 0, y: 0 }] }] }] };
+  const own = { name: 'substation', position: P(21, 11), network: 1 }, dead = { name: 'substation', position: P(31, 11), network: 2 }, live = { name: 'substation', position: P(51, 11), network: 3 };
+  const call = async (poles: object[], sources: object[], group?: string) => {
+    const w = world({ surface: 'fulgora', ents: [{ name: 'substation', x: 21, y: 11, dir: 0 }] }), bridge = (w.h as any).bridge, ask = bridge.raw;
+    bridge.raw = async (r: any) => (r.code.includes('lightning-attractor') ? { ok: true, result: JSON.stringify(sources) } : r.code.includes('boilers') ? { ok: true, result: JSON.stringify({ poles, engines: {}, boilers: {} }) } : ask(r));
+    if (!group) return baseLayout(w.h, { base: b, group: 'cell', at: P(21, 11), dryRun: true });
+    w.h.looks.memory!.remember(KIND, keyOf(b, 'spot'), P(21, 11), { tick: 1, wall: 0 });
+    return baseLayout(w.h, { base: b, stage: 'A' });
+  };
+  const none = await call([own, dead], []);
+  assert.equal(none.power, 'not seen: no powered pole within 130 tiles of its poles', JSON.stringify(none));
+  assert.match(none.next!, /run big-electric-pole from the standing network .* lightning-rod and accumulator/);
+  const rod = { name: 'lightning-rod', position: P(51, 14), network: 3 };
+  assert.equal((await call([{ ...own, network: 3 }, live], [rod])).power, 'its poles are in the network of the base');
+  const checked = await call([own, dead, live], [rod], 'check');
+  assert.ok(checked.check, JSON.stringify(checked));
+  assert.match((checked.check![0] as any).power, /^no: .*not in the network of the substation at 51, 11/, JSON.stringify(checked));
 });
 
 test('the land read: own things on charted land, those asked for or all, with the facing of a belt only', { skip: !hasLua }, () => {
