@@ -29,6 +29,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `board_platform` | 2 | working: the agent rides a rocket up to a platform in orbit, its bag goes into a chest (live tested, 2.1.28); see [board_platform](#board_platform) |
 | `drop_to_planet` | 1 | working: from a platform down to the planet it stands over, Nauvis and Vulcanus (live tested, 2.1.28); see [drop_to_planet](#drop_to_planet) |
 | `pad_request` | 2 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
+| `ship_wait` | 1 | working: reads a platform's flight plan and sets, adds or removes one wait condition (run on a copy of the live save, 2.1.28); see [ship_wait](#ship_wait) |
 | `ship_request` | 1 | working: a standing request in a platform's hub with its planet, count and smallest load, filled by robots and rockets with nobody acting (live tested, 2.1.28); see [ship_request](#ship_request) |
 | `silo_auto` | 1 | working: the silo's box for automatic requests (live tested, 2.1.28); see [silo_auto](#silo_auto) |
 | `chest_request` | 2 | working (live tested, 2.1.28) for requester chests: a request with the tick for buffer chests, and the tick alone on all chests round a place. Buffer chests and the filter of a storage chest: unit tested; see [Robots](#robots) |
@@ -2023,6 +2024,28 @@ robots brought it still launches. Untick, launch, tick again.
 
 Ticking it moves cargo put in by hand from the rocket into the silo's trash (300 plastic-bar, seen on a copy of a real game). The
 answer names it (`to_trash`), and a later look says what still lies there. A look also says when a finished rocket fills no request. Send the half-loaded rocket first, or take the cargo out.
+
+## ship_wait
+
+`shipWait` (`rig/src/routines/ship-wait.ts`, tool `ship_wait`) reads and changes the wait conditions of a platform's flight plan in the
+hub window, from the ground. A stop waits until one of its groups holds; a group is conditions joined by "and".
+
+| Action | What it does |
+|---|---|
+| `look` | every stop with its numbered groups |
+| `set` | the number of one condition: a count, or seconds for `time` |
+| `add` | an item-count condition at the end of the last group, or a new group after it |
+| `remove` | one condition; the other groups stay apart. Not the only condition of a stop |
+
+`dry_run` shows the stop before and after without clicking. The thrust switch is not touched, so the ship may leave at once when what
+is left already holds.
+
+| Not done | Why |
+|---|---|
+| Adding to a group that is not the last | the window adds at the end of the list; moving a row needs a drag, not built |
+| Adding or removing a stop, time or fuel conditions | `platform_go` does that |
+
+`platform_go` adds what its own call asks for and may rebuild a plan with groups it does not know: look again after it.
 
 ## platform_go
 

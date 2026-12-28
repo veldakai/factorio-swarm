@@ -2,7 +2,7 @@
 // set its flight plan in the hub window, and let it depart or pause it. A platform that is not ready does not depart. Only mouse and keyboard;
 // every step is read back from the open window. However a call ends, it leaves the remote view. Measured on 2.1.28 (docs/routines.md, platform_go).
 import { query, type Pos } from '../senses.ts';
-import { centre, scheduleList, scheduleNumber, schedulePane, schedulePart, signalPicker, type ConditionRow, type SchedulePane, type SchedulePart, type Tree } from '../layout.ts';
+import { centre, signalPicker, type ConditionRow, type Tree } from '../layout.ts';
 import { readItems } from '../item-filter.ts';
 import { KEYS, MOUSE } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
@@ -17,6 +17,7 @@ import { cleanup } from '../cancel.ts';
 import { askedAgain } from '../asked-again.ts';
 import { leftPaused, loadStill, type Load, type Paused, mendGroups, readGroups, recordEmptied, recordOff, recordPaused, switchGroups, wasEmptied } from './ship-groups.ts';
 import { SLOTS_LUA, type Slot } from './request-window.ts';
+import { COMPARE, CONDITION_ROWS, scheduleWindow } from './schedule-window.ts';
 import { pickSignal, takeWire } from './wire.ts';
 import type { Player } from '../player.ts';
 
@@ -67,14 +68,8 @@ const LOADS = 8;
 const MAX_WAIT = 86_400, MAX_COUNT = 1_000_000;
 const MAGAZINES = ['firearm-magazine', 'piercing-rounds-magazine', 'uranium-rounds-magazine'];
 const FUEL = 'thruster-fuel', OXIDIZER = 'thruster-oxidizer', THRUSTER = 'thruster', TURRET = 'gun-turret';
-/** The rows of the list of wait conditions a platform offers (12, in the order of their words), and of the comparisons (6). */
-const CONDITION_ROWS = { requests: 0, circuit: 3, item: 6, time: 11, all: 12 } as const, COMPARE = { '=': 2, '≥': 3, '≤': 4, all: 6 } as const;
 /** The window is drawn anew within this time after the plan changed. */
 const DRAWN_MS = 120;
-/** A tip of the game fades after about ten seconds. */
-const TIP_MS = 12_000;
-/** The most notches of the wheel for one button: a plan of MAX_STOPS stops has fewer rows. */
-const TURNS = 40;
 /** The tool that the shortcut for the red wire puts into the hand. */
 const WIRE = 'red-wire';
 /** Kinds of ghosts named in an answer; the rest is counted. */
@@ -191,8 +186,8 @@ for i, r in ipairs(z.get_records() or {}) do
   end
   stops[i] = s
 end
-return helpers.table_to_json{current = z.current, automatic = not q.paused, stops = stops, interrupts = z.interrupt_count}`;
-type Condition = { type: string; mode?: string; ticks?: number; item?: string; /** 'fluid'; an item has none. */ kind?: string; sign?: string; count?: number };
+return helpers.table_to_json{name = q.name, current = z.current, automatic = not q.paused, stops = stops, interrupts = z.interrupt_count}`;
+export type Condition = { type: string; mode?: string; ticks?: number; item?: string; /** 'fluid'; an item has none. */ kind?: string; sign?: string; count?: number };
 /** What two conditions on the wired tanks ask of each fluid, when they are such a pair. */
 const tankLevel = (c: Condition[]): number | undefined =>
   (c.length === 2 && c[0].count === c[1].count && c.every((x) => x.type === 'circuit' && x.kind === 'fluid' && x.sign === '≥' && x.mode !== 'or') && [FUEL, OXIDIZER].every((n) => c.some((x) => x.item === n)) ? c[0].count : undefined);
@@ -230,12 +225,12 @@ export function asStop(planet: string, conditions: Condition[]): Shown {
   }
   return other.length ? { ...s, other } : s;
 }
-type Raw = { current: number; automatic: boolean; interrupts: number; stops: { planet: string; conditions: Condition[] }[] };
+type Raw = { name?: string; current: number; automatic: boolean; interrupts: number; stops: { planet: string; conditions: Condition[] }[] };
 /** The plan with every condition as the window lists it, also one that is not filled in yet. */
 export async function readStops(h: Eyes): Promise<Raw | null> {
   const r = await query(h.bridge, PLAN, { player: h.name });
   if (r.automatic === undefined) return null;
-  return { current: r.current, automatic: r.automatic, interrupts: r.interrupts ?? 0, stops: list<{ planet: string; conditions: unknown }>(r.stops).map((s) => ({ planet: s.planet, conditions: list(s.conditions) })) };
+  return { name: r.name, current: r.current, automatic: r.automatic, interrupts: r.interrupts ?? 0, stops: list<{ planet: string; conditions: unknown }>(r.stops).map((s) => ({ planet: s.planet, conditions: list(s.conditions) })) };
 }
 export async function readPlan(h: Eyes): Promise<Schedule | null> {
   const r = await readStops(h);
@@ -800,55 +795,17 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     return ready;
   };
 
-  const pane = async (): Promise<SchedulePane> => {
-    const got = await until(async () => { const t = await tree(); return t && schedulePane(t); }, (p) => !!p, 1500);
-    return got.value ?? refuse(`the flight plan was not found in the hub window: clicked nothing. ${again}`);
-  };
-  /** Clicks a part of the plan, scrolled into sight first. */
-  const press = async (want: SchedulePart | 'automatic' | 'paused'): Promise<void> => {
-    const end = Date.now() + TIP_MS;
-    for (let turns = 0; turns < TURNS && Date.now() < end;) {
-      await guard();
-      const p = await pane(), s = typeof want === 'string' ? p[want] : schedulePart(p, want);
-      if (s && typeof s === 'object' && s.free) return h.click(centre(s.rect));
-      // Not drawn yet, or under a tip, which fades.
-      if (!s || (typeof s === 'object' && (typeof want === 'string' || (s.rect.y >= p.pane.y && s.rect.y + s.rect.h <= p.pane.y + p.pane.h)))) { await wait(200); continue; }
-      const down = typeof s === 'object' ? centre(s.rect).y > centre(p.pane).y : s === 'down';
-      await h.moveMouse(centre(p.pane));
-      await h.wheel(down ? -1 : 1); // one notch is one row
-      turns++;
-      await wait(120);
-    }
-    refuse(`a button of the flight plan could not be reached in the hub window. ${again}`);
-  };
+  const { press, open, row, number } = scheduleWindow(h, { guard, tree, until, refuse }, again);
   /** Waits until the open window shows it. */
   const shows = async (ok: (s: Schedule) => boolean, what: string, ms = 1500): Promise<Schedule> => {
     const r = await until(plan, ok, ms);
     return r.held ? r.value : refuse(`${what}. ${again}`);
-  };
-  const open = async <T>(find: (t: Tree) => T | null, what: string): Promise<T> =>
-    (await until(async () => { const t = await tree(); return t && find(t); }, (x) => x !== null, 1500)).value ?? refuse(`${what} did not open. ${again}`);
-  const row = async (kind: 'stations' | 'conditions' | 'compare', index: number, of: number): Promise<void> => {
-    await open((t) => scheduleList(t, kind), 'the list in the flight plan');
-    const rows = (await until(async () => { const t = await tree(); return t && scheduleList(t, kind); }, (x) => x?.length === of, 1500)).value ?? []; // open, but maybe not filled yet
-    if (rows.length !== of) refuse(`the list in the flight plan has ${rows.length} rows, not the ${of} expected: chose nothing. Next: tell a person`);
-    await h.click(centre(rows[index]));
   };
   const setSwitch = async (automatic: boolean): Promise<Schedule> => {
     const now = await plan();
     if (now.automatic === automatic) return now;
     await press(automatic ? 'automatic' : 'paused');
     return shows((s) => s.automatic === automatic, `the switch between automatic and paused thrust did not move`);
-  };
-  const number = async (n: number): Promise<void> => {
-    const box = await open(scheduleNumber, 'the number box');
-    await h.click(centre(box.field), MOUSE.right); // empties it
-    await wait(100);
-    await h.click(centre(box.field));
-    await wait(100);
-    await h.type(String(n));
-    await wait(120);
-    await h.click(centre(box.ok));
   };
   const cond = (stop: number, condition: number, part: keyof ConditionRow) => press({ stop, condition, part });
   const conditions = async (i: number): Promise<Condition[]> => (await readStops(h))?.stops[i]?.conditions ?? [];

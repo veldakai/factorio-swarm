@@ -331,7 +331,7 @@ function underTip(t: Tree): (r: Rect) => boolean {
 export type Spot = { rect: Rect; free: boolean };
 /** A wait condition of a stop: its number of seconds (time) or its item, comparison and number (item count). */
 /** mode: the word between it and the condition before, AND or OR. */
-export type ConditionRow = { time?: Spot; item?: Spot; compare?: Spot; number?: Spot; mode?: Spot };
+export type ConditionRow = { time?: Spot; item?: Spot; compare?: Spot; number?: Spot; mode?: Spot; cross?: Spot };
 /** The flight plan in the open hub window: the words beside its switch, its stops and their conditions by place (from 0), the button that adds a
  *  stop, and the part that scrolls. The window holds only what is in sight: a stop or button scrolled away is missing. */
 export type SchedulePane = { automatic: Spot; paused: Spot; stops: Map<number, { remove?: Spot; add?: Spot; conditions: Map<number, ConditionRow> }>; add?: Spot; pane: Rect };
@@ -356,6 +356,7 @@ export function schedulePane(t: Tree): SchedulePane | null {
         ...(word ? { mode: { rect: word.clip ?? word.rect, free: !!word.clip && word.clip.h >= word.rect.h / 3 && !under(word.clip) } } : {}),
         time: part('agui::TextButton', 'ScheduleConditionGui::TimeConditionEdit'), item: part('ChooseButton', 'CircuitConditionGui'),
         compare: part('agui::DropDown', 'CircuitConditionGui'), number: part('ChooseSignalOrNumberButton', 'CircuitConditionGui'),
+        cross: part('IconButton', 'ScheduleConditionGui'), // not 'remove': that is the stop's button
       });
     }
     stops.set(s.index, { ...(icons.length === 3 ? { remove: spot(icons[2]) } : {}), ...(more ? { add: spot(more) } : {}), conditions });
@@ -376,7 +377,8 @@ export function schedulePart(p: SchedulePane, want: SchedulePart): Spot | 'up' |
   if (want.part === 'add') return s.add ?? 'down';
   if (!('condition' in want)) return null;
   const rows = [...s.conditions.keys()], row = s.conditions.get(want.condition);
-  if (row) return row[want.part] ?? null;
+  // The row at an edge of the sight is there without its parts until it is scrolled further in (measured: the number of the last row).
+  if (row) return row[want.part] ?? (rows.length < 2 ? null : want.condition === Math.max(...rows) ? 'down' : want.condition === Math.min(...rows) ? 'up' : null);
   return rows.length ? (want.condition < Math.min(...rows) ? 'up' : 'down') : s.remove ? 'down' : 'up';
 }
 /** The rows of the list that opens under 'Add station' or 'Add wait condition', or of the comparison of an item count; null when it is not open. */

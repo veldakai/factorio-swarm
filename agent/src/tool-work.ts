@@ -10,7 +10,7 @@ export const WORK_TOOLS: ReadonlySet<string> = new Set([
   'place', 'place_inserter', 'lay_belt', 'clear_belt', 'pick_up_entity', 'rotate', 'set_recipe', 'set_filter', 'limit_chest', 'wire', 'upgrade', 'start_research',
   'build_plan', 'build_layout', 'build_ghosts', 'route_belt', 'long_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power',
   'base_layout', 'rebuild_losses', 'repair_area', 'fight', 'clear_nest', 'tank_nest', 'kill_demolisher',
-  'launch_rocket', 'platform_build', 'platform_go', 'orbital_drop', 'pad_request', 'ship_request', 'silo_auto', 'chest_request', 'mall_cell', 'robot_build', 'laser_strike', 'remove_ghosts', 'robot_remove', 'drive_to', 'board_platform', 'drop_to_planet',
+  'launch_rocket', 'platform_build', 'platform_go', 'orbital_drop', 'pad_request', 'ship_request', 'ship_wait', 'silo_auto', 'chest_request', 'mall_cell', 'robot_build', 'laser_strike', 'remove_ghosts', 'robot_remove', 'drive_to', 'board_platform', 'drop_to_planet',
 ]);
 /** Looks, windows, a stack taken into the hand, waiting and talk. walk_to: only its first end at a place of the order counts (order-pace.ts). */
 export const LOOK_TOOLS: ReadonlySet<string> = new Set([

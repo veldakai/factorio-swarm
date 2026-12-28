@@ -1,0 +1,53 @@
+// ship_wait: reads and changes the wait conditions of one stop of a space platform's flight plan (rig/src/routines/ship-wait.ts).
+import { SHIP_WAIT, SHIP_WAIT_SECONDS, shipWait, type Sign, type WaitEdit, type WaitHands } from '../../rig/src/routines/ship-wait.ts';
+import { loose, type Tool, type ToolResult } from './tools.ts';
+import { powerHands } from './hands-guard.ts';
+import { requestCount } from './pad-tool.ts';
+
+const SIGNS: Record<string, Sign> = { '>=': '≥', '≥': '≥', '<=': '≤', '≤': '≤', '=': '=' };
+
+/** The call's input as an edit; undefined: only look. */
+export function waitEdit(i: Record<string, unknown>): { edit?: WaitEdit } | { fault: string } {
+  const action = String(i.action ?? '').trim().toLowerCase();
+  if (action === 'look' || action === '') return {};
+  if (action !== 'set' && action !== 'add' && action !== 'remove') return { fault: '"action" is "look", "set", "add" or "remove"' };
+  const stop = requestCount(i.stop), group = requestCount(i.group), item = String(i.item ?? '').trim().toLowerCase();
+  if (!stop || !group || !item) return { fault: 'give "stop", "group" (both from 1, as action look numbers them) and "item"' };
+  const text = String(i.comparator ?? '').trim(), sign = SIGNS[text];
+  if (text && !sign) return { fault: '"comparator" is ">=", "=" or "<="' };
+  if (action === 'remove') return { edit: { do: action, stop, group, item, ...(sign ? { sign } : {}) } };
+  const value = requestCount(i.value);
+  if (value === null) return { fault: '"value" must be a whole number: the count, or the seconds for item "time"' };
+  return { edit: { do: action, stop, group, item, value, ...(sign ? { sign } : {}) } };
+}
+
+export const shipWaitTool = (run: typeof shipWait = shipWait): Tool => ({
+  name: 'ship_wait',
+  description:
+    'Read and change the wait conditions of a space platform\'s flight plan, from the ground, in the hub window. action "look" returns every stop: it waits until one of its groups holds, a group being conditions joined by "and". ' +
+    '"set" changes the number of one condition (count of an item or fluid; item "time": seconds), "add" puts an item-count condition at the end of the last group or, with group one higher, begins a new group, "remove" takes a condition away. ' +
+    'Name stop and group as look numbers them; dry_run shows before and after without clicking. The ship may leave at once when what remains already holds. platform_go adds what its own call asks for and may rebuild a plan with groups it does not know: look again after it.',
+  input_schema: {
+    type: 'object', additionalProperties: false, required: ['platform', 'action', 'stop', 'group', 'item', 'comparator', 'value', 'dry_run'],
+    properties: {
+      platform: { type: 'string', description: 'Name of the platform; empty for the only one.' },
+      action: { type: 'string', enum: ['look', 'set', 'add', 'remove'], description: '"look" changes nothing.' },
+      stop: loose({ type: 'integer', description: 'Number of the stop; 0 for look.' }),
+      group: loose({ type: 'integer', description: 'Number of the group in that stop; 0 for look.' }),
+      item: { type: 'string', description: 'e.g. calcite; "time" for time passed; empty for look.' },
+      comparator: { type: 'string', description: '">=", "=" or "<="; empty: >= for add, else the only condition on the item.' },
+      value: loose({ type: 'integer', description: 'The count, or seconds for "time"; 0 for look and remove.' }),
+      dry_run: { type: 'boolean', description: 'true: change nothing.' },
+    },
+  },
+  routine: { name: SHIP_WAIT.name, version: SHIP_WAIT.version },
+  effect: 'global',
+  deadlineSeconds: () => SHIP_WAIT_SECONDS + 10,
+  async run(h, i) {
+    const r = waitEdit(i);
+    if ('fault' in r) return { ok: false, reason: `${r.fault}; nothing was changed` };
+    try {
+      return await run(powerHands(h) as unknown as WaitHands, { platform: String(i.platform ?? '').trim() || undefined, ...r, dryRun: i.dry_run === true || i.dry_run === 'true' }) as unknown as ToolResult;
+    } finally { for (const k of ['map', 'at', 'inventory']) h.looks.changed(k); }
+  },
+});
