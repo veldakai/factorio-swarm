@@ -2162,3 +2162,6 @@
 {"at":"2026-12-28T01:47:44.059Z","item":"own-planet-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"body surface instead of viewed surface in the stand-on text; failed read states no planet"}
 {"at":"2026-12-28T01:55:03.447Z","item":"own-planet-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round 4001ab7..2e3a7b2"}
 {"at":"2026-12-28T02:01:08.982Z","item":"bag-read-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"diagnosing bag reads from recorded turns"}
+{"at":"2026-12-28T02:06:02.946Z","item":"bag-read-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing full bag listing in look_inventory"}
+{"at":"2026-12-28T02:22:22.171Z","item":"route-pipe-cross-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"route_pipe: tunnel across foreign pipes, name the blocker"}
+{"at":"2026-12-28T02:33:26.323Z","item":"order-withdrawn-text-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"clearer replaced-order line"}
