@@ -24,7 +24,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 | `clear_nest` | 13 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
-| `launch_rocket` | 4 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name; stands by for the rocket; says when the silo loads by itself (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
+| `launch_rocket` | 5 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name; stands by for the rocket; says when the silo loads by itself (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 2 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
 | `board_platform` | 2 | working: the agent rides a rocket up to a platform in orbit, its bag goes into a chest (live tested, 2.1.28); see [board_platform](#board_platform) |
 | `drop_to_planet` | 1 | working: from a platform down to the planet it stands over, Nauvis and Vulcanus (live tested, 2.1.28); see [drop_to_planet](#drop_to_planet) |
@@ -2021,7 +2021,10 @@ So 1000 coal in about two hours. More robots shorten the stay over Vulcanus, whe
 silo at `x`, `y` and reads it back; `on` "look" only looks. It works [from the map](#settings-from-the-map).
 
 With the box on nobody can put cargo in by hand. `launch_rocket` says so (`automatic` in its answer) and loads nothing; cargo the
-robots brought it still launches. Untick, launch, tick again.
+robots brought it still launches. Untick and launch: after a launch `launch_rocket` ticks again a box that `silo_auto` unticked,
+with the same gesture, and says so (`automatic`). While it has not (no launch, or the tick failed) its answer begins with
+`AUTOMATIC IS OFF` and the call. The agent process remembers this: not after a restart, and not for a box another player unticked.
+Proven against a fake only.
 
 Ticking it moves cargo put in by hand from the rocket into the silo's trash (300 plastic-bar, seen on a copy of a real game). The
 answer names it (`to_trash`), and a later look says what still lies there. A look also says when a finished rocket fills no request. Send the half-loaded rocket first, or take the cargo out.

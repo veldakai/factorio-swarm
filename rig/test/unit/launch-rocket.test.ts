@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { changedCargo, countParts, describe, foundsText, hubSlots, kindsOf, lacking, launchRocket, listOrder, nextStep, comeBack, planLoad, scarce, secondsLeft, siloState, STARTER_PACK, type Kind, type LaunchHands, type PartRecipe, type Platform } from '../../src/routines/launch-rocket.ts';
+import { siloAuto } from '../../src/routines/silo-auto.ts';
 import { destinationRows, newPlatformButton, parseTree, siloButtons } from '../../src/layout.ts';
 import { Cancelled } from '../../src/cancel.ts';
 import { readFileSync } from 'node:fs';
@@ -663,4 +664,60 @@ test('a request the pad has filled holds nothing back; one short of one piece do
     assert.equal(/asks for/.test(r.reason ?? ''), held, String(has));
     assert.equal(w.acts().length === 0, held, String(has));
   }
+});
+
+/** A ready rocket with the pack in it, a silo whose box can be clicked, and a launch to a new platform that works; lost: the box does not take the last click. */
+function boxed(on: boolean, o: { lost?: boolean; open?: () => Opened } = {}) {
+  const platforms: Platform[] = [], box = { on };
+  const { h, log } = hands({ platforms, open: o.open ?? (() => silo({ stage: 'rocket_ready', cargo: { [STARTER_PACK]: 1 } })) });
+  let shows = 'RocketSiloGui', boxClicks = 0;
+  const node = (cls: string, x: number, y: number, depth: number, i: number, parent: number) => [cls, x, y, 100, 18, depth, i, parent];
+  const widgets = () => [['agui::TopContainer', 0, 0, 1280, 720, 0, 0, -1], [shows, 100, 100, 200, 300, 1, 0, 0], ['agui::Frame', 100, 100, 200, 300, 2, 0, 1],
+    ...(shows === 'RocketSiloGui' ? [node('agui::TextButton', 110, 110, 3, 0, 2), node('agui::TextButton', 110, 130, 3, 1, 2), node('agui::TextButton', 110, 150, 3, 2, 2),
+      node('LogisticGuiSection', 110, 200, 3, 3, 2), node('agui::CheckBox', 110, 200, 4, 0, 6)] : [node('agui::TextButton', 110, 110, 3, 0, 2)])];
+  const lua = h.bridge.raw.bind(h.bridge);
+  h.bridge.raw = (async (q: { op: string; code?: string }) => (q.op !== 'lua' ? { ok: true, widgets: widgets() }
+    : q.code!.includes('use_transitional_requests') ? { ok: true, result: JSON.stringify({ x: 0.5, y: 0.5, on: box.on, asks: {}, cargo: {}, trash: {}, covered: true, robots: 10 }) }
+    : lua(q as never))) as never;
+  h.click = (async (p: { x: number; y: number }) => {
+    log.push('click');
+    if (p.y > 190) { boxClicks++; if (!(o.lost && boxClicks > 1)) box.on = !box.on; }
+    else if (shows === 'RocketSiloGui') shows = 'NewSpacePlatformGui';
+    else { shows = 'RocketSiloGui'; platforms.push(mike); }
+  }) as never;
+  return { h, log, box };
+}
+
+test('the box was on and silo_auto unticked it: after the launch by hand it is on again, and the answer says so', async () => {
+  const { h, box } = boxed(true);
+  await siloAuto(h, { at, on: false });
+  assert.equal(box.on, false);
+  const r = await launchRocket(h, { at, target: 'new' });
+  assert.deepEqual([r.ok, r.launched, box.on], [true, true, true], r.reason);
+  assert.match(r.automatic!, /^on again/);
+  assert.match(r.line!, /Automatic requests of the silo are on again$/);
+});
+
+test('the box was off before: it stays off after the launch, also after silo_auto was asked to turn it off', async () => {
+  const { h, box, log } = boxed(false);
+  await siloAuto(h, { at, on: false });
+  const r = await launchRocket(h, { at, target: 'new' });
+  assert.deepEqual([r.ok, box.on, r.automatic, log.filter((l) => l === 'click').length], [true, false, undefined, 2], r.reason);
+  assert.doesNotMatch(r.line!, /utomatic|AUTOMATIC/);
+});
+
+test('the box cannot be ticked again: the answer begins with OFF and the call', async () => {
+  const { h, box } = boxed(true, { lost: true });
+  await siloAuto(h, { at, on: false });
+  const r = await launchRocket(h, { at, target: 'new' });
+  assert.deepEqual([r.launched, box.on, r.automatic], [true, false, 'off']);
+  assert.match(r.line!, /^AUTOMATIC IS OFF on the silo at 0.5, 0.5: call silo_auto with x 0.5, y 0.5, on "true" \(it could not be ticked here: the box did not change/);
+});
+
+test('nothing launched after silo_auto unticked it: the box is left off and the answer begins with OFF', async () => {
+  const { h, box, log } = boxed(true, { open: () => silo() });
+  await siloAuto(h, { at, on: false });
+  const r = await launchRocket(h, { at, target: 'new' });
+  assert.deepEqual([r.ok, r.launched, box.on, log.filter((l) => l === 'click').length], [false, false, false, 1]);
+  assert.match(r.reason!, /^AUTOMATIC IS OFF on the silo at 0.5, 0.5 .*on "true"/);
 });

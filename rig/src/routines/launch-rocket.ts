@@ -9,20 +9,20 @@ import { Cancelled, type StopReason } from '../cancel.ts';
 import { platformBuild, type BuildHands } from './platform-build.ts';
 import { crowded, hubFull, hurtText, jammed, LEAST_FREE } from './platform-look.ts';
 import { MAGAZINE, PLATES_BETTER } from './platform-layout.ts';
-import { autoText, readAuto, type Auto } from './silo-auto.ts';
+import { autoText, noteBox, readAuto, siloAuto, wasUnticked, type Auto } from './silo-auto.ts';
 import { readPadAsks, type PadAsk } from './pad-request.ts';
 import { askedAgain } from '../asked-again.ts';
 import { fromHere, type MapLook } from './ground-view.ts';
 import type { Player } from '../player.ts';
 import type { Entity, Pos } from '../senses.ts';
 
-export const LAUNCH = { name: 'launch_rocket', version: 4 } as const;
+export const LAUNCH = { name: 'launch_rocket', version: 5 } as const;
 export const SILO = 'rocket-silo';
 export const STARTER_PACK = 'space-platform-starter-pack';
 /** The target that makes a new platform; any other target is a platform's name. */
 export const NEW_PLATFORM = 'new';
-/** What a call may take: the walk, putting things in and the flight (28 s from Create to a platform). A wait for the parts comes on top. */
-export const LAUNCH_SECONDS = 170;
+/** What a call may take: the walk, putting things in, the flight (28 s from Create to a platform) and ticking the silo's box again. A wait for the parts comes on top. */
+export const LAUNCH_SECONDS = 200;
 /** The longest wait for the rocket in one call. */
 export const MAX_WAIT_SECONDS = 300;
 const WAIT_POLL_MS = 2000;
@@ -88,7 +88,7 @@ export type LaunchResult = {
   waited_seconds?: number;
   /** A better cargo for this ship. */
   advice?: string;
-  /** The silo's box for automatic requests is ticked: what it does by itself (silo-auto.ts). */
+  /** The silo's box for automatic requests is ticked: what it does by itself (silo-auto.ts). Or what became of a box silo_auto had unticked. */
   automatic?: string;
   /** A dry run looked into the silo from the map; or why it could not and walked. */
   from_map?: true; not_from_map?: string;
@@ -166,6 +166,26 @@ export const nextParts = (parts: number, needed: number): string => `${parts} of
 /** The silo as an answer shows it. */
 export function shownSilo({ parts, parts_needed, ...s }: SiloState): ShownSilo {
   return { ...s, ...(built(s.stage) ? { next_rocket_parts: `${parts} of ${parts_needed}` } : { parts, parts_needed }) };
+}
+
+/**
+ * silo_auto unticked this silo's box so that it could be loaded by hand. After a launch the box is ticked again, with silo_auto's own
+ * gesture. Where that did not happen the answer begins with OFF and the call; before a launch it stays off, a tick would trash the cargo.
+ */
+async function boxAgain(h: LaunchHands, p: Pos, res: LaunchResult, stopped: boolean): Promise<void> {
+  const call = `silo_auto with x ${p.x}, y ${p.y}, on "true"`;
+  const flown = res.ok && res.launched;
+  const set = flown && !stopped ? await siloAuto(h, { at: p, on: true }) : undefined;
+  if (set?.automatic) {
+    res.automatic = 'on again (silo_auto had unticked it for this launch)';
+    res.line = `${res.line}. Automatic requests of the silo are on again`;
+    return;
+  }
+  const off = flown ? `AUTOMATIC IS OFF on the silo at ${at(p)}: call ${call}${set?.reason ? ` (it could not be ticked here: ${set.reason})` : ''}`
+    : `AUTOMATIC IS OFF on the silo at ${at(p)} (silo_auto unticked it): the launch by this tool ticks it again; if you give up on the launch, call ${call}, which moves cargo put in by hand into the silo's trash`;
+  res.automatic = 'off';
+  if (res.reason !== undefined) res.reason = `${off}. ${res.reason}`;
+  else res.line = res.line ? `${off}. ${res.line}` : off;
 }
 
 /** One line for a person: whether a rocket stands and what it carries, how far the one in work is, what is missing. */
@@ -344,7 +364,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
   };
   /** Opens the silo's window (or finds it open) and reads it: a dry run from the map when the silo is out of reach. */
   const look = async (): Promise<SiloState> => {
-    const open = async (hands: Pick<LaunchHands, 'openEntity'>) => { const w = await hands.openEntity(silo!); if (w.ok) auto = await readAuto(h); return w; };
+    const open = async (hands: Pick<LaunchHands, 'openEntity'>) => { const w = await hands.openEntity(silo!); if (w.ok) { auto = await readAuto(h); if (auto?.on) noteBox(h, silo!.position, true); } return w; };
     let r = await fromHere(h, o.dryRun ? h.looks : undefined, silo!, open);
     if (!r.ok && r.interrupted) { const stop = new Cancelled(r.interrupted); stop.message = r.reason; throw stop; }
     if (r.from_map) res.from_map = true;
@@ -466,7 +486,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     };
     /** With its box for automatic requests ticked the game lets nobody put cargo into the silo (measured). */
     const boxed = (load: boolean): string | null => (load && auto?.on
-      ? `${autoText(auto)}. While its box for automatic requests is on the silo takes no cargo by hand: nothing was loaded. Next: ship_request has the robots bring it; or silo_auto with on "false", then this call again, then silo_auto with on "true"` : null);
+      ? `${autoText(auto)}. While its box for automatic requests is on the silo takes no cargo by hand: nothing was loaded. Next: ship_request has the robots bring it; or silo_auto with on "false", then this call again: after its launch it ticks the box again by itself` : null);
     /** What speaks against the cargo asked for, before anything is moved; the load it comes to goes into the result. */
     const check = (): string | null => {
       if (!cargo.length) return noRoom(s.cargo);
@@ -717,6 +737,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
   }
   if (!stopped) await leave(); // a stopped call may send no input: its caller puts the view back
   if (Object.keys(put).length) res.put_in = put;
+  if (silo && wasUnticked(h, silo.position)) await boxAgain(h, silo.position, res, stopped);
   // The words before the lists: a reader who stops early has read what matters.
   const { ok, reason, line, next, ...rest } = res;
   return { ok, ...(reason === undefined ? {} : { reason }), ...(line === undefined ? {} : { line }), ...(next === undefined ? {} : { next }), ...rest };

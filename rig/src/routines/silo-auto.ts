@@ -48,6 +48,18 @@ export type SiloHands = Pick<Player, 'nearby' | 'walkTo' | 'openEntity' | 'close
 export type SiloAutoOptions = { at: Pos; on?: boolean };
 export type SiloAutoResult = { ok: boolean; reason?: string; line?: string; next?: string; automatic?: boolean; /** What this call moved from the rocket into the silo's trash. */ to_trash?: Record<string, number> } & FromMap;
 
+/** Silos (by client and place) whose ticked box silo_auto unticked and nobody was seen to tick since: launch_rocket ticks it again after its launch. */
+const unticked = new WeakMap<object, Set<string>>();
+const place = (p: Pos): string => `${p.x}, ${p.y}`;
+export const wasUnticked = (h: Pick<Player, 'bridge'>, p: Pos): boolean => !!unticked.get(h.bridge)?.has(place(p));
+/** The box as just read or set: ticked, nothing is owed any more. */
+export function noteBox(h: Pick<Player, 'bridge'>, p: Pos, ticked: boolean): void {
+  const set = unticked.get(h.bridge) ?? new Set<string>();
+  unticked.set(h.bridge, set);
+  if (ticked) set.delete(place(p));
+  else set.add(place(p));
+}
+
 class Refused extends Error {}
 const refuse = (why: string): never => { throw new Refused(why); };
 
@@ -83,10 +95,14 @@ async function inWindow(h: SiloHands, silo: { name: string; position: Pos }, o: 
     const read = async (): Promise<Auto> => (await readAuto(h)) ?? refuse('the silo window closed during the call. Next: call again');
     let a = await read();
     const was = a.on, first = a;
+    if (a.on) noteBox(h, silo.position, true);
     if (o.on !== undefined && a.on !== o.on) {
       const box = (await h.until(async () => { const t = await readTree(h.bridge, h.window.pxPerPt); return t && siloBox(t); }, (b) => !!b, 1500, 80)).value;
-      await h.click(centre(box ?? refuse('the box for automatic requests was not found in the silo window: clicked nothing. Next: call again; when it stays so, tell a person')));
+      const spot = centre(box ?? refuse('the box for automatic requests was not found in the silo window: clicked nothing. Next: call again; when it stays so, tell a person'));
+      if (!o.on) noteBox(h, silo.position, false); // before the click: a read that fails after it must not lose it
+      await h.click(spot);
       a = (await h.until(read, (x) => x.on === o.on, 1500, 60)).value;
+      if (a.on) noteBox(h, silo.position, true);
       // Cargo put in by hand leaves the rocket when the box is ticked, perhaps a moment later.
       if (words(a.cargo) && a.on) a = (await h.until(read, (x) => !words(x.cargo), 600, 60)).value;
     }
