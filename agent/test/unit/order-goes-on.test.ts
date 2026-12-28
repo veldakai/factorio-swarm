@@ -734,10 +734,14 @@ test('away, a project far from the places of the resting order is not claimed an
   for (const [at, taken] of [['500.5, 500.5', false], ['20.5, 20.5', true]] as const) {
     const s = await projectAt(at);
     try {
-      const r = await play(t, { orders: [DRILL], place: VULCANUS, minutes: 6, act: (o) => (o ? HELD : { s: 60, steps: 4 }), over: () => ({ team: s.team }) });
+      let claimed = false, teammate: string | undefined;
+      const r = await play(t, { orders: [DRILL], place: VULCANUS, minutes: 6, act: (o) => (o ? HELD : { s: 60, steps: 4 }), over: () => ({ team: s.team }),
+        meanwhile: async (w) => { // looked at during the run: its end releases what mira holds
+          claimed ||= s.project().owner === 'mira';
+          if (!taken && w.min > 4) teammate ??= (await s.board.carryJob('juno', true))?.id;
+        } });
       assert.equal(r.spans.some((x) => x.name === 'team_help' && x.attributes['swarm.team_carry'] === s.project().id), taken, at);
-      if (!taken) assert.equal(s.project().owner, undefined);
-      if (!taken) assert.equal((await s.board.carryJob('juno', true))?.id, s.project().id);
+      if (!taken) assert.deepEqual([claimed, teammate], [false, s.project().id]);
     } finally { s.end(); }
   }
 });
@@ -745,8 +749,8 @@ test('away, a project far from the places of the resting order is not claimed an
 test('at home a resting order leaves projects as they were: a far one is taken up', async (t) => {
   const s = await projectAt('500.5, 500.5', 'nauvis');
   try {
-    await play(t, { orders: [DRILL], minutes: 6, act: (o) => (o ? HELD : { s: 60, steps: 4 }), over: () => ({ team: s.team }) });
-    assert.equal(s.project().owner, 'mira');
+    const r = await play(t, { orders: [DRILL], minutes: 6, act: (o) => (o ? HELD : { s: 60, steps: 4 }), over: () => ({ team: s.team }) });
+    assert.ok(r.spans.some((x) => x.name === 'team_help' && x.attributes['swarm.team_carry'] === s.project().id), 'a turn on it, not only the claim');
   } finally { s.end(); }
 });
 
