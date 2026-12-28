@@ -336,7 +336,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
         }
       }
       if (call.name === FINISH_TOOL && !r.is_error) { // the operator ends the task: later calls in this turn do not run
-        const waits = String(call.input.waits_for ?? '').trim();
+        const waits = String(call.input.waits_for ?? '').trim().replace(/^(?:[\s"'`“”‘’-]|none|nothing)+$/i, ''); // quotes and "none" are no name of a thing
         claim = { status: call.input.status as FinishClaim['status'], reason: String(call.input.reason).trim(), ...(waits ? { waits_for: waits } : {}) };
         for (const rest of calls.slice(results.length)) results.push({ type: 'tool_result', tool_use_id: rest.id, content: JSON.stringify({ ok: false, reason: 'skipped: the task ended' }), is_error: true });
         break;

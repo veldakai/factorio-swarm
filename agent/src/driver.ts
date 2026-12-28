@@ -1039,7 +1039,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
   const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
   /** What the last report on this order said was missing has come since: in the bag, in a machine or chest, or a teammate writes of it. */
-  const newsFor = async (x: string): Promise<boolean> => await needCame(x) || pace.gotNew(x, goodsNow()) || (await mail()).some((m) => m.id > pace.mail(x) && pace.isAbout(x, m.text));
+  const newsFor = async (x: string): Promise<boolean> => await needCame(x) || pace.gotNew(x, goodsNow()) || (await mail()).some((m) => m.id > pace.mail(x) && (pace.isAbout(x, m.text) || (pace.workless(x) && m.to === o.agent)));
   /**
    * An order that had a task goes on: at once when that task got something done, else after its wait or when there is news for it. In flight only
    * an arrival, news or another task that ended counts: the time alone changes nothing there.
@@ -1072,7 +1072,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     await running(id);
     const need = needOf(text), knows = need && await knownNow(true), met = !!need && isMet(need, knows!), notes = notesOf(text);
     if (need && met) cameFor.set(text, need.at);
-    const waits = need ? needLine(need, knows!, await o.where?.().catch(() => undefined), start, notes.at(-1)) : '';
+    // A plain item need the bag covers is dropped and not spoken of, also when it held that many as it was named.
+    const held = !!need && !met && need.kind === 'item' && (knows!.bag.get(need.what) ?? 0) >= (need.count ?? 1);
+    const waits = need && !held ? needLine(need, knows!, await o.where?.().catch(() => undefined), start, notes.at(-1)) : '';
     const begun = Date.now();
     workingOrder = text;
     let refused = false; // once per task; never after a wait named a newer order, which the task has to end for
@@ -1096,13 +1098,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (blocked) { restFrom = turns.tasks; restDid = undefined; restStood = stoodAt(); }
     if (!blocked) blockOf.delete(text);
     else blockOf.set(text, { open: new Set((await orderTexts()).map(textOf)), tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim.reason} ${claim.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) });
-    pace.ended(text, { tick: over, did, goesOn: goesOnSaid, done: r.kind === 'claim' && r.claim.status === 'done', blocked, why: claim?.reason, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
+    pace.ended(text, { tick: over, did, goesOn: goesOnSaid, done: r.kind === 'claim' && r.claim.status === 'done', blocked, why: claim?.reason, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason + (goesOnSaid && r.claim.waits_for ? `. waits for ${r.claim.waits_for}` : '') : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
     if (early) { doubted.set(text, early); pace.forget(text); } // not reported: it gets one more task at once
     // The same order posted again meanwhile has another id: the report goes to the one that stands now.
     else if (r.kind === 'claim') try {
       const now = await orderTexts(), at = now.includes(text) ? text : now.find((x) => textOf(x) === textOf(text)) ?? text;
-      await o.orderEnded?.(idOf(at), r.claim, textOf(at), needRule(r.claim, textOf(at), await knownNow(r.claim.status !== 'done'), met, waits, begun));
+      const said = { ...r.claim, reason: pace.line(textOf(at), r.claim.reason, goesOnSaid) };
+      await o.orderEnded?.(idOf(at), said, textOf(at), needRule(said, textOf(at), await knownNow(r.claim.status !== 'done'), met || held, waits, begun));
     } catch { /* the order stays open and comes again */ }
     await awake([text]); // a report of this task that waits for the lead: the order rests from here
     if (!killed) await check();

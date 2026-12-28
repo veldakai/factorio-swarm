@@ -23,8 +23,6 @@ export const ORDER_WAIT_TICKS = [1, 2, 5].map((min) => min * 3600);
 /** The rest after a blocked task: the first, and then each further blocked task in a row without work (1, 2, 5, 10 game minutes). Work does not set it back for the
  *  same reason: from the third blocked task in a row that gives it, the rest is 2, 5, then 10 game minutes whatever the tasks did. */
 export const BLOCK_REST_TICKS = [...ORDER_WAIT_TICKS, ORDER_REST_TICKS];
-/** So many goes_on tasks in a row without tool work, then the next one waits. */
-export const WORKLESS_FREE = 3;
 /** While every order rests after a block, an agent on another planet that just did something there gets its next such turn this long after it, not at the stand-by pace. */
 export const REST_WORK_MS = 60_000;
 
@@ -84,7 +82,17 @@ export class OrderPace {
   /** What it waited for is there, or somebody writes of it: it goes on at once. */
   come(x: string): void { const t = this.of.get(x); if (t) { t.until = undefined; t.come = true; } }
   /** The lead wrote or gave an order, or the thing it waited for came: the next block rests the shortest time again. */
-  restart(x: string): void { const t = this.of.get(x); if (t) { t.short = 0; delete t.again; } }
+  restart(x: string): void { const t = this.of.get(x); if (t) { t.short = 0; delete t.again; if (t.workless) t.come = true; } }
+  /** It waits because its last task said goes_on and did no work: a message to the agent ends that wait. */
+  workless(x: string): boolean { return !!this.of.get(x)?.workless && !this.of.get(x)!.blocked; }
+  private readonly lines = new Map<string, string>(); // order text -> the reason last posted on it
+  /** The line to post for this report: a goes_on reason that differs from the last one only in numbers and spaces gives that one again, which the board takes once. */
+  line(x: string, reason: string, goesOn: boolean): string {
+    const last = this.lines.get(x), bare = (s: string): string => s.replace(/[\d\s]+/g, '');
+    if (goesOn && last !== undefined && bare(last) === bare(reason)) return last;
+    this.lines.set(x, reason);
+    return reason;
+  }
   /** What its last task reported as blocking it. */
   why(x: string): string | undefined { return this.of.get(x)?.why; }
   /** Ends the rests that are over: such an order starts again with a clean count. After a block the time alone met nothing: the count stays, and aboard it is no reason to go on. */
@@ -100,13 +108,13 @@ export class OrderPace {
   /** A task of it ended with this report. The wait grows also when news had ended the last one. */
   ended(x: string, o: { tick: number; did: boolean; seen: Seen; report: string; /** The places it names where this task was. */ places?: string[]; /** It ended as blocked, all of it. */ blocked?: boolean; /** finish_task said goes_on. */ goesOn?: boolean; /** finish_task said done. */ done?: boolean; /** The reason of finish_task blocked. */ why?: string }): void {
     const t = this.of.get(x), workless = o.goesOn && !o.did ? (t?.workless ?? 0) + 1 : 0;
-    // goes_on without work: from the third in a row the order waits, but it does not rest for that.
+    // goes_on without work: the order waits from the first on, longer for each further one in a row, but it does not rest for that.
     const short = o.did ? (o.blocked ? 1 : 0) : (t?.short ?? 0) + (o.blocked ? 1 : 0);
     // A block counts to the same reason's row; goes_on and done end it, a task that says nothing does not.
     const why = o.why ?? '', again = o.blocked ? { n: t?.again && sameReason(t.again.why, why) ? t.again.n + 1 : 1, why } : o.goesOn || o.done ? undefined : t?.again;
     const step = Math.max(short, (again?.n ?? 0) > 2 ? again!.n - 1 : 1);
     const rest = BLOCK_REST_TICKS[Math.min(step, BLOCK_REST_TICKS.length) - 1]!;
-    const idle = workless ? Math.max(0, Math.min(workless - WORKLESS_FREE + 1, ORDER_WAIT_TICKS.length)) : o.did && !o.blocked ? 0 : o.blocked ? short : (t?.idle ?? 0) + 1;
+    const idle = workless ? Math.min(workless, ORDER_WAIT_TICKS.length) : o.did && !o.blocked ? 0 : o.blocked ? short : (t?.idle ?? 0) + 1;
     const goods = new Map(t?.goods);
     for (const [k, items] of o.seen.goods) goods.set(k, new Set(items));
     this.of.set(x, { idle, workless, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked ? { until: o.tick + rest } : idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}), short, ...(again ? { again } : {}), ...(o.why === undefined ? {} : { why: o.why, rest }),

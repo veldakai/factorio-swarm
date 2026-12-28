@@ -581,14 +581,51 @@ test('an hour with one order noted with goes_on each time: the order gets most t
   assert.ok(own >= 0.9 * r.tasks.length && own >= 50, `${own} of ${r.tasks.length}`);
 });
 
-test('an hour of goes_on tasks without tool work: after the third the order waits; with work it goes on at once', async (t) => {
+test('an hour of goes_on tasks without tool work: the order waits from the first on; with work it goes on at once', async (t) => {
   const hour = (did: boolean) => play(t, { orders: ['build the science chain'], minutes: 60, act: (order) => (order ? { s: 30, steps: 3, ...(did ? { did } : {}), claim: ['goes_on', 'a part stands'] } : { s: 60, steps: 4, claim: ['done', 'looked'] }) });
   const idle = await hour(false), own = idle.of('p1'), busy = await hour(true);
   t.diagnostic(`workless: ${own.length} order tasks, ${idle.calls} model calls; working: ${busy.of('p1').length}, ${busy.calls}`);
   assert.ok(own.length <= 20, `${own.length} order tasks`);
-  assert.deepEqual(gaps(own).slice(0, 2), [0, 0], 'the first three follow each other');
-  assert.ok(gaps(own)[2]! >= 1, gaps(own).join());
+  assert.ok(gaps(own).every((x) => x >= 1), gaps(own).join());
   assert.ok(gaps(busy.of('p1')).every((x) => x === 0), 'work is never spaced');
+});
+
+test('an agent that works in one task of three: no workless goes_on is followed at once', async (t) => {
+  let n = 0;
+  const r = await play(t, { orders: ['build the science chain'], minutes: 60, act: (order) => (order ? { s: 30, steps: 3, did: n++ % 3 === 0, claim: ['goes_on', 'a part stands'] } : { s: 60, steps: 4, claim: ['done', 'looked'] }) });
+  const own = r.of('p1'), after = gaps(own);
+  t.diagnostic(`${own.length} order tasks, ${own.reduce((s, x) => s + x.steps, 0)} model calls; chained within 30 s after a workless one: ${after.filter((x, i) => i % 3 !== 0 && x < 0.5).length}`);
+  assert.deepEqual(after.filter((x, i) => i % 3 !== 0 && x < 1), []);
+});
+
+for (const [what, wake] of [
+  ['a named item arriving', (w: World) => w.memory.remember('inventory', 'me', [{ name: 'iron-plate', count: 5 }], { tick: Math.floor(w.ms * 0.06), wall: 0 })],
+  ['a new order', (w: World) => { w.orders.push('p2: NOW mira: paint it'); }],
+] as const) test(`the wait after a workless goes_on ends with ${what}`, async (t) => {
+  let woke = false;
+  const r = await play(t, { orders: ['build the gears'], minutes: 8, act: (order) => (order ? { s: 5, claim: ['goes_on', 'nothing to do yet', order === 'p1' ? 'iron-plate' : ''] } : { s: 10, claim: ['done', 'looked'] }),
+    meanwhile: async (w) => { if (!woke && w.min > 4) { woke = true; wake(w); } } });
+  // Waits of 1, 2 and 5 minutes: the fourth task would begin after minute 8.
+  assert.ok(r.of('p1').some((x) => x.from > 4 && x.from < 6), r.of('p1').map((x) => x.from.toFixed(1)).join());
+});
+
+test('a goes_on reason that differs only in numbers and spaces is posted once', () => {
+  const p = new OrderPace();
+  assert.equal(p.line('p1: x', 'placed 3 of 10', true), 'placed 3 of 10');
+  assert.equal(p.line('p1: x', 'placed 4  of 10', true), 'placed 3 of 10', 'the board takes the same line once');
+  assert.equal(p.line('p1: x', 'the belt lies', true), 'the belt lies');
+  assert.equal(p.line('p1: x', 'placed 5 of 10', true), 'placed 5 of 10', 'only the last one counts');
+  assert.equal(p.line('p2: y', 'placed 6 of 10', true), 'placed 6 of 10');
+  assert.equal(p.line('p1: x', 'placed 7 of 10', false), 'placed 7 of 10', 'blocked and done are told as they are');
+});
+
+test('the order keeps one note of goes_on reports that only count up', async (t) => {
+  let n = 0;
+  const lines: string[] = [];
+  await play(t, { orders: ['build the gears'], minutes: 10, act: (order) => (order ? { s: 30, did: true, claim: ['goes_on', `${++n} of 100 stand`] } : { s: 10 }),
+    over: () => ({ orderEnded: async (_id: string, c: { reason: string }) => { lines.push(c.reason); return {} as any; } }) });
+  assert.ok(lines.length > 5);
+  assert.deepEqual([...new Set(lines)], ['1 of 100 stand']);
 });
 
 test('a blocked order worded anew each minute tells the lead once in 10 minutes', async () => {

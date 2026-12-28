@@ -74,6 +74,18 @@ test('waits_for: an item with a count, a machine, a technology, a place, a text'
   for (const none of ['', '  ', 'none', 'nothing', '-']) assert.equal(r(none), undefined, none);
 });
 
+for (const [what, count, bag] of [['the count it names', 400, 400], ['any, without a count', undefined, 1]] as const) test(`a plain item need the bag holds (${what}) is dropped and not spoken of`, async (t) => {
+  const dir = tmp();
+  try {
+    await orderOf(dir, 'mira', 'lay the belt');
+    const waits = count ? `stone-brick ${count}` : 'stone-brick';
+    // The bag holds them already when the first task names them.
+    const r = await play(t, dir, 'mira', { minutes: 9, act: (n) => (n === 1 ? { bag: { 'stone-brick': bag }, claim: goesOn('half of it lies', waits) } : { claim: goesOn('more of it lies') }) });
+    assert.doesNotMatch(r.tasks[1]!.prompt, /FIRST get|It waits for|waited for/);
+    assert.equal(new Board(dir).read()[0]!.needs, undefined);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a missing or empty waits_for falls back to the reason', () => {
   const reason = 'The furnaces at 5, 5 stand; I need 400 stone-brick for the rest.';
   assert.deepEqual(needIn(blocked(reason)), { kind: 'item', what: 'stone-brick', count: 400 });
@@ -278,7 +290,7 @@ test('the third time gives one message, also over a restart, and the agent works
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('goes_on is no block: after a task that only looked the order goes on at once twice, then waits without resting; blocked rests', async (t) => {
+test('goes_on is no block: after a task that only looked the order waits from the first on without resting; blocked rests', async (t) => {
   const gaps = async (claim: FinishClaim, minutes = 9) => {
     const dir = tmp();
     try {
@@ -289,7 +301,7 @@ test('goes_on is no block: after a task that only looked the order goes on at on
   };
   const on = await gaps(goesOn('half of it lies')), no = await gaps(blocked('no belts'), 24);
   t.diagnostic(`blocked gaps ${no.gaps}`);
-  assert.deepEqual(on.gaps.map(Math.round), [0, 0, 1, 2], on.gaps.join());
+  assert.deepEqual(on.gaps.map(Math.round), [1, 2], on.gaps.join());
   assert.deepEqual(no.gaps.slice(0, 3).map(Math.round), [1, 2, 5], no.gaps.join());
   assert.equal(on.need, undefined);
   assert.equal(on.notes!.length, 1, 'the order stays open with the note');

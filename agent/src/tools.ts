@@ -2383,7 +2383,7 @@ export const finishTask: Tool = {
   input_schema: schema({
     status: { type: 'string', description: 'done, blocked or goes_on.', enum: ['done', 'blocked', 'goes_on'] },
     reason: { type: 'string', description: 'One or two sentences: what you did and saw, or what stops you.' },
-    waits_for: zeroWhenMissing({ type: 'string', description: 'For blocked, the one thing it waits for: "stone-brick 400", "foundry 2", "technology rocket-silo" or "clear 120,-340". Your next task is to get it. Else "".' }),
+    waits_for: zeroWhenMissing({ type: 'string', description: 'For blocked, the one thing it waits for: "stone-brick 400", "foundry 2", "technology rocket-silo" or "clear 120,-340". Your next task is to get it. Else leave it empty.' }),
   }),
   async run(_h, i) {
     const reason = String(i.reason ?? '').trim();

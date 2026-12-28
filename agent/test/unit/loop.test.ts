@@ -315,3 +315,11 @@ test('insert_into and take_from say on their span what the clicks took, other to
     { 'swarm.transfer.actions': 3, 'swarm.transfer.single_actions': 1, 'swarm.transfer.click_ms': 500, 'swarm.transfer.read_ms': 200, 'swarm.transfer.walk_ms': 0, 'swarm.transfer.failed_ways': 'halves' });
   assert.ok(!Object.keys(t.spans.find((s) => s.name === 'tool mine')!.attributes).some((k) => k.startsWith('swarm.transfer.')));
 });
+
+test('a waits_for of only quotes, spaces or "none" is empty', async () => {
+  for (const [waits, kept] of [['""', undefined], ["''", undefined], [' ', undefined], ['none', undefined], ['"nothing"', undefined], ['-', undefined], ['inserter 2', 'inserter 2'], ['"inserter"', '"inserter"']] as const) {
+    const t = setup(new ScriptedModel([calls([['finish_task', { status: 'goes_on', reason: 'more to do', waits_for: waits }]])]));
+    const out = await t.run();
+    assert.equal(out.kind === 'done' && out.claim?.waits_for, kept, JSON.stringify(waits));
+  }
+});
