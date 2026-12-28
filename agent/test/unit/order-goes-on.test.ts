@@ -537,7 +537,7 @@ test('which orders are a journey or work with a ship', () => {
     ['board Rex2432 and travel to nauvis', true], ['Board the platform when it arrives', true]] as const) assert.equal(ofShip(`p1: NOW mira: ${text}`), is, text);
 });
 
-test('an order to travel or on a ship never rests after a block, on the ground either: it waits 1, 2 and 5 minutes as before', async (t) => {
+test('an order to travel or on a ship does not rest after blocks that name nothing missing, on the ground either: it waits 1, 2 and 5 minutes as before', async (t) => {
   for (const order of ['fly the ship to gleba', 'unload the ship into the chest at 5,5', 'travel to vulcanus']) {
     const g = gaps((await play(t, { orders: [order], place: VULCANUS, minutes: 14, act: (o) => (o ? { s: 20, claim: ['blocked', 'the ship has no fuel', 'rocket-fuel 50'] } : { s: 5 }) })).of('p1'));
     assert.ok(g.length >= 3 && g[0]! < 1.5 && g[1]! < 2.5 && g[2]! < 5.5, `${order}: ${g}`);
@@ -547,9 +547,9 @@ test('an order to travel or on a ship never rests after a block, on the ground e
 /** Order p16431 of 28 Dec, shortened: "Do not fly it" makes it an order with a ship. */
 const MR_GREEN = 'platform_build platform "Mr Green" layout cargo-ship, ship_request what it asks for from nauvis, until it says finished. Do not fly it.';
 const NO_FOUNDATION: Act['claim'] = ['blocked', 'Mr Green waits for 17 space-platform-foundation in the Nauvis chests; only a player on Nauvis can make them.', 'space-platform-foundation 17'];
-const hourOnMrGreen = (t: Parameters<typeof play>[0], claim: (n: number) => Act['claim'] = () => NO_FOUNDATION, each?: (w: World) => void) => {
+const hourOnMrGreen = (t: Parameters<typeof play>[0], claim: (n: number) => Act['claim'] = () => NO_FOUNDATION, each?: (w: World) => void, text = MR_GREEN) => {
   let n = 0;
-  return play(t, { orders: [MR_GREEN], place: VULCANUS, minutes: 60, over: () => ({ inStore: async () => 0 }), ...(each ? { each } : {}), act: (order) => (order ? { s: 20, steps: 4, did: true, claim: claim(++n) } : { s: 30, steps: 1, did: true }) });
+  return play(t, { orders: [text], place: VULCANUS, minutes: 60, over: () => ({ inStore: async () => 0 }), ...(each ? { each } : {}), act: (order) => (order ? { s: 20, steps: 4, did: true, claim: claim(++n) } : { s: 30, steps: 1, did: true }) });
 };
 
 test('an hour with an order that can never be met, work done in each task: a ship order blocked twice for one thing rests too', async (t) => {
@@ -560,6 +560,19 @@ test('an hour with an order that can never be met, work done in each task: a shi
   assert.ok(g.slice(-3).every((x) => x >= 9.9), `and the waits grow to 10 minutes: ${g}`);
   assert.ok(own.length <= 11, `${own.length} tasks`);
   assert.ok(r.tasks.some((x) => !x.order), 'other work meanwhile');
+});
+
+test('an urgent ship order blocked again and again for one thing never rests', async (t) => {
+  const r = await hourOnMrGreen(t, undefined, undefined, `URGENT ${MR_GREEN}`);
+  assert.ok(r.of('p1').length > 50, `${r.of('p1').length}`);
+});
+
+test('an order to ride a ship rests at most 2 minutes, however often it is blocked', () => {
+  for (const text of ['board "Mr Green" and drop to nauvis', 'When Mr Green is there, call drop_to_planet']) {
+    const pace = new OrderPace(), order = `p1: NOW mira: ${text}`;
+    const rests = [1, 2, 3, 4, 5].map((n) => { pace.ended(order, { tick: n * 36_000, did: false, blocked: true, why: 'no rocket-fuel', report: 'no rocket-fuel', seen: { bag: [], goods: new Map(), mail: 0 } }); return pace.left(order, n * 36_000) / 3600; });
+    assert.deepEqual(rests, [1, 2, 2, 2, 2], text);
+  }
 });
 
 test('a ship order whose reason changes each time goes on, and the awaited thing arriving ends its rest', async (t) => {

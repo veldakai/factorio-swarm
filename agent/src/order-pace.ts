@@ -23,6 +23,10 @@ export const ORDER_WAIT_TICKS = [1, 2, 5].map((min) => min * 3600);
 /** The rest after a blocked task: the first, and then each further blocked task in a row without work (1, 2, 5, 10 game minutes). Work does not set it back for the
  *  same reason: from the third blocked task in a row that gives it, the rest is 2, 5, then 10 game minutes whatever the tasks did. */
 export const BLOCK_REST_TICKS = [...ORDER_WAIT_TICKS, ORDER_REST_TICKS];
+/** The longest rest of an order to ride a ship, so that its passenger does not miss it. */
+export const RIDE_REST_TICKS = ORDER_WAIT_TICKS[1]!;
+const ridesShip = (order: string): boolean => tellsToTravel(textOf(order).replace(ADDRESS, '')) || /\b(?:board_platform|drop_to_planet)\b/.test(textOf(order));
+const restOf = (order: string, ticks: number): number => (ridesShip(order) ? Math.min(ticks, RIDE_REST_TICKS) : ticks);
 /** While every order rests after a block, an agent on another planet that just did something there gets its next such turn this long after it, not at the stand-by pace. */
 export const REST_WORK_MS = 60_000;
 
@@ -105,18 +109,18 @@ export class OrderPace {
     // A block counts to the same reason's row; goes_on and done end it, a task that says nothing does not.
     const why = o.why ?? '', again = o.blocked ? { n: t?.again && sameReason(t.again.why, why) ? t.again.n + 1 : 1, why } : o.goesOn || o.done ? undefined : t?.again;
     const step = Math.max(short, (again?.n ?? 0) > 2 ? again!.n - 1 : 1);
-    const rest = BLOCK_REST_TICKS[Math.min(step, BLOCK_REST_TICKS.length) - 1]!;
+    const rest = restOf(x, BLOCK_REST_TICKS[Math.min(step, BLOCK_REST_TICKS.length) - 1]!);
     const idle = workless ? Math.min(workless, 2) : o.did && !o.blocked ? 0 : o.blocked ? short : (t?.idle ?? 0) + 1;
     const goods = new Map(t?.goods);
     for (const [k, items] of o.seen.goods) goods.set(k, new Set(items));
-    this.of.set(x, { idle, workless, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked ? { until: o.tick + rest } : idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}), short, ...(again ? { again } : {}), ...(o.why === undefined ? {} : { why: o.why, rest }),
+    this.of.set(x, { idle, workless, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked ? { until: o.tick + rest } : idle >= MAX_ORDER_TURNS ? { until: o.tick + restOf(x, ORDER_REST_TICKS) } : {}), short, ...(again ? { again } : {}), ...(o.why === undefined ? {} : { why: o.why, rest }),
       bag: o.seen.bag.length ? new Set(o.seen.bag) : t?.bag ?? new Set(), goods, mail: o.seen.mail, lacks: missingIn(o.report), been: new Set([...t?.been ?? [], ...o.places ?? []]) });
   }
   /** A report on it waits for the lead: it rests as after a block, whatever its task got done; as long as that block when its task ended blocked. mail: the newest message now. */
   park(x: string, o: { tick: number; seen: Seen; report: string }): void {
     if (!this.of.has(x)) this.ended(x, { ...o, did: false, blocked: true });
     const t = this.of.get(x)!;
-    const rest = t.rest ?? ORDER_REST_TICKS;
+    const rest = t.rest ?? restOf(x, ORDER_REST_TICKS);
     delete t.rest;
     Object.assign(t, { blocked: true, come: false, until: o.tick + rest, idle: Math.max(1, t.idle), mail: Math.max(t.mail, o.seen.mail), lacks: missingIn(o.report) });
   }
@@ -195,7 +199,7 @@ export function namesGoal(order: string, message: string): boolean {
   });
 }
 
-/** An order to travel, or to fly or unload a ship: it goes on by where the ship stands, so it never rests after a block. */
+/** An order to travel, or to fly or unload a ship: it goes on by where the ship stands, so a block does not rest it, unless the next one in a row is for the same named thing (driver.ts). */
 export const ofShip = (order: string): boolean => { const text = textOf(order).replace(ADDRESS, ''); return tellsToTravel(text) || text.split(/[.;:!?\n]+/).some((c) => /\b(?:fly|unload|platform_go)\b|\bsend\b.*\b(?:ship|platform)\b/i.test(c) && !/\b(?:train|wagon|car)s?\b/i.test(c)); };
 
 /** What can be lacking and is no recipe's name. */
