@@ -2174,3 +2174,7 @@
 {"at":"2026-12-28T03:23:47.589Z","item":"ship-wait-conditions-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"ship_wait: never leave ship paused silently; set pauses like add"}
 {"at":"2026-12-28T03:28:24.217Z","item":"ship-wait-conditions-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix range afd9893..d6b1193"}
 {"at":"2026-12-28T04:20:40.889Z","item":"power-duty-leash-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"leash on the power duty's walk to a dry boiler"}
+{"at":"2026-12-28T04:28:44.306Z","item":"power-duty-leash-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of far-boiler leash"}
+{"at":"2026-12-28T04:30:45.426Z","item":"power-duty-leash-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix review: far power alarm must not walk; blackout wording and 10 min repeat"}
+{"at":"2026-12-28T04:34:27.360Z","item":"own-tiles-yours-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"own-tiles rule in the agent prompt"}
+{"at":"2026-12-28T04:34:28.959Z","item":"rest-gives-work-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"rest of a lead order gets other work"}

@@ -3629,7 +3629,21 @@
           "title": "The power duty does not walk an agent far from its order to a dry boiler; it reports it instead",
           "state": "doing",
           "changed": "2026-12-28",
-          "note": "leash on the power duty's walk to a dry boiler"
+          "note": "fix review: far power alarm must not walk; blackout wording and 10 min repeat"
+        },
+        {
+          "id": "rest-gives-work-1",
+          "title": "An agent whose order rests after a block gets other work of its planet instead of standing by",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "rest of a lead order gets other work"
+        },
+        {
+          "id": "own-tiles-yours-1",
+          "title": "Agents choose tiles and sides of their own builds themselves: try, look, undo; no question to the lead",
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "own-tiles rule in the agent prompt"
         }
       ]
     },
