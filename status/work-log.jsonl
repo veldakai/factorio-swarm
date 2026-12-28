@@ -2238,3 +2238,5 @@
 {"at":"2026-12-28T15:58:56.614Z","item":"fulgora-cell-layout-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"part C: Fulgora ground and power link in base-layout"}
 {"at":"2026-12-28T16:03:29.803Z","item":"pipe-route-beside-lines-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of network-read fixes"}
 {"at":"2026-12-28T16:05:46.414Z","item":"pipe-route-beside-lines-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"joining rule simplified: only a lone stub is joined"}
+{"at":"2026-12-28T16:12:48.678Z","item":"pipe-route-beside-lines-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of redesigned joining rule 8d3998e..861c838"}
+{"at":"2026-12-28T16:14:33.098Z","item":"pipe-route-beside-lines-1","phase":"accepted","note":"third review ACCEPT at 861c838: lone stub rule, network walk removed"}

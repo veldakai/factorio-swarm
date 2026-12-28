@@ -3705,9 +3705,11 @@
         {
           "id": "pipe-route-beside-lines-1",
           "title": "route_pipe: join an existing empty end pipe, never join a foreign line, say which pieces block",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "joining rule simplified: only a lone stub is joined"
+          "note": "third review ACCEPT at 861c838: lone stub rule, network walk removed",
+          "loadable": true,
+          "loadableAt": "861c83882fa0004ed1a23159a2c4c9dbdb299212"
         },
         {
           "id": "fulgora-cell-layout-1",
@@ -3715,6 +3717,12 @@
           "state": "doing",
           "changed": "2026-12-28",
           "note": "part C: Fulgora ground and power link in base-layout"
+        },
+        {
+          "id": "pipe-route-start-port-1",
+          "title": "route_pipe: on resume, refuse a start-tile port set to another fluid unless the line starts from it; doc line on resume",
+          "state": "todo",
+          "changed": "2026-12-28"
         }
       ]
     },
