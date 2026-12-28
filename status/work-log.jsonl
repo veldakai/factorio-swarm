@@ -2224,3 +2224,6 @@
 {"at":"2026-12-28T11:36:51.467Z","item":"host-resources-dashboard-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing commit b4b4c357"}
 {"at":"2026-12-28T11:39:08.888Z","item":"host-resources-dashboard-1","phase":"fix","agent":"obs-engineer","model":"claude-sonnet-5-6","note":"host sampler: restart a dead or silent top with back-off, SIGKILL stuck helpers"}
 {"at":"2026-12-28T11:47:43.585Z","item":"mall-per-planet-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"one mall per planet rule in the playbooks"}
+{"at":"2026-12-28T12:51:43.390Z","item":"no-turns-while-waiting-on-teammate-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"park orders blocked on a teammate instead of new turns"}
+{"at":"2026-12-28T12:54:22.878Z","item":"no-turns-while-waiting-on-teammate-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review: simulate blocked order, rest ends, flight safety"}
+{"at":"2026-12-28T12:59:31.616Z","item":"no-turns-while-waiting-on-teammate-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review caveats: urgent orders not parked, ride orders rest at most 2 min"}

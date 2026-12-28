@@ -4728,8 +4728,11 @@
         {
           "id": "no-turns-while-waiting-on-teammate-1",
           "title": "An agent whose order waits on a named deliverable of a teammate takes no turns until it exists (kit: 40 blocked turns)",
-          "state": "todo",
-          "changed": "2026-12-28"
+          "state": "doing",
+          "changed": "2026-12-28",
+          "note": "review caveats: urgent orders not parked, ride orders rest at most 2 min",
+          "loadable": true,
+          "loadableAt": "9418d10404690fcc964eaf539c8dba512fdca56b"
         },
         {
           "id": "gap-report-unreachable-goods-1",
@@ -4806,9 +4809,11 @@
         {
           "id": "mall-per-planet-1",
           "title": "Playbooks: every planet (and every separate robot network) has its own mall; build a mall_cell instead of reporting no mall in reach",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-28",
-          "note": "one mall per planet rule in the playbooks"
+          "note": "one mall per planet rule in the playbooks",
+          "loadable": true,
+          "loadableAt": "9418d10404690fcc964eaf539c8dba512fdca56b"
         }
       ]
     },
@@ -5015,7 +5020,9 @@
           "title": "Grafana: this machine's resource use, GPU first (GPU load, WindowServer, load average, memory pressure, per game client)",
           "state": "done",
           "changed": "2026-12-28",
-          "note": "host sampler: restart a dead or silent top with back-off, SIGKILL stuck helpers"
+          "note": "host sampler: restart a dead or silent top with back-off, SIGKILL stuck helpers",
+          "loadable": true,
+          "loadableAt": "9418d10404690fcc964eaf539c8dba512fdca56b"
         }
       ]
     },
