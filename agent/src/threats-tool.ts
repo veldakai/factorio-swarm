@@ -185,7 +185,8 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
     recallNests(looks);
     if (old && !old.invalid && old.ageTicks <= REMEMBER_TICKS) return { ok: true, lines: noCircle(old.value.lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory), lasersKnown(looks.memory)), age_ticks: old.ageTicks, remembered: true };
     if (old) looks.memory.invalidate('threats', 'me');
-    let from = (await h.self()).position;
+    const me = await h.self();
+    let from = me.position;
     let why = 'the map did not open';
     for (const radius of RADII) {
       try {
@@ -193,7 +194,7 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
         if (!shown.ok) { why = shown.reason; await h.closeMap(); if (/fit/.test(why)) continue; break; }
         const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
         // on gleba the advice goes by the spawners' names; one under fog is not asked about, and counts as not small unless named before
-        const pentapods = placeNow(looks.p.bridge).surface === 'gleba'
+        const pentapods = me.surface === 'gleba'
           ? [...await nameSpawners(looks.p.bridge, looks.p.name, read.nests.filter((n) => !n.fogged)), ...read.nests.filter((n) => n.fogged)]
           : undefined;
         const lines = threatLines(assess(read, from), radius, book(), lasersKnown(looks.memory), pentapods);

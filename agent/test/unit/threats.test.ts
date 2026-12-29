@@ -7,9 +7,7 @@ import { markFed } from '../../../rig/src/fed.ts';
 import { evaluate, loadCharter } from '../../src/goals.ts';
 import { Turns } from '../../src/turn.ts';
 import { createTracer } from '../../src/trace.ts';
-import { noteKinds } from '../../../rig/src/refuge.ts';
-import { notePlace } from '../../../rig/src/place.ts';
-import { lookThreats, noCircle, threatLines, threatsReminder, withThreatsReminder, REMEMBER_TICKS, REMIND_TICKS } from '../../src/threats-tool.ts';
+import { noteKinds } from '../../../rig/src/refuge.ts';import { lookThreats, noCircle, threatLines, threatsReminder, withThreatsReminder, REMEMBER_TICKS, REMIND_TICKS } from '../../src/threats-tool.ts';
 import type { Hands } from '../../src/tools.ts';
 
 const origin = { x: 0, y: 0 };
@@ -184,6 +182,6 @@ test('on gleba look_threats advises turrets for small spawners only, and never c
   // The tool itself names them on gleba.
   const f = fake({ nests: [near] }), bridge = (f.hands.looks as any).p.bridge, raw = bridge.raw;
   bridge.raw = async (op: { code: string }) => (op.code.includes('A.nests') ? { ok: true, result: JSON.stringify([{ i: 1, name: 'gleba-spawner-small' }]) } : raw(op));
-  notePlace(bridge, { surface: 'gleba' });
+  f.hands.self = async () => ({ position: origin, surface: 'gleba' }) as any;
   assert.match((await lookThreats.run(f.hands, {}) as any).lines.join('\n'), /Pentapod nest at 200, 0 .*4 gun-turret/);
 });
