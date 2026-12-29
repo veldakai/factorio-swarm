@@ -2325,3 +2325,4 @@
 {"at":"2026-12-29T18:51:28.980Z","item":"ship-tools-name-flying-ship-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"ship tools name the platforms that fly when the named one has no thruster"}
 {"at":"2026-12-29T18:57:59.187Z","item":"ship-tools-name-flying-ship-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing e054e2ff: ship texts for platforms without thruster"}
 {"at":"2026-12-29T18:59:18.241Z","item":"ship-tools-name-flying-ship-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"drop the flying/other-planet sentence from ship_request, neutral full-hub note"}
+{"at":"2026-12-29T19:38:13.272Z","item":"turret-load-from-ammo-slot-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"place turret: ammo-slot magazines"}

@@ -4004,10 +4004,17 @@
         {
           "id": "ship-tools-name-flying-ship-1",
           "title": "Ship tools: a refusal for a platform without thrusters names the team's ships that fly",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "drop the flying/other-planet sentence from ship_request, neutral full-hub note",
           "loadable": false
+        },
+        {
+          "id": "turret-load-from-ammo-slot-1",
+          "title": "Gun-turret loading on place also uses magazines in the character's ammo slots",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "place turret: ammo-slot magazines"
         }
       ]
     },
