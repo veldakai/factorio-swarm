@@ -507,7 +507,7 @@ for (const [what, second, hint] of [['one fluid', 'water', true], ['two fluids',
     w.pipes(second, P(30, -3));
     const r = await layPipe(w.h, { from: P(0, 0), to: P(30, 0), dryRun: true });
     assert.ok(!r.ok && /Blocking: /.test(r.reason), JSON.stringify(r));
-    assert.equal(/call again with fluid set to it$/.test((r as any).reason), hint, (r as any).reason);
+    assert.equal(/call again with fluid set to it\./.test((r as any).reason), hint, (r as any).reason);
   });
 }
 

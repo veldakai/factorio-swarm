@@ -11,7 +11,7 @@
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { centre, DIR_NUM, DIRS, NOT_CHARTED, opposite, protos, tileOf, vec } from '../build.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
-import { billOf, boxAround, buildParts, cellAt, copyGround, intoArea, lacking, lookGround, leftOut, opensPair, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, UNKNOWN, type Built, type Ground, type PipeEndRule, type Route, type RouteHands, type RouteOptions } from './belt-route.ts';
+import { BELTS, BESIDE, billOf, boxAround, buildParts, cellAt, copyGround, intoArea, lacking, lookGround, leftOut, opensPair, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, TAKEN, UNKNOWN, type Built, type Ground, type PipeEndRule, type Route, type RouteHands, type RouteOptions } from './belt-route.ts';
 import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
 import { besideSaid, endsBeside, KIND } from './base-plan.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
@@ -266,6 +266,35 @@ function blockersSaid(w: Pieces, line: Map<string, Piece>, ends: Pos[], fluid: s
   const one = !w.tap && new Set([...found].map((p) => p.fluid)).size === 1;
   return found.size ? `. Blocking: ${[...found].map((p) => `${p.name} at ${p.x0},${p.y0} (${p.fluid})`).join(', ')}. Those are lines of other fluids: leave them standing${one ? HINT : ''}` : '';
 }
+/** Reach no pipe-to-ground has: a way that opens with it was stopped by something wider than a real pair spans. */
+const LONG_REACH = 100;
+/** For no way at all, one sentence on what stops it, from the land the plan has looked at: an end with every tile beside it taken;
+ *  else something wider than a pair spans (a way opens with a longer one); else lines of other fluids (a way opens without them). */
+function whySaid(w: Pieces, line: Map<string, Piece>, ground: Ground, A: Pos, B: Pos, fluid: string | undefined, o: RouteOptions): string {
+  for (const [t, what] of [[B, 'last'], [A, 'first']] as const) {
+    const by: string[] = [];
+    for (const d of DIRS) {
+      const n = { x: t.x + vec(d).x, y: t.y + vec(d).y }, cell = cellAt(ground, n), p = pieceAt(w, n);
+      if (cell & TAKEN) by.push(`${d} ${p ? `${p.name}${p.fluid ? ` holding ${p.fluid}` : ''}` : cell === UNKNOWN ? 'uncharted land' : cell & BELTS ? 'a belt' : 'something with no fluid'}`);
+    }
+    if (by.length === DIRS.length) return `The ${what} tile ${k(t)} is enclosed: every tile beside it is taken (${by.join(', ')})`;
+  }
+  const foreign = new Set([...w.values()].filter((p) => isPipe(p) && !!p.fluid && p.fluid !== fluid && !line.has(k(home(p)))));
+  const free = copyGround(ground);
+  for (const p of foreign) for (const t of [home(p), ...DIRS.map((d) => ({ x: p.x0 + vec(d).x, y: p.y0 + vec(d).y }))]) {
+    const x = t.x - free.x, y = t.y - free.y, on = pieceAt(w, t);
+    if (x < 0 || y < 0 || x >= free.w || y >= free.h) continue;
+    if (on === p) free.cells[y * free.w + x]! &= ~TAKEN;
+    // beside a foreign line only: nothing else with a fluid box there keeps a plain pipe off
+    if (DIRS.every((d) => { const q = pieceAt(w, { x: t.x + vec(d).x, y: t.y + vec(d).y }); return !q || foreign.has(q); })) free.cells[y * free.w + x]! &= ~BESIDE;
+  }
+  const cut = routeBelt(A, B, free, o).ok ? [...new Set([...foreign].map((p) => p.fluid))].join(', ') : '';
+  const span = `${o.underground} tiles between its ends`;
+  if (o.underground && routeBelt(A, B, ground, { ...o, underground: LONG_REACH }).ok) return `${cut ? `The lines of other fluids across the way (${cut}) are` : 'What is across the way is'} wider than a pipe-to-ground reaches (${span})`;
+  if (!cut) return 'The plan cannot tell why';
+  return `The way is cut by lines of other fluids (${cut}): ${o.underground ? `pipe-to-ground pairs (${span}) were tried and none gets under them from the free tiles there` : 'no pipe-to-ground is known, so none was tried'}`;
+}
+const sentence = (why: (() => string) | undefined): string => (why ? `. ${why()}` : '');
 /** The reason for no way, with the foreign pipes in place of the single thing in the way. */
 const noWay = (reason: string, w: Pieces, line: Map<string, Piece>, ends: Pos[], fluid: string | undefined): string => {
   const said = reason.startsWith('no way for a pipe') ? blockersSaid(w, line, ends, fluid) : '';
@@ -427,7 +456,7 @@ export async function whatStands(h: Pick<RouteHands, 'bridge' | 'name'>, t: Pos,
 
 /** Plans from a tile to the other end over land looked at now. own: the standing piece the new way goes on from. crosses: the groups of a
  *  ready base that still need ground it lies on, when no way keeps off it. */
-async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, rules: Pick<RouteOptions, 'first' | 'last'>, own?: Pos, /** End pipes to join. */ joins: Pos[] = [], /** Standing pieces of the named fluid: the way may go beside them. */ beside: Pos[] = []): Promise<{ ok: true; route: Route; crosses: string[] } | { ok: false; reason: string; /** The end tile that is taken. */ at?: Pos }> {
+async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, rules: Pick<RouteOptions, 'first' | 'last'>, own?: Pos, /** End pipes to join. */ joins: Pos[] = [], /** Standing pieces of the named fluid: the way may go beside them. */ beside: Pos[] = [], /** What was read, for the sentence on no way. */ seen?: { world: Pieces; line: Map<string, Piece>; fluid: string | undefined }): Promise<{ ok: true; route: Route; crosses: string[] } | { ok: false; reason: string; /** The end tile that is taken. */ at?: Pos; /** No way at all: what stops it, worked out when asked. */ why?: () => string }> {
   let why = '', stop: Pos | undefined, atEnd = false;
   /** The reason with the tile and thing that stopped the way, and whether a pipe-to-ground was tried. */
   const told = async () => (stop && !why.includes(NOT_CHARTED) ? `${why}; in the way: ${await whatStands(h, stop)}${atEnd ? '' : reach ? `. Pipe-to-ground pairs (at most ${reach - 1} tiles between the ends) were tried` : '. No pipe-to-ground is known, so none was tried'}` : why);
@@ -452,7 +481,11 @@ async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, rules: Pick<Ro
       if (r.at && !why.includes(NOT_CHARTED)) return { ok: false, reason: await told(), at: r.at }; // an end that is taken stays taken
     }
   }
-  return { ok: false, reason: await told() };
+  const reason = await told(), ground = looked.filter(Boolean).at(-1), o = { pipe: true, underground: reach ? reach - 1 : 0, ...rules };
+  // only for a way the search did not find: not for uncharted land, nor for one tile that may not hold a pipe
+  if (!ground || !why.startsWith('no way for a pipe from')) return { ok: false, reason };
+  const w = seen?.world;
+  return { ok: false, reason, ...(w ? { why: () => whySaid(w, seen.line, ground, A, B, seen.fluid, o) } : {}) };
 }
 
 /** Tiles tried with a plan for another end. */
@@ -690,8 +723,8 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
         if (!hit) { route = { ...route!, entities: kept }; return undefined; }
       }
       if (!line.size) {
-        const p = await plan(h, A, B, reach, rulesFor(world, line, A, B, fluid), undefined, joinsAt(world, line, [A, B], fluid), tapped(world));
-        if (!p.ok) return noWay(p.reason, world, line, [A, B], fluid) + await hint(p.at, A, B);
+        const p = await plan(h, A, B, reach, rulesFor(world, line, A, B, fluid), undefined, joinsAt(world, line, [A, B], fluid), tapped(world), { world, line, fluid });
+        if (!p.ok) return noWay(p.reason, world, line, [A, B], fluid) + sentence(p.why) + await hint(p.at, A, B);
         route = p.route; built = 0; crosses = p.crosses.length ? crossesSaid(p.crosses) : undefined;
         return undefined;
       }
@@ -716,12 +749,12 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
         open = ends();
       }
       let end = open.ends[0], p: Awaited<ReturnType<typeof plan>> = { ok: false, reason: open.reason };
-      let first = '';
+      let first = '', firstWhy: (() => string) | undefined;
       for (const next of open.ends) {
         end = next;
-        p = await plan(h, end.start, B, reach, rulesFor(world, line, end.start, B, fluid), end.tail, joinsAt(world, line, [B], fluid), tapped(world));
+        p = await plan(h, end.start, B, reach, rulesFor(world, line, end.start, B, fluid), end.tail, joinsAt(world, line, [B], fluid), tapped(world), { world, line, fluid });
         if (p.ok) break;
-        first ||= p.reason;
+        if (!first) { first = p.reason; firstWhy = p.why; }
       }
       if (!p.ok) {
         const theirs = open.ends.length && open.lone && !open.lone.mine ? `; ${open.reason}` : '';
@@ -732,8 +765,8 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
         const near = open.ends[0];
         const other = near && p.at && k(p.at) === k(B) ? await hint(p.at, near.start, B, near.tail) : '';
         const blocked = open.ends.length ? noWay(first || p.reason, world, line, [open.ends[0]!.tail, B], fluid) : why;
-        if (!p.at && blocked !== (first || p.reason) && open.ends.length) return blocked + theirs + other;
-        return (hit ? `${named(hit)} is across the way and there is none round it: ${why}` : why) + other;
+        if (!p.at && blocked !== (first || p.reason) && open.ends.length) return blocked + sentence(firstWhy) + theirs + other;
+        return (hit ? `${named(hit)} is across the way and there is none round it: ${why}` : why) + sentence(p.at ? undefined : firstWhy) + other;
       }
       crosses = p.crosses.length ? crossesSaid(p.crosses) : undefined;
       if (!stood.length) began = end.tail;

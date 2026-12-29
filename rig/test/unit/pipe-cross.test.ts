@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BESIDE, groundOf, mark, routeBelt, TAKEN, UNDER_NS, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
 import { layPipe, PIPES, WHAT, type PipeOptions } from '../../src/routines/pipe-route.ts';
+import { routePipeTool } from '../../../agent/src/tools.ts';
 import { DIR_NUM, tileOf } from '../../src/build.ts';
 import { Memory } from '../../src/memory.ts';
 
@@ -57,9 +58,9 @@ function world(pipes: Map<string, Pipe>, walls: Map<string, string>, port: T, pl
     return !a.ends.some((e: T) => key(e) === key(t)) && SIDES.some((s) => pipes.has(key(add(t, s)))) ? BESIDE.toString(36) : '0';
   }).join(''));
   const h = {
-    name: 'a1', looks: { memory: new Memory(), map: async (box: any) => ({ ok: true, value: { rect: box } }) },
+    name: 'a1', looks: { memory: new Memory(), map: async (box: any) => ({ ok: true, value: { rect: box } }), changed: () => {} },
     window: { w: 1280, h: 720, pxPerPt: 2 },
-    closeMap: async () => ({ ok: true }), closeGui: async () => ({ ok: true }), releaseAll: async () => {}, clearCursor: async () => ({ ok: true }),
+    changed: () => {}, closeMap: async () => ({ ok: true }), closeGui: async () => ({ ok: true }), releaseAll: async () => {}, clearCursor: async () => ({ ok: true }),
     self: async () => ({ tick: 1, render_mode: 'chart', inventory: [{ name: 'pipe', count: 500 }, { name: 'pipe-to-ground', count: 500 }] }),
     view: async () => ({ position: P(0, 0), zoom: 1, render_mode: 'chart', density: 2 }),
     bridge: { raw: async (r: any) => {
@@ -101,7 +102,36 @@ test('a boxed-in goal: the answer names the tile and what stands there, and that
   const w = world(new Map(), walls, P(0, 0));
   const r = await layPipe(w.h, { from: P(0, 0), to: goal, dryRun: true });
   assert.ok(!r.ok, JSON.stringify(r));
-  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12; in the way: roboport at -?\d+,-?\d+\. Pipe-to-ground pairs \(at most 9 tiles between the ends\) were tried$/);
+  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12; in the way: roboport at -?\d+,-?\d+\. Pipe-to-ground pairs \(at most 9 tiles between the ends\) were tried\. The last tile 0,-12 is enclosed: every tile beside it is taken \(north something with no fluid, east something with no fluid, south something with no fluid, west something with no fluid\)$/);
+});
+
+test('an enclosed start is named, with the kinds beside it', async () => {
+  const walls = new Map(SIDES.map((s) => [key(s), 'stone-wall'] as [string, string]));
+  walls.delete('0,1'); // the port machine stands there
+  for (let n = 2; n <= 12; n++) walls.set(key(P(0, -n + 1)), 'stone-wall'); // and nowhere to come up
+  const r = await layPipe(world(new Map([['1,0', { fluid: 'water' }]]), walls, P(0, 0)).h, { from: P(0, 0), to: P(0, -12), dryRun: true });
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.match(r.reason, /\. The first tile 0,0 is enclosed: every tile beside it is taken \(north something with no fluid, east pipe holding water, south chemical-plant holding electrolyte, west something with no fluid\)$/);
+});
+
+test('a band of another fluid wider than a pair reaches is named', async () => {
+  const w = world(new Map(Array.from({ length: 10 }, (_, i) => rowOf(-3 - i, 'water', -90, 90)).flat()), new Map(), P(0, 0));
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -16), dryRun: true });
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.match(r.reason, /leave them standing.*\. The lines of other fluids across the way \(water\) are wider than a pipe-to-ground reaches \(9 tiles between its ends\)$/);
+});
+
+test('route_pipe marks the same refusal for the same call as such, and not once the answer changed', async () => {
+  const walls = new Map([['0,-8', 'roboport']]);
+  const w = world(new Map(), walls, P(0, 0)), tool = routePipeTool();
+  const call = { from_x: 0.5, from_y: 0.5, to_x: 0.5, to_y: -7.5, fluid: '', dry_run: true, reason: '' };
+  const run = async (more: object = {}) => String((await tool.run(w.h as never, { ...call, ...more }) as { reason?: string }).reason);
+  const first = await run();
+  assert.match(first, /^the last tile 0,-8 is taken; in the way: roboport/);
+  assert.match(await run(), /^nothing changed since your last call \(\d+ s ago\): the same answer\. the last tile 0,-8 is taken/);
+  walls.set('0,-8', 'stone-wall');
+  assert.match(await run(), /^the last tile 0,-8 is taken; in the way: stone-wall/, 'the land changed');
+  assert.match(await run({ dry_run: false }), /^the last tile/, 'another call');
 });
 
 test('an end that is taken says by what, and a dry run lists its tunnels', async () => {
@@ -178,5 +208,5 @@ test('no way between foreign lines: the blocking pipes are named, with a next st
   const w = world(new Map(ring), walls, P(0, 0));
   const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -12), dryRun: true });
   assert.ok(!r.ok, JSON.stringify(r));
-  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12\. Blocking: (pipe at -?\d+,-?\d+ \(water\)(, )?){1,4}\. Those are lines of other fluids: leave them standing\. If this line is to carry that fluid, call again with fluid set to it$/);
+  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12\. Blocking: (pipe at -?\d+,-?\d+ \(water\)(, )?){1,4}\. Those are lines of other fluids: leave them standing\. If this line is to carry that fluid, call again with fluid set to it\. The last tile 0,-12 is enclosed: every tile beside it is taken \(north pipe holding water, east pipe holding water, south pipe holding water, west pipe holding water\)$/);
 });
