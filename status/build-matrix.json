@@ -4021,7 +4021,9 @@
           "title": "Fetching a body obeys the nest guard of walk_to; a destroyed nest is said plainly",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "guard body fetching with the nest guard"
+          "note": "fix three reviewer findings on body-fetch nest guard",
+          "loadable": true,
+          "loadableAt": "6f5b373e459058b3454bff8a8163db462fbea307"
         }
       ]
     },

@@ -2329,3 +2329,5 @@
 {"at":"2026-12-29T19:44:43.843Z","item":"turret-load-from-ammo-slot-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of c26432f..6bc320e"}
 {"at":"2026-12-29T19:46:51.988Z","item":"turret-load-from-ammo-slot-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"making gun-turret loading refusal texts true"}
 {"at":"2026-12-29T20:05:10.146Z","item":"corpse-fetch-under-guard-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"guard body fetching with the nest guard"}
+{"at":"2026-12-29T20:11:39.433Z","item":"corpse-fetch-under-guard-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing f9baf22..6f5b373"}
+{"at":"2026-12-29T20:13:38.287Z","item":"corpse-fetch-under-guard-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix three reviewer findings on body-fetch nest guard"}
