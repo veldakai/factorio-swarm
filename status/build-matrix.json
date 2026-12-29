@@ -3956,7 +3956,7 @@
         {
           "id": "pipe-route-refusal-next-step-1",
           "title": "route_pipe: joined and taken end refusals name a legal end tile or the pipe to lift",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "second fix round: route_pipe pick-up and foreign-line advice",
           "loadable": false
@@ -3964,9 +3964,16 @@
         {
           "id": "platform-go-tuned-next-call-1",
           "title": "platform_go: the tuned-waits refusal gives the exact next call; times in UTC",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "review fix: tuned-ship refusal names the call that does what was asked"
+        },
+        {
+          "id": "nest-override-not-near-own-death-1",
+          "title": "walk_to and build_ghosts: no call-again override near an own body or a pentapod nest; gun turrets loaded as they are built",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "part B: load hand-placed gun turrets from the bag"
         }
       ]
     },
