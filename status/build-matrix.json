@@ -3995,10 +3995,18 @@
         {
           "id": "pipe-route-repeat-and-no-route-1",
           "title": "route_pipe: an unchanged repeat of a refused call says so; no way names what blocks",
+          "state": "done",
+          "changed": "2026-12-29",
+          "note": "re-review 9cdf7acd",
+          "loadable": true,
+          "loadableAt": "6015ff155155b74df3e23bd904e513c1085c2796"
+        },
+        {
+          "id": "ship-tools-name-flying-ship-1",
+          "title": "Ship tools: a refusal for a platform without thrusters names the team's ships that fly",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "enclosed only when no pipe-to-ground can leave or reach the end; repeat mark cleared by other calls",
-          "loadable": false
+          "note": "ship tools name the platforms that fly when the named one has no thruster"
         }
       ]
     },

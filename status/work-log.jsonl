@@ -2321,3 +2321,5 @@
 {"at":"2026-12-29T18:35:54.427Z","item":"pipe-route-repeat-and-no-route-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"prefix of the repeated route_pipe answer no longer resets the Nth-time count"}
 {"at":"2026-12-29T18:40:40.881Z","item":"pipe-route-repeat-and-no-route-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of ffcaccc..81609da"}
 {"at":"2026-12-29T18:42:49.953Z","item":"pipe-route-repeat-and-no-route-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"enclosed only when no pipe-to-ground can leave or reach the end; repeat mark cleared by other calls"}
+{"at":"2026-12-29T18:47:38.793Z","item":"pipe-route-repeat-and-no-route-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 9cdf7acd"}
+{"at":"2026-12-29T18:51:28.980Z","item":"ship-tools-name-flying-ship-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"ship tools name the platforms that fly when the named one has no thruster"}
