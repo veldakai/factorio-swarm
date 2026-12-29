@@ -290,17 +290,15 @@ test('five slots stay for magazines: silent up to 54 of 59, from 55 on the note 
   assert.match(await note(9), /can take 60 slots and it has 59: .*wait for ever.*no slot is left for firearm-magazine/);
 });
 
-test('a full hub over a planet: the answer says a request carries nothing to another planet and names the other platforms', async () => {
+test('a flying ship over a planet with a full hub: the note only says the request loads as room frees up', async () => {
   const note = async (free: number) => {
     const f = fake(), raw = f.h.bridge.raw.bind(f.h.bridge);
-    (f.h.bridge as any).raw = async (q: any) => {
-      const a: any = await raw(q);
-      if (a.result?.includes('space_platform_state') || a.result?.includes('"list":[{"index":1')) return { ...a, result: a.result.replace('}]}', '},{"index":2,"name":"Nirahiel","location":"nauvis","state":"paused","hub":true}]}') };
-      return a.result?.includes('"platform":"Ramon"') ? { ...a, result: a.result.replace('"free":40', `"free":${free}`) } : a;
-    };
-    return (await shipRequest(f.h, { platform: 'Ramon' })).note ?? '';
+    (f.h.bridge as any).raw = async (q: any) => { const a: any = await raw(q); return a.result?.includes('"platform":"Ramon"') ? { ...a, result: a.result.replace('"free":40', `"free":${free}`) } : a; };
+    return (await shipRequest(f.h, {})).note ?? '';
   };
-  assert.match(await note(0), /^the hub of Ramon is full\. A request on a standing platform only fills that platform's hub and carries nothing to another planet, only a platform that flies there does\. Your other platforms: Nirahiel \(at nauvis\)\. platform_go with dry_run true and a name says whether that one flies/);
+  const full = await note(0);
+  assert.match(full, /^the hub of Ramon is full: the request loads as room frees up(\. |$)/);
+  assert.doesNotMatch(full, /flies|another planet|platforms|platform_go/);
   assert.doesNotMatch(await note(1), /is full/);
 });
 

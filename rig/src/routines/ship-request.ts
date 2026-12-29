@@ -8,7 +8,7 @@ import { MOUSE } from '../keys.ts';
 import { hubSlots, readKind, SILO } from './launch-rocket.ts';
 import { totals } from './orbital-drop.ts';
 import { mendGroups } from './ship-groups.ts';
-import { otherPlatforms, platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
+import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import { editRequest, findRequest, refuse, SLOTS_LUA, type RequestHands, type Section, type Slot } from './request-window.ts';
 
 export const SHIP_REQUEST = { name: 'ship_request', version: 2 } as const;
@@ -198,8 +198,8 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
   const remote = platformView(h, res);
   /** The platform asked for. A late click on another row can turn the view: another one's hub is neither read out nor changed. */
   let mine = '', mended = '';
-  /** The platform stands over a planet; the others of the list it was picked from. */
-  let standing = false, others: { name: string; location: string | null }[] = [];
+  /** The platform stands over a planet. */
+  let standing = false;
   const read = async (): Promise<Ship | null> => {
     const p = await readShip(h);
     if (p && p.platform !== mine) remote.refuse(`the hub window that opened is of ${p.platform}, not of ${mine}: changed nothing there. Next: call again`);
@@ -237,11 +237,9 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
 
   const run = async (): Promise<void> => {
     await remote.guard();
-    const { hub, surface, platform, others: rest } = await remote.enter(o.platform);
+    const { hub, surface, platform } = await remote.enter(o.platform);
     mine = platform.name;
-    standing = platform.location !== null;
-    others = rest;
-    const origins = item && count ? await readOrigins(h) : [], cell = origins.findIndex((x) => x.n === from && x.planet);
+    standing = platform.location !== null;    const origins = item && count ? await readOrigins(h) : [], cell = origins.findIndex((x) => x.n === from && x.planet);
     if (item && count && cell < 0) remote.refuse(`${from ? `${from} is no planet` : 'name the planet the item comes from'}: ${origins.filter((x) => x.planet).map((x) => x.n).join(', ')}; nothing was changed`);
     const point = await remote.pointOf(hub);
     if ((await remote.screen()).surface !== surface) remote.refuse(`the remote view turned to another platform before the hub of ${mine} was clicked: clicked nothing. Next: call again`);
@@ -270,9 +268,7 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
     if (res.ok && count && before && before.from !== from) res.note = [`it came from ${before.from ?? ANY} before: a hub has one request of an item`, res.note].filter(Boolean).join('. ');
   };
   await remote.run(run, SHIP_REQUEST_SECONDS);
-  // Seen to happen: a full ship without a thruster was asked to carry goods to another planet by a request. Its thrusters are not read here.
-  if (standing && res.hub_slots?.free === 0) res.note = [`the hub of ${res.platform} is full. A request on a standing platform only fills that platform's hub and carries nothing to another planet, only a platform that flies there does`,
-    otherPlatforms(others), `platform_go with dry_run true and a name says whether that one flies`, res.note].filter(Boolean).join('. ');
+  if (standing && res.hub_slots?.free === 0) res.note = [`the hub of ${res.platform} is full: the request loads as room frees up`, res.note].filter(Boolean).join('. ');
   if (mended) res.note = [mended, res.note].filter(Boolean).join('. ');
   const key = [h.name, res.platform, item].join('|'), again = /Next: call again$/;
   if (res.ok) failures.delete(key);

@@ -2037,8 +2037,8 @@ remote view. A silo with its box on ([silo_auto](#silo_auto)) then sends it up b
 The answer has every request with what is in the hub and on the way, the free slots, and in `next` the first thing that keeps
 rockets away: no silo, box off, no roboport over the silo, no robots, no chest with the item, too few for a load, no room in the hub.
 A tail that waits is named with its numbers ("1333 of 2000: the missing 667 are under a full ton and its smallest load is not set"), also by
-a `platform_go` look while the stop waits for it. When the hub of a platform over a planet is full, `note` says that a request
-carries nothing to another planet and names the other platforms; thrusters are not read (unit tested only).
+a `platform_go` look while the stop waits for it. When the hub of a platform over a planet is full, `note` says that the request
+loads as room frees up (unit tested only).
 
 | Measured (2.1.28, silo without modules) | Fact |
 |---|---|
