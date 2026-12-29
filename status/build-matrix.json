@@ -3988,7 +3988,7 @@
           "title": "long_belt: a taken end tile is answered with the exact end to call with (join or nearest free tile)",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "long_belt refusals end with one verified next call"
+          "note": "fix review findings: dead-end next, side-load join, wall between, no-way wording"
         }
       ]
     },
