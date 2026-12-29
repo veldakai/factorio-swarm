@@ -2137,8 +2137,8 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | A first flight of a ready layout to a planet not in `proven` of its file | refused, nothing is changed | the same | the same |
 | The same with a ship that is no ready layout | departs, `note` | the same | flies on, `note` |
 
-A first flight is one to a planet that is neither in the plan the platform has nor where it stands. Once `go_anyway` with `min_magazines` 1 has let such a
-plan through, the same plan needs it no more, also after a restart: the plan in the hub window is the memory. The way home is never
+A first flight is one to an unproven planet other than the one where the ship stands. Under way, the planets of the plan it has are
+let through; over a planet they are not, so the next departure there needs `go_anyway` with `min_magazines` 1 again. The way home is never
 held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare. cargo-ship is proven for
 Fulgora too. That planet is under `no_supply` in its file: nothing holds it there and its stop ends by itself, unlike the tables here ([ship.md](ship.md#to-fulgora)).
 

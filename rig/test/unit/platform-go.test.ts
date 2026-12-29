@@ -587,16 +587,17 @@ test('a ready ship is known by its thruster, and only by just that one', () => {
   }
 });
 
-test('a first flight is one to a planet not proven, not in the plan it has, and where it does not stand', () => {
+test('a first flight is one to a planet not proven, and where it does not stand; under way the plan it has is let through', () => {
   const ship = readLayout('cargo-ship') as Layout;
   assert.deepEqual(firstFlights([NAUVIS, VULCANUS], ship, [], 'nauvis'), []);
   assert.deepEqual(firstFlights([GLEBA, NAUVIS, GLEBA], ship, [NAUVIS], 'nauvis'), ['gleba']);
-  assert.deepEqual(firstFlights([GLEBA], ship, [NAUVIS, GLEBA], 'nauvis'), []);
+  assert.deepEqual(firstFlights([GLEBA], ship, [NAUVIS, GLEBA], null), []); // under way
+  assert.deepEqual(firstFlights([GLEBA], ship, [NAUVIS, GLEBA], 'nauvis'), ['gleba']);
   assert.deepEqual(firstFlights([NAUVIS, GLEBA], ship, [], 'gleba'), []); // the way home is never held
   assert.deepEqual(firstFlights([GLEBA, VULCANUS], null, [], 'nauvis'), ['gleba']);
 });
 
-test('a ready ship is refused its first flight to a planet it was not proven for, until go_anyway; then the same plan needs no word more', async () => {
+test('a ready ship is refused its first flight to a planet it was not proven for, until the gamble; the plan it then has lets nothing through while it stands', async () => {
   const f = fake({ thruster: CARGO, places: THREE, stops: BOTH, fullTank: true });
   for (const start of [true, false]) {
     const r = await platformGo(f.h, { stops: [NAUVIS, GLEBA], start });
@@ -613,11 +614,43 @@ test('a ready ship is refused its first flight to a planet it was not proven for
   assert.deepEqual([go.ok, go.started], [true, true]);
   assert.match(go.note!, /never to gleba/);
   const again = await platformGo(f.h, { stops: [NAUVIS, GLEBA], start: true });
-  assert.equal(again.ok, true, again.reason);
-  assert.doesNotMatch(again.note ?? '', /gleba/);
+  assert.equal(again.ok, false);
+  assert.match(again.reason!, /never to gleba/);
   const own = fake({ places: THREE, fullTank: true }), free = await platformGo(own.h, { stops: [GLEBA, NAUVIS], start: true }); // no ready layout: said, not held
   assert.equal(free.ok, true, free.reason);
   assert.match(free.note!, /no ship was measured on a flight to gleba/);
+});
+
+test('gleba in the plan of a cargo-ship that stands over nauvis is refused without min_magazines 1', async () => {
+  const stops: FakeStop[] = [BOTH[0], { ...BOTH[1], planet: 'gleba' }], ask = { stops: [NAUVIS, GLEBA], start: true };
+  for (const goAnyway of [false, true]) {
+    const f = fake({ thruster: CARGO, places: THREE, stops, fullTank: true, hub: 900 }), r = await platformGo(f.h, { ...ask, goAnyway });
+    assert.match(r.reason!, /never to gleba.*only go_anyway with min_magazines 1/);
+    assert.deepEqual([r.ok, f.s.automatic, f.s.history], [false, false, []]);
+  }
+  const flown = await platformGo(fake({ thruster: CARGO, places: THREE, stops, fullTank: true, hub: 900 }).h, { ...ask, goAnyway: true, minMagazines: LOSE_SHIP });
+  assert.deepEqual([flown.ok, flown.started], [true, true], flown.reason);
+});
+
+test('over fulgora ghosts and a hurt thruster hold the way to vulcanus, not the way home', async () => {
+  const thruster = { name: 'thruster', health: 0.2, ghost: false, x: 0, y: 14, dir: 0, w: 1, h: 1 };
+  const make = () => fake({ thruster: CARGO, places: ALL_THREE, at: 'fulgora', stops: [SHORT(600), FACTS], automatic: true, hub: 900, fullTank: true, wires: WIRED, things: [thruster], ghosts: { inserter: 1 } });
+  for (const goAnyway of [false, true]) {
+    const f = make(), r = await platformGo(f.h, { stops: [VULCANUS, FULGORA], start: true, goAnyway });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, /cannot go on to vulcanus like this: thruster at 20 percent; still ghosts: 1 inserter/);
+    assert.deepEqual(f.s.history, []);
+    const home = await platformGo(make().h, { stops: [NAUVIS, FULGORA], start: true, goAnyway });
+    assert.deepEqual([home.ok, home.started], [true, true], home.reason);
+  }
+});
+
+test('a refusal for a hurt thruster of a ship on automatic says that its plan may still fly it', async () => {
+  const thruster = { name: 'thruster', health: 0.2, ghost: false, x: 0, y: 14, dir: 0, w: 1, h: 1 };
+  const f = fake({ thruster: CARGO, fullTank: true, hub: 900, stops: BOTH, automatic: true, things: [thruster] });
+  const r = await platformGo(f.h, { stops: [NAUVIS, VULCANUS], start: true });
+  assert.match(r.reason!, /Its plan may still fly it: the same stops with start false hold it\. Nothing was changed$/);
+  assert.equal(f.s.automatic, true);
 });
 
 const ALL_THREE = ['nauvis', 'vulcanus', 'fulgora'], FULGORA: Stop = { planet: 'fulgora', wait_seconds: 600 };
