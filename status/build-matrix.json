@@ -3971,10 +3971,24 @@
         {
           "id": "nest-override-not-near-own-death-1",
           "title": "walk_to and build_ghosts: no call-again override near an own body or a pentapod nest; gun turrets loaded as they are built",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "laser cover needs a look since the outage",
           "loadable": false
+        },
+        {
+          "id": "drop-pods-next-step-1",
+          "title": "After an orbital drop the agent keeps the landed pods as an open next step until it has emptied them",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "durable open step for dropped pods"
+        },
+        {
+          "id": "long-belt-end-names-join-1",
+          "title": "long_belt: a taken end tile is answered with the exact end to call with (join or nearest free tile)",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "long_belt refusals end with one verified next call"
         }
       ]
     },

@@ -2310,3 +2310,5 @@
 {"at":"2026-12-29T17:29:14.304Z","item":"nest-override-not-near-own-death-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix review findings: covered nest places, laser cover, safe walk targets"}
 {"at":"2026-12-29T17:37:05.733Z","item":"nest-override-not-near-own-death-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of part A fixes 79976203"}
 {"at":"2026-12-29T17:39:40.797Z","item":"nest-override-not-near-own-death-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"laser cover needs a look since the outage"}
+{"at":"2026-12-29T17:58:16.793Z","item":"drop-pods-next-step-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"durable open step for dropped pods"}
+{"at":"2026-12-29T17:58:18.001Z","item":"long-belt-end-names-join-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"long_belt refusals end with one verified next call"}
