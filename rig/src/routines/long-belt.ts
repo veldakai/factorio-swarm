@@ -399,30 +399,49 @@ export function inTheWay(land: LongLand, gets: Pos, B: Pos): { tiles: Pos[]; nes
 
 /** The most tiles beside a taken end that are planned to, each to see that a way arrives. */
 const TRIES = 6;
+/** With no way, a call to the tile the way gets to is given only when it lies this near the wanted end: farther off it is a dead end. */
+export const SHORT_TILES = 10;
 type Planned = <T>(steps: Steps<T>) => Promise<T | undefined>;
 
 /** For an end that cannot take its part: what stands there and one call that was planned and has a way. undefined: the reason of the plan stands. */
-async function endSaid(h: Pick<RouteHands, 'bridge' | 'name'>, ask: LongAsk, land: LongLand, p: Extract<LongPlan, { ok: false }>, planned: Planned): Promise<{ reason: string; next: string } | undefined> {
+async function endSaid(h: Pick<RouteHands, 'bridge' | 'name'>, ask: LongAsk, land: LongLand, p: Extract<LongPlan, { ok: false }>, planned: Planned): Promise<{ reason: string; next?: string } | undefined> {
   const at = p.at!, what = p.taken ?? (key(at) === key(ask.to) && land.belts.at.has(key(at)) ? 'last' : undefined);
   if (!what || key(at) !== key(what === 'first' ? ask.from : ask.to)) return undefined;
   const arrives = async (o: LongAsk) => (await planned(planSteps(o, land)))?.ok === true;
   const word = what === 'first' ? 'from' : 'to', words = (t: Pos) => `call long_belt with ${word}_x ${t.x}, ${word}_y ${t.y}`;
   const belt = what === 'last' ? land.belts.at.get(key(at)) : undefined;
   if (belt) {
-    // join feeds the belt the last one faces: the run ends on the tile before it, from behind where that goes, else from a side
-    for (const d of [belt.d, ...DIR4.filter((x) => x !== belt.d)]) {
-      if (d === opposite(belt.d) || (belt.kind !== 0 && (belt.kind === 2 || d !== belt.d))) continue;
-      const to = step(at, d, -1);
-      if (cellAt(land.ground, to) & TAKEN || !(await arrives({ ...ask, to, endDirection: d, join: true }))) continue;
-      return { reason: `a belt stands already on the last tile ${key(at)}`, next: `${words(to)}, join true, end_direction ${d}: it ends on the tile before that belt and feeds it` };
-    }
-    return undefined;
+    const taken = `a belt stands already on the last tile ${key(at)}`;
+    // join feeds the belt the last one faces. Ready only from behind into the open start of a line: anything else loads a line that works
+    const fed = [...land.belts.at.values()].some((q) => {
+      const over = q.kind === 1 ? q.pair : key(step(q, q.d));
+      return over === key(at) && q.d !== opposite(belt.d);
+    });
+    if (belt.kind === 2) return { reason: `${taken}: the ${belt.name} there is the exit of an underground belt, part of a line: check what it carries, and choose another end` };
+    if (belt.kind === 3 || fed || land.belts.drops.has(key(at))) return { reason: `${taken}: the ${belt.name} there, facing ${belt.d}: it is part of a line: check what it carries before joining; to join all the same call with join true, the end on the tile before that belt` };
+    const to = step(at, belt.d, -1);
+    if (cellAt(land.ground, to) & TAKEN || !(await arrives({ ...ask, to, endDirection: belt.d, join: true }))) return { reason: `${taken}: nothing feeds it, but no way to it from behind (${key(to)}) was planned, so no join is offered` };
+    return { reason: taken, next: `${words(to)}, join true, end_direction ${belt.d}: it ends on the tile before that belt and feeds it` };
   }
   const other = what === 'first' ? ask.to : ask.from, near: Pos[] = [];
-  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) near.push({ x: at.x + dx, y: at.y + dy });
-  const free = near.filter((t) => !(cellAt(land.ground, t) & TAKEN) && key(t) !== key(other)).sort((a, b) => dist(a, at) - dist(b, at));
-  let next = 'choose an end tile farther off: no way was planned to a free tile within 2 of it';
-  for (const t of free.slice(0, TRIES)) if (await arrives({ ...ask, [word]: t })) { next = words(t); break; }
+  const open = (t: Pos) => !(cellAt(land.ground, t) & TAKEN);
+  // two tiles off, the tiles between must be free too: else the tile named lies behind a wall or a machine
+  const half = (d: number) => (Math.abs(d) === 1 ? [0, d] : [d / 2]);
+  const between = (dx: number, dy: number) => Math.max(Math.abs(dx), Math.abs(dy)) < 2 || half(dx).every((x) => half(dy).every((y) => open({ x: at.x + x, y: at.y + y })));
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (between(dx, dy)) near.push({ x: at.x + dx, y: at.y + dy });
+  const free = near.filter((t) => open(t) && key(t) !== key(other)).sort((a, b) => dist(a, at) - dist(b, at));
+  let found: string | undefined, tried = 0, late = false;
+  for (const t of free.slice(0, TRIES)) {
+    const r = await planned(planSteps({ ...ask, [word]: t }, land));
+    if (!r) { late = true; break; }
+    tried++;
+    if (r.ok) { found = words(t); break; }
+  }
+  const beside = 'free tiles within 2 of it with nothing between';
+  const none = !free.length ? 'no tile within 2 of it is free with nothing between'
+    : late ? (tried ? `${tried} of ${free.length} ${beside} were tried before the planning time was over, none with a way` : `the planning time was over before one of ${free.length} ${beside} was tried`)
+      : tried < free.length ? `no way to the ${tried} nearest of ${free.length} ${beside} (no more were tried)` : `no way to any of the ${free.length} ${beside}`;
+  const next = found ?? `choose an end tile farther off: ${none}`;
   // a failed read comes back as whatStands' own words
   const there = await whatStands(h, at, (on, under) => (on ? `${on.name} at ${on.x},${on.y} stands there` : under ? `${under} is there` : 'nothing stands there, it is kept free in front of a belt, drill or inserter'));
   return { reason: `the ${what} tile ${key(at)} is taken: ${there}`, next };
@@ -638,10 +657,10 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
         if (gets && key(gets) !== key(B)) { // the best that can be laid, and what stops it there
           const short = await planned(planSteps({ ...ask, to: gets }, all));
           sum.part = { to: gets, ...(short?.ok ? { tiles: lengthOf(short.line) } : {}) };
-          if (short?.ok && key(gets) !== key(A) && dist(gets, B) < dist(A, B)) nearer = `call long_belt with to_x ${gets.x}, to_y ${gets.y}`;
+          if (short?.ok && key(gets) !== key(A) && dist(gets, B) <= SHORT_TILES) nearer = `call long_belt with to_x ${gets.x}, to_y ${gets.y}`;
         }
         if (off) return fail(`${p.reason}: the land at ${off.x},${off.y} is not on the map yet. Go there first (drive_to or walk_to), then call again${gets && sum.part ? `. A belt over the land known gets as far as ${key(gets)}` : ''}`);
-        return fail(sum.part ? `${p.reason}. A belt gets as far as ${key(gets!)}${sum.part.tiles ? ` (${sum.part.tiles} tiles)` : ''}, ${Math.round(dist(gets!, B))} tiles short of the end; ${await stopsIt(h, land!, gets!, B)}` : p.reason, nearer);
+        return fail(sum.part ? `${p.reason}. A belt gets as far as ${key(gets!)}${sum.part.tiles ? ` (${sum.part.tiles} tiles)` : ''}, ${Math.round(dist(gets!, B))} tiles short of the end; ${await stopsIt(h, land!, gets!, B)}${nearer ? '' : '. No call to there is given: that belt would end nowhere. Choose another end, or a way round, or clear what is in the way'}` : p.reason, nearer);
       }
       plan = p;
       nests = land!.nests;

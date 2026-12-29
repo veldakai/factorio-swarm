@@ -141,7 +141,7 @@ test('enemies: units near the body, or a nest nobody knew by the way still to be
 // ----- the legs, with hands that build in the fake world -----
 
 function world(bag = 3000) {
-  const l = land(), at = new Map<string, Piece>(), st = { places: 0, units: [] as P[], ms: 0, maps: 0, walked: [] as P[], health: 250, gun: 'submachine-gun' as string | null, magazines: 60, beyond: 7, on: [] as { name: string; x: number; y: number }[] }, laid = new Set<string>();
+  const l = land(), at = new Map<string, Piece>(), st = { places: 0, units: [] as P[], ms: 0, maps: 0, walked: [] as P[], health: 250, gun: 'submachine-gun' as string | null, magazines: 60, beyond: 7, on: [] as { name: string; x: number; y: number }[], drops: [] as [number, number][] }, laid = new Set<string>();
   let pos = P(0.5, 5.5), tick = 10;
   const proto = (name: string, more = {}) => ({ name, item: name, supports_direction: true, tile_width: 1, tile_height: 1, box: { left_top: P(-0.4, -0.4), right_bottom: P(0.4, 0.4) }, fluidboxes: {}, ...more });
   const pairUp = () => { for (const p of at.values()) { if (p.kind !== 1) continue; delete p.pair; for (let k = 1; k <= 5; k++) { const q = at.get(key(P(p.x + vec(p.d).x * k, p.y + vec(p.d).y * k))); if (q?.kind === 2 && q.d === p.d) { p.pair = key(q); break; } } } };
@@ -164,7 +164,7 @@ function world(bag = 3000) {
       pairUp();
       const cell = (x: number, y: number) => { const c = l.ground.cells[(y - l.ground.y) * l.ground.w + x - l.ground.x]; return x < l.ground.x || y < l.ground.y || x >= l.ground.x + l.ground.w || y >= l.ground.y + l.ground.h ? st.beyond : at.has(`${x},${y}`) ? 17 : c!; };
       const answer = code.includes('string.format') ? Array.from({ length: A.h }, (_, j) => Array.from({ length: A.w }, (_, i) => cell(A.x + i, A.y + j).toString(36)).join(''))
-        : code.includes('{belts = belts, drops = drops}') ? { belts: [...at.values()].filter((p) => p.x >= A.area.left_top.x && p.x <= A.area.right_bottom.x && p.y >= A.area.left_top.y && p.y <= A.area.right_bottom.y).map((p) => [p.x + 0.5, p.y + 0.5, DIR_NUM[p.d], p.kind, p.name, ...(p.pair ? p.pair.split(',').map(Number) : [])]), drops: {} }
+        : code.includes('{belts = belts, drops = drops}') ? { belts: [...at.values()].filter((p) => p.x >= A.area.left_top.x && p.x <= A.area.right_bottom.x && p.y >= A.area.left_top.y && p.y <= A.area.right_bottom.y).map((p) => [p.x + 0.5, p.y + 0.5, DIR_NUM[p.d], p.kind, p.name, ...(p.pair ? p.pair.split(',').map(Number) : [])]), drops: st.drops }
         : code.includes('polluted') ? { nests: l.nests.map((n) => ({ worm: false, ...n })), own: {}, polluted: {}, turrets: {} }
         : code.includes('units = units') ? { tick, nests: {}, units: st.units }
         : code.includes('get_alerts') ? { tick, position: pos, health: st.health, maxHealth: 250, gun: st.gun, ammo: 'firearm-magazine', magazines: 10, spare: st.magazines - 10, loadedSlot: 1, selectedSlot: 1, enemies: {}, turrets: {}, friends: {}, alerts: {} }
@@ -436,7 +436,19 @@ test('no way, as the caller reads it: how far a belt gets and what is in the way
   const r = await w.lay({ dryRun: true });
   assert.ok(!r.ok && /^no way for a belt from 0,0 to 1000,180\. A belt gets as far as 939,\d+ \(\d+ tiles\), \d+ tiles short of the end; in the way there, on the straight line: things that stand there from 940,/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
   assert.ok(r.part!.tiles! > 900);
-  assert.equal(r.next, `call long_belt with to_x ${r.part!.to.x}, to_y ${r.part!.to.y}`);
+  assert.equal(r.next, undefined, 'a belt to there would end nowhere');
+  assert.match(r.reason, /No call to there is given/);
+});
+
+test('no way: the call to the tile it gets to only when that lies within 10 tiles of the end', async () => {
+  for (const [x, off] of [[991, 10], [990, 11]] as const) {
+    const w = world();
+    box(w.l.ground, x, -200, 996, 399);
+    w.st.beyond = 1;
+    const r = await w.lay({ dryRun: true });
+    assert.ok(!r.ok && r.part!.to.x === x - 1 && r.part!.to.y === 180, JSON.stringify({ ...r, line: 0 }));
+    assert.equal(r.next, off <= 10 ? `call long_belt with to_x ${x - 1}, to_y 180` : undefined);
+  }
 });
 
 test('the last tile is taken: what stands there, and the nearest free tile that a way arrives at', async () => {
@@ -459,6 +471,45 @@ test('a belt stands on the last tile: the call that ends before it with join, fr
   assert.equal(r.next, 'call long_belt with to_x 999, to_y 180, join true, end_direction east: it ends on the tile before that belt and feeds it');
   const again = await w.lay({ dryRun: true, to: P(999, 180), join: true, endDirection: 'east' });
   assert.ok(again.ok && again.joined?.name === undefined, JSON.stringify({ ...again, line: 0 }));
+});
+
+test('a belt on the last tile that is part of a line: named, and no join is given as the next call', async () => {
+  const east = { kind: 0, name: 'transport-belt' } as const;
+  for (const [what, set] of [
+    ['fed from behind', (w: ReturnType<typeof world>) => { w.at.set(key(P(999, 180)), { ...P(999, 180), d: 'east', ...east }); }],
+    ['fed from the side', (w: ReturnType<typeof world>) => { w.at.set(key(P(1000, 179)), { ...P(1000, 179), d: 'south', ...east }); }],
+    ['dropped on', (w: ReturnType<typeof world>) => { w.st.drops = [[B.x, B.y]]; }],
+  ] as const) {
+    const w = world();
+    w.at.set(key(B), { ...B, d: 'east', ...east });
+    set(w);
+    const r = await w.lay({ dryRun: true });
+    assert.ok(!r.ok && r.next === undefined, `${what}: ${JSON.stringify({ ...r, line: 0 })}`);
+    assert.equal(r.reason, 'a belt stands already on the last tile 1000,180: the transport-belt there, facing east: it is part of a line: check what it carries before joining; to join all the same call with join true, the end on the tile before that belt', what);
+  }
+});
+
+test('the open start of a line with the tile behind it taken: no join from a side is offered', async () => {
+  const w = world();
+  w.at.set(key(B), { ...B, d: 'east', kind: 0, name: 'transport-belt' });
+  mark(w.l.ground, P(999, 180), TAKEN);
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok && r.next === undefined && /nothing feeds it, but no way to it from behind \(999,180\)/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+});
+
+test('a taken end behind a wall: no tile two off with a taken tile between is named; what was tried is said', async () => {
+  const ring = async (d: number) => {
+    const w = world();
+    mark(w.l.ground, B, TAKEN);
+    const out = d === 1 ? 1 : d + 5; // thicker than an underground pair passes under
+    for (let y = -out; y <= out; y++) for (let x = -out; x <= out; x++) if (Math.max(Math.abs(x), Math.abs(y)) >= d) mark(w.l.ground, P(B.x + x, B.y + y), TAKEN);
+    w.st.on = [{ name: 'stone-furnace', ...B }];
+    const r = await w.lay({ dryRun: true });
+    assert.ok(!r.ok);
+    return r.next;
+  };
+  assert.equal(await ring(1), 'choose an end tile farther off: no tile within 2 of it is free with nothing between');
+  assert.equal(await ring(3), 'choose an end tile farther off: no way to the 6 nearest of 24 free tiles within 2 of it with nothing between (no more were tried)');
 });
 
 test('a line of somebody else beside the way, fed by nothing, is not taken in, 1 tile or 10 tiles off; it is told', () => {
