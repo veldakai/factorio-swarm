@@ -4014,7 +4014,7 @@
           "title": "Gun-turret loading on place also uses magazines in the character's ammo slots",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "place turret: ammo-slot magazines"
+          "note": "making gun-turret loading refusal texts true"
         }
       ]
     },
