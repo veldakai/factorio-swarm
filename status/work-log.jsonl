@@ -2335,3 +2335,5 @@
 {"at":"2026-12-29T20:59:39.934Z","item":"clear-nest-gleba-plan-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing gleba clear_nest plan"}
 {"at":"2026-12-29T21:01:37.408Z","item":"clear-nest-gleba-plan-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"plan fits walking guard after recent death; two contradicting texts"}
 {"at":"2026-12-29T21:48:01.741Z","item":"finish-gate-not-terrain-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"finish_task ownership gate: only for player-built things"}
+{"at":"2026-12-29T21:54:32.042Z","item":"finish-gate-not-terrain-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing the ownership gate change"}
+{"at":"2026-12-29T21:55:33.254Z","item":"finish-gate-not-terrain-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"keep the gate answer a place; refusal and cliff negation fixes"}

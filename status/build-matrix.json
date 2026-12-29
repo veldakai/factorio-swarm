@@ -4039,7 +4039,7 @@
           "title": "finish_task ownership gate no longer asks agents to take up terrain, nests or what a tool refused",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "finish_task ownership gate: only for player-built things"
+          "note": "keep the gate answer a place; refusal and cliff negation fixes"
         }
       ]
     },
