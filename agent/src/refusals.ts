@@ -55,8 +55,8 @@ export class Refusals {
     if (result.ok) { this.kept.delete(key); return undefined; }
     const said = String(result.reason ?? '');
     if (PASSING.test(said)) return undefined;
-    // How long ago something was seen grows by itself: it is no change.
-    const reason = said.replace(/\d+ min ago/g, ''), was = this.kept.get(key);
+    // How long ago something was seen or answered grows by itself: it is no change (route_pipe marks a repeat in front of its reason).
+    const reason = said.replace(/^nothing changed since your last call \(\d+ s ago\): the same answer\. /, '').replace(/\d+ min ago/g, ''), was = this.kept.get(key);
     const times = [...(was?.reason === reason ? was.times.filter((t) => now - t <= REFUSAL_KEPT_MS) : []), now];
     for (const [k, v] of this.kept) if (now - v.times.at(-1)! > REFUSAL_KEPT_MS) this.kept.delete(k);
     this.kept.set(key, { reason, times });

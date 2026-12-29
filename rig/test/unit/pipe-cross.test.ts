@@ -128,7 +128,7 @@ test('route_pipe marks the same refusal for the same call as such, and not once 
   const run = async (more: object = {}) => String((await tool.run(w.h as never, { ...call, ...more }) as { reason?: string }).reason);
   const first = await run();
   assert.match(first, /^the last tile 0,-8 is taken; in the way: roboport/);
-  assert.match(await run(), /^nothing changed since your last call \(\d+ s ago\): the same answer\. the last tile 0,-8 is taken/);
+  for (const n of [2, 3, 4]) assert.match(await run(), /^nothing changed since your last call \(\d+ s ago\): the same answer\. the last tile 0,-8 is taken/, `call ${n}`);
   walls.set('0,-8', 'stone-wall');
   assert.match(await run(), /^the last tile 0,-8 is taken; in the way: stone-wall/, 'the land changed');
   assert.match(await run({ dry_run: false }), /^the last tile/, 'another call');

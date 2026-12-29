@@ -25,6 +25,17 @@ test('the same refusal of the same call says so from the second time, with what 
   assert.match(r.note('place', call, no('water there'))!, /^3rd time in 12 min/);
 });
 
+test('route_pipe\'s mark of an unchanged answer is no other reason', () => {
+  const { r, min } = memory();
+  const call = { from_x: 1, from_y: 2, to_x: 3, to_y: 4 }, said = 'the last tile 3,4 is taken';
+  const marked = (s: number) => `nothing changed since your last call (${s} s ago): the same answer. ${said}`;
+  assert.equal(r.note('route_pipe', call, no(said)), undefined);
+  min(1);
+  assert.match(r.note('route_pipe', call, no(marked(60)))!, /^2nd time in 1 min with this same reason\./);
+  min(3);
+  assert.match(r.note('route_pipe', call, no(marked(120)))!, /^3rd time in 3 min with this same reason\./);
+});
+
 test('another place, another reason or another tool is a first refusal; an age in the reason is no change', () => {
   const { r } = memory();
   r.note('place', { x: 1, y: 1 }, no('a (seen 3 min ago)'));
