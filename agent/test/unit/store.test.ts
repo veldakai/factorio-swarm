@@ -200,3 +200,27 @@ test('counts and clock times in an order are no places', () => {
     ['x -200 to -190, y 74', -190, 74], ['470,-120', 470, -120], ['360.5,-124.5', 360.5, -124.5], ['at 115,110 by 05:40', 115, 110]];
   for (const [text, x, y] of keep) assert.deepEqual(placesIn(text), [{ x, y }], text);
 });
+
+/** The answer of a first finish_task blocked, with a store holding these items. */
+const blockedOn = async (items: Record<string, number>, reason: string, waits_for?: string) =>
+  (await namesStore(mine(), 20).get('finish_task')!.run(hands(() => view(items)).hands, { status: 'blocked', reason, ...(waits_for === undefined ? {} : { waits_for }) } as never)) as { ok: boolean; reason?: string };
+
+test('the store check goes by the item waits_for names, never by one the reason merely mentions', async () => {
+  const reason = 'no advanced-circuit, and plastic is the limit';
+  assert.equal((await blockedOn({ 'advanced-circuit': 29915 }, reason, 'plastic-bar 200')).ok, true);
+  const no = await blockedOn({ 'advanced-circuit': 29915, 'plastic-bar': 17179 }, reason, 'plastic-bar 200');
+  assert.match(no.reason!, /^the task goes on: plastic-bar is there: .*bag_request plastic-bar 200/);
+  assert.doesNotMatch(no.reason!, /advanced-circuit/);
+});
+
+test('waits_for that names no item (a place, a ship state) leaves the store check out', async () => {
+  for (const waits of ['clear 10,20', 'platform Nirahiel back over vulcanus']) {
+    assert.equal((await blockedOn({ 'advanced-circuit': 500 }, 'no advanced-circuit', waits)).ok, true, waits);
+  }
+});
+
+test('with waits_for empty or absent the reason says what is lacking', async () => {
+  for (const waits of ['', undefined]) {
+    assert.match((await blockedOn({ 'advanced-circuit': 500 }, 'no advanced-circuit', waits)).reason!, /^the task goes on: advanced-circuit is there/);
+  }
+});
