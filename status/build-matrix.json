@@ -3906,6 +3906,13 @@
           "note": "landed 54844a4..10d6148; lab-copy smoke by the builder (0 desyncs); reviewed: accept with fixes; open: empty pipe held by a segment filter gets the old refusal text, tank wording, clash through an underground pair, route_pipe text",
           "loadable": true,
           "loadableAt": "10d6148111d566e158f9a36e24da7ad709b77b3a"
+        },
+        {
+          "id": "go-anyway-narrow-1",
+          "title": "platform_go: go_anyway no longer flies a ship to an unproven planet, with broken vital parts or short of fuel",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "narrowing go_anyway in platform_go"
         }
       ]
     },
@@ -4262,7 +4269,7 @@
         {
           "id": "lab-from-save-1",
           "title": "One command starts a lab server from a copy of a save",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "lab skill: protect the live session"
         }
