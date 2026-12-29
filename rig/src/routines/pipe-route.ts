@@ -11,7 +11,7 @@
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { centre, DIR_NUM, DIRS, NOT_CHARTED, opposite, protos, tileOf, vec } from '../build.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
-import { BELTS, BESIDE, billOf, boxAround, buildParts, cellAt, copyGround, intoArea, lacking, lookGround, leftOut, opensPair, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, TAKEN, UNKNOWN, type Built, type Ground, type PipeEndRule, type Route, type RouteHands, type RouteOptions } from './belt-route.ts';
+import { BELTS, BESIDE, billOf, boxAround, buildParts, cellAt, copyGround, intoArea, lacking, lookGround, leftOut, opensPair, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, TAKEN, UNDER_EW, UNDER_NS, UNKNOWN, type Built, type Ground, type PipeEndRule, type Route, type RouteHands, type RouteOptions } from './belt-route.ts';
 import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
 import { besideSaid, endsBeside, KIND } from './base-plan.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
@@ -268,7 +268,21 @@ function blockersSaid(w: Pieces, line: Map<string, Piece>, ends: Pos[], fluid: s
 }
 /** Reach no pipe-to-ground has: a way that opens with it was stopped by something wider than a real pair spans. */
 const LONG_REACH = 100;
-/** For no way at all, one sentence on what stops it, from the land the plan has looked at: an end with every tile beside it taken;
+/** Whether the plan's own rules (rule.dive, reach, axis, a free landing tile) let a pipe-to-ground pair leave the first tile (step 1) or
+ *  come into the last (step -1), over taken tiles beside it. */
+function tunnels(ground: Ground, t: Pos, rule: PipeEndRule | undefined, step: 1 | -1, reach: number): boolean {
+  return !!rule && rule.dive.some((d) => {
+    const v = vec(d), axis = v.x ? UNDER_EW : UNDER_NS;
+    for (let n = 0; n <= reach + 1; n++) {
+      const cell = cellAt(ground, { x: t.x + v.x * n * step, y: t.y + v.y * n * step });
+      if (cell & axis) return false;
+      if (n >= 2 && !(cell & TAKEN)) return true;
+    }
+    return false;
+  });
+}
+/** For no way at all, one sentence on what stops it, from the land the plan has looked at: an end with every tile beside it taken and no
+ *  pipe-to-ground able to leave or reach it;
  *  else something wider than a pair spans (a way opens with a longer one); else lines of other fluids (a way opens without them). */
 function whySaid(w: Pieces, line: Map<string, Piece>, ground: Ground, A: Pos, B: Pos, fluid: string | undefined, o: RouteOptions): string {
   for (const [t, what] of [[B, 'last'], [A, 'first']] as const) {
@@ -277,7 +291,7 @@ function whySaid(w: Pieces, line: Map<string, Piece>, ground: Ground, A: Pos, B:
       const n = { x: t.x + vec(d).x, y: t.y + vec(d).y }, cell = cellAt(ground, n), p = pieceAt(w, n);
       if (cell & TAKEN) by.push(`${d} ${p ? `${p.name}${p.fluid ? ` holding ${p.fluid}` : ''}` : cell === UNKNOWN ? 'uncharted land' : cell & BELTS ? 'a belt' : 'something with no fluid'}`);
     }
-    if (by.length === DIRS.length) return `The ${what} tile ${k(t)} is enclosed: every tile beside it is taken (${by.join(', ')})`;
+    if (by.length === DIRS.length && !(o.underground && tunnels(ground, t, what === 'first' ? o.first : o.last, what === 'first' ? 1 : -1, o.underground))) return `The ${what} tile ${k(t)} is enclosed: every tile beside it is taken (${by.join(', ')})`;
   }
   const foreign = new Set([...w.values()].filter((p) => isPipe(p) && !!p.fluid && p.fluid !== fluid && !line.has(k(home(p)))));
   const free = copyGround(ground);

@@ -114,6 +114,16 @@ test('an enclosed start is named, with the kinds beside it', async () => {
   assert.match(r.reason, /\. The first tile 0,0 is enclosed: every tile beside it is taken \(north something with no fluid, east pipe holding water, south chemical-plant holding electrolyte, west something with no fluid\)$/);
 });
 
+test('a boxed start that a tunnel can leave is not called enclosed', async () => {
+  const walls = new Map(SIDES.map((s) => [key(s), 'stone-wall'] as [string, string]));
+  walls.delete('0,1'); // the port machine stands there: a pipe-to-ground may leave northward and come up at 0,-2
+  for (let y = -6; y >= -16; y--) for (let x = -90; x <= 90; x++) walls.set(key(P(x, y)), 'stone-wall');
+  const r = await layPipe(world(new Map(), walls, P(0, 0)).h, { from: P(0, 0), to: P(0, -24), dryRun: true });
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-24/);
+  assert.doesNotMatch(r.reason, /enclosed/);
+});
+
 test('a band of another fluid wider than a pair reaches is named', async () => {
   const w = world(new Map(Array.from({ length: 10 }, (_, i) => rowOf(-3 - i, 'water', -90, 90)).flat()), new Map(), P(0, 0));
   const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -16), dryRun: true });
@@ -132,6 +142,9 @@ test('route_pipe marks the same refusal for the same call as such, and not once 
   walls.set('0,-8', 'stone-wall');
   assert.match(await run(), /^the last tile 0,-8 is taken; in the way: stone-wall/, 'the land changed');
   assert.match(await run({ dry_run: false }), /^the last tile/, 'another call');
+  await run();
+  assert.equal(await run({ to_x: 5.5, to_y: 0.5 }), 'undefined', 'a different call that succeeds');
+  assert.match(await run(), /^the last tile 0,-8 is taken/, 'no longer the last call');
 });
 
 test('an end that is taken says by what, and a dry run lists its tunnels', async () => {

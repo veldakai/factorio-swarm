@@ -1568,7 +1568,8 @@ const refusedPipe = new WeakMap<object, { call: string; reason: string; at: numb
 function samePipeRefusal(agent: object, i: Record<string, unknown>, r: { ok: boolean; reason?: string; placed?: object }): string | undefined {
   const call = JSON.stringify([...['from_x', 'from_y', 'to_x', 'to_y'].map((n) => Math.floor(i[n] as number)), i.fluid || '', i.dry_run === true]);
   const last = refusedPipe.get(agent), now = Date.now();
-  if (r.ok || !r.reason) { if (last?.call === call) refusedPipe.delete(agent); return r.reason; }
+  // any other route_pipe call in between ends "your last call": only the latest one is kept
+  if (r.ok || !r.reason) { refusedPipe.delete(agent); return r.reason; }
   refusedPipe.set(agent, { call, reason: r.reason, at: now });
   // a call that placed something did change the land
   if (last?.call !== call || last.reason !== r.reason || Object.keys(r.placed ?? {}).length) return r.reason;
