@@ -3927,7 +3927,7 @@
           "title": "wire tool reaches own space platforms from remote view: wire and enable condition for an inserter against the hub",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "platform input for the wire tool"
+          "note": "review fixes: ground claims on platform calls, alarm report, hub as from end, playbook order"
         }
       ]
     },
