@@ -331,7 +331,8 @@ Gun turrets put down by hand (`build_plan`, so `build_ghosts` and `build_layout`
 | Rule | |
 |---|---|
 | Order | A turret, its magazines (`insert_into`'s gesture), then the next piece |
-| Magazines | 20 each, the best kind in the bag (uranium, piercing, firearm); shared down to 10 when short |
+| Magazines | 20 each, the best kind (uranium, piercing, firearm); shared down to 10 when short |
+| From where | The bag and the gun's ammo slots (`insert_into` moves those out); with a gun carried 10 of each kind in the slots are not counted |
 | Too few | Only as many turrets are put down as the bag loads; `turrets` says `placed and loaded 2 of 4: ...` |
 | A load fails | No further turret is put down; `place` answers `not_loaded` |
 

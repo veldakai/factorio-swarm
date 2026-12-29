@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { bestStand, buildPlan, IDLE_MS, poleGaps, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, mismatch, settleFront, workOrder, type Item, type PlanEntry, type PlanHands, type Site } from '../../src/routines/build-plan.ts';
 import { boxAt, DIR_NUM, snap, type Dir, type Proto } from '../../src/build.ts';
 import { clickable, clickBox } from '../../src/player.ts';
-import { placeLoaded } from '../../src/routines/turret-load.ts';
+import { magazines, placeLoaded, share, spare } from '../../src/routines/turret-load.ts';
 import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
 
 const P = (x: number, y: number) => ({ x, y });
@@ -501,4 +501,34 @@ test('place of one gun turret: not put down without magazines, else loaded at on
   assert.deepEqual(await placeLoaded(hands(9), P(1, 1), put), { ok: false, reason: 'not placed: 9 magazines in the bag, 10 a turret needed' });
   const r = await placeLoaded(hands(50), P(1, 1), put) as { loaded?: unknown };
   assert.deepEqual([acts, r.loaded], [['place', 'load'], { x: 1, y: 1, ammo: 'firearm-magazine', magazines: 20 }]);
+});
+
+const slotted = (inventory: number, slot: number, gun = true) => ({ inventory: [{ name: 'firearm-magazine', count: inventory }],
+  ammo: [{ name: 'firearm-magazine', count: slot }], guns: gun ? [{ name: 'submachine-gun', count: 1 }] : [] });
+
+test('magazines in the ammo slots load turrets, but 10 of a kind stay with a carried gun', () => {
+  const count = (me: ReturnType<typeof slotted>) => magazines(spare(me));
+  assert.deepEqual([count(slotted(0, 20)), count(slotted(0, 19)), count(slotted(5, 15)), count(slotted(0, 10)), count(slotted(0, 10, false)), count(slotted(12, 0))],
+    [10, 9, 10, 0, 10, 12]);
+  const two = spare({ inventory: [], guns: slotted(0, 0).guns, ammo: [{ name: 'firearm-magazine', count: 20 }, { name: 'piercing-rounds-magazine', count: 94 }] });
+  assert.deepEqual([share(two, 1), magazines(two)], [{ item: 'piercing-rounds-magazine', count: 20 }, 94]);
+});
+
+test('place of one gun turret with magazines only in the ammo slots: loaded, or refused with the way to the bag', async () => {
+  const hands = (slot: number) => ({ self: async () => slotted(0, slot), clearCursor: async () => ({ ok: true }),
+    insertInto: async (_e: unknown, _i: string, count: number) => ({ ok: true, moved: count }) }) as any;
+  const put = async () => ({ ok: true, entity: { position: P(1, 1) } });
+  const r = await placeLoaded(hands(20), P(1, 1), put) as { loaded?: { magazines: number } };
+  assert.equal(r.loaded?.magazines, 10);
+  assert.deepEqual(await placeLoaded(hands(19), P(1, 1), put), { ok: false, reason: 'not placed: 9 magazines to load with, 10 a turret needed: 19 in your gun\'s ammo slots, 0 in the bag, and your own gun keeps 10 of a kind. '
+    + 'The game fills the ammo slot first (100 of a kind): take more magazines of one kind and what does not fit there lands in the bag' });
+});
+
+test('gun turrets of a plan count the ammo slots, and say so when they are too few', async () => {
+  const w = gunWorld({});
+  const self = w.h.self;
+  w.h.self = async () => ({ ...await self(), ammo: slotted(0, 25).ammo, guns: slotted(0, 25).guns }) as any;
+  const r = await buildPlan(w.h, { entities: guns });
+  assert.equal(w.did('place').length, 1, JSON.stringify(r));
+  assert.match(r.turrets!, /^placed and loaded 1 of 4: your bag and ammo slots held 15 magazines to spare at the start/);
 });

@@ -10,11 +10,27 @@ export const PER_TURRET = 20, LEAST = 10;
 export const KINDS = ['uranium-rounds-magazine', 'piercing-rounds-magazine', 'firearm-magazine'];
 
 type Bag = readonly { name: string; count: number }[];
+/** What self() shows of the magazines: the bag, the HUD's ammunition slots and its guns. */
+export type Carried = { inventory: Bag; ammo?: Bag; guns?: Bag };
+/** Magazines of a kind that stay in the ammunition slots while a gun is carried (the hand-out of insertInto keeps as many). */
+const OWN_GUN = 10;
 export type LoadHands = Pick<Player, 'self' | 'insertInto' | 'clearCursor'>;
 export type Loaded = { x: number; y: number; ammo: string; magazines: number };
 
 const held = (bag: Bag, kind: string) => bag.reduce((n, s) => n + (s.name === kind ? s.count : 0), 0);
 export const magazines = (bag: Bag) => KINDS.reduce((n, k) => n + held(bag, k), 0);
+/** What can go into turrets: the bag and the ammunition slots (insertInto moves those to the bag), without the own gun's share. */
+export function spare(me: Carried): Bag {
+  return KINDS.map((name) => {
+    const slot = held(me.ammo ?? [], name), all = held(me.inventory, name) + slot;
+    return { name, count: slot && me.guns?.length ? Math.max(0, all - OWN_GUN) : all };
+  });
+}
+export const inSlots = (me: Carried) => magazines(me.ammo ?? []);
+/** Why nothing can be loaded, and how to get magazines that can. */
+export const noLoad = (me: Carried) => !inSlots(me) ? needed(magazines(me.inventory))
+  : `${magazines(spare(me))} magazines to load with, ${LEAST} a turret needed: ${inSlots(me)} in your gun's ammo slots, ${magazines(me.inventory)} in the bag, and your own gun keeps ${OWN_GUN} of a kind. `
+    + 'The game fills the ammo slot first (100 of a kind): take more magazines of one kind and what does not fit there lands in the bag';
 /** How many turrets the bag can load. */
 export const loadable = (bag: Bag) => KINDS.reduce((n, k) => n + Math.floor(held(bag, k) / LEAST), 0);
 export const needed = (mags: number) => `${mags} magazines in the bag, ${LEAST} a turret needed`;
@@ -33,8 +49,9 @@ export function share(bag: Bag, left: number): { item: string; count: number } |
 /** Loads the turret just put down. Never throws: ok false with the reason, also when fewer than LEAST went in. */
 export async function loadTurret(h: LoadHands, at: Pos, left: number): Promise<({ ok: true } & Loaded) | { ok: false; reason: string }> {
   try {
-    const what = share((await h.self()).inventory, left);
-    if (!what) return { ok: false, reason: needed(magazines((await h.self()).inventory)) };
+    const me = await h.self();
+    const what = share(spare(me), left);
+    if (!what) return { ok: false, reason: noLoad(me) };
     const c = await h.clearCursor(); // the turrets themselves may be in the hand
     if (!c.ok) return c;
     const r = await h.insertInto({ name: TURRET, position: at }, what.item, what.count, { exact: true, asked: true });
@@ -46,8 +63,8 @@ export async function loadTurret(h: LoadHands, at: Pos, left: number): Promise<(
 
 /** One turret by hand (the place tool): not put down without magazines for it, loaded once it stands. */
 export async function placeLoaded<R extends { ok: boolean }>(h: LoadHands, at: Pos, put: () => Promise<R>): Promise<R | { ok: false; reason: string }> {
-  const bag = (await h.self()).inventory;
-  if (!loadable(bag)) return { ok: false, reason: `not placed: ${needed(magazines(bag))}` };
+  const me = await h.self();
+  if (!loadable(spare(me))) return { ok: false, reason: `not placed: ${noLoad(me)}` };
   const r = await put();
   const entity = (r as { entity?: { name?: string; position?: Pos } }).entity;
   // A failed placing may have put it down all the same: loaded when the answer shows it, else said.
