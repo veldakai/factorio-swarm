@@ -26,7 +26,9 @@ const CRAFTS = 100;
 const LAST_STEPS = 2;
 
 /** A wait for a rate, not for a stock: what lies in a store does not end it. */
-const RATE = /\b(?:(?:a|per) min(?:ute)?|production)\b|\/ ?min\b/i;
+const RATE = /\b(?:a|per) min(?:ute)?\b(?! +ago\b)|\/ ?min\b|\bproduction of\b/;
+/** need is the text as wanted() reads it; "production" alone counts only right after the needed item's own name. */
+const isRate = (need: string, item: string): boolean => RATE.test(need) || new RegExp(`(?<![\\w-])${item}s? production(?![\\w-])`).test(need);
 /** What a text says of a thing that stands in the world, not of one that is missing. */
 const STANDING = /(?<![\w-])[\w-]+(?: at -?\d+(?:\.\d+)?, ?-?\d+(?:\.\d+)?)?(?: (?:is|are|was|were|still))*(?: (?:(?:not|isn't|aren't|wasn't|weren't)(?: yet| been)? (?:connected|placed|powered|working|fed|joined|linked|running|built|rotated|facing)|unconnected|disconnected|unpowered))(?![\w-])/g;
 /**
@@ -109,9 +111,9 @@ export function storeCheck(o: StoreCheckOptions) {
    */
   async function blocked(h: Hands, reason: string, waitsFor: string, of: string): Promise<Verdict> {
     try {
-      const need = readWaitsFor(wanted(waitsFor, Object.keys(o.recipes())));
+      const read = wanted(waitsFor, Object.keys(o.recipes())), need = readWaitsFor(read);
       if (!need) return await safe(h, `${reason}. ${waitsFor}`, undefined, of);
-      return await safe(h, '', need.kind === 'item' && !RATE.test(waitsFor) ? need : undefined, of);
+      return await safe(h, '', need.kind === 'item' && !isRate(read, need.what) ? need : undefined, of);
     } catch { return {}; }
   }
 

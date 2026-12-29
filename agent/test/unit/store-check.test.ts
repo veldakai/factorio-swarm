@@ -156,6 +156,19 @@ test('a waits_for that is no item (a rate, a ship state, a place) leaves the sto
   }
 });
 
+test('only a real rate skips the store check: the word production or "a minute ago" does not', async () => {
+  const store = { ...STORE, 'production-science-pack': 9, 'chemical-plant': 9, 'plastic-bar': 9 };
+  for (const waits of ['production-science-pack 60', 'iron-plate 200 for the production line', 'chemical-plant 10 for plastic production',
+    'iron-plate 50, I looked a minute ago']) {
+    assert.match(await finished(store, 'stuck', waits), /^not taken yet/, waits);
+  }
+  assert.match(await finished(store, 'I looked a minute ago', 'iron-plate 50'), /^not taken yet/);
+  for (const waits of ['plastic-bar production of about 600 a minute (more chemical plants on plastic)', 'iron-plate 600/min',
+    'iron plates production', 'iron-plate, 600 per min']) {
+    assert.equal(await finished(store, 'stuck', waits), 'named', waits);
+  }
+});
+
 test('a waits_for item is the only one looked at, whatever the reason names', async () => {
   assert.equal(await finished(STORE, MENTIONED, '440 plastic-bar'), 'named');
   const no = await finished({ ...STORE, 'plastic-bar': 900 }, MENTIONED, 'plastic-bar 200');
