@@ -18,7 +18,7 @@ import { noteKinds, noteWorms, seenKinds } from '../refuge.ts';
 /** Beside every walk the screen is read this often: a cut walk stands within a second, so attackers are met in under 2 s. */
 export const LOOK_MS = 1000;
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 13 };
+export const CLEAR_NEST = { name: 'clear_nest', version: 14 };
 export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
@@ -221,6 +221,33 @@ for _, e in ipairs(surf.find_entities_filtered{area = area, type = 'fire'}) do
   if seen(e.position) then out.acid[#out.acid+1] = e.position end
 end
 return helpers.table_to_json(out)`;
+
+// Which spawners stand at these places: the map as drawn says only where. Asked for charted chunks only.
+const SPAWNERS = `local P = game.get_player(A.player)
+local surf, out = P.surface, {}
+for i, n in ipairs(A.nests) do
+  if P.force.is_chunk_charted(surf, {math.floor(n.x / 32), math.floor(n.y / 32)}) then
+    local e = surf.find_entities_filtered{position = {n.x, n.y}, radius = 1, force = 'enemy', type = 'unit-spawner', limit = 1}[1]
+    if e then out[#out+1] = {i = i, name = e.name} end
+  end
+end
+return helpers.table_to_json(out)`;
+
+/** The nests with the name of each spawner filled in, on the surface the player looks at (the map is open there). Reads only. */
+export async function nameSpawners(b: Bridge, player: string, nests: Nest[]): Promise<Nest[]> {
+  if (!nests.length) return nests;
+  const r = await query(b, SPAWNERS, { player, nests: nests.map(({ x, y }) => ({ x, y })) });
+  const names = new Map((Array.isArray(r) ? r as { i: number; name: string }[] : []).map((s) => [s.i - 1, s.name]));
+  return nests.map((n, k) => (names.has(k) ? { ...n, name: names.get(k) } : n));
+}
+
+/** The spawners this method was built and measured on. Any other spawner has other defenders. */
+const BITER_SPAWNERS = new Set(['biter-spawner', 'spitter-spawner']);
+/** Why this is no nest for clear_nest at all: a spawner there is not a biter's or a spitter's. */
+export function notBiterNest(nests: Nest[]): string | undefined {
+  const other = [...new Set(nests.filter((n) => !n.worm && n.name && !BITER_SPAWNERS.has(n.name)).map((n) => n.name!))].sort();
+  return other.length ? `clear_nest is for biter nests only (biter-spawner, spitter-spawner); ${other.join(' and ')} there, whose pentapods kill you. Small nest (gleba-spawner-small): set loaded gun turrets 15 tiles off on dry ground first, then fight. Larger: do not go near on foot; artillery, or laser_strike from far (playbook gleba-base)` : undefined;
+}
 
 /** The kinds among these that make clear_nest refuse every nest. */
 export const tooStrongKinds = (names: string[]): string[] => names.filter((name) => TOO_STRONG.test(name)).sort();
@@ -1327,7 +1354,8 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
   let armed: { c: Combat; brought: number; carried: number; piercing: number; /** seen when it set out: a first sight on the way ends no trip */ mediums: boolean } | undefined;
   /** Why this nest is not to be gone on with: too strong an enemy seen, too big, or a medium worm and the parts for it were not brought. */
   const unfit = (): string | undefined => {
-    const foe = strong(), big = tooBig(nests, true), is = counted(nests);
+    const wrong = notBiterNest(nests), foe = strong(), big = tooBig(nests, true), is = counted(nests);
+    if (wrong) return `broke off: ${wrong}`;
     if (foe) return `broke off: ${foe}`;
     const more = is.spawners > planned.spawners || is.worms > planned.worms ? `the nest has grown: ${parted ? 'at least ' : ''}${whatStands(nests)} stand there now, the map showed ${planned.spawners} and ${planned.worms}; ` : '';
     if (big) return more ? `broke off: ${more}${big}` : big;
@@ -1407,7 +1435,9 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     countAt = Math.min(RECOUNT_AT, fromNest(start) - COUNT_STEP); // the map was just looked at
     large = isLarge(nests) || forMedium(nests);
     medium = forMedium(nests);
-    if (foe) reason = `not started: ${foe}`;
+    const wrong = notBiterNest(nests);
+    if (wrong) reason = `not started: ${wrong}`;
+    else if (foe) reason = `not started: ${foe}`;
     else if (big) reason = big;
     else if (lack.length) reason = `not started, you lack: ${lack.join('; ')}${instead(lack)}`;
     else {

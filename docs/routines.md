@@ -22,7 +22,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 3 | working; unit and live tests pass (see below) |
 | `coal_feed` | 3 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 13 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 14 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 5 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name; stands by for the rocket; says when the silo loads by itself (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 2 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
@@ -1056,7 +1056,9 @@ board. Turrets that lie past the enemy are not run to, and a crowd of medium spi
 ## clear_nest
 
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
-`x`, `y`, `max_seconds` (60 to 420), `dry_run`. It refuses without a loaded gun and the parts below,
+`x`, `y`, `max_seconds` (60 to 420), `dry_run`. It is for biter nests only: dry run and real run
+refuse, before any walking, a nest with a spawner that is not `biter-spawner` or `spitter-spawner` (Gleba: see the
+`gleba-base` playbook). It refuses without a loaded gun and the parts below,
 and on a big worm or a nest over every size: 5 spawners, 5 small worms and 8 together; or 4 spawners, 6 small worms and
 10 together; or 5 spawners, 4 small and 2 medium worms, 11 together (see [Medium worms](#medium-worms)). Without armour worn it refuses
 a nest with more than 1 spawner and names the armour that can be made now with its parts, light armour too.

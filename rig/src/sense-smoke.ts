@@ -44,7 +44,7 @@ import { BELT, GROUND, JOINED, standing, UNDER } from './routines/belt-route.ts'
 import { FEEDS, readSite } from './routines/build-plan.ts';
 import { readRun } from './routines/long-belt.ts';
 import { readPath } from './routines/clear-belt.ts';
-import { inSight, readScreen } from './routines/clear-nest.ts';
+import { inSight, nameSpawners, readScreen } from './routines/clear-nest.ts';
 import { lookOre, ON_BELT } from './routines/coal-feed.ts';
 import { KINDS } from './routines/gather.ts';
 import { gearHandsOf } from './routines/gear-up.ts';
@@ -291,6 +291,7 @@ export const READS: SenseRead[] = [
   read('routines/move-drills.ts', 'MOVE_STATE', (s) => lua(s, MOVE_STATE, { drills: [{ name: 'electric-mining-drill', x: s.pos.x, y: s.pos.y }], joins: [spot(s)] })),
   read('routines/clear-belt.ts', 'readPath', (s) => readPath(s.b, s.player, spot(s), spot(s)), noBelt),
   read('routines/clear-nest.ts', 'readScreen', (s) => readScreen(s.b, s.player)),
+  read('routines/clear-nest.ts', 'nameSpawners', (s) => nameSpawners(s.b, s.player, [{ x: s.pos.x, y: s.pos.y, worm: false }])),
   read('routines/clear-nest.ts', 'inSight', async (s) => {
     const r = await inSight(s.b, s.player, [s.pos]);
     if (r.length !== 1) throw new Error(`inSight gave ${r.length} answers for one place`);

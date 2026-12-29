@@ -5,6 +5,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
 import { armourAdvice, begun, nestTool, oldSight } from '../../src/nest-tool.ts';
+import { notBiterNest } from '../../../rig/src/routines/clear-nest.ts';
 import { LIMIT_KIT, noteSight, OLD_SIGHT_MS } from '../../../rig/src/routines/clear-nest.ts';
 
 /** The real Player over a bridge that answers the three senses: the map (no names), the screen (entity names) and combat. */
@@ -59,6 +60,23 @@ test('dry run: 2 spawners and 1 small worm on screen and on the map are counted 
   const names = [['biter-spawner', false, 30], ['spitter-spawner', false, 36], ['small-worm-turret', true, 33]] as const;
   const r = await dry(hands(names.map(([, worm, x]) => ({ x, y: 0, worm })), names.map(([name, worm, x]) => ({ x, y: 0, worm, name }))), 33);
   assert.deepEqual([r.ok, r.spawners, r.worms, r.advice.startsWith('go')], [true, 2, 1, true], JSON.stringify(r));
+});
+
+test('a gleba spawner is refused, dry or not, with what to do instead; a biter spawner still plans', async () => {
+  const named = (name: string) => {
+    const h = hands([{ x: 30, y: 0, worm: false }], []), bridge = (h as any).looks.p.bridge, raw = bridge.raw;
+    bridge.raw = async (r: any) => (r.code?.includes('A.nests') ? { ok: true, result: JSON.stringify([{ i: 1, name }]) } : raw(r)); // off screen: only the map names it
+    return h;
+  };
+  for (const name of ['gleba-spawner', 'gleba-spawner-small']) for (const dry_run of [true, false]) {
+    const r = await nestTool().run(named(name), { x: 30, y: 0, max_seconds: 240, dry_run }) as any;
+    assert.equal(r.ok, false, JSON.stringify(r));
+    assert.match(r.reason, new RegExp(`^not started: clear_nest is for biter nests only .*${name} there.*fight.*laser_strike`));
+  }
+  const r = await dry(named('biter-spawner'), 30);
+  assert.deepEqual([r.ok, r.spawners], [true, 1], JSON.stringify(r));
+  // The routine itself, for a caller that names them: nothing is walked.
+  assert.match(notBiterNest([{ x: 0, y: 0, worm: false, name: 'gleba-spawner' }, { x: 9, y: 0, worm: true, name: 'small-worm-turret' }])!, /gleba-spawner there/);
 });
 
 test('dry run: aiming at the edge of a base counts all of it, and a medium worm on screen is refused', async () => {
