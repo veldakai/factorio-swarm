@@ -8,13 +8,13 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { covered, KEEP_TILES, nestReach, planRoute, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
-import { forgetNests, knownTo, readThreats, standing } from '../../../rig/src/threats.ts';
+import { forgetNests, knownTo, readThreats, standing, useKnown } from '../../../rig/src/threats.ts';
 import { noteWorms } from '../../../rig/src/refuge.ts';
 import { Board, type LossBook } from '../../src/board.ts';
 import { DEATH_KIND, FOES_KIND } from '../../src/death.ts';
-import { DEATH_FULL_MS, DEATH_MS, DEATH_TILES, deathTiles, knownNests, TeamNests, useNests, type Nest } from '../../src/losses-nests.ts';
+import { DEATH_FULL_MS, DEATH_MS, DEATH_TILES, deathTiles, knownNests, nestNear, TeamNests, useNests, type Nest } from '../../src/losses-nests.ts';
 import { walkingFirst, walkTo, type Hands, type Tool } from '../../src/tools.ts';
-import { allowed, LOOK_AGAIN_TICKS, noteRefused, useWalkNests } from '../../src/walk-nests.ts';
+import { allowed, LOOK_AGAIN_TICKS, useWalkNests } from '../../src/walk-nests.ts';
 
 type P = { x: number; y: number };
 /** The nests round -300, 0 and -335, -105 as the team's list had them. */
@@ -101,67 +101,60 @@ test('under loaded turrets of ours the way stays straight; one gap in the cover,
   }
 });
 
-test('a target in reach of a nest: refused with the next step, walked to with a warning when asked again or when an order names it', async () => {
+test('a target in reach of a nest: refused with a place out of reach, the same on a repeat and under an order that names it', async () => {
   const inside = { x: -330, y: 45 };
   const w = world({ nests: REAL });
   await w.sees();
   const first = await walkTo.run(w.p as Hands, { ...inside }) as any;
   assert.equal(first.ok, false);
-  assert.match(first.reason, /^not walked there, it lies in reach of a nest: a spawner at -3\d\d, \d+ is \d+ tiles from -330, 45\. .*clear_nest with x -3\d\d.*call again/);
+  const said = first.reason.match(/^not walked there, it lies in reach of a nest: a spawner at -3\d\d, \d+ is \d+ tiles from -330, 45\. Calling again or an order does not change that\. Next step: walk_to (-?\d+), (-?\d+), which is out of its reach; to have the nest gone, call clear_nest with x -3\d\d/);
+  assert.ok(said, first.reason);
+  assert.equal(nestNear({ x: Number(said[1]), y: Number(said[2]) }, REAL), undefined, 'the place named is out of every reach');
+  assert.equal((await walkTo.run(w.p as Hands, { ...inside }) as any).reason, first.reason);
   assert.equal(w.legs.length, 0);
-  const second = await walkTo.run(w.p as Hands, { ...inside }) as any;
-  assert.equal(second.ok, true, second.reason);
-  assert.match(second.warning, /in reach of a nest: .*because you called again/);
   assert.equal((await walkTo.run(w.p as Hands, { ...FROM }) as any).warning, undefined, 'the way out is not asked about');
   w.end();
   const o = world({ nests: REAL });
   assert.equal((await o.board.postHuman('human:lead', 'mira', ['NOW mira: walk to -330,45 and look at the drill there.'])).ok, true);
   await o.sees();
   const sent = await walkTo.run(o.p as Hands, { ...inside }) as any;
-  assert.equal(sent.ok, true, sent.reason);
-  assert.match(sent.warning, /because an order names the place/);
+  assert.equal(sent.ok, false, 'an order does not open it');
+  assert.equal(o.legs.length, 0);
   o.end();
 });
 
-test('no way round: the walk stays, names the nest and what to do; the same call again walks past it', async () => {
+test('no way round: the walk stays, names the nest and what to do; the same call again stays too', async () => {
   const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false })), to = { x: 400, y: 0 };
   const w = world({ nests: ring, from: { x: 0, y: 0 } });
   await w.sees();
   const r = await walkTo.run(w.p as Hands, { ...to }) as any;
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^no way round the nest at \d+,-?\d+ was found, and the walk does not pass it: .*clear_nest.*if you must go there all the same, call walk_to for that place again$/);
-  assert.equal(w.legs.length, 0);
+  assert.match(r.reason, /^no way round the nest at \d+,-?\d+ was found, and the walk does not pass it: .*clear_nest.*calling again or an order does not change that$/);
   const again = await walkTo.run(w.p as Hands, { ...to }) as any;
-  assert.equal(again.ok, true, again.reason);
-  assert.match(again.note, /the way passes a nest at .*walked all the same because you called again/);
-  assert.equal(await allowed(w.memory, { x: 380, y: 0 }), undefined, 'another place is asked about anew');
-  noteRefused(w.memory, { x: 380, y: 0 });
-  assert.equal(await allowed(w.memory, { x: 370, y: 0 }), 'you called again');
-  assert.equal(await allowed(w.memory, { x: 369.9, y: 0 }), undefined);
+  assert.equal(again.reason, r.reason);
+  assert.equal(w.legs.length, 0);
   w.end();
 });
 
 /** Nests in a line across the way from 0,0 to 200,0, this far apart. */
 const line = (apart: number): Nest[] => Array.from({ length: 41 }, (_, i) => ({ x: 100, y: (i - 20) * apart, worm: false }));
-test('no way keeps 60 tiles: asked again it goes between the nests 45 tiles off, else 25, straight only when they stand closer, and says how near', async () => {
+test('a client without an agent and no way 60 tiles off goes between the nests 45 tiles off, else 25, straight only when they stand closer, and says how near', async () => {
   const from = { x: 0, y: 0 }, to = { x: 200, y: 0 };
   for (const [apart, keeps] of [[105, 45], [70, 25], [30, 0]] as const) {
     const nests = line(apart), w = world({ nests, from });
     await w.sees();
-    const first = await walkTo.run(w.p as Hands, { ...to }) as any;
-    assert.match(first.reason, /^no way round the nest at 100,-?\d+ was found/);
-    assert.equal(w.legs.length, 0);
-    const again = await walkTo.run(w.p as Hands, { ...to }) as any;
-    assert.equal(again.ok, true, again.reason);
+    useKnown(w.p.bridge, undefined as never);
+    const r = await w.p.walkTo(to) as any;
+    assert.equal(r.ok, true, r.reason);
     const off = least(from, w.legs, nests);
     assert.ok(off >= keeps - 0.5, `${apart} apart: ${off}`); // the planner's corners are cut to half a tile
     if (keeps) {
-      const said = again.note.match(/^the way passes a nest at 100,-?\d+ \((\d+) tiles off\): no way farther off was found, walked all the same because you called again$/);
-      assert.ok(said, again.note);
+      const said = r.note.match(/^the way passes a nest at 100,-?\d+ \((\d+) tiles off\): no way farther off was found$/);
+      assert.ok(said, r.note);
       assert.ok(Math.abs(Number(said[1]) - off) <= 1, `said ${said[1]}, passed at ${off}`);
     } else {
       assert.deepEqual(w.legs, [to]);
-      assert.match(again.note, /^the way passes a nest at 100,-?\d+: no way round, walked all the same because you called again$/);
+      assert.match(r.note, /^the way passes a nest at 100,-?\d+$/);
     }
     w.end();
   }
@@ -173,7 +166,7 @@ test('once clear_nest refuses every nest, no refusal of a walk advises it', asyn
     const w = world({ nests: line(105), from: { x: 0, y: 0 } });
     new TeamNests(w.dir).addKinds({ [kind]: 900 }, 900);
     await w.sees();
-    for (const [target, says] of [[to, /^no way round the nest .*if you must go there all the same, call walk_to for that place again$/], [inside, /^not walked there, it lies in reach of a nest: .*If you must go there, call again$/]] as const) {
+    for (const [target, says] of [[to, /^no way round the nest .*calling again or an order does not change that$/], [inside, /^not walked there, it lies in reach of a nest: .*Calling again or an order does not change that/]] as const) {
       const r = await walkTo.run(w.p as Hands, { ...target }) as any;
       assert.match(r.reason, says);
       assert.equal(/clear/.test(r.reason), advised, `${kind}: ${r.reason}`);
@@ -415,7 +408,7 @@ test('repeated refused walks: the same nest is looked at again only after 5 game
   w.end();
 });
 
-test('the deaths on gleba: refused, called again it walks; after a death there calling again does not pass, elsewhere and after an hour it does', async (t) => {
+test('the deaths on gleba: refused and refused again; after a death there the answer says so, elsewhere and after an hour it does not', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
   const nest = { x: -280, y: 73, worm: false }, to = { x: -288, y: 38 };
   const fresh = () => { const w = world({ nests: [nest], from: { x: -200, y: 0 } }); w.memory.moveTo('gleba'); w.memory.remember('threats', 'me', { lines: [], radius: 320, nests: [nest] }, { tick: 50, wall: 0 }); return w; };
@@ -423,8 +416,8 @@ test('the deaths on gleba: refused, called again it walks; after a death there c
   const go = async (w: ReturnType<typeof world>) => await walkTo.run(w.p as Hands, { ...to }) as any;
 
   const w = fresh();
-  assert.match((await go(w)).reason, /If you must go there, call again$/);
-  assert.equal((await go(w)).ok, true, 'no death: the second call passes');
+  assert.match((await go(w)).reason, /Calling again or an order does not change that/);
+  assert.equal((await go(w)).ok, false, 'no death: the second call stays refused');
   w.end();
 
   const d = fresh();
@@ -441,7 +434,7 @@ test('the deaths on gleba: refused, called again it walks; after a death there c
     const o = fresh();
     die(o, surface, ago);
     await go(o);
-    assert.equal((await go(o)).ok, true, surface);
+    assert.doesNotMatch((await go(o)).reason, /you died/, surface);
     o.end();
   }
 });
@@ -481,44 +474,35 @@ test('after a death there: 3 loaded turrets within 30 tiles leave it refused, 4 
   }
 });
 
-test('an order opens the place of a death only when given after it and not warning off', async (t) => {
+test('loaded turrets over a place open it, an order does not', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
-  const cases = [
-    ['fetch your bag at -288,38.', 0, true],
-    ['fetch your bag at -288,38.', -10 * 60_000, false],
-    ['do not go to -288,38.', 0, false],
-    ['your bag at -288,38 stays: not back there.', 0, false],
-    ['stay away from -288,38.', 0, false],
-    ['keep away from the nest by -288,38.', 0, false],
-  ] as const;
-  for (const [text, when, opens] of cases) {
-    const w = await diedByNest();
-    const board = new Board(w.dir, { surface: 'gleba' } as never);
-    useNests(w.memory, board, 'mira');
-    t.mock.timers.setTime(10_000_000 + when);
-    assert.equal((await board.postHuman('human:lead', 'mira', [`NOW mira: ${text}`])).ok, true);
-    t.mock.timers.setTime(10_000_000);
-    assert.equal(await allowed(w.memory, BODY), opens ? 'an order names the place' : undefined, `${text} ${when}`);
-    w.end();
-  }
+  const w = await diedByNest(60 * 60_000);
+  const board = new Board(w.dir, { surface: 'gleba' } as never);
+  useNests(w.memory, board, 'mira');
+  assert.equal((await board.postHuman('human:lead', 'mira', ['NOW mira: fetch your bag at -288,38.'])).ok, true);
+  assert.equal(await allowed(w.memory, BODY), undefined);
+  await board.turretLooks('mira', [{ x: BODY.x, y: BODY.y - 10, ammo: 10, tick: 1 }]);
+  assert.equal(await allowed(w.memory, BODY), 'loaded turrets of ours cover it');
+  w.end();
 });
 
-test('no way round: a target out of every nest reach passes on the second call despite a death near it; in reach after a death it says what works', async () => {
+test('no way round: the second call stays refused; in reach after a death it says what works', async () => {
   const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false }));
   for (const [to, barred] of [[{ x: 400, y: 0 }, false], [{ x: 150, y: 0 }, true]] as const) {
     const w = world({ nests: ring, from: { x: 0, y: 0 } });
     await w.sees();
     w.memory.remember(DEATH_KIND, 'past', [{ x: to.x, y: 30, surface: 'nauvis', at: Date.now() - 60_000 }], { tick: 900, wall: 0 });
-    const r = await w.p.walkTo(to);
-    assert.equal(r.ok, false);
-    assert.match(r.reason, barred ? /so calling again does not pass: place gun or laser turrets.*ask for a new set on the board/ : /call walk_to for that place again$/);
-    noteRefused(w.memory, to);
-    assert.equal((await w.p.walkTo(to)).ok, !barred);
+    const says = barred ? /so calling again does not pass: place gun or laser turrets.*ask for a new set on the board/ : /calling again or an order does not change that$/;
+    for (let i = 0; i < 2; i++) {
+      const r = await w.p.walkTo(to);
+      assert.equal(r.ok, false);
+      assert.match(r.reason, says);
+    }
     w.end();
   }
 });
 
-test('a worm only the client remembers: without a death the second call passes, after a death there it is refused', async (t) => {
+test('a worm only the client remembers: the second call stays refused, with or without a death', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
   for (const died of [false, true]) {
     const w = world({ from: { x: -200, y: 0 } });
@@ -527,7 +511,7 @@ test('a worm only the client remembers: without a death the second call passes, 
     const go = async () => await walkTo.run(w.p as Hands, { ...BODY }) as any;
     assert.equal((await go()).ok, false, 'the first call is refused either way');
     const r = await go();
-    assert.equal(r.ok, !died, r.reason);
+    assert.equal(r.ok, false, r.reason);
     if (died) assert.match(r.reason, /you died once near there.*so calling again does not pass/);
     w.end();
   }

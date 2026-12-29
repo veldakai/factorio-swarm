@@ -1,6 +1,6 @@
 // What every walk of an agent keeps clear of, wherever it is called from: the nests its team and its own looks know, and the places where
-// one of the team was killed (losses-nests.ts holds both, safe-route.ts the distances, player.ts walks). A walk past a nest is made only
-// when an order names the place or the agent calls again (not after its own death there). What was refused is kept in this process: after a restart it is said once more.
+// one of the team was killed (losses-nests.ts holds both, safe-route.ts the distances, player.ts walks). A place in reach of a nest is walked
+// to only under loaded turrets of ours: neither calling again nor an order opens it.
 import type { Combat } from '../../rig/src/combat.ts';
 import { noteWorms, offWay, spot } from '../../rig/src/refuge.ts';
 import type { Looks } from '../../rig/src/looks.ts';
@@ -10,30 +10,26 @@ import { HOME } from '../../rig/src/place.ts';
 import { tick, type Pos } from '../../rig/src/senses.ts';
 import { readThreats, restoreNests, useKnown } from '../../rig/src/threats.ts';
 import { placeKey } from '../../rig/src/place.ts';
+import { nestReach } from '../../rig/src/safe-route.ts';
 import { dropNests } from './threats-tool.ts';
 import { NEST_TILES } from './trips.ts';
 import { lastSeen, STANDS_MS, standsLoaded, type Board, type LaserFact, type LossBook, type TurretFact } from './board.ts';
 import { COVER_TILES, knownNests, label, nestNear, nestTeam, noClearing, TeamNests, type Nest } from './losses-nests.ts';
 
-/** The same place within this time and this near is asked for again. */
-export const AGAIN_WITHIN_MS = 10 * 60_000, SAME_TILES = 10;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 
-const refused = new WeakMap<object, (Pos & { at: number })[]>();
-/** The agent was told why this place is not walked to: its next call for it goes there. */
-export function noteRefused(memory: object | undefined, to: Pos): void {
-  if (memory) refused.set(memory, [...(refused.get(memory) ?? []).filter((r) => dist(r, to) > SAME_TILES), { x: to.x, y: to.y, at: Date.now() }].slice(-50));
-}
+/** Kept for callers in tools.ts, rebuild.ts and ghosts-tool.ts: a refusal is no longer remembered, a second call gets the same answer. */
+export function noteRefused(_memory: object | undefined, _to: Pos): void {}
 /** So many loaded turrets this near a place open it again to an agent that died there. */
 export const HELD_TURRETS = 4, HELD_TILES = 30;
-/** The agent's own late deaths round a place or its nest, while too few turrets stand there: calling again does not count then. */
+/** The agent's own late deaths round a place or its nest, while too few turrets stand there. */
 async function diedThere(memory: Memory, to: Pos, nest = nestNear(to, knownNests(memory))): Promise<ReturnType<typeof diedNear>> {
   if (!nest) return []; // out of every nest's reach (the way home): an old death near it says nothing
   const died = diedNear(memory, [to, nest]);
   return died.length && (await freshTurrets(memory)).filter((t) => dist(t, to) <= HELD_TILES).length < HELD_TURRETS ? died : [];
 }
-/** What is said to an agent that died there: calling again does not pass. */
+/** What is said to an agent that died there. */
 const diedText = (died: ReturnType<typeof diedNear>): string => {
   const last = Math.round((Date.now() - Math.max(...died.map((d) => d.at))) / 60_000);
   return `you died ${died.length === 1 ? 'once' : `${died.length} times`} near there, last ${last} min ago, so calling again does not pass: place gun or laser turrets step by step from outside the nest's reach, or ask for a new set on the board (bodies do not vanish in this game)`;
@@ -41,26 +37,13 @@ const diedText = (died: ReturnType<typeof diedNear>): string => {
 const reachText = (nest: Nest, to: Pos) => `a ${label(nest)} at ${at(nest)} is ${Math.round(dist(nest, to))} tiles from ${at(to)}`;
 const diedRefusal = (nest: Nest, to: Pos, died: ReturnType<typeof diedNear>) => `not walked there, it lies in reach of a nest: ${reachText(nest, to)}, and ${diedText(died)}`;
 
-/** An order's coordinates open a place this near to them. */
-const ORDER_TILES = 16;
-/** Words round an order's coordinates that keep the agent away from them, and how far round (characters). */
-const KEEP_OFF = /\b(do not|don['’]?t|never) go\b|\bnot back\b|\b(stay|keep) (well )?(away|clear)\b/i, KEEP_OFF_CHARS = 60;
-/** An open order given after `since` (ms) that names a place at `to` and does not warn the agent off it. */
-async function sentThere(team: NonNullable<ReturnType<typeof nestTeam>>, to: Pos, since: number): Promise<boolean> {
-  if (!(await team.board.losses(team.agent, (b) => !!b.ordered?.(team.agent, to), { read: true }))) return false;
-  return ((await (team.board as Partial<Pick<Board, 'orders'>>).orders?.(team.agent)) ?? []).some((o) => {
-    if (o.at <= since) return false;
-    const r = o.rect, named = [...o.text.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g)].filter((m) => dist({ x: Number(m[1]), y: Number(m[2]) }, to) <= ORDER_TILES);
-    if (named.length) return named.every((m) => !KEEP_OFF.test(o.text.slice(Math.max(0, m.index - KEEP_OFF_CHARS), m.index + m[0].length + KEEP_OFF_CHARS)));
-    return !!r && Math.hypot(Math.max(r.x1 - to.x, 0, to.x - r.x2), Math.max(r.y1 - to.y, 0, to.y - r.y2)) <= ORDER_TILES && !KEEP_OFF.test(o.text);
-  });
-}
-/** Why a place at a nest, or behind one, is walked to all the same; undefined: it is not. */
+/** A nest's place is open: no late death of this agent holds it, and turrets of ours cover it. */
+const covered = async (memory: Memory, to: Pos, nest: Nest): Promise<boolean> =>
+  !(await diedThere(memory, to, nest)).length && (diedNear(memory, [to, nest]).length > 0 || (await turrets(memory)).some((t) => dist(t, to) <= COVER_TILES));
+/** Why a place in reach of a nest is walked to all the same; undefined: it is not. */
 export async function allowed(memory: Memory, to: Pos, nests = knownNests(memory)): Promise<string | undefined> {
-  const died = await diedThere(memory, to, nestNear(to, nests));
-  if (!died.length && refused.get(memory)?.some((r) => Date.now() - r.at < AGAIN_WITHIN_MS && dist(r, to) <= SAME_TILES)) return 'you called again';
-  const team = nestTeam(memory);
-  return team && (await sentThere(team, to, Math.max(0, ...died.map((d) => d.at)))) ? 'an order names the place' : undefined;
+  const nest = nestNear(to, nests);
+  return nest && (await covered(memory, to, nest)) ? 'loaded turrets of ours cover it' : undefined;
 }
 
 /** Turrets this agent saw empty or gone, by surface and place, and the game tick of that look. Of this process: the note on the board is corrected too, which a restart leaves. */
@@ -150,7 +133,7 @@ export function useWalkNests(bridge: object, memory: Memory): void {
     turrets: () => turrets(memory),
     turretsSeen: (c) => turretsSeen(memory, c),
     allows: (to) => allowed(memory, to, knownNests(memory, noteWorms(bridge, []))),
-    barred: async (to) => { const died = await diedThere(memory, to); return died.length ? diedText(died) : undefined; },
+    barred: async (to) => { const died = await diedThere(memory, to); return died.length ? diedText(died) : 'calling again or an order does not change that'; },
     noClearing: async () => noClearing(memory, await tick(bridge as Parameters<typeof tick>[0]).catch(() => Infinity)),
     saw: async (nests, at) => { const team = nestTeam(memory); if (team) await team.board.losses(team.agent, () => new TeamNests(team.board.dir, team.board.surface).saw(nests, at)); },
   });
@@ -214,10 +197,18 @@ export async function deathBar(h: Asking, to: Pos): Promise<string | undefined> 
   nest = nestNear(to, nestsFor(h));
   if (!nest) return undefined;
   const died = await diedThere(memory, to, nest);
-  return died.length && !(await allowed(memory, to, nestsFor(h))) ? diedRefusal(nest, to, died) : undefined;
+  return died.length ? diedRefusal(nest, to, died) : undefined;
 }
 
-/** For a walk that ends in reach of a nest: the reason not to go, the first time; then, or on an order, the warning. Not on the way out, nor under loaded turrets of ours. */
+/** How far past a nest's reach the place named in a refusal lies. */
+const CLEAR_TILES = 6;
+/** A place out of every known nest's reach, from this nest on the side the agent stands on, or a quarter turn from it. */
+function outOfReach(nest: Nest, from: Pos, nests: Nest[]): Pos | undefined {
+  const side = Math.atan2(from.y - nest.y, from.x - nest.x), tiles = nestReach(nest) + CLEAR_TILES;
+  return [0, 1, -1, 2, -2].map((n) => ({ x: Math.round(nest.x + tiles * Math.cos(side + n * Math.PI / 4)), y: Math.round(nest.y + tiles * Math.sin(side + n * Math.PI / 4)) })).find((p) => !nestNear(p, nests));
+}
+
+/** For a walk that ends in reach of a nest: the reason not to go, however often it is asked. Not on the way out, nor under loaded turrets of ours. */
 export async function atNest(h: Asking, to: Pos): Promise<{ refuse: string } | { warning: string } | undefined> {
   const { memory } = parts(h);
   if (!memory) return undefined;
@@ -225,16 +216,14 @@ export async function atNest(h: Asking, to: Pos): Promise<{ refuse: string } | {
   if (!nest) return undefined;
   const me = await h.self();
   if (dist(me.position, nest) <= dist(to, nest)) return undefined;
-  const cover = async (n: Nest) => !(await diedThere(memory, to, n)).length && (diedNear(memory, [to, n]).length > 0 || (await turrets(memory)).some((t) => dist(t, to) <= COVER_TILES));
-  if (await cover(nest)) return undefined;
+  if (await covered(memory, to, nest)) return undefined;
   await checkNests(h.looks, me.position, [to], nestsFor(h));
   nest = nestNear(to, nestsFor(h));
-  if (!nest) return undefined;
-  const what = reachText(nest, to), why = await allowed(memory, to, nestsFor(h));
-  if (why) return { warning: `in reach of a nest: ${what}. Walked there because ${why}: go no farther in, and leave when biters come` };
-  noteRefused(memory, to);
+  if (!nest || (await covered(memory, to, nest))) return undefined;
   const died = await diedThere(memory, to, nest);
   if (died.length) return { refuse: diedRefusal(nest, to, died) };
-  const clear = noClearing(memory, me.tick) ? '' : `, or clear the nest first (clear_nest with x ${Math.round(nest.x)}, y ${Math.round(nest.y)}, dry_run true says what it takes)`;
-  return { refuse: `not walked there, it lies in reach of a nest: ${what}. Stay farther off${clear}. If you must go there, call again` };
+  const free = outOfReach(nest, me.position, nestsFor(h));
+  const step = free ? `walk_to ${at(free)}, which is out of its reach` : 'stay farther off';
+  const clear = noClearing(memory, me.tick) ? '' : `; to have the nest gone, call clear_nest with x ${Math.round(nest.x)}, y ${Math.round(nest.y)} (dry_run true says what it takes)`;
+  return { refuse: `not walked there, it lies in reach of a nest: ${reachText(nest, to)}. Calling again or an order does not change that. Next step: ${step}${clear}` };
 }

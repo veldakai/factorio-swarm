@@ -484,7 +484,7 @@ export function newlyLeft(book: LossBook, nests: Nest[] = [], noClear = false, l
   }
   const text = (leave: Leave, of: Marked[]): string => {
     const what = lossLines(of.map(({ leave: _, ...l }) => l)).slice(0, 4).join('; ');
-    return leave.why === 'nest' && leave.needed ? `Lost near the nest at ${at(leave)}: ${what}. Something of ours works there: it is rebuilt once a loaded gun turret stands within ${COVER_TILES} tiles again, or by a second call of rebuild_losses there${laser ? ', which puts laser turrets in place of gun turrets' : ''}.` : leave.why === 'nest' ? `Lost to the nest at ${at(leave)}: ${what}. Nobody rebuilds it while the nest stands. If the base needs it, the nest has to go first (clear_nest, dry_run true).${endIt(of, nests, noClear)}`
+    return leave.why === 'nest' && leave.needed ? `Lost near the nest at ${at(leave)}: ${what}. Something of ours works there: it is rebuilt once a loaded gun turret stands within ${COVER_TILES} tiles again, ${laser ? ' (rebuild_losses then puts laser turrets in place of gun turrets)' : ''}.` : leave.why === 'nest' ? `Lost to the nest at ${at(leave)}: ${what}. Nobody rebuilds it while the nest stands. If the base needs it, the nest has to go first (clear_nest, dry_run true).${endIt(of, nests, noClear)}`
       : `Rebuilt twice and destroyed twice within ${AGAIN_MS / 60_000} minutes: ${what}. It is left until no attack came there for ${CALM_MS / 60_000} minutes.`;
   };
   // at one nest what is needed and what is not may lie side by side: one message, each with its own line
@@ -513,20 +513,21 @@ export function endIt(of: Thing[], nests: Nest[], noClear: boolean): string {
 }
 /**
  * A rebuild_losses call: what may be built now, and the reason for the rest. The whole reason with the next step is given once to an agent,
- * after that one short line. The second call builds only where an order names the place or a machine of ours works there.
+ * after that one short line. In reach of a nest no call builds; elsewhere the second one does, on an order or where a machine of ours works.
  */
 export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: Nest[], from?: Pos, noClear = false, laser = false): { go: Loss[]; left?: string } {
   judgePlaces(book, nests);
   const open = asked.filter((l) => !barred(book, agent, l));
   if (from && open.length) wayBarred(book, open, from, nests);
-  const no = asked.filter((l) => l.leave && (l.leave.why === 'way' ? from : barred(book, agent, l)) && !(l.leave.refused?.includes(agent) && (l.leave.needed || book.ordered?.(agent, l))));
+  // nothing builds in reach of a nest on a second call; a place left for another reason does where a machine works there or an order names it
+  const no = asked.filter((l) => l.leave && (l.leave.why === 'way' ? from : barred(book, agent, l)) && !(!ofNest(l.leave) && l.leave.refused?.includes(agent) && (l.leave.needed || book.ordered?.(agent, l))));
   if (!no.length) return { go: asked };
   const first = no.find((l) => !l.leave!.refused?.includes(agent)), l = first ?? no[0]!, leave = l.leave!;
-  const ordered = no.some((o) => book.ordered?.(agent, o)), needed = no.some((o) => o.leave!.needed);
+  const soft = no.filter((o) => !ofNest(o.leave!)), ordered = soft.some((o) => book.ordered?.(agent, o)), needed = soft.some((o) => o.leave!.needed);
   for (const o of no) o.leave!.refused = [...new Set([...(o.leave!.refused ?? []), agent])];
   const head = `${l.name} at ${l.x}, ${l.y}${no.length > 1 ? ` and ${no.length - 1} more` : ''} left alone: ${leave.what}`, end = endIt(no.filter((o) => isSame(o.leave, leave) && !o.leave!.needed), nests, noClear);
   return { go: asked.filter((o) => !no.includes(o)), left: !first ? `${head}.${end} As you were told: do not call again for it, go on with other work.`
-    : `${head}. Next step: ${NEXT[leave.why](leave, noClear, laser)}.${end} ${ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
+    : `${head}. Next step: ${NEXT[leave.why](leave, noClear, laser)}.${end} ${ofNest(leave) ? 'Do not call again for it.' : ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
 }
 
 // ----- ghosts -----
@@ -536,6 +537,9 @@ type TeamBoard = Pick<Board, 'dir' | 'losses'> & Partial<Pick<Board, 'turretLook
 const teams = new WeakMap<Memory, { board: TeamBoard; agent: string }>();
 export const useNests = (memory: Memory, board: TeamBoard, agent: string): void => { teams.set(memory, { board, agent }); };
 export const nestTeam = (memory: Memory) => teams.get(memory);
+
+/** Left for a nest: no order and no second call builds there. */
+const ofNest = (l: Pick<PlaceLeave, 'why'>): boolean => l.why === 'nest' || l.why === 'way';
 
 /** Why a ghost is left alone. One that a loss of the list left goes by all the rules, any other by the nests alone. */
 function ghostLeave(book: LossBook, g: Thing & { feeds?: boolean }, nests: Nest[]): Leave | undefined {
@@ -569,12 +573,12 @@ export function sortPlaces<G extends Thing>(book: LossBook, agent: string, ghost
   const list = (some: G[]): Off<G>[] => some.map((g) => ({ g, leave: bad.get(g)! }));
   return { go: s.go.filter((g) => !bad.has(g) || named.has(g)), near: s.near, off: [...s.off, ...list([...bad.keys()].filter((g) => !named.has(g)))], ordered: [...s.ordered, ...list([...named])] };
 }
-/** What of these ghosts the team builds, and what it leaves alone. ordered: left alone but for an order that names the place. near: built, though in reach of a nest. */
+/** What of these ghosts the team builds, and what it leaves alone. ordered: left alone but for an order that names the place (never for a nest). near: built, though in reach of a nest. */
 export function sortGhosts<G extends Thing>(book: LossBook, agent: string, ghosts: G[], nests: Nest[], memory: Memory): { go: G[]; near: G[]; off: Off<G>[]; ordered: Off<G>[] } {
   const close = ghosts.filter((g) => nestNear(g, nests)), feeds = close.length ? feeding(ghosts, memory, book) : new Set<G>();
   const out = { go: [] as G[], near: [] as G[], off: [] as Off<G>[], ordered: [] as Off<G>[] };
   for (const g of ghosts) {
-    const leave = ghostLeave(book, feeds.has(g) ? { ...g, feeds: true } : g, nests), ordered = !!leave && !!book.ordered?.(agent, g);
+    const leave = ghostLeave(book, feeds.has(g) ? { ...g, feeds: true } : g, nests), ordered = !!leave && !ofNest(leave) && !!book.ordered?.(agent, g);
     if (leave && !ordered) { out.off.push({ g, leave }); continue; }
     if (leave) out.ordered.push({ g, leave });
     out.go.push(g);
@@ -585,7 +589,7 @@ export function sortGhosts<G extends Thing>(book: LossBook, agent: string, ghost
 
 const OFF = 'ghosts_off', MAX_TOLD = 3000;
 type Told = PlaceLeave & { g: Pos; /** When. */ tick: number };
-/** A warning read this lately (game ticks, 10 min) and the call names a place this near a ghost it left (tiles, as for walks): it is built. */
+/** A warning of no nest read this lately (game ticks, 10 min) and the call names a place this near a ghost it left (tiles): it is built. */
 export const ASKED_TICKS = 36_000, ASKED_TILES = 10;
 type OffFact = { keys: string[]; told: Told[] };
 const zero = { tick: 0, wall: 0 };
@@ -601,14 +605,16 @@ export function noteOff(memory: Memory, tick: number, looked: string[], off: str
   if (keys.length || f.keys.length) memory.remember(OFF, 'me', { ...f, keys }, { tick, wall: Date.now() });
 }
 /** This agent was given the reason for this place: a needed one is known by its own place, the others by their nest. */
-export const wasTold = <G extends Pos>(memory: Memory, tick: number, o: Off<G>): boolean =>
+const heard = <G extends Pos>(memory: Memory, tick: number, o: Off<G>): boolean =>
   offFact(memory, tick).told.some((t) => isSame(t, o.leave) && (o.leave.needed ? dist(t.g, o.g) <= NEEDED_TILES * 2 : tick - t.tick < ASKED_TICKS));
-/** The agent read the warning for this place and names just that place again. */
+/** Told, and no nest holds it: a second call may build it. */
+export const wasTold = <G extends Pos>(memory: Memory, tick: number, o: Off<G>): boolean => !ofNest(o.leave) && heard(memory, tick, o);
+/** The agent read the warning for this place and names just that place again. Never true in reach of a nest. */
 export const askedAgain = <G extends Pos>(memory: Memory, tick: number, o: Off<G>, named: Pos): boolean =>
-  offFact(memory, tick).told.some((t) => tick - t.tick < ASKED_TICKS && dist(t.g, named) <= ASKED_TILES && dist(t.g, o.g) <= NEEDED_TILES * 2 && isSame(t, o.leave));
-/** What the answer says of ghosts left alone: how many, where and why, for each place; the next step once, then one short line; and how to have them built all the same. dry: a dry run is no warning read. */
+  !ofNest(o.leave) && offFact(memory, tick).told.some((t) => tick - t.tick < ASKED_TICKS && dist(t.g, named) <= ASKED_TILES && dist(t.g, o.g) <= NEEDED_TILES * 2 && isSame(t, o.leave));
+/** What the answer says of ghosts left alone: how many, where and why, for each place; the next step once, then one short line; and, where no nest holds them, how to have them built all the same. dry: a dry run is no warning read. */
 export function offLine<G extends Thing>(memory: Memory, tick: number, off: Off<G>[], dry = false): string {
-  const o = off.find((x) => !wasTold(memory, tick, x)), { g, leave } = o ?? off[0]!;
+  const o = off.find((x) => !heard(memory, tick, x)), { g, leave } = o ?? off[0]!;
   const places: Off<G>[][] = [];
   for (const x of off) { const p = places.find((q) => isSame(q[0]!.leave, x.leave)); if (p) p.push(x); else places.push([x]); }
   const mine = places.find((p) => isSame(p[0]!.leave, leave))!, others = places.filter((p) => p !== mine);
@@ -621,8 +627,8 @@ export function offLine<G extends Thing>(memory: Memory, tick: number, off: Off<
     const told = off.map((x): Told => ({ ...x.leave, g: { x: x.g.x, y: x.g.y }, tick }));
     memory.remember(OFF, 'me', { ...f, told: [...f.told.filter((t) => !old.has(key(t.g))), ...told].slice(-MAX_TOLD) }, { tick, wall: Date.now() });
   }
-  if (!o) return `${head}.${end} As you were told: go on with other work, or ${again}.`;
-  return `${head}. Next step: ${NEXT[leave.why](leave, noClear, lasersKnown(memory))}.${end} If it cannot wait, ${again}.`;
+  if (!o) return `${head}.${end} As you were told: go on with other work${ofNest(leave) ? '' : `, or ${again}`}.`;
+  return `${head}. Next step: ${NEXT[leave.why](leave, noClear, lasersKnown(memory))}.${end}${ofNest(leave) ? '' : ` If it cannot wait, ${again}.`}`;
 }
 
 // ----- the way -----

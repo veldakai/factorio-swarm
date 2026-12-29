@@ -54,7 +54,6 @@ const hit = (at: Pos, tick: number, name = 'laser-turret') => ({ type: 'entity_u
 
 test('the night at -400, -40: neither rebuild_losses nor build_ghosts goes there while the wave is on, asked twice and under an order that names the place', async () => {
   const s = world({ guns: [{ x: -398, y: -35 }, { x: -396, y: -35 }, { x: -394, y: -35 }], from: { x: -380, y: -30 } });
-  new TeamNests(s.dir).saw([{ x: -434, y: -42, worm: false }], 100);
   await s.board.addPlan('human:ann', 'NOW otto: build the lasers at -402, -42');
   s.w.enemies = WAVE;
   const lost = await s.rebuild();
@@ -231,11 +230,10 @@ test('a hit while it builds does not end the call where 3 loaded turrets hold, a
   }
 });
 
-test('rebuild_losses builds no listed loss within 30 tiles of a death under 10 minutes old: a nest there, an order for it and a second call change nothing', async () => {
+test('rebuild_losses builds no listed loss within 30 tiles of a death under 10 minutes old: an order for it and a second call change nothing', async () => {
   const s = world({ ghosts: [], from: { x: -380, y: -30 } }), at = { x: -399, y: -37 }, died = s.w.tick, asked: number[] = [];
   const list = async (things: (Pos & { name: string })[]) => await s.board.losses('mira', (b) => { b.list.push(...things.map((g): Loss => ({ ...g, kind: 'electric-turret', tick: 1, at: Date.now() - 60_000 }))); });
   await list(LASERS);
-  new TeamNests(s.dir).saw([{ x: -434, y: -42, worm: false }], 100);
   await s.board.addPlan('human:ann', 'NOW otto: build the lasers at -402, -42');
   await s.board.bodies('mira', () => [{ ...at, surface: 'nauvis', items: {}, tick: died, died, by: 'mira', gone: true }]);
   const tool = rebuildTool(s.board, 'otto', (async (_: unknown, o: { entities: unknown[] }) => {
@@ -243,7 +241,6 @@ test('rebuild_losses builds no listed loss within 30 tiles of a death under 10 m
     return { ok: true, placed: o.entities.map((_e, index) => ({ index })), already: [], rotated: [], failed: [], missing: {} };
   }) as never), call = async (radius = 15) => await tool.run(s.h, { x: -402, y: -42, radius }) as Out & { rebuilt?: number };
   s.w.tick = died + 4 * MIN;
-  assert.match((await call()).reason!, /left alone: .*An order names this place: call again and it is built all the same/);
   for (let k = 0; k < 2; k++) assert.match((await call()).reason!, /^not now: mira was killed at -399, -37 4 min ago\. 3 ghosts there wait/);
   s.w.tick = died + 10 * MIN - 1;
   assert.match((await call()).reason!, /^not now: mira was killed/);

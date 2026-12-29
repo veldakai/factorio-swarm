@@ -174,7 +174,7 @@ function callable(s: ReturnType<typeof setup>) {
   return { built, entries, call: async (x: number, y: number, radius = 2) => await tool.run(h as never, { x, y, radius }) as unknown as { ok: boolean; reason: string; rebuilt?: number; left_alone?: string } };
 }
 
-test('4: rebuild_losses there is refused with the reason and the next step, once; after that in one short line; an order lets the second call build', async () => {
+test('4: rebuild_losses there is refused with the reason and the next step, once; after that in one short line; an order does not let a second call build', async () => {
   const s = setup([lost('gun-turret', 20, -100), lost('gun-turret', 20, -60)]);
   await s.scan(s.agent('mira'));
   s.clock.t += QUIET_MS;
@@ -193,19 +193,19 @@ test('4: rebuild_losses there is refused with the reason and the next step, once
   assert.deepEqual(built, [{ x: 20, y: -60 }]);
   await s.board.addPlan('human:ann', 'NOW mira: rebuild the turret at 20, -100');
   const ordered = await call(20, -100);
-  assert.deepEqual([ordered.ok, built.length], [true, 2], ordered.reason);
+  assert.deepEqual([ordered.ok, built.length], [false, 1], ordered.reason);
   s.end();
 });
 
-test('4: with an order from the start the first call warns and the second builds', async () => {
+test('4: with an order from the start the place stays refused', async () => {
   const s = setup([lost('gun-turret', 20, -100)]);
   await s.board.addPlan('human:ann', 'NOW mira: rebuild the turret at 20, -100');
   await s.scan(s.agent('mira'));
   s.clock.t += QUIET_MS;
   const { built, call } = callable(s);
-  assert.match((await call(20, -100)).reason, /An order names this place: call again and it is built all the same\.$/);
+  assert.match((await call(20, -100)).reason, /Do not call again for it\.$/);
+  assert.equal((await call(20, -100)).ok, false);
   assert.equal(built.length, 0);
-  assert.equal((await call(20, -100)).ok, true);
   s.end();
 });
 
@@ -348,23 +348,23 @@ function ghosts(all: { name: string; x: number; y: number }[], o: { from?: Built
 const OIL = { works: [{ name: 'pumpjack', x: -296, y: 298 }], turrets: [turret(-286, 298), turret(-300, 304)] };
 const SIX = [[-240, 297], [-226, 299], [-225, 297]].map(([x, y]) => ({ name: 'gun-turret', x: x!, y: y! }));
 
-test('second round, 3: the ghosts at -240, 297 that killed otto twice are not built: the reason once, then a short line, no open job after that; named again after a real call that said so they are', async () => {
+test('second round, 3: the ghosts at -240, 297 that killed otto twice are not built: the reason once, then a short line, no open job after that; naming them again builds nothing', async () => {
   const g = ghosts(SIX, { bookOf: OIL });
   const first = await g.call(DEAD, true); // the dry run the model does first
   assert.equal(first.ok, false);
-  assert.match(first.reason, /^gun-turret at -240, 297 and 2 more left alone: a spawner at -192, 321 is 54 tiles from it\. Next step: clear_nest with x -192, y 321, dry_run true .*If it cannot wait, call build_ghosts again with x -240, y 297 within 10 minutes and it is built all the same\.$/);
+  assert.match(first.reason, /^gun-turret at -240, 297 and 2 more left alone: a spawner at -192, 321 is 54 tiles from it\. Next step: clear_nest with x -192, y 321, dry_run true .*a few tiles at a time\.$/);
   const FAR = { x: -289.5, y: 262 }; // the ghosts are in its circle, but it is another place
   assert.match((await g.call(FAR)).reason, /Next step/, 'a dry run is no warning read');
   const second = await g.call(FAR);
-  assert.match(second.reason, /As you were told: go on with other work, or call build_ghosts again with x -240, y 297/);
+  assert.match(second.reason, /As you were told: go on with other work\.$/);
   assert.doesNotMatch(second.reason, /Next step/);
   assert.deepEqual(g.built, []);
   g.memory.remember('ghosts', 'me', { count: 3, at: DEAD, keys: SIX.map((x) => ghostKey(x.name, x)) }, { tick: 210, wall: 0 }); // look_around shows them again
   assert.equal(ghostsLine(g.memory, 220), undefined);
   const r = await g.call(DEAD), built = g.built as Built[][];
-  assert.equal(r.ok, true, r.reason);
-  assert.equal(built[0]!.length, 3);
-  assert.match(r.warning!, /^in reach of a nest: a spawner at -192, 321 is \d+ tiles from it\. Built because you called again/);
+  assert.equal(r.ok, false);
+  assert.doesNotMatch(r.reason, /all the same/);
+  assert.deepEqual(built, []);
   g.end();
 });
 
@@ -377,13 +377,11 @@ test('second round, 3: a call at the oil field builds what stands at the pumpjac
   g.end();
 });
 
-test('second round, 3: an order that names the place builds at once, with the warning in the answer', async () => {
+test('second round, 3: ghosts an order names at a nest stay refused', async () => {
   const g = ghosts(SIX);
   await g.real.addPlan('human:ann', 'NOW otto: build the turrets at -240, 297');
-  const r = await g.call(DEAD);
-  assert.equal(r.ok, true, r.reason);
-  assert.equal(g.built[0]!.length, 3);
-  assert.match(r.warning!, /^in reach of a nest: a spawner at -192, 321 is \d+ tiles from it\. Built because an order names the place/);
+  for (let i = 0; i < 2; i++) assert.equal((await g.call(DEAD)).ok, false);
+  assert.deepEqual(g.built, []);
   g.end();
 });
 
@@ -465,24 +463,34 @@ test('second round, 4: build_ghosts, rebuild_losses and the call to a broken lin
   s.end();
 });
 
-test('second round, 5: the second call builds at a needed place, and nowhere else without an order', async () => {
+test('second round, 5: a needed place at a nest stays refused on every call, until a loaded turret covers it', async () => {
   const at = { x: -240, y: 297 }, pipe = [{ name: 'pipe', ...at }];
   const needed = ghosts(pipe, { bookOf: { works: [{ name: 'pumpjack', x: -245, y: 297 }], turrets: [] } });
   assert.match((await needed.call(at, true)).reason, /no loaded turret stands within 18 tiles of it\. Next step: something of ours works there/);
-  assert.match((await needed.call(at)).reason, /If it cannot wait, call again and it is built all the same\.$/, 'a dry run is no first call');
+  assert.match((await needed.call(at)).reason, /then rebuild from there\.$/, 'a dry run is no first call');
   const second = await needed.call(at);
-  assert.equal(second.ok, true, second.reason);
-  assert.match(second.warning!, /Built because you called again/);
+  assert.equal(second.ok, false);
+  assert.deepEqual(needed.built, []);
   needed.end();
+  const covered = ghosts(pipe, { bookOf: { works: [{ name: 'pumpjack', x: -245, y: 297 }], turrets: [turret(-242, 290)] } });
+  assert.equal((await covered.call(at)).ok, true);
+  assert.equal(covered.built.length, 1);
+  covered.end();
   // rebuild_losses: the same (a place where nothing works stays refused: test 4 above)
   const s = setup([lost('gun-turret', 20, -100)]);
   await s.scan(s.agent('mira'));
   s.clock.t += QUIET_MS;
   const { built, call } = callable(s), losses = s.board.losses.bind(s.board);
   s.board.losses = ((a: string, f: (b: LossBook) => unknown) => losses(a, (b) => f(Object.assign(b, { works: [{ name: 'stone-furnace', x: 25, y: -100 }] })))) as never;
-  assert.match((await call(20, -100)).reason, /If it cannot wait, call again/);
+  for (let i = 0; i < 2; i++) assert.equal((await call(20, -100)).ok, false);
   assert.equal(built.length, 0);
-  assert.equal((await call(20, -100)).ok, true);
+  await s.board.turretLooks('mira', [{ x: 20, y: -90, ammo: 10, tick: 2000 }]);
+  s.clock.t += QUIET_MS;
+  assert.equal((await call(20, -100)).ok, false); // uncovered until now: it counts as just fallen
+  s.clock.t += QUIET_MS;
+  const now = await call(20, -100);
+  assert.equal(now.ok, true, now.reason);
+  assert.equal(built.length, 1);
   s.end();
 });
 
@@ -545,7 +553,7 @@ test('third round, 2: a lost turret that covers a needed line is needed, whether
   assert.equal(feeding([t], saw([...ENDS, ...POLES, ...spur]), book([t])).size, 0);
 });
 
-test('third round, 2: poles 150 and 156 and the turret at 153, 4 lost at a nest: the first call says why, the second builds; the lone turret at -36, -152 stays refused', async () => {
+test('third round, 2: poles 150 and 156 and the turret at 153, 4 lost at a nest: the first call says why, the second builds nothing; the lone turret at -36, -152 stays refused', async () => {
   const s = setup([lost('small-electric-pole', 150, 0), lost('small-electric-pole', 156, 0), lost('gun-turret', 153, 4), lost('gun-turret', -36, -152)], [{ x: 153, y: 50, worm: false }, { x: -36, y: -190, worm: false }]);
   Object.assign(s.at, { x: 60, y: -70 }); // near enough to all of them
   await s.scan(s.agent('mira', looked([{ x: 153, y: 50, worm: false }, { x: -36, y: -190, worm: false }], saw([...ENDS, ...cut(POLES, [150, 156]).line]))));
@@ -553,12 +561,11 @@ test('third round, 2: poles 150 and 156 and the turret at 153, 4 lost at a nest:
   const { built, call } = callable(s);
   const first = await call(153, 4);
   assert.equal(first.ok, false);
-  assert.match(first.reason, /^gun-turret at 153, 4 left alone: a spawner at 153, 50 is 46 tiles from it, and no loaded turret stands within 18 tiles of it. .*If it cannot wait, call again/);
+  assert.match(first.reason, /^gun-turret at 153, 4 left alone: a spawner at 153, 50 is 46 tiles from it, and no loaded turret stands within 18 tiles of it. .*Do not call again for it\.$/);
+  assert.equal((await call(153, 4)).ok, false);
   assert.deepEqual(built, []);
-  assert.equal((await call(153, 4)).ok, true);
-  assert.deepEqual(built, [{ x: 153, y: 4 }]);
   for (let i = 0; i < 4; i++) assert.equal((await call(-36, -152)).ok, false, `call ${i + 1}`);
-  assert.equal(built.length, 1);
+  assert.equal(built.length, 0);
   s.end();
 });
 
@@ -599,7 +606,7 @@ test('fourth round, 1: the turret at -326, 310, 48 tiles beyond the last noted o
   assert.equal(keepOff(b, { ...there, feeds: false }, []), undefined);
 });
 
-test('fourth round, 2: a turret beside a pole line between a steam engine and a lab, with no building near, is not written off; the second call builds it', async () => {
+test('fourth round, 2: a turret beside a pole line between a steam engine and a lab, with no building near, is not written off, and is built only once a loaded turret covers it', async () => {
   const nests: Nest[] = [{ x: 153, y: 50, worm: false }], s = setup([lost('gun-turret', 153, 4), lost('gun-turret', 153, 60)], nests, false);
   Object.assign(s.at, { x: 150, y: 0 });
   const open = async () => (await s.board.losses('mira', (b) => b.list as Marked[])).map((l) => [l.y, !!l.lone, !!l.anchored]);
@@ -613,8 +620,14 @@ test('fourth round, 2: a turret beside a pole line between a steam engine and a 
   assert.deepEqual(await open(), [[4, false, true], [60, true, false]]);
   s.clock.t += QUIET_MS;
   const { built, call } = callable(s);
-  assert.match((await call(153, 4)).reason, /If it cannot wait, call again/);
-  assert.equal((await call(153, 4)).ok, true);
+  assert.equal((await call(153, 4)).ok, false);
+  assert.equal((await call(153, 4)).ok, false);
+  await s.board.turretLooks('mira', [{ x: 153, y: -6, ammo: 10, tick: 2000 }]);
+  s.clock.t += QUIET_MS;
+  assert.equal((await call(153, 4)).ok, false); // uncovered until now: it counts as just fallen
+  s.clock.t += QUIET_MS;
+  const now = await call(153, 4);
+  assert.equal(now.ok, true, now.reason);
   assert.deepEqual(built, [{ x: 153, y: 4 }]);
   s.end();
 });
@@ -842,13 +855,13 @@ test('several dangerous places in one call: each is named with its number, and t
   g.end();
 });
 
-test('a place reached only past a nest: left with the reason, built when just that place is named again', async () => {
+test('a place reached only past a nest: left with the reason, also when just that place is named again', async () => {
   const ring = Array.from({ length: 24 }, (_, i): Nest => ({ x: 200 + 65 * Math.cos(i * Math.PI / 12), y: 65 * Math.sin(i * Math.PI / 12), worm: false }));
   const g = ghosts([belt(200, 0)], { nests: ring, from: { x: 0, y: 0 } });
   assert.match((await g.call({ x: 200, y: 0 })).reason, /^transport-belt at 200, 0 left alone: no way there from 0, 0 keeps clear of the nest/);
   assert.deepEqual(g.built, []);
   const r = await g.call({ x: 200, y: 0 });
-  assert.equal(r.ok, true, r.reason);
-  assert.match(r.warning!, /^a dangerous place: no way there/);
+  assert.equal(r.ok, false);
+  assert.deepEqual(g.built, []);
   g.end();
 });
