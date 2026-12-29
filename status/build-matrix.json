@@ -3943,6 +3943,13 @@
           "state": "done",
           "changed": "2026-12-29",
           "note": "unknown ship layout keeps the Vulcanus floor; clearer refusal"
+        },
+        {
+          "id": "route-end-names-free-tile-1",
+          "title": "route_pipe and route_belt: a taken end tile is answered with the free tile that joins what stands there",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "name what takes the belt end tile and the next step"
         }
       ]
     },
@@ -3987,7 +3994,7 @@
         {
           "id": "playbook-facts-29-dec",
           "title": "Playbooks: game facts the lead had to tell agents by order on 29 Dec",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "six playbook lines from review of 1bf319d..c306e2f"
         }

@@ -2289,3 +2289,6 @@
 {"at":"2026-12-29T15:01:09.220Z","item":"playbook-facts-29-dec","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"adding 29 Dec observed facts to playbooks"}
 {"at":"2026-12-29T15:09:20.910Z","item":"playbook-facts-29-dec","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing twelve playbook facts"}
 {"at":"2026-12-29T15:11:38.931Z","item":"playbook-facts-29-dec","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"six playbook lines from review of 1bf319d..c306e2f"}
+{"at":"2026-12-29T15:50:30.662Z","item":"route-end-names-free-tile-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"route_belt end refusals name what stands there and the next step"}
+{"at":"2026-12-29T15:50:49.879Z","item":"route-end-names-free-tile-1","phase":"blocked","note":"naming what stands on the end tile needs a read route_belt does not make; brief says stop and report"}
+{"at":"2026-12-29T15:51:14.109Z","item":"route-end-names-free-tile-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"name what takes the belt end tile and the next step"}
