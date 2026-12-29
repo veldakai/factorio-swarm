@@ -27,13 +27,28 @@ export function spare(me: Carried): Bag {
   });
 }
 export const inSlots = (me: Carried) => magazines(me.ammo ?? []);
-/** Why nothing can be loaded, and how to get magazines that can. */
-export const noLoad = (me: Carried) => !inSlots(me) ? needed(magazines(me.inventory))
-  : `${magazines(spare(me))} magazines to load with, ${LEAST} a turret needed: ${inSlots(me)} in your gun's ammo slots, ${magazines(me.inventory)} in the bag, and your own gun keeps ${OWN_GUN} of a kind. `
-    + 'The game fills the ammo slot first (100 of a kind): take more magazines of one kind and what does not fit there lands in the bag';
+const kindsSaid = (bag: Bag) => KINDS.filter((k) => held(bag, k)).map((k) => `${held(bag, k)} ${k}`).join(', ') || 'no magazines';
+/** Why nothing can be loaded, and how many of which kind would do. */
+export function noLoad(me: Carried): string {
+  const gun = !!me.guns?.length, slot = inSlots(me), bag = magazines(me.inventory);
+  const short = KINDS.map((kind) => {
+    const own = held(me.ammo ?? [], kind);
+    return { kind, n: LEAST - held(me.inventory, kind) - own + (gun && own ? OWN_GUN : 0) };
+  }).reduce((a, b) => (b.n < a.n ? b : a));
+  const gunSaid = !gun ? '' : slot ? `; you carry ${slot} in your gun's ammo slots and ${bag} in the bag, and your own gun keeps ${OWN_GUN} of a kind`
+    : `; if more go into an empty ammo slot, your own gun keeps ${OWN_GUN} of them`;
+  return `${kindsSaid(spare(me))} to load with (a turret takes ${LEAST} of one kind): ${short.n} more of one kind needed${slot + bag ? ` (${short.kind})` : ''}${gunSaid}`;
+}
+/** Why a turret of a plan beyond what the magazines load gets none, from what was to spare at the start and what went in since. */
+export function ranOut(start: Bag, loaded: readonly Loaded[], guns: number): string {
+  const left = KINDS.map((name) => ({ name, count: held(start, name) - loaded.reduce((n, l) => n + (l.ammo === name ? l.magazines : 0), 0) }));
+  const best = left.reduce((a, b) => (b.count > a.count ? b : a));
+  const said = `${loaded.length} of ${guns} turrets loaded, `;
+  if (best.count >= LEAST) return `${said}and the magazines at the start were not enough for this one`;
+  return `${said}${kindsSaid(left)} left to load with: ${LEAST - Math.max(0, best.count)} more of one kind needed${best.count > 0 ? ` (${best.name})` : ''} for the next turret, ${LEAST} for each after`;
+}
 /** How many turrets the bag can load. */
 export const loadable = (bag: Bag) => KINDS.reduce((n, k) => n + Math.floor(held(bag, k) / LEAST), 0);
-export const needed = (mags: number) => `${mags} magazines in the bag, ${LEAST} a turret needed`;
 
 export const mayStand = (at: Pos) => `a gun-turret may stand empty at ${at.x},${at.y}: look and load it`;
 

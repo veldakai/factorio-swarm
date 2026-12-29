@@ -11,7 +11,7 @@ import { Cancelled, endWanted, STOP_WORDS, runningSignal, stopReason, type StopR
 import { BELTS, beltAhead, feedsSaid, groundOf, mark } from './belt-route.ts';
 import { beltsStood, brokenSaid, mendBelts, type Mend, type Stood } from './belt-guard.ts';
 import { boxAt, canPlace, centre, dirOf, DIR_NUM, facingName, isDir, isFacing, NOT_CHARTED, laneIn, opposite, SWAPS, upgradeHint, overlaps, protos, sideNotes, snap, tileOf, vec, type BeltAt, type Dir, type Facing, type Proto } from '../build.ts';
-import { inSlots, LEAST, loadable, loadTurret, magazines, mayStand, noLoad, spare, TURRET, type Loaded } from './turret-load.ts';
+import { inSlots, LEAST, loadable, loadTurret, magazines, mayStand, noLoad, ranOut, spare, TURRET, type Loaded } from './turret-load.ts';
 
 export const BUILD_PLAN = { name: 'build_plan', version: 4 } as const;
 export const MAX_ENTRIES = 60;
@@ -405,6 +405,8 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   let guns = 0, inBag = 0, unloaded = ''; // gun turrets to put down, the magazines there were, the first load that failed
   let toLoad = 0, canLoad = 0; // turrets the bag can still load, and could at the start
   let slotted = false, noneWhy = ''; // magazines in the ammunition slots at the start, and why a turret gets none
+  let spares: ReturnType<typeof spare> = []; // what could go into turrets at the start
+  const unarmed = new Set<number>(); // turrets refused because the magazines reach only the ones before them
   const doubt = new Map<number, Pos>(); // turrets whose placing did not report success, not seen loaded since
   const turretNote = (): string | undefined => {
     const said = unloaded ? `placed and loaded ${loaded.length} of ${guns}: ${unloaded}`
@@ -414,7 +416,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   };
   const summary = (): PlanSummary => ({
     ...(loaded.length ? { loaded } : {}), ...(turretNote() ? { turrets: turretNote()! } : {}),
-    ...losses, placed, already, rotated, failed: failed.sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
+    ...losses, placed, already, rotated, failed: failed.map((f) => (unarmed.has(f.index) ? { ...f, reason: `not placed, no magazines for it: ${ranOut(spares, loaded, guns)}` } : f)).sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
     missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), ...(warnings.length ? { warnings } : {}), ...(fedBy.length ? { fed_by: fedBy } : {}), ...(gaps.length ? { belt_gaps: gaps } : {}), started, seconds: Math.round((now() - t0) / 100) / 10, ...mend,
   });
   const fail = (reason: string): PlanResult => ({ ok: false, reason, ...summary() });
@@ -549,17 +551,21 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
     missing = count(short.map((i) => ({ name: i.proto.item! })));
     const armed = good().filter((i) => i.name === TURRET && build.includes(i) && !short.includes(i));
     guns = armed.length;
-    inBag = magazines(spare(me));
-      slotted = inSlots(me) > 0;
-      noneWhy = noLoad(me);
-    toLoad = canLoad = loadable(spare(me));
+    spares = spare(me);
+    inBag = magazines(spares);
+    slotted = inSlots(me) > 0;
+    noneWhy = noLoad(me);
+    toLoad = canLoad = loadable(spares);
     if (blocked.length && blocked.length === failed.length && !already.length && todo.length === build.length) shift = await freeShift(h, items, blocked, view);
     if (o.dryRun || ((failed.length || short.length) && !o.partial)) {
       const why = [failed.length ? `${failed.length} of ${o.entities.length} entries cannot be built` : '', short.length ? `the bag is short of ${Object.entries(missing).map(([k, n]) => `${n} ${k}`).join(', ')}` : ''].filter(Boolean).join('; ');
       return why ? `not started: ${why}` : null;
     }
     for (const i of short) problem(i, `no ${i.proto.item} left in the bag`);
-    for (const i of armed.slice(toLoad)) problem(i, `not placed, nothing to load it with: ${noneWhy}`);
+    for (const i of armed.slice(toLoad)) {
+      if (canLoad) unarmed.add(i.index);
+      problem(i, `not placed, nothing to load it with: ${noneWhy}`);
+    }
     toLoad = Math.min(toLoad, guns);
 
     // ----- 2. clear, then build from as few spots as possible -----
