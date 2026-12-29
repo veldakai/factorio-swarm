@@ -797,3 +797,41 @@ test('a changed text wakes an order that rests with another', async (t) => {
     act: (order) => (order ? blockedOn(order) : { s: 10 }) });
   assert.ok(changed && r.of('p4')[0]!.from - changed < 0.5, `${changed} ${r.of('p4')[0]?.from}`);
 });
+
+const STEEL = ['build a wall in the east', 'raise a tower in the west'];
+/** p1 then p2 block on steel-plate; during the first task of p2, the reporter of the tie, something happens. Returns the minutes from its end to p1's next task. */
+const peerWakes = async (t: { mock: { method: any } }, counts: [number, number], during: (w: World, board: Board) => void) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
+  try {
+    const board = new Board(dir);
+    let done = false;
+    const r = await play(t, { orders: STEEL, minutes: 5, over: (w) => ({ team: new Team({ board, agent: 'mira', charter, memory: w.memory }) }), act: (order, w) => {
+      if (!order) return { s: 10 };
+      if (order === 'p2' && !done) { done = true; during(w, board); }
+      return { s: 40, claim: ['blocked', 'no steel plates', `${counts[order === 'p1' ? 0 : 1]} steel-plate`] };
+    } });
+    const end = r.of('p2')[0]!.to;
+    return r.of('p1').find((x) => x.from >= end)!.from - end;
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+
+test('a word of the lead about a tied order, sent during the other task, still wakes it', async (t) => {
+  const gap = await peerWakes(t, [40, 40], (_w, board) => { void board.message('lead', 'mira', 'p1: try another way', null); });
+  assert.ok(gap < 1, `${gap}`);
+});
+
+test('a tied order that needs 10 wakes when 10 are there, though the other needs 40', async (t) => {
+  const gap = await peerWakes(t, [10, 40], (w) => { w.memory.remember('inventory', 'me', [{ name: 'steel-plate', count: 10 }], { tick: Math.floor(w.ms * 0.06), wall: 0 }); });
+  assert.ok(gap < 1, `${gap}`);
+});
+
+test('only equal needs tie: not two ship states that look alike, but the same item', async (t) => {
+  const gap = async (waits: [string, string]) => {
+    const r = await play(t, { orders: SHELLS.slice(0, 2), minutes: 8, act: (order) => (order ? { s: 10, did: order === 'p1', claim: ['blocked', 'the ship has not arrived', waits[order === 'p1' ? 0 : 1]] } : { s: 10 }) });
+    const end = r.of('p2')[0]!.to;
+    return r.of('p1').find((x) => x.from >= end)!.from - end;
+  };
+  assert.ok(await gap(['not arrived at Gleba', 'not arrived at Vulcanus']) < 1);
+  t.mock.restoreAll();
+  assert.ok(await gap(['40 artillery-shell', '40 artillery-shell']) >= 1);
+});

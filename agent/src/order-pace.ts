@@ -81,7 +81,7 @@ export class OrderPace {
   /** It waits for the same thing as of, which just began to rest: it rests as long and wakes with it. */
   restWith(x: string, of: string): void {
     const t = this.of.get(x), o = this.of.get(of);
-    if (t && o?.until !== undefined) Object.assign(t, { blocked: true, come: false, until: o.until, idle: Math.max(1, t.idle), tie: (o.tie ??= o.nth), mail: Math.max(t.mail, o.mail) });
+    if (t && o?.until !== undefined) Object.assign(t, { blocked: true, come: false, until: o.until, idle: Math.max(1, t.idle), tie: (o.tie ??= o.nth) });
   }
   /** The lead wrote or gave an order, or the thing it waited for came: the next block rests the shortest time again. */
   restart(x: string): void { const t = this.of.get(x); if (t) { t.short = 0; delete t.again; if (t.workless) t.come = true; } }

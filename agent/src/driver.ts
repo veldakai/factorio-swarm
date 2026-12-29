@@ -30,7 +30,7 @@ import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTu
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
 import { blockedText, goOnText, gotSomethingDone, linesFree, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, sameReason, SIDE_EVERY_TICKS, SideTurns, REST_WORK_MS, type Seen } from './order-pace.ts';
 import { LEASH_TILES } from './trips.ts';
-import { FIRST, isMet, needIn, needLine, needRule, needWords, sameNeed, type Known, type Need, type NeedRule } from './needs.ts';
+import { FIRST, isMet, needIn, needLine, needRule, needWords, type Known, type Need, type NeedRule } from './needs.ts';
 import type { Wanted } from './projects.ts';
 import { headline, shortNote, type Msg, type Proposal } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
@@ -1014,7 +1014,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** What an order that rests after a block waits for: want, how many there were then (had), the machines its report speaks of that did not work. looked: the tick of the last count. places: where it may be brought to. chat: the newest line of a human then. */
   type Block = { /** Not blocked: its report waits for the lead. */ proposed?: true; /** The orders open then, by text. */ open: Set<string>; tick: number; looked: number; places: Pos[]; chat: number; want?: Wanted; had?: number; broken: string[] };
   const blockOf = new Map<string, Block>();
-  const wanted = new Map<string, Wanted>(); // order text -> what its last blocked report named, when no line of it could go on
+  const wanted = new Map<string, Block>(); // order text -> the block of its own last blocked report that named a thing, when no line of it could go on
   replaced = (_open, x) => { const b = blockOf.get(x); return !!b && allOpen.slice(allOpen.indexOf(x) + 1).some((y) => !b.open.has(textOf(y)) && proposalOf(y)?.state !== 'proposed-done'); };
   const fetched = new Set<string>(); // order text and item: a block for want of it, while it lay there, had its one task at once
   /** Since the block the lead or a human wrote or said something that names the order (its number or its goal), or a teammate wrote its number: agents post every few minutes. */
@@ -1108,20 +1108,21 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     // A journey or ship order blocked twice in a row on the same named thing rests after all, unless it is urgent: it waits for that thing, not for where a ship stands.
     const before = pace.why(text), stuck = !!want && !urgentOrder(text) && before !== undefined && sameReason(before, claim!.reason);
     const goes = !!claim && ((orderLines(text).length > 0 && (!want || linesFree(text, claim.reason).length > 0)) || (ofShip(text) && !stuck) || !!off()?.aboard);
-    // Another open order waits for the same thing by its last blocked report: both rest, a ship order too.
+    // Another open order waits for the very same thing by its last blocked report (kind and name, a count aside): both rest, a ship order too.
     const lacks = !!want && !off()?.aboard && !urgentOrder(text) && !(orderLines(text).length && linesFree(text, claim!.reason).length);
-    const peers = lacks ? (await orderTexts()).filter((y) => y !== text && !blockOf.get(y)?.proposed && wanted.has(y) && sameNeed(wanted.get(y)!, want)) : [];
-    if (lacks) wanted.set(text, want); else if (r.kind === 'claim') wanted.delete(text);
+    const peers = lacks ? (await orderTexts()).filter((y) => y !== text && !blockOf.get(y)?.proposed && wanted.get(y)?.want?.kind === want.kind && wanted.get(y)!.want!.what === want.what) : [];
     const rests = !!claim && (!goes || peers.length > 0);
     // What it waits for lies there already: the next task is told to fetch it (needLine), once.
-    const places = placesIn(`${text} ${claim?.reason ?? ''} ${claim?.waits_for ?? ''}`), had = rests && want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined, there = had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
+    const places = placesIn(`${text} ${claim?.reason ?? ''} ${claim?.waits_for ?? ''}`), had = (rests || lacks) && want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined, there = rests && had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
     const blocked = rests && !(there && !fetched.has(key));
     if (there) fetched.add(key);
     if (blocked) { restFrom = turns.tasks; restDid = undefined; restStood = stoodAt(); }
-    if (!blocked) blockOf.delete(text);
-    else blockOf.set(text, { open: new Set((await orderTexts(), allOpen).map(textOf)), tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim.reason} ${claim.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) });
+    // Each order keeps its own block, also one that does not rest by itself: a tie shares only the rest.
+    const block: Block | undefined = blocked || lacks ? { open: new Set((await orderTexts(), allOpen).map(textOf)), tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim!.reason} ${claim!.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) } : undefined;
+    if (lacks) wanted.set(text, block!); else if (r.kind === 'claim') wanted.delete(text);
+    if (!blocked) blockOf.delete(text); else blockOf.set(text, block!);
     pace.ended(text, { tick: over, did, goesOn: goesOnSaid, done: r.kind === 'claim' && r.claim.status === 'done', blocked, why: claim?.reason, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason + (goesOnSaid && r.claim.waits_for ? `. waits for ${r.claim.waits_for}` : '') : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
-    if (blocked) for (const y of peers) { pace.restWith(y, text); blockOf.set(y, { ...blockOf.get(text)! }); }
+    if (blocked) for (const y of peers) { pace.restWith(y, text); blockOf.set(y, wanted.get(y)!); }
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
     if (early) { doubted.set(text, early); pace.forget(text); } // not reported: it gets one more task at once
     // The same order posted again meanwhile has another id: the report goes to the one that stands now.
