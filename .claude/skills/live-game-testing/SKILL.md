@@ -9,16 +9,17 @@ description: How to run and write tests against a live Factorio server and agent
 - ./swarm status shows what is running. Do not start what already runs.
 - A server of your own first needs ./swarm server create NAME once; then as below. ./swarm sense smoke --client NAME needs about 20 s after the join.
 - ./swarm server start dev, then ./swarm client start a1 --server dev (and a2 when a test needs two players). A client starts in the background profile (reduced sprite quality, window hidden): about 1.8 GB of memory and 3 to 12 s to join. Use --profile stream only for a client that is being captured. Check free memory before starting one more client.
-- Stop only what you started: ./swarm client stop NAME, ./swarm server stop NAME.
+- Stop only what you started: ./swarm client stop NAME, ./swarm server stop NAME. Never the live session's names (see the guard under Lab from a copy of a save).
 - Use your own server and client names when someone else is using dev, a1, a2 (the brief says so).
 - Lab servers take turns: 2 at once on the machine, and no start while a swarm land or swarm play candidate runs its checks. ./swarm server start then waits up to 15 minutes and says for whom: give it a timeout of 17 minutes and let it wait, do not start it a second time. Stop your server as soon as you do not need it; a start line that names yours as unused is meant for you.
 
 ## Lab from a copy of a save
-`--from-play first` copies that session's newest save (`--save FILE` for any other). NAME must be new, at most 20 characters; the client name is yours too, never a1 or a2.
+`--from-play first` copies that session's newest save (`--save FILE` for any other). SERVER must be new, at most 20 characters.
+Never start, stop or create the server named first; SERVER and CLIENT are new names, never first, a1, a2, juno, kit, mira, otto, nor any name `./swarm play status --name first` lists.
 
-    ./swarm server create NAME --from-play first && ./swarm server start NAME
-    ./swarm client start CLIENT --server NAME
-    ./swarm client stop CLIENT; ./swarm server stop NAME
+    ./swarm server create SERVER --from-play first && ./swarm server start SERVER
+    ./swarm client start CLIENT --server SERVER
+    ./swarm client stop CLIENT; ./swarm server stop SERVER
 
 With nobody connected the game is paused; add `--no-auto-pause` to create if it must run.
 
