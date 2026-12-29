@@ -475,7 +475,8 @@ is at it, where enemies stopped it and whether it is broken (`agent/src/long-way
 | `from` on a standing line | The run goes on from that line's far end. When no call with these ends laid it, the dry run says so (`carried_on`) with the place it would start |
 | Water, cliffs | Gone round, or under when at most 4 tiles wide |
 | Land not on the map | No way over it. When only that is missing, the reason names the first such tile |
-| No way | The reason says how far a belt gets, how many tiles that is, and what is in the way there |
+| No way | The reason says how far a belt gets, how many tiles that is, and what is in the way there; `next` is the call with that tile as the end, when a way to it was planned |
+| An end tile that is taken | The reason names what stands there; `next` is one planned call: the nearest free tile within 2, or, for a belt on the last tile, the tile before it with `join` true and `end_direction` |
 | Trees | As in `route_belt`; more than 10 on one stretch are cleared in smaller bites |
 | Enemies within 40 tiles of the body (where the way passes a nest: 20 less than the way is off it, at least 15) | Stops and goes back along the belt, or any way that leads off when they stand on it, until none is within 60 tiles (at most 400 tiles or 90 s). What catches up is shot at (`fight`). Enemies up to 100 tiles off that run at the body count too |
 | The call after that | Says how many were seen, where and when. For 3 minutes nobody goes to a next tile within 50 tiles of them, unless the place is in sight and empty; a way that passes them farther on goes round |

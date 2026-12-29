@@ -141,7 +141,7 @@ test('enemies: units near the body, or a nest nobody knew by the way still to be
 // ----- the legs, with hands that build in the fake world -----
 
 function world(bag = 3000) {
-  const l = land(), at = new Map<string, Piece>(), st = { places: 0, units: [] as P[], ms: 0, maps: 0, walked: [] as P[], health: 250, gun: 'submachine-gun' as string | null, magazines: 60, beyond: 7 }, laid = new Set<string>();
+  const l = land(), at = new Map<string, Piece>(), st = { places: 0, units: [] as P[], ms: 0, maps: 0, walked: [] as P[], health: 250, gun: 'submachine-gun' as string | null, magazines: 60, beyond: 7, on: [] as { name: string; x: number; y: number }[] }, laid = new Set<string>();
   let pos = P(0.5, 5.5), tick = 10;
   const proto = (name: string, more = {}) => ({ name, item: name, supports_direction: true, tile_width: 1, tile_height: 1, box: { left_top: P(-0.4, -0.4), right_bottom: P(0.4, 0.4) }, fluidboxes: {}, ...more });
   const pairUp = () => { for (const p of at.values()) { if (p.kind !== 1) continue; delete p.pair; for (let k = 1; k <= 5; k++) { const q = at.get(key(P(p.x + vec(p.d).x * k, p.y + vec(p.d).y * k))); if (q?.kind === 2 && q.d === p.d) { p.pair = key(q); break; } } } };
@@ -168,6 +168,7 @@ function world(bag = 3000) {
         : code.includes('polluted') ? { nests: l.nests.map((n) => ({ worm: false, ...n })), own: {}, polluted: {}, turrets: {} }
         : code.includes('units = units') ? { tick, nests: {}, units: st.units }
         : code.includes('get_alerts') ? { tick, position: pos, health: st.health, maxHealth: 250, gun: st.gun, ammo: 'firearm-magazine', magazines: 10, spare: st.magazines - 10, loadedSlot: 1, selectedSlot: 1, enemies: {}, turrets: {}, friends: {}, alerts: {} }
+        : code.includes('beside = beside') ? { on: st.on, beside: [] }
         : code.includes('names = out') ? { names: A.tiles.map((t: P) => (t.x >= 500 && t.x <= 502 ? 'water' : t.x === 700 || t.x === 701 ? 'cliff' : 'obstacle')) }
         : code.includes('fluidbox_prototypes') ? { 'transport-belt': proto('transport-belt'), 'underground-belt': proto('underground-belt', { max_underground: 5 }) }
         : code.includes('#res > 0') ? []
@@ -435,6 +436,29 @@ test('no way, as the caller reads it: how far a belt gets and what is in the way
   const r = await w.lay({ dryRun: true });
   assert.ok(!r.ok && /^no way for a belt from 0,0 to 1000,180\. A belt gets as far as 939,\d+ \(\d+ tiles\), \d+ tiles short of the end; in the way there, on the straight line: things that stand there from 940,/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
   assert.ok(r.part!.tiles! > 900);
+  assert.equal(r.next, `call long_belt with to_x ${r.part!.to.x}, to_y ${r.part!.to.y}`);
+});
+
+test('the last tile is taken: what stands there, and the nearest free tile that a way arrives at', async () => {
+  const w = world();
+  mark(w.l.ground, B, TAKEN);
+  w.st.on = [{ name: 'stone-furnace', ...B }];
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok);
+  assert.equal(r.reason, 'the last tile 1000,180 is taken: stone-furnace at 1000,180 stands there');
+  assert.equal(r.next, 'call long_belt with to_x 1000, to_y 179');
+  assert.ok((await w.lay({ dryRun: true, to: P(1000, 179) })).ok);
+});
+
+test('a belt stands on the last tile: the call that ends before it with join, from behind', async () => {
+  const w = world();
+  w.at.set(key(B), { ...B, d: 'east', kind: 0, name: 'transport-belt' });
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok);
+  assert.equal(r.reason, 'a belt stands already on the last tile 1000,180');
+  assert.equal(r.next, 'call long_belt with to_x 999, to_y 180, join true, end_direction east: it ends on the tile before that belt and feeds it');
+  const again = await w.lay({ dryRun: true, to: P(999, 180), join: true, endDirection: 'east' });
+  assert.ok(again.ok && again.joined?.name === undefined, JSON.stringify({ ...again, line: 0 }));
 });
 
 test('a line of somebody else beside the way, fed by nothing, is not taken in, 1 tile or 10 tiles off; it is told', () => {

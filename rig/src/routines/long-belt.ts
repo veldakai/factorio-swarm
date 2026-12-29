@@ -16,6 +16,7 @@ import { nestReach, type Danger } from '../safe-route.ts';
 import { atOnce, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, groundOf, guideSteps, JOINED, lacking, leftOut, mark, readTiles, routeSteps, said, TAKEN, UNDER, UNDER_EW, UNDER_NS, UNKNOWN,
   type Built, type Ground, type Joined, type RouteHands, type Steps } from './belt-route.ts';
 import { stepBack } from './fight.ts';
+import { whatStands } from './pipe-route.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 
 export const LONG_BELT = { name: 'long_belt', version: 3 } as const;
@@ -154,7 +155,7 @@ export type LongLand = { ground: Ground; belts: Belts; /** Nests and worms known
 export type Other = { from: Pos; to: Pos; belts: number };
 /** line: the run from the first tile on, what stands and what is planned, in the order items travel. parts: what of it is to be built or turned.
  *  gets: with no way, the tile nearest to the last one that a way comes to. */
-export type LongPlan = { ok: true; line: PlanEntry[]; parts: PlanEntry[]; /** Tiles kept from the nests; less than KEEPS[0] when no way keeps that. */ keep: number; gaps: number } | { ok: false; reason: string; at?: Pos; gets?: Pos };
+export type LongPlan = { ok: true; line: PlanEntry[]; parts: PlanEntry[]; /** Tiles kept from the nests; less than KEEPS[0] when no way keeps that. */ keep: number; gaps: number } | { ok: false; reason: string; at?: Pos; gets?: Pos; /** The end that something takes, or that is kept free. */ taken?: 'first' | 'last' };
 
 const entryOf = (p: Piece): PlanEntry => ({ name: p.name, ...middle(p), direction: p.d, ...(p.kind === 1 ? { underground: 'input' as const } : p.kind === 2 ? { underground: 'output' as const } : {}) });
 const underAt = (t: Pos, d: Dir, underground: 'input' | 'output'): PlanEntry => ({ name: UNDER, ...middle(t), direction: d, underground });
@@ -216,7 +217,7 @@ export function* planSteps(o: LongAsk, land: LongLand, far: { at?: Pos } = {}): 
   // a run that would end in the side of one of these, where only one lane enters, is no way
   ground.unders = [...belts.at.values()].flatMap((p) => (p.kind === 1 || p.kind === 2 ? [{ x: p.x, y: p.y, direction: p.d, end: p.kind === 1 ? 'input' as const : 'output' as const }] : []));
   const line: PlanEntry[] = [], parts: PlanEntry[] = [], isB = (p: Pos) => p.x === B.x && p.y === B.y;
-  let keep = KEEPS[0]!, gaps = 0, tail: Chain | undefined, why: { reason: string; at?: Pos } = { reason: 'no way found' };
+  let keep = KEEPS[0]!, gaps = 0, tail: Chain | undefined, why: { reason: string; at?: Pos; taken?: 'first' | 'last' } = { reason: 'no way found' };
   const reached = new Map<string, Int32Array>(); // what can be got to from a tile: asked first, since a way that is not there costs a look at all of the land
   /** The cheapest way that keeps as far from the nests as one can: near by first, then on all of the land. open: standing belts that may be turned. */
   const way = function* (from: Pos, to: Pos, arrive: Dir | undefined, endDirection: Dir | undefined, join: boolean, open: Pos[] = []): Steps<PlanEntry[] | null> {
@@ -243,7 +244,7 @@ export function* planSteps(o: LongAsk, land: LongLand, far: { at?: Pos } = {}): 
         guide ??= yield* guideSteps(to, g, o.under);
         const r = yield* routeSteps(from, to, g, { underground: o.under, join, guide, ...(arrive ? { arrive } : {}), ...(endDirection ? { endDirection } : {}) });
         if (r.ok) { keep = Math.min(keep, k); return r.entities; }
-        why = { reason: r.reason, ...(r.at ? { at: r.at } : {}) };
+        why = { reason: r.reason, ...(r.at ? { at: r.at } : {}), ...(r.taken ? { taken: r.taken } : {}) };
         if (r.at) return null;
       }
       return null;
@@ -394,6 +395,37 @@ export function inTheWay(land: LongLand, gets: Pos, B: Pos): { tiles: Pos[]; nes
     if (cellAt(land.ground, p) & TAKEN || by) { tiles.push(p); nest ??= by; } else if (tiles.length) break;
   }
   return { tiles, ...(nest ? { nest } : {}) };
+}
+
+/** The most tiles beside a taken end that are planned to, each to see that a way arrives. */
+const TRIES = 6;
+type Planned = <T>(steps: Steps<T>) => Promise<T | undefined>;
+
+/** For an end that cannot take its part: what stands there and one call that was planned and has a way. undefined: the reason of the plan stands. */
+async function endSaid(h: Pick<RouteHands, 'bridge' | 'name'>, ask: LongAsk, land: LongLand, p: Extract<LongPlan, { ok: false }>, planned: Planned): Promise<{ reason: string; next: string } | undefined> {
+  const at = p.at!, what = p.taken ?? (key(at) === key(ask.to) && land.belts.at.has(key(at)) ? 'last' : undefined);
+  if (!what || key(at) !== key(what === 'first' ? ask.from : ask.to)) return undefined;
+  const arrives = async (o: LongAsk) => (await planned(planSteps(o, land)))?.ok === true;
+  const word = what === 'first' ? 'from' : 'to', words = (t: Pos) => `call long_belt with ${word}_x ${t.x}, ${word}_y ${t.y}`;
+  const belt = what === 'last' ? land.belts.at.get(key(at)) : undefined;
+  if (belt) {
+    // join feeds the belt the last one faces: the run ends on the tile before it, from behind where that goes, else from a side
+    for (const d of [belt.d, ...DIR4.filter((x) => x !== belt.d)]) {
+      if (d === opposite(belt.d) || (belt.kind !== 0 && (belt.kind === 2 || d !== belt.d))) continue;
+      const to = step(at, d, -1);
+      if (cellAt(land.ground, to) & TAKEN || !(await arrives({ ...ask, to, endDirection: d, join: true }))) continue;
+      return { reason: `a belt stands already on the last tile ${key(at)}`, next: `${words(to)}, join true, end_direction ${d}: it ends on the tile before that belt and feeds it` };
+    }
+    return undefined;
+  }
+  const other = what === 'first' ? ask.to : ask.from, near: Pos[] = [];
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) near.push({ x: at.x + dx, y: at.y + dy });
+  const free = near.filter((t) => !(cellAt(land.ground, t) & TAKEN) && key(t) !== key(other)).sort((a, b) => dist(a, at) - dist(b, at));
+  let next = 'choose an end tile farther off: no way was planned to a free tile within 2 of it';
+  for (const t of free.slice(0, TRIES)) if (await arrives({ ...ask, [word]: t })) { next = words(t); break; }
+  // a failed read comes back as whatStands' own words
+  const there = await whatStands(h, at, (on, under) => (on ? `${on.name} at ${on.x},${on.y} stands there` : under ? `${under} is there` : 'nothing stands there, it is kept free in front of a belt, drill or inserter'));
+  return { reason: `the ${what} tile ${key(at)} is taken: ${there}`, next };
 }
 
 /** Runs planning in slices, with other work in between: a way that is not there takes long to look for. undefined: the time is over. */
@@ -599,14 +631,17 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
         if (p.ok || p.at || spent >= PLAN_MS) break;
       }
       if (!p.ok) {
-        if (p.at) return fail(p.reason);
+        const all = { ...land!, nests: [...land!.nests, ...known] };
+        if (p.at) { const end = await endSaid(h, ask, all, p, planned); return end ? fail(end.reason, end.next) : fail(p.reason); }
         const off = await planned(offSteps(ask, land!)), gets = p.gets ?? far.at;
+        let nearer: string | undefined; // the same call to the tile the way gets to, when that has a way
         if (gets && key(gets) !== key(B)) { // the best that can be laid, and what stops it there
-          const short = await planned(planSteps({ from: A, to: gets, under: ask.under }, land!));
+          const short = await planned(planSteps({ ...ask, to: gets }, all));
           sum.part = { to: gets, ...(short?.ok ? { tiles: lengthOf(short.line) } : {}) };
+          if (short?.ok && key(gets) !== key(A) && dist(gets, B) < dist(A, B)) nearer = `call long_belt with to_x ${gets.x}, to_y ${gets.y}`;
         }
         if (off) return fail(`${p.reason}: the land at ${off.x},${off.y} is not on the map yet. Go there first (drive_to or walk_to), then call again${gets && sum.part ? `. A belt over the land known gets as far as ${key(gets)}` : ''}`);
-        return fail(sum.part ? `${p.reason}. A belt gets as far as ${key(gets!)}${sum.part.tiles ? ` (${sum.part.tiles} tiles)` : ''}, ${Math.round(dist(gets!, B))} tiles short of the end; ${await stopsIt(h, land!, gets!, B)}` : p.reason);
+        return fail(sum.part ? `${p.reason}. A belt gets as far as ${key(gets!)}${sum.part.tiles ? ` (${sum.part.tiles} tiles)` : ''}, ${Math.round(dist(gets!, B))} tiles short of the end; ${await stopsIt(h, land!, gets!, B)}` : p.reason, nearer);
       }
       plan = p;
       nests = land!.nests;
