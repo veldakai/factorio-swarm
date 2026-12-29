@@ -3958,7 +3958,7 @@
           "title": "route_pipe: joined and taken end refusals name a legal end tile or the pipe to lift",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "route_pipe refusals name a legal end tile or piece to lift"
+          "note": "fix round: never advise lifting working lines; join dry same-fluid run"
         },
         {
           "id": "platform-go-tuned-next-call-1",

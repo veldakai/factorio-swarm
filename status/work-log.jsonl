@@ -2295,3 +2295,5 @@
 {"at":"2026-12-29T16:12:41.832Z","item":"route-end-names-free-tile-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of eecb0ae..5623c9d"}
 {"at":"2026-12-29T16:33:57.525Z","item":"pipe-route-refusal-next-step-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"route_pipe refusals name a legal end tile or piece to lift"}
 {"at":"2026-12-29T16:33:57.807Z","item":"platform-go-tuned-next-call-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"tuned-waits refusal names the next call; UTC times"}
+{"at":"2026-12-29T16:40:56.820Z","item":"pipe-route-refusal-next-step-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of route_pipe refusal next step"}
+{"at":"2026-12-29T16:43:57.659Z","item":"pipe-route-refusal-next-step-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix round: never advise lifting working lines; join dry same-fluid run"}
