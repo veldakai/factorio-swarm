@@ -2343,3 +2343,5 @@
 {"at":"2026-12-29T23:00:03.972Z","item":"rest-by-waits-for-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"rest orders by the need waited for"}
 {"at":"2026-12-29T23:11:46.130Z","item":"rest-by-waits-for-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 2cec508..941cda9"}
 {"at":"2026-12-29T23:13:47.736Z","item":"rest-by-waits-for-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix three review findings on tied resting"}
+{"at":"2026-12-29T23:20:00.449Z","item":"rest-by-waits-for-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round"}
+{"at":"2026-12-29T23:28:41.984Z","item":"store-check-waits-only-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"store check refuses only for the waited-for item"}

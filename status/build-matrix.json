@@ -4055,9 +4055,18 @@
         {
           "id": "rest-by-waits-for-1",
           "title": "Orders stuck on the same thing rest together (by waits_for, not per order)",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "re-review of fix round",
+          "loadable": true,
+          "loadableAt": "47113ecb59daf09e0be98e902ec9aeb3dcc04227"
+        },
+        {
+          "id": "store-check-waits-only-1",
+          "title": "finish_task store check reads only waits_for, not item names in the reason",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "fix three review findings on tied resting"
+          "note": "store check refuses only for the waited-for item"
         }
       ]
     },
