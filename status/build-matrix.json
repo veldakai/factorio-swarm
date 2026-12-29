@@ -3981,7 +3981,7 @@
           "title": "After an orbital drop the agent keeps the landed pods as an open next step until it has emptied them",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "durable open step for dropped pods"
+          "note": "record own planet only, close optional, partial drops recorded"
         },
         {
           "id": "long-belt-end-names-join-1",
