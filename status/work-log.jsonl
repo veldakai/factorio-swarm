@@ -2286,3 +2286,4 @@
 {"at":"2026-12-29T14:12:22.335Z","item":"ship-wait-floor-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"floor on ship_wait conditions"}
 {"at":"2026-12-29T14:29:13.169Z","item":"ship-wait-floor-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ship_wait floor"}
 {"at":"2026-12-29T14:30:34.006Z","item":"ship-wait-floor-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"unknown ship layout keeps the Vulcanus floor; clearer refusal"}
+{"at":"2026-12-29T15:01:09.220Z","item":"playbook-facts-29-dec","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"adding 29 Dec observed facts to playbooks"}

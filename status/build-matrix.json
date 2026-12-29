@@ -3925,14 +3925,14 @@
         {
           "id": "wire-on-platform-1",
           "title": "wire tool reaches own space platforms from remote view: wire and enable condition for an inserter against the hub",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "review fixes: ground claims on platform calls, alarm report, hub as from end, playbook order"
         },
         {
           "id": "go-anyway-needs-order-1",
           "title": "platform_go: go_anyway only with a reason quoting an order; a Gleba or Fulgora stop shorter than the drop time is refused when cargo for that planet is aboard",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "review of go_anyway order gate",
           "loadable": false
@@ -3940,7 +3940,7 @@
         {
           "id": "ship-wait-floor-1",
           "title": "ship_wait cannot lower or remove a stop magazine or fuel condition below what the leg needs",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "unknown ship layout keeps the Vulcanus floor; clearer refusal"
         }
@@ -3983,6 +3983,13 @@
           "state": "doing",
           "changed": "2026-12-24",
           "note": "correcting automation know-how in playbooks"
+        },
+        {
+          "id": "playbook-facts-29-dec",
+          "title": "Playbooks: game facts the lead had to tell agents by order on 29 Dec",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "adding 29 Dec observed facts to playbooks"
         }
       ]
     },
