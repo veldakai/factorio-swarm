@@ -241,8 +241,8 @@ type Thing = Pos & { name: string };
 const stands = (book: LossBook, p: Pos) => !book.list.some((o) => !o.done && dist(o, p) < 1);
 /** A machine of ours works beside this place, or the lost line there joins two. */
 const isNeeded = (book: LossBook, p: Pos & { feeds?: boolean }): boolean => !!p.feeds || (book.works ?? []).some((w) => dist(w, p) <= NEEDED_TILES && MACHINE.test(w.name) && stands(book, w));
-/** A turret of ours guards the place: a loaded gun turret, or a laser turret that had power at the last look of anybody. */
-const isCovered = (book: LossBook, p: Pos): boolean => [...book.turrets.filter((t) => t.ammo > 0), ...(book.lasers ?? []).filter((l) => l.power)].some((t) => !t.dead && dist(t, p) <= COVER_TILES && stands(book, t));
+/** A turret of ours guards the place: a loaded gun turret, or a laser turret seen powered at the last look of anybody, and since the outage that is on, if any. */
+const isCovered = (book: LossBook, p: Pos): boolean => [...book.turrets.filter((t) => t.ammo > 0), ...(book.lasers ?? []).filter((l) => l.power && l.tick >= (book.outage ?? -Infinity))].some((t) => !t.dead && dist(t, p) <= COVER_TILES && stands(book, t));
 /** What opens a place in reach of a nest. */
 const guard = () => `a loaded gun turret or a powered laser turret of ours within ${COVER_TILES} tiles`;
 

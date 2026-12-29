@@ -886,3 +886,14 @@ test('fifth round: an unneeded substation or gun-turret ghost in reach of a nest
     }
   }
 });
+
+test('a laser seen powered before the outage that is on is no cover; seen at or after it, it is', async () => {
+  const at = { x: -240, y: 297 };
+  for (const [tick, ok] of [[1, false], [2, true], [3, true]] as const) {
+    const g = ghosts([{ name: 'substation', ...at }], { bookOf: { turrets: [], outage: 2, lasers: [{ x: -242, y: 290, tick, power: true }] } as never });
+    const out = await g.call(at);
+    assert.equal(out.ok, ok, `seen at ${tick}: ${out.reason}`);
+    assert.equal(g.built.length, ok ? 1 : 0, `seen at ${tick}`);
+    g.end();
+  }
+});
