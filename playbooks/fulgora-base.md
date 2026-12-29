@@ -1,14 +1,15 @@
 ---
 name: fulgora-base
-version: 7
+version: 8
 description: "Load when you stand on Fulgora, or pack for it: the first base there step by step, up to electromagnetic science and the silo for the way home; lightning, power for the dark, cargo of three rockets."
 applies: starter-base-60, builder
 ---
 # The first base on Fulgora (2.1.28)
-Three layouts for `build_layout`: `fulgora-start`, `fulgora-scrap`, `fulgora-science`. All places are fixed: design nothing. Numbers: `docs/layouts/fulgora-cargo.md`.
+Three layouts for `build_layout`: `fulgora-start`, `fulgora-scrap`, `fulgora-science`. All places are fixed: design nothing.
 ## Dangers
 - Lightning strikes in 82 s of each 180 s day. Within 20 tiles of a lightning-rod you are safe. Never mine the ruin at -0.5, -0.5: it guards the landing.
 - Rods give power only in a storm. Dark machines go on in the next: wait.
+- Clearing an island: chests and machines first, then roboports and power, rods last, else lightning wrecks it.
 - Oil can be walked on, not built on. Cross it when a storm has just ended. No nests.
 ## Cargo
 - Rocket 1: 20 accumulator, 2 big-mining-drill, 3 substation, 40 steel-plate, 60 copper-cable, 20 stone-brick, 12 processing-unit, 10 concrete, 60 electronic-circuit, 60 iron-plate, 20 iron-gear-wheel, 1 steel-chest.
@@ -19,7 +20,7 @@ All else comes out of scrap. Fulgora needs its own mall (playbook mall), fed fro
 ## A. The first hour, alone, with rocket 1
 1. `drop_to_planet`, then bring down rocket 1, the parts of the rods first: steel-plate, copper-cable, stone-brick.
 2. `craft` lightning-rod 5 (25 s). After a storm `walk_to` -57, 86 (20 s, the only way in).
-3. `build_layout` fulgora-start, `from` "1", `groups` 1: the rods. Then `from` "2", `groups` 1: accumulators and substations. Now you are safe.
+3. `build_layout` fulgora-start, `from` "1", `groups` 1: the rods. Then `from` "2", `groups` 1: accumulators and substations.
 4. `mine` fulgoran-ruin-vault at -75.75, 61.4 (10 s): opens recycling. `mine` all ruins of this isle: 330 steel, 330 gears, 780 scrap.
 5. `craft` scrap-recycling, 100 a call, until you hold 40 concrete, 80 gears, 40 steel-plate. `craft` 2 recycler.
 6. `craft` a second steel-chest, `place` them at -75.5, 51.5 and -75.5, 52.5. `build_layout` fulgora-start, `from` "3", `groups` 2: two drills and recyclers fill them, dark half the time.
@@ -45,7 +46,6 @@ A recycler that cannot drop takes no new input. So its drop tile must always hav
 - heavy oil and light oil (heavy-oil: offshore-pump on the oil sea, no pumpjack); refined concrete: put 160 iron-stick into the chest at -58.5, 88.5.
 - `mall_cell` electromagnetic-plant at x -87.5, y 52.5, target 4: opened by 50 cast holmium-plate.
 - electromagnetic plants, electrolyte pipes, science pack (opened by the first supercapacitor): `base_layout` fulgora-science-cell, group cell. Near a roboport, find true; take a place `at` with all chests within 25 tiles of it in x and y, else requests go unfilled. `route_pipe` holmium-solution to end at `at`+(0,3), heavy-oil at `at`+(-7,0), never swapped. Request stone at `at`+(-3,-4), accumulator +(2,-4), supercapacitor +(3,-4); packs: +(4,-4).
-- Before giving a step up over a recipe, `look_recipe`.
 ## D. Power, then home
 - `mall_cell` efficiency-module at x -87.5, y 59.5, target 80. `insert_into` 3 in each drill, recycler, electromagnetic plant and the foundry: 78. Never dark again.
 - `craft` rocket-silo. From rocket 3: 200 electric-engine-unit, 200 steel-plate. From the base: 800 steel-plate, 1000 concrete, 200 processing-unit, 100 pipe.

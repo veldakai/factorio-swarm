@@ -1,6 +1,6 @@
 ---
 name: mall
-version: 9
+version: 10
 description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand, and on any planet when a part is missing.
 applies: starter-base-60, builder
 ---
@@ -22,6 +22,7 @@ it stands. Craft by hand only the first few that build the cell. "No mall in rea
 - Every product needs a stop, or it drains the iron: a full machine, or a chest limited with `limit_chest` (below).
 - Take from the mall first. Craft by hand only what the mall does not make yet, and what builds the mall.
 - Say in chat and on the board where the mall stands and what it makes.
+- Before you report a material missing: read the planet's robot store (`look_robots`) and the chests nearby.
 
 ## Build in this order
 Per minute, one assembling machine 1 with its inserters. A basic inserter moves about 50 items a minute, so it, not the

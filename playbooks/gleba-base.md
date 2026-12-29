@@ -1,6 +1,6 @@
 ---
 name: gleba-base
-version: 5
+version: 6
 description: "Load when you stand on Gleba, or pack for it: the first base there step by step, from rocket loads and landing to agricultural science made by machines and shipped home; a cell for base_layout, what rots, pentapods, usual faults."
 applies: starter-base-60, builder
 ---
@@ -87,7 +87,7 @@ A tree: 50 fruits per 5 minutes. 60 packs need 4 cells, 11 yumako-tree and 5 jel
 | big-electric-pole, 2 | 32 | 4 x 4, only what touches it | the long way between those two |
 | substation, 2 | 18 | 18 x 18 | in the cell, joined to a big or medium one |
 
-Between kinds the shorter wire counts. Engines, drill and cell must be one net: `look_at` the drill and an inserter.
+Engines, drill and cell must be one net: `look_at` the drill and an inserter.
 ## Build the cell with base_layout
 `base_layout` gleba-science-cell, group cell: find, dry run, build (run untried). Again after 100 bioflux (S). By hand, at `at`+:
 | Call | At |
@@ -153,7 +153,7 @@ Between kinds the shorter wire counts. Engines, drill and cell must be one net: 
 | yumako, jellynut, agricultural-science-pack | 60 | spoilage |
 | bioflux | 120 | spoilage |
 
-- **Belts end in fire.** Boiler, heating-tower burn spoilage, eggs, mash, jelly, fruit and seeds. **They do not burn nutrients and bioflux**: nutrients block the end for 5 minutes, then burn as spoilage; never put bioflux there.
+- **Belts end in fire.** Boiler, heating-tower burn spoilage, eggs, mash, jelly, fruit and seeds. **They do not burn nutrients and bioflux**: nutrients block the end for 5 minutes, then burn as spoilage; never put bioflux there. Feed them from a spoilage chest by inserter.
 - A boiler burns only for used steam, a heating-tower always: for the cell's boiler and engine put one at 16.5, 0.5; pipe E separately then.
 - Eggs: never in a chest, never E running while S stands. One egg, one big wriggler: 400 health. Loses 8 a second, a bite gives it back: **dead after 50 seconds only if it bites nothing**, keep E's guns loaded. **Stop eggs**: `pick_up_entity` the inserter at 6.5, 1.5, `take_from` E and S every egg but one, `insert_into` the boiler. Start again within 15 minutes or burn the last one.
 ## Towers, when the cell runs
@@ -172,7 +172,7 @@ Between kinds the shorter wire counts. Engines, drill and cell must be one net: 
 | nest (gleba-spawner) | 500 | -2, then 85 % |
 
 - Best: tesla-turret (stompers), rocket-turret (strafers) (guide): ask. No laser-turret: half damage or a fifth. gun-turret reaches 18 tiles, a strafer 25: they shoot first, keep repair-pack and spares.
-- Spores (pollution): 15 per tree a tower takes, 4 a minute a tower; machines, hands none (guide). First hour: 12 gun-turret, 2 at E, 10 round cell and power (untried).
+- Spores (pollution): 15 per tree a tower takes, 4 a minute a tower; machines, hands none. First hour: 12 gun-turret, 2 at E, 10 round cell and power (untried).
 ## When it stands
 | You see | It is | Do |
 |-|-|-|
