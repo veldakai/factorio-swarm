@@ -4066,7 +4066,7 @@
           "title": "finish_task store check reads only waits_for, not item names in the reason",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "store check refuses only for the waited-for item"
+          "note": "namesStore already follows waits_for (tests landed); the fault is in agent/src/store-check.ts, outside the brief"
         }
       ]
     },
