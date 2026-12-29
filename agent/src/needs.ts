@@ -56,11 +56,19 @@ const PLACE = /(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/;
 /** A spot written as "y 83.5 near x -174", which names no pair. */
 const Y_NEAR_X = /\by\s*(-?\d+(?:\.\d+)?)\s*(?:near|at)\s*x\s*(-?\d+(?:\.\d+)?)/gi;
 const ASKS_OK = /\b(?:an? ok|ok(?:ay)? (?:to|from|for)|okay|permission|approval|allowed|decision)\b|^ok\b/i;
-/** Nests are no build of anyone: only the combat role clears them, and the others ask it (projects.ts howToEnd). */
-const ENEMIES = /\b(?:nests?|spawners?|worms?|biters?|spitters?|pentapods?|demolishers?)\b/i;
-/** A sentence that says there is no enemy names none. */
-const NEGATED = /\b(?:no|not|without)\b/i;
-const unnegated = (text: string): string => text.split(/(?<=[.!?;])\s+/).filter((s) => !NEGATED.test(s)).join(' ');
+/** What nobody built. Enemies are for the combat role (projects.ts howToEnd). */
+const ENEMY = 'nests?|spawners?|worms?|biters?|spitters?|pentapods?|stompers?|wrigglers?|strafers?|demolishers?|enem(?:y|ies)';
+/** Terrain and what grows or lies there. Water that a pipe or pump carries is somebody's build. */
+const TERRAIN = 'water(?![\\s-]+(?:pipes?|pumps?|line|tank|supply))|wetlands?|lakes?|oceans?|lava|unbuildable|cliffs?|trees?|rocks?|stumps?|trunks?|corals?|teflill(?:y|ies)|funneltrunks?|cuttlepops?|slipstacks?|stromatolites?|boompuffs?|hairyclubnubs?|stingfronds?|sunnycombs?|lickmaws?|water-cane';
+/** A game or tool refusal the report tells of: nothing to rebuild. */
+const REFUSAL = /\b(?:refus(?:es|ed|ing|al)|rejects|rejected|no way for|not placed)\b/i;
+const NATURAL = new RegExp(`\\b(?:${ENEMY}|${TERRAIN})\\b`, 'i');
+/** "no nest", "not a single biter", "no entity or cliff": names none. */
+const DENIED = new RegExp(`\\b(?:no|not|without)\\b(?:[ -]+[\\w-]+){0,3}?[ -]+(?:${ENEMY}|${TERRAIN})\\b`, 'gi');
+/** The stated blocker is nothing somebody could have built: the report is taken as it is. */
+const notBuilt = (text: string): boolean => REFUSAL.test(text) || NATURAL.test(text.replace(DENIED, ' '));
+/** Words for what a player or an agent builds. With none of them the gate asks what stands there instead of ordering a rebuild. */
+const BUILDS = /\b(?:belts?|pipes?|inserters?|splitters?|undergrounds?|machines?|assemblers?|chests?|furnaces?|drills?|pumps?|pumpjacks?|poles?|substations?|roboports?|turrets?|walls?|gates?|rails?|tracks?|stations?|stops?|signals?|boilers?|engines?|turbines?|panels?|accumulators?|reactors?|exchangers?|labs?|silos?|pads?|plants?|recyclers?|sinks?|foundr(?:y|ies)|refiner(?:y|ies)|beacons?|radars?|lamps?|towers?|biochambers?|tanks?|lines?|rows?|builds?|built)\b/i;
 const OWN = 'If a human player built it, say so and ask; otherwise take up, move or rebuild it yourself now: you need no ok for your own build.';
 /** A record this near a named spot counts as built there (tiles). */
 const BUILT_TILES = 4;
@@ -70,7 +78,7 @@ const spotsIn = (text: string): Pos[] => [...placesIn(text), ...[...text.matchAl
 
 /**
  * The same tools of one task: finish_task blocked on a place to be cleared, or on an ok, over tiles no other agent is on record for is refused
- * once; the next call passes. named: the claim as it is kept, with who built at the place when the records name others.
+ * once; the next call passes. Terrain, an enemy or a refusal as the cause pass at once; a cause that names nothing built is asked for by name. named: the claim as it is kept, with who built at the place when the records name others.
  */
 export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegistry; named: (claim: FinishClaim) => Claimed } {
   let used = 0, refused = false, built = '', own = false;
@@ -79,16 +87,17 @@ export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegist
     built = '';
     own = false;
     const clear = /^(?:the )?clear\b/i.test(waits);
-    if (i.status !== 'blocked' || !reason || !(clear || ASKS_OK.test(waits || reason)) || ENEMIES.test(`${waits} ${unnegated(reason)}`)) return undefined;
+    if (i.status !== 'blocked' || !reason || !(clear || ASKS_OK.test(waits || reason)) || notBuilt(`${waits}. ${reason}`)) return undefined;
     const places = (h as PlacedHands).places;
     const spots = spotsIn(waits).length ? spotsIn(waits) : spotsIn(reason);
-    let at = '';
+    let at = '', ask = false;
     if (spots.length) {
       const found = places?.builders?.(spots, BUILT_TILES);
       if (!found) return undefined; // no records to judge by
       if (found.there.length) { built = found.there.join(' and '); return undefined; }
       at = `at ${spots.slice(0, 3).map((p) => `${p.x},${p.y}`).join(' and ')}`;
-      own = !others(places).test(`${waits} ${reason}`);
+      ask = !BUILDS.test(`${waits}. ${reason}`);
+      own = !ask && !others(places).test(`${waits} ${reason}`);
     } else {
       // no place: only a wait for the ok itself, with nobody else named to give it
       const kind = waits ? readWaitsFor(waits)?.kind : 'other';
@@ -98,6 +107,7 @@ export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegist
     }
     if (refused || used > maxSteps - LAST_STEPS) return undefined;
     refused = true;
+    if (ask) return `not ended: say in waits_for, by name, what stands ${at}, then call finish_task again.`;
     return `not ended: nobody else is on record ${at}. ${OWN}`;
   };
   const tools = Object.create(reg) as ToolRegistry; // the registry itself, its specs as they are; only running passes through here

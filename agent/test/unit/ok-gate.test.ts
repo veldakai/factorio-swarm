@@ -29,7 +29,7 @@ async function finish(input: Record<string, unknown>, builder?: 'juno' | 'mira')
   const out = await runTask({ agent: 'juno', goal: 'G', system: 'S', model, tools: new ToolRegistry().add(finishTask), hands, budget: new Budget({ capUsdPerHour: 1000 }), tracer: createTracer({ sink: () => {} }), maxSteps: 20, timeoutMs: 60_000 });
   assert.ok(out.kind === 'done' && out.claim, JSON.stringify(out));
   const said = JSON.stringify(out.messages);
-  return { tries: model.requests.length, claim: out.claim, refusal: /not ended: [^"]*/.exec(said)?.[0] ?? '' };
+  return { tries: model.requests.length, claim: out.claim, refusal: /not ended: [^"\\]*/.exec(said)?.[0] ?? '' };
 }
 
 test('own tiles: refused once, then accepted', async () => {
@@ -85,4 +85,33 @@ test('the next task after an accepted own clear or ok is told to do it itself, t
   }
   assert.equal(((await finish(claim('clear 174,83.5', 'mira may know.'))).claim as { own?: boolean }).own, undefined, 'another is named');
   assert.equal(((await finish(claim(ROW), 'mira')).claim as { own?: boolean }).own, undefined, 'another built it');
+});
+
+// The reports the gate or the next task's line misread on 2026-12-29: juno 182316:213 (cliff), kit 195322:192 (nest), kit 211221:26 (nothing there).
+const REAL: [string, string][] = [
+  ['clear cliff line -89,85 to -127,137 (cliff-explosives) or a route round it', 'Scouting is done: the scrap field at -331,418 (621 tiles, about 600k) is walkable. But no belt route reaches it: the cliff line from -89,85 to -127,137 blocks the straight route, and the belt gets only to -88,84. Something hostile hurt me near -415,533.'],
+  ['clear 40,107', 'Order p22791 is still open. Six forward gun turrets stand loaded at -25,96 to -18,100 and -20,101 (about 20 piercing rounds each), and the bag holds 0 magazines. The step to fetch magazines from the base turrets for the leapfrog is not done, and the leapfrog to the rafts at 41,106 is still blocked: the gleba-spawner-small at 40,107 cannot be cleared, since clear_nest refuses it.'],
+  ['body at -169,186 (gone); clear -165,100 only if someone sees a nest there', 'Landing pad placed at -116,128 on the Gleba base. The body at -169,186 is gone (no item there on repeated looks), so the body pickup and walking guard have nothing to do. The place at -165,100 was not cleared: no nest near it shows in the threat map.'],
+];
+
+test('terrain, an enemy and a refusal pass as they are', async () => {
+  for (const [waits, reason] of REAL) assert.equal((await finish(claim(waits, reason))).tries, 1, waits);
+  for (const reason of ['Water at the spot.', 'A teflilly stands there.', 'The game refuses every tile there.', 'A small wriggler pack is there.']) {
+    assert.equal((await finish(claim('clear 120,-340', reason))).tries, 1, reason);
+  }
+});
+
+test('a built thing in the way still gets the demand, also beside water pipes and denied nests', async () => {
+  for (const reason of ['A transport-belt is in the way.', 'The water pipes are in the way. No trees, no nest there.']) {
+    const r = await finish(claim('clear 120,-340', reason));
+    assert.equal(r.tries, 2, reason);
+    assert.match(r.refusal, /^not ended: nobody else is on record at 120,-340\. .*rebuild it yourself now/);
+  }
+});
+
+test('nothing named: asked once what stands there, and the claim is not the own to do', async () => {
+  const r = await finish(claim('clear 120,-340', 'I cannot get past.'));
+  assert.equal(r.tries, 2);
+  assert.equal(r.refusal, 'not ended: say in waits_for, by name, what stands at 120,-340, then call finish_task again.');
+  assert.equal((r.claim as { own?: boolean }).own, undefined);
 });
