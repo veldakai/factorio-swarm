@@ -3744,9 +3744,9 @@
         {
           "id": "duty-under-order-1",
           "title": "Fall duty and drill duty give no job to an agent whose lead order is open or resting; one board line instead",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
-          "note": "duties rest while a lead order is open"
+          "note": "reviewing f8d21c7..24703e2"
         },
         {
           "id": "gleba-science-cell-1",
@@ -4258,6 +4258,13 @@
           "title": "An order that only mentions another planet is not taken as an order for that planet",
           "state": "todo",
           "changed": "2026-12-25"
+        },
+        {
+          "id": "lab-from-save-1",
+          "title": "One command starts a lab server from a copy of a save",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "lab from a save copy"
         }
       ]
     },
