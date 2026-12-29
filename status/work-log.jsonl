@@ -2316,3 +2316,4 @@
 {"at":"2026-12-29T18:07:21.034Z","item":"drop-pods-next-step-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"record own planet only, close optional, partial drops recorded"}
 {"at":"2026-12-29T18:09:56.431Z","item":"long-belt-end-names-join-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of de57d1f8"}
 {"at":"2026-12-29T18:13:15.901Z","item":"long-belt-end-names-join-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix review findings: dead-end next, side-load join, wall between, no-way wording"}
+{"at":"2026-12-29T18:21:12.354Z","item":"long-belt-end-names-join-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 026afcd1"}
