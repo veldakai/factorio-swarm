@@ -2341,3 +2341,5 @@
 {"at":"2026-12-29T22:40:29.097Z","item":"waits-for-not-a-place-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of waits_for place reading"}
 {"at":"2026-12-29T22:42:08.772Z","item":"waits-for-not-a-place-1","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"inner finish_task checks must see the converted waits_for"}
 {"at":"2026-12-29T23:00:03.972Z","item":"rest-by-waits-for-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"rest orders by the need waited for"}
+{"at":"2026-12-29T23:11:46.130Z","item":"rest-by-waits-for-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 2cec508..941cda9"}
+{"at":"2026-12-29T23:13:47.736Z","item":"rest-by-waits-for-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix three review findings on tied resting"}

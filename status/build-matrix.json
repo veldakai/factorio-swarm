@@ -4057,7 +4057,7 @@
           "title": "Orders stuck on the same thing rest together (by waits_for, not per order)",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "rest orders by the need waited for"
+          "note": "fix three review findings on tied resting"
         }
       ]
     },
