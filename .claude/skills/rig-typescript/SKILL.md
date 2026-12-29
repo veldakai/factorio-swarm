@@ -69,6 +69,8 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - Text an agent types into game chat is read by humans on a stream: plain words, no internal ids (charter names, unit or request ids, run or task terms), and no leading own name. A coded chat line gets a test of its exact text.
 - State saved per agent (runtime/agents/NAME) belongs to one game: key it by the game identity that resume uses, and test a start on another game and a first poll or read against a long history.
 - A rule that treats a teammate as absent, stuck or done names its liveness signal and the longest silence a healthy agent can have, with a test at that boundary.
+- Advice inside a tool's answer ("Next: ...", pick up, join, call again) acts like code: name only a call the plan has verified, never advise lifting or joining something that may belong to a working line, never offer a way round the tool's own refusal. Test the advice against a full barrier, a working foreign line and the real refused case the brief names.
+- A new field on an existing tool is optional in effect (zeroWhenMissing): a call without it behaves as before, with a test.
 
 ## Report format
 What changed (files), evidence it works (commands run and their results), what you could not verify, anything you noticed outside your brief. No claims without evidence.
