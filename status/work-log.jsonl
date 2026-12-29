@@ -2263,3 +2263,5 @@
 {"at":"2026-12-29T00:48:30.874Z","item":"duty-under-order-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"duties rest while a lead order is open"}
 {"at":"2026-12-29T00:54:16.718Z","item":"duty-under-order-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing f8d21c7..24703e2"}
 {"at":"2026-12-29T01:38:49.250Z","item":"lab-from-save-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"lab from a save copy"}
+{"at":"2026-12-29T01:43:35.591Z","item":"lab-from-save-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing server create --save / --from-play"}
+{"at":"2026-12-29T01:44:34.464Z","item":"lab-from-save-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"lab skill: protect the live session"}
