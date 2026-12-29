@@ -2305,3 +2305,6 @@
 {"at":"2026-12-29T17:15:00.779Z","item":"nest-override-not-near-own-death-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"part B: load hand-placed gun turrets from the bag"}
 {"at":"2026-12-29T17:22:41.568Z","item":"nest-override-not-near-own-death-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing part B: load hand-placed gun turrets"}
 {"at":"2026-12-29T17:24:24.679Z","item":"nest-override-not-near-own-death-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"turret loading: stale bag count and unloaded turret after failed placement"}
+{"at":"2026-12-29T17:27:20.529Z","item":"nest-override-not-near-own-death-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review part A, commit 94d81803"}
+{"at":"2026-12-29T17:27:41.652Z","item":"nest-override-not-near-own-death-1","phase":"blocked","note":"turret fix done and tested, not committed: auto mode refused the commit and land call"}
+{"at":"2026-12-29T17:29:14.304Z","item":"nest-override-not-near-own-death-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix review findings: covered nest places, laser cover, safe walk targets"}
