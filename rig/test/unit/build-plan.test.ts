@@ -528,6 +528,7 @@ test('gun turrets of a plan count the ammo slots, and say so when they are too f
   const w = gunWorld({});
   const self = w.h.self;
   w.h.self = async () => ({ ...await self(), ammo: slotted(0, 25).ammo, guns: slotted(0, 25).guns }) as any;
+  w.h.insertInto = async (_e: unknown, _i: string, count: number) => ({ ok: true, moved: count }) as any; // the real one moves them out of the slots
   const r = await buildPlan(w.h, { entities: guns });
   assert.equal(w.did('place').length, 1, JSON.stringify(r));
   assert.match(r.turrets!, /^placed and loaded 1 of 4: your bag and ammo slots held 15 magazines to spare at the start/);
