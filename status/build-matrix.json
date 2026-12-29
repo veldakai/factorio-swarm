@@ -4006,7 +4006,8 @@
           "title": "Ship tools: a refusal for a platform without thrusters names the team's ships that fly",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "ship tools name the platforms that fly when the named one has no thruster"
+          "note": "drop the flying/other-planet sentence from ship_request, neutral full-hub note",
+          "loadable": false
         }
       ]
     },
