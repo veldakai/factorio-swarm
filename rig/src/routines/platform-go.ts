@@ -21,7 +21,7 @@ import { COMPARE, CONDITION_ROWS, scheduleWindow } from './schedule-window.ts';
 import { pickSignal, takeWire } from './wire.ts';
 import type { Player } from '../player.ts';
 
-export const PLATFORM_GO = { name: 'platform_go', version: 15 } as const;
+export const PLATFORM_GO = { name: 'platform_go', version: 16 } as const;
 /** A plan with facts and latest times over both planets is some 15 conditions, 3 s each, twice that on a loaded machine. */
 export const GO_SECONDS = 180;
 /** A turret with fewer magazines than this keeps the platform from departing. */
@@ -130,7 +130,7 @@ export const needOf = (ship: Layout | null, asked?: number, anyway = true, trip:
 
 type Eyes = Pick<Player, 'bridge' | 'name'>;
 export type GoHands = ViewHands & Pick<Player, 'type' | 'zoom' | 'wheel'>;
-export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dryRun?: boolean; minMagazines?: number; /** Depart now whatever is missing, also to a planet the ship was not proven for. The plan is the safe one all the same. */ goAnyway?: boolean; /** Only stay longer at the stop where it is: stops holds that one and its new wait. */ hold?: boolean; /** Between planets: fly back to the first stop named, when the magazines last. Without it nothing turns the ship. */ turnRound?: boolean; /** What the team sent up by rocket lately, of every platform. */ launched?: Launched[]; /** Who tuned this platform's wait conditions with ship_wait since platform_go last wrote them, and when (ms). Without it stops are written as asked. */ tuned?: (platform: string) => Tuned | undefined; /** Write the stops over conditions that were tuned. */ replaceSchedule?: boolean };
+export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dryRun?: boolean; minMagazines?: number; /** Depart now although the pad below asks for goods (once stuck), a silo loads, the stop waits, or the magazines are under the need. Not to an unproven planet, nor on to another planet than Nauvis with vital parts hurt, missing or ghosts, or fluids short: only min_magazines LOSE_SHIP with it does. The plan is the safe one all the same. */ goAnyway?: boolean; /** Only stay longer at the stop where it is: stops holds that one and its new wait. */ hold?: boolean; /** Between planets: fly back to the first stop named, when the magazines last. Without it nothing turns the ship. */ turnRound?: boolean; /** What the team sent up by rocket lately, of every platform. */ launched?: Launched[]; /** Who tuned this platform's wait conditions with ship_wait since platform_go last wrote them, and when (ms). Without it stops are written as asked. */ tuned?: (platform: string) => Tuned | undefined; /** Write the stops over conditions that were tuned. */ replaceSchedule?: boolean };
 export type Tuned = { by: string; at: number };
 /** One rocket: the game tick of its launch, the platform and the planet it stood over, and what it carried. */
 export type Launched = { tick: number; platform: string; over: string; items: Record<string, number> };
@@ -1106,7 +1106,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const blind = !wires || !s.stops.some((x) => x.fluid) || (wirable(wires) && !open.length) ? '' : `its plan waits for fuel it does not see, so it may never leave by itself: ${!wires.tanks.length ? 'it has no storage-tank' : open.length ? `the tank at ${open.map(at).join(' and the one at ')} has no wire to the hub` : 'the hub does not send its signals to the plan'}. ${wirable(wires) ? `The same stops with start true ${now.at === null ? 'over the next planet ' : ''}draw the wire again` : `${wires.tanks.length ? 'Wire it to the hub again' : 'Build the tank again with platform_build'}, or go_anyway true with the next planet first sends it off`}`;
     const spares = flies ? lowSpares(stock, now.at, !cutOff) : '', first = flies ? firstFlights(stops, ship, s.stops, now.at) : [];
     const unknown = !first.length ? '' : ship ? `${ship.name} was flown only between ${ship.proven!.join(' and ')}, never to ${first.join(', ')}: the asteroids there may break it` : `no ship was measured on a flight to ${first.join(', ')}: the asteroids there may break it`;
-    const anyway = 'go_anyway true lets it fly all the same';
+    const anyway = 'go_anyway true lets it fly all the same', gambleOnly = `only go_anyway with min_magazines ${LOSE_SHIP} flies all the same, and the ship may be lost`;
     /** The plan this order finds: after a stopped call the one the ship had before that, for what it waited for is not dropped by an order that never came to its end. */
     const had = stood(s, now.at, cut), before: Schedule = { automatic: !!had.ran, current: 1, stops: had.was ?? [], interrupts: 0 };
     // go_anyway lifts what holds this departure, never what the plan waits for later: so the stop where it stands goes last over Vulcanus too.
@@ -1173,6 +1173,15 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
         // Flying straight home is always allowed: over a planet without a silo waiting only costs more.
         const planets = given.map((x) => x.planet), homeOnly = (to: string): boolean => now.at !== HOME && to === HOME;
         if (need.known && now.at !== null && away && !homeOnly(next.planet) && (o.goAnyway || !holds(ready, now.at, need).length)) short(now.at, planets);
+        // Parts hurt, missing or dry tanks: go_anyway does not send it on with them, the gamble does. Straight home stays free.
+        const dest = planets.find((p) => p !== now.at);
+        if (now.at !== null && (o.start === true || o.dryRun) && !gamble && !noSupply(now.at, need) && dest && dest !== HOME) {
+          const ghosts = unbuilt(ready), dry = o.goAnyway ? lowTanks(ready, now.at, need) : [];
+          // Without go_anyway holds() has these over Nauvis already, and fluids everywhere.
+          const broken = [...hurt, ...(o.goAnyway ? [...faults(ready), ...ghosts] : now.at !== HOME ? ghosts : [])];
+          const ways = [...(broken.length ? ['platform_build and repair-pack in the hub put the parts right'] : []), ...(dry.length ? [madeIn(ready, now.at, need) || 'wait or bring fuel'] : [])];
+          if (ways.length) refusals.push(`it cannot go on to ${dest} like this: ${[...broken, ...dry].join('; ')}. ${ways.join('; ')}. Only go_anyway with min_magazines ${LOSE_SHIP} flies all the same, and the ship may be lost`);
+        }
         // Where it stands named first: it leaves by itself once that stop is over, for the planets named after.
         if (need.known && now.at !== null && !away && (o.start === true || o.dryRun)) {
           const k = Math.max(0, planets.indexOf(now.at)), round = [...planets.slice(k), ...planets.slice(0, k)], to = round.find((p) => p !== now.at);
@@ -1230,7 +1239,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       const stay = flies ? say(stayNote(s.stops, need) || stayNote(stops, need), shortWords(stops, need, asked)) : '';
       const single = flies && !o.hold && s.stops.length === 1 ? `its plan has only one stop, ${s.stops[0].planet}: ${cut ? 'a call was stopped half way, and' : ''} it does not leave there by itself. For a round trip give all its stops with start true`.replace(':  ', ': ') : '';
       if (blind || no || goes || little || spares || unknown || loose || guns || stay || single) res.note = say(blind, single, goes, no, unknown, spares, guns, stay, little, loose);
-      res.next = planned ? finish : !flies ? 'this platform cannot fly: name another platform' : say(blind, unknown && ship ? `${unknown}; ${anyway}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
+      res.next = planned ? finish : !flies ? 'this platform cannot fly: name another platform' : say(blind, unknown && ship ? `${unknown}; ${gambleOnly}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
       const short = here && s.automatic && stop.item && (stock[stop.item] ?? 0) < stop.count! ? stop.item : '', asks = short && await readShip(h), why = asks ? whyWaits(asks, short) : '';
       if (why) res.note = say(res.note ?? '', why);
       if (loss.length) res.note = say(res.note ?? '', replacedWords(loss));
@@ -1246,7 +1255,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (loss.length) res.note = say(res.note ?? '', replacedWords(loss));
       return;
     }
-    if (unknown && ship && !o.goAnyway) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}, or the same call again: ${anyway}`);
+    if (unknown && ship && !gamble) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}; ${gambleOnly}`);
     if (turned) refuse(`${turned}. Nothing was changed`);
     const doneAlready = (): void => {
       const next = s.stops[(i + 1) % s.stops.length].planet;
@@ -1324,7 +1333,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (note) res.note = note;
     if (o.start && !go) {
       const fewer = held.some((x) => hubShort(ready, over, need).includes(x)) ? '; min_magazines under that needs go_anyway' : '';
-      refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${todo(ready, over, held)}, then call again with the same stops; ${given.length > 1 && given[0].planet === over ? `go_anyway true with ${given[1].planet} as first stop sends it off all the same` : anyway}${spares && !wrecked(ready, over) ? `. ${spares}` : ''}`);
+      // go_anyway is not offered for what only the gamble flies with.
+      const dest = given.find((x) => x.planet !== over)?.planet, unsafe = !cutOff && dest !== HOME && [...faults(ready), ...unbuilt(ready), ...lowTanks(ready, over, need)].some((x) => held.includes(x));
+      refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${todo(ready, over, held)}, then call again with the same stops; ${unsafe ? gambleOnly : given.length > 1 && given[0].planet === over ? `go_anyway true with ${given[1].planet} as first stop sends it off all the same` : anyway}${spares && !wrecked(ready, over) ? `. ${spares}` : ''}`);
     }
     if (go && f.state === 'no_path') refuse('the platform does not leave: the game says no path. Next: call with other stops');
     res.next = say(go ? 'call platform_go with dry_run true to see where it is' : cutOff ? `${flyHome(now.at!)}, paused it never leaves` : 'call again with the same stops and start true to let it fly', little);

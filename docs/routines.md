@@ -2106,7 +2106,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `start` | true: automatic. false: paused thrust |
 | `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship; to leave a planet in `per_minute` of the layout (Vulcanus) 400. A number holds the ship over any planet. One under what the ship needs there is refused without `go_anyway`; in the plan it never lowers a wait then. The answer names the number used, in the field of the same name |
 | `hold` | true: stay longer where it is. `stops` is that one planet with the new wait, `start` is not used, see [Staying longer](#staying-longer-and-turning-round) |
-| `go_anyway` | true: departs now, whatever the table below holds back, also to a planet the ship was not proven for. The planet where it stands named first: it stays there, on automatic, see [Round trips](#round-trips). Only without a thruster it does not. The plan is the safe one all the same: later stops wait. It does not turn a ship between planets |
+| `go_anyway` | true: departs now although the pad below still asks for goods (when stuck), a silo loads, the stop waits, or `min_magazines` is under the need. Not to a planet the ship was not proven for, and not on to another planet than Nauvis with a vital part (thruster, chemical-plant, hub, magazine machine) badly damaged, parts missing or only ghosts, or too little fluid: only `min_magazines` 1 with it flies then, and the ship may be lost. Straight home stays free. A damaged vital part, and ghosts away from Nauvis, hold such a departure without `go_anyway` too. The planet where it stands named first: it stays there, on automatic, see [Round trips](#round-trips). Only without a thruster it does not. The plan is the safe one all the same: later stops wait. It does not turn a ship between planets |
 | `replace_schedule` | Once `ship_wait` changed this platform's wait conditions, stops that would replace them are refused before anything changes (also `dry_run` and `hold`), naming up to four, until `platform_go` writes the stops again (a `hold` keeps the mark; only a call with the same stops as a stopped one finishes it unasked). true: they are written and the answer lists them. A ship nobody tuned is written as asked |
 | `turn_round` | true: a ship between planets flies back to the first stop named, see [Staying longer](#staying-longer-and-turning-round) |
 | `dry_run` | only look |
@@ -2137,7 +2137,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | A first flight of a ready layout to a planet not in `proven` of its file | refused, nothing is changed | the same | the same |
 | The same with a ship that is no ready layout | departs, `note` | the same | flies on, `note` |
 
-A first flight is one to a planet that is neither in the plan the platform has nor where it stands. Once `go_anyway` has let such a
+A first flight is one to a planet that is neither in the plan the platform has nor where it stands. Once `go_anyway` with `min_magazines` 1 has let such a
 plan through, the same plan needs it no more, also after a restart: the plan in the hub window is the memory. The way home is never
 held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare. cargo-ship is proven for
 Fulgora too. That planet is under `no_supply` in its file: nothing holds it there and its stop ends by itself, unlike the tables here ([ship.md](ship.md#to-fulgora)).
