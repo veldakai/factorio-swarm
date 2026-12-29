@@ -66,6 +66,7 @@ export async function startStream(o: { port?: number; follow?: string | null } =
   ensureDir(streamDir());
   const engine = new StreamEngine({
     layoutPath: layoutFile(), connect: () => ObsWs.connect(obsConnection(), 3000), clients: allClientWindows, ps: psList, play: playAgents, goal: goalOf, where: (a) => whereNow(a), why: (a) => whyNow(a), audioCheck: () => audioCheck(obsConnection(), 2000), profileComplete: () => profileComplete(), grafana: grafanaHands(),
+    blackOff: () => fs.existsSync(path.join(streamDir(), 'black-check-off')),
     control: `http://127.0.0.1:${p}`,
   });
   const ctl = await startControl(engine, p);

@@ -333,6 +333,7 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
   The first bind of a window waits 3 s. A restarted control server keeps the captures OBS already holds, without that wait, as long as their windows exist. The helper input `swarm-windows` (a window capture of nothing, a disabled item in each game scene) is what the engine asks for the window list.
 - **A feed that stays black** is healed by default (`autoHeal`): after 8 s black the engine makes a fresh input with the next generation in the name
   (`feed:NAME@WINDOW.1`, `.2`, ...) and removes the old one; at most 5 per window, 10 s apart (logged on stderr). `swarm stream rebind NAME` does the same on request.
+  While the file `runtime/stream/black-check-off` exists no feed is looked at or healed (no screenshot requests; for tests on OBS, noticed within 4 s, `status` says so).
   `swarm stream check` shows "capture restarted N times". `remove` of a feed OBS no longer has is done, not an error.
 - The addresses of the overlay pages change with every start of the control server, so OBS loads them again after a restart: labels are gone for a moment then.
 - OBS Studio Mode is not handled: scene switches go to the program output directly.

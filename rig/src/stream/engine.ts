@@ -50,6 +50,8 @@ export type EngineDeps = {
   autoHeal?: boolean;
   /** How often the feeds' pictures are looked at. Default 4000. */
   blackEveryMs?: number;
+  /** Asked at each look at the pictures: true skips it, so no screenshot of a feed is requested (run.ts: the file runtime/stream/black-check-off). Default: never. */
+  blackOff?: () => boolean;
   /** How long a feed must stay black, while its client has a capturable window, before its capture is recreated. Default 8000. */
   healAfterMs?: number;
   /** Wait before the next heal of the same window: this times the number of heals so far. Default 15000. */
@@ -107,6 +109,8 @@ export class StreamEngine implements Engine {
   private black = new Map<string, number>();
   private blackNow = new Set<string>();
   private blackSince = new Map<string, number>();
+  /** The last look at the pictures was skipped (deps.blackOff). */
+  private blackSkipped = false;
   private layoutNote: string | undefined;
   private bound = new Map<string, number>();
   /** Per feed: the window the heals were counted for, how many, and when the last one was. At most 3 per window. */
@@ -475,6 +479,8 @@ export class StreamEngine implements Engine {
   private async checkBlack(): Promise<void> {
     const c = this.obs;
     if (!c) return;
+    this.blackSkipped = this.deps.blackOff?.() ?? false;
+    if (this.blackSkipped) { this.black.clear(); this.blackNow.clear(); this.blackSince.clear(); return; } // an old black mark would keep the placeholder card over a feed nobody looks at
     const shown = new Set(tilesFor(this.onAir, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip }).filter((t) => t.rect).map((t) => t.feed));
     const wins = this.windows();
     for (const d of this.desks) if (this.deskShown(d)) shown.add(d.scene); else shown.delete(d.scene);
@@ -695,6 +701,7 @@ export class StreamEngine implements Engine {
     if (this.layoutNote) lines.push('note     ' + this.layoutNote);
     lines.push(`layout   focus ${s.layout.focus}, strip ${s.layout.strip ? 'on' : 'off'}, labels ${s.layout.labels ? 'on' : 'off'}, follows play session ${s.layout.follow ?? '(none)'}`);
     for (const f of s.feeds) lines.push(`feed     ${f.name.padEnd(8)} ${f.state.padEnd(6)} ${f.kind === 'agent' ? 'slot ' + f.slot + '  ' : ''}${f.line}${this.healNote(f.name)}`);
+    if (this.blackSkipped) lines.push('black check  OFF (runtime/stream/black-check-off exists)');
     lines.push('code     ' + this.codeText());
     lines.push('grafana  ' + this.grafanaText());
     if (s.obs.warn) lines.push('note     ' + s.obs.warn);

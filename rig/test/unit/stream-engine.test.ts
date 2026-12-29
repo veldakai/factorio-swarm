@@ -240,6 +240,29 @@ test('engine: a feed that stays black gets a fresh input (new generation), the o
   } finally { await r.stop(); }
 });
 
+test('engine: while blackOff is true no screenshot of a feed is asked for, an old black mark is dropped and status says so; false looks again', async () => {
+  let off = false;
+  const r = await rig({ shot: (i) => (i.startsWith('feed:mira@') ? BLACK : LIT), engine: { ...fast, autoHeal: false, tickMs: 20, blackOff: () => off } });
+  const shots = () => r.obs.requests.filter((x) => x.type === 'GetSourceScreenshot').length;
+  const mira = () => r.engine.state().feeds.find((f) => f.name === 'mira')!.state;
+  const status = async () => (await r.engine.run({ cmd: 'status' })).message;
+  try {
+    await until('built', () => creates(r, 'feed:mira@12') === 1);
+    assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
+    await until('black', () => mira() === 'black', 8000);
+    assert.doesNotMatch(await status(), /black check/);
+    off = true;
+    await until('the mark is dropped', () => mira() === 'live');
+    const n = shots();
+    await new Promise((x) => setTimeout(x, 400));
+    assert.equal(shots(), n, 'ten due ticks without a screenshot');
+    assert.match(await status(), /^black check  OFF \(runtime\/stream\/black-check-off exists\)$/m);
+    off = false;
+    await until('looked at again', () => shots() > n && mira() === 'black');
+    assert.doesNotMatch(await status(), /black check/);
+  } finally { await r.stop(); }
+});
+
 test('engine: remove of an input OBS no longer has is done, not an error (two removes at once, and OBS code 600)', async () => {
   const r = await rig();
   try {
