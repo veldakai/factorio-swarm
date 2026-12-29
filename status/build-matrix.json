@@ -4048,7 +4048,7 @@
           "title": "finish_task waits_for: coordinates alone no longer become a place to clear",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "waits_for: a place only with a clearing word"
+          "note": "inner finish_task checks must see the converted waits_for"
         }
       ]
     },
