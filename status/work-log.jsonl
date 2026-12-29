@@ -2337,3 +2337,4 @@
 {"at":"2026-12-29T21:48:01.741Z","item":"finish-gate-not-terrain-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"finish_task ownership gate: only for player-built things"}
 {"at":"2026-12-29T21:54:32.042Z","item":"finish-gate-not-terrain-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing the ownership gate change"}
 {"at":"2026-12-29T21:55:33.254Z","item":"finish-gate-not-terrain-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"keep the gate answer a place; refusal and cliff negation fixes"}
+{"at":"2026-12-29T22:34:33.507Z","item":"waits-for-not-a-place-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"waits_for: a place only with a clearing word"}

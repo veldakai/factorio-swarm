@@ -4037,9 +4037,18 @@
         {
           "id": "finish-gate-not-terrain-1",
           "title": "finish_task ownership gate no longer asks agents to take up terrain, nests or what a tool refused",
+          "state": "done",
+          "changed": "2026-12-29",
+          "note": "keep the gate answer a place; refusal and cliff negation fixes",
+          "loadable": true,
+          "loadableAt": "eb89e0c4c5f8d0158418883ced3c33f8c5be5591"
+        },
+        {
+          "id": "waits-for-not-a-place-1",
+          "title": "finish_task waits_for: coordinates alone no longer become a place to clear",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "keep the gate answer a place; refusal and cliff negation fixes"
+          "note": "waits_for: a place only with a clearing word"
         }
       ]
     },
