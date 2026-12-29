@@ -13,6 +13,15 @@ description: How to run and write tests against a live Factorio server and agent
 - Use your own server and client names when someone else is using dev, a1, a2 (the brief says so).
 - Lab servers take turns: 2 at once on the machine, and no start while a swarm land or swarm play candidate runs its checks. ./swarm server start then waits up to 15 minutes and says for whom: give it a timeout of 17 minutes and let it wait, do not start it a second time. Stop your server as soon as you do not need it; a start line that names yours as unused is meant for you.
 
+## Lab from a copy of a save
+`--from-play first` copies that session's newest save (`--save FILE` for any other). NAME must be new, at most 20 characters; the client name is yours too, never a1 or a2.
+
+    ./swarm server create NAME --from-play first && ./swarm server start NAME
+    ./swarm client start CLIENT --server NAME
+    ./swarm client stop CLIENT; ./swarm server stop NAME
+
+With nobody connected the game is paused; add `--no-auto-pause` to create if it must run.
+
 ## Never disturb the operator
 - Never run swarm client window with --front or --attach, and never send a bridge window op with order front or detached false.
 - Never start a client with --attached.

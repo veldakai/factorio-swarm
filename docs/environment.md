@@ -230,6 +230,7 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | --- | --- |
 | `swarm setup [--from <factorio.app>]` | Clone the game into `runtime/`, build the bridge |
 | `swarm server create <name> [--seed N] [--port P]` | New map and server folder; picks free ports |
+| `swarm server create <name> (--save FILE \| --from-play NAME)` | A server on a copy of a save instead of a new map (the original is only read); `--from-play` takes the newest save of that play session |
 | `swarm server start <name> [--lan]` | Start it (local only; `--lan` opens the game port to the network) |
 | `swarm server stop <name>` | Save and stop |
 | `swarm server rcon <name> <command>` | Operator console command |

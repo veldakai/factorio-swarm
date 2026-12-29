@@ -5,7 +5,8 @@ import path from 'node:path';
 import { APP, ROOT, DYLIB, MAIN_ROOT, clientDir, requireName, testRootWarning } from './paths.ts';
 import { flag, parseArgs, isRunning, withTimeout } from './proc.ts';
 import { Bridge } from './bridge.ts';
-import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
+import { serverCreate } from './server-create.ts';
+import { loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
 import { bridgeRequest, cleanStaleClients, clientStatus, describeClean, loadClient, sockPath, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
 import { loadableLine } from './candidate.ts';
 import { addItem, allItems, isState, listItems, readMatrix, setItemState, setLoadable, withStatusLock, writeMatrix } from './matrix.ts';
@@ -18,6 +19,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
 
   swarm setup [--from <factorio.app>]      clone the game (or use $FACTORIO_APP), build the bridge
   swarm server create <name> [--seed N] [--port P] [--map-gen-settings FILE] [--map-settings FILE] [--no-auto-pause]
+  swarm server create <name> (--save FILE | --from-play NAME) [--port P] [--no-auto-pause]
+                                         a lab from a copy of a save; --from-play: the newest save of that play session
   swarm server start <name> [--lan]
   swarm server stop <name>
   swarm server rcon <name> <command...>
@@ -140,13 +143,8 @@ async function server(sub: string | undefined, rest: string[]): Promise<void> {
   const a = parseArgs(rest, ['lan', 'no-auto-pause']);
   const name = requireName('server', a.pos[0]);
   if (sub === 'create') {
-    const seed = flag(a, 'seed');
-    const port = flag(a, 'port');
-    const info = await createServer(name, {
-      seed: seed === undefined ? undefined : Number(seed), port: port === undefined ? undefined : Number(port),
-      mapGenSettings: flag(a, 'map-gen-settings'), mapSettings: flag(a, 'map-settings'), autoPause: a.flags['no-auto-pause'] === true ? false : undefined,
-    });
-    console.log(`created server ${name}: game port ${info.port}/udp, rcon ${info.rconPort}/tcp`);
+    const { info, save } = await serverCreate(name, a);
+    console.log(`created server ${name}${save ? ` from a copy of ${save}` : ''}: game port ${info.port}/udp, rcon ${info.rconPort}/tcp`);
   } else if (sub === 'start') {
     const info = await startServer(name, a.flags.lan === true);
     console.log(`server ${name} running (pid ${info.pid}, port ${info.port})`);
