@@ -4028,9 +4028,18 @@
         {
           "id": "clear-nest-gleba-plan-1",
           "title": "clear_nest answers a Gleba egg raft with a turret-creep plan and says when a nest is destroyed",
+          "state": "done",
+          "changed": "2026-12-29",
+          "note": "plan fits walking guard after recent death; two contradicting texts",
+          "loadable": true,
+          "loadableAt": "1be5f267e6f96a75ec90e368fdab554aa92bcacb"
+        },
+        {
+          "id": "finish-gate-not-terrain-1",
+          "title": "finish_task ownership gate no longer asks agents to take up terrain, nests or what a tool refused",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "plan fits walking guard after recent death; two contradicting texts"
+          "note": "finish_task ownership gate: only for player-built things"
         }
       ]
     },
