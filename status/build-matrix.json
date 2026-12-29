@@ -4019,11 +4019,18 @@
         {
           "id": "corpse-fetch-under-guard-1",
           "title": "Fetching a body obeys the nest guard of walk_to; a destroyed nest is said plainly",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "fix three reviewer findings on body-fetch nest guard",
           "loadable": true,
           "loadableAt": "6f5b373e459058b3454bff8a8163db462fbea307"
+        },
+        {
+          "id": "clear-nest-gleba-plan-1",
+          "title": "clear_nest answers a Gleba egg raft with a turret-creep plan and says when a nest is destroyed",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "clear_nest: turret-creep plan for small egg rafts, gone-nest text"
         }
       ]
     },
