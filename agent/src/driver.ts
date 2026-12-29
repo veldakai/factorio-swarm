@@ -2,6 +2,7 @@
 // from what the agent has looked at (Memory), and repeats until the charter is done or the run must stop.
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
+import { dropLines } from './drops.ts';
 import { deathsNear, ownBodies } from './bodies.ts';
 import { deathLine, DEATH_KIND, type DeathFact, type DeathWatch } from './death.ts';
 import type { Pos } from '../../rig/src/senses.ts';
@@ -442,7 +443,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const drop = () => { o.signal?.removeEventListener('abort', onAbort); o.filler?.setFocus(undefined); o.filler?.setJobs?.(undefined); };
   /** A model turn (turn.ts). After a result with which the run cannot go on it ends here, the same for every kind of turn. */
   const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions & { /** The order this task is for ("ID: text"). */ order?: string; /** A wait of the task was ended or refused for a newer order. */ onNamed?: () => void; /** Nothing of the last look back stands in it. */ bare?: boolean } = {}): Promise<TurnResult> => {
-    const posted = o.posted ?? o.orders, note = orderNote, { order: own, onNamed, bare, ...rest } = opts, seen = o.stay && !bare && kind !== 'stuck_chat' && !o.stay.stopped?.() ? o.reflect?.lines() ?? [] : [], full = [...(note ? [note] : []), text, ...seen].join('\n');
+    const posted = o.posted ?? o.orders, note = orderNote, { order: own, onNamed, bare, ...rest } = opts, seen = o.stay && !bare && kind !== 'stuck_chat' && !o.stay.stopped?.() ? o.reflect?.lines() ?? [] : [], full = [...(note ? [note] : []), text, ...dropLines(memory), ...seen].join('\n');
     orderNote = undefined;
     const r = await turns.modelTurn(kind, full, { ...rest, ...(posted ? { ordered: orderWatch({ posted, ...(o.orders ? { open: o.orders } : {}), known: knownOrders, ...(own ? { own, untried: async (xs: string[]) => (await awake(xs)).filter((x) => !pace.tried(x)).sort(byWork(xs)), ...(onNamed ? { onNamed } : {}) } : {}), ...(o.fighting ? { fighting: o.fighting } : {}) }) } : {}) });
     if (r.kind === 'ordered') orderNote = r.why;

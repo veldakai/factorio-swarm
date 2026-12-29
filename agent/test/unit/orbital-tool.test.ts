@@ -13,7 +13,7 @@ test('the arguments reach the routine; the remembered looks of the map go stale;
   const got: unknown[] = [], stale: string[] = [];
   const t = orbitalTool(undefined, (async (_h: unknown, o: unknown) => { got.push(o); return { ok: true }; }) as never);
   const hands = { looks: { changed: (k: string) => stale.push(k) } } as never;
-  for (const input of [{ platform: '', item: 'coal', count: 0, dry_run: false }, { platform: ' Ramon ', item: 'coal', count: '50', dry_run: 'true' }]) {
+  for (const input of [{ platform: '', item: 'coal', count: 0, dry_run: false, close: '' }, { platform: ' Ramon ', item: 'coal', count: '50', dry_run: 'true', close: '' }]) {
     assert.equal(validateInput(t.input_schema, input), null);
     await t.run(hands, input);
   }

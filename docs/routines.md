@@ -1813,8 +1813,12 @@ planet it orbits. A view left zoomed out to the chart (under 0.2) is wheeled in 
 | `platform` | its name; empty when there is one |
 | `item`, `count` | what goes down; 0 is all of it, any other number is rounded up to whole stacks |
 | `dry_run` | only look: what the hub holds, free slots, drop slots, landing pad |
+| `close` | tool only, else empty: "PLANET: why" gives up the open drop step there; nothing is moved |
 
 Result: `sent`, what the hub still holds, its free slots, where the pods land and how to empty them.
+Without a landing pad the tool keeps the drop in the agent's memory, over a restart and merged per planet, and every task
+starts with it ("your drop landed in pods near X, Y on PLANET: ...") until `take_from` on a `cargo-pod-container` on
+that planet (also the unclaimed-items upkeep) has taken the items, or `close`. Unit tested only.
 
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|

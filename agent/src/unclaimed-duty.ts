@@ -17,6 +17,7 @@ import { afterAct } from './after-act.ts';
 import type { Chest } from './chests.ts';
 import { recentTrouble } from './self-defence.ts';
 import { itemsText } from './unclaimed.ts';
+import { podTaken } from './drops.ts';
 import type { UpkeepReport } from './upkeep.ts';
 
 export const LOOK_MS = 60_000;
@@ -72,7 +73,11 @@ export function unclaimedHandsOf(p: Player & { looks: Pick<Looks, 'at' | 'change
     walkTo: (to, reach, ms) => p.walkTo(to, reach, ms),
     take: async (pod) => {
       const r2 = (n: number) => Math.round(n * 100) / 100; // the key of a hover look (looks.ts)
-      try { return await p.takeFrom(pod) as Awaited<ReturnType<UnclaimedHands['take']>>; } finally { p.looks.changed('at', `${pod.name}@${r2(pod.position.x)},${r2(pod.position.y)}`); }
+      try {
+        const r = await p.takeFrom(pod) as Awaited<ReturnType<UnclaimedHands['take']>>;
+        podTaken((p.looks as Partial<Looks>).memory, pod.name, r.taken);
+        return r;
+      } finally { p.looks.changed('at', `${pod.name}@${r2(pod.position.x)},${r2(pod.position.y)}`); }
     },
     look: async (chest) => {
       const r = await p.looks.at(chest, { refresh: true });

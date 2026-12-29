@@ -71,6 +71,7 @@ import { launchText, nextParts, rocketText } from '../../rig/src/routines/launch
 import { platformTool } from './platform-tool.ts';
 import { baseTool } from './base-tool.ts';
 import { orbitalTool } from './orbital-tool.ts';
+import { podTaken } from './drops.ts';
 import { openPlaybookTool } from './playbook-tool.ts';
 import { boardTool, dropTool, type Journey } from './passenger-tool.ts';
 import { padTool } from './pad-tool.ts';
@@ -2207,6 +2208,7 @@ export const takeFrom: Tool = changing({
     const about = !!n && e.name !== 'gun-turret' && nearEnough(i);
     const r = n ? await h.takeFrom(e, i.item as string | undefined, { count: n, ...(about ? { about } : {}) }) : await h.takeFrom(e, i.item as string | undefined);
     if (e.name === 'tank') await lookOwnTank(h).catch(() => {});
+    podTaken(h.looks.memory, e.name, r.taken);
     if (!r.ok) return r;
     if (e.name === BODY && i.item === undefined && !r.left) forgetEntity(h.looks.memory, e.name, e.position); // the game took the empty body away
     const got = Object.values((r.taken ?? {}) as Record<string, number>).reduce((s, c) => s + c, 0);

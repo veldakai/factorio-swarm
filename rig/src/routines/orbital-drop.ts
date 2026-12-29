@@ -33,7 +33,7 @@ export type DropResult = ViewResult & {
   /** What went into the drop slots in this call. */
   sent?: Record<string, number>;
   hub?: Record<string, number>; hub_slots?: { free: number; of: number }; drop_slots?: Record<string, number>;
-  planet?: string; landing_pad?: Pos; note?: string; /** The landing pad has no free slot, or one does not hold up yet. */ warning?: string;
+  planet?: string; landing_pad?: Pos; /** Without a landing pad: the spawn point the pods come down near. */ pods_near?: Pos; note?: string; /** The landing pad has no free slot, or one does not hold up yet. */ warning?: string;
 };
 
 const HUB = `local P = game.get_player(A.player)
@@ -255,6 +255,7 @@ export async function orbitalDrop(h: DropHands, o: DropOptions): Promise<DropRes
     }
     res.line = `${gone} ${item} ${last!.held ? 'went down' : 'left the drop slots late'} from ${platform.name}; the hub has ${b.free} of ${b.size} slots free now${left ? ` and still holds ${left} ${item}` : ''}. It lands in about ${LANDING_SECONDS} s in ${landing(planet, land)}`;
     res.next = pickUp(planet, land);
+    if (!land.pads.length && land.spawn) res.pods_near = land.spawn;
     const short = gone < asked && left > 0;
     if (short) res.next = `${stuck ? `${stuck}; ` : ''}call again with the same item for the ${asked === Infinity ? left : Math.min(left, asked - gone)} left; then ${res.next}`;
     else if (gone < asked && asked !== Infinity) res.note = [`the hub held only ${gone} of the ${asked} asked`, res.note].filter(Boolean).join('; ');

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
+import { recordDrop } from '../../src/drops.ts';
 import type { Place } from '../../../rig/src/place.ts';
 import { Board, HUMAN_PREFIX, REQUEST_TTL_MS } from '../../src/board.ts';
 import { withBoard } from '../../src/board-tools.ts';
@@ -111,6 +112,13 @@ test('at home a low turret gets its turn between two tasks of a long order, and 
     assert.ok(!what.includes('other'), what.join());
     assert.ok((await board.allTasks('mira')).every((x) => x.state !== 'claimed'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an open drop stands in the prompt of every task, an order or not', async (t) => {
+  let n = 0;
+  const r = await play(t, { orders: [FOUR], minutes: 8, act: () => (++n < 2 ? { s: 60, did: true } : { s: 60, did: true, claim: ['done', 'all four stand'] }), each: (w) => { if (w.min < 2) { w.memory.forget('drops'); recordDrop(w.memory, 'nauvis', null, { substation: 50 }, w.ms); } } });
+  assert.ok(r.tasks.length > 1);
+  for (const x of r.tasks.slice(1)) assert.match(x.prompt, /your drop landed in pods near the spawn point on nauvis \(\d+ min ago\): 50 substation\./);
 });
 
 type Ask = { min: number; text: string; /** The surface it is made on. */ on?: string; /** Nobody can meet it. */ never?: boolean; /** Not made again when it lapses. */ once?: boolean };
