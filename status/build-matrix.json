@@ -3912,7 +3912,8 @@
           "title": "platform_go: go_anyway no longer flies a ship to an unproven planet, with broken vital parts or short of fuel",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "review fixes: plan exemption, fulgora supply, automatic text, go_anyway wording"
+          "note": "pausing a ship's plan is never refused as a flight to an unproven planet",
+          "loadable": false
         }
       ]
     },
