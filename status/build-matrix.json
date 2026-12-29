@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-29",
+  "updated": "2026-12-30",
   "states": [
     "todo",
     "doing",
@@ -4046,9 +4046,18 @@
         {
           "id": "waits-for-not-a-place-1",
           "title": "finish_task waits_for: coordinates alone no longer become a place to clear",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
-          "note": "inner finish_task checks must see the converted waits_for"
+          "note": "inner finish_task checks must see the converted waits_for",
+          "loadable": true,
+          "loadableAt": "2cec508ca3ee225dbc5e2962009d287350effebd"
+        },
+        {
+          "id": "rest-by-waits-for-1",
+          "title": "Orders stuck on the same thing rest together (by waits_for, not per order)",
+          "state": "doing",
+          "changed": "2026-12-30",
+          "note": "rest orders by the need waited for"
         }
       ]
     },
