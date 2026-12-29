@@ -147,7 +147,7 @@ Long-handed inserters come with `automation`, chemical plants with `oil-processi
 | Belt and turrets | full: about 110 on the belt, 10 in each turret | an earlier layout that left with an empty belt was lost on its first trip |
 | Tanks | 22,000 fuel and 22,000 oxidizer (cargo-ship 13,000), full is 25,000 | a round trip at full speed uses up to 21,600 of each; [cargo-ship with less](#how-soon-it-leaves-again) flies a little slower and uses far less. With less it flies slower; the earlier, lighter floor still arrived (5,000 oxidizer at the start: top speed 98 km/s, 206 s). `platform_go` holds the ship until both are there, see [Fuel](#fuel-how-long-it-takes-and-how-little-is-too-little) |
 | Hub | the spares, above all thruster, foundation, pipe and tank; `platform_go` names those that are missing | the hub repairs and rebuilds by itself, but only with what it holds. A ship that lost its only thruster and has no spare is stranded, no rocket reaches it |
-| Planet | Nauvis and Vulcanus, cargo-ship also [Fulgora](#to-fulgora) | not flown elsewhere in the lab. A vulcanus-ship sent to Fulgora lost its thruster; `platform_go` refuses such a first flight unless `go_anyway` is true with `min_magazines` 1 |
+| Planet | Nauvis and Vulcanus, cargo-ship also [Fulgora](#to-fulgora) and [Gleba](#gleba) | not flown elsewhere in the lab. A vulcanus-ship sent to Fulgora lost its thruster; `platform_go` refuses such a first flight unless `go_anyway` is true with `min_magazines` 1 |
 
 The first departure came 66 minutes after the build, with 300 magazines sent up (61 minutes in a run of the earlier floor). `platform_go` holds it back until the hub has 900.
 
@@ -409,7 +409,7 @@ Over Vulcanus filling from empty is slow and uncertain, and the ship shoots more
 | Nauvis, a ready layout | `depart_fluid` of its file: 22,000, cargo-ship 13,000. At its latest time by the plan 12,000 | the way out and back; 12,000 are one leg and about the 6,000 it leaves Vulcanus with. From 10,000 it arrives with 4,600: at the rates above the rest takes 13 minutes, and 500 magazines are under 400 after 12.5, so it could never leave (reckoned, not flown) |
 | Nauvis, any other ship | 12,000 | the most one way out took |
 | Vulcanus, a ready layout | 6,000, and 400 magazines in the hub, 10 in each turret | it makes its own there, and below that it may hang there: a leg used up to 5,400. Not the 9,000 of a fast way back: over Vulcanus the tanks fill ever slower, and the turrets shoot up to 23 magazines a minute |
-| Fulgora, cargo-ship | anything | nothing can be sent up there, waiting only uses up magazines: see [To Fulgora](#to-fulgora) |
+| Fulgora or Gleba, cargo-ship | anything | nothing can be sent up there, waiting only uses up magazines: see [To Fulgora](#to-fulgora) and [Gleba](#gleba) |
 | Any other planet, or a ship that is no ready layout | anything, with a warning | nobody has seen it make fuel there: held, it could be locked in |
 
 ## To Fulgora
@@ -462,11 +462,24 @@ Seven round trips in a row, each from the same start: 13,000 of each fluid, in t
 | Magazines made in 10 minutes over Fulgora | 121 to 137 instead of 229 to 272 |
 | Left in the hub, leaving Fulgora and at home | 354 to 409, 97 to 212. Better start with 800 |
 
-Gleba, four round trips from the same start, 10 minutes there: nothing lost, one hit of 100 on a tank; 196 to 252 magazines out, 214 to 291 back,
-427 to 473 in the hub on arrival. It is not in `proven` yet: `platform_go` still refuses it.
-
 The earlier vulcanus-ship has its thruster still further from its guns, 26 tiles, out of their reach of 18, and had no spare on board. That fits
 its loss; what it met is not recorded.
+
+### Gleba
+
+cargo-ship is proven for Gleba. We have no silo there, so the rules of the table above hold for Gleba too.
+
+**Measured** on the 272-tile cargo-ship of the layout file, on a lab copy, 29 December 2026:
+
+| | cargo-ship, 272 tiles |
+|---|---|
+| Magazines used, out and back | 104 to 171, 172 to 186 |
+| Magazines used in 300 s over Gleba | 36 to 58 |
+| Damage | one thruster once, repaired with one repair pack |
+| Tanks over repeated trips | they drain: 26,000 to about 3,600 in four trips with 300 s at Nauvis. Fill both to 13,000 before each start |
+
+Earlier, on the 317-tile ship as our team built it (four round trips from the same start, 10 minutes there): nothing lost, one hit of 100 on a tank;
+196 to 252 magazines out, 214 to 291 back, 427 to 473 in the hub on arrival.
 
 ## Checks
 

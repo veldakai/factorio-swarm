@@ -774,6 +774,20 @@ test('Nauvis to Fulgora starts with 600 magazines and 13000 of each fluid, also 
   assert.deepEqual([way.s.automatic, way.s.stops[way.s.current - 1]], [true, SHORT()]);
 });
 
+test('Nauvis to Gleba starts with 600 magazines and 13000 of each fluid, one less holds it; go_anyway does not fly with fewer than the two legs use', async () => {
+  const go = async (o: Options, ask: Partial<GoOptions> = {}) => { const f = fake({ thruster: CARGO, places: ['nauvis', 'vulcanus', 'gleba'], stops: BOTH, fullTank: true, ...o }); return { f, r: await platformGo(f.h, { stops: [NAUVIS, { planet: 'gleba' }], start: true, ...ask }) }; };
+  for (const [hub, tank, ok] of [[600, 12_100, true], [599, 12_100, false], [600, 12_099, false]] as [number, number, boolean][]) { // the thruster holds 900 more
+    const { f, r } = await go({ hub, tank });
+    assert.deepEqual([r.ok, r.min_magazines, f.s.automatic], [ok, 600, ok], r.reason);
+  }
+  // 104 a leg at the least, out and back.
+  const low = { stops: [{ planet: 'gleba' }, NAUVIS], goAnyway: true, minMagazines: 200 }, held = await go({ hub: 207 }, low);
+  assert.deepEqual([held.r.ok, held.f.s.automatic], [false, false]);
+  assert.match(held.r.reason!, /the magazines do not last: 207 magazines aboard, at least 208 are needed/);
+  const sent = await go({ hub: 208 }, low);
+  assert.deepEqual([sent.r.ok, sent.f.s.automatic], [true, true], sent.r.reason);
+});
+
 test('missing critical spares are named before a departure and hold nothing', async () => {
   assert.equal(lowSpares(Object.fromEntries(CRITICAL_SPARES.map((n) => [n, 1])), 'nauvis'), '');
   assert.equal(lowSpares({}, null), '');
