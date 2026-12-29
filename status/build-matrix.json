@@ -4012,9 +4012,16 @@
         {
           "id": "turret-load-from-ammo-slot-1",
           "title": "Gun-turret loading on place also uses magazines in the character's ammo slots",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "making gun-turret loading refusal texts true"
+        },
+        {
+          "id": "corpse-fetch-under-guard-1",
+          "title": "Fetching a body obeys the nest guard of walk_to; a destroyed nest is said plainly",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "guard body fetching with the nest guard"
         }
       ]
     },
