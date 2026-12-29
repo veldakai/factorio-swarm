@@ -12,7 +12,7 @@ import { layoutNames, PLATE, PLATES_BETTER, platesFeed, readLayout, shipOf, type
 import { hurtText, hurtVitals, jammed, readSurface } from './platform-look.ts';
 import { readKind } from './launch-rocket.ts';
 import { readShip, whyWaits } from './ship-request.ts';
-import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
+import { otherPlatforms, platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import { cleanup } from '../cancel.ts';
 import { askedAgain } from '../asked-again.ts';
 import { leftPaused, loadStill, type Load, type Paused, mendGroups, readGroups, recordEmptied, recordOff, recordPaused, switchGroups, wasEmptied } from './ship-groups.ts';
@@ -1073,7 +1073,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       const unknown = (await readItems(h, '-', stops.flatMap((s) => (s.item ? [s.item] : [])))).unknown;
       if (unknown.length) refuse(`no such item: ${unknown.join(', ')}; nothing was changed`);
     }
-    const { hub } = await remote.enter(o.platform);
+    const { hub, others: fleet } = await remote.enter(o.platform);
     const ready = await lookAround(hub), ship = shipOf(ready.thrusters, hub), wires = ship ? await readWires(h) : null;
     const now = await flight(), open = wires?.tanks.filter((t) => !t.wired) ?? [];
     // Wires are drawn only over a planet, and only after all that may refuse this call: until then it is judged as if they hung.
@@ -1119,6 +1119,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const lacks = flies ? notReady(ready, now.at, need) : planned ? ['the thruster is still a ghost: it cannot fly yet', ...unbuilt(ready)] : ['no thruster: it cannot fly'];
     const finish = 'finish the platform with platform_build, or wait until the hub has built the thruster';
     if (lacks.length) res.not_ready = lacks;
+    /** Ends what is said of a platform that cannot fly: which others there are. */
+    const elsewhere = `${otherPlatforms(fleet)}${fleet.length ? '. The list shows no thrusters: platform_go with dry_run true and a name says whether that one flies' : ''}`;
     if (flies && now.at !== null && hubShort(ready, now.at, need).length && platesFeed((await readSurface(h)).things)) res.advice = `${res.platform} ${PLATES_BETTER}`;
     tell(now, s);
     // Under what the way home needs no condition lets it go any more: said in every answer, while the magazines on board still give time to bring some.
@@ -1282,7 +1284,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       const stay = flies ? say(stayNote(s.stops, need) || stayNote(stops, need), shortWords(stops, need, asked)) : '';
       const single = flies && !o.hold && s.stops.length === 1 ? `its plan has only one stop, ${s.stops[0].planet}: ${cut ? 'a call was stopped half way, and' : ''} it does not leave there by itself. For a round trip give all its stops with start true`.replace(':  ', ': ') : '';
       if (blind || no || goes || little || spares || unknown || loose || guns || stay || single) res.note = say(blind, single, goes, no, unknown, spares, guns, stay, little, loose);
-      res.next = planned ? finish : !flies ? 'this platform cannot fly: name another platform' : say(blind, unknown && ship ? `${unknown}; ${gambleOnly}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
+      res.next = planned ? say(finish, elsewhere) : !flies ? say('this platform cannot fly', elsewhere) : say(blind, unknown && ship ? `${unknown}; ${gambleOnly}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
       const short = here && s.automatic && stop.item && (stock[stop.item] ?? 0) < stop.count! ? stop.item : '', asks = short && await readShip(h), why = asks ? whyWaits(asks, short) : '';
       if (why) res.note = say(res.note ?? '', why);
       if (loss.length) res.note = say(res.note ?? '', o.replaceSchedule ? replacedWords(loss) : `without replace_schedule true a real call of this is refused: ${tunedWords(tuned!, loss)}`);
@@ -1290,8 +1292,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       res.ok = true;
       return;
     }
-    if (planned) refuse(`the thruster of this platform is still a ghost, it cannot fly yet; nothing was changed. Next: ${finish}`);
-    if (!flies) refuse('this platform has no thruster and cannot fly; nothing was changed. Next: name another platform');
+    if (planned) refuse(`the thruster of this platform is still a ghost, it cannot fly yet; nothing was changed. Next: ${finish}. ${elsewhere}`);
+    if (!flies) refuse(`this platform has no thruster and cannot fly; nothing was changed. Next: ${fleet.length ? 'where the order means a ship that flies, name that one' : 'finish it with platform_build'}. ${elsewhere}`);
     if (o.hold) {
       await keep();
       await holdHere(now, s, given[0], given.length, stock, ready.hub_magazines, o.minMagazines || undefined, groups?.key ?? '', cut);

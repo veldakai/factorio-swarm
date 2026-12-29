@@ -59,7 +59,7 @@ test('where it is, in words: standing, on the way there and back, paused between
 
 type Cond = { type: string; mode: string; ticks?: number; item?: string; kind?: string; sign?: string; count?: number };
 type FakeStop = { planet: string; conditions: Cond[] };
-type Options = { /** So many ms after the key the hand still reads as before (195 and more seen). */ lateHand?: number; /** What the open hub requests and its planet has. */ asks?: unknown; stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; slowLists?: boolean; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** So much of each fluid in the tank. */ tank?: number; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean; /** what the hub holds beside magazines; one of each critical spare unless given */ spares?: string[]; drop?: { slot: number; name: string; count: number }[]; /** where the thruster stands, from the hub's middle */ thruster?: { x: number; y: number }; places?: string[]; /** the stop it waits at or heads for */ current?: number; /** where it is between two planets */ way?: { from: string; to: string; km: number; length: number; speed: number }; /** free slots of the hub, and what else it holds: item, count, slots */ free?: number; cargo?: [string, number, number][]; /** the platform's things with their health */ things?: unknown[]; /** the wires of its tanks as the game shows them; none: not read */ wires?: Wires; /** the click on the hub while a wire is drawn is lost */ deafWire?: boolean | number[]; /** A silo below loads a rocket for it: a touched plan stands still while a request group is on. */ loading?: boolean; /** That rocket is on its way up. */ rising?: boolean; /** It comes after so many switchings to automatic. */ risen?: number; groups?: boolean[]; /** The index of the platform: the record of a ship belongs to it. */ ship?: number; later?: number; /** A box that is off stays off. */ deafBox?: boolean; /** The silo loads again as soon as a group is on: no moment for the switch. */ prompt?: boolean; /** What the pad below asks for and the hub holds. */ below?: { goods: { item: string; count: number }[]; way: number; tick: number; waited: number; load?: string }; /** the hub's requests */ asked?: unknown[]; interrupts?: number };
+type Options = { /** So many ms after the key the hand still reads as before (195 and more seen). */ lateHand?: number; /** What the open hub requests and its planet has. */ asks?: unknown; stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; slowLists?: boolean; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; /** The own side's other platforms, after Pelican in the list. */ others?: { name: string; location: string | null }[]; fullTank?: boolean; /** So much of each fluid in the tank. */ tank?: number; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean; /** what the hub holds beside magazines; one of each critical spare unless given */ spares?: string[]; drop?: { slot: number; name: string; count: number }[]; /** where the thruster stands, from the hub's middle */ thruster?: { x: number; y: number }; places?: string[]; /** the stop it waits at or heads for */ current?: number; /** where it is between two planets */ way?: { from: string; to: string; km: number; length: number; speed: number }; /** free slots of the hub, and what else it holds: item, count, slots */ free?: number; cargo?: [string, number, number][]; /** the platform's things with their health */ things?: unknown[]; /** the wires of its tanks as the game shows them; none: not read */ wires?: Wires; /** the click on the hub while a wire is drawn is lost */ deafWire?: boolean | number[]; /** A silo below loads a rocket for it: a touched plan stands still while a request group is on. */ loading?: boolean; /** That rocket is on its way up. */ rising?: boolean; /** It comes after so many switchings to automatic. */ risen?: number; groups?: boolean[]; /** The index of the platform: the record of a ship belongs to it. */ ship?: number; later?: number; /** A box that is off stays off. */ deafBox?: boolean; /** The silo loads again as soon as a group is on: no moment for the switch. */ prompt?: boolean; /** What the pad below asks for and the hub holds. */ below?: { goods: { item: string; count: number }[]; way: number; tick: number; waited: number; load?: string }; /** the hub's requests */ asked?: unknown[]; interrupts?: number };
 /** A platform and its hub window: the list of stops scrolls, a click reaches what is drawn there and in sight. */
 function fake(o: Options = {}) {
   const s = { mode: 1, open: false, automatic: o.automatic ?? false, stops: structuredClone(o.stops ?? []) as FakeStop[], scroll: 0, zoomed: 0, cursor: { x: 0, y: 0 }, clicks: 0, tip: o.tip ?? false, now: 0, history: [] as string[], current: o.current ?? 1, blocked: !!o.loading, loads: !!o.loading, /** Sent off by a stop whose requests held with none asked for. */ left: false, groups: [...(o.groups ?? [])],
@@ -147,7 +147,7 @@ function fake(o: Options = {}) {
       return s.open ? { current: s.current, automatic: s.automatic, stops: s.stops, interrupts: 0 } : {};
     }
     if (code.includes('space_connection')) { const at = s.automatic && (s.left || o.leaves || (o.loading && !s.blocked && s.stops[s.current - 1]?.planet !== o.at)) ? null : o.at; return { state: s.automatic ? (at === null ? 'on_the_path' : s.blocked ? 'no_schedule' : 'waiting_at_station') : 'paused', paused: !s.automatic, speed: at === null ? 150 : 0, tons: 80, ...(at === null ? o.way ?? { from: 'nauvis', to: 'vulcanus', km: 5000, length: 15000 } : { at: at ?? 'nauvis' }) }; }
-    if (code.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'Pelican', location: 'nauvis', state: 'paused', hub: true }] };
+    if (code.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'Pelican', location: 'nauvis', state: 'paused', hub: true }, ...(o.others ?? []).map((p, i) => ({ index: i + 2, ...p, state: 'paused', hub: true }))] };
     if (code.includes('is_space_location_unlocked')) return places;
     if (code.includes('damaged_tiles')) return { parts, damaged: [{ name: 'gun-turret', x: 3, y: -6, health: 0.456 }], tiles: 2, ghosts: o.ghosts ?? [], floor: o.floor ?? 0 };
     if (code.includes('turret_ammo')) {
@@ -495,22 +495,30 @@ test('without a thruster nothing is touched, and the look asks for nothing else'
   const f = fake({ noThruster: true, automatic: true, turret: 0, hub: 0, ghosts: { inserter: 2 }, stops: BOTH });
   const r = await platformGo(f.h, { stops: [VULCANUS, NAUVIS], start: true });
   assert.equal(r.ok, false);
-  assert.equal(r.reason, 'this platform has no thruster and cannot fly; nothing was changed. Next: name another platform');
+  assert.equal(r.reason, 'this platform has no thruster and cannot fly; nothing was changed. Next: finish it with platform_build. It is your only platform with a hub');
   assert.deepEqual([f.s.history, f.s.automatic, f.s.stops], [[], true, BOTH]);
   ended(f);
   const look = await platformGo(f.h, { dryRun: true });
-  assert.deepEqual([look.ok, look.not_ready, look.next, look.note], [true, ['no thruster: it cannot fly'], 'this platform cannot fly: name another platform', undefined]);
+  assert.deepEqual([look.ok, look.not_ready, look.next, look.note], [true, ['no thruster: it cannot fly'], 'this platform cannot fly. It is your only platform with a hub', undefined]);
+});
+
+test('without a thruster the answer ends with the other platforms of the list it read, and says their thrusters were not read', async () => {
+  const f = fake({ noThruster: true, others: [{ name: 'Nirahiel', location: 'nauvis' }, { name: 'Binaryblade', location: null }] });
+  const end = 'Your other platforms: Nirahiel (at nauvis), Binaryblade (travelling). The list shows no thrusters: platform_go with dry_run true and a name says whether that one flies';
+  const r = await platformGo(f.h, { platform: 'Pelican', stops: [VULCANUS, NAUVIS], start: true });
+  assert.equal(r.reason, `this platform has no thruster and cannot fly; nothing was changed. Next: where the order means a ship that flies, name that one. ${end}`);
+  assert.equal((await platformGo(f.h, { platform: 'Pelican', dryRun: true })).next, `this platform cannot fly. ${end}`);
 });
 
 test('a thruster that is still a ghost: nothing is touched, the next step is platform_build or to wait', async () => {
   const f = fake({ noThruster: true, automatic: true, ghosts: { thruster: 1 }, stops: BOTH }), step = 'finish the platform with platform_build, or wait until the hub has built the thruster';
   const r = await platformGo(f.h, { stops: [VULCANUS, NAUVIS], start: true });
   assert.equal(r.ok, false);
-  assert.equal(r.reason, `the thruster of this platform is still a ghost, it cannot fly yet; nothing was changed. Next: ${step}`);
+  assert.equal(r.reason, `the thruster of this platform is still a ghost, it cannot fly yet; nothing was changed. Next: ${step}. It is your only platform with a hub`);
   assert.deepEqual([f.s.history, f.s.automatic, f.s.stops], [[], true, BOTH]);
   ended(f);
   const look = await platformGo(f.h, { dryRun: true });
-  assert.deepEqual([look.ok, look.next, look.not_ready![0], look.not_ready!.length], [true, step, 'the thruster is still a ghost: it cannot fly yet', 2]);
+  assert.deepEqual([look.ok, look.next, look.not_ready![0], look.not_ready!.length], [true, `${step}. It is your only platform with a hub`, 'the thruster is still a ghost: it cannot fly yet', 2]);
 });
 
 test('a new plan that reads back differently never becomes automatic', async () => {

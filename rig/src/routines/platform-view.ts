@@ -29,6 +29,10 @@ const DRAG = 0.35;
 const NUDGE = 80;
 
 export type ViewHands = Pick<Player, 'bridge' | 'name' | 'window' | 'view' | 'toScreen' | 'click' | 'moveMouse' | 'seq' | 'tap' | 'openMap' | 'closeMap' | 'releaseAll' | 'zoom'>;
+/** The other platforms by name and place, for an answer about one that cannot serve. The list they come from shows no thrusters. */
+export const otherPlatforms = (others: Pick<Platform, 'name' | 'location'>[]): string => (others.length
+  ? `Your other platforms: ${others.map((p) => `${p.name} (${p.location ? `at ${p.location}` : 'travelling'})`).join(', ')}` : 'It is your only platform with a hub');
+
 /** What every routine on a platform reports. */
 export type ViewResult = { ok: boolean; reason?: string; interrupted?: StopReason; platform?: string; next?: string };
 
@@ -188,8 +192,9 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
   };
 
 
-  /** Opens the view on the platform of that name (or the only one), the camera on its hub, hands empty and windows closed. */
-  const enter = async (name?: string): Promise<{ surface: string; hub: Pos; platform: Platform }> => {
+  /** Opens the view on the platform of that name (or the only one), the camera on its hub, hands empty and windows closed. others: the rest of
+   *  the list it was picked from, the own side's platforms with a hub. */
+  const enter = async (name?: string): Promise<{ surface: string; hub: Pos; platform: Platform; others: Platform[] }> => {
     const all = (await readPlatforms(h)).list.filter((p) => p.hub);
     const named = all.filter((p) => !name || p.name === name);
     if (named.length !== 1) refuse(!all.length ? 'you have no space platform with a hub. Next: launch_rocket, target new' : `name one platform: ${all.map((p) => p.name).join(', ')}`);
@@ -208,7 +213,7 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
       await openSurface(surfaceName);
       if (!(await centreOn(hubAt))) refuse(`the camera of the remote view is ${Math.round((await off(hubAt)).tiles)} tiles off the hub and dragging did not bring it back. Next: tell a person to centre it on the hub`);
     }
-    return { surface: surfaceName, hub: hubAt, platform: named[0] };
+    return { surface: surfaceName, hub: hubAt, platform: named[0], others: all.filter((p) => p !== named[0]) };
   };
   /** Runs the routine for at most so many seconds and leaves the view, however it ends; what ended it goes into res. */
   const run = async (work: () => Promise<void>, seconds: number, settleMs?: number): Promise<void> => {

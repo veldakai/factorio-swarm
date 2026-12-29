@@ -290,6 +290,20 @@ test('five slots stay for magazines: silent up to 54 of 59, from 55 on the note 
   assert.match(await note(9), /can take 60 slots and it has 59: .*wait for ever.*no slot is left for firearm-magazine/);
 });
 
+test('a full hub over a planet: the answer says a request carries nothing to another planet and names the other platforms', async () => {
+  const note = async (free: number) => {
+    const f = fake(), raw = f.h.bridge.raw.bind(f.h.bridge);
+    (f.h.bridge as any).raw = async (q: any) => {
+      const a: any = await raw(q);
+      if (a.result?.includes('space_platform_state') || a.result?.includes('"list":[{"index":1')) return { ...a, result: a.result.replace('}]}', '},{"index":2,"name":"Nirahiel","location":"nauvis","state":"paused","hub":true}]}') };
+      return a.result?.includes('"platform":"Ramon"') ? { ...a, result: a.result.replace('"free":40', `"free":${free}`) } : a;
+    };
+    return (await shipRequest(f.h, { platform: 'Ramon' })).note ?? '';
+  };
+  assert.match(await note(0), /^the hub of Ramon is full\. A request on a standing platform only fills that platform's hub and carries nothing to another planet, only a platform that flies there does\. Your other platforms: Nirahiel \(at nauvis\)\. platform_go with dry_run true and a name says whether that one flies/);
+  assert.doesNotMatch(await note(1), /is full/);
+});
+
 test('a window that is slow to close gets one Escape: a second would open the game menu', async () => {
   const f = fake({ slow: 5 });
   assert.equal((await shipRequest(f.h, {})).ok, true);
