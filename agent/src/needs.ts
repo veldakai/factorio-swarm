@@ -94,7 +94,7 @@ function placeToClear(said: string): string | undefined {
   const spots = [...said.matchAll(new RegExp(PLACE, 'g'))];
   const found = spots.find((m, i) => {
     const prev = spots[i - 1], before = said.slice(prev ? prev.index + prev[0].length : 0, m.index);
-    const after = said.slice(m.index + m[0].length, spots[i + 1]?.index);
+    const after = said.slice(m.index + m[0].length).replace(new RegExp(`^(?:\\s*(?:and|&|,)\\s*${PLACE.source})+`), '').split(PLACE)[0]!; // spots joined by "and" share what follows
     return CLEAR_BEFORE.test(before.split(CLAUSE).at(-1)!) || CLEAR_AFTER.test(after.split(CLAUSE)[0]!);
   });
   return found && `${found[1]}, ${found[2]}`;
@@ -152,7 +152,7 @@ export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegist
     return tool && { ...tool, async run(h, i, ...rest): Promise<ToolResult> {
       used++;
       const no = name === FINISH_TOOL ? check(h, i) : undefined;
-      return no ? { ok: false, reason: no } : tool.run(h, i, ...rest);
+      return no ? { ok: false, reason: no } : tool.run(h, name === FINISH_TOOL && answer ? { ...i, ...answer } : i, ...rest); // the inner checks see the converted answer
     } };
   };
   return { tools, named: (said) => {

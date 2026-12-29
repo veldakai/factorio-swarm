@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Budget } from '../../src/budget.ts';
 import { runTask } from '../../src/loop.ts';
-import { needLine, needRule, type Known } from '../../src/needs.ts';
+import { needLine, needRule, okGate, readWaitsFor, type Known } from '../../src/needs.ts';
 import { calls, ScriptedModel } from '../../src/model.ts';
 import { ownPlaces } from '../../src/own-places.ts';
 import { Ownership } from '../../src/ownership.ts';
@@ -150,4 +150,20 @@ test('a refusal that names a built thing still gets the demand', async () => {
 
 test('no way past a cliff names the cliff', async () => {
   for (const way of ['past', 'around', 'through']) assert.equal((await finish(claim('clear 120,-340', `There is no way ${way} the cliff.`))).tries, 1, way);
+});
+
+test('the wrapped finish_task gets the converted answer, not the bare name', async () => {
+  const got: Record<string, unknown>[] = [];
+  const reg = new ToolRegistry().add({ ...finishTask, run: async (_h, i) => { got.push(i); return { ok: true }; } });
+  const { tools } = okGate(reg, 20);
+  const tool = tools.get('finish_task')!;
+  const { hands } = fakeHands();
+  (hands as PlacedHands).places = { builders: () => ({ there: [], team: [] }) } as unknown as PlacedHands['places'];
+  await tool.run(hands, claim('clear 10,20', 'I cannot get past.'));
+  await tool.run(hands, claim('transport-belt', 'I cannot get past.'));
+  assert.deepEqual(got.map((i) => [i.waits_for, i.reason]), [['clear 10,20', 'Standing there: transport-belt. I cannot get past.']]);
+});
+
+test('spots joined by "and" before "to be cleared" give the first', () => {
+  assert.deepEqual(readWaitsFor('10,20 and 14,20 to be cleared'), { kind: 'place', what: '10, 20' });
 });
