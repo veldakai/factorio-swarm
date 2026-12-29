@@ -427,7 +427,7 @@ short straight runs, `long_belt` lays longer ones. The pure part, `routeBelt(fro
 | Rule | Why |
 |---|---|
 | An end within 2 tiles of the open end of a line of `base_layout`, not on it: `beside` names the right tile (`route_pipe` too) | One tile off joins nothing |
-| Both end tiles must be free | Nothing is built on what stands there |
+| Both end tiles must be free. A refusal names what stands there, or says that the tile is kept free in front of a belt, drill or inserter, and names the nearest free tile within 2 | Nothing is built on what stands there; a bare refusal ends an agent's tries |
 | The last belt does not face a standing belt, unless `join` is true | It would feed it. With `join` it may, from the side or from behind; `joined` in the result names the belt |
 | It never uses a tile twice, and no underground sits between the ends of another of its pairs on that axis | It would overwrite itself or pair wrongly. After 12 new searches it gives up with a reason |
 | No belt in front of a standing belt's end, or where an inserter or drill takes or drops | The items would mix |

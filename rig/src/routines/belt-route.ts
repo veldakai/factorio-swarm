@@ -12,6 +12,7 @@ import { beltsAt, centre, DIR_NUM, DIRS, dirOf, laneIn, NOT_CHARTED, opposite, p
 import type { Mend } from './belt-guard.ts';
 import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
 import { besideSaid, endsBeside, KIND } from './base-plan.ts';
+import { readTile } from './pipe-route.ts';
 import { buildPlan, IDLE_MS, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
 export const ROUTE_BELT = { name: 'route_belt', version: 8 } as const;
@@ -79,7 +80,7 @@ export type Route = {
   /** The tile of the standing belt the last belt feeds (only with join), and the way the last belt faces. */
   joins?: Pos & { direction: Dir };
 };
-export type NoRoute = { ok: false; reason: string; at?: Pos; /** The tile nearest the goal that the search came to and could not use. */ blocked?: Pos };
+export type NoRoute = { ok: false; reason: string; at?: Pos; /** The end that something takes, or that is kept free. */ taken?: 'first' | 'last'; /** The tile nearest the goal that the search came to and could not use. */ blocked?: Pos };
 
 // Costs in tiles of belt. A turn is worth a detour of 2, a dive one of 8 (two undergrounds cost as much iron as about ten belts), a tree one of 4.
 const TURN = 2, DIVE = 8, CLEAR = 4, ON_ORE = 8;
@@ -193,7 +194,7 @@ function* search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ba
     if (c === UNKNOWN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is ${NOT_CHARTED}`, at: t };
     if (ground.guarded && inAreas(ground.guarded, centre(t))) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} lies in ${areaWords(ground.guarded, centre(t))}`, at: t };
     if (c & BELTS) return { ok: false, reason: `a belt stands already on the ${what} tile ${t.x},${t.y}: ${what === 'first' ? 'to carry that belt on, start on the free tile just after its last belt' : 'to feed it, end on the free tile just before it, with join true and end_direction towards it'}`, at: t };
-    if (c & TAKEN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is taken`, at: t };
+    if (c & TAKEN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is taken`, at: t, taken: what };
   }
   if (A.x === B.x && A.y === B.y) {
     if (o.first?.tight) return { ok: false, reason: `no way for a pipe on ${A.x},${A.y}: a single pipe there would join another fluid`, blocked: A };
@@ -599,6 +600,24 @@ async function beltBeside(h: RouteHands, A: Pos, B: Pos, route: Route, joined: b
   return near.filter((e) => !(fed && same(e.tile, A)) && !belts.some((b) => same(tileOf(b), e.right))).map(besideSaid).join('; ') || undefined;
 }
 
+/** For an end that is taken: what stands there, the next step, and the nearest tile within 2 that the grid knows as free (not the other end). */
+async function takenSaid(h: Pick<RouteHands, 'bridge' | 'name'>, ground: Ground, t: Pos, what: 'first' | 'last', other: Pos): Promise<string> {
+  const near: Pos[] = [];
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) near.push({ x: t.x + dx, y: t.y + dy });
+  const far = (p: Pos) => (p.x - t.x) ** 2 + (p.y - t.y) ** 2;
+  const free = near.sort((a, b) => far(a) - far(b)).find((p) => !(cellAt(ground, p) & TAKEN) && !(p.x === other.x && p.y === other.y) && !(ground.guarded && inAreas(ground.guarded, centre(p))));
+  const nearest = free ? `: the nearest is ${free.x},${free.y}` : '';
+  const verb = what === 'first' ? 'start' : 'end';
+  try {
+    const { on, ground: under } = await readTile(h, t);
+    const thing = on ? `${on.name} at ${on.x},${on.y} stands there` : under ? `${under} is there` : undefined;
+    return thing ? `${thing}; ${verb} on a free tile beside it${nearest}`
+      : `nothing stands there, it is kept free in front of a belt, drill or inserter (nothing may stand there); ${verb} on another tile${nearest}`;
+  } catch (e) {
+    return `what stands there could not be read (${e instanceof Error ? e.message : String(e)}); ${verb} on another tile${nearest}`;
+  }
+}
+
 export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult> {
   const now = o.now ?? Date.now, t0 = now(), deadline = t0 + (o.maxSeconds ?? ROUTE_MAX_SECONDS) * 1000;
   const b: Built = { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
@@ -648,7 +667,7 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
           }
           const r = routeBelt(A, B, keep ? keep.on(looked[n]!) : looked[n]!, { underground: max ? max - 1 : 0, endDirection: o.endDirection, join: o.join });
           if (r.ok) { route = r; break; }
-          why = r.reason;
+          why = r.taken ? `${r.reason}: ${await takenSaid(h, keep ? keep.on(looked[n]!) : looked[n]!, r.taken === 'first' ? A : B, r.taken, r.taken === 'first' ? B : A)}` : r.reason;
           if ((taken = !!r.at)) break; // an end that is taken stays taken
         }
         if (route || taken) break;

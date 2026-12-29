@@ -371,12 +371,16 @@ local tile = s.get_tile(x, y)
 local wet = tile.collides_with('water_tile') and not tile.collides_with('lava_tile')
 return helpers.table_to_json({on = things(x, y), beside = beside, ground = (wet or tile.collides_with('player')) and tile.name or nil, water = wet or nil})`;
 type Stands = { name: string; x: number; y: number; fluid?: string };
+/** What WHAT finds: the thing on a tile, the fluid thing beside it, and ground nothing is built on. route_belt asks it for a taken end too. */
+export async function readTile(h: Pick<RouteHands, 'bridge' | 'name'>, t: Pos): Promise<{ on?: Stands; by?: Stands; ground?: string; water?: boolean }> {
+  const r = await query(h.bridge, WHAT, { player: h.name, x: t.x, y: t.y }) as { on?: unknown; beside?: unknown; ground?: string; water?: boolean };
+  return { on: listOf<Stands>(r.on)[0], by: listOf<Stands>(r.beside)[0], ground: r.ground, water: r.water };
+}
 /** The words for what stands on or beside a tile. A read that fails is said, not swallowed. */
 async function whatStands(h: Pick<RouteHands, 'bridge' | 'name'>, t: Pos): Promise<string> {
   const of = (e: Stands) => `${e.name}${e.fluid ? ` holding ${e.fluid}` : ''} at ${e.x},${e.y}`;
   try {
-    const r = await query(h.bridge, WHAT, { player: h.name, x: t.x, y: t.y }) as { on?: unknown; beside?: unknown; ground?: string; water?: boolean };
-    const on = listOf<Stands>(r.on)[0], by = listOf<Stands>(r.beside)[0];
+    const r = await readTile(h, t), { on, by } = r;
     if (on) return of(on);
     if (r.ground) return r.water ? `water (${r.ground}) at ${t.x},${t.y}` : `${r.ground} at ${t.x},${t.y}`;
     if (by) return `${t.x},${t.y}, beside the ${of(by)}`;

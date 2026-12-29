@@ -213,7 +213,7 @@ test('20000 seeded random grids: no path uses a tile twice or pairs its undergro
 
 // ----- layRoute -----
 
-function hands(o: { bag?: Record<string, number>; rows?: (a: any) => string[]; over?: Record<string, unknown> } = {}) {
+function hands(o: { what?: unknown; bag?: Record<string, number>; rows?: (a: any) => string[]; over?: Record<string, unknown> } = {}) {
   const st = { released: 0, placed: [] as string[], maps: 0 };
   const h: any = {
     name: 'a1', window: { w: 1280, h: 720 }, ptsPerTile: () => 48,
@@ -223,7 +223,7 @@ function hands(o: { bag?: Record<string, number>; rows?: (a: any) => string[]; o
     place: async (item: string) => { st.placed.push(item); return { ok: false, reason: 'fake' }; },
     bridge: { raw: async (r: any) => {
       const A = JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]);
-      const answer = r.code.includes('string.format') ? (o.rows ?? ((a: any) => Array.from({ length: a.h }, () => '0'.repeat(a.w))))(A)
+      const answer = r.code.includes('local function things') ? o.what ?? {} : r.code.includes('string.format') ? (o.rows ?? ((a: any) => Array.from({ length: a.h }, () => '0'.repeat(a.w))))(A)
         : r.code.includes('fluidbox_prototypes') ? { 'underground-belt': { name: 'underground-belt', item: 'underground-belt', max_underground: 5, box: { left_top: P(-0.4, -0.4), right_bottom: P(0.4, 0.4) } } } : [];
       return { ok: true, result: JSON.stringify(answer) };
     } },
@@ -254,6 +254,32 @@ test('layRoute: no path is tried once more on a wider look; a taken end is not',
   const u = await layRoute(t.h, { from: P(0, 0), to: P(29, 0), underground: true });
   assert.ok(!u.ok && /first tile 0,0 is taken/.test(u.reason));
   assert.equal(t.st.maps, 1);
+});
+
+/** Ground with these tiles taken. */
+const taken = (...t: { x: number; y: number }[]) => (a: any) => Array.from({ length: a.h }, (_, y) => Array.from({ length: a.w }, (_, x) => (t.some((p) => p.x === a.x + x && p.y === a.y + y) ? '1' : '0')).join(''));
+const said = async (o: Parameters<typeof hands>[0]) => {
+  const r = await layRoute(hands(o).h, { from: P(0, 0), to: P(9, 0), underground: false, dryRun: true });
+  assert.ok(!r.ok);
+  return r.reason;
+};
+
+test('layRoute: a last tile with a building on it names it and the nearest free tile', async () => {
+  // the three nearer neighbours are taken too
+  const reason = await said({ rows: taken(P(9, 0), P(9, -1), P(8, 0), P(10, 0)), what: { on: [{ name: 'assembling-machine-2', x: 10, y: 0 }] } });
+  assert.equal(reason, 'the last tile 9,0 is taken: assembling-machine-2 at 10,0 stands there; end on a free tile beside it: the nearest is 9,1');
+});
+
+test('layRoute: a last tile with nothing on it is said to be kept free', async () => {
+  assert.equal(await said({ rows: taken(P(9, 0)) }),
+    'the last tile 9,0 is taken: nothing stands there, it is kept free in front of a belt, drill or inserter (nothing may stand there); end on another tile: the nearest is 9,-1');
+});
+
+test('layRoute: a taken first tile says where to start instead; no free tile within 2 names none', async () => {
+  assert.equal(await said({ rows: taken(P(0, 0)), what: { on: [{ name: 'steel-chest', x: 0, y: 0 }] } }),
+    'the first tile 0,0 is taken: steel-chest at 0,0 stands there; start on a free tile beside it: the nearest is 0,-1');
+  const all = (a: any) => Array.from({ length: a.h }, () => '1'.repeat(a.w));
+  assert.match(await said({ rows: all, what: { ground: 'water' } }), /^the first tile 0,0 is taken: water is there; start on a free tile beside it$/);
 });
 
 test('layRoute: a run that was begun is remembered through a restart, and gone on with when some of it stands', async () => {
