@@ -1,6 +1,6 @@
 ---
 name: rocket-and-platform
-version: 22
+version: 23
 description: "Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, the two ships to Vulcanus as ready layouts, and what comes after."
 applies: starter-base-60, builder
 ---
@@ -23,7 +23,7 @@ Makes space science packs about 2 minutes after it stands (tested over Nauvis). 
 1. Load: `launch_rocket`, target the platform's name, cargo the item, count 0 (what your bag has, one ton a rocket). Mixed cargo saves rockets: cargo as a list of item and count, `dry_run` says its weight; it flies only when the hub has room for all. First space-platform-foundation, 50 a rocket. Wait for the arrival. A full hub takes no rocket: `orbital_drop` frees it, one item kind per call (a mixed hub needs one call per kind).
 2. Call `platform_build` with all rows below as `entities`, `layout` empty, `dry_run` false. It places what it can and says what is still to be launched. `dry_run` true only looks.
 3. Repeat from 1 until it says nothing is open. Collectors wait for their foundation; each faces empty space with its front row.
-4. Overflow, last: chunks fill the hub. With no inserter left in the hub, `platform_build` the row inserter 3.5, 4.5, north, `filters` metallic-asteroid-chunk, carbonic-asteroid-chunk, oxide-asteroid-chunk: it throws them into space. A part that should work only while the hub holds more or less than a number: `wire`, `platform` the ship's name, from the part to `space-platform-hub` 0, 0, with `item`, `comparator`, `count`. Only then launch 1 inserter for it.
+4. Overflow, last: chunks fill the hub. With no inserter left in the hub, `platform_build` the row inserter 3.5, 4.5, north, `filters` metallic-asteroid-chunk, carbonic-asteroid-chunk, oxide-asteroid-chunk: it throws them into space. Only then launch 1 inserter for it. A part that should work only while the hub holds more or less than a number: `wire`, `platform` the ship's name, from the part to `space-platform-hub` 0, 0, with `item`, `comparator`, `count`.
 5. More packs (the assembler makes 15 a minute): `platform_build` the row assembling-machine-3, 1.5, 6.5, `modules` four times speed-module, over the old one: up to 45 a minute, the recipe stays. It draws 1.1 MW, so first add space-platform-foundation 7, 4, w 9, h 6 and 6 solar-panel at x 8.5, 11.5, 14.5 and y 5.5, 8.5. Launch what it names, then call again. `remove` true in a row takes a ghost or a machine away.
 
 | name | x | y | direction, recipe or size |

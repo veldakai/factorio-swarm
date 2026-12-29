@@ -8,7 +8,8 @@ import { wireTool } from '../../src/wire-tool.ts';
 import { Board } from '../../src/board.ts';
 import { guardHands, readOnlyHands } from '../../src/hands-guard.ts';
 import { Ownership } from '../../src/ownership.ts';
-import { validateInput } from '../../src/tools.ts';
+import { ToolRegistry, validateInput } from '../../src/tools.ts';
+import { guardTools } from '../../src/board-tools.ts';
 import { fakeHands } from './helpers.ts';
 
 const input = (over: Record<string, unknown> = {}) => ({ name: 'inserter', x: 2.5, y: 0.5, to: 'buffer-chest', to_x: 3.5, to_y: 0.5, color: 'red', remove: false, item: '', comparator: '<', count: 0, dry_run: false, platform: '', reason: '', ...over });
@@ -122,6 +123,20 @@ test('a wire on a platform is not judged by claims on the ground, and hands that
   await r.board.claimArea('pax', { x1: 0, y1: 0, x2: 8, y2: 3 }, 'smelting');
   assert.notEqual((await run(r.h, { platform: 'one' })).refused, true);
   assert.equal((await run(readOnlyHands(rig().f.hands), { platform: 'one' })).refused, true);
+});
+
+test("the guarded tool: a ground claim over the coordinates refuses a ground call and not a platform's", async () => {
+  const reg = new ToolRegistry();
+  reg.add(wireTool);
+  const r = rig();
+  await r.board.claimArea('pax', { x1: 0, y1: 0, x2: 8, y2: 3 }, 'smelting');
+  const guarded = guardTools(reg, r.board, 'juno').get('wire')!;
+  const ground = await guarded.run(r.h as never, input()) as any;
+  assert.deepEqual([ground.ok, ground.refused], [false, true]);
+  assert.match(ground.reason, /claimed by/);
+  const up = await guarded.run(r.h as never, input({ platform: 'one' })) as any;
+  assert.notEqual(up.refused, true, up.reason);
+  assert.doesNotMatch(up.reason ?? '', /claimed by/);
 });
 
 test("a teammate's thing at the far end: one chat line and one record name both ends", async () => {

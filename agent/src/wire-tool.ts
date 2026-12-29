@@ -24,6 +24,7 @@ export const wireTool: Tool = {
     },
   },
   effect: { at: 'xy' },
+  findsPlace: (i) => !!i.platform, // claims are places on the ground: a platform's x, y are not judged by them
   deadlineSeconds: () => GROUND_DEADLINE_SECONDS,
   settleMs: GROUND_TOOL_SETTLE_MS,
   async run(h, i) {

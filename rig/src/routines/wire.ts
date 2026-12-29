@@ -1,7 +1,7 @@
 // wire: a red or green circuit wire between two own things, and the enable/disable condition of one of them, by mouse and
 // keyboard as a player does it: the wire shortcut into the hand, a click on each end; the condition in the thing's own window.
 // Reads only what the wires, the window and the hover panel show. In reach by hand, else from the map (ground-view.ts).
-import { cleanup } from '../cancel.ts';
+import { cleanup, rest } from '../cancel.ts';
 import { centre, descendants, readTree, scheduleNumber, signalPicker, type Tree, type Widget } from '../layout.ts';
 import { guessCell, inOrder, readItems } from '../item-filter.ts';
 import { KEYS, MOUSE } from '../keys.ts';
@@ -112,6 +112,8 @@ export const WIRE_HAND = `local P = game.get_player(A.player)
 local c, e = P.cursor_stack, P.selected
 return helpers.table_to_json{hand = c and c.valid_for_read and c.name or '', x = e and e.position.x or 0, y = e and e.position.y or 0, alt = P.game_view_settings.show_entity_info}`;
 
+const HUB = 'space-platform-hub';
+
 /** A click on each end with the wire in the hand: draws the wire, or takes the one away that is there. Nothing stays in the hand. */
 async function touch(h: WireHands, ends: Pos[], color: Color): Promise<void> {
   const hand = (): Promise<{ hand: string; x: number; y: number; alt: boolean }> => query(h.bridge, WIRE_HAND, { player: h.name });
@@ -124,7 +126,7 @@ async function touch(h: WireHands, ends: Pos[], color: Color): Promise<void> {
       await h.moveMouse(at);
       if (!(await h.until(hand, (x) => Math.hypot(x.x - p.x, x.y - p.y) < 0.1, 1500)).held) no(`the mouse finds nothing to wire at ${p.x}, ${p.y}`);
       await h.click(at);
-      await wait(200);
+      await rest(200); // not wait: it throws after a stop, and the cleanup takes a wire away with these clicks
     }
   } finally {
     await cleanup(async () => {
@@ -257,8 +259,11 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
       if (!(await h.until(read, (x) => x.wired === want, 2000)).held) no(want ? 'the wire did not appear' : 'the wire is still there');
     }
     // A hub that does not send its contents would leave every condition reading 0. A tank's wire feeds the hub, so it needs no tick.
-    if (!o.remove && s.to.type === 'space-platform-hub' && s.from.type !== 'storage-tank' && (await read()).sends === false) {
-      await tickContents(h, o.from, o.to, color);
+    // The hub may be either end; the read tells `sends` of its second thing.
+    const [other, hub] = s.to.type === HUB ? [o.from, o.to] : [o.to, o.from];
+    const types = [s.from.type, s.to.type];
+    if (!o.remove && types.includes(HUB) && !types.includes('storage-tank') && (await readWire(h, other, hub, color)).sends === false) {
+      await tickContents(h, other, hub, color);
       ticked = true;
     }
     if (o.condition) {
@@ -280,6 +285,7 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
       if (added && end.wired) left = '; the wire of this call is still there';
       else if (added) left = '; no wire was left';
       if (end.condition?.on) left += `; ${o.from.name} now: ${words(end.condition)}`;
+      if (o.condition && !has(end, o.condition)) left += '; the condition asked for is not set';
       if (was) left += `; before the call it was: ${was}`;
     }, 6000);
     if (!(failed instanceof No)) { if (left) (failed as Error).message += left; throw failed; }
@@ -289,12 +295,13 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
 
 /** How long a call on a platform may last. */
 const PLATFORM_SECONDS = 90;
-const HUB = 'space-platform-hub';
 
 /** The same gesture in the remote view of a platform: its windows are opened by a click there, after the thing is under the mouse. */
 async function onPlatform(h: WireHands, o: WireOptions): Promise<WireResult> {
   const res: ViewResult = { ok: false }, view = platformView(h, res);
   let got: WireResult | undefined;
+  /** What the work threw, with its word of what it left behind: an alarm replaces it with its own reason. */
+  let broke = '';
   const closeGui = async () => (await view.shut() ? { ok: true as const } : { ok: false as const, reason: 'the window did not close' });
   // Also used to put things back after a stop: only waits that go on in a cleanup.
   const openEntity = async (t: Thing) => {
@@ -313,10 +320,15 @@ async function onPlatform(h: WireHands, o: WireOptions): Promise<WireResult> {
   for (const step of [() => h.closeGui(), () => h.closeMap(), () => h.clearCursor()]) { const s = await step(); if (!s.ok) return { ok: false, reason: s.reason }; }
   await view.run(async () => {
     await view.enter(o.platform);
-    got = await work(withHands(h, { openEntity, closeGui } as Partial<Record<keyof WireHands, unknown>>), o);
+    try {
+      got = await work(withHands(h, { openEntity, closeGui } as Partial<Record<keyof WireHands, unknown>>), o);
+    } catch (e) {
+      broke = (e as Error).message;
+      throw e;
+    }
   }, PLATFORM_SECONDS, GROUND_SETTLE_MS);
   const more = { ...(res.platform ? { platform: res.platform } : {}), ...(res.next ? { next: res.next } : {}), ...(res.interrupted ? { interrupted: res.interrupted } : {}) };
-  return got ? { ...got, ...(!got.ok && res.interrupted ? { reason: `${res.reason}; ${got.reason}` } : {}), ...more } : { ok: false, reason: res.reason, ...more };
+  return got ? { ...got, ...(!got.ok && res.interrupted ? { reason: `${res.reason}; ${got.reason}` } : {}), ...more } : { ok: false, reason: res.interrupted === 'alarm' && broke ? `${res.reason}; ${broke}` : res.reason, ...more };
 }
 
 /** Wires two things, or takes the wire away, and sets the condition of from. On the ground: in reach by hand, else from the map. */
