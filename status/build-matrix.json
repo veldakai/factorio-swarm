@@ -3928,6 +3928,13 @@
           "state": "doing",
           "changed": "2026-12-29",
           "note": "review fixes: ground claims on platform calls, alarm report, hub as from end, playbook order"
+        },
+        {
+          "id": "go-anyway-needs-order-1",
+          "title": "platform_go: go_anyway only with a reason quoting an order; a Gleba or Fulgora stop shorter than the drop time is refused when cargo for that planet is aboard",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "go_anyway only when the current order asks for it"
         }
       ]
     },
@@ -4138,7 +4145,7 @@
         {
           "id": "stream-no-polling-1",
           "title": "Stream control: no automatic OBS checks; black check, auto-heal and timer polling removed, window list and state read on events and commands only",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "slow or failed local reads keep the last known answer"
         }
