@@ -4124,9 +4124,16 @@
         {
           "id": "stream-window-list-switch-1",
           "title": "Stream control: a file switch turns the window-list polling off and on without a restart (OBS memory leak test, second suspect)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "file switches for the window list, the periodic reads and all periodic OBS requests"
+        },
+        {
+          "id": "stream-no-polling-1",
+          "title": "Stream control: no automatic OBS checks; black check, auto-heal and timer polling removed, window list and state read on events and commands only",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "removing timer-driven OBS requests, black check and test switches"
         }
       ]
     },
