@@ -21,7 +21,7 @@ import { COMPARE, CONDITION_ROWS, scheduleWindow } from './schedule-window.ts';
 import { pickSignal, takeWire } from './wire.ts';
 import type { Player } from '../player.ts';
 
-export const PLATFORM_GO = { name: 'platform_go', version: 17 } as const;
+export const PLATFORM_GO = { name: 'platform_go', version: 18 } as const;
 /** A plan with facts and latest times over both planets is some 15 conditions, 3 s each, twice that on a loaded machine. */
 export const GO_SECONDS = 180;
 /** A turret with fewer magazines than this keeps the platform from departing. */
@@ -1255,7 +1255,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (loss.length) res.note = say(res.note ?? '', replacedWords(loss));
       return;
     }
-    if (unknown && ship && !gamble) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}; ${gambleOnly}`);
+    if (unknown && ship && !gamble && !(o.start === false && first.every((p) => s.stops.some((x) => x.planet === p)))) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}; ${gambleOnly}`);
     if (turned) refuse(`${turned}. Nothing was changed`);
     const doneAlready = (): void => {
       const next = s.stops[(i + 1) % s.stops.length].planet;

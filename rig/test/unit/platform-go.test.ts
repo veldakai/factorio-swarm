@@ -653,6 +653,17 @@ test('a refusal for a hurt thruster of a ship on automatic says that its plan ma
   assert.equal(f.s.automatic, true);
 });
 
+test('pausing the plan a ship has is not refused for an unproven planet in it; a new one still is', async () => {
+  const stops: FakeStop[] = [{ ...BOTH[1], planet: 'gleba' }, BOTH[0]], make = () => fake({ thruster: CARGO, places: ALL_THREE.concat('gleba', 'aquilo'), stops, automatic: true, fullTank: true, hub: 900 });
+  const f = make(), r = await platformGo(f.h, { stops: [GLEBA, NAUVIS], start: false });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(f.s.automatic, false);
+  const g = make(), no = await platformGo(g.h, { stops: [{ planet: 'aquilo', wait_seconds: 30 }, NAUVIS], start: false });
+  assert.equal(no.ok, false);
+  assert.match(no.reason!, /never to aquilo/);
+  assert.deepEqual([g.s.history, g.s.automatic], [[], true]);
+});
+
 const ALL_THREE = ['nauvis', 'vulcanus', 'fulgora'], FULGORA: Stop = { planet: 'fulgora', wait_seconds: 600 };
 const few: Cond = { type: 'item_count', mode: 'or', item: MAG, sign: '≤', count: 440 };
 /** A stop over Fulgora as the tool sets it. */
