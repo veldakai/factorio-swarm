@@ -306,7 +306,7 @@ test('a taken last tile names another end that has a way: a free port, the tile 
   const w = world();
   w.machines.push({ name: 'chemical-plant', x0: 20, y0: -1, x1: 22, y1: 1, conns: [{ at: P(19, 0), fluid: 'water' }] });
   const port = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
-  assert.match((port as any).reason, /the last tile 21,0 is taken.*Call again with to_x 19.5, to_y 0.5: a free port of the chemical-plant \(water\), and there is a way to it/);
+  assert.match((port as any).reason, /the last tile 21,0 is taken.*Next: call route_pipe with to_x 19.5, to_y 0.5 \(a free port of the chemical-plant \(water\): there is a way to it\)$/);
   w.pipes('water', P(0, 20), P(21, 20));
   const join = await layPipe(w.h, { from: P(0, 20), to: P(21, 20), dryRun: true });
   assert.ok(join.ok, 'a standing pipe of the same water is ended on: ' + JSON.stringify(join));
@@ -314,14 +314,14 @@ test('a taken last tile names another end that has a way: a free port, the tile 
   w.pipes('heavy-oil', P(21, 40));
   const other = await layPipe(w.h, { from: P(0, 40), to: P(21, 40), dryRun: true });
   assert.match((other as any).reason, /the last tile 21,40 holds heavy-oil, this line carries water: never joined/);
-  assert.doesNotMatch((other as any).reason, /Call again/);
+  assert.doesNotMatch((other as any).reason, /with to_x/);
 });
 
 test('a taken pipe-to-ground names only the tile at its mouth', async () => {
   const w = world();
   w.at.set('21,0', { name: 'pipe-to-ground', d: 4, fluid: 'water' });
   const r = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
-  assert.match((r as any).reason, /Call again with to_x 22.5, to_y 0.5: /);
+  assert.match((r as any).reason, /Next: call route_pipe with to_x 22.5, to_y 0.5 /);
 });
 
 test('another end is never of another fluid: a nearer port, a tile a foreign pipe feeds', async () => {
@@ -331,13 +331,34 @@ test('another end is never of another fluid: a nearer port, a tile a foreign pip
   w.machines.push({ name: 'chemical-plant', x0: 20, y0: -1, x1: 22, y1: 1, conns: [{ at: P(19, 0), fluid: 'heavy-oil' }, { at: P(23, 0), fluid: 'water' }] });
   w.pipes('water', P(19, -1));
   const port = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
-  assert.match((port as any).reason, /Call again with to_x 23.5, to_y 0.5: a free port of the chemical-plant \(water\)/);
+  assert.match((port as any).reason, /Next: call route_pipe with to_x 23.5, to_y 0.5 \(a free port of the chemical-plant \(water\)/);
   // a pipe-to-ground has one tile to offer, its mouth to the west
   w.at.set('21,40', { name: 'pipe-to-ground', d: 12, fluid: 'water' });
   w.pipes('heavy-oil', P(19, 40));
   const fed = await layPipe(w.h, { from: P(0, 40), to: P(21, 40), dryRun: true });
   assert.match((fed as any).reason, /the last tile 21,40 is taken/);
   assert.doesNotMatch((fed as any).reason, /to_x 20.5, to_y 40.5/);
+});
+
+test('a same-fluid pipe on the end tile that is joined: the next call names the fluid, and it succeeds', async () => {
+  const w = world();
+  w.pipes('water', P(0, 0), P(21, 0), P(22, 0));
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
+  assert.equal((r as any).reason, 'the pipe on the last tile 21,0 is joined to the pipe at 22,0: never joined. Next: call route_pipe with the same ends and fluid "water": it ends on that pipe');
+  const again = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), fluid: 'water', dryRun: true });
+  assert.ok(again.ok, JSON.stringify(again));
+});
+
+test('a machine on the end tile: a blocked port names the one piece to lift, a port with its pipe is ended on', async () => {
+  const w = world();
+  w.machines.push({ name: 'chemical-plant', x0: 20, y0: -1, x1: 22, y1: 1, conns: [{ at: P(19, 0), fluid: 'water' }] });
+  w.walls.add('19,0');
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
+  assert.equal((r as any).reason, 'the last tile 21,0 is taken; in the way: chemical-plant at 21,0. Its port at 19,0 is blocked by the medium-electric-pole at 19,0. Next: pick up the medium-electric-pole at 19,0 (pick_up_entity), then call route_pipe with the same ends');
+  w.walls.delete('19,0');
+  w.pipes('water', P(0, 0), P(19, 0));
+  const piped = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
+  assert.match((piped as any).reason, /Next: call route_pipe with to_x 19.5, to_y 0.5 and fluid "water": /);
 });
 
 // ---------- a fluid named: standing lines of it are tapped and extended ----------

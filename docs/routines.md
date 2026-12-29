@@ -15,7 +15,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 8 | working; unit and live tests pass (see below) |
 | `long_belt` | 3 | working; unit tests pass and live runs over 1000 tiles of natural ground (see [long_belt](#long_belt)) |
-| `route_pipe` | 7 | working; unit and live tests pass (see below) |
+| `route_pipe` | 8 | working; unit and live tests pass (see below) |
 | `build_smelter` | 3 | working; unit and live tests pass (see below) |
 | `build_mine` | 4 | working with electric drills (unit and one live test); big drills: unit tests only, not yet built in a game (see below) |
 | `move_drills` | 2 | working (`build_mine` with `move_empty`); unit and live tests pass on Nauvis and Vulcanus (2.1.28); see [move_drills](#move_drills) |
@@ -537,6 +537,17 @@ fluid:
 
 Without `fluid`, a refusal whose named pieces all hold one fluid says to call again with it.
 
+A refusal for an end tile ends with one next call:
+
+| End tile | Next call |
+|---|---|
+| Taken, another end has a way | `to_x`, `to_y` (or `from_`) of a free machine port or a free tile beside it |
+| Machine whose port has its pipe already | That pipe's tile, with `fluid` |
+| Machine whose port is blocked | Pick up the named piece, or (another fluid there) use another machine's port |
+| Nothing beside it has a way | Pick up the piece on the tile |
+| Joined pipe holding the same fluid, `fluid` not given | The same ends with `fluid` |
+| Any other joined pipe | Pick up that pipe, then the same ends |
+
 Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 
 | Rule | Why |
@@ -544,7 +555,7 @@ Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 | Pipe-to-ground pairs at their full reach (10 tiles end to end, read from the prototype); single pipes at both ends and at corners | Few pieces, and one can walk over it |
 | No plain pipe beside anything with a fluid box, except at the two ends. A pipe-to-ground may stand there, since it joins only at its mouth | Pipes join every neighbour by themselves; so a row of foreign pipes is crossed by one pair |
 | An end tile beside another fluid's pipe or port gets a pipe-to-ground, its mouth to what it joins. An end also gets one when there is no way with a single pipe there | A plain pipe would join both |
-| No way: the reason names the tile nearest the goal that stopped the search and what stands on or beside it | So the agent can act on it. A taken end names another end with a way |
+| No way: the reason names the tile nearest the goal that stopped the search and what stands on or beside it | So the agent can act on it. A taken end names one next call (above) |
 | Never under a standing pipe-to-ground on the same axis | It would pair with the wrong end |
 | A pair is built whole: an end whose other end could not be built is taken up again (`taken_up`). After a call that was cut off the next call does it. Only one this player placed (last user in the tooltip); a teammate's stays and is named when there is no other way | Nothing goes on from a lone end |
 | Not begun when a part still to be built lies in the area of a living demolisher (`route_belt` too), also on a remembered path | Half a line up to its edge helps nobody |

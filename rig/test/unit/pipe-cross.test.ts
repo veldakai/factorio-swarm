@@ -107,7 +107,7 @@ test('a boxed-in goal: the answer names the tile and what stands there, and that
 test('an end that is taken says by what, and a dry run lists its tunnels', async () => {
   const taken = world(new Map(), new Map([['0,-8', 'roboport']]), P(0, 0));
   const r = await layPipe(taken.h, { from: P(0, 0), to: P(0, -8), dryRun: true });
-  assert.ok(!r.ok && /the last tile 0,-8 is taken; in the way: roboport at 0,-8\. No pipe-to-ground was tried: an end tile must be free/.test(r.reason), JSON.stringify(r));
+  assert.ok(!r.ok && /the last tile 0,-8 is taken; in the way: roboport at 0,-8\. Next: /.test(r.reason), JSON.stringify(r));
   const d = await layPipe(world(new Map(rowOf(-4, 'water')), new Map(), P(0, 0)).h, { from: P(0, 0), to: P(0, -8), dryRun: true });
   assert.ok(d.ok && d.tunnels?.length === 1 && /^0,-\d to 0,-\d$/.test(d.tunnels[0]!), JSON.stringify(d));
 });
@@ -131,7 +131,7 @@ const onStub = async (more: [string, Pipe][] = [], plants: Parameters<typeof wor
   const w = world(new Map([['0,-8', { fluid: '' }], ...more]), new Map(), P(0, 0), plants);
   return { w, r: await layPipe(w.h, { from: P(0, 0), to: P(0, -8), build: w.build }) };
 };
-const NEVER = 'never joined. Take the stub up and call again, or end on another tile';
+const NEVER = 'never joined. Next: pick up the pipe at 0,-8 (pick_up_entity), then call route_pipe with the same ends';
 
 test('a lone empty stub at a port of the line fluid, or of none, is joined', async () => {
   for (const fluid of ['electrolyte', '']) {
@@ -166,7 +166,7 @@ test('with no remembered path, a start pipe that is all the line there is must b
   const w = world(new Map([['0,0', { fluid: '' }]]), new Map(), P(0, 0), [{ at: P(1, 0), port: P(0, 0), fluid: '', name: 'storage-tank' }]);
   const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -8), build: w.build });
   assert.ok(!r.ok, JSON.stringify(r));
-  assert.equal(r.reason, `the pipe on the first tile 0,0 is joined to the storage-tank at 1,0: ${NEVER}`);
+  assert.equal(r.reason, `the pipe on the first tile 0,0 is joined to the storage-tank at 1,0: ${NEVER.replace('0,-8', '0,0')}`);
   assert.equal(w.own.size, 0);
 });
 
