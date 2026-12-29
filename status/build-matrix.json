@@ -3921,6 +3921,13 @@
           "state": "done",
           "changed": "2026-12-29",
           "note": "review fixes: docs, playbook and tests agree with gleba in proven"
+        },
+        {
+          "id": "wire-on-platform-1",
+          "title": "wire tool reaches own space platforms from remote view: wire and enable condition for an inserter against the hub",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "platform input for the wire tool"
         }
       ]
     },

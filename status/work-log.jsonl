@@ -2278,3 +2278,4 @@
 {"at":"2026-12-29T10:06:05.190Z","item":"stream-no-polling-1","phase":"build","agent":"stream-engineer","model":"claude-opus-5-6","note":"removing timer-driven OBS requests, black check and test switches"}
 {"at":"2026-12-29T10:28:21.499Z","item":"stream-no-polling-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of no-timer OBS control"}
 {"at":"2026-12-29T10:31:27.857Z","item":"stream-no-polling-1","phase":"fix","agent":"stream-engineer","model":"claude-opus-5-6","note":"slow or failed local reads keep the last known answer"}
+{"at":"2026-12-29T10:46:49.298Z","item":"wire-on-platform-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"platform input for the wire tool"}
