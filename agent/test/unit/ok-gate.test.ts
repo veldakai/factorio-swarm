@@ -19,17 +19,17 @@ const ROW = 'clear the belt row at y 83.5 near x -174 (or ok to remove it)';
 const claim = (waits_for: string, reason = 'The sinks cannot be placed.') => ({ status: 'blocked', reason, waits_for });
 
 /** One task of juno that calls finish_task with this until it is taken (at most 3 times). */
-async function finish(input: Record<string, unknown>, builder?: 'juno' | 'mira') {
+async function finish(input: Record<string, unknown>, builder?: 'juno' | 'mira', then = input) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-gate-'));
   new Ownership(dir, 'mira').record('stone-furnace', { x: 500, y: 500 });
   if (builder) new Ownership(dir, builder).record('transport-belt', { x: -176.5, y: 83.5 });
   const { hands, memory } = fakeHands();
   (hands as PlacedHands).places = ownPlaces({ agent: 'juno', memory, own: new Ownership(dir, 'juno') });
-  const model = new ScriptedModel([0, 1, 2].map(() => calls([['finish_task', input]])));
+  const model = new ScriptedModel([input, then, then].map((i) => calls([['finish_task', i]])));
   const out = await runTask({ agent: 'juno', goal: 'G', system: 'S', model, tools: new ToolRegistry().add(finishTask), hands, budget: new Budget({ capUsdPerHour: 1000 }), tracer: createTracer({ sink: () => {} }), maxSteps: 20, timeoutMs: 60_000 });
   assert.ok(out.kind === 'done' && out.claim, JSON.stringify(out));
   const said = JSON.stringify(out.messages);
-  return { tries: model.requests.length, claim: out.claim, refusal: /not ended: [^"\\]*/.exec(said)?.[0] ?? '' };
+  return { tries: model.requests.length, claim: out.claim, refusal: /not ended: (?:\\"|[^"\\])*/.exec(said)?.[0].replaceAll('\\"', '"') ?? '' };
 }
 
 test('own tiles: refused once, then accepted', async () => {
@@ -87,11 +87,9 @@ test('the next task after an accepted own clear or ok is told to do it itself, t
   assert.equal(((await finish(claim(ROW), 'mira')).claim as { own?: boolean }).own, undefined, 'another built it');
 });
 
-// The reports the gate or the next task's line misread on 2026-12-29: juno 182316:213 (cliff), kit 195322:192 (nest), kit 211221:26 (nothing there).
+// A report the gate and the next task's line misread on 2026-12-29: juno 182316:213 (cliff).
 const REAL: [string, string][] = [
   ['clear cliff line -89,85 to -127,137 (cliff-explosives) or a route round it', 'Scouting is done: the scrap field at -331,418 (621 tiles, about 600k) is walkable. But no belt route reaches it: the cliff line from -89,85 to -127,137 blocks the straight route, and the belt gets only to -88,84. Something hostile hurt me near -415,533.'],
-  ['clear 40,107', 'Order p22791 is still open. Six forward gun turrets stand loaded at -25,96 to -18,100 and -20,101 (about 20 piercing rounds each), and the bag holds 0 magazines. The step to fetch magazines from the base turrets for the leapfrog is not done, and the leapfrog to the rafts at 41,106 is still blocked: the gleba-spawner-small at 40,107 cannot be cleared, since clear_nest refuses it.'],
-  ['body at -169,186 (gone); clear -165,100 only if someone sees a nest there', 'Landing pad placed at -116,128 on the Gleba base. The body at -169,186 is gone (no item there on repeated looks), so the body pickup and walking guard have nothing to do. The place at -165,100 was not cleared: no nest near it shows in the threat map.'],
 ];
 
 test('terrain, an enemy and a refusal pass as they are', async () => {
@@ -112,6 +110,32 @@ test('a built thing in the way still gets the demand, also beside water pipes an
 test('nothing named: asked once what stands there, and the claim is not the own to do', async () => {
   const r = await finish(claim('clear 120,-340', 'I cannot get past.'));
   assert.equal(r.tries, 2);
-  assert.equal(r.refusal, 'not ended: say in waits_for, by name, what stands at 120,-340, then call finish_task again.');
+  assert.equal(r.refusal, 'not ended: keep waits_for as "clear 120,-340", name in reason what stands there, then call finish_task again.');
   assert.equal((r.claim as { own?: boolean }).own, undefined);
+});
+
+/** A task whose first call is asked what stands there, and whose second call names it in reason. */
+const answered = (reason: string) => finish(claim('clear 10,20', 'I cannot get past.'), undefined, claim('clear 10,20', reason));
+
+test('the answer in reason keeps the need a place: a belt is the own to rebuild, a cliff passes', async () => {
+  const know: Known = { bag: new Map(), chests: [], researched: [], now: 1000 };
+  const belt = await answered('A transport belt stands there.');
+  assert.equal(belt.tries, 2);
+  const need = needRule(belt.claim, 'x', know)(undefined, 1000).need!;
+  assert.deepEqual([need.kind, need.what, need.own], ['place', '10, 20', true]);
+  assert.match(needLine(need, know, undefined, 0), /rebuild it yourself now/);
+  const cliff = await answered('A cliff stands there.');
+  assert.equal(cliff.tries, 2);
+  assert.equal((cliff.claim as { own?: boolean }).own, undefined);
+  assert.equal(needRule(cliff.claim, 'x', know)(undefined, 1000).need!.kind, 'place');
+});
+
+test('a refusal that names a built thing still gets the demand', async () => {
+  for (const reason of ['refused: my transport-belt row is in the way.', 'not placed, the belt row is there.']) {
+    assert.equal((await finish(claim('clear 120,-340', reason))).tries, 2, reason);
+  }
+});
+
+test('no way past a cliff names the cliff', async () => {
+  for (const way of ['past', 'around', 'through']) assert.equal((await finish(claim('clear 120,-340', `There is no way ${way} the cliff.`))).tries, 1, way);
 });

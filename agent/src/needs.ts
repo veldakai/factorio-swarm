@@ -64,11 +64,14 @@ const TERRAIN = 'water(?![\\s-]+(?:pipes?|pumps?|line|tank|supply))|wetlands?|la
 const REFUSAL = /\b(?:refus(?:es|ed|ing|al)|rejects|rejected|no way for|not placed)\b/i;
 const NATURAL = new RegExp(`\\b(?:${ENEMY}|${TERRAIN})\\b`, 'i');
 /** "no nest", "not a single biter", "no entity or cliff": names none. */
-const DENIED = new RegExp(`\\b(?:no|not|without)\\b(?:[ -]+[\\w-]+){0,3}?[ -]+(?:${ENEMY}|${TERRAIN})\\b`, 'gi');
+const DENIED = new RegExp(`\\b(?:no(?![ -]+way[ -]+(?:past|around|round|through)\\b)|not|without)\\b(?:[ -]+[\\w-]+){0,3}?[ -]+(?:${ENEMY}|${TERRAIN})\\b`, 'gi');
 /** The stated blocker is nothing somebody could have built: the report is taken as it is. */
-const notBuilt = (text: string): boolean => REFUSAL.test(text) || NATURAL.test(text.replace(DENIED, ' '));
-/** Words for what a player or an agent builds. With none of them the gate asks what stands there instead of ordering a rebuild. */
-const BUILDS = /\b(?:belts?|pipes?|inserters?|splitters?|undergrounds?|machines?|assemblers?|chests?|furnaces?|drills?|pumps?|pumpjacks?|poles?|substations?|roboports?|turrets?|walls?|gates?|rails?|tracks?|stations?|stops?|signals?|boilers?|engines?|turbines?|panels?|accumulators?|reactors?|exchangers?|labs?|silos?|pads?|plants?|recyclers?|sinks?|foundr(?:y|ies)|refiner(?:y|ies)|beacons?|radars?|lamps?|towers?|biochambers?|tanks?|lines?|rows?|builds?|built)\b/i;
+const notBuilt = (text: string): boolean => (REFUSAL.test(text) && !ENTITY.test(text)) || NATURAL.test(text.replace(DENIED, ' '));
+/** Names of what a player or an agent builds: a refusal text that names one is judged as that thing in the way. */
+const ENTITIES = 'belts?|pipes?|inserters?|splitters?|undergrounds?|machines?|assemblers?|chests?|furnaces?|drills?|pumps?|pumpjacks?|poles?|substations?|roboports?|turrets?|walls?|gates?|rails?|tracks?|stations?|stops?|signals?|boilers?|engines?|turbines?|panels?|accumulators?|reactors?|exchangers?|labs?|silos?|pads?|plants?|recyclers?|sinks?|foundr(?:y|ies)|refiner(?:y|ies)|beacons?|radars?|lamps?|towers?|biochambers?|tanks?';
+const ENTITY = new RegExp(`\\b(?:${ENTITIES})\\b`, 'i');
+/** Words for what is built. With none of them the gate asks what stands there instead of ordering a rebuild. */
+const BUILDS = new RegExp(`\\b(?:${ENTITIES}|lines?|rows?|builds?|built)\\b`, 'i');
 const OWN = 'If a human player built it, say so and ask; otherwise take up, move or rebuild it yourself now: you need no ok for your own build.';
 /** A record this near a named spot counts as built there (tiles). */
 const BUILT_TILES = 4;
@@ -107,7 +110,7 @@ export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegist
     }
     if (refused || used > maxSteps - LAST_STEPS) return undefined;
     refused = true;
-    if (ask) return `not ended: say in waits_for, by name, what stands ${at}, then call finish_task again.`;
+    if (ask) return `not ended: keep waits_for as "clear ${spots.slice(0, 3).map((p) => `${p.x},${p.y}`).join(' and ')}", name in reason what stands there, then call finish_task again.`;
     return `not ended: nobody else is on record ${at}. ${OWN}`;
   };
   const tools = Object.create(reg) as ToolRegistry; // the registry itself, its specs as they are; only running passes through here
