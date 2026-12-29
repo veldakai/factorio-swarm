@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parseTree, scheduleList, scheduleNumber, schedulePane, schedulePart, type SchedulePart } from '../../src/layout.ts';
 import { readLayout, shipOf, type Layout } from '../../src/routines/platform-layout.ts';
 import { inputStop, stoppable } from '../../src/cancel.ts';
-import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, conditionLoss, lossRefusal, templateConditions, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, type GoOptions, type Wires, gunsUse, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop, notAboard, LAUNCHED_TICKS, LOSE_SHIP, legsToLoad } from '../../src/routines/platform-go.ts';
+import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, conditionLoss, lossRefusal, templateConditions, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, standsAs, type GoOptions, type Wires, gunsUse, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop, notAboard, LAUNCHED_TICKS, LOSE_SHIP, legsToLoad } from '../../src/routines/platform-go.ts';
 
 const SHIPS = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ships-')), 'ships.json');
 process.env.FSWARM_SHIPS_FILE = SHIPS;
@@ -2000,10 +2000,10 @@ const WRITTEN: Stop[] = [
   { planet: 'nauvis', bound: 2376, wait_seconds: 120, item: 'processing-unit', count: 300, magazines: 841, counts: [{ item: 'calcite', sign: '=', count: 0 }, { item: 'plastic-bar', sign: '≥', count: 1000 }] },
 ];
 
-const WHO = { by: 'mira', at: new Date(2026, 11, 28, 5, 7).getTime() }, tuned = () => WHO;
+const WHO = { by: 'mira', at: Date.UTC(2026, 11, 28, 14, 53) }, tuned = () => WHO;
 const STOPS: Stop[] = [{ planet: 'vulcanus', wait_seconds: 1200, item: MAG, count: 400 }, { planet: 'nauvis', wait_seconds: 120 }];
 const ship = () => fake({ stops: structuredClone(TUNED) as never, at: 'vulcanus' });
-test('the real schedules: what platform_go would have taken from the tuned one is named, up to four, with the three ways on', () => {
+test('the real schedules: what platform_go would have taken from the tuned one is named, up to four, with one next call', () => {
   assert.deepEqual(templateConditions(WRITTEN[0]).map((c) => [c.ticks ?? c.item, c.sign, c.count].filter((x) => x !== undefined).join(' ')),
     ['72000', `${MAG} ≥ 400`, `${MAG} ≤ 440`, `${MAG} ≥ 400`, 'calcite ≥ 2000', `${MAG} ≥ 400`]);
   const loss = conditionLoss(TUNED, [WRITTEN[1], WRITTEN[0]]); // any order
@@ -2011,9 +2011,27 @@ test('the real schedules: what platform_go would have taken from the tuned one i
     `vulcanus ${MAG} ≥ 3000 would become 400`, `vulcanus ${MAG} ≤ 0 would become 440`, 'vulcanus tungsten-plate ≥ 1000 would be removed', 'vulcanus calcite ≥ 1000 would become 2000',
     `nauvis ${MAG} ≥ 400 would become 841`, `nauvis ${MAG} ≥ 300 would become 841`, 'nauvis tungsten-plate = 0 would be removed',
   ]);
-  assert.equal(lossRefusal(WHO, loss), `mira tuned this ship's wait conditions with ship_wait at 05:07; these stops would replace them: ${loss.slice(0, 4).join('; ')}; and ${loss.length - 4} more. A waiting ship leaves by itself when one group of its wait conditions is met: ship_wait look shows which condition holds it, ship_wait set changes that one. To replace the whole schedule on purpose call again with replace_schedule: true`);
-  assert.match(lossRefusal(WHO, loss, true), /changes that one\. To hold it anyway call again with replace_schedule: true$/);
-  assert.ok(lossRefusal(WHO, loss, true).length < 600);
+  const said = lossRefusal(WHO, loss);
+  assert.equal(said, `mira tuned this ship's wait conditions with ship_wait at 14:53 UTC; these stops would replace them: ${loss.slice(0, 4).join('; ')}; and ${loss.length - 4} more. To fly these stops instead, send the same call with replace_schedule true (your tuned waits are then written anew by the tool)`);
+  assert.match(lossRefusal(WHO, loss, 'stands'), /more\. The plan stands; to change one wait use ship_wait action set with stop, group, item and value \(action look numbers them\)$/);
+  assert.doesNotMatch(lossRefusal(WHO, loss, 'stands'), /replace_schedule/);
+  assert.ok(said.length < 600);
+});
+
+test('the standing plan is told from other stops: the same round with nothing that is not in it', () => {
+  assert.ok(standsAs([{ planet: 'nauvis' }, { planet: 'vulcanus', wait_seconds: 1200, item: MAG, count: 3000 }], TUNED));
+  assert.ok(!standsAs([{ planet: 'vulcanus', wait_seconds: 1200, item: MAG, count: 500 }, { planet: 'nauvis' }], TUNED));
+  assert.ok(!standsAs([{ planet: 'vulcanus', wait_seconds: 60 }, { planet: 'nauvis' }], TUNED));
+  assert.ok(!standsAs([{ planet: 'nauvis' }, { planet: 'fulgora' }, { planet: 'nauvis' }], TUNED));
+});
+
+test('the refusal names the call that fits what was asked', async () => {
+  const said = async (stops: Stop[], start: boolean, more: Partial<GoOptions> = {}, automatic = true) => (await platformGo(fake({ stops: structuredClone(TUNED) as never, at: 'vulcanus', automatic }).h, { stops, start, goAnyway: true, tuned, ...more })).reason!;
+  const same: Stop[] = [{ planet: 'vulcanus' }, { planet: 'nauvis' }];
+  assert.match(await said([{ ...STOPS[0], wait_seconds: 900 }, STOPS[1]], true), /To fly these stops instead/);
+  assert.match(await said(same, false), /The plan stands; to change one wait/);
+  assert.match(await said(same, true, {}, false), /The plan stands, paused; to start it send the same call with replace_schedule true/);
+  assert.match(await said([{ planet: 'vulcanus', wait_seconds: 2400 }], false, { hold: true }), /The plan stands; to change one wait/);
 });
 
 test('no loss: the same conditions, no plan, a condition not filled in; another planet loses the old one', () => {
@@ -2024,11 +2042,11 @@ test('no loss: the same conditions, no plan, a condition not filled in; another 
   assert.ok(conditionLoss(TUNED, [WRITTEN[0], { planet: 'fulgora' }]).includes('nauvis tungsten-plate = 0 would be removed'));
 });
 
-test('a tuned ship: stops are refused before anything changes, also as dry_run; replace_schedule writes, lists and marks it written', async () => {
-  for (const dryRun of [false, true]) {
-    const f = ship(), r = await platformGo(f.h, { stops: STOPS, start: true, goAnyway: true, tuned, dryRun });
+test('a tuned ship: stops are refused before anything changes, replace_schedule writes, lists and marks it written', async () => {
+  {
+    const f = ship(), r = await platformGo(f.h, { stops: STOPS, start: true, goAnyway: true, tuned });
     assert.equal(r.ok, false);
-    assert.match(r.reason!, /^nothing was changed: mira tuned this ship's wait conditions with ship_wait at 05:07; these stops would replace them: vulcanus firearm-magazine ≥ 3000 /);
+    assert.match(r.reason!, /^nothing was changed: mira tuned this ship's wait conditions with ship_wait at 14:53 UTC; these stops would replace them: vulcanus firearm-magazine ≥ 3000 /);
     assert.equal(r.schedule_written, undefined);
     assert.deepEqual(f.s.history, []);
     assert.deepEqual(f.s.stops, TUNED);
@@ -2039,6 +2057,17 @@ test('a tuned ship: stops are refused before anything changes, also as dry_run; 
   assert.equal(done.schedule_written, true);
   assert.notDeepEqual(all.s.stops, TUNED);
   assert.match(done.note!, /replace_schedule changes these wait conditions: vulcanus firearm-magazine ≥ 3000 /);
+});
+
+test('a dry run of new stops over tuned conditions is answered, changes nothing and says what a real call would meet', async () => {
+  const f = ship(), r = await platformGo(f.h, { stops: STOPS, start: true, goAnyway: true, tuned, dryRun: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.schedule_written, undefined);
+  assert.deepEqual(f.s.history, []);
+  assert.deepEqual(f.s.stops, TUNED);
+  assert.ok(r.min_magazines);
+  assert.match(r.note!, /without replace_schedule true a real call of this is refused: mira tuned this ship's wait conditions with ship_wait at 14:53 UTC; these stops would replace them: vulcanus /);
+  ended(f);
 });
 
 test('a stopped call is finished by the same stops only: any others are still refused over tuned conditions', async () => {

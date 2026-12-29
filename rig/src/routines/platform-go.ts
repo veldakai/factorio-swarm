@@ -574,9 +574,27 @@ export function conditionLoss(now: { planet: string; conditions: Condition[] }[]
   if (now.length) for (const s of left) added.push(...templateConditions(s).map((w) => `${s.planet} ${word(w)}${num(w)} would be added`));
   return [...lost, ...added];
 }
+/** The one next call a refusal over tuned conditions names: other stops asked for, the standing plan, or a start of that plan while paused. */
+export type Asked = 'anew' | 'stands' | 'start';
+const NEXT: Record<Asked, string> = {
+  anew: 'To fly these stops instead, send the same call with replace_schedule true (your tuned waits are then written anew by the tool)',
+  stands: 'The plan stands; to change one wait use ship_wait action set with stop, group, item and value (action look numbers them)',
+  start: 'The plan stands, paused; to start it send the same call with replace_schedule true (your tuned waits are then written anew by the tool)',
+};
+/** What was tuned, by whom and when (UTC), and what the stops of a call would take from it. */
+const tunedWords = (who: Tuned, loss: string[]): string =>
+  `${who.by} tuned this ship's wait conditions with ship_wait at ${new Date(who.at).toISOString().slice(11, 16)} UTC; these stops would replace them: ${loss.slice(0, 4).join('; ')}${loss.length > 4 ? `; and ${loss.length - 4} more` : ''}`;
 /** The answer to stops over wait conditions that were tuned with ship_wait. */
-export const lossRefusal = (who: Tuned, loss: string[], hold = false): string =>
-  `${who.by} tuned this ship's wait conditions with ship_wait at ${new Date(who.at).toTimeString().slice(0, 5)}; these stops would replace them: ${loss.slice(0, 4).join('; ')}${loss.length > 4 ? `; and ${loss.length - 4} more` : ''}. A waiting ship leaves by itself when one group of its wait conditions is met: ship_wait look shows which condition holds it, ship_wait set changes that one. ${hold ? 'To hold it anyway' : 'To replace the whole schedule on purpose'} call again with replace_schedule: true`;
+export const lossRefusal = (who: Tuned, loss: string[], asked: Asked = 'anew'): string => `${tunedWords(who, loss)}. ${NEXT[asked]}`;
+/** Whether the stops of a call are the plan that stands: the same planets in the same round, with no wait or cargo that is not in it already. */
+export function standsAs(asked: Stop[], plan: { planet: string; conditions: Condition[] }[]): boolean {
+  return asked.length === plan.length && plan.some((_, k) => asked.every((a, j) => {
+    const p = plan[(j + k) % plan.length];
+    return a.planet === p.planet
+      && (a.wait_seconds === undefined || p.conditions.some((c) => c.type === 'time' && c.ticks === a.wait_seconds! * 60))
+      && (a.item === undefined || p.conditions.some((c) => c.item === a.item && (a.count === undefined || c.count === a.count)));
+  }));
+}
 /** The stops of a call turned to begin with the one the ship stands at (i, from 0), when it asks for the same planets in the same round; else null. */
 export function sameWay(asked: Stop[], shown: Shown[], i: number): Stop[] | null {
   if (asked.length < 2 || asked.length !== shown.length) return null;
@@ -1222,9 +1240,11 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     decide();
     tuned = stops.length ? o.tuned?.(res.platform!) : undefined;
     /** What this call's stops would take from tuned conditions: nothing when it writes none, or repeats a stopped call. */
+    let stands = false;
     const loses = async (): Promise<string[]> => {
       if (!tuned || known || cut?.call === call || !flies) return [];
       const now = (await readStops(h))?.stops ?? [];
+      stands = !!o.hold || standsAs(o.stops ?? [], now);
       if (!o.hold) return conditionLoss(now, place ?? stops);
       const i = s.current - 1, p = s.stops[i];
       return p && now[i] && given[0]?.planet === p.planet ? conditionLoss([now[i]], [holdStop(p, given[0]) ?? p]) : [];
@@ -1232,11 +1252,11 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     let loss: string[] = [];
     const keep = async (): Promise<void> => {
       loss = await loses();
-      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss, o.hold)}`);
+      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss, !stands ? 'anew' : o.start && !o.hold && !s.automatic ? 'start' : 'stands')}`);
     };
     const replacedWords = (loss: string[]): string => (loss.length ? `replace_schedule changes these wait conditions: ${loss.join('; ')}` : '');
     if (o.dryRun || (!stops.length && !o.hold)) {
-      await keep();
+      loss = await loses(); // a look refuses nothing: it says what a real call would meet
       const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(now.at, leaves ? 'here' : s.automatic && now.at === null ? 'next' : '');
       const goesOn = (held: string[]): boolean => (waitsThere(s, now.at, need) && planHolds(s, ready.hub_magazines, need) && onlyHub(ready, now.at, held, stop)) || waitsFuel(ready, now.at, held, place?.[0]);
       const loose = flies && !asked.length ? say(unsafePlan(s, need, now.at), byClock(s, need, now.at)) : '';
@@ -1250,7 +1270,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       res.next = planned ? finish : !flies ? 'this platform cannot fly: name another platform' : say(blind, unknown && ship ? `${unknown}; ${gambleOnly}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
       const short = here && s.automatic && stop.item && (stock[stop.item] ?? 0) < stop.count! ? stop.item : '', asks = short && await readShip(h), why = asks ? whyWaits(asks, short) : '';
       if (why) res.note = say(res.note ?? '', why);
-      if (loss.length) res.note = say(res.note ?? '', replacedWords(loss));
+      if (loss.length) res.note = say(res.note ?? '', o.replaceSchedule ? replacedWords(loss) : `without replace_schedule true a real call of this is refused: ${tunedWords(tuned!, loss)}`);
       if (now.at !== null && s.automatic) res.note = say(res.note ?? '', hangs(now) ? 'the game shows no schedule: the plan was touched while a rocket was loaded for the ship or on its way up, and does not go on by itself. ' + (groups && below.load && wasEmptied(groups.key) ? AGAIN(s.stops.find((x) => x.planet !== now.at)?.planet) : 'The same stops with start true start it') : '') || undefined;
       res.ok = true;
       return;
