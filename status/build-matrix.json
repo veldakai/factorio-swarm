@@ -3936,6 +3936,13 @@
           "changed": "2026-12-29",
           "note": "review of go_anyway order gate",
           "loadable": false
+        },
+        {
+          "id": "ship-wait-floor-1",
+          "title": "ship_wait cannot lower or remove a stop magazine or fuel condition below what the leg needs",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "floor on ship_wait conditions"
         }
       ]
     },
