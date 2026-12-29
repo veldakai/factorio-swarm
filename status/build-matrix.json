@@ -3973,7 +3973,7 @@
           "title": "walk_to and build_ghosts: no call-again override near an own body or a pentapod nest; gun turrets loaded as they are built",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "fix review findings: covered nest places, laser cover, safe walk targets",
+          "note": "laser cover needs a look since the outage",
           "loadable": false
         }
       ]

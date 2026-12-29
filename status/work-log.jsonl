@@ -2308,3 +2308,5 @@
 {"at":"2026-12-29T17:27:20.529Z","item":"nest-override-not-near-own-death-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review part A, commit 94d81803"}
 {"at":"2026-12-29T17:27:41.652Z","item":"nest-override-not-near-own-death-1","phase":"blocked","note":"turret fix done and tested, not committed: auto mode refused the commit and land call"}
 {"at":"2026-12-29T17:29:14.304Z","item":"nest-override-not-near-own-death-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix review findings: covered nest places, laser cover, safe walk targets"}
+{"at":"2026-12-29T17:37:05.733Z","item":"nest-override-not-near-own-death-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of part A fixes 79976203"}
+{"at":"2026-12-29T17:39:40.797Z","item":"nest-override-not-near-own-death-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"laser cover needs a look since the outage"}
