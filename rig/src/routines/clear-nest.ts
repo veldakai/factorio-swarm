@@ -18,7 +18,7 @@ import { noteKinds, noteWorms, seenKinds } from '../refuge.ts';
 /** Beside every walk the screen is read this often: a cut walk stands within a second, so attackers are met in under 2 s. */
 export const LOOK_MS = 1000;
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 14 };
+export const CLEAR_NEST = { name: 'clear_nest', version: 15 };
 export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
@@ -243,10 +243,18 @@ export async function nameSpawners(b: Bridge, player: string, nests: Nest[]): Pr
 
 /** The spawners this method was built and measured on. Any other spawner has other defenders. */
 const BITER_SPAWNERS = new Set(['biter-spawner', 'spitter-spawner']);
+/** What to do about a pentapod nest (playbook gleba-base): small when every spawner there is named a small one. */
+export function pentapodAdvice(nests: Nest[]): string {
+  const spawners = nests.filter((n) => !n.worm);
+  return spawners.length && spawners.every((n) => n.name === 'gleba-spawner-small')
+    ? '4 gun-turret, 4 magazines each, 15 tiles off on dry ground; when no wriggler comes any more, fight.'
+    : 'do not go there; no laser turrets and no laser_strike against pentapods; artillery (playbook gleba-base).';
+}
+
 /** Why this is no nest for clear_nest at all: a spawner there is not a biter's or a spitter's. */
 export function notBiterNest(nests: Nest[]): string | undefined {
   const other = [...new Set(nests.filter((n) => !n.worm && n.name && !BITER_SPAWNERS.has(n.name)).map((n) => n.name!))].sort();
-  return other.length ? `clear_nest is for biter nests only (biter-spawner, spitter-spawner); ${other.join(' and ')} there, whose pentapods kill you. Small nest (gleba-spawner-small): set loaded gun turrets 15 tiles off on dry ground first, then fight. Larger: do not go near on foot; artillery, or laser_strike from far (playbook gleba-base)` : undefined;
+  return other.length ? `clear_nest is for biter nests only (biter-spawner, spitter-spawner); ${other.join(' and ')} there, whose pentapods kill you: ${pentapodAdvice(nests)}` : undefined;
 }
 
 /** The kinds among these that make clear_nest refuse every nest. */

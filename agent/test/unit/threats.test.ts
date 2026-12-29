@@ -8,6 +8,7 @@ import { evaluate, loadCharter } from '../../src/goals.ts';
 import { Turns } from '../../src/turn.ts';
 import { createTracer } from '../../src/trace.ts';
 import { noteKinds } from '../../../rig/src/refuge.ts';
+import { notePlace } from '../../../rig/src/place.ts';
 import { lookThreats, noCircle, threatLines, threatsReminder, withThreatsReminder, REMEMBER_TICKS, REMIND_TICKS } from '../../src/threats-tool.ts';
 import type { Hands } from '../../src/tools.ts';
 
@@ -172,4 +173,17 @@ test('once clear_nest refuses every nest, look_threats does not advise clearing 
   f.memory.remember('technologies', 'me', { researched: ['laser-turret'] }, { tick: f.st.tick, wall: Date.now() });
   Object.assign(f.hands, { self: async () => ({ position: origin, inventory: [{ name: 'tank', count: 1 }] }) });
   assert.match((await lookThreats.run(f.hands, {}) as unknown as { lines: string[] }).lines.join(' '), /call tank_nest at 210, 5/, 'a tank in the bag is at hand');
+});
+
+test('on gleba look_threats advises turrets for small spawners only, and never creep, laser turrets or laser_strike', async () => {
+  const near = { x: 200, y: 0, worm: false }, t = assess({ ...read, nests: [near] }, origin);
+  const lines = (name?: string) => threatLines(t, 320, 'defence', true, [{ ...near, ...(name ? { name } : {}) }]).join('\n');
+  assert.match(lines('gleba-spawner-small'), /^Pentapod nest at 200, 0 \(1 spawner, 0 worms\): 4 gun-turret, 4 magazines each, 15 tiles off on dry ground; when no wriggler comes any more, fight\.$/m);
+  for (const name of ['gleba-spawner', undefined]) assert.match(lines(name), /: do not go there; no laser turrets and no laser_strike against pentapods; artillery \(playbook gleba-base\)\.$/m);
+  for (const name of ['gleba-spawner-small', 'gleba-spawner']) assert.doesNotMatch(lines(name), /creep|call laser_strike|laser-turrets on/);
+  // The tool itself names them on gleba.
+  const f = fake({ nests: [near] }), bridge = (f.hands.looks as any).p.bridge, raw = bridge.raw;
+  bridge.raw = async (op: { code: string }) => (op.code.includes('A.nests') ? { ok: true, result: JSON.stringify([{ i: 1, name: 'gleba-spawner-small' }]) } : raw(op));
+  notePlace(bridge, { surface: 'gleba' });
+  assert.match((await lookThreats.run(f.hands, {}) as any).lines.join('\n'), /Pentapod nest at 200, 0 .*4 gun-turret/);
 });

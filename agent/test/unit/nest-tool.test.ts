@@ -71,7 +71,10 @@ test('a gleba spawner is refused, dry or not, with what to do instead; a biter s
   for (const name of ['gleba-spawner', 'gleba-spawner-small']) for (const dry_run of [true, false]) {
     const r = await nestTool().run(named(name), { x: 30, y: 0, max_seconds: 240, dry_run }) as any;
     assert.equal(r.ok, false, JSON.stringify(r));
-    assert.match(r.reason, new RegExp(`^not started: clear_nest is for biter nests only .*${name} there.*fight.*laser_strike`));
+    const advice = name === 'gleba-spawner-small'
+      ? '4 gun-turret, 4 magazines each, 15 tiles off on dry ground; when no wriggler comes any more, fight.'
+      : 'do not go there; no laser turrets and no laser_strike against pentapods; artillery (playbook gleba-base).';
+    assert.ok(r.reason.startsWith(`not started: clear_nest is for biter nests only (biter-spawner, spitter-spawner); ${name} there, whose pentapods kill you: ${advice}`), r.reason);
   }
   const r = await dry(named('biter-spawner'), 30);
   assert.deepEqual([r.ok, r.spawners], [true, 1], JSON.stringify(r));

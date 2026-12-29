@@ -7,11 +7,11 @@ import { nearby, tick } from '../../rig/src/senses.ts';
 import { placeNow } from '../../rig/src/place.ts';
 import { seenKinds } from '../../rig/src/refuge.ts';
 import { lasersKnown } from './losses-lasers.ts';
-import { mediumSeen, tooStrong, tooStrongKinds, MEDIUM_PIERCING, PIERCING } from '../../rig/src/routines/clear-nest.ts';
+import { mediumSeen, tooStrong, tooStrongKinds, MEDIUM_PIERCING, PIERCING, nameSpawners, pentapodAdvice } from '../../rig/src/routines/clear-nest.ts';
 import { tankAtHand } from '../../rig/src/drive.ts';
 import { FETCH_TILES } from '../../rig/src/routines/drive-to.ts';
 import { keepKinds } from './losses-nests.ts';
-import { assess, direction, forgetNests, knownTo, MAX_NESTS, readThreats, seedNests, COMPASS, type NestBase, type ThreatRead, type Threats } from '../../rig/src/threats.ts';
+import { assess, direction, forgetNests, knownTo, MAX_NESTS, readThreats, seedNests, COMPASS, LINK_TILES, type NestBase, type ThreatRead, type Threats } from '../../rig/src/threats.ts';
 import { MOST } from '../../rig/src/routines/tank-nest.ts';
 import type { Hands, Tool } from './tools.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
@@ -44,8 +44,20 @@ export function turretSpot(b: NestBase): { x: number; y: number } {
   return { x: Math.round(b.nearestMachine.x + (dx / d) * step), y: Math.round(b.nearestMachine.y + (dy / d) * step) };
 }
 
-/** lasers: laser turrets are researched, so no advice sends ammunition to a gun turret. */
-export function threatLines(t: Threats, radius: number, book = 'defence', lasers = false): string[] {
+/** The nests of one base: those linked to its nearest one, as assess() groups them. */
+function membersOf(b: NestBase, nests: ThreatRead['nests']): ThreatRead['nests'] {
+  const near = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y) <= LINK_TILES;
+  const group = [b.nearestNest], left = [...nests];
+  const found: ThreatRead['nests'] = [];
+  for (let i = 0; i < group.length; i++)
+    for (let j = left.length - 1; j >= 0; j--) if (near(group[i]!, left[j]!)) { const [n] = left.splice(j, 1); group.push(n!); found.push(n!); }
+  return found;
+}
+
+/** lasers: laser turrets are researched, so no advice sends ammunition to a gun turret. pentapods: the nests of the read with
+ *  their names, given on gleba only: no laser advice there, and the advice for a near nest is that of playbook gleba-base. */
+export function threatLines(t: Threats, radius: number, book = 'defence', lasers = false, pentapods?: ThreatRead['nests']): string[] {
+  if (pentapods) lasers = false;
   const lines: string[] = [];
   const reach = COMPASS.filter((d) => t.reach[d] !== undefined).map((d) => `${d} ${t.reach[d]}`);
   lines.push(reach.length ? `Pollution reaches from the base (tiles): ${reach.join(', ')}.` : 'No pollution on the map yet.');
@@ -69,7 +81,8 @@ export function threatLines(t: Threats, radius: number, book = 'defence', lasers
   }
   if (!threat.length) lines.push(t.bases.length ? 'No attack expected from these yet.' : `Nothing near: no nest charted within about ${radius} tiles.`);
   const small = t.bases.filter((b) => b.spawners <= SMALL.spawners && b.worms <= SMALL.worms && b.distance <= SMALL.distance).sort((a, b) => a.distance - b.distance)[0];
-  if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: ${lasers ? `call laser_strike at ${at(small.center)} with dry_run true` : 'turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat'} (playbook ${book}).`);
+  if (small && pentapods) lines.push(`Pentapod nest at ${at(small.center)} (${nestName(small)}): ${pentapodAdvice(membersOf(small, pentapods))}`);
+  else if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: ${lasers ? `call laser_strike at ${at(small.center)} with dry_run true` : 'turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat'} (playbook ${book}).`);
   lines.push('Places outside your view are as the map shows them.');
   return lines;
 }
@@ -179,7 +192,11 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
         const shown = await looks.map({ left_top: { x: from.x - radius, y: from.y - radius }, right_bottom: { x: from.x + radius, y: from.y + radius } }, { refresh: true, keepOpen: true });
         if (!shown.ok) { why = shown.reason; await h.closeMap(); if (/fit/.test(why)) continue; break; }
         const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
-        const lines = threatLines(assess(read, from), radius, book(), lasersKnown(looks.memory));
+        // on gleba the advice goes by the spawners' names; one under fog is not asked about, and counts as not small unless named before
+        const pentapods = placeNow(looks.p.bridge).surface === 'gleba'
+          ? [...await nameSpawners(looks.p.bridge, looks.p.name, read.nests.filter((n) => !n.fogged)), ...read.nests.filter((n) => n.fogged)]
+          : undefined;
+        const lines = threatLines(assess(read, from), radius, book(), lasersKnown(looks.memory), pentapods);
         const { left_top: a, right_bottom: z } = shown.value.rect;
         // a fogged nest was not seen by this look: it keeps the time of its last sighting, 0 when none is known
         const seenAt = new Map((old?.value.nests ?? []).map((n) => [`${n.x},${n.y}`, n.last ?? old!.tick]));
