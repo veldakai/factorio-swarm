@@ -3942,7 +3942,7 @@
           "title": "ship_wait cannot lower or remove a stop magazine or fuel condition below what the leg needs",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "floor on ship_wait conditions"
+          "note": "unknown ship layout keeps the Vulcanus floor; clearer refusal"
         }
       ]
     },
