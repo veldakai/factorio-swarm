@@ -3991,6 +3991,13 @@
           "note": "re-review of 026afcd1",
           "loadable": true,
           "loadableAt": "026afcd11038dd5ddcea523f1893dca32d9af362"
+        },
+        {
+          "id": "pipe-route-repeat-and-no-route-1",
+          "title": "route_pipe: an unchanged repeat of a refused call says so; no way names what blocks",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "route_pipe: mark unchanged repeats, say what surrounds a no-way end"
         }
       ]
     },
