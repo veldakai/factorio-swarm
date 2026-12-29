@@ -1,15 +1,15 @@
 // wire: a circuit wire between two own things and the enable/disable condition of one (the gesture is
 // rig/src/routines/wire.ts; the guard checks it in hands-guard.ts).
 import { actWith, wireHands } from './hands-guard.ts';
-import { GROUND_DEADLINE_SECONDS } from '../../rig/src/routines/ground-view.ts';
+import { GROUND_DEADLINE_SECONDS, GROUND_TOOL_SETTLE_MS } from '../../rig/src/routines/ground-view.ts';
 import type { Comparator } from '../../rig/src/routines/wire.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
 export const wireTool: Tool = {
   name: 'wire',
-  description: 'Lay or remove a circuit wire between two things of ours, and set "works only while ITEM < N" on the first (an inserter or machine; a chest has no condition and sends its contents by itself). item "" with count 0: leaves the condition as it is. Never toggles; says what condition stood before.',
+  description: 'Lay or remove a circuit wire between two things of ours, and set "works only while ITEM < N" on the first (an inserter or machine; a chest has no condition and sends its contents by itself, as does a platform hub). platform: wires on that space platform of ours from the ground; "" = the ground. item "" with count 0: leaves the condition as it is. Never toggles; says what condition stood before.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['name', 'x', 'y', 'to', 'to_x', 'to_y', 'color', 'remove', 'item', 'comparator', 'count', 'dry_run', 'reason'],
+    type: 'object', additionalProperties: false, required: ['name', 'x', 'y', 'to', 'to_x', 'to_y', 'color', 'remove', 'item', 'comparator', 'count', 'dry_run', 'platform', 'reason'],
     properties: {
       name: { type: 'string', description: 'From: takes the condition.' }, x: { type: 'number', description: 'From x.' }, y: { type: 'number', description: 'From y.' },
       to: { type: 'string', description: 'Other end.' }, to_x: { type: 'number', description: 'Other x.' }, to_y: { type: 'number', description: 'Other y.' },
@@ -19,11 +19,13 @@ export const wireTool: Tool = {
       comparator: { type: 'string', description: 'Condition: comparison.', enum: ['<', '>', '=', '>=', '<=', '!='] },
       count: { type: 'number', description: 'Condition: number; 0 with item "".' },
       dry_run: { type: 'boolean', description: 'true: only say what stands.' },
+      platform: { type: 'string', description: 'Space platform name; "" = the ground.' },
       reason: { type: 'string', description: 'Why, if not yours; else "".' },
     },
   },
   effect: { at: 'xy' },
   deadlineSeconds: () => GROUND_DEADLINE_SECONDS,
+  settleMs: GROUND_TOOL_SETTLE_MS,
   async run(h, i) {
     const item = i.item === undefined || i.item === '' ? undefined : String(i.item);
     if (item === undefined && i.count !== undefined && i.count !== 0) return { ok: false, reason: 'a condition needs item and count' };
@@ -33,6 +35,7 @@ export const wireTool: Tool = {
       from: { name: i.name as string, position: { x: i.x as number, y: i.y as number } },
       to: { name: i.to as string, position: { x: i.to_x as number, y: i.to_y as number } },
       color: i.color === 'green' ? 'green' as const : 'red' as const, remove: i.remove === true, dryRun: i.dry_run === true,
+      ...(i.platform ? { platform: String(i.platform) } : {}),
       ...(item !== undefined ? { condition: { item, comparator: ((i.comparator as string) || '<') as Comparator, count: i.count as number } } : {}),
     };
     try {

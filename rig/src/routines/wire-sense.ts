@@ -66,6 +66,9 @@ if a and b then
   if b.type == 'container' or b.type == 'logistic-container' then
     local cb = b.get_control_behavior()
     if cb then o.sends = cb.read_contents else o.sends = true end
+  elseif b.type == 'space-platform-hub' then
+    local cb = b.get_control_behavior()
+    if cb then o.sends = cb.read_contents else o.sends = true end
   elseif b.type == 'storage-tank' or b.type == 'constant-combinator' then o.sends = true end
 end
 return helpers.table_to_json(o)`;

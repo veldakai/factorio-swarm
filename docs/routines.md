@@ -1930,6 +1930,7 @@ machine to a buffer chest, by hand and from the map.
 | `remove` | takes this wire away; without it a wire that stands is left and the answer says `was there` |
 | `item`, `comparator`, `count` | condition of from: works only while the signal compares so; `item` "" with `count` 0: the condition stays as it is |
 | `dry_run` | only what stands: wires, condition, distance and reach |
+| `platform` | the name of an own space platform: both ends are there, and the character stays on the ground; `""` = the ground |
 
 Both windows are opened first (reach, and the look behind the answer). The wire is drawn with the
 shortcut (Alt+R, Alt+G), a click on each end; the condition is set in the window of from. The
@@ -1945,8 +1946,17 @@ stopped takes its own wire away again; a condition it had already set stays and 
 | removing the wire between a tank and a platform hub | refused: `platform_go` needs it |
 | the other colour already joins the two ends | no second wire (a chest would count twice); the condition works over the one that stands |
 
-Items only, no virtual signals. Not tried live: lamp, transport belt, tank and hub (unit test only),
-alarm in the middle (a chat stop was).
+With `platform` the call opens that platform's remote view (as [platform_build](#platform_build)
+does), opens both windows by a click there, draws the wire and sets the condition, and leaves the
+view, also when it fails or an alarm ends it. The hub is an end like a chest: it has no condition
+and sends its contents while "read contents" is ticked in its window (the game's default). When it
+is off, a call that lays or keeps a wire to the hub ticks it and says so. Claims are not asked: they
+are places on the ground. An unknown name is refused with the names there are. Proven on 2.1.28 on a
+lab copy of a save: an inserter to the hub with `iron-plate > 400`, also with "read contents" off
+beforehand. Not tried there: removal with a condition standing, an alarm in the middle.
+
+Items only, no virtual signals. Not tried live: lamp, transport belt, a tank (unit test only),
+alarm in the middle on the ground (a chat stop was).
 
 ## pad_request
 

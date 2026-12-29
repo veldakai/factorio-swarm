@@ -7,8 +7,9 @@ import { guessCell, inOrder, readItems } from '../item-filter.ts';
 import { KEYS, MOUSE } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
 import { query, type Pos } from '../senses.ts';
-import { fromHere, type GroundHands, type MapLook } from './ground-view.ts';
-import { wait } from './platform-view.ts';
+import { fromHere, GROUND_SETTLE_MS, withHands, type GroundHands, type MapLook } from './ground-view.ts';
+import { platformView, wait, type ViewResult } from './platform-view.ts';
+import type { StopReason } from '../cancel.ts';
 import { readWire, type WireState } from './wire-sense.ts';
 import type { Player } from '../player.ts';
 
@@ -16,10 +17,12 @@ export type Color = 'red' | 'green';
 export type Thing = { name: string; position: Pos };
 export type Comparator = '<' | '>' | '=' | '>=' | '<=' | '!=';
 export type Condition = { item: string; comparator: Comparator; count: number };
-export type WireOptions = { from: Thing; to: Thing; color?: Color; remove?: boolean; condition?: Condition; dryRun?: boolean };
+export type WireOptions = { from: Thing; to: Thing; color?: Color; remove?: boolean; condition?: Condition; dryRun?: boolean;
+  /** A space platform of ours to wire on, from the ground through its remote view; none: where the character stands. */ platform?: string };
 export type WireResult = {
   ok: boolean; reason?: string; next?: string;
   wire?: 'added' | 'was there' | 'removed' | 'was not there' | 'there' | 'not there';
+  platform?: string; interrupted?: StopReason;
   condition?: string; /** The condition that stood there before the call. */ was?: string; signal?: number; works?: string; distance?: number; reach?: number; wires?: unknown; note?: string;
 };
 export type WireHands = GroundHands & Pick<Player, 'bridge' | 'name' | 'window' | 'view' | 'toScreen' | 'moveMouse' | 'click' | 'tap' | 'seq' | 'type' | 'until' | 'openEntity' | 'closeGui' | 'clearCursor'>;
@@ -87,9 +90,18 @@ export function circuitCondition(t: Tree): { tick: Widget; signal: Widget; compa
   const signal = one('ChooseButton'), compare = one('agui::DropDown'), number = one('ChooseSignalOrNumberButton');
   return tick && signal && compare && number ? { tick, signal, compare, number } : null;
 }
+/** "Read contents" in the open window of a platform hub: the first tick of the circuit panel's output block, the one with the most ticks. */
+export function readContentsBox(t: Tree): Widget | null {
+  const ticks = t.widgets.filter((x) => x.cls === 'ControlCheckBox' && x.clip);
+  const block = (p: number) => ticks.filter((x) => x.parent === p);
+  const most = ticks.map((x) => block(x.parent)).sort((a, b) => b.length - a.length)[0];
+  return most && most.length > 2 ? most[0] : null;
+}
+
 /** The rows of an open drop-down list. */
 export const dropRows = (t: Tree): Widget[] | null => {
-  const list = t.widgets.find((x) => x.cls === 'agui::ListBox' && x.clip);
+  // The drop-down's list is drawn last; the remote view's list of surfaces is a ListBox too.
+  const list = t.widgets.findLast((x) => x.cls === 'agui::ListBox' && x.clip);
   return list ? descendants(t, list.i).filter((x) => x.cls === 'agui::TextButton') : null;
 };
 
@@ -194,6 +206,17 @@ async function setCondition(h: WireHands, from: Thing, to: Thing, color: Color, 
   await takes((s) => has(s, c), `the condition ${c.item} ${c.comparator} ${c.count}`);
 }
 
+/** Ticks "read contents" in the hub's window (it is on unless somebody took it off); the window is opened and closed here. */
+async function tickContents(h: WireHands, from: Thing, to: Thing, color: Color): Promise<void> {
+  const opened = await h.openEntity(to);
+  if (!opened.ok) no((opened as { reason: string }).reason);
+  const box = await h.until(async () => { const t = await readTree(h.bridge, h.window.pxPerPt); return t && readContentsBox(t); }, (x) => x !== null, 2000);
+  await h.click(centre((box.value ?? no('"read contents" did not show in the window of the hub')).rect));
+  if (!(await h.until(() => readWire(h, from, to, color), (s) => s.sends === true, 2000)).held) no('the tick of "read contents" on the hub was not taken');
+  const c = await h.closeGui();
+  if (!c.ok) no(c.reason!);
+}
+
 /** The gesture itself, with hands that open windows where the things are: beside them, or on the map. */
 async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
   const color = o.color ?? 'red';
@@ -225,13 +248,18 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
   const want = !o.remove, ends = [{ x: s.from.x, y: s.from.y }, { x: s.to.x, y: s.to.y }];
   const change = s.wired !== want;
   if (change && want && !s.reach) return { ok: false, reason: `out of wire reach: ${s.distance} tiles apart, a wire spans ${s.longest}` };
-  let added = false, failed: unknown;
+  let added = false, ticked = false, failed: unknown;
   try {
     if (change) {
       // Set before the clicks: a stop between them and the read must take the wire away too.
       added = want;
       await touch(h, ends, color);
       if (!(await h.until(read, (x) => x.wired === want, 2000)).held) no(want ? 'the wire did not appear' : 'the wire is still there');
+    }
+    // A hub that does not send its contents would leave every condition reading 0. A tank's wire feeds the hub, so it needs no tick.
+    if (!o.remove && s.to.type === 'space-platform-hub' && s.from.type !== 'storage-tank' && (await read()).sends === false) {
+      await tickContents(h, o.from, o.to, color);
+      ticked = true;
     }
     if (o.condition) {
       if (!has(await read(), o.condition)) await setCondition(h, o.from, o.to, color, o.condition);
@@ -240,7 +268,8 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
     }
     await wait(150); // the status follows a few ticks later
     s = await read();
-    return told(report(s, o.to, change ? (want ? 'added' : 'removed') : want ? 'was there' : 'was not there'), differs ? `replaced the condition that stood there: ${was}` : undefined);
+    const said = [differs ? `replaced the condition that stood there: ${was}` : '', ticked ? '"read contents" was off on the hub and is ticked now' : ''].filter(Boolean).join('; ');
+    return told(report(s, o.to, change ? (want ? 'added' : 'removed') : want ? 'was there' : 'was not there'), said || undefined);
   } catch (e) {
     failed = e;
     let left = '';
@@ -258,6 +287,38 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
   }
 }
 
-/** Wires two things, or takes the wire away, and sets the condition of from. In reach by hand, else from the map. */
+/** How long a call on a platform may last. */
+const PLATFORM_SECONDS = 90;
+const HUB = 'space-platform-hub';
+
+/** The same gesture in the remote view of a platform: its windows are opened by a click there, after the thing is under the mouse. */
+async function onPlatform(h: WireHands, o: WireOptions): Promise<WireResult> {
+  const res: ViewResult = { ok: false }, view = platformView(h, res);
+  let got: WireResult | undefined;
+  const closeGui = async () => (await view.shut() ? { ok: true as const } : { ok: false as const, reason: 'the window did not close' });
+  // Also used to put things back after a stop: only waits that go on in a cleanup.
+  const openEntity = async (t: Thing) => {
+    const bad = (reason: string) => ({ ok: false as const, reason });
+    if (!await view.shut()) return bad('a window in the remote view did not close');
+    const at = await view.pointOf(t.position);
+    await h.moveMouse(at);
+    // One hub to a platform: any place of it will do.
+    const here = (name: string | null | undefined, p: Pos | undefined) => name === t.name && !!p && (t.name === HUB || Math.hypot(p.x - t.position.x, p.y - t.position.y) < 0.2);
+    if (!(await h.until(view.screen, (s) => here(s.selected, s.at), 800)).held) return bad(`the mouse finds no ${t.name} at ${t.position.x}, ${t.position.y} on the platform: look there with platform_build, dry_run true`);
+    await h.click(at);
+    const w = (await h.until(() => h.opened(), (x) => x !== null, 1500)).value;
+    return w && here(w.name, w.position) ? { ok: true as const, opened: w } : bad(w ? `the window of ${w.name} opened instead of ${t.name}` : `the window of ${t.name} did not open`);
+  };
+  // From the character's own screen: a window or a thing in the hand would take the clicks meant for the platform.
+  for (const step of [() => h.closeGui(), () => h.closeMap(), () => h.clearCursor()]) { const s = await step(); if (!s.ok) return { ok: false, reason: s.reason }; }
+  await view.run(async () => {
+    await view.enter(o.platform);
+    got = await work(withHands(h, { openEntity, closeGui } as Partial<Record<keyof WireHands, unknown>>), o);
+  }, PLATFORM_SECONDS, GROUND_SETTLE_MS);
+  const more = { ...(res.platform ? { platform: res.platform } : {}), ...(res.next ? { next: res.next } : {}), ...(res.interrupted ? { interrupted: res.interrupted } : {}) };
+  return got ? { ...got, ...(!got.ok && res.interrupted ? { reason: `${res.reason}; ${got.reason}` } : {}), ...more } : { ok: false, reason: res.reason, ...more };
+}
+
+/** Wires two things, or takes the wire away, and sets the condition of from. On the ground: in reach by hand, else from the map. */
 export const wireThings = (h: WireHands, looks: MapLook | undefined, o: WireOptions): Promise<WireResult> =>
-  fromHere(h, looks, o.from, (x) => work(x, o));
+  (o.platform ? onPlatform(h, o) : fromHere(h, looks, o.from, (x) => work(x, o)));

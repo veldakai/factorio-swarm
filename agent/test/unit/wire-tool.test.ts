@@ -11,7 +11,7 @@ import { Ownership } from '../../src/ownership.ts';
 import { validateInput } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 
-const input = (over: Record<string, unknown> = {}) => ({ name: 'inserter', x: 2.5, y: 0.5, to: 'buffer-chest', to_x: 3.5, to_y: 0.5, color: 'red', remove: false, item: '', comparator: '<', count: 0, dry_run: false, reason: '', ...over });
+const input = (over: Record<string, unknown> = {}) => ({ name: 'inserter', x: 2.5, y: 0.5, to: 'buffer-chest', to_x: 3.5, to_y: 0.5, color: 'red', remove: false, item: '', comparator: '<', count: 0, dry_run: false, platform: '', reason: '', ...over });
 const OLD = { on: true, item: 'iron-plate', comparator: '<', count: 50 };
 
 /** The circuit part of an open window, as the gui read gives it: class, x, y, w, h, depth, index, parent. */
@@ -115,6 +115,13 @@ test('a claim of another agent at the far end refuses the wire', async () => {
   // Only the far end lies in the claim (and its margin must not reach the near one).
   const res = await run(r.h, { x: -20.5, to_x: 5.5 });
   assert.deepEqual([res.ok, res.refused, r.clicks()], [false, true, 0]);
+});
+
+test('a wire on a platform is not judged by claims on the ground, and hands that may only read still refuse it', async () => {
+  const r = rig();
+  await r.board.claimArea('pax', { x1: 0, y1: 0, x2: 8, y2: 3 }, 'smelting');
+  assert.notEqual((await run(r.h, { platform: 'one' })).refused, true);
+  assert.equal((await run(readOnlyHands(rig().f.hands), { platform: 'one' })).refused, true);
 });
 
 test("a teammate's thing at the far end: one chat line and one record name both ends", async () => {

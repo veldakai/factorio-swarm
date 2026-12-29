@@ -379,6 +379,8 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     // A wire has two ends: each is judged, and one line and one record name both.
     const wire = async (w: WireOptions) => {
       await flushNotice();
+      // Claims and the ownership ledger know places on the ground only; a platform is the team's, as for platform_build.
+      if (w.platform) return wireFromHere(raw as Hands, w);
       const ends = [w.from, w.to];
       let after: ((r?: any) => Promise<void>) | undefined;
       // A teammate's end first: the record's owner is theirs.
