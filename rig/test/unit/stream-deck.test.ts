@@ -11,7 +11,7 @@ import { connectWs } from '../../../stream/streamdeck/com.factorio-swarm.stream.
 import { startControl, type Command } from '../../src/stream/control.ts';
 import { frame, parseFrames } from './fake-obs.ts';
 
-const S: State = { obs: { connected: true, onAir: 'Focus' }, layout: { focus: 'kit', strip: true, labels: false, owner: true }, slots: ['mira', 'kit', null, null], feeds: [{ name: 'mira', state: 'black' }, { name: 'kit', state: 'live' }, { name: 'owner', state: 'down' }] };
+const S: State = { obs: { connected: true, onAir: 'Focus' }, layout: { focus: 'kit', strip: true, labels: false, owner: true }, slots: ['mira', 'kit', null, null], feeds: [{ name: 'mira', state: 'down' }, { name: 'kit', state: 'live' }, { name: 'owner', state: 'down' }] };
 
 test('keys: every role sends the right command', () => {
   assert.deepEqual(ROLES.map((r) => commandFor(r, S)), [
@@ -20,8 +20,8 @@ test('keys: every role sends the right command', () => {
   ]);
 });
 
-test('keys: faces show the agent name, the scene on air, dim empty slots, a red mark for a black feed, and OBS off', () => {
-  assert.deepEqual(faceFor('focus-1', S), { title: 'mira', sub: '', on: false, dim: false, red: true });
+test('keys: faces show the agent name, the scene on air, dim empty slots, a feed that is down, and OBS off', () => {
+  assert.deepEqual(faceFor('focus-1', S), { title: 'mira', sub: 'offline', on: false, dim: false, red: false });
   assert.equal(faceFor('focus-2', S).on, true, 'the focused agent in the Focus scene is highlighted');
   assert.deepEqual(faceFor('focus-3', S), { title: 'empty', sub: '', on: false, dim: true, red: false });
   assert.equal(faceFor('overview', S).on, false);
@@ -31,7 +31,7 @@ test('keys: faces show the agent name, the scene on air, dim empty slots, a red 
   assert.equal(faceFor('focus-owner', { ...S, layout: { ...S.layout, owner: false } }).dim, true);
   const off = faceFor('overview', { obs: { connected: false } });
   assert.deepEqual([off.dim, off.sub], [true, 'OBS off']);
-  assert.match(decodeURIComponent(faceSvg(faceFor('focus-1', S))), /<circle[^>]*#e5383b/);
+  assert.match(decodeURIComponent(faceSvg(faceFor('code', { ...S, code: { state: 'missing' } }))), /<circle[^>]*#e5383b/);
   assert.doesNotMatch(decodeURIComponent(faceSvg(faceFor('focus-2', S))), /<circle/);
   assert.match(decodeURIComponent(faceSvg({ title: 'a<b>&"', sub: '', on: false, dim: false, red: false })), /a&lt;b&gt;&amp;&quot;/);
 });

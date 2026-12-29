@@ -28,7 +28,7 @@ export function overlayPage(scene = ''): string {
 </style><div id="r"></div><script>
 const LABEL_MIN_PX=${LABEL_MIN_PX};
 const r=document.getElementById('r');
-// The Code and Grafana scenes show a real desktop window that the control server checks all the time. When that check is gone (the server is dead or
+// The Code and Grafana scenes show a real desktop window that the control server hides when its title forbids it. When nobody can do that (the server is dead or
 // lost OBS), this page is the last guard: it covers the whole canvas. So it starts covered, and is uncovered only by a state that says so.
 // The page holds one canvas-high frame per such scene (NAMES), each covered by itself; OBS shows one of them.
 const GUARDED=${guarded},NAMES=${JSON.stringify(names)};
@@ -46,7 +46,7 @@ const draw=o=>o.tiles.map(t=>{const R=t.rect,fs=Math.max(11,Math.round(R.h*0.075
 const st='left:'+R.x+'px;top:'+R.y+'px;width:'+R.w+'px;height:'+R.h+'px;font-size:'+fs+'px';
 const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let h='';
-if(t.kind!=='code'&&(t.state==='down'||t.state==='black'))h='<div class="t card" style="'+st+'"><b style="font-size:1.6em">'+esc(t.label)+'</b><i>'+(t.state==='down'?'waiting for the game window':'no picture yet')+'</i></div>';
+if(t.kind!=='code'&&t.state==='down')h='<div class="t card" style="'+st+'"><b style="font-size:1.6em">'+esc(t.label)+'</b><i>waiting for the game window</i></div>';
 if(o.labels&&t.info==='card')h+='<div class="t" style="'+st+';font-size:'+Math.max(LABEL_MIN_PX,Math.round(lfs*0.75))+'px;pointer-events:none"><div class="info" style="opacity:'+(o.labelOpacity||0.8)+'"><div class="h"><b>'+esc(t.feed)+'</b>'+esc(t.where||'')+'</div><div class="d">'+esc(t.line)+'</div></div></div>';
 else if(o.labels&&t.info==='large')h+='<div class="t" style="'+st+';font-size:'+Math.max(LABEL_MIN_PX,Math.round(lfs*0.45))+'px;pointer-events:none"><div class="info big" style="opacity:'+(o.labelOpacity||0.8)+'"><div class="h"><b>'+esc(t.feed)+'</b>'+esc(t.where||'')+'</div>'+(t.line?'<div class="d">'+esc(t.line)+'</div>':'')+(t.why?'<div class="w">'+esc(t.why)+'</div>':'')+'</div></div>';
 else if(o.labels&&t.info!=='none'&&t.kind!=='browser')h+='<div class="t" style="'+st+';font-size:'+lfs+'px;pointer-events:none"><div class="lab" style="opacity:'+(o.labelOpacity||0.8)+'"><b>'+esc(t.label)+'</b>'+(t.line?'<span>'+esc(t.line)+'</span>':'')+'</div></div>';

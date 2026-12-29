@@ -7,6 +7,7 @@ import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { ObsWs } from '../../src/stream/obsws.ts';
 import { StreamEngine } from '../../src/stream/engine.ts';
+import { clientWindow } from '../../src/stream/feeds.ts';
 import { DEFAULT_LAYOUT, layoutText } from '../../src/stream/layout.ts';
 import { fakeObs } from './fake-obs.ts';
 import { sceneModel } from './fake-scenes.ts';
@@ -238,6 +239,75 @@ test('engine: once connected and settled, idle turns of the loop send no request
       await pause(1000);
       assert.deepEqual(r.obs.requests.slice(from), [], cmd + ' on air: 50 turns');
     }
+  } finally { await r.stop(); }
+});
+
+/** The clients as the control server reads them (clientWindow). While mira is silent its ping fails in both ways a real one does. */
+function games() {
+  const g = { pid: 100, win: 12, silent: false, silences: 0 };
+  const ping = async (agent: string) => {
+    if (agent !== 'mira' || !g.silent) return { ok: true, ns_windows: [{ number: agent === 'mira' ? g.win : 13 }] };
+    if (g.silences++ % 2) throw new Error('bridge connect: timed out');
+    return { ok: false, error: 'bridge did not answer within 800 ms' };
+  };
+  const clients = () => Promise.all(['mira', 'kit'].map((agent) => clientWindow({ agent, connect: '', started: '', pid: agent === 'mira' ? g.pid : 200 }, ping, () => false)));
+  return { g, clients, windows: () => ({ mira: g.win, kit: 13 }) };
+}
+const fastClock = () => { const t0 = Date.now(); return { tickMs: 20, now: () => t0 + (Date.now() - t0) * 100 }; }; // clients and ps are read at every turn
+/** Another control server starts on the same OBS: which game captures it makes or removes. */
+async function restarted(r: { engine: StreamEngine; obs: { requests: { type: string; data?: any }[] } }) {
+  await r.engine.stop();
+  const from = r.obs.requests.length, e = new StreamEngine((r.engine as any).deps);
+  e.start();
+  try {
+    await until('reconciled', () => !!(e as any).reconciled);
+    await pause(400);
+    return r.obs.requests.slice(from).filter((x) => /^(Create|Remove)Input$/.test(x.type) && x.data.inputName.startsWith('feed:'));
+  } finally { await e.stop(); }
+}
+
+test('engine: a running client that does not answer keeps its window: no request, also when the server restarts meanwhile', async () => {
+  const { g, clients, windows } = games();
+  const r = await rig({ windows, engine: { ...fastClock(), clients } });
+  try {
+    await until('built', () => r.m.inputs.has('feed:mira@12') && r.m.inputs.has('feed:kit@13'));
+    await pause(300);
+    const from = r.obs.requests.length;
+    g.silent = true;
+    await until('many silences', () => g.silences >= 30);
+    assert.deepEqual(r.obs.requests.slice(from), []);
+    assert.deepEqual(await restarted(r), []);
+  } finally { await r.stop(); }
+});
+
+test('engine: a ps that fails leaves the owner\'s game as it was: no request, also when the server restarts meanwhile', async () => {
+  let ps: string | null = '  202 /Users/x/Steam/steamapps/common/Factorio/factorio.app/Contents/MacOS/factorio', fails = 0;
+  const r = await rig({ list: [{ itemName: '[Factorio] Factorio 2.1.28', itemValue: 90 }], engine: { ...fastClock(), ps: async () => { if (ps === null) fails++; return ps; } } });
+  try {
+    await until('built', () => r.m.inputs.has('feed:owner@90'));
+    await pause(300);
+    const from = r.obs.requests.length;
+    ps = null;
+    await until('many failures', () => fails >= 20);
+    assert.deepEqual(r.obs.requests.slice(from), []);
+    assert.deepEqual(await restarted(r), []);
+  } finally { await r.stop(); }
+});
+
+test('engine: a client that restarted (another process) is bound again exactly once, also when it is silent at first', async () => {
+  const { g, clients, windows } = games();
+  const r = await rig({ windows, engine: { ...fastClock(), clients } });
+  try {
+    await until('built', () => r.m.inputs.has('feed:mira@12') && r.m.inputs.has('feed:kit@13'));
+    await pause(300);
+    const from = r.obs.requests.length;
+    Object.assign(g, { pid: 101, win: 77, silent: true });
+    await until('the old capture is gone', () => !r.m.inputs.has('feed:mira@12'));
+    g.silent = false;
+    await until('the new one is there', () => r.m.inputs.has('feed:mira@77'));
+    await pause(400);
+    const feeds = r.obs.requests.slice(from).filter((x) => /^(Create|Remove)Input$/.test(x.type)).map((x) => [x.type, x.data.inputName]);
+    assert.deepEqual(feeds, [['RemoveInput', 'feed:mira@12'], ['CreateInput', 'feed:mira@77']]);
   } finally { await r.stop(); }
 });
 

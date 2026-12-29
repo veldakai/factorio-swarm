@@ -36,7 +36,7 @@ export type State = {
 };
 
 export type EngineDeps = {
-  layoutPath: string; connect: () => Promise<ObsWs>; clients: () => Promise<ClientWindow[]>; ps: () => Promise<string>;
+  layoutPath: string; connect: () => Promise<ObsWs>; clients: () => Promise<ClientWindow[]>; ps: () => Promise<string | null>;
   play: (name: string | null) => PlaySession; goal: (agent: string, sinceMs: number) => string | undefined;
   /** Where an agent is and its role, for its card ("Nauvis · fighter"). */
   where?: (agent: string) => string;
@@ -97,6 +97,8 @@ export class StreamEngine implements Engine {
   private ourWins = new Set<number>();
   /** Since when the owner's game runs; 0: it does not. */
   private ownerSince = 0;
+  /** ps has answered since this server started. */
+  private psRead = false;
   private started = Date.now();
   private session: PlaySession = { agents: [], alive: false };
   private goals: Record<string, string | undefined> = {};
@@ -173,12 +175,14 @@ export class StreamEngine implements Engine {
     try {
       this.loadLayout();
       this.session = this.deps.play(this.layout.agents.follow);
-      if (this.every('clients', 1400)) { this.clientWins = await this.deps.clients(); for (const w of this.clientWins) if (w.window) this.ourWins.add(w.window); }
-      const first = this.at.ps === undefined;
+      if (this.every('clients', 1400)) { this.clientWins = (await this.deps.clients()).map((w) => this.lastKnown(w)); for (const w of this.clientWins) if (w.window) this.ourWins.add(w.window); }
       if (this.every('ps', this.opening ? 900 : 3000)) {
         const ps = await this.deps.ps();
-        this.ownerSince = !ownerGameRunning(ps) ? 0 : this.ownerSince || (first ? -Infinity : this.now());
-        this.browserIs(this.deps.grafana ? browserPid(ps, this.deps.grafana.dir) : 0);
+        if (ps !== null) { // no answer says nothing: what is known stays
+          this.ownerSince = !ownerGameRunning(ps) ? 0 : this.ownerSince || (this.psRead ? this.now() : -Infinity);
+          this.psRead = true;
+          this.browserIs(this.deps.grafana ? browserPid(ps, this.deps.grafana.dir) : 0);
+        }
       }
       if (this.every('goal', 3000)) {
         const since = this.session.session ? Date.parse(this.session.session.startedAt) : 0;
@@ -190,6 +194,13 @@ export class StreamEngine implements Engine {
       this.lastError = (e as Error).message;
       if (this.obs?.closed) this.obs = null;
     } finally { this.busy = false; this.push(); }
+  }
+
+  /** A client that did not say keeps the window it had, as long as it is the same process. */
+  private lastKnown(w: ClientWindow): ClientWindow {
+    if (w.window !== null) return w;
+    const was = this.clientWins.find((x) => x.agent === w.agent);
+    return { ...w, window: was?.pid === w.pid ? was?.window ?? null : null };
   }
 
   private async connect(): Promise<void> {
@@ -481,7 +492,13 @@ export class StreamEngine implements Engine {
    *  Without this every start of the server removed all games and made them again. Not for the VS Code and Grafana windows, which get a new capture at each showing. */
   private adopt(names: string[]): void {
     const held = names.flatMap((n) => { const m = /^feed:(.+)@(\d+)(?:\.(\d+))?$/.exec(n); return m && !isDesk(m[1]) ? [{ name: m[1], win: Number(m[2]), gen: Number(m[3] ?? 0) }] : []; });
-    for (const h of held) this.winSeen.set(h.win, -Infinity);
+    const listed = capturable(this.winItems);
+    for (const h of held) {
+      this.winSeen.set(h.win, -Infinity);
+      const w = this.clientWins.find((x) => x.agent === h.name);
+      if (w && w.window === null && listed.has(h.win)) { w.window = h.win; this.ourWins.add(h.win); } // it did not say since this server started: the window OBS shows is the last one known
+    }
+    if (!this.psRead && held.some((h) => h.name === 'owner')) this.ownerSince = -Infinity; // the same for the owner's game
     const now = this.windows();
     for (const h of held) if (now[h.name] === h.win && h.gen > this.gen(h.name, h.win)) this.gens.set(h.name, { win: h.win, gen: h.gen });
     this.known = this.facts(); // no waiting time ends for them later
@@ -771,7 +788,7 @@ export class StreamEngine implements Engine {
     const c = this.need();
     await this.look().catch((e) => { this.lastError = (e as Error).message; });
     const lines = [this.statusText(), ''];
-    for (const cw of this.clientWins) lines.push(`client   ${cw.agent.padEnd(8)} ${cw.running ? 'running' : 'stopped'}  profile ${cw.profile ?? '?'}  ${cw.window ? 'window ' + cw.window : 'no window'}  ${cw.running && (cw.profile === 'background' || !cw.window) ? 'NOT capturable (background profile hides the window)' : cw.running ? 'capturable' : ''}`);
+    for (const cw of this.clientWins) lines.push(`client   ${cw.agent.padEnd(8)} ${cw.running ? 'running' : 'stopped'}  profile ${cw.profile ?? '?'}  ${cw.window ? 'window ' + cw.window : cw.window === null ? 'window not known: the client does not answer' : 'no window'}  ${cw.window === null ? '' : cw.running && (cw.profile === 'background' || !cw.window) ? 'NOT capturable (background profile hides the window)' : cw.running ? 'capturable' : ''}`);
     lines.push(`game     owner's own game ${this.ownerSince ? 'running' : 'not running'}`);
     const inputs = ((await c.request('GetInputList')).inputs as { inputName: string }[]).map((i) => i.inputName);
     const all = (await c.request('GetInputList')).inputs as { inputName: string; inputKind: string }[];

@@ -100,13 +100,16 @@ The control server sends OBS nothing on a timer. Nothing is checked, repaired or
 | When | What is sent |
 | --- | --- |
 | It connects to OBS, or OBS changes profile or collection | One read of canvas, profile, collection, outputs and scene; the window list; the layout is applied |
-| The layout file is edited, an agent joins or leaves, a client's window goes or a new one is 3 s old, your game starts (3 s later) or ends | The window list once, the layout once |
+| The layout file is edited, an agent joins or leaves, a client ends, says that its window is gone or has a new one for 3 s, your game starts (3 s later) or ends | The window list once, the layout once |
 | `status`, `check`, `apply` | All of the first row, once |
 | `add`, `remove`, `rebind` | The window list and the layout, once. `focus` and `strip`: the layout only. `labels`: nothing |
 | Code or Grafana goes on air, by key, command or by hand in OBS | The window list twice (three times if only the second title was fine), the layout |
 | Any other scene switch | The switch alone |
 | A new capture has no picture size yet | The layout again, once a second, at most five times (the title bar crop needs the size) |
 | OBS refuses or does not answer | Two more tries, then nothing until the next command, change or event. `status` says what went wrong |
+
+A game client that is slow or does not answer, and a `ps` that fails, change nothing: while the client's process runs, its last known window stays.
+After a restart of the control server that is the window OBS already captures.
 
 OBS itself tells the server the scene on air, stream, recording, replay buffer and virtual camera going on or off, a change of profile or collection, and an
 input of ours that was removed or renamed (it is made again).
@@ -230,7 +233,7 @@ The Code scene shows one real desktop window, so the tool decides by the window'
 | Hidden by file name | While the title contains `.env`, `credential`, `.pem`, `.key`, `.p12`, `id_rsa`, `id_ed25519`, `secret`, `token` (any case) or a word from `code.hide`. It hides too much rather than too little: `tokenizer.ts` is hidden as well |
 | When the title is read | When Code goes on air, at a press of its key while it is on air, and at `status`, `check`, `apply` or a change of the play session. **Not in between: see below** |
 | Hidden when unknown | An empty title, another folder in the same window, a changed VS Code title format (`window.title`), or OBS not answering the window list within 1 s |
-| What viewers see then | A card, *Code, back in a moment*. The scene stays on air. Press the key again when the title is fine: the window returns |
+| What viewers see then | A card, *Code, back in a moment*. The scene stays on air. The window returns when the title is read again and is fine: at a press of the key, or by itself at anything else that makes the server read the window list ([When OBS is asked](#when-obs-is-asked)), for example a client that restarts |
 | Off air | VS Code is captured only while Code is on air and its title is fine; each time a new capture is made (an old one would show its last picture for one frame). A scene chosen by hand in OBS shows the card first |
 | The control server stops | It hides the window before it leaves. If it is killed, the overlay page of the scene covers everything after two failed requests (1 to 2 s); if it hangs, after 2 to 3 s of silence (the server repeats its state to this page every 0.7 s). All this is decided off air as well |
 | The server starts, or connects to OBS again | The page covers everything until the server has brought OBS to the layout once on this connection: a killed server can have left the window up. While OBS refuses, it stays covered |

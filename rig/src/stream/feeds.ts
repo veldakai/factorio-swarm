@@ -3,26 +3,35 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { RUNTIME } from '../paths.ts';
-import { bridgeRequest, clientRunning, listClients, type ClientInfo } from '../client.ts';
+import { RUNTIME, clientDir } from '../paths.ts';
+import { bridgeRequest, listClients, processGone, type ClientInfo } from '../client.ts';
+import type { Reply } from '../bridge.ts';
 import { currentGoal, readSession, sessionAlive, type Session } from '../play.ts';
 
 export type WindowItem = { name: string; value: number };
 
-export type ClientWindow = { agent: string; running: boolean; profile?: string; window: number };
+/** window: the number of its window (the id OBS lists), 0 when it has none, null when the client did not say (it is slow, or busy): that is not the same as none. */
+export type ClientWindow = { agent: string; running: boolean; pid?: number; profile?: string; window: number | null };
 
-/** One agent client: is it running, in which profile, and the number of its window (the id OBS lists), 0 when none. */
-export async function clientWindow(info: ClientInfo): Promise<ClientWindow> {
-  const running = clientRunning(info);
-  if (!running) return { agent: info.agent, running, profile: info.profile, window: 0 };
-  try {
-    const r = await bridgeRequest(info.agent, { op: 'ping' }, 800);
-    const w = (r.ns_windows as { number?: number }[] | undefined)?.[0]?.number;
-    return { agent: info.agent, running, profile: info.profile, window: Number.isInteger(w) ? w! : 0 };
-  } catch { return { agent: info.agent, running, profile: info.profile, window: 0 }; }
+/** The process has ended, or its number belongs to another program. A ps that failed says nothing: then the client still runs. */
+function ended(info: ClientInfo): boolean {
+  if (!info.pid) return true;
+  try { process.kill(info.pid, 0); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ESRCH') return true; }
+  return processGone(info.pid, clientDir(info.agent));
+}
+const pingWindow = (agent: string): Promise<Reply> => bridgeRequest(agent, { op: 'ping' }, 800);
+
+/** One agent client: is it running, as which process, in which profile, and its window. */
+export async function clientWindow(info: ClientInfo, ping = pingWindow, gone = ended): Promise<ClientWindow> {
+  const of = { agent: info.agent, pid: info.pid, profile: info.profile };
+  if (gone(info)) return { ...of, running: false, window: 0 };
+  const r = await ping(info.agent).catch(() => undefined);
+  if (!r?.ok) return { ...of, running: true, window: null };
+  const w = (r.ns_windows as { number?: number }[] | undefined)?.[0]?.number;
+  return { ...of, running: true, window: Number.isInteger(w) ? w! : 0 };
 }
 
-export const allClientWindows = (): Promise<ClientWindow[]> => Promise.all(listClients().map(clientWindow));
+export const allClientWindows = (): Promise<ClientWindow[]> => Promise.all(listClients().map((i) => clientWindow(i)));
 
 /** The windows OBS can capture right now, as the screen capture source lists them: "[App] title" with the window id. */
 export const capturable = (items: WindowItem[]): Set<number> => new Set(items.filter((i) => i.value > 0).map((i) => i.value));
@@ -42,7 +51,8 @@ export function ownerGameRunning(psText: string, runtimeDir: string = RUNTIME): 
   });
 }
 
-export const psList = (): Promise<string> => new Promise((r) => execFile('ps', ['-axww', '-o', 'pid=,command='], { timeout: 3000, maxBuffer: 16 << 20 }, (_e, out) => r(out ?? '')));
+/** All processes; null when ps failed or was too slow: then nothing is known about them. */
+export const psList = (): Promise<string | null> => new Promise((r) => execFile('ps', ['-axww', '-o', 'pid=,command='], { timeout: 3000, maxBuffer: 16 << 20 }, (e, out) => r(e ? null : out)));
 
 export type PlaySession = { session?: Session; agents: string[]; alive: boolean };
 
