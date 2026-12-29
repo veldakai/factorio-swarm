@@ -25,6 +25,13 @@ test('a belt of ghosts is built from the near end on, facing as drawn, as far as
   assert.equal(ghostsLine(r.memory, 300), undefined);
 });
 
+test('short of parts and of magazines: the next step names both', async () => {
+  const r = rig([belt(0.5, 7.5), belt(0.5, 8.5)], { 'transport-belt': 1 });
+  const plan = { name: 'build_plan', description: '', input_schema: {}, run: async () => ({ ok: true, turrets: 'placed and loaded 0 of 1: ...' }) } as unknown as Tool;
+  const out: any = await buildGhostsTool(plan).run(r.h, { x: 0, y: 8, dry_run: false });
+  assert.match(out.next, /short_of names and magazines for the turrets/);
+});
+
 test('dry_run counts and builds nothing; an empty bag and no ghosts say so', async () => {
   const r = rig([belt(0.5, 7.5)], {});
   assert.deepEqual(await r.tool.run(r.h, { x: 0, y: 8, dry_run: true }), { ok: true, dry_run: true, ghosts: 1, needs: { 'transport-belt': 1 }, short_of: { 'transport-belt': 1 } });

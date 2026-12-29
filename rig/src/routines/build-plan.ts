@@ -11,7 +11,7 @@ import { Cancelled, endWanted, STOP_WORDS, runningSignal, stopReason, type StopR
 import { BELTS, beltAhead, feedsSaid, groundOf, mark } from './belt-route.ts';
 import { beltsStood, brokenSaid, mendBelts, type Mend, type Stood } from './belt-guard.ts';
 import { boxAt, canPlace, centre, dirOf, DIR_NUM, facingName, isDir, isFacing, NOT_CHARTED, laneIn, opposite, SWAPS, upgradeHint, overlaps, protos, sideNotes, snap, tileOf, vec, type BeltAt, type Dir, type Facing, type Proto } from '../build.ts';
-import { loadable, loadTurret, magazines, needed, TURRET, type Loaded } from './turret-load.ts';
+import { LEAST, loadable, loadTurret, magazines, mayStand, needed, TURRET, type Loaded } from './turret-load.ts';
 
 export const BUILD_PLAN = { name: 'build_plan', version: 4 } as const;
 export const MAX_ENTRIES = 60;
@@ -404,10 +404,12 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   const loaded: Loaded[] = [];
   let guns = 0, inBag = 0, unloaded = ''; // gun turrets to put down, the magazines there were, the first load that failed
   let toLoad = 0, canLoad = 0; // turrets the bag can still load, and could at the start
+  const doubt = new Map<number, Pos>(); // turrets whose placing did not report success, not seen loaded since
   const turretNote = (): string | undefined => {
-    if (unloaded) return `placed and loaded ${loaded.length} of ${guns}: ${unloaded}`;
-    if (!guns || canLoad >= guns) return undefined;
-    return `${o.dryRun ? `would place and load ${canLoad}` : `placed and loaded ${loaded.length}`} of ${guns}: ${needed(inBag)}`;
+    const said = unloaded ? `placed and loaded ${loaded.length} of ${guns}: ${unloaded}`
+      : !guns || canLoad >= guns ? ''
+      : `${o.dryRun ? `would place and load ${canLoad}` : `placed and loaded ${loaded.length}`} of ${guns}: the bag held ${inBag} magazines at the start, ${LEAST} a turret needed; get ${(guns - canLoad) * LEAST} more and call again`;
+    return [said, ...[...doubt.values()].map(mayStand)].filter(Boolean).join('; ') || undefined;
   };
   const summary = (): PlanSummary => ({
     ...(loaded.length ? { loaded } : {}), ...(turretNote() ? { turrets: turretNote()! } : {}),
@@ -421,6 +423,13 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   let lastWhy = '', lastFor: Item | undefined; // the last thing that kept an entry from being built, and which entry
   const problem = (i: { index: number; name: string; position: Pos }, reason: string) => { if (!failed.some((f) => f.index === i.index)) failed.push({ index: i.index, name: i.name, position: i.position, reason }); };
   const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: facingName(t.direction) });
+
+  const load = async (i: Item) => {
+    const l = await loadTurret(h, i.position, Math.max(1, toLoad));
+    doubt.delete(i.index);
+    if (l.ok) { const { ok: _, ...done } = l; loaded.push(done); toLoad--; }
+    else unloaded = `the turret at ${at(i.position)} stands empty (${l.reason})`;
+  };
 
   const run = async (): Promise<string | 'interrupted' | 'time' | null> => {
     if (!o.entities.length) return 'the plan is empty';
@@ -644,6 +653,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
           const gun = i.name === TURRET && !sites.get(i.index)!.there;
           if (gun && unloaded) { problem(i, 'not placed: a turret before it could not be loaded'); work = work.filter((x) => x !== i); continue; }
           tried.push(i);
+          if (gun) doubt.set(i.index, i.position);
           let r = await one(h, i, sites.get(i.index)!.there);
           for (let n = 1; n < (o.tries ?? 1) && !r.ok && !signal?.aborted && !gone(r) && r.reason !== `occupied by an existing ${i.name}` && idle() < IDLE_MS; n++) {
             // The map came up over the work: closed before the same entry again.
@@ -654,12 +664,8 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
           if (!r.ok && r.reason === 'not in game view' && (await h.closeMap()).ok) r = await one(h, i, sites.get(i.index)!.there);
           if (r.ok) {
             row = 0; progressAt = now();
-            if (!gun) continue;
             // Loaded before the next piece: an empty turret does not shoot.
-            const l = await loadTurret(h, i.position, Math.max(1, toLoad));
-            progressAt = now();
-            if (l.ok) { const { ok: _, ...done } = l; loaded.push(done); toLoad--; }
-            else unloaded = `the turret at ${at(i.position)} stands empty (${l.reason})`;
+            if (gun) { await load(i); progressAt = now(); }
             continue;
           }
           if (signal?.aborted) { halt = 'interrupted'; break; } // it failed because of the stop: the entry is left, not failed
@@ -689,6 +695,8 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
         else if (s.there || why.has(i.index) || !signal?.aborted) problem(i, s.there ? why.get(i.index) ?? `stands, but ${wrong === 'turn' || wrong === 'end' ? `${isInserter(i.name) ? 'carries' : 'faces'} ${isInserter(i.name) ? opposite(dirOf(s.there.direction)!) : dirOf(s.there.direction)}${s.there.end ? ` as the ${s.there.end}` : ''}` : 'its recipe is not set'}`
           : s.person ? `${s.person === 'you' ? 'your own character' : s.person} stands on the spot` : why.get(i.index) ?? 'it is not there after building');
       });
+      // A turret that stands although its placing did not report success is loaded too.
+      for (const [k, i] of tried.entries()) if (doubt.has(i.index) && after[k].there && !unloaded) await load(i);
       work = work.filter((i) => !tried.includes(i));
       if (broke) throw broke;
       if (halt && (work.length || bare)) return halt;

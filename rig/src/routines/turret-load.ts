@@ -19,6 +19,8 @@ export const magazines = (bag: Bag) => KINDS.reduce((n, k) => n + held(bag, k), 
 export const loadable = (bag: Bag) => KINDS.reduce((n, k) => n + Math.floor(held(bag, k) / LEAST), 0);
 export const needed = (mags: number) => `${mags} magazines in the bag, ${LEAST} a turret needed`;
 
+export const mayStand = (at: Pos) => `a gun-turret may stand empty at ${at.x},${at.y}: look and load it`;
+
 /** What the next turret gets, with `left` turrets still to load: the best kind that fills one, shared when it does not fill all. */
 export function share(bag: Bag, left: number): { item: string; count: number } | undefined {
   for (const item of KINDS) {
@@ -47,8 +49,10 @@ export async function placeLoaded<R extends { ok: boolean }>(h: LoadHands, at: P
   const bag = (await h.self()).inventory;
   if (!loadable(bag)) return { ok: false, reason: `not placed: ${needed(magazines(bag))}` };
   const r = await put();
-  if (!r.ok) return r;
-  const l = await loadTurret(h, (r as { entity?: { position?: Pos } }).entity?.position ?? at, 1);
+  const entity = (r as { entity?: { name?: string; position?: Pos } }).entity;
+  // A failed placing may have put it down all the same: loaded when the answer shows it, else said.
+  if (!r.ok && entity?.name !== TURRET) return { ...r, not_loaded: mayStand(at) };
+  const l = await loadTurret(h, entity?.position ?? at, 1);
   if (!l.ok) return { ...r, not_loaded: `the turret stands EMPTY, load it with insert_into or pick it up: ${l.reason}` };
   const { ok: _, ...loaded } = l;
   return { ...r, loaded };
