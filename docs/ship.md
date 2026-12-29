@@ -412,6 +412,11 @@ Over Vulcanus filling from empty is slow and uncertain, and the ship shoots more
 | Fulgora or Gleba, cargo-ship | anything | nothing can be sent up there, waiting only uses up magazines: see [To Fulgora](#to-fulgora) and [Gleba](#gleba) |
 | Any other planet, or a ship that is no ready layout | anything, with a warning | nobody has seen it make fuel there: held, it could be locked in |
 
+## Tuned waits
+
+Agents cannot take a stop under `platform_go`'s magazines or fluids with `ship_wait` without an order that grants it
+this once: see [ship_wait](routines.md#ship_wait). Unit tested only.
+
 ## To Fulgora
 
 We have no silo on Fulgora, so its layout file names it under `no_supply`, and `platform_go` never holds the ship there:

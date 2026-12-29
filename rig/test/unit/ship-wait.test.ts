@@ -1,7 +1,8 @@
 // ship_wait: how a stop's conditions read in words, what an edit makes of them, and what the tool refuses before any click.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editStop, groupsOf, leftPaused, planEdit, sameConditions, stopText, type WaitEdit, type WaitWindow } from '../../src/routines/ship-wait.ts';
+import { readLayout, type Layout } from '../../src/routines/platform-layout.ts';
+import { editStop, floorFault, groupsOf, leftPaused, planEdit, sameConditions, stopText, type WaitEdit, type WaitWindow } from '../../src/routines/ship-wait.ts';
 import type { Condition } from '../../src/routines/platform-go.ts';
 import { waitEdit, shipWaitTool } from '../../../agent/src/ship-wait-tool.ts';
 import { onlyLooked } from '../../../agent/src/team.ts';
@@ -159,4 +160,53 @@ test('a pause that applies late, after the thrust still read automatic, is repor
   const res = leftPaused({ ok: false, platform: 'ship', reason: r.error, line: 'the plan' }, r.state.held);
   assert.match(res.reason!, /^LEFT PAUSED: ship /);
   assert.match(res.line!, /^LEFT PAUSED: ship /);
+});
+
+const SHIP = readLayout('cargo-ship') as Layout;
+const fluids = (count: number): Condition[] => ['thruster-fuel', 'thruster-oxidizer'].map((n) => ({ type: 'circuit', kind: 'fluid', mode: 'and', item: n, sign: '≥', count }));
+const mags = (count: number) => item('firearm-magazine', count);
+const time: Condition = { type: 'time', mode: 'or', ticks: 72000 };
+/** As platform_go writes a round trip of a wired cargo-ship: the latest time and the facts. */
+const TRIP = [
+  { planet: 'vulcanus', conditions: [{ ...time, mode: 'and' }, mags(400), ...fluids(6000), item('tungsten-plate', 500, 'or'), mags(400), ...fluids(6000)] },
+  { planet: 'nauvis', conditions: [{ ...time, mode: 'and' }, mags(900), ...fluids(12000)] },
+];
+const floor = (e: Partial<WaitEdit>, stops = TRIP, ship: Layout | null = SHIP): string => {
+  const full: WaitEdit = { do: 'set', stop: 1, group: 2, item: 'firearm-magazine', ...e }, r = planEdit(stops[full.stop - 1]!.conditions, full);
+  assert.ok('after' in r, JSON.stringify(r));
+  return floorFault(stops, full, r.after, ship);
+};
+
+test('floor: magazines lowered under the number of the leg are refused, at the number they are not', () => {
+  assert.match(floor({ value: 399 }), /stop 1 \(vulcanus\), group 2.*firearm-magazine would fall to 399, at least 400 are needed.*ask the lead; or an order that grants it this once$/);
+  assert.equal(floor({ value: 400 }), '');
+  assert.match(floor({ stop: 2, group: 1, value: 500 }), /nauvis.*fall to 500/);
+});
+
+test('floor: removing a fuel or magazine condition is refused', () => {
+  assert.match(floor({ do: 'remove', item: 'thruster-fuel' }), /thruster-fuel would not be waited for, at least 6000/);
+  assert.match(floor({ do: 'remove', group: 1, item: 'firearm-magazine' }), /firearm-magazine would not be waited for/);
+  assert.match(floor({ item: 'thruster-oxidizer', value: 5999 }), /thruster-oxidizer would fall to 5999/);
+});
+
+test('floor: a new OR group without the floor is refused, also with magazines alone', () => {
+  assert.match(floor({ do: 'add', group: 3, item: 'calcite', value: 1 }), /magazine would not be waited for.*thruster-fuel would not.*thruster-oxidizer would not/);
+  assert.match(floor({ do: 'add', group: 3, value: 900 }), /thruster-fuel would not/);
+});
+
+test('floor: cargo inside a group that keeps it, and raising, are allowed; so is removing a whole group', () => {
+  assert.equal(floor({ do: 'add', item: 'production-science-pack', value: 3000 }), '');
+  assert.equal(floor({ value: 700 }), '');
+  assert.equal(floor({ item: 'thruster-fuel', value: 9000 }), '');
+  assert.equal(floor({ do: 'remove', item: 'tungsten-plate' }), '');
+  // A plan already under the number can be raised towards it.
+  const low = [{ planet: 'vulcanus', conditions: [mags(100), ...fluids(6000)] }, TRIP[1]!];
+  assert.equal(floor({ group: 1, value: 200 }, low), '');
+  assert.match(floor({ group: 1, value: 50 }, low), /fall to 50/);
+});
+
+test('floor: none where platform_go waits for none (a planet without supply, an unmeasured ship away from home)', () => {
+  const gleba = [{ planet: 'gleba', conditions: [mags(400), item('calcite', 5)] }, TRIP[1]!];
+  assert.equal(floor({ group: 1, value: 1 }, gleba), '');
+  assert.equal(floor({ value: 1 }, TRIP, null), '');
 });

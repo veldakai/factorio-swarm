@@ -2,6 +2,7 @@
 import { SHIP_WAIT, SHIP_WAIT_SECONDS, shipWait, type Sign, type WaitEdit, type WaitHands } from '../../rig/src/routines/ship-wait.ts';
 import { loose, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
+import { ordered } from './go-tool.ts';
 import { requestCount } from './pad-tool.ts';
 import { nestTeam } from './losses-nests.ts';
 import type { Board } from './board.ts';
@@ -28,7 +29,7 @@ export const shipWaitTool = (run: typeof shipWait = shipWait): Tool => ({
   description:
     'Read and change the wait conditions of a space platform\'s flight plan, from the ground, in the hub window. action "look" returns every stop: it waits until one of its groups holds, a group being conditions joined by "and". ' +
     '"set" changes the number of one condition (count of an item or fluid; item "time": seconds), "add" puts an item-count condition at the end of the last group or, with group one higher, begins a new group, "remove" takes a condition away. ' +
-    'Name stop and group as look numbers them; dry_run shows before and after without clicking. The ship may leave at once when what remains already holds. set, add and remove pause an automatic platform meanwhile and set it back when the plan reads as meant. After your change platform_go refuses stops that would replace what you set, unless it is told replace_schedule.',
+    'Name stop and group as look numbers them; dry_run shows before and after without clicking. The ship may leave at once when what remains already holds. A change that lets it leave a stop with fewer magazines or less thruster fluid than platform_go waits for is refused. set, add and remove pause an automatic platform meanwhile and set it back when the plan reads as meant. After your change platform_go refuses stops that would replace what you set, unless it is told replace_schedule.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'action', 'stop', 'group', 'item', 'comparator', 'value', 'dry_run'],
     properties: {
@@ -50,7 +51,7 @@ export const shipWaitTool = (run: typeof shipWait = shipWait): Tool => ({
     if ('fault' in r) return { ok: false, reason: `${r.fault}; nothing was changed` };
     try {
       const dryRun = i.dry_run === true || i.dry_run === 'true';
-      const res = await run(powerHands(h) as unknown as WaitHands, { platform: String(i.platform ?? '').trim() || undefined, ...r, dryRun });
+      const res = await run(powerHands(h) as unknown as WaitHands, { platform: String(i.platform ?? '').trim() || undefined, ...r, dryRun, ...(r.edit ? { keepFloor: !(await ordered(h)) } : {}) });
       const team = h.looks.memory && nestTeam(h.looks.memory);
       const board = team?.board as Partial<Board> | undefined;
       if (board?.tuneShip && r.edit && !dryRun && (res.ok || res.changed) && res.platform) {

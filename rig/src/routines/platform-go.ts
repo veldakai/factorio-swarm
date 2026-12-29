@@ -462,6 +462,12 @@ export function stayNote(plan: Shown[], need: Need): string {
   return `this plan lets it leave ${HOME} with ${has} ${mag}: it arrives over ${cargo.planet} with about ${arrive} and ${minutes > 0 ? `stays only about ${minutes} minutes` : 'turns round at once on arrival, without cargo that is not up yet'}. It needs ${want}: ${why}. The same stops with start true set that`;
 }
 const outLeast = (need: Need): number => need.least ?? Math.min(OUT_LEAST, need.fluid);
+/** The least a way out of a stop over this planet must hold, as safeStops sets it for the leg that follows; 0: the plan waits for none there.
+ *  plan: all stops of the plan. fluid counts only where the plan sees the tanks. */
+export function waitFloor(planet: string, plan: Stop[], need: Need): { magazines: number; fluid: number } {
+  if (plan.length < 2 || noSupply(planet, need) || (planet !== HOME && !measured(planet, need))) return { magazines: 0, fluid: 0 };
+  return planet === HOME ? { magazines: Math.max(hubNeed(HOME, need), stayMagazines(plan, need)), fluid: outLeast(need) } : { magazines: hubNeed(planet, need), fluid: BACK_LEAST };
+}
 /** Whether a stop waits for goods that somebody must bring. */
 const forCargo = (s: Stop): boolean => !!s.requests || (!!s.item && s.item !== MAGAZINES[0]);
 /** The same round with Nauvis first: over it a ship with wired tanks starts with that stop, whose facts let it go at once when all is there. */

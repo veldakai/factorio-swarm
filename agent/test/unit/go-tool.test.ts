@@ -103,6 +103,15 @@ test('ship_wait notes a change for platform_go, not a look or a dry run; platfor
   assert.equal(board.tunedShip('Rex'), undefined);
 });
 
+test('ship_wait keeps platform_go\'s numbers unless an open order grants go_anyway this once', async (t) => {
+  const got: unknown[] = [];
+  const tool = shipWaitTool((async (_h: unknown, o: { keepFloor?: boolean }) => { got.push(o.keepFloor); return { ok: true }; }) as never);
+  const call = { platform: '', action: 'set', stop: 1, group: 1, item: 'firearm-magazine', comparator: '', value: 0, dry_run: false };
+  for (const order of [undefined, 'Fly to gleba. Never go_anyway.', 'This once: go_anyway true, send Nirahiel home.']) await tool.run(await handsUnder(t, order), call);
+  await tool.run(await handsUnder(t), { ...call, action: 'look' });
+  assert.deepEqual(got, [true, true, false, undefined]);
+});
+
 test('stops: objects or JSON text, numbers as text, empty fields not given', () => {
   const want = { stops: [{ planet: 'nauvis', wait_seconds: 30 }, { planet: 'vulcanus', item: 'coal', count: 5, requests: true }] };
   const rows = [{ planet: 'nauvis', wait_seconds: '30', item: '', count: 0, until: '' }, { planet: 'vulcanus', wait_seconds: 0, item: 'coal', count: 5, until: 'requests_satisfied' }];

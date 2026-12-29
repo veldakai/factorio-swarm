@@ -21,7 +21,7 @@ export function asksGoAnyway(order: string): boolean {
 }
 const NOT_ORDERED = 'go_anyway is refused, nothing was changed: the override needs an open order with a sentence "This once: go_anyway ..." from the lead or a human, and none of yours has one. Next: wait until the ship holds what platform_go without go_anyway names, or ask the lead on the board.';
 /** Whether an open order of this agent asks for it. Without a team board, or with one that cannot be read, there is no such order. */
-async function ordered(h: Parameters<Tool['run']>[0]): Promise<boolean> {
+export async function ordered(h: Parameters<Tool['run']>[0]): Promise<boolean> {
   const team = h.looks.memory && nestTeam(h.looks.memory);
   if (!team) return false;
   try { return (await (team.board as unknown as Board).orders(team.agent)).some((p) => asksGoAnyway(p.text)); } catch { return false; }

@@ -6,7 +6,8 @@ import { centre } from '../layout.ts';
 import type { Pos } from '../senses.ts';
 import { readItems } from '../item-filter.ts';
 import type { Player } from '../player.ts';
-import { readFlight, readStops, type Condition } from './platform-go.ts';
+import { asStop, needOf, readFlight, readParts, readStops, waitFloor, type Condition } from './platform-go.ts';
+import { shipOf, type Layout } from './platform-layout.ts';
 import { platformView, type ViewHands, type ViewResult } from './platform-view.ts';
 import { COMPARE, CONDITION_ROWS, scheduleWindow } from './schedule-window.ts';
 import { pickSignal } from './wire.ts';
@@ -73,6 +74,26 @@ export const sameConditions = (a: Condition[], b: Condition[]): boolean => a.len
   const y = b[i]!;
   return conditionText(x) === conditionText(y) && x.type === y.type && (!i || (x.mode ?? 'and') === (y.mode ?? 'and'));
 });
+
+const FLOOR_ITEMS = [['firearm-magazine', 'magazines'], ['thruster-fuel', 'fluid'], ['thruster-oxidizer', 'fluid']] as const;
+/** What a group waits for of this at least; 0 without such a condition. */
+const holding = (group: Condition[], item: string, kind: 'magazines' | 'fluid'): number => Math.max(0, ...group
+  .filter((c) => c.item === item && (c.sign === '≥' || c.sign === '=') && (kind === 'magazines' ? c.type === 'item_count' : c.type === 'circuit' || c.type === 'fluid_count'))
+  .map((c) => c.count ?? 0));
+/** Why an edit would let the ship leave this stop with less than platform_go demands for the leg that follows, or ''. Only what the edit
+ *  makes worse counts: a plan already under it can still be raised. ship: its layout, null when it is none. */
+export function floorFault(stops: { planet: string; conditions: Condition[] }[], e: WaitEdit, after: Condition[], ship: Layout | null): string {
+  const stop = stops[e.stop - 1]!, was = groupsOf(stop.conditions)[e.group - 1], group = groupsOf(after)[e.group - 1];
+  if (e.do === 'remove' && was!.length === 1) return ''; // the whole way out goes
+  const plan = stops.map((s) => asStop(s.planet, s.conditions)), floor = waitFloor(stop.planet, plan, needOf(ship, undefined, true, plan));
+  const seesTanks = stops.some((s) => s.conditions.some((c) => c.item === 'thruster-fuel' || c.item === 'thruster-oxidizer'));
+  const low = FLOOR_ITEMS.flatMap(([item, kind]) => {
+    const least = kind === 'fluid' && !seesTanks ? 0 : floor[kind], now = holding(group!, item, kind);
+    const short = Math.max(0, least - now), before = was ? Math.max(0, least - holding(was, item, kind)) : 0;
+    return short > before ? [`${item} would ${now ? `fall to ${now}` : 'not be waited for'}, at least ${least} are needed`] : [];
+  });
+  return low.length ? `stop ${e.stop} (${stop.planet}), group ${e.group} would let the ship leave too early: ${low.join('; ')}. Nothing was changed. Next: wait for the ship to make magazines and fuel, ship_request magazines, or ask the lead; or an order that grants it this once` : '';
+}
 
 type Plan = NonNullable<Awaited<ReturnType<typeof readStops>>>;
 type Stops = Plan['stops'];
@@ -170,7 +191,7 @@ export function leftPaused(res: WaitResult, held: boolean): WaitResult {
 }
 
 export type WaitHands = ViewHands & Pick<Player, 'wheel' | 'type' | 'until'>;
-export async function shipWait(h: WaitHands, o: { platform?: string; edit?: WaitEdit; dryRun?: boolean }): Promise<WaitResult> {
+export async function shipWait(h: WaitHands, o: { platform?: string; edit?: WaitEdit; dryRun?: boolean; /** Refuse an edit that takes a stop under platform_go's numbers (the agents' tool). */ keepFloor?: boolean }): Promise<WaitResult> {
   const res: WaitResult = { ok: false };
   const remote = platformView(h, res), { refuse, until, tree } = remote;
   const again = 'Next: call again; when it stays so, tell a person';
@@ -180,6 +201,7 @@ export async function shipWait(h: WaitHands, o: { platform?: string; edit?: Wait
     await remote.guard();
     const { hub, platform } = await remote.enter(o.platform);
     if (e && e.item !== 'time' && e.item !== 'unfinished' && e.do === 'add' && (await readItems(h, '-', [e.item])).unknown.length) refuse(`no such item: ${e.item}; nothing was changed`);
+    const thrusters = e && o.keepFloor ? (await readParts(h)).parts.filter((p) => p.name === 'thruster') : [];
     await h.click(await remote.pointOf(hub as Pos));
     if (!(await until(() => readStops(h), (x) => !!x, 2000)).held) refuse(`the hub window did not open. ${again}`);
     const read = async (): Promise<Plan | null> => {
@@ -195,6 +217,8 @@ export async function shipWait(h: WaitHands, o: { platform?: string; edit?: Wait
     if ('fault' in edit) return refuse(`${edit.fault}; nothing was changed`);
     res.before = stopText(stop.planet, stop.conditions);
     res.after = stopText(stop.planet, edit.after);
+    const early = o.keepFloor ? floorFault(was.stops, e, edit.after, shipOf(thrusters, hub as Pos)) : '';
+    if (early) refuse(early);
     if (o.dryRun || sameConditions(stop.conditions, edit.after)) { res.ok = true; res.changed = false; res.note = o.dryRun ? 'dry run: nothing was clicked in the plan' : 'it reads so already'; return; }
 
     const underWay = was.automatic && (await readFlight(h))?.at === null, t0 = Date.now();

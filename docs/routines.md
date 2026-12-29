@@ -2090,6 +2090,17 @@ hub window, from the ground. A stop waits until one of its groups holds; a group
 | The call fails after its pause click, before automatic is read back | taken as paused, also when thrust still reads automatic; `reason` and `line` begin with `LEFT PAUSED` |
 | A click removes a stop or changes another one | no further click; `reason` names what was lost, `plan` is the plan as it reads now |
 | The ship is under way | it is paused for the edit too and loses speed; `note` says for how long |
+| The agents' tool: the edit takes a way out of a stop under the floor | refused before any click in the plan, also with `dry_run`, naming the condition and both numbers. Lifted by an open order that grants `go_anyway` "This once:" (as for [platform_go](#platform_go)). The operator's calls have no floor |
+
+The floor is what `platform_go` writes for the leg after that stop (`waitFloor`), from the ship's layout, known by its thrusters:
+
+| Stop over | Magazines in the hub | Each fluid (only when the plan waits for fluids) |
+|---|---|---|
+| Nauvis | the layout's `depart` (900 without one), more when a stop for cargo needs it | 12,000, or the layout's `depart_fluid` for a round that goes only to planets without supply |
+| a planet the layout was measured at (Vulcanus) | 400 | 6,000 |
+| another planet, one without supply, a plan of one stop | none | none |
+
+Only what the edit makes worse counts, so a plan already under the floor can still be raised. Removing a whole group is allowed. Unit tested only.
 Live checked on a copy of the live save (2.1.28): an `add` of an OR group and its `remove` on a ship waiting over Nauvis. The pause,
 the ship staying and automatic coming back were seen. A failed edit, a lost stop and the pause for `set` are unit tested only. Not measured: whether
 pausing makes the stop's time condition start anew.

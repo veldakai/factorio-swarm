@@ -17,7 +17,7 @@ Make little, use it, burn the rest.
 
 - Rockets 1 and 2 fly together. `craft` the rest there. Short of iron: smelt an iron-stromatolite's 45 iron-ore.
 - Rocket 3: after mining a copper-stromatolite. Then four for the silo: 1000 steel-plate, 200 electric-engine-unit, 200 processing-unit, 100 iron-plate, 2 assembling-machine-2, 1 electric-furnace.
-- Flight: like Fulgora, playbook ship-flight (800 magazines, spare thruster, second stop `nauvis`). First one refused without `go_anyway` with min_magazines 1: lead decides.
+- Flight: like Fulgora, playbook ship-flight (800 magazines, spare thruster, second stop `nauvis`). First one is refused; only `go_anyway` with min_magazines 1 flies it, and that needs an order saying "This once: go_anyway": ask the lead.
 - **Loads**: ship overhead, `orbital_drop` each kind, count 0, then `take_from` the pods near 0, 0.
 ## The land
 - No iron, copper, coal or oil ore. Hills have stone, carry buildings; soil and nests lie in wetland, which needs landfill first.
