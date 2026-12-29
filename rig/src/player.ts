@@ -23,7 +23,7 @@ import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, partialText, scrapOn, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
 import { aboutRange, FEW_SINGLES, clickPlan, firstBatch, planGive, planTransfer, waitsForAll, type ClickPlan, type Give, type Slot, type Way as TransferWay } from './transfer-plan.ts';
-import { fullText, isModule, moduleRefusal, moduleRoom, readModuleFit } from './module-slots.ts';
+import { fullText, isModule, moduleRefusal, moduleRoom, readModuleFit, type ModuleFit } from './module-slots.ts';
 import { DIR_NUM, DIRS, dirOf, facingName, pressesFor, turnTo, turnsFor, type Facing, canPlace, guardedPlaces, NOT_CHARTED, notPlaced, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
 
 /** How often an input call may read whether the player is alive (ms). */
@@ -2907,7 +2907,7 @@ export class Player {
     if (!fit.slots) return undefined;
     const start = await this.held(item), room = moduleRoom(fit), want = Math.min(count ?? share ?? room, room, start);
     if (!start) return { ok: false, reason: 'not in inventory', moved: 0 };
-    if (!room) return { ok: false, reason: `${fullText(entity.name, fit)}: take_from it what should come out first`, moved: 0 };
+    if (!room) return this.fullSlots(entity, item, fit);
     const click = want === room || want === start;
     let moved = 0, why = '';
     try {
@@ -2940,6 +2940,21 @@ export class Player {
       ...(moved < want ? [why] : count !== undefined && moved < count ? [moved >= room ? `all ${fit.slots} module slots are full now: the rest stays in your bag` : `no more ${item} to give`] : []),
     ];
     return { ok: true, moved, ...(notes.length ? { why: notes.join('; ') } : {}) };
+  }
+
+  /** Refused full-slot calls (machine kind, module, what sits there), so a repeat answers in one line. A player knows no tasks: forgotten after 10 minutes. */
+  private fullRefused?: Map<string, { at: string; time: number }>;
+
+  /** A machine without a slot for the module: it has that very module everywhere (nothing to do), or others sit there, with the calls that swap them. */
+  private fullSlots(entity: Entity, item: string, fit: ModuleFit): Result<{ moved: number; why?: string }> {
+    const items = fit.items ?? [], others = items.filter((i) => i.name !== item);
+    if (!others.length) return { ok: true, moved: 0, why: `the ${entity.name} already has them: ${item} in all ${fit.slots} module slots, nothing to do` };
+    const { x, y } = entity.position, key = [entity.name, item, ...items.map((i) => `${i.count} ${i.name}`)].join('|');
+    const first = (this.fullRefused ??= new Map()).get(key);
+    if (first && Date.now() - first.time < 600_000) return { ok: false, reason: `module slots full as before: swap as answered for ${first.at} (take_from ${others.map((i) => i.name).join(', ')} at ${x}, ${y}, then insert_into)`, moved: 0 };
+    this.fullRefused.set(key, { at: `${x}, ${y}`, time: Date.now() });
+    const takes = others.map((i) => `take_from {"name":"${entity.name}","x":${x},"y":${y},"item":"${i.name}","count":0,"exact":false}`);
+    return { ok: false, reason: `${fullText(entity.name, fit)}. To swap, call ${takes.join(' and ')}, then call insert_into again`, moved: 0 };
   }
 
   /** Why `left` lower modules are still in the slots of a machine that got `want` of the `start` modules carried. Read with an empty hand: the slot a stack came from counts as free. */
@@ -3033,7 +3048,8 @@ export class Player {
     } finally {
       await this.clearCursor().catch(() => {});
     }
-    if (!total()) return { ok: false, reason: first || 'nothing moved', moved: 0 };
+    // Notes without anything moved and nothing refused: every machine has the modules already.
+    if (!total() && (first || !notes.length)) return { ok: false, reason: first || 'nothing moved', moved: 0 };
     return { ok: true, moved: total(), requested: count === undefined ? null : count * spots.length, ...(notes.length ? { why: notes.join('; ') } : {}), machines: spots.map((p, i) => ({ x: p.x, y: p.y, moved: got[i]! })) };
   }
 

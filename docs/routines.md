@@ -2724,6 +2724,7 @@ assembler, centrifuge, silo, roboport, gun turrets; true counts compared on the 
 | Less moved than clicked | planned again, at most 3 such looks |
 | A way that moved nothing, or too much | not used again in that call; named in `swarm.transfer.failed_ways` |
 | Limited chest | slots behind the red X do not count as room |
+| Module slots full (`insert_into`) | other modules there: refused with the `take_from` call that empties them (one line on a repeat within 10 minutes); the same module in all: `moved` 0, nothing to do |
 
 ### Magazines by half stacks
 

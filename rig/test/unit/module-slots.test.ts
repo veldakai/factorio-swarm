@@ -207,7 +207,7 @@ test('a click that does nothing is followed by single presses', async () => {
 
 test('full, not allowed, no slots, none carried: refused with the reason and not one input', async () => {
   for (const [fits, stacks, why] of [
-    [{ empty: 0, items: [{ name: 'speed-module-3', count: 4 }] }, [50], /all 4 module slots of the assembling-machine-3 are full \(4 speed-module-3\): take_from it/],
+    [{ empty: 0, items: [{ name: 'speed-module-3', count: 4 }] }, [50], /all 4 module slots of the assembling-machine-3 are full \(4 speed-module-3\)\. To swap, call take_from /],
     [{ recipe: 'pipe', barred: { by: 'recipe', effect: 'productivity' } }, [50], /while it makes pipe: productivity modules only go where/],
     [{ slots: 0, empty: 0 }, [50], /assembling-machine-3 has no module slots/],
     [{}, [], /not in inventory/],
@@ -219,6 +219,24 @@ test('full, not allowed, no slots, none carried: refused with the reason and not
   assert.equal(fullText('lab', { type: 'lab', slots: 2, empty: 0, lower: 0, items: [{ name: 'speed-module', count: 2 }] }), 'all 2 module slots of the lab are full (2 speed-module)');
 });
 
+test('slots full of other modules: the calls that take them out; a repeat is one line', async () => {
+  const items = [{ name: 'productivity-module', count: 3 }, { name: 'efficiency-module', count: 1 }];
+  const f = hands([{ empty: 0, items }, { empty: 0, items }]);
+  assert.equal((await f.run()).reason, 'all 4 module slots of the assembling-machine-3 are full (3 productivity-module, 1 efficiency-module). To swap, call take_from {"name":"assembling-machine-3","x":0,"y":0,"item":"productivity-module","count":0,"exact":false} and take_from {"name":"assembling-machine-3","x":0,"y":0,"item":"efficiency-module","count":0,"exact":false}, then call insert_into again');
+  const again = await f.run();
+  assert.deepEqual([again.ok, again.reason], [false, 'module slots full as before: swap as answered for 0, 0 (take_from productivity-module, efficiency-module at 0, 0, then insert_into)']);
+  assert.deepEqual([f.w.clicks, f.w.presses], [0, 0]);
+});
+
+test('the same module in all slots is not a refusal, for one machine and for several', async () => {
+  const has = { empty: 0, items: [{ name: 'speed-module', count: 4 }] };
+  const r = await hands([has]).run(4);
+  assert.deepEqual([r.ok, r.moved, r.why], [true, 0, 'the assembling-machine-3 already has them: speed-module in all 4 module slots, nothing to do']);
+  const s = await hands([has, has]).run(4, [4]);
+  assert.deepEqual([s.ok, s.moved], [true, 0]);
+  assert.match(s.why, /at 4, 0: the assembling-machine-3 already has them/);
+});
+
 test('an ingredient of the recipe, a chest and a machine not found go the old way', async () => {
   for (const f of [hands([{ input: true }]), hands([{ type: 'container', slots: 0, empty: 0 }]), hands([null])]) {
     await f.run();
@@ -227,7 +245,7 @@ test('an ingredient of the recipe, a chest and a machine not found go the old wa
 });
 
 test('several machines: each gets its share, a full one and one that takes none are named, the others still get theirs', async () => {
-  const f = hands([{}, { empty: 0, items: [{ name: 'speed-module', count: 4 }] }, {}]), r = await f.run(4, [4, 8]);
+  const f = hands([{}, { empty: 0, items: [{ name: 'efficiency-module', count: 4 }] }, {}]), r = await f.run(4, [4, 8]);
   assert.deepEqual([r.ok, r.moved, f.w.got, f.w.clicks, f.w.hand], [true, 8, [4, 0, 4], 2, 0]);
   assert.match(r.why, /at 4, 0: all 4 module slots .* are full/);
   const g = hands([{}, {}, {}], [6]), s = await g.run(undefined, [4, 8]);
