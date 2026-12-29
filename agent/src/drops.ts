@@ -51,9 +51,15 @@ export function closeDrop(memory: Memory, planet: string): boolean {
   return true;
 }
 
+const SHOWN = 6;
+const listed = (items: Record<string, number>): string => {
+  const all = Object.entries(items);
+  return all.slice(0, SHOWN).map(([i, n]) => `${n} ${i}`).join(', ') + (all.length > SHOWN ? ` and ${all.length - SHOWN} more kinds` : '');
+};
+
 /** One line per planet for the start of a task. */
 export function dropLines(memory: Memory, now: number = Date.now()): string[] {
   return [...all(memory)].map(([planet, { value: v, wall }]) =>
     `Open step of yours: your drop landed in pods near ${v.at ? `${Math.round(v.at.x)}, ${Math.round(v.at.y)}` : 'the spawn point'} on ${planet} (${Math.max(0, Math.round((now - wall) / 60_000))} min ago): ` +
-    `${Object.entries(v.items).map(([i, n]) => `${n} ${i}`).join(', ')}. Walk there and take_from ${POD}; do not ask for these again. If they are gone: orbital_drop with close "${planet}: why".`);
+    `${listed(v.items)}. Walk there and take_from ${POD}; do not ask for these again. If they are gone: orbital_drop with close "${planet}: why".`);
 }

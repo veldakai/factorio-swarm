@@ -1,7 +1,7 @@
 // The orbital_drop tool: items from a space platform's hub into its orbital drop slots, a cargo pod brings them to the planet
 // (rig/src/routines/orbital-drop.ts).
-import { orbitalDrop, DROP_SECONDS, ORBITAL_DROP, type DropHands } from '../../rig/src/routines/orbital-drop.ts';
-import { loose, type Tool, type ToolResult } from './tools.ts';
+import { orbitalDrop, DROP_SECONDS, ORBITAL_DROP, type DropHands, type DropResult } from '../../rig/src/routines/orbital-drop.ts';
+import { loose, zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 import { closeDrop, recordDrop } from './drops.ts';
 
@@ -10,6 +10,14 @@ export function dropCount(v: unknown): number | null {
   if (v === undefined || v === null || /^(all)?$/i.test(String(v).trim())) return 0;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
+/** What goes down of what a call moved: after "not done:" the items still in the drop slots stay there. A failed call without slot counts gives none. */
+function leftSlots(r: DropResult): Record<string, number> {
+  if (r.ok) return r.sent ?? {};
+  if (!r.drop_slots) return {};
+  const stay = r.reason?.startsWith('not done:') ? r.drop_slots : {};
+  return Object.fromEntries(Object.entries(r.sent ?? {}).map(([item, n]) => [item, n - (stay[item] ?? 0)]));
 }
 
 export const orbitalTool = (watch: Tool['watch'], drop: typeof orbitalDrop = orbitalDrop): Tool => ({
@@ -24,7 +32,7 @@ export const orbitalTool = (watch: Tool['watch'], drop: typeof orbitalDrop = orb
       item: { type: 'string', description: 'e.g. metallic-asteroid-chunk; empty for a dry run.' },
       count: loose({ type: 'integer', description: '0: all of it. Rounded up to whole stacks.' }),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
-      close: { type: 'string', description: 'Empty. Only to give up an open drop step: "PLANET: why", then nothing is moved.' },
+      close: zeroWhenMissing({ type: 'string', description: 'Empty. Only to give up an open drop step: "PLANET: why", then nothing is moved.' } as const),
     },
   },
   routine: { name: ORBITAL_DROP.name, version: ORBITAL_DROP.version },
@@ -35,7 +43,7 @@ export const orbitalTool = (watch: Tool['watch'], drop: typeof orbitalDrop = orb
     const close = String(i.close ?? '').trim();
     if (close) {
       const [, planet, why] = /^([^\s:]+)\s*:\s*(\S.*)$/s.exec(close) ?? [];
-      if (!planet || !why) return { ok: false, reason: '"close" must be "PLANET: why"; nothing was closed' };
+      if (!planet || !why) return { ok: false, reason: 'nothing was moved or closed: leave close empty to drop; to close an open step write PLANET: why' };
       return closeDrop(h.looks.memory, planet) ? { ok: true, closed: planet, why } : { ok: false, reason: `no drop of yours is open on ${planet}` };
     }
     const count = dropCount(i.count);
@@ -44,7 +52,9 @@ export const orbitalTool = (watch: Tool['watch'], drop: typeof orbitalDrop = orb
       const r = await drop(powerHands(h) as unknown as DropHands, {
         platform: String(i.platform ?? '').trim() || undefined, item: String(i.item ?? '').trim(), count, dryRun: String(i.dry_run) === 'true',
       });
-      if (r.ok && r.sent && r.planet && !r.landing_pad) recordDrop(h.looks.memory, r.planet, r.pods_near ?? null, r.sent);
+      // The open step is the dropper's own: only on that planet, or from a platform, will it walk there and take it.
+      const here = h.looks.memory?.surface;
+      if (r.planet && !r.landing_pad && (here === r.planet || here?.startsWith('platform-'))) recordDrop(h.looks.memory, r.planet, r.pods_near ?? null, leftSlots(r));
       return r as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);

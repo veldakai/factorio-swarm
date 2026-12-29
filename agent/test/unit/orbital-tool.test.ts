@@ -22,3 +22,22 @@ test('the arguments reach the routine; the remembered looks of the map go stale;
   assert.match(String((await t.run(hands, { item: 'coal', count: 'many' })).reason), /whole number/);
   assert.equal(got.length, 2);
 });
+
+test('a missing or empty close is an ordinary drop', async () => {
+  let drops = 0;
+  const t = orbitalTool(undefined, (async () => { drops++; return { ok: true }; }) as never);
+  const hands = { looks: { changed: () => {} } } as never;
+  for (const close of [{}, { close: '' }]) {
+    const input = { platform: '', item: 'coal', count: 0, dry_run: false, ...close };
+    assert.equal(validateInput(t.input_schema, input), null);
+    await t.run(hands, input);
+  }
+  assert.equal(drops, 2);
+});
+
+test('a close without a reason says how to drop and how to close', async () => {
+  const t = orbitalTool(undefined, (async () => assert.fail('no drop')) as never);
+  const r = await t.run({} as never, { close: 'gleba' });
+  assert.equal(r.ok, false);
+  assert.match(String(r.reason), /leave close empty to drop; to close an open step write PLANET: why/);
+});
