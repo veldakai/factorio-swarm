@@ -23,7 +23,7 @@ type Machine = { name: string; x0: number; y0: number; x1: number; y1: number; f
 function world(uncharted: (t: T) => boolean = () => false) {
   const at = new Map<string, Thing>();
   /** Blocked tiles without fluid, and machines with a fluid per connection. */
-  const walls = new Set<string>(), machines: Machine[] = [];
+  const walls = new Set<string>(), named = new Map<string, string>(), machines: Machine[] = [];
   const covers = (m: Machine, t: T) => t.x >= m.x0 && t.x <= m.x1 && t.y >= m.y0 && t.y <= m.y1;
   const port = (t: T) => machines.some((m) => m.conns.some((c) => key(c.at) === key(t)));
   const sides = (t: T, x: Thing) => (x.name === 'pipe' ? [0, 4, 8, 12] : [x.d]).map((d) => add(t, STEP[d]));
@@ -51,7 +51,7 @@ function world(uncharted: (t: T) => boolean = () => false) {
   /** What stands on a tile, as the WHAT read says it. */
   const what = (t: T) => {
     const x = at.get(key(t)), m = machines.find((m) => covers(m, t));
-    return { on: x ? [{ name: x.name, x: t.x, y: t.y, fluid: x.fluid }] : m ? [{ name: m.name, x: t.x, y: t.y }] : walls.has(key(t)) ? [{ name: 'medium-electric-pole', x: t.x, y: t.y }] : {}, beside: {} };
+    return { on: x ? [{ name: x.name, x: t.x, y: t.y, fluid: x.fluid }] : m ? [{ name: m.name, x: t.x, y: t.y }] : walls.has(key(t)) ? [{ name: named.get(key(t)) ?? 'medium-electric-pole', x: t.x, y: t.y }] : {}, beside: {} };
   };
   let mapOpen = false;
   const h = {
@@ -89,7 +89,7 @@ function world(uncharted: (t: T) => boolean = () => false) {
     }) as any;
   };
   const pipes = (fluid: string, ...tiles: T[]) => { for (const t of tiles) at.set(key(t), { name: 'pipe', d: 0, fluid }); };
-  return { h, at, builder, pipes, walls, machines };
+  return { h, at, builder, pipes, walls, named, machines };
 }
 const RUN = { from: P(0, 0), to: P(120, 0) };
 const column = (x: number) => Array.from({ length: 11 }, (_, i) => P(x, i - 5));
@@ -349,16 +349,77 @@ test('a same-fluid pipe on the end tile that is joined: the next call names the 
   assert.ok(again.ok, JSON.stringify(again));
 });
 
-test('a machine on the end tile: a blocked port names the one piece to lift, a port with its pipe is ended on', async () => {
+test('a machine on the end tile: a blocked port names what blocks it, a port with its pipe is ended on', async () => {
   const w = world();
   w.machines.push({ name: 'chemical-plant', x0: 20, y0: -1, x1: 22, y1: 1, conns: [{ at: P(19, 0), fluid: 'water' }] });
   w.walls.add('19,0');
   const r = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
-  assert.equal((r as any).reason, 'the last tile 21,0 is taken; in the way: chemical-plant at 21,0. Its port at 19,0 is blocked by the medium-electric-pole at 19,0. Next: pick up the medium-electric-pole at 19,0 (pick_up_entity), then call route_pipe with the same ends');
+  assert.equal((r as any).reason, 'the last tile 21,0 is taken; in the way: chemical-plant at 21,0. Its port at 19,0 is blocked by the medium-electric-pole at 19,0');
   w.walls.delete('19,0');
   w.pipes('water', P(0, 0), P(19, 0));
   const piped = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
   assert.match((piped as any).reason, /Next: call route_pipe with to_x 19.5, to_y 0.5 and fluid "water": /);
+});
+
+// ---------- what a refusal may advise, and a dry run of pipes that already feeds machines ----------
+
+const NO_LIFT = /pick (it )?up|pick_up_entity|take (that|them) up/;
+/** A dry pipe run from 0,20 east into the water ports of two crackers. */
+const crackers = () => {
+  const w = world();
+  w.pipes('', P(0, 20), P(1, 20), P(2, 20));
+  w.machines.push({ name: 'oil-refinery', x0: 3, y0: 19, x1: 5, y1: 21, conns: [{ at: P(2, 20), fluid: 'water' }] },
+    { name: 'chemical-plant', x0: 0, y0: 21, x1: 2, y1: 23, conns: [{ at: P(1, 20), fluid: 'water' }] });
+  return w;
+};
+
+test('a dry pipe run that feeds machines of the named fluid is ended on', async () => {
+  const w = crackers();
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(0, 20), fluid: 'water', dryRun: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  const unnamed = await layPipe(w.h, { from: P(0, 0), to: P(0, 20), dryRun: true });
+  assert.match((unnamed as any).reason, /Next: call route_pipe with the same ends and fluid "water": it ends on that pipe$/);
+});
+
+test('a dry run that also touches a port of another fluid stays refused, and nothing is to be picked up', async () => {
+  const w = crackers();
+  w.machines.push({ name: 'chemical-plant', x0: -3, y0: 19, x1: -1, y1: 21, conns: [{ at: P(0, 20), fluid: 'heavy-oil' }] });
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(0, 20), fluid: 'water', dryRun: true });
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.doesNotMatch(r.reason, NO_LIFT);
+});
+
+test('a working pipe of another fluid and a pipe-to-ground with a partner are never offered for pick-up', async () => {
+  const w = world();
+  w.pipes('heavy-oil', P(21, 0), P(22, 0));
+  const pipe = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), fluid: 'water', dryRun: true });
+  assert.match((pipe as any).reason, /The line there belongs to heavy-oil: leave it standing\. Next: call route_pipe with to_x /);
+  assert.doesNotMatch((pipe as any).reason, NO_LIFT);
+  w.at.set('21,40', { name: 'pipe-to-ground', d: 4, fluid: 'heavy-oil' });
+  w.at.set('17,40', { name: 'pipe-to-ground', d: 12, fluid: 'heavy-oil' });
+  const under = await layPipe(w.h, { from: P(0, 40), to: P(21, 40), fluid: 'water', dryRun: true });
+  assert.ok(!under.ok, JSON.stringify(under));
+  assert.doesNotMatch(under.reason, NO_LIFT);
+});
+
+test('a belt on the end tile is never to be picked up: a free tile beside it, or only what stands there', async () => {
+  const w = world();
+  w.walls.add('21,0');
+  w.named.set('21,0', 'transport-belt');
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
+  assert.match((r as any).reason, /transport-belt at 21,0\. Next: call route_pipe with to_x 20.5, to_y 0.5 /);
+  for (const t of ['20,0', '22,0', '21,-1', '21,1']) w.walls.add(t);
+  const shut = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), dryRun: true });
+  assert.ok(!shut.ok, JSON.stringify(shut));
+  assert.doesNotMatch(shut.reason, NO_LIFT);
+  assert.doesNotMatch(shut.reason, /Next:/);
+});
+
+test('a refinery on the end tile with a free port: the call gives that port', async () => {
+  const w = world();
+  w.machines.push({ name: 'oil-refinery', x0: 19, y0: -2, x1: 23, y1: 2, conns: [{ at: P(19, 3), fluid: 'water' }] });
+  const r = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), fluid: 'water', dryRun: true });
+  assert.match((r as any).reason, /Next: call route_pipe with to_x 19.5, to_y 3.5 \(a free port of the oil-refinery \(water\): there is a way to it\)$/);
 });
 
 // ---------- a fluid named: standing lines of it are tapped and extended ----------

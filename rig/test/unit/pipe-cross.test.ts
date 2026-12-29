@@ -123,7 +123,7 @@ test('an end on a pipe of another fluid is refused with the fluid and what to do
   const w = world(new Map([['0,-8', { fluid: 'water' }]]), new Map(), P(0, 0));
   const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -8), dryRun: true });
   assert.ok(!r.ok, JSON.stringify(r));
-  assert.match(r.reason, /last tile 0,-8 holds water, this line carries electrolyte: never joined\. Take that pipe up first/);
+  assert.match(r.reason, /last tile 0,-8 holds water, this line carries electrolyte: never joined\. Next: pick up the pipe at 0,-8 \(pick_up_entity\), then call route_pipe with the same ends$/);
 });
 
 /** An end on the stub at 0,-8, with what else stands round it. */
@@ -131,7 +131,8 @@ const onStub = async (more: [string, Pipe][] = [], plants: Parameters<typeof wor
   const w = world(new Map([['0,-8', { fluid: '' }], ...more]), new Map(), P(0, 0), plants);
   return { w, r: await layPipe(w.h, { from: P(0, 0), to: P(0, -8), build: w.build }) };
 };
-const NEVER = 'never joined. Next: pick up the pipe at 0,-8 (pick_up_entity), then call route_pipe with the same ends';
+const FREE = 'Next: call route_pipe with to_x 0.5, to_y -5.5 (a free tile beside it that touches no pipe: there is a way to it)';
+const NEVER = `never joined. The pipe there is part of a line: leave it standing. ${FREE}`;
 
 test('a lone empty stub at a port of the line fluid, or of none, is joined', async () => {
   for (const fluid of ['electrolyte', '']) {
@@ -158,15 +159,15 @@ test('a stub beside a storage tank is refused', async () => {
 test('a stub at a port of another fluid is refused, naming the machine', async () => {
   const { w, r } = await onStub([], [{ at: P(1, -8), port: P(0, -8), fluid: 'holmium-solution' }]);
   assert.ok(!r.ok, JSON.stringify(r));
-  assert.equal(r.reason, "the pipe on the last tile 0,-8 leads to a port of the chemical-plant at 1,-8 for holmium-solution, this line carries electrolyte: never joined. End on a port that takes electrolyte");
+  assert.equal(r.reason, "the pipe on the last tile 0,-8 leads to a port of the chemical-plant at 1,-8 for holmium-solution, this line carries electrolyte: never joined. The line there belongs to holmium-solution: leave it standing. " + FREE);
   assert.equal(w.own.size, 0);
 });
 
-test('with no remembered path, a start pipe that is all the line there is must be a lone stub too', async () => {
+test('with no remembered path, a joined start pipe of a dry line of one fluid is ended on only by naming it', async () => {
   const w = world(new Map([['0,0', { fluid: '' }]]), new Map(), P(0, 0), [{ at: P(1, 0), port: P(0, 0), fluid: '', name: 'storage-tank' }]);
   const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -8), build: w.build });
   assert.ok(!r.ok, JSON.stringify(r));
-  assert.equal(r.reason, `the pipe on the first tile 0,0 is joined to the storage-tank at 1,0: ${NEVER.replace('0,-8', '0,0')}`);
+  assert.equal(r.reason, 'the pipe on the first tile 0,0 is joined to the storage-tank at 1,0: never joined. Next: call route_pipe with the same ends and fluid "electrolyte": it ends on that pipe');
   assert.equal(w.own.size, 0);
 });
 
@@ -177,5 +178,5 @@ test('no way between foreign lines: the blocking pipes are named, with a next st
   const w = world(new Map(ring), walls, P(0, 0));
   const r = await layPipe(w.h, { from: P(0, 0), to: P(0, -12), dryRun: true });
   assert.ok(!r.ok, JSON.stringify(r));
-  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12\. Blocking: (pipe at -?\d+,-?\d+ \(water\)(, )?){1,4}\. Next: take up or move those pieces, or choose another end\. If this line is to carry that fluid, call again with fluid set to it$/);
+  assert.match(r.reason, /^no way for a pipe from 0,0 to 0,-12\. Blocking: (pipe at -?\d+,-?\d+ \(water\)(, )?){1,4}\. Those are lines of other fluids: leave them standing\. If this line is to carry that fluid, call again with fluid set to it$/);
 });

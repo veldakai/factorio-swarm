@@ -523,30 +523,30 @@ build and the repeat call work as in `route_belt`; the same pure router is used 
 A plain pipe on an end tile is joined only when it is a lone stub: empty or of the line's
 fluid, and beside nothing but the line and at most one machine port that takes that fluid
 (or has none set). Another pipe, pipe-to-ground, tank, pump or second port beside it is a
-refusal that names it.
+refusal that names it, unless `fluid` makes it part of the line (below).
 
-With `fluid` named (optional in the routine, empty text for none in the tool; not yet run in the game), the line is for that
-fluid:
+With `fluid` named (optional in the routine, empty text for none in the tool; not yet run in
+the game), the line is for that fluid:
 
 | Standing thing | Treated as |
 |---|---|
 | Pipe, pipe-to-ground or tank holding or set to that fluid | Of the line: tapped, passed beside, ended on (a pipe-to-ground at its mouth) |
+| Dry run of pipes and tanks with at least one machine port of that fluid and no port or content of another | Of the line, the same way. Not when the run goes on out of the land just looked at |
 | Machine port holding or set to that fluid | Ended on, not passed beside. A start line joined to it is extended |
 | Anything of another fluid, and such a port on an end tile | Foreign: never joined, never passed beside with a plain pipe |
-| Empty piece | Of the line only when joined to the start tile, or a lone stub as above. Any other one beside an end tile is not joined |
+| Any other empty piece | Of the line only when joined to the start tile, or a lone stub as above |
 
-Without `fluid`, a refusal whose named pieces all hold one fluid says to call again with it.
-
-A refusal for an end tile ends with one next call:
+A refusal never says to pick up anything but a lone stub (no pipe, no machine port and no
+partner underground). A refusal for an end tile gives at most one next call, with a tile
+whose way was planned first; without one it only says what stands there.
 
 | End tile | Next call |
 |---|---|
-| Taken, another end has a way | `to_x`, `to_y` (or `from_`) of a free machine port or a free tile beside it |
-| Machine whose port has its pipe already | That pipe's tile, with `fluid` |
-| Machine whose port is blocked | Pick up the named piece, or (another fluid there) use another machine's port |
-| Nothing beside it has a way | Pick up the piece on the tile |
-| Joined pipe holding the same fluid, `fluid` not given | The same ends with `fluid` |
-| Any other joined pipe | Pick up that pipe, then the same ends |
+| Pipe whose run has one fluid, `fluid` not given | The same ends with `fluid` |
+| Lone stub of another fluid | Pick it up, then the same ends |
+| Any other pipe of another line | `to_x`, `to_y` (or `from_`) of a free tile near it that nothing leads to |
+| Machine with a free port, or a port that has its pipe already | That tile (with `fluid` for the pipe) |
+| Belt, pole, chest and other things without fluid | A free tile beside it |
 
 Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 
@@ -555,7 +555,7 @@ Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 | Pipe-to-ground pairs at their full reach (10 tiles end to end, read from the prototype); single pipes at both ends and at corners | Few pieces, and one can walk over it |
 | No plain pipe beside anything with a fluid box, except at the two ends. A pipe-to-ground may stand there, since it joins only at its mouth | Pipes join every neighbour by themselves; so a row of foreign pipes is crossed by one pair |
 | An end tile beside another fluid's pipe or port gets a pipe-to-ground, its mouth to what it joins. An end also gets one when there is no way with a single pipe there | A plain pipe would join both |
-| No way: the reason names the tile nearest the goal that stopped the search and what stands on or beside it | So the agent can act on it. A taken end names one next call (above) |
+| No way: the reason names the tile nearest the goal that stopped the search and what stands on or beside it | So the agent can act on it. A taken end names at most one next call (above) |
 | Never under a standing pipe-to-ground on the same axis | It would pair with the wrong end |
 | A pair is built whole: an end whose other end could not be built is taken up again (`taken_up`). After a call that was cut off the next call does it. Only one this player placed (last user in the tooltip); a teammate's stays and is named when there is no other way | Nothing goes on from a lone end |
 | Not begun when a part still to be built lies in the area of a living demolisher (`route_belt` too), also on a remembered path | Half a line up to its edge helps nobody |
