@@ -2092,7 +2092,8 @@ hub window, from the ground. A stop waits until one of its groups holds; a group
 | The ship is under way | it is paused for the edit too and loses speed; `note` says for how long |
 | The agents' tool: the edit takes a way out of a stop under the floor | refused before any click in the plan, also with `dry_run`, naming the condition and both numbers. Lifted by an open order that grants `go_anyway` "This once:" (as for [platform_go](#platform_go)). The operator's calls have no floor |
 
-The floor is what `platform_go` writes for the leg after that stop (`waitFloor`), from the ship's layout, known by its thrusters:
+The floor is what `platform_go` writes for the leg after that stop (`waitFloor`), from the ship's layout, known by its thrusters.
+With no layout recognised, a Vulcanus stop in a plan of two or more stops keeps its row below:
 
 | Stop over | Magazines in the hub | Each fluid (only when the plan waits for fluids) |
 |---|---|---|

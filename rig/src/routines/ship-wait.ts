@@ -6,7 +6,7 @@ import { centre } from '../layout.ts';
 import type { Pos } from '../senses.ts';
 import { readItems } from '../item-filter.ts';
 import type { Player } from '../player.ts';
-import { asStop, needOf, readFlight, readParts, readStops, waitFloor, type Condition } from './platform-go.ts';
+import { asStop, BACK_LEAST, BACK_MAGAZINES, needOf, readFlight, readParts, readStops, waitFloor, type Condition } from './platform-go.ts';
 import { shipOf, type Layout } from './platform-layout.ts';
 import { platformView, type ViewHands, type ViewResult } from './platform-view.ts';
 import { COMPARE, CONDITION_ROWS, scheduleWindow } from './schedule-window.ts';
@@ -81,18 +81,20 @@ const holding = (group: Condition[], item: string, kind: 'magazines' | 'fluid'):
   .filter((c) => c.item === item && (c.sign === '≥' || c.sign === '=') && (kind === 'magazines' ? c.type === 'item_count' : c.type === 'circuit' || c.type === 'fluid_count'))
   .map((c) => c.count ?? 0));
 /** Why an edit would let the ship leave this stop with less than platform_go demands for the leg that follows, or ''. Only what the edit
- *  makes worse counts: a plan already under it can still be raised. ship: its layout, null when it is none. */
+ *  makes worse counts: a plan already under it can still be raised. ship: its layout, null when it is none; the Vulcanus floor holds then too. */
 export function floorFault(stops: { planet: string; conditions: Condition[] }[], e: WaitEdit, after: Condition[], ship: Layout | null): string {
   const stop = stops[e.stop - 1]!, was = groupsOf(stop.conditions)[e.group - 1], group = groupsOf(after)[e.group - 1];
   if (e.do === 'remove' && was!.length === 1) return ''; // the whole way out goes
-  const plan = stops.map((s) => asStop(s.planet, s.conditions)), floor = waitFloor(stop.planet, plan, needOf(ship, undefined, true, plan));
+  const plan = stops.map((s) => asStop(s.planet, s.conditions)), floor = !ship && stop.planet === 'vulcanus' && plan.length >= 2
+    ? { magazines: BACK_MAGAZINES, fluid: BACK_LEAST }
+    : waitFloor(stop.planet, plan, needOf(ship, undefined, true, plan));
   const seesTanks = stops.some((s) => s.conditions.some((c) => c.item === 'thruster-fuel' || c.item === 'thruster-oxidizer'));
   const low = FLOOR_ITEMS.flatMap(([item, kind]) => {
     const least = kind === 'fluid' && !seesTanks ? 0 : floor[kind], now = holding(group!, item, kind);
     const short = Math.max(0, least - now), before = was ? Math.max(0, least - holding(was, item, kind)) : 0;
     return short > before ? [`${item} would ${now ? `fall to ${now}` : 'not be waited for'}, at least ${least} are needed`] : [];
   });
-  return low.length ? `stop ${e.stop} (${stop.planet}), group ${e.group} would let the ship leave too early: ${low.join('; ')}. Nothing was changed. Next: wait for the ship to make magazines and fuel, ship_request magazines, or ask the lead; or an order that grants it this once` : '';
+  return low.length ? `stop ${e.stop} (${stop.planet}), group ${e.group} would let the ship leave too early: ${low.join('; ')}. Nothing was changed. Next: ${was ? 'wait for the ship to make magazines and fuel, ship_request magazines' : 'keep the magazine and fuel conditions in every group'}, or ask the lead; or an order with the sentence "This once: go_anyway ..." grants it` : '';
 }
 
 type Plan = NonNullable<Awaited<ReturnType<typeof readStops>>>;

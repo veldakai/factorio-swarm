@@ -178,7 +178,7 @@ const floor = (e: Partial<WaitEdit>, stops = TRIP, ship: Layout | null = SHIP): 
 };
 
 test('floor: magazines lowered under the number of the leg are refused, at the number they are not', () => {
-  assert.match(floor({ value: 399 }), /stop 1 \(vulcanus\), group 2.*firearm-magazine would fall to 399, at least 400 are needed.*ask the lead; or an order that grants it this once$/);
+  assert.match(floor({ value: 399 }), /stop 1 \(vulcanus\), group 2.*firearm-magazine would fall to 399, at least 400 are needed.*ask the lead; or an order with the sentence "This once: go_anyway \.\.\." grants it$/);
   assert.equal(floor({ value: 400 }), '');
   assert.match(floor({ stop: 2, group: 1, value: 500 }), /nauvis.*fall to 500/);
 });
@@ -205,8 +205,10 @@ test('floor: cargo inside a group that keeps it, and raising, are allowed; so is
   assert.match(floor({ group: 1, value: 50 }, low), /fall to 50/);
 });
 
-test('floor: none where platform_go waits for none (a planet without supply, an unmeasured ship away from home)', () => {
+test('floor: none where platform_go waits for none (a planet without supply); an unknown ship keeps the Vulcanus one', () => {
   const gleba = [{ planet: 'gleba', conditions: [mags(400), item('calcite', 5)] }, TRIP[1]!];
   assert.equal(floor({ group: 1, value: 1 }, gleba), '');
-  assert.equal(floor({ value: 1 }, TRIP, null), '');
+  assert.match(floor({ value: 399 }, TRIP, null), /fall to 399, at least 400/);
+  assert.match(floor({ do: 'remove', item: 'thruster-fuel' }, TRIP, null), /thruster-fuel would not be waited for/);
+  assert.equal(floor({ value: 400 }, TRIP, null), '');
 });
