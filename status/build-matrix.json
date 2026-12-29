@@ -3934,7 +3934,8 @@
           "title": "platform_go: go_anyway only with a reason quoting an order; a Gleba or Fulgora stop shorter than the drop time is refused when cargo for that planet is aboard",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "go_anyway only when the current order asks for it"
+          "note": "review of go_anyway order gate",
+          "loadable": false
         }
       ]
     },
