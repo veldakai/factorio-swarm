@@ -777,3 +777,23 @@ test('no order of the lead: the project and the charter goal are given as before
     assert.ok(r.tasks.some((x) => /Carry wood/.test(x.prompt)), 'the goal');
   } finally { s.end(); }
 });
+
+/** Two ship orders (none rests alone on a first block) that wait for the same shells, and one that waits for something else. */
+const SHELLS = ['send the ship to Gleba with the artillery-shell', 'fly the ship to Nauvis and unload the artillery-shell', 'send the calcite ship to Vulcanus'];
+const blockedOn = (order: string): Act => ({ s: 10, claim: order === 'p3' ? ['blocked', 'no calcite', '50 calcite'] : ['blocked', 'no artillery-shell is aboard', '40 artillery-shell'] });
+
+test('two orders blocked on the same need rest together and wake together; an order with another need is still offered', async (t) => {
+  const r = await play(t, { orders: SHELLS, minutes: 8, act: (order) => (order ? { ...blockedOn(order), did: order === 'p1' } : { s: 10 }) });
+  const rest = r.of('p2')[0]!.to, again = (id: string) => r.of(id).find((x) => x.from >= rest)!.from - rest;
+  assert.equal(r.of('p1').filter((x) => x.from < rest).length > 0, true);
+  assert.ok(again('p1') >= 1, `p1 rests with p2: ${again('p1')}`);
+  assert.ok(again('p2') >= 1, `p2: ${again('p2')}`);
+  assert.ok(again('p3') < 1, `p3 is offered: ${again('p3')}`);
+});
+
+test('a changed text wakes an order that rests with another', async (t) => {
+  let changed = 0;
+  const r = await play(t, { orders: SHELLS, minutes: 3, each: (w) => { if (!changed && w.min > 0.55) { changed = w.min; w.orders[0] = 'p4: NOW mira: send the ship to Fulgora now'; } },
+    act: (order) => (order ? blockedOn(order) : { s: 10 }) });
+  assert.ok(changed && r.of('p4')[0]!.from - changed < 0.5, `${changed} ${r.of('p4')[0]?.from}`);
+});
