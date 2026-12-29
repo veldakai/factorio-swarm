@@ -2292,3 +2292,6 @@
 {"at":"2026-12-29T15:50:30.662Z","item":"route-end-names-free-tile-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"route_belt end refusals name what stands there and the next step"}
 {"at":"2026-12-29T15:50:49.879Z","item":"route-end-names-free-tile-1","phase":"blocked","note":"naming what stands on the end tile needs a read route_belt does not make; brief says stop and report"}
 {"at":"2026-12-29T15:51:14.109Z","item":"route-end-names-free-tile-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"name what takes the belt end tile and the next step"}
+{"at":"2026-12-29T16:12:41.832Z","item":"route-end-names-free-tile-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of eecb0ae..5623c9d"}
+{"at":"2026-12-29T16:33:57.525Z","item":"pipe-route-refusal-next-step-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"route_pipe refusals name a legal end tile or piece to lift"}
+{"at":"2026-12-29T16:33:57.807Z","item":"platform-go-tuned-next-call-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"tuned-waits refusal names the next call; UTC times"}
