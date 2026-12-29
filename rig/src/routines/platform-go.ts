@@ -21,7 +21,7 @@ import { COMPARE, CONDITION_ROWS, scheduleWindow } from './schedule-window.ts';
 import { pickSignal, takeWire } from './wire.ts';
 import type { Player } from '../player.ts';
 
-export const PLATFORM_GO = { name: 'platform_go', version: 18 } as const;
+export const PLATFORM_GO = { name: 'platform_go', version: 19 } as const;
 /** A plan with facts and latest times over both planets is some 15 conditions, 3 s each, twice that on a loaded machine. */
 export const GO_SECONDS = 180;
 /** A turret with fewer magazines than this keeps the platform from departing. */
@@ -75,8 +75,8 @@ const WIRE = 'red-wire';
 /** Kinds of ghosts named in an answer; the rest is counted. */
 const GHOST_KINDS = 6;
 
-/** Magazines a leg between Nauvis and this planet used on cargo-ship, fewest and most measured (27 Dec 2026). Fewest decides what provably does not last. */
-export const LEG_MAGAZINES: Record<string, readonly [number, number]> = { vulcanus: [150, 170], fulgora: [240, 310] };
+/** Magazines a leg between Nauvis and this planet used on cargo-ship, fewest and most measured (27 Dec 2026, Gleba 29 Dec 2026: 104 to 186 over four round trips). Fewest decides what provably does not last. */
+export const LEG_MAGAZINES: Record<string, readonly [number, number]> = { vulcanus: [150, 170], fulgora: [240, 310], gleba: [104, 186] };
 /** Magazines a ship with a plate inserter makes a minute from iron-plate in its hub (PLATES_BETTER), and the minutes of a leg (95 to 140 s measured). */
 export const MADE_A_MINUTE = 12, LEG_MINUTES = 2;
 /** go_anyway with this min_magazines: losing the ship is accepted. No ordinary order carries it. */

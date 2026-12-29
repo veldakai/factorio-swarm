@@ -2140,7 +2140,8 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 A first flight is one to an unproven planet other than the one where the ship stands. Under way, the planets of the plan it has are
 let through; over a planet they are not, so the next departure there needs `go_anyway` with `min_magazines` 1 again. The way home is never
 held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare. cargo-ship is proven for
-Fulgora too. That planet is under `no_supply` in its file: nothing holds it there and its stop ends by itself, unlike the tables here ([ship.md](ship.md#to-fulgora)).
+Fulgora and Gleba too. Both are under `no_supply` in its file: nothing holds it there and its stop ends by itself, unlike the tables here ([ship.md](ship.md#to-fulgora)).
+Magazines a leg, least to most: Vulcanus 150 to 170, Fulgora 240 to 310, Gleba 104 to 186 (the ship of 272 tiles, four round trips on a copy of the play save, 29 Dec 2026).
 
 When it is held for fluids or magazines, `reason` says in one sentence how much is missing and in about how many minutes the ship makes
 it, at the rate in `per_minute` of its layout file; for any other ship at that of the slower measured ship. Away from Nauvis with parts that

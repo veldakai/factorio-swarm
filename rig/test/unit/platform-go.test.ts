@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parseTree, scheduleList, scheduleNumber, schedulePane, schedulePart, type SchedulePart } from '../../src/layout.ts';
 import { readLayout, shipOf, type Layout } from '../../src/routines/platform-layout.ts';
 import { inputStop, stoppable } from '../../src/cancel.ts';
-import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, conditionLoss, lossRefusal, templateConditions, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, type GoOptions, type Wires, gunsUse, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop, notAboard, LAUNCHED_TICKS, LOSE_SHIP } from '../../src/routines/platform-go.ts';
+import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, conditionLoss, lossRefusal, templateConditions, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, type GoOptions, type Wires, gunsUse, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop, notAboard, LAUNCHED_TICKS, LOSE_SHIP, legsToLoad } from '../../src/routines/platform-go.ts';
 
 const SHIPS = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ships-')), 'ships.json');
 process.env.FSWARM_SHIPS_FILE = SHIPS;
@@ -574,7 +574,7 @@ test('a read that fails or a stop half way: said, the platform stays paused, not
   ended(g);
 });
 
-const GLEBA: Stop = { planet: 'gleba', wait_seconds: 30 }, THREE = ['nauvis', 'vulcanus', 'gleba'];
+const AQUILO: Stop = { planet: 'aquilo', wait_seconds: 30 }, THREE = ['nauvis', 'vulcanus', 'aquilo'];
 test('a ready ship is known by its thruster, and only by just that one', () => {
   assert.equal(shipOf([CARGO])!.name, 'cargo-ship');
   assert.equal(shipOf([{ x: -6, y: 18.5 }])!.name, 'vulcanus-ship');
@@ -582,7 +582,7 @@ test('a ready ship is known by its thruster, and only by just that one', () => {
   for (const other of [[], [{ x: 0, y: 14 }], [CARGO, { x: 8, y: 14.5 }]]) assert.equal(shipOf(other), null);
   for (const name of ['cargo-ship', 'vulcanus-ship']) {
     const l = readLayout(name) as Layout;
-    assert.deepEqual(l.proven, name === 'cargo-ship' ? ['nauvis', 'vulcanus', 'fulgora'] : ['nauvis', 'vulcanus']);
+    assert.deepEqual(l.proven, name === 'cargo-ship' ? ['nauvis', 'vulcanus', 'fulgora', 'gleba'] : ['nauvis', 'vulcanus']);
     for (const spare of CRITICAL_SPARES) assert.ok(l.spares[spare] >= 1, name + ' has no spare ' + spare);
   }
 });
@@ -590,42 +590,44 @@ test('a ready ship is known by its thruster, and only by just that one', () => {
 test('a first flight is one to a planet not proven, and where it does not stand; under way the plan it has is let through', () => {
   const ship = readLayout('cargo-ship') as Layout;
   assert.deepEqual(firstFlights([NAUVIS, VULCANUS], ship, [], 'nauvis'), []);
-  assert.deepEqual(firstFlights([GLEBA, NAUVIS, GLEBA], ship, [NAUVIS], 'nauvis'), ['gleba']);
-  assert.deepEqual(firstFlights([GLEBA], ship, [NAUVIS, GLEBA], null), []); // under way
-  assert.deepEqual(firstFlights([GLEBA], ship, [NAUVIS, GLEBA], 'nauvis'), ['gleba']);
-  assert.deepEqual(firstFlights([NAUVIS, GLEBA], ship, [], 'gleba'), []); // the way home is never held
-  assert.deepEqual(firstFlights([GLEBA, VULCANUS], null, [], 'nauvis'), ['gleba']);
+  assert.deepEqual(firstFlights([{ planet: 'gleba' }, NAUVIS], ship, [], 'nauvis'), []); // measured 29 Dec 2026
+  assert.deepEqual(legsToLoad('nauvis', ['gleba', 'nauvis'], (p) => !!ship.no_supply?.[p]).map((l) => [l.to, l.least, l.most]), [['gleba', 104, 186], ['nauvis', 104, 186]]); // no silo there: the way home is counted too
+  assert.deepEqual(firstFlights([AQUILO, NAUVIS, AQUILO], ship, [NAUVIS], 'nauvis'), ['aquilo']);
+  assert.deepEqual(firstFlights([AQUILO], ship, [NAUVIS, AQUILO], null), []); // under way
+  assert.deepEqual(firstFlights([AQUILO], ship, [NAUVIS, AQUILO], 'nauvis'), ['aquilo']);
+  assert.deepEqual(firstFlights([NAUVIS, AQUILO], ship, [], 'aquilo'), []); // the way home is never held
+  assert.deepEqual(firstFlights([AQUILO, VULCANUS], null, [], 'nauvis'), ['aquilo']);
 });
 
 test('a ready ship is refused its first flight to a planet it was not proven for, until the gamble; the plan it then has lets nothing through while it stands', async () => {
   const f = fake({ thruster: CARGO, places: THREE, stops: BOTH, fullTank: true });
   for (const start of [true, false]) {
-    const r = await platformGo(f.h, { stops: [NAUVIS, GLEBA], start });
+    const r = await platformGo(f.h, { stops: [NAUVIS, AQUILO], start });
     assert.equal(r.ok, false);
-    assert.equal(r.reason, 'cargo-ship was flown only between nauvis and vulcanus and fulgora, never to gleba: the asteroids there may break it; nothing was changed. Next: stops among nauvis, vulcanus, fulgora; only go_anyway with min_magazines 1 flies all the same, and the ship may be lost');
+    assert.equal(r.reason, 'cargo-ship was flown only between nauvis and vulcanus and fulgora and gleba, never to aquilo: the asteroids there may break it; nothing was changed. Next: stops among nauvis, vulcanus, fulgora, gleba; only go_anyway with min_magazines 1 flies all the same, and the ship may be lost');
     assert.deepEqual([f.s.stops, f.s.history], [BOTH, []]);
     ended(f);
   }
-  const look = await platformGo(f.h, { stops: [NAUVIS, GLEBA], dryRun: true });
+  const look = await platformGo(f.h, { stops: [NAUVIS, AQUILO], dryRun: true });
   assert.deepEqual([look.ok, look.layout], [true, 'cargo-ship']);
   assert.match(look.next!, /^cargo-ship was flown only .*; only go_anyway with min_magazines 1/);
-  assert.equal((await platformGo(f.h, { stops: [NAUVIS, GLEBA], start: true, goAnyway: true })).ok, false);
-  const go = await platformGo(f.h, { stops: [NAUVIS, GLEBA], start: true, goAnyway: true, minMagazines: LOSE_SHIP });
+  assert.equal((await platformGo(f.h, { stops: [NAUVIS, AQUILO], start: true, goAnyway: true })).ok, false);
+  const go = await platformGo(f.h, { stops: [NAUVIS, AQUILO], start: true, goAnyway: true, minMagazines: LOSE_SHIP });
   assert.deepEqual([go.ok, go.started], [true, true]);
-  assert.match(go.note!, /never to gleba/);
-  const again = await platformGo(f.h, { stops: [NAUVIS, GLEBA], start: true });
+  assert.match(go.note!, /never to aquilo/);
+  const again = await platformGo(f.h, { stops: [NAUVIS, AQUILO], start: true });
   assert.equal(again.ok, false);
-  assert.match(again.reason!, /never to gleba/);
-  const own = fake({ places: THREE, fullTank: true }), free = await platformGo(own.h, { stops: [GLEBA, NAUVIS], start: true }); // no ready layout: said, not held
+  assert.match(again.reason!, /never to aquilo/);
+  const own = fake({ places: THREE, fullTank: true }), free = await platformGo(own.h, { stops: [AQUILO, NAUVIS], start: true }); // no ready layout: said, not held
   assert.equal(free.ok, true, free.reason);
-  assert.match(free.note!, /no ship was measured on a flight to gleba/);
+  assert.match(free.note!, /no ship was measured on a flight to aquilo/);
 });
 
-test('gleba in the plan of a cargo-ship that stands over nauvis is refused without min_magazines 1', async () => {
-  const stops: FakeStop[] = [BOTH[0], { ...BOTH[1], planet: 'gleba' }], ask = { stops: [NAUVIS, GLEBA], start: true };
+test('aquilo in the plan of a cargo-ship that stands over nauvis is refused without min_magazines 1', async () => {
+  const stops: FakeStop[] = [BOTH[0], { ...BOTH[1], planet: 'aquilo' }], ask = { stops: [NAUVIS, AQUILO], start: true };
   for (const goAnyway of [false, true]) {
     const f = fake({ thruster: CARGO, places: THREE, stops, fullTank: true, hub: 900 }), r = await platformGo(f.h, { ...ask, goAnyway });
-    assert.match(r.reason!, /never to gleba.*only go_anyway with min_magazines 1/);
+    assert.match(r.reason!, /never to aquilo.*only go_anyway with min_magazines 1/);
     assert.deepEqual([r.ok, f.s.automatic, f.s.history], [false, false, []]);
   }
   const flown = await platformGo(fake({ thruster: CARGO, places: THREE, stops, fullTank: true, hub: 900 }).h, { ...ask, goAnyway: true, minMagazines: LOSE_SHIP });
@@ -654,13 +656,13 @@ test('a refusal for a hurt thruster of a ship on automatic says that its plan ma
 });
 
 test('pausing the plan a ship has is not refused for an unproven planet in it; a new one still is', async () => {
-  const stops: FakeStop[] = [{ ...BOTH[1], planet: 'gleba' }, BOTH[0]], make = () => fake({ thruster: CARGO, places: ALL_THREE.concat('gleba', 'aquilo'), stops, automatic: true, fullTank: true, hub: 900 });
-  const f = make(), r = await platformGo(f.h, { stops: [GLEBA, NAUVIS], start: false });
+  const stops: FakeStop[] = [{ ...BOTH[1], planet: 'aquilo' }, BOTH[0]], make = () => fake({ thruster: CARGO, places: ALL_THREE.concat('aquilo', 'shattered-planet'), stops, automatic: true, fullTank: true, hub: 900 });
+  const f = make(), r = await platformGo(f.h, { stops: [AQUILO, NAUVIS], start: false });
   assert.equal(r.ok, true, r.reason);
   assert.equal(f.s.automatic, false);
-  const g = make(), no = await platformGo(g.h, { stops: [{ planet: 'aquilo', wait_seconds: 30 }, NAUVIS], start: false });
+  const g = make(), no = await platformGo(g.h, { stops: [{ planet: 'shattered-planet', wait_seconds: 30 }, NAUVIS], start: false });
   assert.equal(no.ok, false);
-  assert.match(no.reason!, /never to aquilo/);
+  assert.match(no.reason!, /never to shattered-planet/);
   assert.deepEqual([g.s.history, g.s.automatic], [[], true]);
 });
 
@@ -835,7 +837,7 @@ test('cargo to wait for over Vulcanus and the magazines for the way home are two
   assert.match(r.note!, /over vulcanus it waits for its cargo until 1200 s after it came at the latest, then it leaves without the rest as soon as 400 firearm-magazine are on board/);
   const need = needOf(readLayout('cargo-ship') as Layout), count = (n: number): Stop => safeStops([NAUVIS, { planet: 'vulcanus', item: MAG, count: n }], need, false)[1];
   assert.deepEqual([count(399), count(401)].map((s) => s.count), [400, 401]);
-  assert.deepEqual(safeStops([NAUVIS, GLEBA], need, false)[1], GLEBA); // not measured there: it must not be locked in
+  assert.deepEqual(safeStops([NAUVIS, AQUILO], need, false)[1], AQUILO); // not measured there: it must not be locked in
   assert.deepEqual(safeStops([NAUVIS, VULCANUS], needOf(null), false)[1], VULCANUS);
 });
 
@@ -859,7 +861,7 @@ test('an older loose plan is named at both kinds of stops, exactly at the limit 
   // set with min_magazines 400, or fewer: it does wait, so no advice to set it anew
   assert.equal(says('vulcanus', { ...home, count: 400 }, there(400)), 'over nauvis its plan waits for 400 magazines, 800 are what this ship needs: min_magazines sets that');
   assert.match(says(null, home, there(399)), /^over vulcanus its plan waits for 399 magazines, 400 are what this ship needs/);
-  assert.deepEqual([says('nauvis', home, there(400)), says('nauvis', home, { ...VULCANUS, item: 'coal', count: 5, magazines: 400, bound: 1200, sinks: 440 }), says('nauvis', home, GLEBA), says('nauvis', VULCANUS)], ['', '', '', '']);
+  assert.deepEqual([says('nauvis', home, there(400)), says('nauvis', home, { ...VULCANUS, item: 'coal', count: 5, magazines: 400, bound: 1200, sinks: 440 }), says('nauvis', home, AQUILO), says('nauvis', VULCANUS)], ['', '', '', '']);
 });
 
 test('waiting over Vulcanus: how long the magazines last and what to send up, in a look and after a start', async () => {
@@ -1578,7 +1580,7 @@ test('wires are drawn only over a planet and only when nothing refuses the call'
   assert.deepEqual(await drawn({}, {}), [true, wire]);
   assert.deepEqual(await drawn({ at: null, automatic: true, current: 1, stops: BOTH, way: { from: 'vulcanus', to: 'nauvis', km: 5000, length: 15_000, speed: 100 } }, {}), [true, []]);
   assert.deepEqual(await drawn({}, { minMagazines: 799 }), [false, []]);
-  assert.deepEqual(await drawn({ places: ['nauvis', 'vulcanus', 'gleba'] }, { stops: [NAUVIS, { planet: 'gleba' }] }), [false, []]);
+  assert.deepEqual(await drawn({ places: ['nauvis', 'vulcanus', 'aquilo'] }, { stops: [NAUVIS, { planet: 'aquilo' }] }), [false, []]);
   assert.deepEqual(await drawn({ stops: [FACTS, BACK], automatic: true }, { stops: [{ planet: 'nauvis', wait_seconds: 9 }], hold: true }), [true, []]);
 });
 
@@ -1760,10 +1762,10 @@ test('a hold after any other stopped order never sets a half-set plan going: it 
 });
 
 test('go_anyway with the planet first where it stands never sends an automatic ship off, also when its plan is another round (2026-12-25)', async () => {
-  const third: FakeStop = { planet: 'gleba', conditions: [time(60)] };
-  for (const [here, there] of [['nauvis', 'vulcanus'], ['vulcanus', 'nauvis']]) for (const [stops, current] of [[[FACTS], 1], [[BACK], 1], [[FACTS, BACK, third], 1], [[FACTS, BACK, third], 2], [[BACK, third, FACTS], 1], [[BACK, FACTS], 1], [[BACK, FACTS], 2]] as [FakeStop[], number][]) for (const more of [[], [GLEBA]]) {
+  const third: FakeStop = { planet: 'aquilo', conditions: [time(60)] };
+  for (const [here, there] of [['nauvis', 'vulcanus'], ['vulcanus', 'nauvis']]) for (const [stops, current] of [[[FACTS], 1], [[BACK], 1], [[FACTS, BACK, third], 1], [[FACTS, BACK, third], 2], [[BACK, third, FACTS], 1], [[BACK, FACTS], 1], [[BACK, FACTS], 2]] as [FakeStop[], number][]) for (const more of [[], [AQUILO]]) {
     const f = fake({ ...over(here, stops, { hub: 150, places: THREE }), current }), order: Stop[] = [{ planet: here, wait_seconds: 60 }, { planet: there, wait_seconds: 60 }, ...more], id = `${here}, ${stops.map((x) => x.planet)} at ${current}`;
-    // Gleba was never flown to: only the gamble sets such a plan.
+    // Aquilo was never flown to: only the gamble sets such a plan.
     const call: GoOptions = { stops: order, start: true, goAnyway: true, ...(more.length ? { minMagazines: LOSE_SHIP } : {}) };
     const r = await platformGo(f.h, call);
     assert.deepEqual([r.ok, f.s.automatic, f.s.stops[f.s.current - 1].planet, f.s.stops.length, whole(f.s.stops)], [true, true, here, order.length, true], `${id}: ${r.reason}`);
@@ -1929,7 +1931,7 @@ test('where the ship stands named first does not let it out later with too few m
 test('go_anyway alone does not send a ship on to an unproven planet, with parts hurt or ghosts, or short of fluids (2026-12-29, platform lost)', async () => {
   const thruster = { name: 'thruster', health: 0.2, ghost: false, x: 0, y: 14, dir: 0, w: 1, h: 1 };
   const cases: [Options, Stop, RegExp][] = [
-    [{ places: THREE }, { planet: 'gleba', wait_seconds: 30 }, /never to gleba/],
+    [{ places: THREE }, { planet: 'aquilo', wait_seconds: 30 }, /never to aquilo/],
     [{ things: [thruster] }, VULCANUS, /thruster at 20 percent\. platform_build and repair-pack/],
     [{ ghosts: { inserter: 1 } }, VULCANUS, /still ghosts: 1 inserter/],
     [{ turret: 0, noThruster: false, fuel: 900, fullTank: false }, VULCANUS, /900 thruster-oxidizer are on board, 13000 of each are needed\. wait about/],
