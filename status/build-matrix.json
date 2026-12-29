@@ -3918,7 +3918,7 @@
         {
           "id": "gleba-leg-measure-1",
           "title": "platform_go: the Gleba leg of the cargo-ship layout measured on a lab copy of the save and recorded",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "review fixes: docs, playbook and tests agree with gleba in proven"
         }
