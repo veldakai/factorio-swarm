@@ -3750,16 +3750,23 @@
         {
           "id": "gleba-science-cell-1",
           "title": "Gleba agricultural science cell as a base layout (rig/data/bases/gleba-science-cell.json) with its playbook section",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "gleba cell: lab proof"
         },
         {
           "id": "route-ground-water-1",
           "title": "Pipe and belt routes do not plan over shallow water",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "routes on shallow water: review fixes"
+        },
+        {
+          "id": "nest-tools-gleba-1",
+          "title": "clear_nest refuses nests it was not made for (Gleba)",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "clear_nest: no pentapod nests"
         }
       ]
     },
