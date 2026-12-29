@@ -3958,14 +3958,15 @@
           "title": "route_pipe: joined and taken end refusals name a legal end tile or the pipe to lift",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "fix round: never advise lifting working lines; join dry same-fluid run"
+          "note": "second fix round: route_pipe pick-up and foreign-line advice",
+          "loadable": false
         },
         {
           "id": "platform-go-tuned-next-call-1",
           "title": "platform_go: the tuned-waits refusal gives the exact next call; times in UTC",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "reviewing ea175dc..8b84f1e platform_go texts"
+          "note": "review fix: tuned-ship refusal names the call that does what was asked"
         }
       ]
     },
