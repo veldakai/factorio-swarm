@@ -59,7 +59,7 @@ test('1: a loss in reach of a nest is no job and is listed as lost to it; the re
   await s.scan(mira);
   s.clock.t += QUIET_MS;
   assert.match((await mira.tracker.job())!, /1 gun-turret round 100, 100/);
-  assert.deepEqual(await s.listed(), ['1 gun-turret round 100, 100', 'lost to a nest (18, -119), not rebuilt while it stands: 1 gun-turret round 0, -85']);
+  assert.deepEqual(await s.listed(), ['1 gun-turret round 100, 100', 'lost to a nest (18, -119), not rebuilt while it stands unless there is a loaded gun turret or a powered laser turret of ours within 18 tiles of the place: 1 gun-turret round 0, -85']);
   s.end();
 });
 
@@ -72,7 +72,7 @@ test('1: belts, pipes, poles and drills lost to a nest are named to the team onc
   await s.scan(mira); await s.scan(kit);
   const said = await s.said();
   assert.equal(said.length, 1, said.join('\n'));
-  assert.match(said[0]!, /^Lost to the nest at \d+, -1\d\d: 1 pipe, 1 small-electric-pole round 21, -100\. Nobody rebuilds it while the nest stands\. If the base needs it, the nest has to go first/);
+  assert.match(said[0]!, /^Lost to the nest at \d+, -1\d\d: 1 pipe, 1 small-electric-pole round 21, -100\. Nobody rebuilds it while the nest stands unless there is a loaded gun turret or a powered laser turret of ours within 18 tiles of it; or have the nest gone/);
   s.clock.t += QUIET_MS;
   assert.equal(await mira.tracker.job(), undefined);
   // kept past the hour other entries stay
@@ -181,7 +181,7 @@ test('4: rebuild_losses there is refused with the reason and the next step, once
   const { built, call } = callable(s);
   const first = await call(20, -100);
   assert.equal(first.ok, false);
-  assert.match(first.reason, /^gun-turret at 20, -100 left alone: a worm at 18, -119 is 19 tiles from it\. Next step: clear_nest with x 18, y -119, dry_run true .* or move gun turrets forward .*Do not call again for it\.$/);
+  assert.match(first.reason, /^gun-turret at 20, -100 left alone: a worm at 18, -119 is 19 tiles from it, and no loaded gun turret or powered laser turret of ours stands within 18 tiles of it\. Next step: clear_nest with x 18, y -119, dry_run true .* or move gun turrets forward .*Do not call again for it before then\.$/);
   const again = await call(20, -100);
   assert.equal(again.ok, false);
   assert.match(again.reason, /As you were told: do not call again/);
@@ -203,7 +203,7 @@ test('4: with an order from the start the place stays refused', async () => {
   await s.scan(s.agent('mira'));
   s.clock.t += QUIET_MS;
   const { built, call } = callable(s);
-  assert.match((await call(20, -100)).reason, /Do not call again for it\.$/);
+  assert.match((await call(20, -100)).reason, /Do not call again for it before then\.$/);
   assert.equal((await call(20, -100)).ok, false);
   assert.equal(built.length, 0);
   s.end();
@@ -275,15 +275,16 @@ test('second round, 2: the iron mine at -242, 94 is built back however often it 
   for (const turrets of [[], [turret(-247, 95, 0)], [{ ...turret(-247, 95), dead: true }]]) {
     const left = why({ ...MINE, turrets }, nest)!;
     assert.deepEqual([left.why, left.needed], ['nest', true]);
-    assert.match(left.what, /a spawner at -242, 44 is 50 tiles from it, and no loaded turret stands within 18 tiles of it/);
+    assert.match(left.what, /a spawner at -242, 44 is 50 tiles from it, and no loaded gun turret or powered laser turret of ours stands within 18 tiles of it/);
   }
-  // the bounds, and a machine that is itself lost does not count
-  const m = loss('gun-turret', 0, 0), at = (d: number, t: number, more: Marked[] = []) => keepOff(book([m, ...more], { works: [{ name: 'pumpjack', x: d, y: 0 }], turrets: [turret(0, t)] }), m, [{ x: 0, y: -50, worm: false }])?.why;
+  // the bounds: cover alone opens the place; a machine that is itself lost, or a radar, does not make it needed
+  const m = loss('gun-turret', 0, 0), south = [{ x: 0, y: -50, worm: false }];
+  const at = (d: number, t: number, more: Marked[] = [], name = 'pumpjack') => keepOff(book([m, ...more], { works: [{ name, x: d, y: 0 }], turrets: [turret(0, t)] }), m, south);
   assert.equal(at(NEEDED_TILES, COVER_TILES), undefined);
-  assert.equal(at(NEEDED_TILES + 0.1, COVER_TILES), 'nest');
-  assert.equal(at(NEEDED_TILES, COVER_TILES + 0.1), 'nest');
-  assert.equal(at(NEEDED_TILES, COVER_TILES, [loss('pumpjack', NEEDED_TILES, 0)]), 'nest');
-  assert.equal(keepOff(book([m], { works: [{ name: 'radar', x: 1, y: 0 }], turrets: [turret(0, 1)] }), m, [{ x: 0, y: -50, worm: false }])?.why, 'nest', 'a radar is no such machine');
+  assert.equal(at(NEEDED_TILES + 0.1, COVER_TILES), undefined);
+  const off = COVER_TILES + 0.1;
+  assert.equal(at(NEEDED_TILES, off)?.needed, true);
+  for (const left of [at(NEEDED_TILES + 0.1, off), at(NEEDED_TILES, off, [loss('pumpjack', NEEDED_TILES, 0)]), at(1, off, [], 'radar')]) assert.deepEqual([left?.why, left?.needed], ['nest', undefined]);
 });
 
 /** An agent's look round that shows these things; the working ones say so. */
@@ -311,7 +312,7 @@ test('second round, 2: a machine only one agent saw working makes the place at 3
   await s.scan(s.agent('mira'));
   assert.match((await s.listed())[0]!, /not rebuilt while it stands/);
   await s.scan(s.agent('kit', looked([], saw([{ name: 'steam-engine', x: 31, y: -58, status: 'working' }]))));
-  assert.match((await s.listed())[0]!, /until a loaded turret covers the place/);
+  assert.match((await s.listed())[0]!, /not rebuilt until there is a loaded gun turret/);
   s.end();
 });
 
@@ -322,9 +323,9 @@ test('second round, 2: the job goes on for a line that feeds something, by what 
   await s.scan(s.agent('mira'));
   assert.match((await s.listed())[0]!, /not rebuilt while it stands/);
   await s.scan(kit);
-  assert.match((await s.listed())[0]!, /not rebuilt until a loaded turret covers the place/);
+  assert.match((await s.listed())[0]!, /not rebuilt until there is a loaded gun turret/);
   await s.scan(s.agent('mira'));
-  assert.match((await s.listed())[0]!, /until a loaded turret/, 'mira, who does not know the line, does not undo it');
+  assert.match((await s.listed())[0]!, /until there is a loaded gun turret/, 'mira, who does not know the line, does not undo it');
   s.end();
 });
 
@@ -352,7 +353,7 @@ test('second round, 3: the ghosts at -240, 297 that killed otto twice are not bu
   const g = ghosts(SIX, { bookOf: OIL });
   const first = await g.call(DEAD, true); // the dry run the model does first
   assert.equal(first.ok, false);
-  assert.match(first.reason, /^gun-turret at -240, 297 and 2 more left alone: a spawner at -192, 321 is 54 tiles from it\. Next step: clear_nest with x -192, y 321, dry_run true .*a few tiles at a time\.$/);
+  assert.match(first.reason, /^gun-turret at -240, 297 and 2 more left alone: a spawner at -192, 321 is 54 tiles from it, and no loaded gun turret or powered laser turret of ours stands within 18 tiles of it\. Next step: clear_nest with x -192, y 321, dry_run true .*a few tiles at a time with place .*then rebuild\.$/);
   const FAR = { x: -289.5, y: 262 }; // the ghosts are in its circle, but it is another place
   assert.match((await g.call(FAR)).reason, /Next step/, 'a dry run is no warning read');
   const second = await g.call(FAR);
@@ -466,8 +467,8 @@ test('second round, 4: build_ghosts, rebuild_losses and the call to a broken lin
 test('second round, 5: a needed place at a nest stays refused on every call, until a loaded turret covers it', async () => {
   const at = { x: -240, y: 297 }, pipe = [{ name: 'pipe', ...at }];
   const needed = ghosts(pipe, { bookOf: { works: [{ name: 'pumpjack', x: -245, y: 297 }], turrets: [] } });
-  assert.match((await needed.call(at, true)).reason, /no loaded turret stands within 18 tiles of it\. Next step: something of ours works there/);
-  assert.match((await needed.call(at)).reason, /then rebuild from there\.$/, 'a dry run is no first call');
+  assert.match((await needed.call(at, true)).reason, /no loaded gun turret or powered laser turret of ours stands within 18 tiles of it\. Next step: something of ours works there/);
+  assert.match((await needed.call(at)).reason, /then rebuild\.$/, 'a dry run is no first call');
   const second = await needed.call(at);
   assert.equal(second.ok, false);
   assert.deepEqual(needed.built, []);
@@ -561,7 +562,7 @@ test('third round, 2: poles 150 and 156 and the turret at 153, 4 lost at a nest:
   const { built, call } = callable(s);
   const first = await call(153, 4);
   assert.equal(first.ok, false);
-  assert.match(first.reason, /^gun-turret at 153, 4 left alone: a spawner at 153, 50 is 46 tiles from it, and no loaded turret stands within 18 tiles of it. .*Do not call again for it\.$/);
+  assert.match(first.reason, /^gun-turret at 153, 4 left alone: a spawner at 153, 50 is 46 tiles from it, and no loaded gun turret or powered laser turret of ours stands within 18 tiles of it. .*Do not call again for it before then\.$/);
   assert.equal((await call(153, 4)).ok, false);
   assert.deepEqual(built, []);
   for (let i = 0; i < 4; i++) assert.equal((await call(-36, -152)).ok, false, `call ${i + 1}`);
@@ -864,4 +865,24 @@ test('a place reached only past a nest: left with the reason, also when just tha
   assert.equal(r.ok, false);
   assert.deepEqual(g.built, []);
   g.end();
+});
+
+test('fifth round: an unneeded substation or gun-turret ghost in reach of a nest is refused without cover, and built under a loaded gun turret or a powered laser', async () => {
+  const at = { x: -240, y: 297 };
+  for (const name of ['substation', 'gun-turret']) {
+    for (const [what, bookOf, ok] of [
+      ['no cover', { turrets: [] }, false],
+      ['a machine alone', { works: [{ name: 'pumpjack', x: -245, y: 297 }], turrets: [] }, false],
+      ['a laser without power', { turrets: [], lasers: [{ x: -242, y: 290, tick: 1, power: false }] }, false],
+      ['a loaded gun turret', { turrets: [turret(-242, 290)] }, true],
+      ['a powered laser', { turrets: [], lasers: [{ x: -242, y: 290, tick: 1, power: true }] }, true],
+    ] as const) {
+      const g = ghosts([{ name, ...at }], { bookOf: bookOf as never });
+      const out = await g.call(at);
+      assert.equal(out.ok, ok, `${name}, ${what}: ${out.reason}`);
+      assert.equal(g.built.length, ok ? 1 : 0, `${name}, ${what}`);
+      if (!ok && what === 'no cover') assert.match(out.reason, /no loaded gun turret or powered laser turret of ours stands within 18 tiles of it/);
+      g.end();
+    }
+  }
 });

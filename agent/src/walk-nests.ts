@@ -1,6 +1,7 @@
 // What every walk of an agent keeps clear of, wherever it is called from: the nests its team and its own looks know, and the places where
 // one of the team was killed (losses-nests.ts holds both, safe-route.ts the distances, player.ts walks). A place in reach of a nest is walked
-// to only under loaded turrets of ours: neither calling again nor an order opens it.
+// to only under loaded turrets of ours: neither calling again nor an order opens it. A place out of every reach with no way round the nests
+// is walked to when the agent calls again or an order names it. What was refused is kept in this process: after a restart it is said once more.
 import type { Combat } from '../../rig/src/combat.ts';
 import { noteWorms, offWay, spot } from '../../rig/src/refuge.ts';
 import type { Looks } from '../../rig/src/looks.ts';
@@ -19,8 +20,13 @@ import { COVER_TILES, knownNests, label, nestNear, nestTeam, noClearing, TeamNes
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 
-/** Kept for callers in tools.ts, rebuild.ts and ghosts-tool.ts: a refusal is no longer remembered, a second call gets the same answer. */
-export function noteRefused(_memory: object | undefined, _to: Pos): void {}
+/** The same place within this time and this near is asked for again. */
+export const AGAIN_WITHIN_MS = 10 * 60_000, SAME_TILES = 10;
+const refused = new WeakMap<object, (Pos & { at: number })[]>();
+/** The agent was told why this place is not walked to: its next call for it goes there, unless it lies in reach of a nest. */
+export function noteRefused(memory: object | undefined, to: Pos): void {
+  if (memory) refused.set(memory, [...(refused.get(memory) ?? []).filter((r) => dist(r, to) > SAME_TILES), { x: to.x, y: to.y, at: Date.now() }].slice(-50));
+}
 /** So many loaded turrets this near a place open it again to an agent that died there. */
 export const HELD_TURRETS = 4, HELD_TILES = 30;
 /** The agent's own late deaths round a place or its nest, while too few turrets stand there. */
@@ -40,10 +46,26 @@ const diedRefusal = (nest: Nest, to: Pos, died: ReturnType<typeof diedNear>) => 
 /** A nest's place is open: no late death of this agent holds it, and turrets of ours cover it. */
 const covered = async (memory: Memory, to: Pos, nest: Nest): Promise<boolean> =>
   !(await diedThere(memory, to, nest)).length && (diedNear(memory, [to, nest]).length > 0 || (await turrets(memory)).some((t) => dist(t, to) <= COVER_TILES));
-/** Why a place in reach of a nest is walked to all the same; undefined: it is not. */
+/** An order's coordinates open a place this near to them. */
+const ORDER_TILES = 16;
+/** Words round an order's coordinates that keep the agent away from them, and how far round (characters). */
+const KEEP_OFF = /\b(do not|don['’]?t|never) go\b|\bnot back\b|\b(stay|keep) (well )?(away|clear)\b/i, KEEP_OFF_CHARS = 60;
+/** An open order that names a place at `to` and does not warn the agent off it. */
+async function sentThere(team: NonNullable<ReturnType<typeof nestTeam>>, to: Pos): Promise<boolean> {
+  if (!(await team.board.losses(team.agent, (b) => !!b.ordered?.(team.agent, to), { read: true }))) return false;
+  return ((await (team.board as Partial<Pick<Board, 'orders'>>).orders?.(team.agent)) ?? []).some((o) => {
+    const r = o.rect, named = [...o.text.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g)].filter((m) => dist({ x: Number(m[1]), y: Number(m[2]) }, to) <= ORDER_TILES);
+    if (named.length) return named.every((m) => !KEEP_OFF.test(o.text.slice(Math.max(0, m.index - KEEP_OFF_CHARS), m.index + m[0].length + KEEP_OFF_CHARS)));
+    return !!r && Math.hypot(Math.max(r.x1 - to.x, 0, to.x - r.x2), Math.max(r.y1 - to.y, 0, to.y - r.y2)) <= ORDER_TILES && !KEEP_OFF.test(o.text);
+  });
+}
+/** Why a place is walked to although a nest is at it or on the way; undefined: it is not. In reach of a nest only turrets of ours open it. */
 export async function allowed(memory: Memory, to: Pos, nests = knownNests(memory)): Promise<string | undefined> {
   const nest = nestNear(to, nests);
-  return nest && (await covered(memory, to, nest)) ? 'loaded turrets of ours cover it' : undefined;
+  if (nest) return (await covered(memory, to, nest)) ? 'loaded turrets of ours cover it' : undefined;
+  if (refused.get(memory)?.some((r) => Date.now() - r.at < AGAIN_WITHIN_MS && dist(r, to) <= SAME_TILES)) return 'you called again';
+  const team = nestTeam(memory);
+  return team && (await sentThere(team, to)) ? 'an order names the place' : undefined;
 }
 
 /** Turrets this agent saw empty or gone, by surface and place, and the game tick of that look. Of this process: the note on the board is corrected too, which a restart leaves. */
@@ -133,7 +155,12 @@ export function useWalkNests(bridge: object, memory: Memory): void {
     turrets: () => turrets(memory),
     turretsSeen: (c) => turretsSeen(memory, c),
     allows: (to) => allowed(memory, to, knownNests(memory, noteWorms(bridge, []))),
-    barred: async (to) => { const died = await diedThere(memory, to); return died.length ? diedText(died) : 'calling again or an order does not change that'; },
+    barred: async (to) => {
+      const nests = knownNests(memory, noteWorms(bridge, [])), nest = nestNear(to, nests);
+      if (!nest) return undefined; // the way home: a second call passes
+      const died = await diedThere(memory, to, nest);
+      return died.length ? diedText(died) : 'calling again or an order does not change that';
+    },
     noClearing: async () => noClearing(memory, await tick(bridge as Parameters<typeof tick>[0]).catch(() => Infinity)),
     saw: async (nests, at) => { const team = nestTeam(memory); if (team) await team.board.losses(team.agent, () => new TeamNests(team.board.dir, team.board.surface).saw(nests, at)); },
   });

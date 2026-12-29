@@ -123,17 +123,24 @@ test('a target in reach of a nest: refused with a place out of reach, the same o
   o.end();
 });
 
-test('no way round: the walk stays, names the nest and what to do; the same call again stays too', async () => {
+test('no way round to a place out of every reach: refused with the nest and what to do; the same call again goes, and an order opens it', async () => {
   const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false })), to = { x: 400, y: 0 };
   const w = world({ nests: ring, from: { x: 0, y: 0 } });
   await w.sees();
   const r = await walkTo.run(w.p as Hands, { ...to }) as any;
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^no way round the nest at \d+,-?\d+ was found, and the walk does not pass it: .*clear_nest.*calling again or an order does not change that$/);
-  const again = await walkTo.run(w.p as Hands, { ...to }) as any;
-  assert.equal(again.reason, r.reason);
+  assert.match(r.reason, /^no way round the nest at \d+,-?\d+ was found, and the walk does not pass it: .*clear_nest.*call walk_to for that place again$/);
   assert.equal(w.legs.length, 0);
+  const again = await walkTo.run(w.p as Hands, { ...to }) as any;
+  assert.equal(again.ok, true, again.reason);
+  assert.ok(w.legs.length > 0);
   w.end();
+  const o = world({ nests: ring, from: { x: 0, y: 0 } });
+  assert.equal((await o.board.postHuman('human:lead', 'mira', ['NOW mira: walk to 400,0 and look there.'])).ok, true);
+  await o.sees();
+  const sent = await walkTo.run(o.p as Hands, { ...to }) as any;
+  assert.equal(sent.ok, true, sent.reason);
+  o.end();
 });
 
 /** Nests in a line across the way from 0,0 to 200,0, this far apart. */
@@ -166,7 +173,7 @@ test('once clear_nest refuses every nest, no refusal of a walk advises it', asyn
     const w = world({ nests: line(105), from: { x: 0, y: 0 } });
     new TeamNests(w.dir).addKinds({ [kind]: 900 }, 900);
     await w.sees();
-    for (const [target, says] of [[to, /^no way round the nest .*calling again or an order does not change that$/], [inside, /^not walked there, it lies in reach of a nest: .*Calling again or an order does not change that/]] as const) {
+    for (const [target, says] of [[to, /^no way round the nest .*call walk_to for that place again$/], [inside, /^not walked there, it lies in reach of a nest: .*Calling again or an order does not change that/]] as const) {
       const r = await walkTo.run(w.p as Hands, { ...target }) as any;
       assert.match(r.reason, says);
       assert.equal(/clear/.test(r.reason), advised, `${kind}: ${r.reason}`);
@@ -486,18 +493,17 @@ test('loaded turrets over a place open it, an order does not', async (t) => {
   w.end();
 });
 
-test('no way round: the second call stays refused; in reach after a death it says what works', async () => {
+test('no way round: out of every reach the second call goes; in reach it stays refused, after a death it says what works', async () => {
   const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false }));
   for (const [to, barred] of [[{ x: 400, y: 0 }, false], [{ x: 150, y: 0 }, true]] as const) {
     const w = world({ nests: ring, from: { x: 0, y: 0 } });
     await w.sees();
     w.memory.remember(DEATH_KIND, 'past', [{ x: to.x, y: 30, surface: 'nauvis', at: Date.now() - 60_000 }], { tick: 900, wall: 0 });
-    const says = barred ? /so calling again does not pass: place gun or laser turrets.*ask for a new set on the board/ : /calling again or an order does not change that$/;
-    for (let i = 0; i < 2; i++) {
-      const r = await w.p.walkTo(to);
-      assert.equal(r.ok, false);
-      assert.match(r.reason, says);
-    }
+    const go = async () => await walkTo.run(w.p as Hands, { ...to }) as any;
+    const first = await go(), second = await go();
+    assert.equal(first.ok, false);
+    assert.equal(second.ok, !barred, second.reason);
+    if (barred) assert.match(second.reason, /so calling again does not pass: place gun or laser turrets.*ask for a new set on the board/);
     w.end();
   }
 });

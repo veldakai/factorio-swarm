@@ -241,7 +241,10 @@ type Thing = Pos & { name: string };
 const stands = (book: LossBook, p: Pos) => !book.list.some((o) => !o.done && dist(o, p) < 1);
 /** A machine of ours works beside this place, or the lost line there joins two. */
 const isNeeded = (book: LossBook, p: Pos & { feeds?: boolean }): boolean => !!p.feeds || (book.works ?? []).some((w) => dist(w, p) <= NEEDED_TILES && MACHINE.test(w.name) && stands(book, w));
-const isCovered = (book: LossBook, p: Pos): boolean => book.turrets.some((t) => !t.dead && t.ammo > 0 && dist(t, p) <= COVER_TILES && stands(book, t));
+/** A turret of ours guards the place: a loaded gun turret, or a laser turret that had power at the last look of anybody. */
+const isCovered = (book: LossBook, p: Pos): boolean => [...book.turrets.filter((t) => t.ammo > 0), ...(book.lasers ?? []).filter((l) => l.power)].some((t) => !t.dead && dist(t, p) <= COVER_TILES && stands(book, t));
+/** What opens a place in reach of a nest. */
+const guard = () => `a loaded gun turret or a powered laser turret of ours within ${COVER_TILES} tiles`;
 
 /** Inside what is ours: a loaded turret covers the place, or a machine of ours stands beside it. */
 const isOurs = (book: LossBook, p: Pos): boolean => isCovered(book, p) || [...(book.works ?? []), ...book.anchors].some((w) => dist(w, p) <= NEEDED_TILES);
@@ -406,10 +409,11 @@ function farBeyond(book: LossBook, l: Loss): Pos | undefined {
 
 /** Why a loss is left alone; undefined: it may be rebuilt. from: where the agent that would go stands (without it the way is not looked at). */
 export function keepOff(book: LossBook, l: Marked, nests: Nest[], from?: Pos): Leave | undefined {
-  const needed = isNeeded(book, l), held = needed && isCovered(book, l);
-  const mark = needed ? { needed } : {}, bare = needed ? `, and no loaded turret stands within ${COVER_TILES} tiles of it` : '';
+  const needed = isNeeded(book, l), covered = isCovered(book, l), held = needed && covered;
+  const open = `, and no loaded gun turret or powered laser turret of ours stands within ${COVER_TILES} tiles of it`;
+  const mark = needed ? { needed } : {}, bare = needed ? open : '';
   const near = nestNear(l, nests);
-  if (near && !held) return { why: 'nest', x: near.x, y: near.y, what: `a ${label(near)} at ${at(near)} is ${Math.round(dist(near, l))} tiles from it${bare}`, ...mark };
+  if (near && !covered) return { why: 'nest', x: near.x, y: near.y, what: `a ${label(near)} at ${at(near)} is ${Math.round(dist(near, l))} tiles from it${open}`, ...mark };
   const [older, newer] = (l.falls ?? []).slice(-2);
   if (!held && newer !== undefined && newer - older! <= AGAIN_MS && book.now - (l.hitAt ?? newer) < CALM_MS) return { why: 'again', x: l.x, y: l.y, what: `it was rebuilt twice and destroyed twice within ${AGAIN_MS / 60_000} minutes${bare}`, ...mark };
   const last = needed ? undefined : farBeyond(book, l);
@@ -457,7 +461,7 @@ export function wayBarred(book: LossBook, g: Loss[], from: Pos, nests: Nest[]): 
 
 const INFRA = /belt|splitter|pipe|electric-pole|mining-drill|pump/;
 const HEAD: Record<Leave['why'], (l: Leave) => string> = {
-  nest: (l) => `lost to a nest (${at(l)}), not rebuilt ${l.needed ? 'until a loaded turret covers the place' : 'while it stands'}`,
+  nest: (l) => `lost to a nest (${at(l)}), not rebuilt ${l.needed ? 'until there is' : 'while it stands unless there is'} ${guard()} of the place`,
   way: (l) => `lost to a nest (${at(l)}) on the way there, not rebuilt while it stands`,
   again: () => `rebuilt twice and destroyed twice, left until ${CALM_MS / 60_000} minutes without an attack there`,
   far: () => 'one part far outside the turrets, rebuilt only on an order',
@@ -484,7 +488,7 @@ export function newlyLeft(book: LossBook, nests: Nest[] = [], noClear = false, l
   }
   const text = (leave: Leave, of: Marked[]): string => {
     const what = lossLines(of.map(({ leave: _, ...l }) => l)).slice(0, 4).join('; ');
-    return leave.why === 'nest' && leave.needed ? `Lost near the nest at ${at(leave)}: ${what}. Something of ours works there: it is rebuilt once a loaded gun turret stands within ${COVER_TILES} tiles again, ${laser ? ' (rebuild_losses then puts laser turrets in place of gun turrets)' : ''}.` : leave.why === 'nest' ? `Lost to the nest at ${at(leave)}: ${what}. Nobody rebuilds it while the nest stands. If the base needs it, the nest has to go first (clear_nest, dry_run true).${endIt(of, nests, noClear)}`
+    return leave.why === 'nest' && leave.needed ? `Lost near the nest at ${at(leave)}: ${what}. Something of ours works there: it is rebuilt once there is ${guard()} of it.${laser ? ' rebuild_losses then puts laser turrets in place of gun turrets.' : ''}` : leave.why === 'nest' ? `Lost to the nest at ${at(leave)}: ${what}. Nobody rebuilds it while the nest stands unless there is ${guard()} of it; or have the nest gone (clear_nest, dry_run true).${endIt(of, nests, noClear)}`
       : `Rebuilt twice and destroyed twice within ${AGAIN_MS / 60_000} minutes: ${what}. It is left until no attack came there for ${CALM_MS / 60_000} minutes.`;
   };
   // at one nest what is needed and what is not may lie side by side: one message, each with its own line
@@ -497,7 +501,7 @@ const asks = (l: Pos) => `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l
 /** What goes up to hold a place: a laser turret once researched and to be had. */
 const turret = (laser?: boolean) => (laser ? 'a laser turret with power (a loaded gun turret while none is to be had)' : 'a loaded gun turret');
 const NEXT: Record<PlaceLeave['why'], (l: PlaceLeave, noClear?: boolean, laser?: boolean) => string> = {
-  nest: (l, noClear, laser) => l.needed ? `something of ours works there, so put ${turret(laser)} beside the last ones that stand, then rebuild from there` : `${noClear ? '' : asks(l)}move ${laser ? 'laser turrets with power' : 'gun turrets'} forward from the last ${laser ? 'ones' : 'loaded ones'}, a few tiles at a time`,
+  nest: (l, noClear, laser) => `${l.needed ? 'something of ours works there, so ' : noClear ? '' : asks(l)}move ${laser ? 'laser turrets with power' : 'gun turrets'} forward from the last ${laser ? 'ones' : 'loaded ones'} a few tiles at a time with place (it loads each gun turret as it sets it down) until one stands within ${COVER_TILES} tiles of it, then rebuild`,
   way: (l, noClear) => noClear ? 'leave it and go on with other work' : `${asks(l)}leave it to an agent on the other side`,
   again: (_, noClear, laser) => `${noClear ? '' : 'find where the attacks come from (look_threats, then clear_nest with dry_run true), or '}build a group of ${laser ? 'laser' : 'loaded'} turrets nearer the base instead of this one`,
   far: () => 'go on with your own work; if the place is needed, ask the lead on the board for an order',
@@ -527,7 +531,7 @@ export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: N
   for (const o of no) o.leave!.refused = [...new Set([...(o.leave!.refused ?? []), agent])];
   const head = `${l.name} at ${l.x}, ${l.y}${no.length > 1 ? ` and ${no.length - 1} more` : ''} left alone: ${leave.what}`, end = endIt(no.filter((o) => isSame(o.leave, leave) && !o.leave!.needed), nests, noClear);
   return { go: asked.filter((o) => !no.includes(o)), left: !first ? `${head}.${end} As you were told: do not call again for it, go on with other work.`
-    : `${head}. Next step: ${NEXT[leave.why](leave, noClear, laser)}.${end} ${ofNest(leave) ? 'Do not call again for it.' : ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
+    : `${head}. Next step: ${NEXT[leave.why](leave, noClear, laser)}.${end} ${ofNest(leave) ? `Do not call again for it${leave.why === 'nest' ? ' before then' : ''}.` : ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
 }
 
 // ----- ghosts -----
