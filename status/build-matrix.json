@@ -3744,8 +3744,9 @@
         {
           "id": "duty-under-order-1",
           "title": "Fall duty and drill duty give no job to an agent whose lead order is open or resting; one board line instead",
-          "state": "todo",
-          "changed": "2026-12-28"
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "duties rest while a lead order is open"
         },
         {
           "id": "gleba-science-cell-1",
@@ -3764,7 +3765,7 @@
         {
           "id": "nest-tools-gleba-1",
           "title": "clear_nest refuses nests it was not made for (Gleba)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "nest tools on Gleba: safe advice"
         }

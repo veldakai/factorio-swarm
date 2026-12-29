@@ -2260,3 +2260,4 @@
 {"at":"2026-12-29T00:23:41.487Z","item":"nest-tools-gleba-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"clear_nest: no pentapod nests"}
 {"at":"2026-12-29T00:31:24.415Z","item":"nest-tools-gleba-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing clear_nest Gleba refusal"}
 {"at":"2026-12-29T00:32:51.425Z","item":"nest-tools-gleba-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"nest tools on Gleba: safe advice"}
+{"at":"2026-12-29T00:48:30.874Z","item":"duty-under-order-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"duties rest while a lead order is open"}
