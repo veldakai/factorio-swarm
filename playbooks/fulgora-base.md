@@ -1,6 +1,6 @@
 ---
 name: fulgora-base
-version: 8
+version: 9
 description: "Load when you stand on Fulgora, or pack for it: the first base there step by step, up to electromagnetic science and the silo for the way home; lightning, power for the dark, cargo of three rockets."
 applies: starter-base-60, builder
 ---
@@ -16,7 +16,7 @@ Three layouts for `build_layout`: `fulgora-start`, `fulgora-scrap`, `fulgora-sci
 - Rocket 2: 6 big-mining-drill, 1 foundry, 10 construction-robot, 14 logistic-robot.
 - Rocket 3: 200 electric-engine-unit, 200 steel-plate.
 
-All else comes out of scrap. Fulgora needs its own mall (playbook mall), fed from the sort chests. **Every load**: as soon as the ship is overhead, `orbital_drop` each kind, count 0. The ship stays 15 minutes at most and leaves at once at 440 magazines. Then `take_from` the pods within 15 tiles of 0, 0, or the cargo-landing-pad at -60, 62 once it stands.
+All else comes out of scrap. Fulgora needs its own mall (playbook mall), fed from the sort chests. **Every load**: when the ship is overhead, `orbital_drop` each kind, count 0. The ship stays at most 15 minutes, leaves at 440 magazines. `take_from` the pods within 15 tiles of 0, 0, or the cargo-landing-pad at -60, 62 once it stands.
 ## A. The first hour, alone, with rocket 1
 1. `drop_to_planet`, then bring down rocket 1, the parts of the rods first: steel-plate, copper-cable, stone-brick.
 2. `craft` lightning-rod 5 (25 s). After a storm `walk_to` -57, 86 (20 s, the only way in).
@@ -39,13 +39,14 @@ A recycler that cannot drop takes no new input. So its drop tile must always hav
 - Locked: empty its output by hand once, fix its drop tile.
 - `fulgora-scrap`'s surplus recyclers feed a return belt: they can lock. Use chains.
 ## C. Science
-`build_layout` fulgora-science with `dry_run` true lists the missing parts. `craft` them from the sort chests into the storage-chest; keep pipe-to-ground in your bag, only you lay it. Then for each group `from` its name, `groups` 1. The tool sets requests and limits too: call it again while `settings` has `not_set`. By hand is only what stands here:
+`build_layout` fulgora-science with `dry_run` true lists the missing parts. `craft` them from the sort chests into the storage-chest; keep pipe-to-ground in your bag, only you lay it. Then for each group `from` its name, `groups` 1. The tool sets requests and limits too: call it again while `settings` has `not_set`. By hand only:
 - two more roboports: one after the other.
 - holmium: machines (foundry of rocket 2), then holmium: pipes. holmium-plate takes holmium-solution: a foundry or an assembling-machine-2 or 3.
 - accumulator makers.
 - heavy oil and light oil (heavy-oil: offshore-pump on the oil sea, no pumpjack); refined concrete: put 160 iron-stick into the chest at -58.5, 88.5.
 - `mall_cell` electromagnetic-plant at x -87.5, y 52.5, target 4: opened by 50 cast holmium-plate.
 - electromagnetic plants, electrolyte pipes, science pack (opened by the first supercapacitor): `base_layout` fulgora-science-cell, group cell. Near a roboport, find true; take a place `at` with all chests within 25 tiles of it in x and y, else requests go unfilled. `route_pipe` holmium-solution to end at `at`+(0,3), heavy-oil at `at`+(-7,0), never swapped. Request stone at `at`+(-3,-4), accumulator +(2,-4), supercapacitor +(3,-4); packs: +(4,-4).
+- Before giving a step up over a recipe, `look_recipe`.
 ## D. Power, then home
 - `mall_cell` efficiency-module at x -87.5, y 59.5, target 80. `insert_into` 3 in each drill, recycler, electromagnetic plant and the foundry: 78. Never dark again.
 - `craft` rocket-silo. From rocket 3: 200 electric-engine-unit, 200 steel-plate. From the base: 800 steel-plate, 1000 concrete, 200 processing-unit, 100 pipe.
