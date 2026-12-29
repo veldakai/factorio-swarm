@@ -275,7 +275,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       const atOff = (p: { x: number; y: number }) => off.some((o) => Math.hypot(o.g.x - p.x, o.g.y - p.y) <= ASKED_TILES), clear = atOff(asked) ? rest.find((g) => !atOff(g)) : undefined;
       const where = clear ? ` with x ${clear.x}, y ${clear.y}` : '';
       await note(whole).catch(() => {});
-      return { ...r, ...warning, ...shortOf, ...leftSaid(), ghosts_left: left, ...(left ? { next: Object.keys(short).length ? `get what short_of names, then call build_ghosts again${where}` : `call build_ghosts again${where} at once` } : {}) } as ToolResult;
+      return { ...r, ...warning, ...shortOf, ...leftSaid(), ghosts_left: left, ...(left ? { next: Object.keys(short).length ? `get what short_of names, then call build_ghosts again${where}` : (r as { turrets?: string }).turrets ? `see turrets: get magazines, then call build_ghosts again${where}` : `call build_ghosts again${where} at once` } : {}) } as ToolResult;
     },
   };
 }

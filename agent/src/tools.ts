@@ -29,6 +29,7 @@ import { guardBelts, type MendHands } from '../../rig/src/routines/belt-guard.ts
 import { inserterReport, isInserter, rawDirection, rawEntries } from './inserter-plan.ts';
 import { layBelt, placeInserter, INSERTERS, DIRS, dirOf, facingName, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
+import { LEAST, PER_TURRET, placeLoaded, TURRET } from '../../rig/src/routines/turret-load.ts';
 import { buildGhostsBehind, offTheDrawing, rememberGhosts } from './ghosts-tool.ts';
 import { ghostKey } from './unbuildable.ts';
 import { fightTool } from './fight-tool.ts';
@@ -1083,7 +1084,9 @@ export const place: Tool = changing({
     if ('reason' in raw) return { ok: false, reason: raw.reason };
     const down = await downgradeRefusal(h, String(i.item), pos);
     if (down) return { ok: false, reason: down };
-    const act = async () => stillQueued(h, i.item as string, await placeMakingRoom(h, i.item as string, pos, raw.direction));
+    const put = () => placeMakingRoom(h, i.item as string, pos, raw.direction);
+    // a gun turret is loaded at once, and not put down without magazines for it
+    const act = async () => stillQueued(h, i.item as string, i.item === TURRET ? await placeLoaded(h, pos, put) as ToolResult : await put());
     if (BLIND_CHEST.test(String(i.item))) {
       const r = await act(), e = (r as { entity?: { position?: { x: number; y: number } } }).entity;
       const line = r.ok ? await blindChestLine(h, [{ name: String(i.item), ...(e?.position ?? pos) }]) : undefined;
@@ -1352,6 +1355,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     `Then walks, clears up to ${MAX_CLEAR} trees and rocks, builds, sets recipes and checks each one. What already stands right is skipped and a wrong direction is turned, so call it again with the same list to finish a plan. ` +
     'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: an entity with an even side sits on a whole number on that axis and one with an odd side on .5 (others are moved and listed in moved), e.g. relative to the anchor: burner drill (10,0) south, inserter (10.5,2.5) north, furnace (11,4). ' +
     'An inserter is given with carries (the way the item travels), never direction. ' +
+    `A gun-turret is loaded from your bag right after it is put down (${PER_TURRET} magazines, at least ${LEAST}; loaded names each one), and only as many are built as the magazines load (turrets says so). Robots building a turret ghost load nothing. ` +
     'Returns inserters (from what to what each moves) and inserters_probably_wrong (turn those with rotate), belt_gaps (a tile missing between a standing belt and yours), placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack), warnings (poles too far apart to join) and move_by (a nearby shift of the whole plan that fits). A belt entry that would cut a belt machines live on, or join other items into one, is first only told; the same call again builds. ' +
     'A belt that would feed a standing belt by accident is refused unless join is true; fed_by names standing belts that run into the plan.',
   input_schema: schema({
@@ -1420,7 +1424,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     return {
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}), placed: names(r.placed), already_there: r.already.length,
       ...(blind ? { blind_chest: blind } : {}), ...moves, ...(r.belt_gaps ? { belt_gaps: r.belt_gaps } : {}), ...(openings.length ? { openings } : {}),
-      ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
+      ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(r.loaded ? { loaded: r.loaded } : {}), ...(r.turrets ? { turrets: r.turrets } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
       ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
       ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(r.fed_by ? { fed_by: r.fed_by } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),
       ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds, ...(users.unchecked ? { note: UNTOLD } : {}),

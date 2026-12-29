@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { bestStand, buildPlan, IDLE_MS, poleGaps, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, mismatch, settleFront, workOrder, type Item, type PlanEntry, type PlanHands, type Site } from '../../src/routines/build-plan.ts';
 import { boxAt, DIR_NUM, snap, type Dir, type Proto } from '../../src/build.ts';
 import { clickable, clickBox } from '../../src/player.ts';
+import { placeLoaded } from '../../src/routines/turret-load.ts';
 import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
 
 const P = (x: number, y: number) => ({ x, y });
@@ -12,6 +13,7 @@ type Ent = { name: string; type: string; x: number; y: number; dir: number; end?
 const TYPES: Record<string, [type: string, half: number, turns: boolean]> = {
   'stone-furnace': ['furnace', 0.7, true], 'transport-belt': ['transport-belt', 0.4, true], inserter: ['inserter', 0.15, true], 'small-electric-pole': ['electric-pole', 0.15, false],
   'underground-belt': ['underground-belt', 0.4, true], 'assembling-machine-1': ['assembling-machine', 1.2, true], 'wooden-chest': ['container', 0.35, false], 'tree-01': ['tree', 0.2, false], 'big-rock': ['simple-entity', 0.8, false], 'flamethrower-turret': ['fluid-turret', 1, true],
+  'gun-turret': ['ammo-turret', 0.7, false],
 };
 const reach = { build: 10, reach: 10, resource: 2.7 };
 
@@ -433,4 +435,54 @@ test('a recycler is a furnace that turns: 2 x 4 tiles have a front, a square fur
   for (const i of [recycler, furnace]) settleFront(i, site);
   assert.deepEqual([recycler.turns, mismatch(recycler, north('recycler'))], [true, 'turn']);
   assert.deepEqual([furnace.turns, mismatch(furnace, north('stone-furnace'))], [false, null]);
+});
+
+/** Turrets in a row, a bag, and an insertInto that takes from it. */
+const gunWorld = (mags: Record<string, number>) => {
+  const w = world({ bag: { 'gun-turret': 4, ...mags }, over: (_h: any, st: any) => ({
+    insertInto: async (e: any, item: string, count: number) => { st.log.push(['load', e.position.x, item, count]); const moved = Math.min(count, st.bag[item] ?? 0); st.bag[item] -= moved; return { ok: true, moved, requested: count }; },
+  }) });
+  return w;
+};
+const guns = [0, 1, 2, 3].map((k) => ({ name: 'gun-turret', x: k * 3 + 1, y: 4 }));
+const gunActs = (w: ReturnType<typeof world>) => w.st.log.filter((l) => l[0] === 'load' || l[0] === 'place').map((l) => l[0]);
+
+test('gun turrets: each is loaded right after it is put down, before the next, with the best magazines', async () => {
+  const w = gunWorld({ 'firearm-magazine': 100, 'piercing-rounds-magazine': 100 });
+  const r = await buildPlan(w.h, { entities: guns });
+  assert.deepEqual(gunActs(w), ['place', 'load', 'place', 'load', 'place', 'load', 'place', 'load'], JSON.stringify(r));
+  assert.deepEqual(w.did('load').map((l) => [l[2], l[3]]), Array(4).fill(['piercing-rounds-magazine', 20]));
+  assert.deepEqual([r.ok, r.loaded!.map((t) => t.magazines), r.turrets], [true, [20, 20, 20, 20], undefined]);
+});
+
+test('gun turrets: with magazines for two of four only two are put down, and the answer says it', async () => {
+  const w = gunWorld({ 'firearm-magazine': 23 });
+  const r = await buildPlan(w.h, { entities: guns });
+  assert.deepEqual([w.did('place').length, w.did('load').map((l) => l[3]), r.turrets, r.failed.length, r.ok],
+    [2, [11, 12], 'placed and loaded 2 of 4: 23 magazines in the bag, 10 a turret needed', 2, false], JSON.stringify(r));
+});
+
+test('gun turrets: with fewer than 10 magazines none is put down, with exactly 10 one is', async () => {
+  const none = gunWorld({ 'firearm-magazine': 9 }), one = gunWorld({ 'firearm-magazine': 10 });
+  const r = await buildPlan(none.h, { entities: guns });
+  await buildPlan(one.h, { entities: guns });
+  assert.deepEqual([none.did('place').length, one.did('place').length, one.did('load').length], [0, 1, 1]);
+  assert.equal(r.turrets, 'placed and loaded 0 of 4: 9 magazines in the bag, 10 a turret needed');
+});
+
+test('gun turrets: after a load that fails no further turret is put down', async () => {
+  const w = world({ bag: { 'gun-turret': 4, 'firearm-magazine': 80 }, over: () => ({ insertInto: async () => ({ ok: false, reason: 'out of reach', moved: 0 }) }) });
+  const r = await buildPlan(w.h, { entities: guns });
+  assert.equal(w.did('place').length, 1, JSON.stringify(r));
+  assert.match(r.turrets!, /^placed and loaded 0 of 4: the turret at .* stands empty \(0 firearm-magazine went in: out of reach\)$/);
+});
+
+test('place of one gun turret: not put down without magazines, else loaded at once', async () => {
+  const acts: string[] = [];
+  const hands = (n: number) => ({ self: async () => ({ inventory: [{ name: 'firearm-magazine', count: n }] }), clearCursor: async () => ({ ok: true }),
+    insertInto: async (_e: unknown, _i: string, count: number) => { acts.push('load'); return { ok: true, moved: count }; } }) as any;
+  const put = async () => { acts.push('place'); return { ok: true, entity: { position: P(1, 1) } }; };
+  assert.deepEqual(await placeLoaded(hands(9), P(1, 1), put), { ok: false, reason: 'not placed: 9 magazines in the bag, 10 a turret needed' });
+  const r = await placeLoaded(hands(50), P(1, 1), put) as { loaded?: unknown };
+  assert.deepEqual([acts, r.loaded], [['place', 'load'], { x: 1, y: 1, ammo: 'firearm-magazine', magazines: 20 }]);
 });

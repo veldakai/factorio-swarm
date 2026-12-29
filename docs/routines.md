@@ -325,6 +325,16 @@ call. Code calls the same function; its result lists every entry by index.
 | The right machine without its recipe | The recipe is set; a different recipe is reported, not changed |
 | Anything else | Reported as in the way, never replaced. `move_by` names a shift of the whole plan (up to 6 tiles) that fits |
 
+Gun turrets put down by hand (`build_plan`, so `build_ghosts` and `build_layout` too, and `place`;
+`rig/src/routines/turret-load.ts`). Unit tested only. Robots building a turret ghost load nothing.
+
+| Rule | |
+|---|---|
+| Order | A turret, its magazines (`insert_into`'s gesture), then the next piece |
+| Magazines | 20 each, the best kind in the bag (uranium, piercing, firearm); shared down to 10 when short |
+| Too few | Only as many turrets are put down as the bag loads; `turrets` says `placed and loaded 2 of 4: ...` |
+| A load fails | No further turret is put down; `place` answers `not_loaded` |
+
 Inserters at the tool surface (`build_plan` and `place`; code keeps the game's raw direction, the side picked up from):
 
 | | |
