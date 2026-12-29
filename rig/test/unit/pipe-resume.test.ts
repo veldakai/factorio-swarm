@@ -184,7 +184,21 @@ test('a lone end that a teammate placed on the joined line stays: it is named, n
   for (const t of ['-1,0', '0,-1', '0,1', '1,-1', '1,1']) w.walls.add(t); // no other open end of the line has a way out
   const r = await layPipe(w.h, { ...RUN, build: w.builder(999) });
   assert.deepEqual([w.at.get('2,0'), w.at.size, r.taken_up], [theirs, 3, undefined], JSON.stringify(r));
-  assert.ok(!r.ok && /pipe-to-ground without its pair at 2,0: pick it up, then call again/.test(r.reason), JSON.stringify(r));
+  assert.ok(!r.ok && /pipe-to-ground without its pair at 2,0: leave it standing/.test(r.reason), JSON.stringify(r));
+});
+
+test('an own lone piece that joins nothing is said to be picked up; a teammate\'s piece whose mouth joins a pipe is left standing', async () => {
+  const own = world();
+  own.at.set('0,0', { name: 'pipe-to-ground', d: 12, fluid: 'water' });
+  const a = await layPipe(own.h, { ...RUN, dryRun: true });
+  assert.match((a as any).reason, /without its pair at 0,0: pick it up, then call again/);
+  const w = world();
+  w.pipes('water', P(0, 0), P(1, 0));
+  w.at.set('2,0', { name: 'pipe-to-ground', d: 12, fluid: 'water', by: 'b1' });
+  for (const t of ['-1,0', '0,-1', '0,1', '1,-1', '1,1']) w.walls.add(t);
+  const b = await layPipe(w.h, { ...RUN, dryRun: true });
+  assert.match((b as any).reason, /without its pair at 2,0: leave it standing/);
+  assert.doesNotMatch((b as any).reason, /pick it up/);
 });
 
 test('a call that ends early leaves a teammate\'s end on its way standing', async () => {
@@ -393,8 +407,9 @@ test('a working pipe of another fluid and a pipe-to-ground with a partner are ne
   const w = world();
   w.pipes('heavy-oil', P(21, 0), P(22, 0));
   const pipe = await layPipe(w.h, { from: P(0, 0), to: P(21, 0), fluid: 'water', dryRun: true });
-  assert.match((pipe as any).reason, /The line there belongs to heavy-oil: leave it standing\. Next: call route_pipe with to_x /);
+  assert.match((pipe as any).reason, /The line there belongs to heavy-oil: leave it standing and end the pipe elsewhere, at a port or pipe of your own fluid$/);
   assert.doesNotMatch((pipe as any).reason, NO_LIFT);
+  assert.doesNotMatch((pipe as any).reason, /(to|from)_[xy]|Next:/);
   w.at.set('21,40', { name: 'pipe-to-ground', d: 4, fluid: 'heavy-oil' });
   w.at.set('17,40', { name: 'pipe-to-ground', d: 12, fluid: 'heavy-oil' });
   const under = await layPipe(w.h, { from: P(0, 40), to: P(21, 40), fluid: 'water', dryRun: true });

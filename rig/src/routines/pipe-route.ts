@@ -372,7 +372,8 @@ function openEnds(w: Pieces, line: Map<string, Piece>, goal: Pos): { ends: { tai
       const mouth = p.conns.find((c) => !c.under && !c.to);
       if (mouth && p.conns.some((c) => c.under && c.to)) ends.push({ tail, start: mouth.at });
       else if (!p.conns.some((c) => c.under && c.to)) lone ??= p;
-      if (lone === p) reason ||= `the line ends in a pipe-to-ground without its pair at ${tail.x},${tail.y}: pick it up, then call again`;
+      // only an own piece that joins nothing is ever said to be picked up
+      if (lone === p) reason ||= `the line ends in a pipe-to-ground without its pair at ${tail.x},${tail.y}: ${p.mine && loneStub(w, p) ? 'pick it up, then call again' : 'leave it standing'}`;
     }
     if (ends.length >= ENDS_TRIED) break;
   }
@@ -457,13 +458,10 @@ async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, rules: Pick<Ro
 /** Tiles tried with a plan for another end. */
 const OTHER_ENDS = 3;
 
-/** Tiles two steps from a tile: beside it without touching what stands on it. */
-const NEAR = [[0, -2], [2, 0], [0, 2], [-2, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]] as const;
-
 /** For an end tile that is taken: the one next call. Another end that has a way, checked by planning it: a machine gives its free ports, a
- *  pipe-to-ground the tile at its mouth, anything that is no fluid thing the free tiles beside it, a pipe of another line a free tile
- *  near it that nothing leads to. A dry or wet pipe whose run has one fluid is ended on by naming it. With none, only what stands there
- *  is said: nothing is ever to be picked up but a lone stub. */
+ *  pipe-to-ground the tile at its mouth, anything that is no fluid thing the free tiles beside it. A dry or wet pipe whose run has one fluid is ended on by naming it. A pipe of
+ *  another line gets no tile: it stays, and the pipe ends elsewhere. With none, only what stands there is said: nothing is ever to be
+ *  picked up but a lone stub. */
 async function otherEnd(h: RouteHands, w: Pieces, at: Pos, other: Pos, end: 'first' | 'last', fluid: string | undefined, reach: number, line: Map<string, Piece>, own?: Pos): Promise<string> {
   await lookPipes(h, boxAround([at], 16), w);
   const on = pieceAt(w, at), machine = on && !isPipe(on) ? on : undefined, pipe = on && isPipe(on) ? on : undefined;
@@ -490,9 +488,10 @@ async function otherEnd(h: RouteHands, w: Pieces, at: Pos, other: Pos, end: 'fir
   /** The line a taken pipe belongs to, when it is not this one: it stays. */
   const theirLine = pipe && (pipe.type === 'pipe' ? foreignRun(w, pipe, fluid) ?? 'another line' : foreignRun(w, pipe, fluid ?? pipe.fluid));
   const belongs = !theirLine ? '' : theirLine === 'another line' ? '. The pipe there is part of a line: leave it standing' : `. The line there belongs to ${theirLine}: leave it standing`;
+  // a tile beside another line would only be a stub that joins nothing: no tile is named
+  if (theirLine) return `${belongs} and end the pipe elsewhere, at a port or pipe of your own fluid`;
   // a pipe-to-ground joins only at its mouth
   const tiles = machine ? machine.conns.filter((c) => !c.under).map((c) => ({ t: c.at, want: fluid ?? c.fluid, port: c.fluid }))
-    : theirLine ? NEAR.map(([x, y]) => ({ t: { x: at.x + x, y: at.y + y }, want: fluid, port: undefined }))
     : pipe ? pipe.conns.filter((c) => !c.under).map((c) => ({ t: c.at, want: fluid ?? pipe.fluid, port: undefined }))
     : DIRS.map((d) => ({ t: { x: at.x + vec(d).x, y: at.y + vec(d).y }, want: fluid, port: undefined }));
   const fits = tiles.filter((c) => !fluid || !c.port || c.port === fluid).sort((a, b) => gap(a.t, other) - gap(b.t, other));
@@ -510,9 +509,9 @@ async function otherEnd(h: RouteHands, w: Pieces, at: Pos, other: Pos, end: 'fir
     let theirs: string | undefined;
     const feeds = [...w.values()].find((p) => p.conns.some((c) => {
       if (c.under || k(c.at) !== k(t)) return false;
-      // near a foreign line nothing may lead to the tile; elsewhere only what belongs to another fluid
+      // nothing of another fluid may lead to the tile
       theirs = isPipe(p) ? p.fluid ?? (want ? foreignRun(w, p, want) : undefined) : c.fluid;
-      return !!theirLine || (!!theirs && theirs !== want);
+      return !!theirs && theirs !== want;
     }));
     if (feeds) { blocked ||= `${at1} is reached by the ${theirs ?? 'line'} of the ${feeds.name} at ${k(home(feeds))}: never joined`; continue; }
     const seen = await query(h.bridge, WHAT, { player: h.name, x: t.x, y: t.y }) as { on?: unknown; beside?: unknown; ground?: string };
@@ -521,11 +520,10 @@ async function otherEnd(h: RouteHands, w: Pieces, at: Pos, other: Pos, end: 'fir
     if (!seen.beside || seen.ground) { blocked ||= `${at1} cannot be built on`; continue; }
     if (++tried > OTHER_ENDS) break;
     if (!await way(t, want)) { blocked ||= `${at1} has no way from ${k(other)}`; continue; }
-    const what = machine ? `a free port of the ${machine.name}${port ? ` (${port})` : ''}` : theirLine ? 'a free tile beside it that touches no pipe' : pipe ? `beside it, where a pipe joins its ${pipe.fluid ?? 'empty line'}` : 'the free tile beside it';
-    return `${belongs}. Next: ${call(t)} (${what}: there is a way to it)`;
+    const what = machine ? `a free port of the ${machine.name}${port ? ` (${port})` : ''}` : pipe ? `beside it, where a pipe joins its ${pipe.fluid ?? 'empty line'}` : 'the free tile beside it';
+    return `. Next: ${call(t)} (${what}: there is a way to it)`;
   }
-  if (machine) return blocked || `. The ${machine.name} has no port${fluid ? ` for ${fluid}` : ''}`;
-  return belongs;
+  return machine ? blocked || `. The ${machine.name} has no port${fluid ? ` for ${fluid}` : ''}` : '';
 }
 
 /** The pipe-to-ground pieces of a path that stand without the other end of their pair, by index. */
