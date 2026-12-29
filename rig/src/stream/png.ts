@@ -1,5 +1,5 @@
 // Just enough PNG reading to look at what OBS renders (GetSourceScreenshot): 8-bit, non-interlaced, colour type 2 or 6.
-// Used to tell a black or empty feed from a live one and to see that two frames differ.
+// Used to tell a page that drew nothing from one that did (stream check) and to see that two frames differ.
 import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 
@@ -45,22 +45,6 @@ export function decodePng(buf: Uint8Array): Image {
 
 /** The data of a "data:image/png;base64,..." string as PNG bytes. */
 export const dataUriBytes = (uri: string): Buffer => Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64');
-
-/** Mean brightness (0 to 255) and the share of pixels that are not near black, over all pixels. */
-export function lumaStats(img: Image): { mean: number; lit: number } {
-  let sum = 0, lit = 0;
-  const n = img.w * img.h;
-  for (let i = 0; i < n; i++) {
-    const o = i * img.channels;
-    const l = 0.299 * img.data[o] + 0.587 * img.data[o + 1] + 0.114 * img.data[o + 2];
-    sum += l;
-    if (l > 12) lit++;
-  }
-  return { mean: sum / n, lit: lit / n };
-}
-
-/** True when the picture is (nearly) black or empty: almost no pixel is lit. Alpha is ignored: OBS draws transparent as black here. */
-export const isBlack = (img: Image): boolean => lumaStats(img).lit < 0.01;
 
 /** True when the picture has one colour only (a page that drew nothing is transparent, white or black all over): fewer than 1 pixel in 500 differs from the most frequent colour. */
 export function isFlat(img: Image): boolean {

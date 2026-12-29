@@ -107,7 +107,7 @@ async function rig(first: { name: string; value: number }[], up: boolean | null 
   const engine = new StreamEngine({
     layoutPath, connect: () => ObsWs.connect({ url: obs.url }, 2000), clients: async () => [{ agent: 'mira', running: true, profile: 'watch', window: 12 }],
     ps: async () => (w.pid ? `${w.pid} ${EXE} ${browserArgs('http://127.0.0.1:3030/', DIR).join(' ')}` : ''), play: () => ({ agents: ['mira'], alive: true }), goal: () => undefined,
-    control: 'http://127.0.0.1:4470', tickMs: 50, settleMs, codeEveryMs: 25, grafana: hands, now: () => Date.now() + clock.ahead,
+    control: 'http://127.0.0.1:4470', tickMs: 50, settleMs, grafana: hands, now: () => Date.now() + clock.ahead,
   });
   engine.start();
   const shown = () => (m.scenes.get('Grafana') ?? []).filter((x) => x.source.startsWith('feed:Grafana@') && x.enabled).map((x) => x.source);
@@ -141,6 +141,7 @@ test('engine: the first press opens our window once and cuts to the starting car
     await wait(300);
     assert.deepEqual([r.shown(), r.state()], [[], 'opening']);
     r.browser(GOOD);
+    r.clock.ahead = 5000;
     await until('shown', () => r.shown().length === 1);
     assert.match(r.shown()[0], /^feed:Grafana@90\.\d+$/);
     assert.equal(r.m.inputs.get(r.shown()[0])!.muted, true);
@@ -161,42 +162,52 @@ test('engine: the first press opens our window once and cuts to the starting car
   } finally { await r.stop(); }
 });
 
-test('engine: with the waiting time of a real session the card says starting until the window is captured, about 3 s after it is first seen', async () => {
+test('engine: after the press OBS is asked for the window once, 5 s later; the card says starting until then; afterwards nothing is sent', async () => {
   const r = await rig([], true, 3000);
+  const asked = () => r.obs.requests.filter((x) => x.type === 'GetInputPropertiesListPropertyItems').length;
   try {
-    await until('asked', () => r.state() === 'missing');
+    r.clock.ahead = 4000;
+    await wait(400); // the waiting time of the game's window is over, which is a change of its own
     await r.run('grafana');
-    const t = Date.now();
     r.browser(GOOD);
-    const states: string[] = [], cards = new Set<string>();
-    await until('shown', () => { if (r.shown().length) return true; cards.add(r.card()); if (states.at(-1) !== r.state()) states.push(r.state()); return false; }, 6000);
-    assert.ok(Date.now() - t >= 2900 && Date.now() - t < 4500, `${Date.now() - t} ms`);
-    assert.deepEqual([...cards], ['is starting']);
-    assert.deepEqual(states.filter((s) => s !== 'live'), ['opening'], 'live is said when the capture is asked for, a moment before OBS has it');
+    await wait(200);
+    const n = asked();
+    r.clock.ahead = 8000;
+    await wait(300);
+    assert.deepEqual([asked(), r.shown(), r.state(), r.card()], [n, [], 'opening', 'is starting']);
+    r.clock.ahead = 9000;
+    await until('shown', () => r.shown().length === 1);
+    assert.equal(asked(), n + 2, 'one look: its title is read twice');
+    await until('live', () => r.state() === 'live');
+    await wait(200);
+    const from = r.obs.requests.length;
+    for (let i = 0; i < 20; i++) { r.clock.ahead += 5000; await wait(50); }
+    assert.deepEqual(r.obs.requests.slice(from), [], '100 s on air');
   } finally { await r.stop(); }
 });
 
-test('engine: another title hides the window at once and the scene stays on air with its card; it returns by itself; a window of another process is never taken', async () => {
+test('engine: another title is seen at the next command: the window is hidden and the scene stays on air with its card; a press brings it back; a window of another process is never taken', async () => {
   const r = await rig([]);
   try {
     r.browser(GOOD);
-    await until('ready', () => r.state() === 'ready');
+    await until('browser known', () => (r.engine as any).browser === 900);
     await r.run('grafana');
     assert.equal(r.shown().length, 1);
     for (const bad of ['grafana.com', 'Grafana', '']) {
       const before = r.shown()[0];
       r.browser(bad);
-      await until('hidden: ' + bad, () => r.shown().length === 0, 400);
-      await until('state', () => r.state() === 'hidden');
-      assert.deepEqual([r.w.program, r.card()], ['Grafana', 'back in a moment']);
-      assert.doesNotMatch(JSON.stringify(r.engine.state()) + (await r.run('status')).message, /grafana\.com/);
+      await wait(150);
+      assert.deepEqual(r.shown(), [before], 'nobody reads the title');
+      const said = (await r.run('status')).message;
+      assert.deepEqual([r.shown(), r.state(), r.w.program, r.card()], [[], 'hidden', 'Grafana', 'back in a moment']);
+      assert.doesNotMatch(JSON.stringify(r.engine.state()) + said, /grafana\.com/);
       r.browser(GOOD);
-      await until('back', () => r.shown().length === 1);
+      await r.run('grafana');
+      assert.equal(r.shown().length, 1);
       assert.notEqual(r.shown()[0], before, 'a new capture: the old one would show its last picture');
     }
     r.w.list = [chrome(GOOD, 95)]; // ours is closed; this one is not ours
-    await until('gone', () => r.shown().length === 0);
-    await wait(1300);
+    await r.run('status');
     assert.deepEqual([r.shown(), r.state()], [[], 'missing']);
     assert.deepEqual([...new Set(captures(r))], [90]);
   } finally { await r.stop(); }
@@ -232,8 +243,8 @@ test('engine: the window cannot be opened: the status says why, and the next pre
   } finally { await r.stop(); }
 });
 
-test('engine: with the browser running, the new window is raised once if it comes while the opening runs; after its time, or when the open failed, a window is shown but never raised', async () => {
-  for (const [what, ahead, fails, raised] of [['in time', 0, false, 1], ['time is out', 20_000, false, 0], ['open failed', 0, true, 0]] as const) {
+test('engine: with the browser running, the new window is raised once when it is found after its time; not when it is not there, nor when the open failed', async () => {
+  for (const [what, there, fails, raised] of [['found', true, false, 1], ['not there', false, false, 0], ['open failed', true, true, 0]] as const) {
     const r = await rig([]);
     try {
       r.w.pid = 900; r.w.openFails = fails; // our Chrome runs without a window
@@ -242,12 +253,15 @@ test('engine: with the browser running, the new window is raised once if it come
       await r.run('grafana');
       assert.deepEqual([r.w.opened.length, r.w.raised], [1, 0], what);
       if (fails) await until('said', () => /could not be opened/.test(r.engine.state().grafana.why));
-      r.clock.ahead = ahead;
-      if (ahead) await until('expired', () => /did not open/.test(r.engine.state().grafana.why));
-      r.browser(GOOD);
-      await until('shown', () => r.shown().length === 1);
+      if (there) r.browser(GOOD);
+      r.clock.ahead = 5000;
+      if (what === 'found') await until('shown', () => r.shown().length === 1);
+      if (what === 'not there') await until('said', () => /did not open: press the key again/.test(r.engine.state().grafana.why) && r.card() === 'back in a moment');
       await wait(200);
       assert.equal(r.w.raised, raised, what);
+      r.browser(GOOD);
+      await r.run('grafana');
+      assert.deepEqual([r.shown().length, r.w.raised, r.w.opened.length], [1, raised + 1, 1], what + ': the next press shows and raises it');
     } finally { await r.stop(); }
   }
 });
@@ -255,7 +269,7 @@ test('engine: with the browser running, the new window is raised once if it come
 test('engine: stopping the control server hides the Grafana window too, and leaves the browser alone', async () => {
   const r = await rig([]);
   r.browser(GOOD);
-  await until('ready', () => r.state() === 'ready');
+  await until('browser known', () => (r.engine as any).browser === 900);
   await r.run('grafana');
   assert.equal(r.shown().length, 1);
   await r.engine.stop();

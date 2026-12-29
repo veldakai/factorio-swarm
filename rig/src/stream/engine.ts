@@ -1,21 +1,22 @@
 // The stream engine: keeps OBS equal to the layout while the stream runs, and runs the live commands. One OBS connection
-// (reconnected when OBS restarts), a one-second loop that follows the layout file, the play session and the games' windows,
-// and a state that the control server pushes to the overlay page and the Stream Deck. Every OBS write is a reconcile (plan.ts).
+// (reconnected when OBS restarts) and a state that the control server pushes to the overlay page and the Stream Deck. Every OBS
+// write is a reconcile (plan.ts). OBS is never asked on a timer: it is read and reconciled once for a new connection, a command, a
+// change of the layout file or of the play session, and an event OBS sends. The one-second loop looks at our own files and processes.
 import fs from 'node:fs';
-import { ObsWs } from './obsws.ts';
+import { ObsError, ObsWs, type ObsEvent } from './obsws.ts';
 import { DEFAULT_LAYOUT, displayLabel, feedsOf, focusFeed, byFocus, DESK_SCENES, frameFeeds, framesOf, hasOverlay, isDesk, layoutText, pagesFor, parseLayout, stepFocus, tilesFor, MAX_AGENTS, SCENE_OVERLAYS, type Canvas, type Feed, type Layout } from './layout.ts';
 import { TILE_SERVER } from './board-page.ts';
 import { BOARD, desiredState, feedInput, reconcile, WINDOWS, type Desired } from './plan.ts';
 import { CODE, judgeCode, type WindowVerdict } from './code.ts';
 import { browserPid, GRAFANA, isChrome, judgeGrafana, type GrafanaHands } from './grafana.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
-import { decodePng, dataUriBytes, isBlack, isFlat } from './png.ts';
-import { anyOutput, outputsActive, PROFILE, MIC, type AudioReport } from './setup.ts';
+import { decodePng, dataUriBytes, isFlat } from './png.ts';
+import { anyOutput, outputsActive, PROFILE, MIC, type AudioReport, type Outputs } from './setup.ts';
 import { audioSources } from './guard.ts';
 import { crashReportsSince } from './crashes.ts';
 import type { Command, CommandResult, Engine } from './control.ts';
 
-export type FeedState = 'live' | 'down' | 'black';
+export type FeedState = 'live' | 'down';
 export type FeedInfo = { name: string; kind: string; label: string; line: string; window: number; state: FeedState; slot: number | null };
 /** What the overlay page of one scene draws. */
 export type SceneOverlay = { canvas: Canvas; /** height of the page when it holds one frame per game that can be in focus (framesOf); the tiles are placed on the page */ height?: number; labels: boolean; labelScale: number; labelOpacity: number; /** OBS may still show the desktop window of this scene although it may not be seen, or nobody knows yet what it shows: the page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number }; /** an agent's tile: a card with name, place, role and job; large: the same on the tile that fills the canvas, with the reason; or nothing */ info?: 'card' | 'large' | 'none'; where?: string; why?: string }[] };
@@ -24,9 +25,9 @@ export type State = {
   obs: { connected: boolean; version?: string; profile?: string; collection?: string; canvas?: Canvas; onAir?: string; live?: string; warn?: string };
   layout: { focus: string; strip: boolean; labels: boolean; owner: boolean; follow: string | null };
   /** The VS Code window of the Code scene. ready: found and allowed, not on air and not captured. hidden: its title forbids showing it. Never carries a title. */
-  code: { state: 'live' | 'ready' | 'black' | 'hidden' | 'missing'; why: string; matches: number };
+  code: { state: 'live' | 'ready' | 'hidden' | 'missing'; why: string; matches: number };
   /** The window of the Grafana scene. down: Grafana does not answer. missing: no window yet, the Grafana key opens it. opening: it was opened and is not shown yet. */
-  grafana: { state: 'live' | 'ready' | 'black' | 'hidden' | 'missing' | 'opening' | 'down'; why: string; matches: number };
+  grafana: { state: 'live' | 'ready' | 'hidden' | 'missing' | 'opening' | 'down'; why: string; matches: number };
   scenes: string[]; feeds: FeedInfo[]; slots: (string | null)[]; error?: string;
   /** Per scene with an overlay page, the same whatever is on air. */
   overlays: Record<string, SceneOverlay>;
@@ -44,30 +45,10 @@ export type EngineDeps = {
   control: string; now?: () => number; tickMs?: number;
   /** Reads the microphone's level from a second OBS connection (check only). */
   audioCheck?: () => Promise<AudioReport[]>;
-  /** How long a game window must have existed before its capture is made (a capture bound to a window that was just made stays black). Default 12000. */
+  /** How long a game window must have existed before its capture is made (a capture bound to a window that was just made stays black). Default 3000. */
   settleMs?: number;
-  /** Restart a capture that stays black (its window setting goes to another window and back; the input is never removed). Default true. */
-  autoHeal?: boolean;
-  /** How often the feeds' pictures are looked at. Default 4000. */
-  blackEveryMs?: number;
-  /** Asked at each look at the pictures: true skips it, so no screenshot of a feed is requested (run.ts: the file runtime/stream/black-check-off). Default: never. */
-  blackOff?: () => boolean;
-  /** True: the window list is not asked for once it is known; the games keep the windows it named, Code and Grafana show their card because no title is read (run.ts: the file runtime/stream/window-list-off). Default: never. */
-  windowListOff?: () => boolean;
-  /** True: no reads every 4 s (video, profile, collection, outputs) and no reconcile every 10 s; a changed layout or window is still followed (run.ts: the file runtime/stream/reads-off). Default: never. */
-  readsOff?: () => boolean;
-  /** True: all of the above and blackOff, and a changed window or agent is not followed either: after a connection is set up only commands and layout edits send requests (run.ts: the file runtime/stream/quiet). Default: never. */
-  quiet?: () => boolean;
-  /** How long a feed must stay black, while its client has a capturable window, before its capture is recreated. Default 8000. */
-  healAfterMs?: number;
-  /** Wait before the next heal of the same window: this times the number of heals so far. Default 15000. */
-  healBackoffMs?: number;
-  /** Where heals are logged. Default: one line on stderr. */
-  log?: (line: string) => void;
   /** Whether Grafana answers, and its window. Left out: the Grafana scene shows its card. */
   grafana?: GrafanaHands;
-  /** How often the window titles are read while the Code or Grafana scene is on air. Default 250. */
-  codeEveryMs?: number;
   /** The server our Board page asks for /board.json (check only). Default: the tile server. */
   boardServer?: string;
   /** Whether the Factorio Swarm profile folder is complete (check only). */
@@ -75,8 +56,13 @@ export type EngineDeps = {
 };
 
 const SCENE_OF: Record<string, string> = { overview: 'Overview', grid: 'Grid', board: 'Board', code: CODE, grafana: GRAFANA, starting: 'Starting soon', brb: 'Be right back' };
-/** How long a window that was opened may take to appear. */
-const OPENING_MS = 20_000;
+/** How long after the press that opened the Grafana window OBS is asked for it, once: Chrome has made the window and loaded the page by then. */
+const OPENING_MS = 5000;
+/** How often in a row a change is tried on an OBS that refuses it; then the next command, change or event tries again. */
+const TRIES = 3;
+/** How many turns of the loop a new capture is looked at again until its picture has a size (the title bar crop needs it). */
+const SIZE_LOOKS = 5;
+const OUTPUT_EVENTS: Record<string, keyof Outputs> = { StreamStateChanged: 'stream', RecordStateChanged: 'record', VirtualcamStateChanged: 'virtualcam', ReplayBufferStateChanged: 'replay' };
 /** What is known of the desktop window of one scene (Code, Grafana), and what OBS does with it. */
 type Desk = {
   scene: string; seen: WindowVerdict;
@@ -97,56 +83,56 @@ export class StreamEngine implements Engine {
   private obs: ObsWs | null = null;
   private listeners = new Set<(s: unknown) => void>();
   private timer: ReturnType<typeof setInterval> | undefined;
-  private codeTimer: ReturnType<typeof setInterval> | undefined;
   private busy = false;
   private connecting = false;
   private layoutStamp = 0;
   private layoutError: string | undefined;
   private canvas: Canvas = CANVAS;
   private onAir = '';
-  private version = ''; private profile = ''; private collection = ''; private warn = ''; private live = '';
+  private version = ''; private profile = ''; private collection = ''; private warn = '';
+  private outs: Outputs = { stream: false, record: false, virtualcam: false, replay: false };
   private clientWins: ClientWindow[] = [];
   private winItems: WindowItem[] = [];
-  private ownerRunning = false;  private started = Date.now();
+  /** Every window a client of ours ever had: never taken for the owner's game. */
+  private ourWins = new Set<number>();
+  /** Since when the owner's game runs; 0: it does not. */
+  private ownerSince = 0;
+  private started = Date.now();
   private session: PlaySession = { agents: [], alive: false };
   private goals: Record<string, string | undefined> = {};
   private wheres: Record<string, string> = {};
   private whys: Record<string, string> = {};
-  private black = new Map<string, number>();
-  private blackNow = new Set<string>();
-  private blackSince = new Map<string, number>();
-  /** The reads of sync() are wanted once, also while they are switched off: a new connection, another profile or collection. */
+  /** What OBS tells by events from then on is read once: for a new connection, another profile or collection. */
   private readsDue = true;
-  /** OBS has answered with its window list once. Until then it is asked for although it is switched off: without it every game would lose its capture. */
-  private listKnown = false;
+  /** OBS is changing its collection: nothing is asked until it has. */
+  private changing = false;
+  /** OBS answered the last request for its window list; false: it has no input to ask yet; null: it was silent or refused. */
+  private listed: boolean | null = false;
   private layoutNote: string | undefined;
-  private bound = new Map<string, number>();
-  /** Per feed: the window the heals were counted for, how many, and when the last one was. At most 3 per window. */
-  private heals = new Map<string, { win: number; count: number; last: number }>();
   /** When the overlay page of a scene first asked this server for its state. */
   private pages = new Map<string, number>();
   /** Changes with every start of this server: the overlay pages' addresses change, so OBS loads them again (a page that was loaded while an older server was gone stays empty). */
   private rev = Date.now().toString(36);
   private chain: Promise<unknown> = Promise.resolve();
-  private lastKey = ''; private force = true; private settle = 0; private lastFull = 0;
+  /** due: the windows are to be read and OBS brought to the layout. tries: failures in a row. unsized: reconciles in a row that found a capture without a picture size. */
+  private lastKey = ''; private due = true; private tries = 0; private unsized = 0; private known = '';
   private at: Record<string, number> = {};
   private lastJson = '';
   lastError = '';
 
   constructor(deps: EngineDeps) { this.deps = deps; }
   private now = () => (this.deps.now ?? Date.now)();
-  private due(what: string, every: number): boolean { const t = this.now(); if (t - (this.at[what] ?? 0) < every) return false; this.at[what] = t; return true; }
+  private every(what: string, every: number): boolean { const t = this.now(); if (t - (this.at[what] ?? 0) < every) return false; this.at[what] = t; return true; }
 
   start(): void {
     this.loadLayout(true);
     this.timer = setInterval(() => void this.tick(), this.deps.tickMs ?? 1000);
-    this.codeTimer = setInterval(() => { if (this.obs && isDesk(this.onAir) && this.collection === this.layout.collection) void this.readWindows(); }, this.deps.codeEveryMs ?? 250);
     void this.tick();
   }
-  /** Stops the loops and, because nobody checks its title any more, hides the desktop windows before leaving OBS. */
+  /** Stops the loop and, because nobody checks its title any more, hides the desktop windows before leaving OBS. */
   async stop(): Promise<void> {
     this.stopped = true;
-    clearInterval(this.timer); clearInterval(this.codeTimer);
+    clearInterval(this.timer);
     const c = this.obs;
     if (c && !c.closed) for (const d of this.desks.filter((x) => x.up)) {
       await this.disableDesk(c, d);
@@ -166,8 +152,9 @@ export class StreamEngine implements Engine {
     if (!st) { if (first || this.layoutStamp !== -1) { this.saveLayout(this.layout); this.layoutStamp = -1; } return; }
     if (st.mtimeMs === this.layoutStamp) return;
     this.layoutStamp = st.mtimeMs;
-    try { const notes: string[] = []; this.layout = parseLayout(fs.readFileSync(this.deps.layoutPath, 'utf8'), notes); this.layoutNote = notes[0]; this.layoutError = undefined; this.force = true; } catch (e) { this.layoutError = (e as Error).message; }
+    try { const notes: string[] = []; this.layout = parseLayout(fs.readFileSync(this.deps.layoutPath, 'utf8'), notes); this.layoutNote = notes[0]; this.layoutError = undefined; this.again(); } catch (e) { this.layoutError = (e as Error).message; }
   }
+  /** Writes the layout. The command that changed it brings OBS to it. */
   private saveLayout(l: Layout): void {
     this.layout = l;
     fs.mkdirSync(this.deps.layoutPath.replace(/\/[^/]*$/, ''), { recursive: true });
@@ -175,7 +162,6 @@ export class StreamEngine implements Engine {
     fs.writeFileSync(tmp, layoutText(l));
     fs.renameSync(tmp, this.deps.layoutPath);
     this.layoutStamp = fs.statSync(this.deps.layoutPath).mtimeMs; // our own write is not a change to reload
-    this.force = true;
   }
 
   // ----- the loop -----
@@ -187,18 +173,18 @@ export class StreamEngine implements Engine {
     try {
       this.loadLayout();
       this.session = this.deps.play(this.layout.agents.follow);
-      if (this.due('clients', 1400)) this.clientWins = await this.deps.clients();
-      if (this.due('ps', this.opening ? 900 : 3000)) {
+      if (this.every('clients', 1400)) { this.clientWins = await this.deps.clients(); for (const w of this.clientWins) if (w.window) this.ourWins.add(w.window); }
+      const first = this.at.ps === undefined;
+      if (this.every('ps', this.opening ? 900 : 3000)) {
         const ps = await this.deps.ps();
-        this.ownerRunning = ownerGameRunning(ps);
+        this.ownerSince = !ownerGameRunning(ps) ? 0 : this.ownerSince || (first ? -Infinity : this.now());
         this.browserIs(this.deps.grafana ? browserPid(ps, this.deps.grafana.dir) : 0);
       }
-      if (this.deps.grafana && this.layout.scenes.includes(GRAFANA) && this.due('grafana', this.onAir === GRAFANA ? 2000 : 5000)) void this.askGrafana();
-      if (this.due('goal', 3000)) {
+      if (this.every('goal', 3000)) {
         const since = this.session.session ? Date.parse(this.session.session.startedAt) : 0;
         for (const a of this.session.agents) { this.goals[a] = this.deps.goal(a, since); this.wheres[a] = this.deps.where?.(a) ?? ''; this.whys[a] = this.deps.why?.(a) ?? ''; }
       }
-      if (!this.obs && !this.connecting && this.due('connect', 3000)) await this.connect();
+      if (!this.obs && !this.connecting && this.every('connect', 3000)) await this.connect();
       if (this.obs) await this.sync();
     } catch (e) {
       this.lastError = (e as Error).message;
@@ -211,33 +197,36 @@ export class StreamEngine implements Engine {
     try {
       const c = await this.deps.connect();
       c.onClosed(() => { if (this.obs === c) { this.obs = null; this.distrust(); this.warn = 'OBS closed the connection; reconnecting'; this.push(); } });
-      c.onEvent((e) => {
-        if (e.eventType === 'CurrentProgramSceneChanged') {
-          const was = this.onAir;
-          this.onAir = e.eventData?.sceneName ?? was;
-          if (isDesk(this.onAir) && was !== this.onAir && this.goingTo !== this.onAir) this.distrust(); // switched by hand: titles read slowly until now are too old
-          void this.hideWrong();
-          this.push();
-        }
-        else if (e.eventType === 'CurrentSceneCollectionChanging') { this.collectionIs(''); this.at.video = this.now(); } // nothing is asked while OBS changes it
-        else if (e.eventType === 'CurrentSceneCollectionChanged') { this.collectionIs(e.eventData?.sceneCollectionName ?? ''); this.at.video = 0; this.readsDue = true; }
-        else if (e.eventType === 'CurrentProfileChanged') { this.force = true; this.at.video = 0; this.readsDue = true; }
-      });
+      c.onEvent((e) => { if (this.obs === c && !this.stopped) this.told(e); });
       this.distrust();
-      this.onAir = ''; this.collection = ''; // asked again: OBS may have been restarted
+      this.onAir = ''; this.collection = ''; this.changing = false; // asked again: OBS may have been restarted
       this.obs = c;
       this.version = (await c.request('GetVersion')).obsVersion;
       this.warn = '';
-      this.force = true;
-      this.at.video = 0; this.readsDue = true;
       this.lastError = '';
-      try { this.collection = await this.attachCollection(c); } catch (e) { this.warn = (e as Error).message; }
+      this.readsDue = true;
+      this.again();
     } catch (e) { this.lastError = (e as Error).message; this.obs = null; } finally { this.connecting = false; }
   }
 
-  /** The collection OBS is on now. */
-  private async attachCollection(c: ObsWs): Promise<string> {
-    return (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string; // never switched from here: stream obs or stream setup does that
+  /** What OBS says by itself. Nothing here is asked for again later. */
+  private told(e: ObsEvent): void {
+    const d = e.eventData ?? {}, out = OUTPUT_EVENTS[e.eventType];
+    if (out) this.outs = { ...this.outs, [out]: !!d.outputActive };
+    else if (e.eventType === 'CurrentProgramSceneChanged') {
+      const byHand = this.onAir !== d.sceneName && this.goingTo !== d.sceneName;
+      this.onAir = d.sceneName ?? this.onAir;
+      if (byHand && isDesk(this.onAir)) { this.distrust(); void this.chosen(this.onAir); }
+      void this.hideWrong();
+    }
+    else if (e.eventType === 'CurrentSceneCollectionChanging') { this.changing = true; this.collectionIs(''); }
+    else if (e.eventType === 'CurrentSceneCollectionChanged') { this.changing = false; this.readsDue = true; this.collectionIs(d.sceneCollectionName ?? ''); }
+    else if (e.eventType === 'CurrentProfileChanged') { this.profile = d.profileName ?? this.profile; this.readsDue = true; this.again(); } // it may have another canvas
+    else if (e.eventType === 'InputRemoved' || e.eventType === 'InputNameChanged') {
+      const gone = d.oldInputName ?? d.inputName; // our own removals are of inputs that are not wanted any more
+      if (this.collection === this.layout.collection && this.want().inputs.some((i) => i.name === gone)) this.again();
+    } else return;
+    this.push();
   }
 
   /** OBS is on another collection now ('' = not known yet). What it shows is unknown until the next reconcile: Code and Grafana are covered at once, and their titles must be read again. */
@@ -245,36 +234,79 @@ export class StreamEngine implements Engine {
     this.collection = name;
     this.reconciled = null;
     this.distrust();
-    this.force = true;
+    this.again();
     this.push();
   }
+  private requireOurs(): void { if (this.collection !== this.layout.collection) throw new Error(this.notOurs()); }
   private notOurs(): string { return `OBS is on the scene collection ${this.collection || '(not known yet)'}, not ${this.layout.collection}: run swarm stream obs (OBS not running) or swarm stream setup (one switch to ours)`; }
 
-  private async sync(): Promise<void> {
-    const c = this.obs!;
-    const quiet = this.off('quiet'), readsOff = quiet || this.off('readsOff');
-    if ((!readsOff || this.readsDue) && this.due('video', 4000)) {
-      const v = await c.request('GetVideoSettings');
-      const next = { w: v.baseWidth, h: v.baseHeight };
-      if (next.w !== this.canvas.w || next.h !== this.canvas.h) { this.canvas = next; this.force = true; }
-      this.profile = (await c.request('GetProfileList')).currentProfileName;
-      const col = (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string;
-      if (col !== this.collection) this.collectionIs(col);
-      this.live = anyOutput(await outputsActive(c)) ?? '';
-      this.warn = col !== this.layout.collection ? `OBS is on the scene collection ${col}: run swarm stream obs (OBS not running) or swarm stream setup (one switch to ours)` : '';
-      this.readsDue = false;
-    }
-    if (!this.onAir) this.onAir = (await c.request('GetCurrentProgramScene')).currentProgramSceneName;
-    if (this.collection !== this.layout.collection) return; // never edit a collection that is not ours
-    if (this.due('windows', 1500)) await this.readWindows();
-    const key = JSON.stringify(this.want());
-    if (this.force || this.reconciled !== c || (!quiet && key !== this.lastKey) || (!readsOff && this.now() - this.lastFull > 10_000)) {
-      await this.reconcileNow();
-    }
-    if (this.due('black', this.deps.blackEveryMs ?? 4000)) await this.checkBlack();
+  /** Something changed: the next turn of the loop reads the windows and brings OBS to the layout. */
+  private again(): void { this.due = true; this.tries = 0; }
+
+  /** What decides which game windows there are, all of it known without OBS: the agents shown, the window of each client once it has existed long enough, the owner's game. */
+  private facts(): string {
+    const win = (agent: string) => this.settled(this.clientWins.find((x) => x.agent === agent)?.window ?? 0);
+    return JSON.stringify([this.feeds().map((f) => [f.name, f.kind === 'agent' ? win(f.name) : 0]), !!this.ownerSince && this.now() - this.ownerSince >= this.settleMs]);
   }
 
-  private off(what: 'blackOff' | 'windowListOff' | 'readsOff' | 'quiet'): boolean { return this.deps[what]?.() ?? false; }
+  /** One turn of the loop. It sends nothing to OBS unless something changed. */
+  private async sync(): Promise<void> {
+    if (this.changing) return;
+    if (this.facts() !== this.known) { this.known = this.facts(); this.again(); }
+    if (this.tries >= TRIES) return;
+    if (this.readsDue) { this.tries++; await this.readObs(this.obs!); this.tries = 0; }
+    if (this.collection !== this.layout.collection) return; // never edit a collection that is not ours
+    if (this.openAt && !this.opening) await this.opened();
+    if (this.due) { this.tries++; await this.follow(); }
+    else if (JSON.stringify(this.want()) !== this.lastKey) await this.reconcileNow(); // a window has existed long enough, the overlay pages are up, the opening is over
+    else if (this.unsized > 0 && this.unsized <= SIZE_LOOKS) await this.reconcileNow(true);
+  }
+
+  /** Reads what OBS tells by events from then on, and whether Grafana answers. */
+  private async readObs(c: ObsWs): Promise<void> {
+    this.readsDue = false;
+    try {
+      const v = await c.request('GetVideoSettings');
+      this.canvas = { w: v.baseWidth, h: v.baseHeight };
+      this.profile = (await c.request('GetProfileList')).currentProfileName;
+      const col = (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string; // never switched from here: stream obs or stream setup does that
+      if (this.changing) return;
+      if (col !== this.collection) this.collectionIs(col);
+      this.warn = col !== this.layout.collection ? `OBS is on the scene collection ${col}: run swarm stream obs (OBS not running) or swarm stream setup (one switch to ours)` : '';
+      this.outs = await outputsActive(c);
+      this.onAir = (await c.request('GetCurrentProgramScene')).currentProgramSceneName;
+      await this.askGrafana(1500);
+    } catch (e) { this.readsDue = true; throw e; }
+  }
+
+  /** The window list is read, then OBS is brought to the layout: once for each change. */
+  private async follow(): Promise<{ passes: number; requests: number }> {
+    this.requireOurs();
+    this.due = false;
+    this.known = this.facts();
+    try {
+      await this.readList();
+      if (this.listed === null) throw new Error('OBS did not list its windows'); // without the list every game would lose its capture
+      let r = await this.reconcileNow();
+      if (!this.listed) { // the input that lists the windows was made just now
+        await this.readList();
+        if (!this.listed) throw new Error('OBS did not list its windows');
+        r = await this.reconcileNow();
+      }
+      return r;
+    } catch (e) { this.due = true; throw e; }
+  }
+  private readList(): Promise<void> { return isDesk(this.onAir) ? this.readTitles(this.onAir) : this.readWindows(); }
+
+  /** For apply, check and status: all is read again, and OBS brought to the layout. */
+  private async look(): Promise<{ passes: number; requests: number }> {
+    const c = this.need();
+    if (this.changing) throw new Error(this.notOurs());
+    this.tries = 0;
+    await this.readObs(c);
+    this.requireOurs();
+    return this.follow();
+  }
 
   // ----- the desktop windows (Code and Grafana scenes) -----
   private desks: Desk[] = Object.keys(DESK_SCENES).map((scene) => ({ scene, seen: { window: 0, ok: false, why: 'the windows were not read yet', matches: 0 }, good: 0, items: [], inputs: [], up: false, hiding: false, used: false }));
@@ -289,6 +321,21 @@ export class StreamEngine implements Engine {
   /** Forgets that the titles were fine: they must be read again, twice, before a window is shown. */
   private distrust(): void { for (const d of this.desks) d.good = 0; }
 
+  /** The title is read twice before a window is shown, a third time if only the second was fine. */
+  private async readTitles(scene: string): Promise<void> {
+    for (let i = 0; i < 2 || (i < 3 && this.desk(scene).good === 1); i++) { if (i) await new Promise((r) => setTimeout(r, 120)); await this.readWindows(); }
+  }
+  /** Code or Grafana was put on air by hand in OBS: its window is looked up now and takes the place of the card. */
+  private async chosen(scene: string): Promise<void> {
+    if (this.collection !== this.layout.collection) return;
+    try {
+      if (scene === GRAFANA) await this.askGrafana(300);
+      await this.readTitles(scene);
+      await this.reconcileNow();
+    } catch (e) { this.lastError = (e as Error).message; }
+    this.push();
+  }
+
   /** Reads the window list and judges each window by its title at every read. No answer in time is an unknown title. Titles stay in memory. */
   private readWindows(): Promise<void> {
     this.reading ??= this.readWindowsOnce().finally(() => { this.reading = undefined; });
@@ -297,24 +344,20 @@ export class StreamEngine implements Engine {
   private async readWindowsOnce(): Promise<void> {
     const c = this.obs;
     if (!c) return;
-    if (this.listKnown && (this.off('windowListOff') || this.off('quiet'))) { // no title is read: the desktop windows are hidden, not left up unchecked
-      for (const d of this.desks) { d.good = 0; d.seen = { ...d.seen, ok: false, why: 'the window list is switched off, so its title is not known' }; }
-      return this.hideWrong();
-    }
     let items: WindowItem[] | null = null;
-    try { items = ((await c.request('GetInputPropertiesListPropertyItems', { inputName: WINDOWS, propertyName: 'window' }, 1000)).propertyItems as { itemName: string; itemValue: number }[]).map((i) => ({ name: String(i.itemName ?? ''), value: i.itemValue })); } catch { /* the input is not made yet, or OBS is slow */ }
-    if (items) { this.winItems = items; if (!this.listKnown) { this.listKnown = true; this.force = true; } }
-    if (this.opening) for (const i of this.winItems.filter(isChrome)) this.settled(i.value); // a new window waits from its first sight, not from when it is known to be ours
+    try {
+      items = ((await c.request('GetInputPropertiesListPropertyItems', { inputName: WINDOWS, propertyName: 'window' }, 1000)).propertyItems as { itemName: string; itemValue: number }[]).map((i) => ({ name: String(i.itemName ?? ''), value: i.itemValue }));
+      this.winItems = items;
+      this.listed = true;
+      for (const i of items) this.settled(i.value); // the waiting time of a window starts when it is first seen
+      await Promise.race([this.learnOwners(), new Promise((r) => setTimeout(r, 1000))]);
+    } catch (e) { this.listed = (e as ObsError).code === 600 ? false : null; } // 600: the input is not made yet
     for (const d of this.desks) {
       const was = d.seen.window;
       d.seen = d.scene === CODE ? judgeCode(items, this.layout.code, was) : judgeGrafana(items, this.ours, this.grafanaUp, was);
       d.good = !d.seen.ok ? 0 : d.seen.window === was ? d.good + 1 : 1;
-      this.settled(d.seen.window); // its waiting time starts when it is first seen, not when it is first shown
       if (d.seen.window !== was) this.fresh(d);
     }
-    if (this.due('owners', 1000)) void this.learnOwners();
-    if (!this.opening) this.raiseNew = false; // too late: the owner is at something else by now
-    else if (this.raiseNew && this.desk(GRAFANA).seen.window) { this.raiseNew = false; void this.raise(); }
     await this.hideWrong();
   }
 
@@ -331,10 +374,9 @@ export class StreamEngine implements Engine {
     const c = this.obs;
     d.hiding = true;
     this.push(); // the overlay page covers the canvas if OBS does not answer
-    if (!c) return;
+    if (!c || this.collection !== this.layout.collection) return; // in another collection the same number can be an item of the owner
     await this.disableDesk(c, d);
     this.retire(d);
-    this.force = true;
     void this.reconcileNow().catch(() => undefined); // the loop tries again
     this.push();
   }
@@ -344,23 +386,22 @@ export class StreamEngine implements Engine {
   }
 
   // ----- the Grafana window: ours by its process -----
-  private grafanaUp = false; private grafanaFails = 0;
+  private grafanaUp = false;
   /** The browser process we started (0: none) and which Chrome windows are its own (true) or not (false); one that is not in here is unknown and never shown. */
   private browser = 0;
   private owners = new Map<number, boolean>();
   private get ours(): ReadonlySet<number> { return new Set([...this.owners].filter(([, own]) => own).map(([w]) => w)); }
-  /** Until when a window that was opened may still appear; 0: none was. */
-  private openUntil = 0;
-  private get opening(): boolean { return this.now() < this.openUntil; }
+  /** When the window was opened; 0: it was not, or OBS was asked for it since. */
+  private openAt = 0;
+  private get opening(): boolean { return this.openAt > 0 && this.now() - this.openAt < OPENING_MS; }
   private openProblem = '';
-  /** The window that appears while the opening runs is brought to the front, never a later one: a browser that ran already opens it behind. */
+  /** The window that was opened is brought to the front when it is found: a browser that ran already opens it behind. */
   private raiseNew = false;
 
   private browserIs(pid: number): void { if (pid !== this.browser) { this.browser = pid; this.owners.clear(); } }
-  /** Down after two refusals in a row, or five silences: one can be a busy machine. */
-  private async askGrafana(): Promise<void> {
-    const up = await this.deps.grafana!.up(1500);
-    if (up) { this.grafanaUp = true; this.grafanaFails = 0; } else if ((this.grafanaFails += up === false ? 1 : 0.4) >= 2) this.grafanaUp = false;
+  /** No answer in time says nothing: what is known stays. */
+  private async askGrafana(ms: number): Promise<void> {
+    if (this.deps.grafana && this.layout.scenes.includes(GRAFANA)) this.grafanaUp = (await this.deps.grafana.up(ms)) ?? this.grafanaUp;
   }
   /** Asks the system which of the Chrome windows never seen before belong to our browser. No process is started while there is nothing new. */
   private async learnOwners(): Promise<void> {
@@ -369,7 +410,7 @@ export class StreamEngine implements Engine {
     try {
       const own = await this.deps.grafana!.windowsOf(pid);
       if (pid === this.browser) for (const i of fresh) this.owners.set(i.value, own.includes(i.value));
-    } catch { /* still unknown: not shown, asked again */ }
+    } catch { /* still unknown: not shown, asked again with the next list */ }
   }
   private raise(): Promise<boolean> { return this.browser ? this.deps.grafana!.front(this.browser).catch(() => false) : Promise.resolve(false); }
 
@@ -381,11 +422,20 @@ export class StreamEngine implements Engine {
     if (!g || !this.grafanaUp) return '';
     if (this.windowThere) return (await this.raise()) ? '' : 'the window did not come to the front: click the second Chrome icon in the Dock';
     if (this.opening) return '';
-    this.openUntil = this.now() + OPENING_MS;
+    this.openAt = this.now();
     this.openProblem = '';
     this.raiseNew = this.browser > 0;
-    g.open(this.layout.grafana.url).then(() => { this.at.ps = 0; }, (e) => { this.openUntil = 0; this.raiseNew = false; this.openProblem = 'the window could not be opened: ' + (e as Error).message; });
+    g.open(this.layout.grafana.url).then(() => { this.at.ps = 0; }, (e) => { this.openAt = 0; this.raiseNew = false; this.openProblem = 'the window could not be opened: ' + (e as Error).message; });
     return '';
+  }
+  /** The window that was opened had its time: OBS is asked for it, once. Off air the next press finds it. */
+  private async opened(): Promise<void> {
+    const raise = this.raiseNew;
+    this.openAt = 0; this.raiseNew = false;
+    if (this.onAir !== GRAFANA) return;
+    await this.readTitles(GRAFANA);
+    if (!this.desk(GRAFANA).seen.window) this.openProblem = 'the window did not open: press the key again';
+    else if (raise) void this.raise();
   }
 
   private deskInfo(d: Desk): State['code'] {
@@ -393,15 +443,15 @@ export class StreamEngine implements Engine {
     if (!this.layout.scenes.includes(d.scene)) return { state: 'missing', why: `the scene ${d.scene} is not in the layout`, matches };
     if (!this.obs || !d.seen.window) return { state: 'missing', why: this.obs ? why : 'OBS is not connected', matches };
     if (!d.seen.ok) return { state: 'hidden', why, matches };
-    return { state: !d.up ? 'ready' : this.blackNow.has(d.scene) ? 'black' : 'live', why: '', matches };
+    return { state: d.up ? 'live' : 'ready', why: '', matches };
   }
   private codeInfo(): State['code'] { return this.deskInfo(this.desk(CODE)); }
   private grafanaInfo(): State['grafana'] {
     const i = this.deskInfo(this.desk(GRAFANA));
-    if (!this.obs || !this.layout.scenes.includes(GRAFANA) || i.state === 'live' || i.state === 'black') return i;
+    if (!this.obs || !this.layout.scenes.includes(GRAFANA) || i.state === 'live') return i;
     if (!this.grafanaUp) return { state: 'down', why: 'Grafana does not answer (swarm obs up starts it)', matches: 0 };
     if (this.opening && (i.state !== 'ready' || this.onAir === GRAFANA)) return { state: 'opening', why: '', matches: i.matches };
-    return i.state === 'missing' && this.openUntil ? { ...i, why: 'the window did not open: press the key again' } : i.state === 'missing' && this.openProblem ? { ...i, why: this.openProblem } : i;
+    return i.state === 'missing' && this.openProblem ? { ...i, why: this.openProblem } : i;
   }
   private grafanaText(): string {
     const i = this.grafanaInfo();
@@ -421,8 +471,9 @@ export class StreamEngine implements Engine {
     if (!w) return 0;
     const first = this.winSeen.get(w) ?? this.now();
     this.winSeen.set(w, first);
-    return this.now() - first >= (this.deps.settleMs ?? 3000) ? w : 0;
+    return this.now() - first >= this.settleMs ? w : 0;
   }
+  private get settleMs(): number { return this.deps.settleMs ?? 3000; }
 
   /** The connection on which a reconcile has succeeded. Until that is the present one, nobody knows what OBS shows: an earlier server may have left a desktop window up. */
   private reconciled: ObsWs | null = null;
@@ -433,17 +484,17 @@ export class StreamEngine implements Engine {
     for (const h of held) this.winSeen.set(h.win, -Infinity);
     const now = this.windows();
     for (const h of held) if (now[h.name] === h.win && h.gen > this.gen(h.name, h.win)) this.gens.set(h.name, { win: h.win, gen: h.gen });
+    this.known = this.facts(); // no waiting time ends for them later
   }
 
   private windows(): Record<string, number> {
     const ok = capturable(this.winItems);
-    const ours = new Set(this.clientWins.map((w) => w.window).filter(Boolean));
     const out: Record<string, number> = {};
     for (const f of this.feeds()) {
       if (f.kind === 'agent') { const w = this.clientWins.find((x) => x.agent === f.name)?.window ?? 0; out[f.name] = this.settled(ok.has(w) ? w : 0); }
-      else if (f.kind === 'owner') out[f.name] = this.ownerRunning ? this.settled(ownerWindow(this.winItems, ours)) : 0;
+      else if (f.kind === 'owner') out[f.name] = this.ownerSince ? this.settled(ownerWindow(this.winItems, this.ourWins)) : 0;
     }
-    for (const d of this.desks) out[d.scene] = this.deskShown(d) ? this.settled(d.seen.window) : 0;
+    for (const d of this.desks) out[d.scene] = this.deskShown(d) && !(d.scene === GRAFANA && this.openAt) ? d.seen.window : 0; // no waiting time: a cut to them is complete at once, only a window we opened is new
     return out;
   }
 
@@ -456,8 +507,9 @@ export class StreamEngine implements Engine {
     return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, rev: this.rev, holdOld: !this.pagesUp(), titleCrop: 28 / 748, audio: this.audioNames, note: { opening: 1, down: 2 }[this.grafanaInfo().state as string] ?? 0, gens: Object.fromEntries([...this.gens].filter(([n, g]) => g.win === this.windows()[n]).map(([n, g]) => [n, g.gen])) });
   }
 
-  /** Reconciles OBS to the layout now. Rebuilds until the picture sizes of newly bound windows are known (the title bar crop). */
-  reconcileNow(): Promise<{ passes: number; requests: number }> {
+  /** Reconciles OBS to the layout now. more: only because the picture size of a new capture was not known yet. */
+  reconcileNow(more = false): Promise<{ passes: number; requests: number }> {
+    if (!more) this.unsized = 0;
     const run = this.chain.then(() => this.reconcileOnce(), () => this.reconcileOnce());
     this.chain = run.catch(() => undefined); // one reconcile at a time: the loop and a command must not both remove the same input
     return run;
@@ -466,10 +518,10 @@ export class StreamEngine implements Engine {
   private async reconcileOnce(): Promise<{ passes: number; requests: number }> {
     const c = this.obs;
     if (!c) throw new Error('OBS is not connected');
-    if (this.collection !== this.layout.collection) throw new Error(this.notOurs()); // never edit a collection that is not ours
-    this.force = false;
+    this.requireOurs(); // never edit a collection that is not ours
+    let unsized = false;
     const r = await reconcile(c, (have) => {
-      if (this.collection !== this.layout.collection) throw new Error(this.notOurs()); // changed while OBS answered
+      this.requireOurs(); // changed while OBS answered
       if (this.reconciled !== c) this.adopt(Object.keys(have.inputs));
       this.audioNames = [MIC].filter((n) => have.inputs[n]);
       for (const d of this.desks) {
@@ -480,54 +532,17 @@ export class StreamEngine implements Engine {
         if (show) d.used = true; else this.retire(d);
         d.up = items.some((i) => i.enabled) || (items.length > 0 && show); // what is sent next, in this same step
         d.hiding = d.up && !show;
-        if (d.scene === GRAFANA && d.up && show) this.openUntil = 0;
       }
-      return this.want();
-    }, this.onAir);
+      const want = this.want();
+      unsized = want.scenes.some((s) => s.items.some((i) => i.crop && i.rect && have.scenes[s.name]?.some((h) => h.source === i.source && !h.srcH)));
+      return want;
+    }, this.onAir).catch((e) => { this.due = true; throw e; });
     this.reconciled = c;
     this.lastKey = JSON.stringify(this.want());
-    this.lastFull = this.now();
     this.lastError = ''; // OBS holds the layout: what went wrong before is over
-    if (r.requests > 0 && this.settle < 5) { this.settle++; this.force = true; } else this.settle = 0;
+    this.tries = 0;
+    this.unsized = unsized ? this.unsized + 1 : 0;
     return r;
-  }
-
-  private async checkBlack(): Promise<void> {
-    const c = this.obs;
-    if (!c) return;
-    if (this.off('blackOff') || this.off('quiet')) { this.black.clear(); this.blackNow.clear(); this.blackSince.clear(); return; } // an old black mark would keep the placeholder card over a feed nobody looks at
-    const shown = new Set(tilesFor(this.onAir, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip }).filter((t) => t.rect).map((t) => t.feed));
-    const wins = this.windows();
-    for (const d of this.desks) if (this.deskShown(d)) shown.add(d.scene); else shown.delete(d.scene);
-    for (const f of [...this.feeds(), ...this.desks.map((d) => ({ name: d.scene, kind: 'code' }))]) {
-      if (f.kind === 'browser') continue;
-      const forget = () => { this.black.delete(f.name); this.blackNow.delete(f.name); this.blackSince.delete(f.name); };
-      if (!shown.has(f.name) || !wins[f.name]) { forget(); this.bound.delete(f.name); continue; }
-      if (this.bound.get(f.name) !== wins[f.name]) { forget(); this.bound.set(f.name, wins[f.name]); } // a new window: what was seen of the old one says nothing
-      try {
-        const r = await c.request('GetSourceScreenshot', { sourceName: this.inputOf(f.name), imageFormat: 'png', imageWidth: 64, imageHeight: 36 }, 2000);
-        const dark = isBlack(decodePng(dataUriBytes(r.imageData)));
-        const n = dark ? (this.black.get(f.name) ?? 0) + 1 : 0;
-        this.black.set(f.name, n);
-        if (n >= 2) this.blackNow.add(f.name); else this.blackNow.delete(f.name);
-        if (!dark) this.blackSince.delete(f.name);
-        else if (!this.blackSince.has(f.name)) this.blackSince.set(f.name, this.now());
-        else if (this.deps.autoHeal !== false && (this.heals.get(f.name)?.win !== wins[f.name] || this.heals.get(f.name)!.count < 5) && this.now() - this.blackSince.get(f.name)! >= (this.deps.healAfterMs ?? 8000)) await this.heal(f.name, wins[f.name]);
-      } catch { /* not readable now */ }
-    }
-  }
-
-  /** Recreates the capture of a feed that stays black while its client has a window. The tile shows the placeholder card meanwhile (state black). */
-  private async heal(name: string, win: number): Promise<void> {
-    const t = this.now();
-    let h = this.heals.get(name);
-    if (!h || h.win !== win) { h = { win, count: 0, last: 0 }; this.heals.set(name, h); }
-    if (h.count > 0 && t - h.last < (this.deps.healBackoffMs ?? 10_000)) return;
-    h.count++; h.last = t;
-    this.blackSince.delete(name); // the black mark stays until a lit frame is seen: the placeholder card covers the tile during the restart
-    (this.deps.log ?? ((l) => console.error(l)))(`stream: feed ${name} black for over ${Math.round((this.deps.healAfterMs ?? 8000) / 1000)} s with window ${win}: replacing its capture with a fresh one (${h.count})`);
-    this.gens.set(name, { win, gen: (this.gens.get(name)?.win === win ? this.gens.get(name)!.gen : 0) + 1 });
-    await this.reconcileNow();
   }
 
   /** Per feed: how many times the capture of its current window was replaced by a fresh input. */
@@ -542,7 +557,7 @@ export class StreamEngine implements Engine {
     const agents = this.feeds().filter((f) => f.kind === 'agent').map((f) => f.name);
     return this.feeds().map((f) => {
       const window = wins[f.name] ?? 0;
-      const state: FeedState = f.kind === 'browser' ? 'live' : !window ? 'down' : this.blackNow.has(f.name) ? 'black' : 'live';
+      const state: FeedState = f.kind === 'browser' ? 'live' : window ? 'live' : 'down';
       const line = f.kind === 'agent' ? agentLine(this.session.session, f.name, this.goals[f.name]) : f.kind === 'owner' ? '' : '';
       return { name: f.name, kind: f.kind, label: f.label, line, window, state, slot: f.kind === 'agent' ? agents.indexOf(f.name) + 1 : null };
     });
@@ -551,7 +566,7 @@ export class StreamEngine implements Engine {
   state(): State {
     const feeds = this.feedInfos();
     const agents = feeds.filter((f) => f.kind === 'agent').map((f) => f.name);
-    const deskFeed = (d: Desk): FeedInfo => { const { state } = this.deskInfo(d); return { name: d.scene, kind: 'code', label: DESK_SCENES[d.scene].label, line: '', window: d.seen.window, state: state === 'black' || state === 'live' ? state : 'down', slot: null }; };
+    const deskFeed = (d: Desk): FeedInfo => { const { state } = this.deskInfo(d); return { name: d.scene, kind: 'code', label: DESK_SCENES[d.scene].label, line: '', window: d.seen.window, state: state === 'live' ? 'live' : 'down', slot: null }; };
     const base = { canvas: this.canvas, labels: this.layout.labels, labelScale: this.layout.labelScale, labelOpacity: this.layout.labelOpacity };
     const tiles = (scene: string, focus: string, top = 0): SceneOverlay['tiles'] => tilesFor(scene, this.feeds(), this.canvas, { focus, strip: this.layout.strip })
       .filter((t) => t.rect).map((t) => { const f = isDesk(t.feed) ? deskFeed(this.desk(t.feed)) : feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: displayLabel(this.layout, f, this.session.session?.owners?.[0]), line: f.line, state: f.state, kind: f.kind, rect: { ...t.rect!, y: t.rect!.y + top }, ...this.cardOf(scene, f, focus) }; });
@@ -563,7 +578,7 @@ export class StreamEngine implements Engine {
     }]));
     return {
       serving: true,
-      obs: { connected: !!this.obs && !this.obs.closed, ...(this.version ? { version: this.version } : {}), ...(this.profile ? { profile: this.profile } : {}), ...(this.collection ? { collection: this.collection } : {}), canvas: this.canvas, ...(this.onAir ? { onAir: this.onAir } : {}), ...(this.live ? { live: this.live } : {}), ...(this.warn || this.layoutError || this.lastError ? { warn: this.warn || this.layoutError || this.lastError } : {}) },
+      obs: { connected: !!this.obs && !this.obs.closed, ...(this.version ? { version: this.version } : {}), ...(this.profile ? { profile: this.profile } : {}), ...(this.collection ? { collection: this.collection } : {}), canvas: this.canvas, ...(this.onAir ? { onAir: this.onAir } : {}), ...(anyOutput(this.outs) ? { live: anyOutput(this.outs) } : {}), ...(this.warn || this.layoutError || this.lastError ? { warn: this.warn || this.layoutError || this.lastError } : {}) },
       layout: { focus: focusFeed(this.feeds(), this.layout.focus)?.name ?? this.layout.focus, strip: this.layout.strip, labels: this.layout.labels, owner: this.layout.owner.enabled, follow: this.layout.agents.follow },
       code: this.codeInfo(), grafana: this.grafanaInfo(), scenes: this.layout.scenes, feeds, slots: [0, 1, 2, 3].map((i) => agents[i] ?? null),
       overlays, overlay: byFocus(this.onAir) && overlays[this.onAir] ? { ...base, cover: false, tiles: tiles(this.onAir, this.layout.focus) } : overlays[this.onAir] ?? { ...base, cover: false, tiles: [] },
@@ -604,19 +619,20 @@ export class StreamEngine implements Engine {
   private async toScene(name: string, ready?: () => Promise<void>): Promise<void> {
     const c = this.need();
     if (!this.layout.scenes.includes(name)) throw new Error(`the scene ${name} is not in the layout`);
-    if (!isDesk(name) || this.onAir === name) {
-      await ready?.();
-      if (this.force) await this.reconcileNow();
+    this.requireOurs();
+    if (!isDesk(name)) {
+      if (this.due) await this.follow().catch((e) => { this.lastError = (e as Error).message; }); // the cut goes on: a layout OBS refuses must not hold the owner on a scene
+      this.requireOurs();
       await c.request('SetCurrentProgramScene', { sceneName: name });
       this.onAir = name;
       await this.hideWrong();
       return;
     }
-    // Code, Grafana: the title is read twice now, not taken from the slow loop; then the window (or its card) is ready before the scene goes on air
+    // Code, Grafana: the title is read now; then the window (or its card) is ready before the scene goes on air. On air already: the same, and a window that may stay is not touched
     this.goingTo = name;
-    this.distrust();
+    if (this.onAir !== name) this.distrust();
     try {
-      if (this.collection === this.layout.collection) for (let i = 0; i < 3 && this.desk(name).good < 2; i++) { if (i) await new Promise((r) => setTimeout(r, 120)); await this.readWindows(); }
+      await this.readTitles(name);
       await ready?.();
       await this.reconcileNow();
       await c.request('SetCurrentProgramScene', { sceneName: name });
@@ -630,14 +646,10 @@ export class StreamEngine implements Engine {
   /** The Grafana key: the scene goes on air with the window, or with its card while the window opens; the window comes to the front for the owner's mouse. */
   private async toGrafana(): Promise<CommandResult> {
     this.need();
-    if (this.collection !== this.layout.collection) return { ok: false, message: this.notOurs() };
-    const up = await this.deps.grafana?.up(300);
-    if (up !== null && up !== undefined) { this.grafanaUp = up; this.grafanaFails = up ? 0 : 2; } // no answer in time: what is known stays
+    this.requireOurs();
+    await this.askGrafana(300);
     let hand: Promise<string> = Promise.resolve('');
-    await this.toScene(GRAFANA, async () => {
-      if (!this.windowThere) await Promise.race([this.learnOwners(), new Promise((r) => setTimeout(r, 400))]); // it may be there and not known yet
-      hand = this.handGrafana();
-    });
+    await this.toScene(GRAFANA, async () => { hand = this.handGrafana(); });
     const note = await Promise.race([hand, new Promise<string>((r) => setTimeout(() => r(''), 2500))]);
     return { ok: true, message: `on air: ${GRAFANA}  (${this.grafanaText().replace(/ +/g, ' ')}${this.desk(GRAFANA).up ? '' : '; the card is shown'})${note ? '\n' + note : ''}` };
   }
@@ -646,13 +658,11 @@ export class StreamEngine implements Engine {
     const L = this.layout;
     if (cmd === 'grafana') return this.toGrafana();
     if (cmd in SCENE_OF) { await this.toScene(SCENE_OF[cmd]); return { ok: true, message: `on air: ${SCENE_OF[cmd]}${cmd === 'code' ? `  (${this.codeText().replace(/ +/g, ' ')}${this.desk(CODE).up ? '' : '; the card is shown'})` : ''}` }; }
+    if (cmd === 'status' && this.obs) await this.look().catch((e) => { this.lastError = (e as Error).message; });
     if (cmd === 'status') return { ok: true, message: this.statusText(), data: this.state() };
     if (cmd === 'check') return this.check();
     if (cmd === 'apply') {
-      const c = this.need();
-      if (this.collection !== L.collection) return { ok: false, message: this.notOurs() };
-      const r = await this.reconcileNow();
-      this.settle = 0; this.force = false;
+      const r = await this.look();
       return { ok: true, message: r.requests ? `applied: ${r.requests} OBS request(s) in ${r.passes} round(s)` : 'OBS already matches the layout (nothing changed)' };
     }
     if (cmd === 'focus') {
@@ -679,15 +689,15 @@ export class StreamEngine implements Engine {
       if (this.feeds().some((f) => f.name === a)) return { ok: true, message: `${a} is already shown` };
       if (this.feeds().filter((f) => f.kind === 'agent').length >= MAX_AGENTS) throw new Error(`at most ${MAX_AGENTS} agents are shown: remove one first`);
       this.saveLayout({ ...L, agents: { ...L.agents, names: [...L.agents.names.filter((n) => n !== a), a], hidden: L.agents.hidden.filter((n) => n !== a) } });
-      if (this.obs) await this.reconcileNow();
+      if (this.obs) await this.follow();
       return { ok: true, message: `added ${a}${this.windows()[a] ? '' : ' (its game window is not there yet: a placeholder shows until it is)'}` };
     }
     if (cmd === 'rebind') {
       const a = this.feeds().some((f) => f.name === arg) ? arg! : this.desks.find((d) => d.scene.toLowerCase() === arg)?.scene ?? arg!;
       if (!isDesk(a) && !this.feeds().some((f) => f.kind !== 'browser' && f.name === a)) return { ok: false, message: `${a} is not a game feed that is shown` };
+      this.need(); this.requireOurs();
+      await this.readList();
       if (!this.windows()[a]) return { ok: false, message: `${a} has no game window yet (the placeholder shows; try again when it is there)` };
-      this.need();
-      this.black.delete(a); this.blackNow.delete(a); this.blackSince.delete(a);
       const w = this.windows()[a];
       this.gens.set(a, { win: w, gen: this.gen(a, w) + 1 });
       await this.reconcileNow();
@@ -699,15 +709,10 @@ export class StreamEngine implements Engine {
       if (!shown) return { ok: true, message: `${a} is not shown (already removed)` };
       const inSession = this.session.agents.includes(a) && !!L.agents.follow;
       this.saveLayout({ ...L, focus: L.focus === a ? 'owner' : L.focus, agents: { ...L.agents, names: L.agents.names.filter((n) => n !== a), hidden: inSession ? [...new Set([...L.agents.hidden, a])] : L.agents.hidden } });
-      if (this.obs) await this.reconcileNow();
+      if (this.obs) await this.follow();
       return { ok: true, message: `removed ${a}` };
     }
     throw new Error('unknown command');
-  }
-
-  private healNote(name: string): string {
-    const h = this.heals.get(name);
-    return h && h.count ? `  (capture restarted ${h.count} time${h.count > 1 ? 's' : ''} for window ${h.win}, last ${Math.round((this.now() - h.last) / 1000)} s ago)` : '';
   }
 
   private statusText(): string {
@@ -715,11 +720,7 @@ export class StreamEngine implements Engine {
     const lines = [`OBS ${s.obs.connected ? `${this.version}, profile ${s.obs.profile}, collection ${s.obs.collection}, canvas ${s.obs.canvas?.w}x${s.obs.canvas?.h}, on air: ${s.obs.onAir ?? '?'}` : 'not connected'}${s.obs.live ? `  LIVE OUTPUT: ${s.obs.live}` : ''}`];
     if (this.layoutNote) lines.push('note     ' + this.layoutNote);
     lines.push(`layout   focus ${s.layout.focus}, strip ${s.layout.strip ? 'on' : 'off'}, labels ${s.layout.labels ? 'on' : 'off'}, follows play session ${s.layout.follow ?? '(none)'}`);
-    for (const f of s.feeds) lines.push(`feed     ${f.name.padEnd(8)} ${f.state.padEnd(6)} ${f.kind === 'agent' ? 'slot ' + f.slot + '  ' : ''}${f.line}${this.healNote(f.name)}`);
-    if (this.off('blackOff')) lines.push('black check  OFF (runtime/stream/black-check-off exists)');
-    if (this.off('windowListOff')) lines.push('window list  OFF (runtime/stream/window-list-off exists)');
-    if (this.off('readsOff')) lines.push('reads        OFF (runtime/stream/reads-off exists)');
-    if (this.off('quiet')) lines.push('quiet        ON: no periodic request to OBS (runtime/stream/quiet exists)');
+    for (const f of s.feeds) lines.push(`feed     ${f.name.padEnd(8)} ${f.state.padEnd(6)} ${f.kind === 'agent' ? 'slot ' + f.slot + '  ' : ''}${f.line}`);
     lines.push('code     ' + this.codeText());
     lines.push('grafana  ' + this.grafanaText());
     if (s.obs.warn) lines.push('note     ' + s.obs.warn);
@@ -768,11 +769,10 @@ export class StreamEngine implements Engine {
 
   private async check(): Promise<CommandResult> {
     const c = this.need();
-    this.at.black = 0;
-    await this.checkBlack();
+    await this.look().catch((e) => { this.lastError = (e as Error).message; });
     const lines = [this.statusText(), ''];
     for (const cw of this.clientWins) lines.push(`client   ${cw.agent.padEnd(8)} ${cw.running ? 'running' : 'stopped'}  profile ${cw.profile ?? '?'}  ${cw.window ? 'window ' + cw.window : 'no window'}  ${cw.running && (cw.profile === 'background' || !cw.window) ? 'NOT capturable (background profile hides the window)' : cw.running ? 'capturable' : ''}`);
-    lines.push(`game     owner's own game ${this.ownerRunning ? 'running' : 'not running'}`);
+    lines.push(`game     owner's own game ${this.ownerSince ? 'running' : 'not running'}`);
     const inputs = ((await c.request('GetInputList')).inputs as { inputName: string }[]).map((i) => i.inputName);
     const all = (await c.request('GetInputList')).inputs as { inputName: string; inputKind: string }[];
     const withSettings = await Promise.all(all.filter((i) => /audio|capture/.test(i.inputKind)).map(async (i) => ({ name: i.inputName, kind: i.inputKind, settings: (await c.request('GetInputSettings', { inputName: i.inputName }).catch(() => ({ inputSettings: {} }))).inputSettings as Record<string, unknown> })));

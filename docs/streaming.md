@@ -77,7 +77,7 @@ In Grid every agent has a card at the bottom left of its picture: name, place an
 In Focus the agent that fills the canvas has the same card with a smaller line for why, at the top left: the bottom edge belongs to the strip, the
 game's quick bar, weapons and crafting queue, the top right to its map. Only what is known is shown. The strip is bare, and so is your own game there.
 The other scenes show the agents' games bare; without the owner's game or the strip, Overview then has no names. In Overview and Board the owner's tile has a name label (`human-OWNER` from the play session's owner, `computer-NAME` for an agent; the words are `labelPrefix.human` and `labelPrefix.computer` in the layout file, empty for none, followed live) and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
-(a restarted client, a game not running) shows a card with its name, and rebinds by itself when the window returns. All sizes are computed
+(a restarted client, a game not running) shows a card with its name; a client that comes back is captured again by itself (your own game: see [When OBS is asked](#when-obs-is-asked)). All sizes are computed
 from the canvas of the OBS profile, so they follow the resolution. A browser **page** (for example the narrow stream dashboard) can be a tile
 in Overview: see `pages` below. Labels and cards are browser sources, not OBS text sources, so a label change or a new goal costs no OBS request.
 
@@ -93,17 +93,44 @@ scene, whatever is on air. A scene switch is one OBS request, and picture and la
 | Coming from the one shared overlay | The old input `swarm-overlay` stays under the new pages until each of them has run for a second, then it is removed |
 | Limit | A browser opens at most six connections to one address, and the five pages hold five. So Grafana has no page of its own: the page of Code is two canvases high and holds a frame for each, covered one by one (`page` in the table `SCENE_OVERLAYS`) |
 
+## When OBS is asked
+
+The control server sends OBS nothing on a timer. Nothing is checked, repaired or restarted by itself: a wrong picture stays until you use a command.
+
+| When | What is sent |
+| --- | --- |
+| It connects to OBS, or OBS changes profile or collection | One read of canvas, profile, collection, outputs and scene; the window list; the layout is applied |
+| The layout file is edited, an agent joins or leaves, a client's window goes or a new one is 3 s old, your game starts (3 s later) or ends | The window list once, the layout once |
+| `status`, `check`, `apply` | All of the first row, once |
+| `add`, `remove`, `rebind` | The window list and the layout, once. `focus` and `strip`: the layout only. `labels`: nothing |
+| Code or Grafana goes on air, by key, command or by hand in OBS | The window list twice (three times if only the second title was fine), the layout |
+| Any other scene switch | The switch alone |
+| A new capture has no picture size yet | The layout again, once a second, at most five times (the title bar crop needs the size) |
+| OBS refuses or does not answer | Two more tries, then nothing until the next command, change or event. `status` says what went wrong |
+
+OBS itself tells the server the scene on air, stream, recording, replay buffer and virtual camera going on or off, a change of profile or collection, and an
+input of ours that was removed or renamed (it is made again).
+
+| Not noticed until a command | Do |
+| --- | --- |
+| The title of the VS Code or Grafana window changes on air, **also to a secret file** | Switch to another scene, or press the key again |
+| Your game's window appears later than 3 s after its start, or is replaced (it was made full screen, for example) | `swarm stream apply` |
+| A capture stays black or frozen | `swarm stream rebind NAME` |
+| Something of ours is moved or hidden by hand in OBS, or the canvas is changed there | `swarm stream apply` |
+
+Proven against a fake OBS (no request in 100 idle turns), not yet watched on a live one.
+
 ## Commands
 
-All return in well under a second (3 to 70 ms measured) and are safe while live. They talk to the control server.
+All are safe while live and talk to the control server. A scene switch takes 3 to 70 ms (measured); those that read the window list wait for OBS to make it.
 
 | Command | Does |
 | --- | --- |
-| `swarm stream status` | OBS, canvas, scene on air, each feed's state (live, down, black) and its line |
+| `swarm stream status` | OBS, canvas, scene on air, each feed's state (live: its window is captured; down: it has none) and its line. Reads OBS again and applies the layout first |
 | `swarm stream check` | The same, plus which agent clients are in a capturable profile, the profile (and whether it is incomplete), the page of the Board scene (`drawn`; `NO NEWS`: drawn, but the tile server does not give our page its content; `BLANK`; or `not known` while a scene of your own is on air) and the microphone: present, muted or not, level seen within 2 s. No level: check the macOS microphone permission for OBS and the device's own mute |
 | `swarm stream overview \| grid \| board \| starting \| brb` | Put that scene on air |
-| `swarm stream code` | Put the Code scene on air (about 0.5 s: the window's title is read twice first) and say whether the window or its card is shown. `status` and `check` have a `code` line: `ready`, `live`, `black`, `missing` or `HIDDEN`, why, and whether several windows match |
-| `swarm stream grafana` | The same as the Grafana key: put the Grafana scene on air and bring its window to the front, or open the window when there is none. `status` and `check` have a `grafana` line: `ready`, `live`, `black`, `missing`, `opening`, `HIDDEN` or `DOWN`, and why |
+| `swarm stream code` | Put the Code scene on air (about 0.5 s: the window's title is read twice first) and say whether the window or its card is shown. `status` and `check` have a `code` line: `ready`, `live`, `missing` or `HIDDEN`, why, and whether several windows match |
+| `swarm stream grafana` | The same as the Grafana key: put the Grafana scene on air and bring its window to the front, or open the window when there is none. `status` and `check` have a `grafana` line: `ready`, `live`, `missing`, `opening`, `HIDDEN` or `DOWN`, and why |
 | `swarm stream focus NAME\|owner\|next\|prev` | Focus scene with that game full screen |
 | `swarm stream add NAME \| remove NAME` | Show or hide an agent (at most four) |
 | `swarm stream rebind NAME` | Replace one game feed's capture with a fresh input (when its picture stays black); `rebind code` and `rebind grafana` for those windows |
@@ -201,18 +228,18 @@ The Code scene shows one real desktop window, so the tool decides by the window'
 | --- | --- |
 | Which window | A window of the application Code whose title has `code.folder` as its folder: `factorio-swarm`, or `FILE — factorio-swarm`. A file of that name in another folder, `factorio-swarm-old` and `factorio-swarm (Workspace)` do not count. Other VS Code windows are never captured. Several match: the first is used and kept, and `status` says so |
 | Hidden by file name | While the title contains `.env`, `credential`, `.pem`, `.key`, `.p12`, `id_rsa`, `id_ed25519`, `secret`, `token` (any case) or a word from `code.hide`. It hides too much rather than too little: `tokenizer.ts` is hidden as well |
+| When the title is read | When Code goes on air, at a press of its key while it is on air, and at `status`, `check`, `apply` or a change of the play session. **Not in between: see below** |
 | Hidden when unknown | An empty title, another folder in the same window, a changed VS Code title format (`window.title`), or OBS not answering the window list within 1 s |
-| What viewers see then | A card, *Code, back in a moment*. The scene stays on air. The window returns by itself about 1.4 s after its title is fine again |
+| What viewers see then | A card, *Code, back in a moment*. The scene stays on air. Press the key again when the title is fine: the window returns |
 | Off air | VS Code is captured only while Code is on air and its title is fine; each time a new capture is made (an old one would show its last picture for one frame). A scene chosen by hand in OBS shows the card first |
 | The control server stops | It hides the window before it leaves. If it is killed, the overlay page of the scene covers everything after two failed requests (1 to 2 s); if it hangs, after 2 to 3 s of silence (the server repeats its state to this page every 0.7 s). All this is decided off air as well |
 | The server starts, or connects to OBS again | The page covers everything until the server has brought OBS to the layout once on this connection: a killed server can have left the window up. While OBS refuses, it stays covered |
 | The scene collection is changed | The page covers everything at once, until the server has brought OBS to the layout again on our collection and read the title anew. On another collection the server changes nothing, and commands say so |
-| The server loses OBS | OBS closes the connection: the server tells the page to cover right away. OBS hangs with the connection open: the server notices after about 1.3 s, when the window list was not answered |
+| The server loses OBS | OBS closes the connection: the server tells the page to cover right away. OBS that hangs with the connection open is noticed at the next command only |
 | Sound | The capture is muted at creation and again at every showing: nothing from VS Code is heard |
 
-**How long a wrong title stays on air.** Titles are read every 250 ms while Code is on air. Measured with OBS 32.1.2 and a test window that changed its title 30 times:
-the picture was gone after 0.16 s (median), 0.27 s (longest). If OBS does not answer the window list, the tool asks OBS to hide the window after about 1.3 s. A stream delay in OBS does not help:
-what was sent is sent.
+**A title that changes on air is not noticed.** Open `.env` or another folder while Code is on air and viewers see it until the next command. Switch to another scene
+first. After a mistake any other scene hides it at once; so does the Code key, which reads the title again.
 
 **What this cannot catch.** Look at your editor before you press the key.
 
@@ -220,7 +247,6 @@ what was sent is sent.
 - A file in the other half of a split editor: the title names only the active one. The same for the preview of a diff or a peek window.
 - Files of another folder in a multi-root workspace. Such a window is hidden by default, since its title ends in `(Workspace)`; if you put that name into `code.folder`, all its folders can be seen.
 - File names in the explorer and the open tabs.
-- The short moment above: a secret file opened while Code is on air can be seen for up to 0.3 s. Switch to another scene first.
 
 **A covered window or another Space.** VS Code draws with Electron, which may stop drawing a window nobody can see.
 
@@ -228,7 +254,7 @@ what was sent is sent.
 | --- | --- |
 | Partly covered | The real window, sharp (checked with 80 to 90 % of it covered) |
 | Fully covered by other windows, same Space | Live. Measured with a small test window of the Electron version VS Code 1.151 uses (43.8.13), fully covered: 15 different pictures in 15 shots |
-| On another Space, or behind a full-screen app | Not tested. Expect the picture to freeze while the title goes on changing, so an old picture could stay on air under a harmless title: keep VS Code on the Space you work in |
+| On another Space, or behind a full-screen app | Not tested. Expect the picture to freeze: keep VS Code on the Space you work in |
 | Minimised | Not tested |
 
 ## Grafana on stream
@@ -238,7 +264,7 @@ and the block on other addresses tried in headless Chrome 159 with Grafana 13.4.
 
 | At a press | What happens |
 | --- | --- |
-| No window yet | The scene goes on air with a card, *Grafana is starting*, and the window opens in front of you. The picture follows by itself, about 5 s later (expected, not measured) |
+| No window yet | The scene goes on air with a card, *Grafana is starting*, and the window opens in front of you. OBS is asked for it once, 5 s after the press, and the picture takes the place of the card. Not there or still loading by then: the card says *back in a moment*, press the key again |
 | The window is there | The scene goes on air with it (about half a second), and the window comes to the front. If macOS refuses that, the command says so: click the second Chrome icon in the Dock |
 | Grafana does not run | The card says *Grafana is not running* and the key has a red mark. Nothing is started: `swarm obs up` does it |
 
@@ -248,11 +274,11 @@ The window is opened or raised by a press only, never by the server on its own o
 | --- | --- |
 | The window | Google Chrome as an application window: no tabs, no address bar, no bookmarks. It has its own data folder, `runtime/stream/grafana-browser`, so nothing of your everyday Chrome is in it. 1440 x 810 points with its title bar (16:9, no bars); another size gets bars at the sides |
 | Signed in | No: an anonymous viewer. Do not sign in there: it is on stream. The login page itself is hidden |
-| Other sites | Cannot be opened: the window reaches `127.0.0.1:3030` only (every other address goes to a proxy that does not exist). A link elsewhere shows an error page, which is hidden too |
+| Other sites | Cannot be opened: the window reaches `127.0.0.1:3030` only (every other address goes to a proxy that does not exist). A link elsewhere shows an error page, which stays on air until the next command |
 | Which window may be shown | One of the application Google Chrome, of the process with our data folder, with a title that ends in ` - Grafana`, while Grafana answers. Your own Chrome is never captured, not even with Grafana open |
-| Anything else or unknown | The card, *Grafana, back in a moment*. The rules and times are those of [Code](#vs-code-on-stream-what-is-shown-and-what-is-not): titles read every 250 ms on air, a new capture at each showing, hidden when the server stops, covered when it is silent |
-| A click to another dashboard | Stays on air: the title ends in ` - Grafana` all the time. A reload of the page (cmd-R) is hidden for a moment |
-| Grafana stops while on air | Hidden after two refused requests, 2 to 4 s |
+| Anything else or unknown | The card, *Grafana, back in a moment*. The rules and times are those of [Code](#vs-code-on-stream-what-is-shown-and-what-is-not): the title is read when the scene goes on air and at commands, not in between; a new capture at each showing, hidden when the server stops, covered when it is silent |
+| A click to another dashboard | Stays on air: the title ends in ` - Grafana` all the time. So does a reload of the page (cmd-R) |
+| Grafana stops or starts | Noticed at a press of the key and at `status`, `check`, `apply`; until then the window stays on air with what it shows, and the key keeps its mark |
 | Mouse and sound | The pointer is in the picture; the sound is muted |
 | Close it | Close the window as any other. The control server leaves it open when it stops |
 | After closing | Our second Chrome goes on running without a window; Cmd-Q in it ends it |
@@ -271,7 +297,7 @@ The Grafana window made full screen has the shape of your display, so it gets ba
 | 3 and 4 | Free: put your Elgato OBS start and stop keys here |
 
 A key shows its state, pushed from the control server: green when its scene is on air or its game is focused, the agent's name on a slot key, a dimmed key for
-an empty slot, a red mark when that feed is black, "OBS off" when OBS is not connected. Code has a red mark and the words
+an empty slot, "OBS off" when OBS is not connected. Code has a red mark and the words
 "no window" or "hidden" when a press would show the card instead of VS Code. Grafana has the red mark with "not running" or "hidden", and says "starting" while its window opens;
 without a window it has no mark, since the press opens one.
 
@@ -331,13 +357,8 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
   window has no input and no scene item: its tile shows the placeholder card. A restarted client has a new window, so it gets a new input and the old one is removed;
   an input is never pointed at another window, because measured on OBS 32.1.2 that left it black or frozen, while a fresh input shows moving frames within a second.
   The first bind of a window waits 3 s. A restarted control server keeps the captures OBS already holds, without that wait, as long as their windows exist. The helper input `swarm-windows` (a window capture of nothing, a disabled item in each game scene) is what the engine asks for the window list.
-- **A feed that stays black** is healed by default (`autoHeal`): after 8 s black the engine makes a fresh input with the next generation in the name
-  (`feed:NAME@WINDOW.1`, `.2`, ...) and removes the old one; at most 5 per window, 10 s apart (logged on stderr). `swarm stream rebind NAME` does the same on request.
-  While the file `runtime/stream/black-check-off` exists no feed is looked at or healed (no screenshot requests; for tests on OBS, noticed within 4 s, `status` says so).
-  While `runtime/stream/window-list-off` exists OBS is not asked for its window list: running games keep their capture, a restarted game shows its card, and so do Code and Grafana, because no title is checked.
-  While `runtime/stream/reads-off` exists the reads every 4 s (video, profile, collection, outputs) and the reconcile every 10 s are left out; a changed layout, agent or window is still followed.
-  While `runtime/stream/quiet` exists no periodic request goes to OBS at all (the three above together, and changed agents or windows wait for a command such as `swarm stream apply`); a new connection is still set up once.
-  `swarm stream check` shows "capture restarted N times". `remove` of a feed OBS no longer has is done, not an error.
+- **A capture that stays black** is not looked for. `swarm stream rebind NAME` makes a fresh input with the next generation in its name (`feed:NAME@WINDOW.1`, `.2`, ...)
+  and removes the old one. `remove` of a feed OBS no longer has is done, not an error.
 - The addresses of the overlay pages change with every start of the control server, so OBS loads them again after a restart: labels are gone for a moment then.
 - OBS Studio Mode is not handled: scene switches go to the program output directly.
 - The Stream Deck profile import and the plugin install are by double-click and were not run here (the Stream Deck app is yours). The plugin runs in the
@@ -347,6 +368,7 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
 ## What keeps OBS stable
 
 - Every request passes a validator before it is sent (`rig/src/stream/guard.ts`): only requests the tests cover, no null or empty values, capture type 1 only, and only the window list is ever asked of a source; a refused request is reported, not sent. Experiments need an explicit developer flag that the control server never sets.
+- Nothing is requested on a timer ([When OBS is asked](#when-obs-is-asked)). Measured on OBS 32.1.2 (heap of the main process): asking for the window list every 1.5 s made it grow 1.2 to 1.3 MB a minute, without it 0.2 MB. For each such request OBS asks macOS for all windows three times (`mac-sck-video-capture.m`, `content_settings_changed`).
 - Nothing is requested while OBS changes scene collection (obs-websocket: undefined behaviour); `swarm stream check` reports any OBS crash report newer than the server's start.
 
 Sources: [obs-websocket protocol 5.x](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md), OBS 32.1.2 [mac-capture](https://github.com/obsproject/obs-studio/tree/32.1.2/plugins/mac-capture) (`mac-sck-video-capture.m`, `mac-sck-audio-capture.m`). Running OBS 32.1.2 with obs-websocket 5.7.3 (RPC 1, 151 requests) is what was tested; where documentation and OBS differed, OBS was followed.

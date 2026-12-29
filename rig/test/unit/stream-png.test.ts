@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { decodePng, frameHash, isBlack, lumaStats } from '../../src/stream/png.ts';
+import { decodePng, frameHash } from '../../src/stream/png.ts';
 
 function crc32(b: Buffer): number {
   let c, crc = ~0;
@@ -32,15 +32,6 @@ test('decodes none, sub and up filtered rows to the same pixels', () => {
     assert.equal(img.w, 4); assert.equal(img.h, 3);
     assert.deepEqual(Array.from(img.data.subarray((1 * 4 + 2) * 4, (1 * 4 + 2) * 4 + 4)), px(2, 1));
   }
-});
-
-test('black, bright and half-lit pictures', () => {
-  assert.equal(isBlack(decodePng(png(8, 8, () => [0, 0, 0, 255]))), true);
-  assert.equal(isBlack(decodePng(png(8, 8, () => [0, 0, 0, 0]))), true);
-  assert.equal(isBlack(decodePng(png(8, 8, () => [200, 180, 160, 255]))), false);
-  const half = lumaStats(decodePng(png(8, 8, (x) => (x < 4 ? [255, 255, 255, 255] : [0, 0, 0, 255]))));
-  assert.ok(Math.abs(half.lit - 0.5) < 1e-9);
-  assert.ok(Math.abs(half.mean - 127.5) < 1);
 });
 
 test('frame hash differs when one pixel differs and not otherwise', () => {

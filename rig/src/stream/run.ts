@@ -12,7 +12,7 @@ import { obsRunning, startObs } from './launch.ts';
 import { RESOLUTIONS, audioCheck, copyAudio, ensureCollection, ensureProfile, lastUsedCollection, notOurs, profileComplete, readAudioDefs, removeGlobalAudio, requireQuiet, setResolution, PROFILE } from './setup.ts';
 
 export const USAGE = `usage: swarm stream serve [--follow SESSION | --no-follow] [--port N]   run the control server (OBS must be running; it reconnects)
-       swarm stream status | check | apply                     what OBS holds, what is live or black, make OBS match the layout
+       swarm stream status | check | apply                     read OBS again and make it match the layout; status and check say what it holds
        swarm stream overview | grid | board | code | grafana | starting | brb   put a scene on air (code: the VS Code window with this repository;
                                                                grafana: our own Grafana window, opened when it is not there)
        swarm stream focus NAME|owner|next|prev                 one game full screen
@@ -56,9 +56,6 @@ export function setFollow(follow: string | null, file = layoutFile()): void {
   fs.writeFileSync(file, layoutText({ ...l, agents: { ...l.agents, follow } }));
 }
 
-/** A switch for tests on OBS: on while this file exists, no restart needed (docs/streaming.md). */
-const switchFile = (name: string) => (): boolean => fs.existsSync(path.join(streamDir(), name));
-
 export type Serving = { port: number; reused: boolean; stop: () => Promise<void> };
 
 /** Starts the engine and the control server (or reuses one that runs). The caller keeps the process alive and calls stop. */
@@ -69,7 +66,6 @@ export async function startStream(o: { port?: number; follow?: string | null } =
   ensureDir(streamDir());
   const engine = new StreamEngine({
     layoutPath: layoutFile(), connect: () => ObsWs.connect(obsConnection(), 3000), clients: allClientWindows, ps: psList, play: playAgents, goal: goalOf, where: (a) => whereNow(a), why: (a) => whyNow(a), audioCheck: () => audioCheck(obsConnection(), 2000), profileComplete: () => profileComplete(), grafana: grafanaHands(),
-    blackOff: switchFile('black-check-off'), windowListOff: switchFile('window-list-off'), readsOff: switchFile('reads-off'), quiet: switchFile('quiet'),
     control: `http://127.0.0.1:${p}`,
   });
   const ctl = await startControl(engine, p);

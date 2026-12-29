@@ -41,8 +41,9 @@ export type ObsEvent = { eventType: string; eventData?: Record<string, any> };
 export type BatchRequest = { requestType: string; requestData?: Record<string, unknown> };
 export type BatchResult = { requestType: string; ok: boolean; code: number; comment?: string; data?: any };
 
-/** General | Config | Scenes | Inputs. INPUT_METERS (volume meters, many events per second) is asked for only by the audio check. */
-const EVENTS = 1 | 2 | 4 | 8;export const INPUT_METERS = 1 << 16;
+/** General | Config | Scenes | Inputs | Outputs. INPUT_METERS (volume meters, many events per second) is asked for only by the audio check. */
+const EVENTS = 1 | 2 | 4 | 8 | 64;
+export const INPUT_METERS = 1 << 16;
 
 export class ObsWs {
   private ws: WebSocket;

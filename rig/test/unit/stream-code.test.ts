@@ -125,7 +125,7 @@ async function rig(first: { name: string; value: number }[] | null, layout: obje
   });
   const make = () => new StreamEngine({
     layoutPath, connect: () => ObsWs.connect({ url: obs.url }, 2000), clients: async () => [{ agent: 'mira', running: true, profile: 'watch', window: 12 }],
-    ps: async () => '', play: () => ({ agents: ['mira'], alive: true }), goal: () => undefined, control: 'http://127.0.0.1:4470', tickMs: 50, settleMs: 0, codeEveryMs: 25,
+    ps: async () => '', play: () => ({ agents: ['mira'], alive: true }), goal: () => undefined, control: 'http://127.0.0.1:4470', tickMs: 50, settleMs: 0,
   });
   const engine = make();
   engine.start();
@@ -160,27 +160,31 @@ test('engine: the window is not captured until Code goes on air, shown on air mu
   } finally { await r.stop(); }
 });
 
-test('engine: a title of another folder or of a secret file hides the window at once with one request; it comes back when the title is fine', async () => {
+test('engine: a title that changes on air changes nothing by itself; the next command that reads it hides the window or shows it again', async () => {
   const r = await rig([vs(GOOD)]);
   try {
     await r.run('code');
     for (const [bad, state] of [['.env — factorio-swarm', 'hidden'], ['notes.md — home-network', 'missing'], ['', 'missing']]) {
       assert.equal(r.shown().length, 1);
       const before = r.shown()[0];
-      const t = Date.now();
-      r.w.list = [vs(bad)];
-      await until('hidden: ' + bad, () => r.shown().length === 0);
-      assert.ok(r.w.hiddenAt - t < 250, `hidden after ${r.w.hiddenAt - t} ms (window list read every 25 ms)`);
-      await until('state', () => r.state() === state);
       await wait(150);
-      assert.deepEqual([r.shown(), r.w.program], [[], 'Code'], 'stays hidden, the scene with its card stays on air');
-      assert.doesNotMatch(JSON.stringify(r.engine.state()) + (await r.run('status')).message, /notes\.md|home-network/, 'titles are not told');
+      const from = r.obs.requests.length;
+      r.w.list = [vs(bad)];
+      await wait(300);
+      assert.deepEqual([r.shown(), r.obs.requests.length], [[before], from], 'nobody reads the title');
+      const said = (await r.run('status')).message;
+      assert.deepEqual([r.shown(), r.w.program, r.state()], [[], 'Code', state], 'hidden, the scene with its card stays on air');
+      assert.doesNotMatch(JSON.stringify(r.engine.state()) + said, /notes\.md|home-network/, 'titles are not told');
       r.w.list = [vs(GOOD)];
-      await until('back', () => r.shown().length === 1);
+      await r.run('code');
+      assert.equal(r.shown().length, 1);
       assert.notEqual(r.shown()[0], before, 'OBS would show the last picture of the old input for a frame: a fresh one is used');
       assert.equal(r.m.inputs.get(r.shown()[0])!.muted, true);
       await until('the old input is gone', () => !r.m.inputs.has(before));
     }
+    const up = r.shown()[0];
+    await r.run('code');
+    assert.deepEqual(r.shown(), [up], 'a second press on a fine title leaves the window alone');
     const made = r.obs.requests.filter((x) => x.type === 'CreateInput' && /^feed:Code/.test(x.data.inputName)).map((x) => x.data.inputName);
     assert.equal(new Set(made).size, made.length, 'no input is made again under a used name: ' + made);
   } finally { await r.stop(); }
@@ -192,12 +196,12 @@ test('engine: no answer to the window list is an unknown title: hidden', async (
     await r.run('code');
     assert.equal(r.shown().length, 1);
     r.w.list = null;
-    await until('hidden', () => r.shown().length === 0);
-    await until('state', () => r.state() === 'hidden');
+    assert.match((await r.run('status')).message, /code +HIDDEN +OBS did not list the windows/);
+    assert.deepEqual([r.shown(), r.state()], [[], 'hidden']);
   } finally { await r.stop(); }
 });
 
-test('engine: no window: the scene goes on air with its card and says why; the window appears by itself; several windows: the first, and status says so', async () => {
+test('engine: no window: the scene goes on air with its card and says why; the next press shows the window; several windows: the first, and status says so', async () => {
   const r = await rig([vs('notes.md — home-network', 80)]);
   try {
     const res = await r.run('code');
@@ -206,21 +210,23 @@ test('engine: no window: the scene goes on air with its card and says why; the w
     assert.deepEqual([r.shown(), r.state()], [[], 'missing']);
     assert.ok(![...r.m.inputs.keys()].some((n) => n.startsWith('feed:Code')), 'a window of another folder is never captured');
     r.w.list = [vs('notes.md — home-network', 80), vs(GOOD, 71), vs('a.ts — factorio-swarm', 70)];
-    await until('shown', () => /^feed:Code@71\./.test(r.shown()[0] ?? ''));
+    await r.run('code');
+    assert.match(r.shown()[0] ?? '', /^feed:Code@71\./);
     assert.match((await r.run('status')).message, /code\s+live\s+window found; 2 VS Code windows show the folder, the first found is used/);
   } finally { await r.stop(); }
 });
 
-test('engine: Code chosen by hand in OBS shows the card first, then the window after two fresh reads; the owner\'s own word hides', async () => {
+test('engine: Code chosen by hand in OBS: the title is read then, and the window takes the place of the card; the owner\'s own word hides', async () => {
   const r = await rig([vs('diary.md — factorio-swarm')], { code: { folder: 'factorio-swarm', hide: ['Diary'] } });
+  const byHand = async (sceneName: string) => { r.w.program = sceneName; r.obs.send({ eventType: 'CurrentProgramSceneChanged', eventIntent: 4, eventData: { sceneName } }); await until(sceneName, () => r.engine.state().obs.onAir === sceneName); };
   try {
     await until('found', () => r.state() === 'hidden');
-    r.w.program = 'Code';
-    r.obs.send({ eventType: 'CurrentProgramSceneChanged', eventIntent: 4, eventData: { sceneName: 'Code' } });
-    await until('on air', () => r.engine.state().obs.onAir === 'Code');
-    await wait(200);
+    await byHand('Code');
+    await wait(400);
     assert.deepEqual([r.shown(), r.state()], [[], 'hidden']);
+    await byHand('Grid');
     r.w.list = [vs(GOOD)];
+    await byHand('Code');
     await until('shown', () => r.shown().length === 1);
   } finally { await r.stop(); }
 });
@@ -251,7 +257,7 @@ test('engine: Code is covered until the first reconcile of each connection has s
     await r.run('code');
     const left = r.shown()[0];
     const dead = r.engine as any; // killed: no loop and no connection any more, and nothing was hidden
-    clearInterval(dead.timer); clearInterval(dead.codeTimer); dead.obs.close();
+    clearInterval(dead.timer); dead.obs.close();
     await wait(100);
     assert.deepEqual(r.shown(), [left]);
     r.w.refuse = true;
@@ -264,8 +270,13 @@ test('engine: Code is covered until the first reconcile of each connection has s
     await until('connected', () => second!.state().obs.onAir === 'Code');
     await wait(400);
     assert.deepEqual([r.shown(), second.state().overlays.Code.cover, second.state().overlay.cover], [[left], true, true]);
+    await wait(900); // three tries with two reads of the title each
+    const asked = r.obs.requests.length;
+    await wait(300);
+    assert.equal(r.obs.requests.length, asked, 'three tries, then OBS is left alone');
     r.w.refuse = false;
-    await until('uncovered', () => !second!.state().overlays.Code.cover);
+    assert.ok((await second.run({ cmd: 'apply' })).ok);
+    assert.equal(second.state().overlays.Code.cover, false);
     assert.equal(r.m.inputs.has(left), false);
     assert.equal(second.state().code.state, 'hidden');
 
@@ -277,7 +288,8 @@ test('engine: Code is covered until the first reconcile of each connection has s
     await wait(400);
     assert.equal(second.state().overlays.Code.cover, true);
     r.w.refuse = false;
-    await until('uncovered again', () => !second!.state().overlays.Code.cover, 1000);
+    assert.ok((await second.run({ cmd: 'apply' })).ok);
+    assert.equal(second.state().overlays.Code.cover, false);
     assert.deepEqual(wrong, []);
   } finally { await second?.stop(); await r.stop(); }
 });
@@ -306,6 +318,7 @@ test('engine: the collection is changed away and back while Code is on air and t
     assert.equal(uncovered, 0);
     assert.deepEqual([r.shown(), told.overlays.Code.cover, r.state()], [[], false, 'hidden'], 'the capture is gone, the card shows');
     r.w.list = [vs(GOOD)];
+    await r.run('code');
     await until('back', () => r.shown().length === 1 && !told.overlays.Code.cover);
     assert.notEqual(r.shown()[0], left);
   } finally { await r.stop(); }
@@ -327,7 +340,8 @@ test('engine: a collection that comes back with an old capture in it, which this
     await wait(300);
     assert.deepEqual([r.shown(), r.engine.state().overlays.Code.cover], [[old], true]);
     r.w.refuse = false;
-    await until('uncovered', () => !r.engine.state().overlays.Code.cover);
+    assert.ok((await r.run('apply')).ok);
+    assert.equal(r.engine.state().overlays.Code.cover, false);
     assert.equal(r.m.inputs.has(old), false);
   } finally { await r.stop(); }
 });

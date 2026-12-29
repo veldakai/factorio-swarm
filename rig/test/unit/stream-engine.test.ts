@@ -42,7 +42,9 @@ async function rig(over: { /** more windows in OBS's list */ list?: { itemName: 
     ps: async () => '', play: () => { const agents = (over.agents ?? (() => ['mira', 'kit']))(); return { agents, alive: true, session: { owners: ['wellczech'], paused: false, startedAt: new Date().toISOString(), agents: agents.map((name) => ({ name, state: 'running' })) } as any }; }, goal: () => 'Mine iron', control: 'http://127.0.0.1:4470', tickMs: 50, settleMs: 0, boardServer: 'http://127.0.0.1:1', ...over.engine,
   });
   engine.start();
-  return { engine, m, obs, layoutPath, program: () => program, stop: async () => { engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  /** The owner switches in OBS itself. */
+  const byHand = (sceneName: string) => { program = sceneName; obs.send({ eventType: 'CurrentProgramSceneChanged', eventIntent: 4, eventData: { sceneName } }); };
+  return { engine, m, obs, layoutPath, byHand, program: () => program, stop: async () => { engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 const creates = (r: { obs: { requests: { type: string; data?: any }[] } }, n: string) => r.obs.requests.filter((x) => x.type === 'CreateInput' && x.data.inputName === n).length;
 const writes = (o: { requests: { type: string }[] }) => o.requests.filter((r) => !/^Get/.test(r.type)).length;
@@ -196,7 +198,7 @@ test('engine: check says when the Board page is blank, drawn, or cannot be known
     assert.match(await check(), /board    drawn$/m, 'a page that is not ours has no such news');
     shot = undefined;
     assert.match(await check(), /board    not known: no picture/);
-    r.obs.send({ eventType: 'CurrentProgramSceneChanged', eventIntent: 4, eventData: { sceneName: 'My own' } });
+    r.byHand('My own');
     await until('own scene', () => r.engine.state().obs.onAir === 'My own');
     assert.match(await check(), /board    not known: OBS paints it only while a scene of ours is on air \(now My own\)/);
   } finally { news.close(); news.closeAllConnections(); await r.stop(); }
@@ -212,133 +214,106 @@ test('engine: a window is bound only after it has existed for settleMs (a captur
   assert.equal((e as any).settled(0), 0);
 });
 
-// ----- black feeds are healed; remove never fails on a missing input -----
-const crc = (b: Buffer) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
-const pngChunk = (type: string, body: Buffer) => { const h = Buffer.alloc(8); h.writeUInt32BE(body.length, 0); h.write(type, 4, 'latin1'); const t = Buffer.concat([h.subarray(4), body]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(t), 0); return Buffer.concat([h, body, c]); };
-const solidPng = (v: number) => { const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(4, 0); ihdr.writeUInt32BE(4, 4); ihdr[8] = 8; ihdr[9] = 2; const raw = Buffer.concat(Array.from({ length: 4 }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(12, v)]))); return 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]).toString('base64'); };
-const BLACK = solidPng(0), LIT = solidPng(200);
-const fast = { autoHeal: true, healAfterMs: 100, healBackoffMs: 150, blackEveryMs: 40, log: () => {} };
-
-test('engine: a feed that stays black gets a fresh input (new generation), the old one is removed, at most 5 times', async () => {
-  const lines: string[] = [];
-  const r = await rig({ shot: (i) => (i.startsWith('feed:mira@') ? BLACK : LIT), engine: { ...fast, log: (l: string) => lines.push(l), tickMs: 20 } });
-  try {
-    await until('built', () => creates(r, 'feed:mira@12') === 1);
-    assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
-    await until('first replacement', () => creates(r, 'feed:mira@12.1') === 1, 8000);
-    await until('old input removed', () => !r.m.inputs.has('feed:mira@12'));
-    assert.equal(r.engine.state().feeds.find((f) => f.name === 'mira')!.state, 'black', 'the tile shows the placeholder card while black');
-    await until('fifth replacement', () => creates(r, 'feed:mira@12.5') === 1, 15000);
-    await until('the fourth is removed', () => !r.m.inputs.has('feed:mira@12.4'));
-    await new Promise((x) => setTimeout(x, 900));
-    assert.equal(creates(r, 'feed:mira@12.6'), 0, 'no sixth');
-    assert.deepEqual([...r.m.inputs.keys()].filter((n) => n.startsWith('feed:mira')), ['feed:mira@12.5']);
-    assert.equal(r.obs.requests.filter((x) => x.type === 'SetInputSettings' && x.data.inputName.startsWith('feed:mira')).length, 0, 'never re-pointed');
-    assert.equal(creates(r, 'feed:kit@13'), 1, 'a live feed is left alone');
-    assert.match(lines[0], /feed mira black for over \d+ s with window 12: replacing its capture with a fresh one \(1\)/);
-    assert.match((await r.engine.run({ cmd: 'status' })).message, /feed\s+mira\s+black.*capture restarted 5 times for window 12/);
-  } finally { await r.stop(); }
-});
-
-test('engine: while blackOff is true no screenshot of a feed is asked for, an old black mark is dropped and status says so; false looks again', async () => {
-  let off = false;
-  const r = await rig({ shot: (i) => (i.startsWith('feed:mira@') ? BLACK : LIT), engine: { ...fast, autoHeal: false, tickMs: 20, blackOff: () => off } });
-  const shots = () => r.obs.requests.filter((x) => x.type === 'GetSourceScreenshot').length;
-  const mira = () => r.engine.state().feeds.find((f) => f.name === 'mira')!.state;
-  const status = async () => (await r.engine.run({ cmd: 'status' })).message;
-  try {
-    await until('built', () => creates(r, 'feed:mira@12') === 1);
-    assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
-    await until('black', () => mira() === 'black', 8000);
-    assert.doesNotMatch(await status(), /black check/);
-    off = true;
-    await until('the mark is dropped', () => mira() === 'live');
-    const n = shots();
-    await new Promise((x) => setTimeout(x, 400));
-    assert.equal(shots(), n, 'ten due ticks without a screenshot');
-    assert.match(await status(), /^black check  OFF \(runtime\/stream\/black-check-off exists\)$/m);
-    off = false;
-    await until('looked at again', () => shots() > n && mira() === 'black');
-    assert.doesNotMatch(await status(), /black check/);
-  } finally { await r.stop(); }
-});
-
-// ----- the switches for tests on OBS: what is sent while nothing happens -----
-const LIST = ['GetInputPropertiesListPropertyItems'], SHOTS = ['GetSourceScreenshot'];
-const READS = ['GetVideoSettings', 'GetProfileList', 'GetSceneCollectionList', 'GetStreamStatus', 'GetRecordStatus', 'GetVirtualCamStatus', 'GetReplayBufferStatus'];
-const RECONCILE = ['GetSceneList', 'GetInputList', 'GetSceneItemList', 'GetInputSettings'];
-const STEADY = [...LIST, ...SHOTS, ...READS, ...RECONCILE].sort();
-type Switch = 'blackOff' | 'windowListOff' | 'readsOff' | 'quiet';
+// ----- OBS is asked only when something happened -----
 const pause = (ms: number) => new Promise((x) => setTimeout(x, ms));
-/** The engine's clock runs 20 times as fast, so 1.2 s here hold 24 s of its loop: every interval passes at least twice. Code is on air, so the fast reads of the titles run too. */
-async function switchRig(on: Set<Switch>, over: object = {}) {
-  const t0 = Date.now();
-  const asked = (s: Switch) => () => on.has(s);
-  const r = await rig({ shot: () => LIT, list: [{ itemName: '[Code] README.md — factorio-swarm', itemValue: 70 }], ...over,
-    engine: { tickMs: 20, codeEveryMs: 25, autoHeal: false, now: () => t0 + (Date.now() - t0) * 20, blackOff: asked('blackOff'), windowListOff: asked('windowListOff'), readsOff: asked('readsOff'), quiet: asked('quiet') } });
-  const sent = async (ms = 1200) => { const n = r.obs.requests.length; await pause(ms); return [...new Set(r.obs.requests.slice(n).map((x) => x.type))].sort(); };
-  const codeShown = () => (r.m.scenes.get('Code') ?? []).some((x) => x.source.startsWith('feed:Code@') && x.enabled);
-  return { ...r, sent, codeShown, status: async () => (await r.engine.run({ cmd: 'status' })).message };
+const LIST = 'GetInputPropertiesListPropertyItems';
+/** Counts what is sent from now on: requests by type, and reconciles. */
+function count(r: { engine: StreamEngine; obs: { requests: { type: string }[] } }) {
+  const e = r.engine as any, from = r.obs.requests.length, real = e.reconcileNow;
+  let reconciles = 0;
+  e.reconcileNow = (...a: unknown[]) => { reconciles++; return real.apply(e, a); };
+  return () => { e.reconcileNow = real; const sent = r.obs.requests.slice(from); return { sent: sent.length, lists: sent.filter((x) => x.type === LIST).length, reconciles }; };
 }
 
-for (const [name, stops, line] of [
-  ['blackOff', SHOTS, /^black check  OFF \(runtime\/stream\/black-check-off exists\)$/m],
-  ['windowListOff', LIST, /^window list  OFF \(runtime\/stream\/window-list-off exists\)$/m],
-  ['readsOff', [...READS, ...RECONCILE], /^reads        OFF \(runtime\/stream\/reads-off exists\)$/m],
-  ['quiet', STEADY, /^quiet        ON: no periodic request to OBS \(runtime\/stream\/quiet exists\)$/m],
-] as [Switch, string[], RegExp][]) test(`engine: ${name} stops exactly its periodic requests, status says so, and they come back`, async () => {
-  const on = new Set<Switch>();
-  const r = await switchRig(on);
+test('engine: once connected and settled, idle turns of the loop send no request of any type, whatever is on air', async () => {
+  // The engine's clock runs 100 times as fast, so each second here holds 100 s of every timer it has.
+  const t0 = Date.now();
+  const r = await rig({ list: [{ itemName: '[Code] README.md — factorio-swarm', itemValue: 70 }], engine: { tickMs: 20, now: () => t0 + (Date.now() - t0) * 100 } });
   try {
-    await until('built', () => creates(r, 'feed:mira@12') === 1);
-    assert.ok((await r.engine.run({ cmd: 'code' })).ok);
-    assert.equal(r.codeShown(), true);
-    assert.deepEqual(await r.sent(), STEADY, 'without a switch: every periodic request, and nothing else');
-    assert.doesNotMatch(await r.status(), line);
-    on.add(name);
-    assert.match(await r.status(), line);
-    await pause(300); // what was on its way, and the desktop window that is hidden
-    assert.deepEqual(await r.sent(), STEADY.filter((t) => !stops.includes(t)));
-    assert.deepEqual(r.engine.state().feeds.filter((f) => f.kind === 'agent').map((f) => [f.name, f.state]), [['mira', 'live'], ['kit', 'live']], 'the games keep their windows');
-    const untitled = stops.includes(LIST[0]);
-    assert.equal(r.codeShown(), !untitled, 'no title is read: the VS Code window may not stay up');
-    if (untitled) assert.match(await r.status(), /^code     HIDDEN   the window list is switched off/m);
-    on.clear();
-    await until('the window is back', () => r.codeShown());
-    await pause(300);
-    assert.deepEqual(await r.sent(), STEADY);
+    await until('built', () => r.m.inputs.has('feed:kit@13'));
+    for (const cmd of ['overview', 'code', 'starting']) {
+      assert.ok((await r.engine.run({ cmd })).ok);
+      await pause(200);
+      const from = r.obs.requests.length;
+      await pause(1000);
+      assert.deepEqual(r.obs.requests.slice(from), [], cmd + ' on air: 50 turns');
+    }
   } finally { await r.stop(); }
 });
 
-test('engine: while quiet a changed agent list sends nothing, commands still work and are followed by silence', async () => {
-  const on = new Set<Switch>();
-  let agents = ['mira', 'kit'];
-  const r = await switchRig(on, { agents: () => agents });
+test('engine: an agent that leaves, a client that restarts and an edit of the layout file are one window list and one reconcile each', async () => {
+  let agents = ['mira', 'kit'], wins: Record<string, number> = { mira: 12, kit: 13 };
+  const r = await rig({ layout: {}, agents: () => agents, windows: () => wins, engine: { tickMs: 20 } });
   try {
-    await until('built', () => creates(r, 'feed:kit@13') === 1);
-    on.add('quiet');
+    await until('built', () => r.m.inputs.has('feed:kit@13') && r.engine.state().obs.connected);
     await pause(300);
-    agents = ['mira'];
-    assert.deepEqual(await r.sent(400), []);
-    assert.ok(r.m.inputs.has('feed:kit@13'));
-    assert.match((await r.engine.run({ cmd: 'apply' })).message, /^applied/);
-    assert.ok(!r.m.inputs.has('feed:kit@13'));
-    assert.ok((await r.engine.run({ cmd: 'focus', arg: 'mira' })).ok);
-    assert.equal(r.program(), 'Focus');
-    assert.ok((await r.engine.run({ cmd: 'code' })).ok);
-    assert.deepEqual([r.program(), r.codeShown()], ['Code', false], 'the card, because the title is not read');
-    await pause(300);
-    assert.deepEqual(await r.sent(), []);
+    const one = async (what: string, change: () => void, done: () => boolean) => {
+      const sent = count(r);
+      change();
+      await until(what, done);
+      await pause(1600); // the clients are looked at every 1.4 s
+      const { lists, reconciles } = sent();
+      assert.deepEqual({ lists, reconciles }, { lists: 1, reconciles: 1 }, what);
+    };
+    await one('kit leaves', () => { agents = ['mira']; }, () => !r.m.inputs.has('feed:kit@13'));
+    await one('mira restarts', () => { wins = { mira: 77, kit: 13 }; }, () => r.m.inputs.has('feed:mira@77') && !r.m.inputs.has('feed:mira@12'));
+    await one('layout', () => fs.writeFileSync(r.layoutPath, layoutText({ ...DEFAULT_LAYOUT, scenes: DEFAULT_LAYOUT.scenes.filter((s) => s !== 'Board') })), () => !r.m.scenes.has('Board'));
   } finally { await r.stop(); }
 });
 
-test('engine: a start while quiet still builds the scenes with the games once, then sends nothing', async () => {
-  const r = await switchRig(new Set<Switch>(['quiet']));
+test('engine: what OBS says by events is in the state without a request: scene, stream, recording', async () => {
+  const r = await rig();
   try {
-    await until('built', () => creates(r, 'feed:mira@12') === 1 && creates(r, 'feed:kit@13') === 1);
-    assert.equal(r.engine.state().obs.profile, 'Factorio Swarm');
-    await pause(400);
-    assert.deepEqual(await r.sent(), []);
+    await until('built', () => r.m.inputs.has('feed:kit@13'));
+    await pause(300);
+    const from = r.obs.requests.length;
+    const say = (eventType: string, eventData: object) => r.obs.send({ eventType, eventIntent: 0, eventData });
+    r.byHand('Overview');
+    await until('scene', () => r.engine.state().obs.onAir === 'Overview');
+    say('StreamStateChanged', { outputActive: true, outputState: 'OBS_WEBSOCKET_OUTPUT_STARTED' });
+    say('RecordStateChanged', { outputActive: true, outputState: 'OBS_WEBSOCKET_OUTPUT_STARTED' });
+    await until('live', () => r.engine.state().obs.live === 'stream, record');
+    say('StreamStateChanged', { outputActive: false, outputState: 'OBS_WEBSOCKET_OUTPUT_STOPPED' });
+    await until('only the recording', () => r.engine.state().obs.live === 'record');
+    await pause(200);
+    assert.deepEqual(r.obs.requests.slice(from), []);
+  } finally { await r.stop(); }
+});
+
+test('engine: an input of ours that is removed by hand in OBS is made again, once; one of the owner is not our business', async () => {
+  const r = await rig();
+  try {
+    await until('built', () => r.m.inputs.has('feed:kit@13'));
+    await pause(300);
+    const removed = (inputName: string) => { r.m.handler('RemoveInput', { inputName }); r.obs.send({ eventType: 'InputRemoved', eventIntent: 8, eventData: { inputName } }); };
+    const none = count(r);
+    removed('My camera');
+    await pause(200);
+    assert.equal(none().sent, 0);
+    const sent = count(r);
+    removed('feed:kit@13');
+    await until('made again', () => r.m.inputs.has('feed:kit@13'));
+    await pause(300);
+    const { lists, reconciles } = sent();
+    assert.deepEqual({ lists, reconciles }, { lists: 1, reconciles: 1 });
+  } finally { await r.stop(); }
+});
+
+test('engine: a new capture without a picture is looked at five more times for its size, then left alone', async () => {
+  const r = await rig({ agents: () => ['mira'], windows: () => ({ mira: 12 }), engine: { tickMs: 20 } });
+  try {
+    await until('built', () => r.m.inputs.has('feed:mira@12'));
+    await pause(300);
+    const items = () => [...r.m.scenes.values()].flat().filter((x) => x.source === 'feed:mira@12');
+    for (const x of items()) x.srcH = 0;
+    const sent = count(r);
+    await r.engine.reconcileNow();
+    await pause(500);
+    assert.equal(sent().reconciles, 6);
+    const again = r.engine.reconcileNow();
+    for (const x of items()) x.srcH = 748;
+    await again;
+    await until('cropped', () => items().every((x) => !x.enabled || x.cropTop === 28));
   } finally { await r.stop(); }
 });
 
@@ -382,14 +357,10 @@ test('engine: agents have a card with place, role and job in Grid, nothing in Ov
   } finally { await r.stop(); }
 });
 
-test('engine: with autoHeal off a black feed only shows the placeholder; rebind replaces one capture on request', async () => {
-  const r = await rig({ shot: (i) => (i.startsWith('feed:mira@') ? BLACK : LIT), engine: { ...fast, autoHeal: false, tickMs: 20 } });
+test('engine: rebind replaces one capture on request', async () => {
+  const r = await rig();
   try {
     await until('built', () => creates(r, 'feed:mira@12') === 1);
-    assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
-    await until('black', () => r.engine.state().feeds.find((f) => f.name === 'mira')!.state === 'black', 8000);
-    await new Promise((x) => setTimeout(x, 600));
-    assert.equal(creates(r, 'feed:mira@12.1'), 0, 'nothing automatic');
     const res = await r.engine.run({ cmd: 'rebind', arg: 'mira' });
     assert.ok(res.ok, res.message);
     assert.equal(creates(r, 'feed:mira@12.1'), 1, 'a fresh input of the next generation');
@@ -458,7 +429,7 @@ test('engine: a scene switch alone is one request to OBS and changes no scene it
       assert.equal(items(), held);
     }
     const from = writes(r.obs);
-    r.obs.send({ eventType: 'CurrentProgramSceneChanged', eventIntent: 4, eventData: { sceneName: 'Overview' } });
+    r.byHand('Overview');
     await until('seen', () => r.engine.state().obs.onAir === 'Overview');
     await new Promise((x) => setTimeout(x, 150));
     assert.deepEqual([writes(r.obs), items()], [from, held]);
