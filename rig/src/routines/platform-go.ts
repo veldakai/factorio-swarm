@@ -575,11 +575,15 @@ export function conditionLoss(now: { planet: string; conditions: Condition[] }[]
   return [...lost, ...added];
 }
 /** The one next call a refusal over tuned conditions names: other stops asked for, the standing plan, or a start of that plan while paused. */
-export type Asked = 'anew' | 'stands' | 'start';
+export type Asked = 'anew' | 'stands' | 'add' | 'start' | 'pause' | 'send';
+const AGAIN_REPLACING = 'send the same call with replace_schedule true (your tuned waits are then written anew by the tool)';
 const NEXT: Record<Asked, string> = {
   anew: 'To fly these stops instead, send the same call with replace_schedule true (your tuned waits are then written anew by the tool)',
   stands: 'The plan stands; to change one wait use ship_wait action set with stop, group, item and value (action look numbers them)',
-  start: 'The plan stands, paused; to start it send the same call with replace_schedule true (your tuned waits are then written anew by the tool)',
+  add: 'The plan stands; to add a wait use ship_wait action add with stop, group, item and value (action look numbers them)',
+  start: `The plan stands, paused; to start it ${AGAIN_REPLACING}`,
+  pause: `The plan stands; to pause the ship ${AGAIN_REPLACING}`,
+  send: `The plan stands; to send the ship off with go_anyway ${AGAIN_REPLACING}`,
 };
 /** What was tuned, by whom and when (UTC), and what the stops of a call would take from it. */
 const tunedWords = (who: Tuned, loss: string[]): string =>
@@ -592,7 +596,8 @@ export function standsAs(asked: Stop[], plan: { planet: string; conditions: Cond
     const p = plan[(j + k) % plan.length];
     return a.planet === p.planet
       && (a.wait_seconds === undefined || p.conditions.some((c) => c.type === 'time' && c.ticks === a.wait_seconds! * 60))
-      && (a.item === undefined || p.conditions.some((c) => c.item === a.item && (a.count === undefined || c.count === a.count)));
+      && (a.item === undefined || p.conditions.some((c) => c.item === a.item && (a.count === undefined || c.count === a.count)))
+      && (!a.requests || p.conditions.some((c) => c.type === 'all_requests_satisfied'));
   }));
 }
 /** The stops of a call turned to begin with the one the ship stands at (i, from 0), when it asks for the same planets in the same round; else null. */
@@ -1240,19 +1245,29 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     decide();
     tuned = stops.length ? o.tuned?.(res.platform!) : undefined;
     /** What this call's stops would take from tuned conditions: nothing when it writes none, or repeats a stopped call. */
-    let stands = false;
+    let stands = false, adds = false;
     const loses = async (): Promise<string[]> => {
       if (!tuned || known || cut?.call === call || !flies) return [];
       const now = (await readStops(h))?.stops ?? [];
       stands = !!o.hold || standsAs(o.stops ?? [], now);
       if (!o.hold) return conditionLoss(now, place ?? stops);
       const i = s.current - 1, p = s.stops[i];
-      return p && now[i] && given[0]?.planet === p.planet ? conditionLoss([now[i]], [holdStop(p, given[0]) ?? p]) : [];
+      if (!p || !now[i] || given[0]?.planet !== p.planet) return [];
+      adds = [given[0].item, o.minMagazines ? MAGAZINES[0] : ''].some((x) => x && !now[i]!.conditions.some((c) => c.type === 'item_count' && c.item === x));
+      return conditionLoss([now[i]], [holdStop(p, given[0]) ?? p]);
+    };
+    /** Which next call the refusal names, by what this call asked for. */
+    const askedFor = (): Asked => {
+      if (!stands) return 'anew';
+      if (o.hold) return adds ? 'add' : 'stands';
+      if (!s.automatic) return o.start ? 'start' : 'stands';
+      if (!o.start) return 'pause';
+      return o.goAnyway && now.at !== null && o.stops![0]!.planet !== now.at ? 'send' : 'stands';
     };
     let loss: string[] = [];
     const keep = async (): Promise<void> => {
       loss = await loses();
-      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss, !stands ? 'anew' : o.start && !o.hold && !s.automatic ? 'start' : 'stands')}`);
+      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss, askedFor())}`);
     };
     const replacedWords = (loss: string[]): string => (loss.length ? `replace_schedule changes these wait conditions: ${loss.join('; ')}` : '');
     if (o.dryRun || (!stops.length && !o.hold)) {

@@ -2029,9 +2029,38 @@ test('the refusal names the call that fits what was asked', async () => {
   const said = async (stops: Stop[], start: boolean, more: Partial<GoOptions> = {}, automatic = true) => (await platformGo(fake({ stops: structuredClone(TUNED) as never, at: 'vulcanus', automatic }).h, { stops, start, goAnyway: true, tuned, ...more })).reason!;
   const same: Stop[] = [{ planet: 'vulcanus' }, { planet: 'nauvis' }];
   assert.match(await said([{ ...STOPS[0], wait_seconds: 900 }, STOPS[1]], true), /To fly these stops instead/);
-  assert.match(await said(same, false), /The plan stands; to change one wait/);
+  assert.match(await said(same, false, {}, false), /The plan stands; to change one wait/);
   assert.match(await said(same, true, {}, false), /The plan stands, paused; to start it send the same call with replace_schedule true/);
   assert.match(await said([{ planet: 'vulcanus', wait_seconds: 2400 }], false, { hold: true }), /The plan stands; to change one wait/);
+});
+
+test('a pause of a tuned automatic ship is told the call that pauses it', async () => {
+  const same: GoOptions = { stops: [{ planet: 'vulcanus' }, { planet: 'nauvis' }], start: false, tuned }, make = () => fake({ stops: [{ planet: 'vulcanus', conditions: [at(1200), has(MAG, '≥', 3000)] }, { planet: 'nauvis', conditions: [at(120)] }] as never, at: 'vulcanus', automatic: true });
+  assert.match((await platformGo(make().h, same)).reason!, /The plan stands; to pause the ship send the same call with replace_schedule true/);
+  const f = make(), r = await platformGo(f.h, { ...same, replaceSchedule: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(f.s.automatic, false);
+});
+
+test('a go_anyway send-off of a tuned ship is told the call that sends it off', async () => {
+  const f = fake({ stops: structuredClone(TUNED) as never, at: 'vulcanus', automatic: true });
+  const r = await platformGo(f.h, { stops: [{ planet: 'nauvis' }, { planet: 'vulcanus' }], start: true, goAnyway: true, tuned });
+  assert.match(r.reason!, /The plan stands; to send the ship off with go_anyway send the same call with replace_schedule true/);
+  assert.deepEqual(f.s.stops, TUNED);
+});
+
+test('requests that the standing stop does not wait for make other stops of it', () => {
+  assert.ok(!standsAs([{ planet: 'vulcanus', requests: true }, { planet: 'nauvis' }], TUNED));
+  const asks = TUNED.map((s) => ({ ...s, conditions: [...s.conditions, { type: 'all_requests_satisfied' }] }));
+  assert.ok(standsAs([{ planet: 'vulcanus', requests: true }, { planet: 'nauvis' }], asks));
+});
+
+test('a hold that adds an item to a tuned stop names action add', async () => {
+  const stops = [{ planet: 'vulcanus', conditions: [at(1200), has(MAG, '≥', 400)] }, { planet: 'nauvis', conditions: [at(120)] }];
+  const f = fake({ stops: structuredClone(stops) as never, at: 'vulcanus', automatic: true });
+  const r = await platformGo(f.h, { stops: [{ planet: 'vulcanus', item: 'calcite', count: 100 }], hold: true, tuned });
+  assert.match(r.reason!, /The plan stands; to add a wait use ship_wait action add with stop, group, item and value/);
+  assert.deepEqual(f.s.stops, stops);
 });
 
 test('no loss: the same conditions, no plan, a condition not filled in; another planet loses the old one', () => {
