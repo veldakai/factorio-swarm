@@ -485,6 +485,25 @@ test('a body inside a nest\'s reach is not walked to by take_from: the refusal s
   w.end();
 });
 
+test('a mate\'s body that is not stored: the refusal does not say it is in your memory', async () => {
+  const w = world({ nests: [AT_NEST], from: { x: -200, y: 0 } });
+  w.memory.remember('threats', 'me', { lines: [], radius: 320, nests: [AT_NEST] }, { tick: 50, wall: 0 });
+  const r = await walkingFirst(outOfReach, 'out of reach').run(w.p as Hands, { name: 'character-corpse', ...BODY }) as any;
+  assert.match(r.reason, /go on with your task without it\.$/);
+  assert.doesNotMatch(r.reason, /memory of bodies/);
+  w.end();
+});
+
+test('look_at without a name does not walk to a stored body inside a nest\'s reach', async () => {
+  const w = world({ nests: [AT_NEST], from: { x: -200, y: 0 } });
+  w.memory.remember('threats', 'me', { lines: [], radius: 320, nests: [AT_NEST] }, { tick: 50, wall: 0 });
+  rememberBody(w.memory, { ...BODY, surface: w.memory.surface, items: { 'laser-turret': 7 }, tick: 900 });
+  const r = await walkingFirst(outOfReach, 'out of reach', 500, true).run(w.p as Hands, { ...BODY }) as any;
+  assert.match(r.reason, /^not walked to the body at -288, 38/);
+  assert.equal(w.legs.length, 0);
+  w.end();
+});
+
 test('a loaded turret of ours over the body opens the walk to it', async () => {
   const w = world({ nests: [AT_NEST], from: { x: -200, y: 0 } });
   w.memory.remember('threats', 'me', { lines: [], radius: 320, nests: [AT_NEST] }, { tick: 50, wall: 0 });

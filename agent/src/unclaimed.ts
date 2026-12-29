@@ -76,7 +76,7 @@ export async function bodiesShown(h: Hands, entities: { name: string; position: 
     for (const e of list.slice(0, BODIES)) {
       const r = may ? await h.looks.at({ name: BODY, position: e.position }) : undefined;
       const holds = r?.ok ? `${r.value.slots ?? 0} slots, ${r.value.contents?.length ? itemsText(r.value.contents) : 'nothing'}` : 'not looked at yet: look_at it';
-      out.push(`${BODY} at ${at(e.position)}: ${holds}; take_from it (no item, count 0) empties it`);
+      out.push(`${BODY} at ${at(e.position)}: ${holds}; take_from it (no item, count 0) empties it, only when the way and the place are open, else leave it`);
     }
     if (list.length > BODIES) out.push(`and ${list.length - BODIES} more`);
     return { bodies: out };

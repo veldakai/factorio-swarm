@@ -508,6 +508,12 @@ export const LOOK_WALK_MAX_TILES = 250;
 /** One walk's cap, all its retries together (Player.walkTo gives a long way round no more). */
 export const WALK_SECONDS = 110;
 
+/** The body of a dead player this agent has stored at a place, or undefined. */
+const storedBody = (h: Hands, to: { x: number; y: number }) => {
+  const memory = h.looks?.memory as unknown as Memory | undefined;
+  return memory && ownBodies(memory).find((b) => !b.gone && b.surface === memory.surface && Math.hypot(b.x - to.x, b.y - to.y) <= 0.6);
+};
+
 /**
  * The nest guard of walk_to for a walk to the body of a dead player: the refusal, or undefined when the way there is open. What the body
  * holds is told when this agent knows it.
@@ -515,12 +521,11 @@ export const WALK_SECONDS = 110;
 async function bodyBar(h: Hands, to: { x: number; y: number }): Promise<string | undefined> {
   const near = await atNest(h, to);
   if (!near || !('refuse' in near)) return undefined;
-  const memory = h.looks.memory as unknown as Memory, nest = nestNear(to, nestsFor(h));
-  const body = ownBodies(memory).find((b) => !b.gone && b.surface === memory.surface && Math.hypot(b.x - to.x, b.y - to.y) <= 0.6);
+  const nest = nestNear(to, nestsFor(h)), body = storedBody(h, to);
   const holds = body && contentsText(body.items);
   const died = /you died/.test(near.refuse) ? ` You died near there lately: it takes ${HELD_TURRETS} loaded turrets within ${HELD_TILES} tiles.` : '';
   return `not walked to the body at ${to.x}, ${to.y}, it lies in reach of a nest${nest ? `: ${reachText(nest, to)}` : ''}. The body does not vanish (bodies never vanish in this game)${holds ? `, it holds ${holds}` : ''}: `
-    + 'it waits until loaded turrets of ours cover the place or the nest is gone. Calling again or an order does not change that. Next step: go on with your task without it; it stays in your memory of bodies.' + died;
+    + 'it waits until loaded turrets of ours cover the place or the nest is gone. Calling again or an order does not change that. Next step: go on with your task without it' + (body ? '; it stays in your memory of bodies.' : '.') + died;
 }
 
 /**
@@ -543,7 +548,8 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       const { position: from, body_surface, body_platform } = await h.self();
       const far = Math.hypot(to.x - from.x, to.y - from.y);
       if (far <= WALK_FIRST_TOLERANCE) return first;
-      const bodyRefusal = i.name === BODY ? await bodyBar(h, to) : undefined;
+      // Without a name (look_at, open_entity) the target is known to be a body only when one is stored there.
+      const bodyRefusal = i.name === BODY || (!i.name && storedBody(h, to)) ? await bodyBar(h, to) : undefined;
       if (bodyRefusal) return { ok: false, reason: bodyRefusal, distance: round(far) };
       let refuse: string | undefined;
       const places = (h as PlacedHands).places;

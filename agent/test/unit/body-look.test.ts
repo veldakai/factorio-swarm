@@ -32,7 +32,7 @@ test('look_at a body: slots, the five largest amounts, no full list', async () =
 
 test('look_around names the bodies and what they hold, a few at most', async () => {
   const r = rig(BODIES + 2), said = (await lookAround.run(r.hands, {}) as any).bodies;
-  assert.equal(said[0], `character-corpse at 0, 2: 7 slots, ${text}; take_from it (no item, count 0) empties it`);
+  assert.equal(said[0], `character-corpse at 0, 2: 7 slots, ${text}; take_from it (no item, count 0) empties it, only when the way and the place are open, else leave it`);
   assert.deepEqual([said.length, said.at(-1), r.hovered.length], [BODIES + 1, 'and 2 more', BODIES]);
   assert.equal((await lookAround.run(rig(0).hands, {}) as any).bodies, undefined);
 });
