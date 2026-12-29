@@ -29,7 +29,7 @@ async function finish(input: Record<string, unknown>, builder?: 'juno' | 'mira',
   const out = await runTask({ agent: 'juno', goal: 'G', system: 'S', model, tools: new ToolRegistry().add(finishTask), hands, budget: new Budget({ capUsdPerHour: 1000 }), tracer: createTracer({ sink: () => {} }), maxSteps: 20, timeoutMs: 60_000 });
   assert.ok(out.kind === 'done' && out.claim, JSON.stringify(out));
   const said = JSON.stringify(out.messages);
-  return { tries: model.requests.length, claim: out.claim, refusal: /not ended: (?:\\"|[^"\\])*/.exec(said)?.[0].replaceAll('\\"', '"') ?? '' };
+  return { tries: model.requests.length, claim: out.claim, refusal: /not ended: .*?(?:finish_task again|own build)\./.exec(said)?.[0].replace(/\\+"/g, '"') ?? '' };
 }
 
 test('own tiles: refused once, then accepted', async () => {
