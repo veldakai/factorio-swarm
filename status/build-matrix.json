@@ -3997,7 +3997,7 @@
           "title": "route_pipe: an unchanged repeat of a refused call says so; no way names what blocks",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "route_pipe: mark unchanged repeats, say what surrounds a no-way end"
+          "note": "prefix of the repeated route_pipe answer no longer resets the Nth-time count"
         }
       ]
     },
