@@ -4030,7 +4030,7 @@
           "title": "clear_nest answers a Gleba egg raft with a turret-creep plan and says when a nest is destroyed",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "clear_nest: turret-creep plan for small egg rafts, gone-nest text"
+          "note": "plan fits walking guard after recent death; two contradicting texts"
         }
       ]
     },
