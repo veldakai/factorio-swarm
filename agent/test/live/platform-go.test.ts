@@ -3,6 +3,11 @@
 import '../../../rig/src/live-guard.ts';
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Board, HUMAN_PREFIX } from '../../src/board.ts';
+import { useNests } from '../../src/losses-nests.ts';
 import { connect } from '../../../rig/test/live/fixture.ts';
 import { Looks } from '../../../rig/src/looks.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
@@ -14,6 +19,10 @@ const { p, rcon, truth } = await connect();
 await truth('return 1').catch(() => truth('return 1'));
 const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any);
 const tool = defaultTools({}).get('platform_go')!;
+// The calls with go_anyway need an open order that grants it.
+const orders = fs.mkdtempSync(path.join(os.tmpdir(), 'order-')), board = new Board(orders);
+useNests(hands.looks.memory!, board, 'mira');
+assert.equal((await board.postHuman(HUMAN_PREFIX + 'lead', 'mira', ['This once: go_anyway true.'])).ok, true);
 const MAG = 'firearm-magazine';
 const NAUVIS = { planet: 'nauvis', wait_seconds: 30 }, VULCANUS = { planet: 'vulcanus', wait_seconds: 30 };
 /** The stop over Nauvis as the tool sets it for a ship without a layout: 35 minutes and 900 magazines. */
@@ -71,7 +80,7 @@ before(async () => {
   await supply({});
   await new Promise((r) => setTimeout(r, 2000));
 });
-after(async () => { await p.neutral(5000).catch(() => {}); await p.releaseAll().catch(() => {}); p.close(); rcon.close(); });
+after(async () => { await p.neutral(5000).catch(() => {}); await p.releaseAll().catch(() => {}); p.close(); rcon.close(); fs.rmSync(orders, { recursive: true, force: true }); });
 
 test('a look says place, plan, fuel, magazines and changes nothing', { timeout: 200_000 }, async () => {
   await truth(Q + `s.find_entities_filtered{name = 'gun-turret'}[1].health = 100 q.damage_tile{position = {-8, 10}, damage = 5} return 1`);

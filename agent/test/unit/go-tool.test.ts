@@ -1,7 +1,7 @@
 // platform_go as a model calls it: loose arguments reach the routine, a wrong stop changes nothing.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { goTool, stopRows } from '../../src/go-tool.ts';
+import { asksGoAnyway, goTool, stopRows } from '../../src/go-tool.ts';
 import { loadPlaybook } from '../../src/playbooks.ts';
 import { loadCharter } from '../../src/goals.ts';
 import { validateInput } from '../../src/tools.ts';
@@ -24,23 +24,47 @@ async function handsUnder(t: TestContext, order?: string) {
 }
 const ANYWAY = { platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 600, dry_run: false, go_anyway: true };
 
+test('only clear permission wording grants go_anyway, a mention never does', () => {
+  const table: [string, boolean][] = [
+    ['This once: go_anyway true, the ship must leave now.', true],
+    ['Use go_anyway for this departure.', true],
+    ['You may use go anyway once, the pad is stuck.', true],
+    ['NOW mira: This once: go_anyway true.', true],
+    ['Bring Nirahiel home. Use go_anyway.', true],
+    ['go_anyway false.', false],
+    ['you started Nirahiel to Gleba with go_anyway true and min_magazines 600', false],
+    ['go_anyway is not allowed', false],
+    ['Stop using go_anyway', false],
+    ['Never go_anyway.', false],
+    ['never go_anyway', false],
+    ['Why did you use go_anyway?', false],
+    ['Use go_anyway?', false],
+    ['This once: go_anyway false.', false],
+    ['Use platform_go, never go_anyway.', false],
+    ["Use platform_go and don't go anyway.", false],
+    ['Use go_anyway if the pad is stuck.', false],
+    ['This once: fly to gleba. The operator alone has go_anyway.', false],
+  ];
+  assert.deepEqual(table.map(([text]) => [text, asksGoAnyway(text)]), table);
+});
+
 test('go_anyway without an order that asks for it is refused and nothing reaches the routine', async (t) => {
   let calls = 0;
   const tool = goTool(undefined, (async () => { calls++; return { ok: true }; }) as never);
   for (const order of [undefined, 'Fly Nirahiel to gleba and back.', 'Fly to gleba. Never go_anyway.', "Fly to gleba, don't go anyway."]) {
     const r = await tool.run(await handsUnder(t, order), ANYWAY);
     assert.equal(r.ok, false, order);
-    assert.match(String(r.reason), /the override needs an order .* asks for it.*wait until the ship holds.*ask the lead on the board/);
+    assert.match(String(r.reason), /the override needs an open order with a sentence "This once: go_anyway .*wait until the ship holds.*ask the lead on the board/);
   }
   assert.equal((await tool.run({ looks: { changed: () => {} } } as never, ANYWAY)).ok, false);
   assert.equal(calls, 0);
-  assert.match(String((tool.input_schema.properties.go_anyway as { description?: string }).description), /only when your current order/);
+  assert.match(String((tool.input_schema.properties.go_anyway as { description?: string }).description), /This once: go_anyway/);
 });
 
 test('go_anyway with an order that asks for it is handed on as before', async (t) => {
   const got: unknown[] = [];
   const tool = goTool(undefined, (async (_h: unknown, o: { goAnyway?: boolean }) => { got.push(o.goAnyway); return { ok: true }; }) as never);
-  for (const order of ['Send Nirahiel home with go_anyway.', 'The pad is stuck: Go Anyway this once.']) assert.equal((await tool.run(await handsUnder(t, order), ANYWAY)).ok, true);
+  for (const order of ['This once: go_anyway true, send Nirahiel home.', 'The pad is stuck. Use Go Anyway.']) assert.equal((await tool.run(await handsUnder(t, order), ANYWAY)).ok, true);
   assert.deepEqual(got, [true, true]);
 });
 
@@ -105,7 +129,7 @@ test('the arguments reach the routine; the remembered looks of the map go stale;
 });
 
 test('go_anyway is handed on only when it is true, as text too', async (tc) => {
-  const hands = await handsUnder(tc, 'go_anyway');
+  const hands = await handsUnder(tc, 'Use go_anyway.');
   const got: { goAnyway?: boolean }[] = [];
   const t = goTool(undefined, (async (_h: unknown, o: { goAnyway?: boolean }) => { got.push(o); return { ok: true }; }) as never);
   for (const go_anyway of [true, 'true', false, '']) {
@@ -127,7 +151,7 @@ test('replace_schedule is in the schema and handed on only when it is true', asy
 });
 
 test('turn_round is handed on only when it is true; a call without it is valid; its text names the cost, and go_anyway turns nothing', async (tc) => {
-  const hands = await handsUnder(tc, 'go_anyway');
+  const hands = await handsUnder(tc, 'Use go_anyway.');
   const got: { turnRound?: boolean }[] = [], t = goTool(undefined, (async (_h: unknown, o: { turnRound?: boolean }) => { got.push(o); return { ok: true }; }) as never);
   for (const more of [{ turn_round: true }, { turn_round: 'true' }, { turn_round: false }, {}]) {
     const input = { platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 0, dry_run: false, go_anyway: true, hold: false, ...more };

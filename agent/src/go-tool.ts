@@ -13,13 +13,13 @@ const unjson = (v: unknown): unknown => {
   try { return JSON.parse(v); } catch { return v; }
 };
 const given = (v: unknown): boolean => v !== undefined && v !== null && String(v).trim() !== '';
-const ASKS = /go_anyway|go anyway/i, DENIES = /\b(never|not|no|without|nor)\b|n['’]t\b/i;
-/** An order asks for the override when it names it and no sentence that names it says not to ("never go_anyway"). */
+const NAMES = /\b(go_anyway|go anyway)\b/i, GRANTS = /^(this once:|use\b|you may use\b)/i, HOLDS_BACK = /\b(never|not|no|nor|without|stop|false|if)\b|n['’]t\b|\?$/i;
+/** An order grants the override only by a sentence that begins "This once:", "Use" or "You may use", names it, and neither denies nor conditions it. The "NOW name:" before an order is not part of its first sentence. */
 export function asksGoAnyway(order: string): boolean {
-  const named = order.split(/[.;!?\n]/).filter((s) => ASKS.test(s));
-  return named.length > 0 && !named.some((s) => DENIES.test(s.slice(0, s.search(ASKS))));
+  const sentences = order.replace(/^NOW(?: +[\w-]+)? *:/, '').match(/[^.;!?\n]+[.;!?]*/g) ?? [];
+  return sentences.map((s) => s.trim()).some((s) => GRANTS.test(s) && NAMES.test(s) && !HOLDS_BACK.test(s));
 }
-const NOT_ORDERED = 'go_anyway is refused, nothing was changed: the override needs an order from the lead or owner that asks for it, and none of your open orders does. Next: wait until the ship holds what platform_go without go_anyway names, or ask the lead on the board.';
+const NOT_ORDERED = 'go_anyway is refused, nothing was changed: the override needs an open order with a sentence "This once: go_anyway ..." from the lead or a human, and none of yours has one. Next: wait until the ship holds what platform_go without go_anyway names, or ask the lead on the board.';
 /** Whether an open order of this agent asks for it. Without a team board, or with one that cannot be read, there is no such order. */
 async function ordered(h: Parameters<Tool['run']>[0]): Promise<boolean> {
   const team = h.looks.memory && nestTeam(h.looks.memory);
@@ -67,7 +67,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       }),
       start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
       min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}; fewer only with go_anyway.` }),
-      go_anyway: loose({ type: 'boolean', description: 'Works only when your current order from the lead or owner asks for it in words. true: lifts the landing-pad hold (once stuck), a silo load, the stop\'s wait and a low min_magazines. Not an unproven planet, nor (except straight home to nauvis) hurt, missing or ghost vital parts or short fluids: only min_magazines 1 with it flies then, and the ship may be lost. It does not turn a ship between planets.' }),
+      go_anyway: loose({ type: 'boolean', description: 'Works only when an open order from the lead or a human grants it in a sentence such as "This once: go_anyway true". true: lifts the landing-pad hold (once stuck), a silo load, the stop\'s wait and a low min_magazines. Not an unproven planet, nor (except straight home to nauvis) hurt, missing or ghost vital parts or short fluids: only min_magazines 1 with it flies then, and the ship may be lost. It does not turn a ship between planets.' }),
       turn_round: zeroWhenMissing(loose({ type: 'boolean', description: 'true: a ship between planets flies back to the first stop named. It pauses for about 8 s, the way so far is lost, a whole crossing costs about 400 magazines. Only if its magazines last for the way back or that way is at most half of the way on.' })),
       hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait, min_magazines counts too. The whole wait of that stop starts anew, over nauvis the long one, and what you add stays for later trips. The rest of the plan stays, start is not used.' })),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),

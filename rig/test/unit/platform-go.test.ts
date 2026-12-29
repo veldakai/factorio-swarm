@@ -604,7 +604,7 @@ test('a ready ship is refused its first flight to a planet it was not proven for
   for (const start of [true, false]) {
     const r = await platformGo(f.h, { stops: [NAUVIS, AQUILO], start });
     assert.equal(r.ok, false);
-    assert.equal(r.reason, 'cargo-ship was flown only between nauvis and vulcanus and fulgora and gleba, never to aquilo: the asteroids there may break it; nothing was changed. Next: stops among nauvis, vulcanus, fulgora, gleba; only go_anyway with min_magazines 1 flies all the same, and the ship may be lost');
+    assert.equal(r.reason, 'cargo-ship was flown only between nauvis and vulcanus and fulgora and gleba, never to aquilo: the asteroids there may break it; nothing was changed. Next: stops among nauvis, vulcanus, fulgora, gleba; only go_anyway with min_magazines 1 flies all the same, and the ship may be lost (operator, or an order with \'This once: go_anyway\'; else wait or ask the lead)');
     assert.deepEqual([f.s.stops, f.s.history], [BOTH, []]);
     ended(f);
   }
@@ -804,7 +804,7 @@ test('a ready ship departs with the magazines of its own layout, one less holds 
   const ask = { stops: [NAUVIS, VULCANUS], start: true }, depart = (readLayout('cargo-ship') as Layout).depart!;
   assert.equal((await platformGo(fake({ thruster: CARGO, hub: depart, stops: BOTH }).h, ask)).ok, true);
   const f = fake({ thruster: CARGO, hub: depart - 1, turret: 0, stops: BOTH }), r = await platformGo(f.h, ask);
-  assert.match(r.reason!, new RegExp(`the hub has ${depart - 1} magazines, ${depart} are needed.*go_anyway true with vulcanus as first stop sends it off all the same$`));
+  assert.match(r.reason!, new RegExp(`the hub has ${depart - 1} magazines, ${depart} are needed.*go_anyway true with vulcanus as first stop sends it off all the same \\(operator, or an order with 'This once: go_anyway'; else wait or ask the lead\\)$`));
   assert.equal(f.s.automatic, false);
   const go = await platformGo(f.h, { ...ask, goAnyway: true });
   assert.deepEqual([go.ok, go.started, f.s.automatic], [true, true, true]);
@@ -976,7 +976,7 @@ test('min_magazines under what the ship needs is refused for every start without
   for (const [min, ok] of [[0, false], [399, false], [400, true], [undefined, true]] as const) for (const stops of [[{ planet: 'nauvis' }], SEND]) {
     const f = fake(WAITING), r = await platformGo(f.h, { stops, start: true, minMagazines: min });
     assert.deepEqual([r.ok, r.min_magazines], [ok, 400], r.reason);
-    if (!ok) { assert.match(r.reason!, new RegExp(`min_magazines ${min} is under the 400 this ship needs over vulcanus: go_anyway true sets it lower, 0 takes the safe number.*Nothing was changed$`)); assert.deepEqual(f.s.history, []); }
+    if (!ok) { assert.match(r.reason!, new RegExp(`min_magazines ${min} is under the 400 this ship needs over vulcanus: go_anyway true sets it lower \\(operator, or an order with 'This once: go_anyway'; else wait or ask the lead\\), 0 takes the safe number.*Nothing was changed$`)); assert.deepEqual(f.s.history, []); }
   }
   const home = fake({ hub: 899 }), r = await platformGo(home.h, { stops: [{ planet: 'vulcanus' }], start: true, minMagazines: 899 });
   assert.match(r.reason!, /899 is under the 900 this ship needs over nauvis/);
