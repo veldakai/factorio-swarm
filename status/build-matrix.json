@@ -3973,7 +3973,7 @@
           "title": "walk_to and build_ghosts: no call-again override near an own body or a pentapod nest; gun turrets loaded as they are built",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "part B: load hand-placed gun turrets from the bag"
+          "note": "turret loading: stale bag count and unloaded turret after failed placement"
         }
       ]
     },

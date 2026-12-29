@@ -2303,3 +2303,5 @@
 {"at":"2026-12-29T16:54:10.810Z","item":"pipe-route-refusal-next-step-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"second fix round: route_pipe pick-up and foreign-line advice"}
 {"at":"2026-12-29T17:14:56.656Z","item":"nest-override-not-near-own-death-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"removing the call-again and order-names-the-place overrides in walk_to and build_ghosts"}
 {"at":"2026-12-29T17:15:00.779Z","item":"nest-override-not-near-own-death-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"part B: load hand-placed gun turrets from the bag"}
+{"at":"2026-12-29T17:22:41.568Z","item":"nest-override-not-near-own-death-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing part B: load hand-placed gun turrets"}
+{"at":"2026-12-29T17:24:24.679Z","item":"nest-override-not-near-own-death-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"turret loading: stale bag count and unloaded turret after failed placement"}
