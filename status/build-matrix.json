@@ -4064,9 +4064,18 @@
         {
           "id": "store-check-waits-only-1",
           "title": "finish_task store check reads only waits_for, not item names in the reason",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "only real rates skip the store check",
+          "loadable": true,
+          "loadableAt": "a7b85fb6c16d22a7e2d27da436bb21297db1953f"
+        },
+        {
+          "id": "insert-module-swap-1",
+          "title": "insert_into: full module slots can be swapped for the offered module",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "only real rates skip the store check"
+          "note": "refusal for full module slots names modules and the swap call"
         }
       ]
     },
