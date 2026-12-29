@@ -2271,3 +2271,6 @@
 {"at":"2026-12-29T03:33:52.832Z","item":"go-anyway-narrow-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review fixes 24fe573..6b0932f"}
 {"at":"2026-12-29T03:35:45.584Z","item":"go-anyway-narrow-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"pausing a ship's plan is never refused as a flight to an unproven planet"}
 {"at":"2026-12-29T08:30:59.432Z","item":"gleba-leg-measure-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"measuring Nauvis-Gleba flight on a lab copy"}
+{"at":"2026-12-29T08:52:06.909Z","item":"gleba-leg-measure-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing gleba leg values"}
+{"at":"2026-12-29T08:54:35.427Z","item":"gleba-leg-measure-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: docs, playbook and tests agree with gleba in proven"}
+{"at":"2026-12-29T09:03:09.653Z","item":"stream-black-check-switch-1","phase":"build","agent":"stream-engineer","model":"claude-opus-5-6","note":"switch file that turns the black-feed check off while the control server runs"}
