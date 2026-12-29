@@ -12,7 +12,7 @@ import { beltsAt, centre, DIR_NUM, DIRS, dirOf, laneIn, NOT_CHARTED, opposite, p
 import type { Mend } from './belt-guard.ts';
 import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
 import { besideSaid, endsBeside, KIND } from './base-plan.ts';
-import { readTile } from './pipe-route.ts';
+import { whatStands } from './pipe-route.ts';
 import { buildPlan, IDLE_MS, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
 export const ROUTE_BELT = { name: 'route_belt', version: 8 } as const;
@@ -608,14 +608,12 @@ async function takenSaid(h: Pick<RouteHands, 'bridge' | 'name'>, ground: Ground,
   const free = near.sort((a, b) => far(a) - far(b)).find((p) => !(cellAt(ground, p) & TAKEN) && !(p.x === other.x && p.y === other.y) && !(ground.guarded && inAreas(ground.guarded, centre(p))));
   const nearest = free ? `: the nearest is ${free.x},${free.y}` : '';
   const verb = what === 'first' ? 'start' : 'end';
-  try {
-    const { on, ground: under } = await readTile(h, t);
+  // A failed read comes back as whatStands' own words.
+  return whatStands(h, t, (on, under) => {
     const thing = on ? `${on.name} at ${on.x},${on.y} stands there` : under ? `${under} is there` : undefined;
     return thing ? `${thing}; ${verb} on a free tile beside it${nearest}`
       : `nothing stands there, it is kept free in front of a belt, drill or inserter (nothing may stand there); ${verb} on another tile${nearest}`;
-  } catch (e) {
-    return `what stands there could not be read (${e instanceof Error ? e.message : String(e)}); ${verb} on another tile${nearest}`;
-  }
+  });
 }
 
 export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult> {
