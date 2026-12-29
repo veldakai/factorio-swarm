@@ -2276,3 +2276,5 @@
 {"at":"2026-12-29T09:03:09.653Z","item":"stream-black-check-switch-1","phase":"build","agent":"stream-engineer","model":"claude-opus-5-6","note":"switch file that turns the black-feed check off while the control server runs"}
 {"at":"2026-12-29T09:25:53.118Z","item":"stream-window-list-switch-1","phase":"build","agent":"stream-engineer","model":"claude-opus-5-6","note":"file switches for the window list, the periodic reads and all periodic OBS requests"}
 {"at":"2026-12-29T10:06:05.190Z","item":"stream-no-polling-1","phase":"build","agent":"stream-engineer","model":"claude-opus-5-6","note":"removing timer-driven OBS requests, black check and test switches"}
+{"at":"2026-12-29T10:28:21.499Z","item":"stream-no-polling-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of no-timer OBS control"}
+{"at":"2026-12-29T10:31:27.857Z","item":"stream-no-polling-1","phase":"fix","agent":"stream-engineer","model":"claude-opus-5-6","note":"slow or failed local reads keep the last known answer"}

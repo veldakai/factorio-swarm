@@ -4133,7 +4133,7 @@
           "title": "Stream control: no automatic OBS checks; black check, auto-heal and timer polling removed, window list and state read on events and commands only",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "removing timer-driven OBS requests, black check and test switches"
+          "note": "slow or failed local reads keep the last known answer"
         }
       ]
     },
