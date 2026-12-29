@@ -17,11 +17,12 @@ import type { ResearchView } from '../../rig/src/research.ts';
 import type { Memory, Clock, Recalled } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
 import { lostOfPlants } from './losses.ts';
-import { nestTeam, whyOff } from './losses-nests.ts';
+import { nestNear, nestTeam, whyOff } from './losses-nests.ts';
+import { contentsText, ownBodies } from './bodies.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
-import { allowed, atNest, checkNests, deathBar, nestsFor, noteRefused, outlineTurrets } from './walk-nests.ts';
+import { allowed, atNest, checkNests, deathBar, nestsFor, noteRefused, outlineTurrets, reachText, HELD_TILES, HELD_TURRETS } from './walk-nests.ts';
 import { NEST_TILES, Trips } from './trips.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
@@ -508,6 +509,21 @@ export const LOOK_WALK_MAX_TILES = 250;
 export const WALK_SECONDS = 110;
 
 /**
+ * The nest guard of walk_to for a walk to the body of a dead player: the refusal, or undefined when the way there is open. What the body
+ * holds is told when this agent knows it.
+ */
+async function bodyBar(h: Hands, to: { x: number; y: number }): Promise<string | undefined> {
+  const near = await atNest(h, to);
+  if (!near || !('refuse' in near)) return undefined;
+  const memory = h.looks.memory as unknown as Memory, nest = nestNear(to, nestsFor(h));
+  const body = ownBodies(memory).find((b) => !b.gone && b.surface === memory.surface && Math.hypot(b.x - to.x, b.y - to.y) <= 0.6);
+  const holds = body && contentsText(body.items);
+  const died = /you died/.test(near.refuse) ? ` You died near there lately: it takes ${HELD_TURRETS} loaded turrets within ${HELD_TILES} tiles.` : '';
+  return `not walked to the body at ${to.x}, ${to.y}, it lies in reach of a nest${nest ? `: ${reachText(nest, to)}` : ''}. The body does not vanish (bodies never vanish in this game)${holds ? `, it holds ${holds}` : ''}: `
+    + 'it waits until loaded turrets of ours cover the place or the nest is gone. Calling again or an order does not change that. Next step: go on with your task without it; it stays in your memory of bodies.' + died;
+}
+
+/**
  * A tool that needs its target on screen or in reach: when it fails for that reason (`why`), walk to within reach of the target with
  * the walk primitive (same path finding and timeout), then do the job once more. The result says how far it walked. A walk that fails
  * fails the tool with the walk's reason and where it got to; a target more than maxTiles away is not walked to, unless it is a
@@ -527,6 +543,8 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       const { position: from, body_surface, body_platform } = await h.self();
       const far = Math.hypot(to.x - from.x, to.y - from.y);
       if (far <= WALK_FIRST_TOLERANCE) return first;
+      const bodyRefusal = i.name === BODY ? await bodyBar(h, to) : undefined;
+      if (bodyRefusal) return { ok: false, reason: bodyRefusal, distance: round(far) };
       let refuse: string | undefined;
       const places = (h as PlacedHands).places;
       // A refusal for a nest is only made after a look at the map where it was.
@@ -877,6 +895,12 @@ export const mine: Tool = changing({
     const name = i.name as string, position = { x: i.x as number, y: i.y as number };
     // A plant is looked at first: once mined, how grown it was cannot be read any more.
     const [plant] = PLANT_FRUIT[name] ? await h.nearby(0.6, { center: position, names: [name], limit: 1 }).catch(() => []) : [];
+    // mine walks into reach by itself: to a body only where walk_to would go.
+    if (name === BODY) {
+      const me = (await h.self()).position;
+      const bar = Math.hypot(position.x - me.x, position.y - me.y) > WALK_FIRST_TOLERANCE ? await bodyBar(h, position) : undefined;
+      if (bar) return { ok: false, reason: bar };
+    }
     const r = await h.mine({ name, position });
     return plant?.grown === undefined ? r : { ...r, grown_percent: plant.grown };
   }),

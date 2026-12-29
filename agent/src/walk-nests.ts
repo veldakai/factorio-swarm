@@ -40,7 +40,7 @@ const diedText = (died: ReturnType<typeof diedNear>): string => {
   const last = Math.round((Date.now() - Math.max(...died.map((d) => d.at))) / 60_000);
   return `you died ${died.length === 1 ? 'once' : `${died.length} times`} near there, last ${last} min ago, so calling again does not pass: place gun or laser turrets step by step from outside the nest's reach, or ask for a new set on the board (bodies do not vanish in this game)`;
 };
-const reachText = (nest: Nest, to: Pos) => `a ${label(nest)} at ${at(nest)} is ${Math.round(dist(nest, to))} tiles from ${at(to)}`;
+export const reachText = (nest: Nest, to: Pos) => `a ${label(nest)} at ${at(nest)} is ${Math.round(dist(nest, to))} tiles from ${at(to)}`;
 const diedRefusal = (nest: Nest, to: Pos, died: ReturnType<typeof diedNear>) => `not walked there, it lies in reach of a nest: ${reachText(nest, to)}, and ${diedText(died)}`;
 
 /** A nest's place is open: no late death of this agent holds it, and turrets of ours cover it. */

@@ -49,15 +49,15 @@ test('a body on another planet is named when none here holds the rest, and where
 
 test('a nest known near the body is told, at 50 tiles and not beyond', () => {
   const say = (x: number, worm = false) => bodiesHolding([{ ...OLDER, x: 0, y: 0 }], { lacking: { 'cannon-shell': 5 }, from: { x: 0, y: 9 }, here: 'nauvis', tick: NOW, nests: () => [{ x: 400, y: 0, worm: true }, { x, y: 0, worm }] }).text;
-  assert.match(say(NEST_TILES), /; careful: a biter nest 50 tiles from it\)$/);
-  assert.match(say(22.4, true), /; careful: a worm 22 tiles from it\)$/);
+  assert.match(say(NEST_TILES), /; careful: a biter nest 50 tiles from it, fetch it only when the way and the place are open, else leave it\)$/);
+  assert.match(say(22.4, true), /; careful: a worm 22 tiles from it, fetch it only when the way and the place are open, else leave it\)$/);
   assert.doesNotMatch(say(NEST_TILES + 0.1), /careful/);
 });
 
 test('a safe body with nearly all comes before a full one beside a nest, also when it is farther', () => {
   const near = { ...NEWER, x: 0, y: 210, items: { 'gun-turret': 40 } }, safe = { ...NEWER, x: 300, y: 200, items: { 'gun-turret': 39 } };
   const o = { lacking: { 'gun-turret': 40 }, from: me.position, here: 'nauvis', tick: NOW, agent: 'mira', nests: () => [{ x: 0, y: 230, worm: false }] };
-  assert.equal(bodiesHolding([near, safe], o).text, 'your body at 300, 200 on nauvis: 39 gun-turret (300 tiles from you, died 2 min ago); your body at 0, 210 on nauvis: 40 gun-turret (10 tiles from you, died 2 min ago; careful: a biter nest 20 tiles from it)');
+  assert.equal(bodiesHolding([near, safe], o).text, 'your body at 300, 200 on nauvis: 39 gun-turret (300 tiles from you, died 2 min ago); your body at 0, 210 on nauvis: 40 gun-turret (10 tiles from you, died 2 min ago; careful: a biter nest 20 tiles from it, fetch it only when the way and the place are open, else leave it)');
   assert.match(bodiesHolding([near, { ...safe, surface: 'vulcanus' }], o).text, /^your body at 0, 210 on nauvis/, 'the own planet comes first all the same');
   const only = bodiesHolding([near, { ...safe, surface: 'vulcanus' }, safe], { ...o, safe: true });
   assert.deepEqual([only.text, only.enough], ['your body at 300, 200 on nauvis: 39 gun-turret (300 tiles from you, died 2 min ago)', false]);
@@ -65,7 +65,7 @@ test('a safe body with nearly all comes before a full one beside a nest, also wh
 
 test('two deaths near each other are a warning with no nest known, the emptied one counted, at 30 tiles and not beyond nor on another planet', () => {
   const say = (other: Partial<DeadBody>) => bodiesHolding([NEWER, { ...EMPTIED, x: NEWER.x, y: NEWER.y + 3, ...other }], { lacking: { 'gun-turret': 40 }, from: me.position, here: 'nauvis', tick: NOW, agent: 'mira' }).text;
-  assert.equal(say({}), 'your body at 15.5, 193.1 on nauvis: 45 gun-turret (17 tiles from you, died 2 min ago; careful: 2 deaths near it)');
+  assert.equal(say({}), 'your body at 15.5, 193.1 on nauvis: 45 gun-turret (17 tiles from you, died 2 min ago; careful: 2 deaths near it, fetch it only when the way and the place are open, else leave it)');
   assert.match(say({ x: NEWER.x + DEATHS_TILES, y: NEWER.y }), /careful/);
   for (const far of [{ x: NEWER.x + DEATHS_TILES + 0.1, y: NEWER.y }, { surface: 'vulcanus' }]) assert.doesNotMatch(say(far), /careful/);
 });
@@ -116,7 +116,7 @@ test('a mate knows a body from the board, on every surface, with its nest there;
   await teamBodies(board, 'mira', mira, NOW);
   f.memory.moveTo('vulcanus');
   const need = async () => (await namesChests(tool('craft', () => ({ ok: false, reason: 'x', missing: { 'cannon-shell': 5 } })), { board: juno, agent: 'juno' }).get('craft')!.run(f.hands, {}) as { reason: string }).reason;
-  assert.match(await need(), /: mira's body at -323\.4, 298\.2 on nauvis: 50 cannon-shell \(you are on vulcanus, died 26 min ago; careful: a biter nest 30 tiles from it\)$/);
+  assert.match(await need(), /: mira's body at -323\.4, 298\.2 on nauvis: 50 cannon-shell \(you are on vulcanus, died 26 min ago; careful: a biter nest 30 tiles from it, fetch it only when the way and the place are open, else leave it\)$/);
   f.memory.moveTo('nauvis');
   juno.surface = 'nauvis';
   const take = (i: object, r: object) => namesChests(tool('take_from', () => r), { board: juno, agent: 'juno' }).get('take_from')!.run(f.hands, { name: BODY, x: -323.4, y: 298, count: 0, ...i });

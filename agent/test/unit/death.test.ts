@@ -243,6 +243,9 @@ test('a body in reach of a nest is not to be fetched on foot; the death is kept 
   const line = deathLine(fact, 160);
   assert.match(line, /in reach of a spawner at -280, 73: do not fetch it on foot/);
   assert.doesNotMatch(line, /take_from/);
+  assert.match(line, /leave it until loaded turrets of ours cover the place or the nest is gone/);
+  const { nest: _, ...open } = fact;
+  assert.match(deathLine(open, 160), /fetch it only when the way and the place are open \(no nest in reach without loaded turrets of ours\), else leave it, bodies do not vanish\. When open, call take_from/);
   const w = sim(), { memory, watch } = watchOf(w, (() => { const m = biters(); m.remember('threats', 'me', { nests: [{ x: 30, y: -60, worm: false }] }, { tick: 50, wall: 0 }); return m; })());
   await watch.probe();
   w.die();

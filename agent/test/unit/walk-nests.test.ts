@@ -13,7 +13,8 @@ import { noteWorms } from '../../../rig/src/refuge.ts';
 import { Board, type LossBook } from '../../src/board.ts';
 import { DEATH_KIND, FOES_KIND } from '../../src/death.ts';
 import { DEATH_FULL_MS, DEATH_MS, DEATH_TILES, deathTiles, knownNests, nestNear, TeamNests, useNests, type Nest } from '../../src/losses-nests.ts';
-import { walkingFirst, walkTo, type Hands, type Tool } from '../../src/tools.ts';
+import { rememberBody } from '../../src/bodies.ts';
+import { mine, walkingFirst, walkTo, type Hands, type Tool } from '../../src/tools.ts';
 import { allowed, LOOK_AGAIN_TICKS, useWalkNests } from '../../src/walk-nests.ts';
 
 type P = { x: number; y: number };
@@ -462,9 +463,34 @@ test('after a death by the nest take_from on the body does not walk there, also 
   const tool = walkingFirst({ name: 'take_from', description: '', input_schema: {} as never, run: async () => ({ ok: false, reason: 'out of reach' }) } as unknown as Tool, 'out of reach');
   for (let i = 0; i < 2; i++) {
     const r = await tool.run(w.p as Hands, { name: 'character-corpse', ...BODY }) as any;
-    assert.match(r.reason, /^not walked there, it lies in reach of a nest: .*you died once near there, last 5 min ago, so calling again does not pass/);
+    assert.match(r.reason, /^not walked to the body at -288, 38, it lies in reach of a nest: .*You died near there lately: it takes 4 loaded turrets within 30 tiles\.$/);
   }
   assert.equal(w.legs.length, 0);
+  w.end();
+});
+
+const outOfReach = { name: 'take_from', description: '', input_schema: {} as never, run: async () => ({ ok: false, reason: 'out of reach' }) } as unknown as Tool;
+
+test('a body inside a nest\'s reach is not walked to by take_from: the refusal says what it holds and what to do', async () => {
+  const w = world({ nests: [AT_NEST], from: { x: -200, y: 0 } });
+  w.memory.remember('threats', 'me', { lines: [], radius: 320, nests: [AT_NEST] }, { tick: 50, wall: 0 });
+  rememberBody(w.memory, { ...BODY, surface: w.memory.surface, items: { 'laser-turret': 7 }, tick: 900 });
+  const r = await walkingFirst(outOfReach, 'out of reach').run(w.p as Hands, { name: 'character-corpse', ...BODY }) as any;
+  assert.equal(r.reason, 'not walked to the body at -288, 38, it lies in reach of a nest: a spawner at -280, 73 is 36 tiles from -288, 38. The body does not vanish (bodies never vanish in this game), it holds 7 laser-turret: '
+    + 'it waits until loaded turrets of ours cover the place or the nest is gone. Calling again or an order does not change that. Next step: go on with your task without it; it stays in your memory of bodies.');
+  w.p.looks.changed = () => {};
+  const m = await mine.run(w.p as Hands, { name: 'character-corpse', ...BODY }) as any;
+  assert.equal(m.reason, r.reason, 'mine walks by itself: the same guard');
+  assert.equal(w.legs.length, 0);
+  w.end();
+});
+
+test('a loaded turret of ours over the body opens the walk to it', async () => {
+  const w = world({ nests: [AT_NEST], from: { x: -200, y: 0 } });
+  w.memory.remember('threats', 'me', { lines: [], radius: 320, nests: [AT_NEST] }, { tick: 50, wall: 0 });
+  await w.board.turretLooks('mira', [{ x: BODY.x, y: BODY.y - 10, ammo: 10, tick: 1 }]);
+  await walkingFirst(outOfReach, 'out of reach').run(w.p as Hands, { name: 'character-corpse', ...BODY });
+  assert.ok(w.legs.length > 0);
   w.end();
 });
 

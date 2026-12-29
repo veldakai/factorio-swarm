@@ -146,7 +146,7 @@ export function bodiesHolding(list: DeadBody[], o: BodyQuestion): { text: string
   const text = out.map((b) => {
     const here = b.surface === o.here, whose = b.by === undefined ? 'a body' : b.by === o.agent ? 'your body' : `${b.by}'s body`;
     return `${whose} at ${round(b.x)}, ${round(b.y)} on ${b.surface}: ${Object.keys(o.lacking).filter((i) => b.items[i]).map((i) => `${b.items[i]} ${i}`).join(' and ')} `
-      + `(${here ? `${Math.round(off(b, o.from))} tiles from you` : `you are on ${o.here}`}, ${b.died === undefined ? `seen ${ago((o.tick - b.tick) * 1000 / 60)}` : `died ${ago((o.tick - b.died) * 1000 / 60)}`}${careful.get(b) ? `; careful: ${careful.get(b)}` : ''})`;
+      + `(${here ? `${Math.round(off(b, o.from))} tiles from you` : `you are on ${o.here}`}, ${b.died === undefined ? `seen ${ago((o.tick - b.tick) * 1000 / 60)}` : `died ${ago((o.tick - b.died) * 1000 / 60)}`}${careful.get(b) ? `; careful: ${careful.get(b)}, fetch it only when the way and the place are open, else leave it` : ''})`;
   }).join('; ');
   return { text, enough: out.length > 0 && Object.values(open).every((n) => n === 0) };
 }
