@@ -3965,7 +3965,7 @@
           "title": "platform_go: the tuned-waits refusal gives the exact next call; times in UTC",
           "state": "doing",
           "changed": "2026-12-29",
-          "note": "tuned-waits refusal names the next call; UTC times"
+          "note": "reviewing ea175dc..8b84f1e platform_go texts"
         }
       ]
     },
