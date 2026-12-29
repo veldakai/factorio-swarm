@@ -230,6 +230,13 @@ test('the line is true and safe: no chest for power and fluids, nests for the co
   assert.match(line(need({ what: 'steel-plate' }), { madeOn }), /else make it/);
 });
 
+test('a place to be cleared needs a clearing word at its spot, never coordinates alone', () => {
+  const seen = 'body at -169,186 (gone); clear -165,100 only if someone sees a nest there';
+  assert.deepEqual(readWaitsFor(seen), { kind: 'place', what: '-165, 100' });
+  for (const s of ['the body at -169,186 to reappear (it is not there now)', 'chest at 10,20 is empty', 'ship over 10,20', 'at 10,20 the belt is empty', 'the area at 10,20 is clear', 'no free slot in the chest at 10,20']) assert.equal(readWaitsFor(s)!.kind, 'other', s);
+  for (const s of ['clear 10,20', 'free 10,20', 'remove the belt at 10,20', '10,20 to be cleared', 'the place at 10, 20 to be cleared', 'chest at 1,2 empty, clear 10,20']) assert.deepEqual(readWaitsFor(s), { kind: 'place', what: '10, 20' }, s);
+});
+
 test('a technology is read by the names the game has', () => {
   for (const s of ['research of rocket-silo to finish', 'rocket-silo research to finish', 'Research: rocket silo', 'rocket-silo to be researched.']) assert.deepEqual(readWaitsFor(s), { kind: 'technology', what: 'rocket-silo' }, s);
   assert.deepEqual(readWaitsFor('technology automation 2'), { kind: 'technology', what: 'automation-2' }, 'the longest name');

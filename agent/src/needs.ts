@@ -77,6 +77,28 @@ const OWN = 'If a human player built it, say so and ask; otherwise take up, move
 const BUILT_TILES = 4;
 /** finish_task is not refused in so many of a task's last steps: it would end with no report. */
 const LAST_STEPS = 2;
+/** A bare name of something built, as an answer to what stands there: "transport-belt", "a steel chest". */
+const bareBuilt = (text: string): string | undefined => {
+  const name = text.replace(/^(?:a|an|the) /i, '').replace(/\.$/, '').toLowerCase();
+  if (!new RegExp(`^(?:[a-z0-9]+[- ])*(?:${ENTITIES})$`).test(name)) return undefined;
+  return !name.includes(' ') || [...namedItems(name, RAW).keys()].some((i) => spaced(i) === name.replace(/-/g, ' ').replace(/s$/, '')) ? name : undefined;
+};
+
+/** A word for clearing before the spot it is about ("clear 10,20", "remove the belt at 10,20"); "is clear" and "free slot" name no such thing. */
+const CLEAR_BEFORE = /(?<!\b(?:is|was|are|were) )\b(?:clear(?:ed|ing)?|remov(?:e|ed|ing|al)|free(?:ing)?(?=\s*$|\s+(?:up|the)\b))\b/i;
+/** And after it ("10,20 to be cleared"); what "was cleared" or "is removed" waits for nothing. */
+const CLEAR_AFTER = /\bto be (?:cleared|freed|removed|clear|free)\b|\bneeds? (?:clearing|removal|removing|freeing)\b|(?<!\b(?:is|was|are|were|been) )\bcleared\b/i;
+const CLAUSE = /[;!?]|[.,](?=\s)/;
+/** The first spot a clearing word of its own clause is bound to; other spots only say where something is. */
+function placeToClear(said: string): string | undefined {
+  const spots = [...said.matchAll(new RegExp(PLACE, 'g'))];
+  const found = spots.find((m, i) => {
+    const prev = spots[i - 1], before = said.slice(prev ? prev.index + prev[0].length : 0, m.index);
+    const after = said.slice(m.index + m[0].length, spots[i + 1]?.index);
+    return CLEAR_BEFORE.test(before.split(CLAUSE).at(-1)!) || CLEAR_AFTER.test(after.split(CLAUSE)[0]!);
+  });
+  return found && `${found[1]}, ${found[2]}`;
+}
 const spotsIn = (text: string): Pos[] => [...placesIn(text), ...[...text.matchAll(Y_NEAR_X)].map((m) => ({ x: Number(m[2]), y: Number(m[1]) }))];
 
 /**
@@ -85,8 +107,18 @@ const spotsIn = (text: string): Pos[] => [...placesIn(text), ...[...text.matchAl
  */
 export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegistry; named: (claim: FinishClaim) => Claimed } {
   let used = 0, refused = false, built = '', own = false;
+  /** The spots of the question what stands there, until the next finish_task; and that call's answer by a bare name, as it is kept. */
+  let asked = '', answer: Pick<Claimed, 'waits_for' | 'reason'> | undefined;
   const check = (h: Hands, i: Record<string, unknown>): string | undefined => {
-    const waits = String(i.waits_for ?? '').replace(/"/g, '').trim(), reason = String(i.reason ?? '').trim();
+    let waits = String(i.waits_for ?? '').replace(/"/g, '').trim(), reason = String(i.reason ?? '').trim();
+    const thing = asked && i.status === 'blocked' ? bareBuilt(waits) : undefined;
+    answer = undefined;
+    if (thing) { // the thing standing there, not an item to get
+      waits = `clear ${asked}`;
+      reason = `Standing there: ${thing}. ${reason}`;
+      answer = { waits_for: waits, reason };
+    }
+    asked = '';
     built = '';
     own = false;
     const clear = /^(?:the )?clear\b/i.test(waits);
@@ -110,7 +142,8 @@ export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegist
     }
     if (refused || used > maxSteps - LAST_STEPS) return undefined;
     refused = true;
-    if (ask) return `not ended: keep waits_for as "clear ${spots.slice(0, 3).map((p) => `${p.x},${p.y}`).join(' and ')}", name in reason what stands there, then call finish_task again.`;
+    if (ask) asked = spots.slice(0, 3).map((p) => `${p.x},${p.y}`).join(' and ');
+    if (ask) return `not ended: keep waits_for as "clear ${asked}", name in reason what stands there, then call finish_task again.`;
     return `not ended: nobody else is on record ${at}. ${OWN}`;
   };
   const tools = Object.create(reg) as ToolRegistry; // the registry itself, its specs as they are; only running passes through here
@@ -122,13 +155,16 @@ export function okGate(reg: ToolRegistry, maxSteps: number): { tools: ToolRegist
       return no ? { ok: false, reason: no } : tool.run(h, i, ...rest);
     } };
   };
-  return { tools, named: (claim) => (built ? { ...claim, reason: `Built there by ${built}. ${claim.reason}` } : own ? { ...claim, own } : claim) };
+  return { tools, named: (said) => {
+    const claim = answer ? { ...said, ...answer } : said;
+    return built ? { ...claim, reason: `Built there by ${built}. ${claim.reason}` } : own ? { ...claim, own } : claim;
+  } };
 }
 
 /** Anybody else who could be named as the one to give an ok. */
 const others = (places: PlacedHands['places']): RegExp => new RegExp(`\\b(?:${['lead', 'owner', ...(places?.builders?.([], 0).team ?? [])].join('|')})\\b`, 'i');
 
-/** What waits_for names: a technology, a place, or the first item with the number beside it. Undefined when it is empty. */
+/** What waits_for names: a technology, a place to be cleared (never from coordinates alone), or the first item with the number beside it. Undefined when it is empty. */
 export function readWaitsFor(text: string): Wanted | undefined {
   const said = text.replace(/\s+/g, ' ').trim();
   if (!said || /^(?:none|nothing|no|-|n\/a)\.?$/i.test(said)) return undefined;
@@ -138,15 +174,15 @@ export function readWaitsFor(text: string): Wanted | undefined {
     if (name && !new RegExp(` \\d+ (?:more )?${spaced(name)} `).test(t)) return { kind: 'technology', what: name };
     if (!/ \d+ [a-z]/.test(t)) return { kind: 'other', what: cut(said, TEXT_CHARS) }; // "research 50 automation-science-pack" waits for packs
   }
-  const place = PLACE.exec(said);
-  if (place && /^(?:the )?(?:clear|place|area|nests?)\b/i.test(said)) return { kind: 'place', what: `${place[1]}, ${place[2]}` };
+  const place = placeToClear(said);
+  if (place && /^(?:the )?(?:clear|free|remove|place|area|nests?)\b/i.test(said)) return { kind: 'place', what: place };
   for (const part of said.replace(PLACE, ' ').split(/[,;]| and /)) {
     const t = plain(part), item = [...namedItems(part, RAW).keys()].sort((a, b) => t.indexOf(` ${spaced(a)}`) - t.indexOf(` ${spaced(b)}`))[0];
     if (!item) continue;
     const n = new RegExp(` (?:(\\d+) (?:more )?)?${spaced(item)}s?(?: x?(\\d+))? `).exec(t), count = Number(n?.[1] ?? n?.[2] ?? 0);
     return { kind: 'item', what: item, ...(count ? { count } : {}) };
   }
-  return place ? { kind: 'place', what: `${place[1]}, ${place[2]}` } : { kind: 'other', what: cut(said, TEXT_CHARS) };
+  return place ? { kind: 'place', what: place } : { kind: 'other', what: cut(said, TEXT_CHARS) };
 }
 
 /** What a blocked task waits for: its waits_for, else what its reason says is lacking; of several items the one named before. */

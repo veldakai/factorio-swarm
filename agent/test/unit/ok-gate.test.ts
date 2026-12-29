@@ -114,6 +114,18 @@ test('nothing named: asked once what stands there, and the claim is not the own 
   assert.equal((r.claim as { own?: boolean }).own, undefined);
 });
 
+test('a bare built name right after the question is the thing standing there, not an item to get', async () => {
+  const know: Known = { bag: new Map(), chests: [], researched: [], now: 1000 };
+  const r = await finish(claim('clear 10,20', 'I cannot get past.'), undefined, claim('transport-belt', 'I cannot get past.'));
+  assert.equal(r.tries, 2);
+  const need = needRule(r.claim, 'x', know)(undefined, 1000).need!;
+  assert.deepEqual([need.kind, need.what, need.own], ['place', '10, 20', true]);
+  assert.match(r.claim.reason, /^Standing there: transport-belt\. /);
+  const counted = await finish(claim('clear 10,20', 'I cannot get past.'), undefined, claim('100 transport-belt'));
+  assert.equal(counted.claim.waits_for, '100 transport-belt');
+  assert.equal((await finish(claim('transport-belt'))).claim.waits_for, 'transport-belt', 'nothing was asked');
+});
+
 /** A task whose first call is asked what stands there, and whose second call names it in reason. */
 const answered = (reason: string) => finish(claim('clear 10,20', 'I cannot get past.'), undefined, claim('clear 10,20', reason));
 
