@@ -4117,9 +4117,16 @@
         {
           "id": "stream-black-check-switch-1",
           "title": "Stream control: a file switch turns the black-feed screenshot check off and on without a restart (to test the OBS memory leak)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-29",
           "note": "switch file that turns the black-feed check off while the control server runs"
+        },
+        {
+          "id": "stream-window-list-switch-1",
+          "title": "Stream control: a file switch turns the window-list polling off and on without a restart (OBS memory leak test, second suspect)",
+          "state": "doing",
+          "changed": "2026-12-29",
+          "note": "file switches for the window list, the periodic reads and all periodic OBS requests"
         }
       ]
     },
