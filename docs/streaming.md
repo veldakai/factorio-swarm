@@ -334,6 +334,9 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
 - **A feed that stays black** is healed by default (`autoHeal`): after 8 s black the engine makes a fresh input with the next generation in the name
   (`feed:NAME@WINDOW.1`, `.2`, ...) and removes the old one; at most 5 per window, 10 s apart (logged on stderr). `swarm stream rebind NAME` does the same on request.
   While the file `runtime/stream/black-check-off` exists no feed is looked at or healed (no screenshot requests; for tests on OBS, noticed within 4 s, `status` says so).
+  While `runtime/stream/window-list-off` exists OBS is not asked for its window list: running games keep their capture, a restarted game shows its card, and so do Code and Grafana, because no title is checked.
+  While `runtime/stream/reads-off` exists the reads every 4 s (video, profile, collection, outputs) and the reconcile every 10 s are left out; a changed layout, agent or window is still followed.
+  While `runtime/stream/quiet` exists no periodic request goes to OBS at all (the three above together, and changed agents or windows wait for a command such as `swarm stream apply`); a new connection is still set up once.
   `swarm stream check` shows "capture restarted N times". `remove` of a feed OBS no longer has is done, not an error.
 - The addresses of the overlay pages change with every start of the control server, so OBS loads them again after a restart: labels are gone for a moment then.
 - OBS Studio Mode is not handled: scene switches go to the program output directly.

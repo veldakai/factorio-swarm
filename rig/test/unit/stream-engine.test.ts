@@ -13,7 +13,7 @@ import { sceneModel } from './fake-scenes.ts';
 
 const until = async (what: string, f: () => boolean, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return; await new Promise((r) => setTimeout(r, 20)); } throw new Error('timed out: ' + what); };
 
-async function rig(over: { shot?: (input: string) => string | undefined; engine?: object; windows?: () => Record<string, number>; agents?: () => string[]; layout?: object } = {}) {
+async function rig(over: { /** more windows in OBS's list */ list?: { itemName: string; itemValue: number }[]; shot?: (input: string) => string | undefined; engine?: object; windows?: () => Record<string, number>; agents?: () => string[]; layout?: object } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-'));
   const layoutPath = path.join(dir, 'layout.json');
   if (over.layout) fs.writeFileSync(layoutPath, JSON.stringify({ ...DEFAULT_LAYOUT, ...over.layout }));
@@ -31,7 +31,7 @@ async function rig(over: { shot?: (input: string) => string | undefined; engine?
       case 'GetReplayBufferStatus': throw { code: 604, comment: 'not available' };
       case 'GetCurrentProgramScene': return { currentProgramSceneName: program };
       case 'SetCurrentProgramScene': program = d.sceneName; return {};
-      case 'GetInputPropertiesListPropertyItems': return { propertyItems: Object.values(wins()).map((v) => ({ itemName: '[Factorio] Factorio: Space Age', itemValue: v })) };
+      case 'GetInputPropertiesListPropertyItems': return { propertyItems: [...Object.values(wins()).map((v) => ({ itemName: '[Factorio] Factorio: Space Age', itemValue: v })), ...(over.list ?? [])] };
       case 'GetSourceScreenshot': { const s = over.shot?.(d.sourceName); if (s) return { imageData: s }; throw { code: 702, comment: 'no picture in the test' }; }
       default: return base(t, d);
     }
@@ -260,6 +260,85 @@ test('engine: while blackOff is true no screenshot of a feed is asked for, an ol
     off = false;
     await until('looked at again', () => shots() > n && mira() === 'black');
     assert.doesNotMatch(await status(), /black check/);
+  } finally { await r.stop(); }
+});
+
+// ----- the switches for tests on OBS: what is sent while nothing happens -----
+const LIST = ['GetInputPropertiesListPropertyItems'], SHOTS = ['GetSourceScreenshot'];
+const READS = ['GetVideoSettings', 'GetProfileList', 'GetSceneCollectionList', 'GetStreamStatus', 'GetRecordStatus', 'GetVirtualCamStatus', 'GetReplayBufferStatus'];
+const RECONCILE = ['GetSceneList', 'GetInputList', 'GetSceneItemList', 'GetInputSettings'];
+const STEADY = [...LIST, ...SHOTS, ...READS, ...RECONCILE].sort();
+type Switch = 'blackOff' | 'windowListOff' | 'readsOff' | 'quiet';
+const pause = (ms: number) => new Promise((x) => setTimeout(x, ms));
+/** The engine's clock runs 20 times as fast, so 1.2 s here hold 24 s of its loop: every interval passes at least twice. Code is on air, so the fast reads of the titles run too. */
+async function switchRig(on: Set<Switch>, over: object = {}) {
+  const t0 = Date.now();
+  const asked = (s: Switch) => () => on.has(s);
+  const r = await rig({ shot: () => LIT, list: [{ itemName: '[Code] README.md — factorio-swarm', itemValue: 70 }], ...over,
+    engine: { tickMs: 20, codeEveryMs: 25, autoHeal: false, now: () => t0 + (Date.now() - t0) * 20, blackOff: asked('blackOff'), windowListOff: asked('windowListOff'), readsOff: asked('readsOff'), quiet: asked('quiet') } });
+  const sent = async (ms = 1200) => { const n = r.obs.requests.length; await pause(ms); return [...new Set(r.obs.requests.slice(n).map((x) => x.type))].sort(); };
+  const codeShown = () => (r.m.scenes.get('Code') ?? []).some((x) => x.source.startsWith('feed:Code@') && x.enabled);
+  return { ...r, sent, codeShown, status: async () => (await r.engine.run({ cmd: 'status' })).message };
+}
+
+for (const [name, stops, line] of [
+  ['blackOff', SHOTS, /^black check  OFF \(runtime\/stream\/black-check-off exists\)$/m],
+  ['windowListOff', LIST, /^window list  OFF \(runtime\/stream\/window-list-off exists\)$/m],
+  ['readsOff', [...READS, ...RECONCILE], /^reads        OFF \(runtime\/stream\/reads-off exists\)$/m],
+  ['quiet', STEADY, /^quiet        ON: no periodic request to OBS \(runtime\/stream\/quiet exists\)$/m],
+] as [Switch, string[], RegExp][]) test(`engine: ${name} stops exactly its periodic requests, status says so, and they come back`, async () => {
+  const on = new Set<Switch>();
+  const r = await switchRig(on);
+  try {
+    await until('built', () => creates(r, 'feed:mira@12') === 1);
+    assert.ok((await r.engine.run({ cmd: 'code' })).ok);
+    assert.equal(r.codeShown(), true);
+    assert.deepEqual(await r.sent(), STEADY, 'without a switch: every periodic request, and nothing else');
+    assert.doesNotMatch(await r.status(), line);
+    on.add(name);
+    assert.match(await r.status(), line);
+    await pause(300); // what was on its way, and the desktop window that is hidden
+    assert.deepEqual(await r.sent(), STEADY.filter((t) => !stops.includes(t)));
+    assert.deepEqual(r.engine.state().feeds.filter((f) => f.kind === 'agent').map((f) => [f.name, f.state]), [['mira', 'live'], ['kit', 'live']], 'the games keep their windows');
+    const untitled = stops.includes(LIST[0]);
+    assert.equal(r.codeShown(), !untitled, 'no title is read: the VS Code window may not stay up');
+    if (untitled) assert.match(await r.status(), /^code     HIDDEN   the window list is switched off/m);
+    on.clear();
+    await until('the window is back', () => r.codeShown());
+    await pause(300);
+    assert.deepEqual(await r.sent(), STEADY);
+  } finally { await r.stop(); }
+});
+
+test('engine: while quiet a changed agent list sends nothing, commands still work and are followed by silence', async () => {
+  const on = new Set<Switch>();
+  let agents = ['mira', 'kit'];
+  const r = await switchRig(on, { agents: () => agents });
+  try {
+    await until('built', () => creates(r, 'feed:kit@13') === 1);
+    on.add('quiet');
+    await pause(300);
+    agents = ['mira'];
+    assert.deepEqual(await r.sent(400), []);
+    assert.ok(r.m.inputs.has('feed:kit@13'));
+    assert.match((await r.engine.run({ cmd: 'apply' })).message, /^applied/);
+    assert.ok(!r.m.inputs.has('feed:kit@13'));
+    assert.ok((await r.engine.run({ cmd: 'focus', arg: 'mira' })).ok);
+    assert.equal(r.program(), 'Focus');
+    assert.ok((await r.engine.run({ cmd: 'code' })).ok);
+    assert.deepEqual([r.program(), r.codeShown()], ['Code', false], 'the card, because the title is not read');
+    await pause(300);
+    assert.deepEqual(await r.sent(), []);
+  } finally { await r.stop(); }
+});
+
+test('engine: a start while quiet still builds the scenes with the games once, then sends nothing', async () => {
+  const r = await switchRig(new Set<Switch>(['quiet']));
+  try {
+    await until('built', () => creates(r, 'feed:mira@12') === 1 && creates(r, 'feed:kit@13') === 1);
+    assert.equal(r.engine.state().obs.profile, 'Factorio Swarm');
+    await pause(400);
+    assert.deepEqual(await r.sent(), []);
   } finally { await r.stop(); }
 });
 
