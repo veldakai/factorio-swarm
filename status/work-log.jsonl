@@ -2346,3 +2346,5 @@
 {"at":"2026-12-29T23:20:00.449Z","item":"rest-by-waits-for-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round"}
 {"at":"2026-12-29T23:28:41.984Z","item":"store-check-waits-only-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"store check refuses only for the waited-for item"}
 {"at":"2026-12-29T23:33:38.204Z","item":"store-check-waits-only-1","phase":"blocked","note":"namesStore already follows waits_for (tests landed); the fault is in agent/src/store-check.ts, outside the brief"}
+{"at":"2026-12-29T23:39:17.494Z","item":"store-check-waits-only-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing waits_for-only store check"}
+{"at":"2026-12-29T23:40:14.853Z","item":"store-check-waits-only-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"only real rates skip the store check"}
