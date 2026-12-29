@@ -1,5 +1,5 @@
 // platform_go as a model calls it: loose arguments reach the routine, a wrong stop changes nothing.
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { goTool, stopRows } from '../../src/go-tool.ts';
 import { loadPlaybook } from '../../src/playbooks.ts';
@@ -8,10 +8,41 @@ import { validateInput } from '../../src/tools.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board } from '../../src/board.ts';
+import { Board, HUMAN_PREFIX } from '../../src/board.ts';
 import { useNests } from '../../src/losses-nests.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { shipWaitTool } from '../../src/ship-wait-tool.ts';
+
+/** Hands of an agent whose open order from the lead reads so; none without a text. */
+async function handsUnder(t: TestContext, order?: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'order-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const board = new Board(dir), memory = new Memory();
+  useNests(memory, board, 'mira');
+  if (order) assert.equal((await board.postHuman(HUMAN_PREFIX + 'lead', 'mira', [order])).ok, true);
+  return { looks: { memory, changed: () => {} } } as never;
+}
+const ANYWAY = { platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 600, dry_run: false, go_anyway: true };
+
+test('go_anyway without an order that asks for it is refused and nothing reaches the routine', async (t) => {
+  let calls = 0;
+  const tool = goTool(undefined, (async () => { calls++; return { ok: true }; }) as never);
+  for (const order of [undefined, 'Fly Nirahiel to gleba and back.', 'Fly to gleba. Never go_anyway.', "Fly to gleba, don't go anyway."]) {
+    const r = await tool.run(await handsUnder(t, order), ANYWAY);
+    assert.equal(r.ok, false, order);
+    assert.match(String(r.reason), /the override needs an order .* asks for it.*wait until the ship holds.*ask the lead on the board/);
+  }
+  assert.equal((await tool.run({ looks: { changed: () => {} } } as never, ANYWAY)).ok, false);
+  assert.equal(calls, 0);
+  assert.match(String((tool.input_schema.properties.go_anyway as { description?: string }).description), /only when your current order/);
+});
+
+test('go_anyway with an order that asks for it is handed on as before', async (t) => {
+  const got: unknown[] = [];
+  const tool = goTool(undefined, (async (_h: unknown, o: { goAnyway?: boolean }) => { got.push(o.goAnyway); return { ok: true }; }) as never);
+  for (const order of ['Send Nirahiel home with go_anyway.', 'The pad is stuck: Go Anyway this once.']) assert.equal((await tool.run(await handsUnder(t, order), ANYWAY)).ok, true);
+  assert.deepEqual(got, [true, true]);
+});
 
 test('ship_wait notes a change that did not finish: half-way or left paused', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'half-'));
@@ -73,13 +104,14 @@ test('the arguments reach the routine; the remembered looks of the map go stale;
   assert.equal(got.length, 2);
 });
 
-test('go_anyway is handed on only when it is true, as text too', async () => {
+test('go_anyway is handed on only when it is true, as text too', async (tc) => {
+  const hands = await handsUnder(tc, 'go_anyway');
   const got: { goAnyway?: boolean }[] = [];
   const t = goTool(undefined, (async (_h: unknown, o: { goAnyway?: boolean }) => { got.push(o); return { ok: true }; }) as never);
   for (const go_anyway of [true, 'true', false, '']) {
     const input = { platform: '', stops: [{ planet: 'fulgora' }], start: true, min_magazines: 0, dry_run: false, go_anyway };
     assert.equal(validateInput(t.input_schema, input), null);
-    await t.run({ looks: { changed: () => {} } } as never, input);
+    await t.run(hands, input);
   }
   assert.deepEqual(got.map((o) => o.goAnyway), [true, true, undefined, undefined]);
 });
@@ -94,12 +126,13 @@ test('replace_schedule is in the schema and handed on only when it is true', asy
   assert.deepEqual(got.map((o) => o.replaceSchedule), [true, true, undefined, undefined]);
 });
 
-test('turn_round is handed on only when it is true; a call without it is valid; its text names the cost, and go_anyway turns nothing', async () => {
+test('turn_round is handed on only when it is true; a call without it is valid; its text names the cost, and go_anyway turns nothing', async (tc) => {
+  const hands = await handsUnder(tc, 'go_anyway');
   const got: { turnRound?: boolean }[] = [], t = goTool(undefined, (async (_h: unknown, o: { turnRound?: boolean }) => { got.push(o); return { ok: true }; }) as never);
   for (const more of [{ turn_round: true }, { turn_round: 'true' }, { turn_round: false }, {}]) {
     const input = { platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 0, dry_run: false, go_anyway: true, hold: false, ...more };
     assert.equal(validateInput(t.input_schema, input), null);
-    await t.run({ looks: { changed: () => {} } } as never, input);
+    await t.run(hands, input);
   }
   assert.deepEqual(got.map((o) => o.turnRound), [true, true, undefined, undefined]);
   const said = (k: string): string => String((t.input_schema.properties[k] as { description?: string }).description);

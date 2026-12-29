@@ -13,6 +13,19 @@ const unjson = (v: unknown): unknown => {
   try { return JSON.parse(v); } catch { return v; }
 };
 const given = (v: unknown): boolean => v !== undefined && v !== null && String(v).trim() !== '';
+const ASKS = /go_anyway|go anyway/i, DENIES = /\b(never|not|no|without|nor)\b|n['’]t\b/i;
+/** An order asks for the override when it names it and no sentence that names it says not to ("never go_anyway"). */
+export function asksGoAnyway(order: string): boolean {
+  const named = order.split(/[.;!?\n]/).filter((s) => ASKS.test(s));
+  return named.length > 0 && !named.some((s) => DENIES.test(s.slice(0, s.search(ASKS))));
+}
+const NOT_ORDERED = 'go_anyway is refused, nothing was changed: the override needs an order from the lead or owner that asks for it, and none of your open orders does. Next: wait until the ship holds what platform_go without go_anyway names, or ask the lead on the board.';
+/** Whether an open order of this agent asks for it. Without a team board, or with one that cannot be read, there is no such order. */
+async function ordered(h: Parameters<Tool['run']>[0]): Promise<boolean> {
+  const team = h.looks.memory && nestTeam(h.looks.memory);
+  if (!team) return false;
+  try { return (await (team.board as unknown as Board).orders(team.agent)).some((p) => asksGoAnyway(p.text)); } catch { return false; }
+}
 /** The stops as objects (a small model may send each, or the list, as JSON text), or the one line that says what is wrong. */
 export function stopRows(v: unknown): { stops: Stop[] } | { error: string } {
   const list = given(v) ? unjson(v) : [];
@@ -54,7 +67,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       }),
       start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
       min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}; fewer only with go_anyway.` }),
-      go_anyway: loose({ type: 'boolean', description: 'true: lifts the landing-pad hold (once stuck), a silo load, the stop\'s wait and a low min_magazines. Not an unproven planet, nor (except straight home to nauvis) hurt, missing or ghost vital parts or short fluids: only min_magazines 1 with it flies then, and the ship may be lost. It does not turn a ship between planets.' }),
+      go_anyway: loose({ type: 'boolean', description: 'Works only when your current order from the lead or owner asks for it in words. true: lifts the landing-pad hold (once stuck), a silo load, the stop\'s wait and a low min_magazines. Not an unproven planet, nor (except straight home to nauvis) hurt, missing or ghost vital parts or short fluids: only min_magazines 1 with it flies then, and the ship may be lost. It does not turn a ship between planets.' }),
       turn_round: zeroWhenMissing(loose({ type: 'boolean', description: 'true: a ship between planets flies back to the first stop named. It pauses for about 8 s, the way so far is lost, a whole crossing costs about 400 magazines. Only if its magazines last for the way back or that way is at most half of the way on.' })),
       hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait, min_magazines counts too. The whole wait of that stop starts anew, over nauvis the long one, and what you add stays for later trips. The rest of the plan stays, start is not used.' })),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
@@ -70,6 +83,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     if ('error' in read) return { ok: false, reason: read.error };
     const min = given(i.min_magazines) && Number(i.min_magazines) !== 0 ? Number(i.min_magazines) : undefined; // 0 is what a model sends for a field it does not use
     if (min !== undefined && !(Number.isInteger(min) && min >= 0)) return { ok: false, reason: '"min_magazines" must be a whole number; nothing was changed' };
+    if (String(i.go_anyway) === 'true' && !(await ordered(h))) return { ok: false, reason: NOT_ORDERED };
     try {
       const launched = String(i.start) === 'true' ? readLaunches(h) : [];
       const board = (h.looks.memory && nestTeam(h.looks.memory))?.board as Partial<Board> | undefined;

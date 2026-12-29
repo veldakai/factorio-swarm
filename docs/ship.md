@@ -147,7 +147,7 @@ Long-handed inserters come with `automation`, chemical plants with `oil-processi
 | Belt and turrets | full: about 110 on the belt, 10 in each turret | an earlier layout that left with an empty belt was lost on its first trip |
 | Tanks | 22,000 fuel and 22,000 oxidizer (cargo-ship 13,000), full is 25,000 | a round trip at full speed uses up to 21,600 of each; [cargo-ship with less](#how-soon-it-leaves-again) flies a little slower and uses far less. With less it flies slower; the earlier, lighter floor still arrived (5,000 oxidizer at the start: top speed 98 km/s, 206 s). `platform_go` holds the ship until both are there, see [Fuel](#fuel-how-long-it-takes-and-how-little-is-too-little) |
 | Hub | the spares, above all thruster, foundation, pipe and tank; `platform_go` names those that are missing | the hub repairs and rebuilds by itself, but only with what it holds. A ship that lost its only thruster and has no spare is stranded, no rocket reaches it |
-| Planet | Nauvis and Vulcanus, cargo-ship also [Fulgora](#to-fulgora) and [Gleba](#gleba) | not flown elsewhere in the lab. A vulcanus-ship sent to Fulgora lost its thruster; `platform_go` refuses such a first flight unless `go_anyway` is true with `min_magazines` 1 |
+| Planet | Nauvis and Vulcanus, cargo-ship also [Fulgora](#to-fulgora) and [Gleba](#gleba) | not flown elsewhere in the lab. A vulcanus-ship sent to Fulgora lost its thruster; `platform_go` refuses such a first flight unless `go_anyway` is true with `min_magazines` 1. For an agent `go_anyway` works only when its order asks for it |
 
 The first departure came 66 minutes after the build, with 300 magazines sent up (61 minutes in a run of the earlier floor). `platform_go` holds it back until the hub has 900.
 
