@@ -11,6 +11,10 @@ import { LINK_TILES, MAX_NESTS } from '../../rig/src/threats.ts';
 import { dropNests, hasLasers, hasTank, recallNests, tankStep } from './threats-tool.ts';
 import { MOST } from '../../rig/src/routines/tank-nest.ts';
 import { forgetGone, keepKinds, knownNests } from './losses-nests.ts';
+import { diedNear } from './death.ts';
+import { HELD_TILES, HELD_TURRETS } from './walk-nests.ts';
+import { SPAWNER_TILES } from '../../rig/src/safe-route.ts';
+import type { Memory } from '../../rig/src/memory.ts';
 import type { Carried } from '../../rig/src/routines/turret-load.ts';
 import { ownChests } from './chests.ts';
 import { powerHands } from './hands-guard.ts';
@@ -18,6 +22,11 @@ import { hasDied, type Hands, type Tool, type ToolResult } from './tools.ts';
 
 /** As far round the target as the map is read: a base reaches past the point aimed at. */
 const MAP_RADIUS = NEST_RADIUS + 2 * LINK_TILES;
+
+/** Whether the walking guard may count an own late death against a walk towards these: walk targets lie up to a spawner's
+ *  reach out, so deaths are looked for round that ring too. Too wide only asks for more turrets. */
+const diedByNests = (memory: Memory | undefined, nests: { x: number; y: number }[]): boolean =>
+  !!memory && diedNear(memory, nests.flatMap((n) => [n, ...Array.from({ length: 8 }, (_, i) => ({ x: n.x + SPAWNER_TILES * Math.cos(i * Math.PI / 4), y: n.y + SPAWNER_TILES * Math.sin(i * Math.PI / 4) }))])).length > 0;
 
 /** The biters on screen zoomed out as far as the run does, then zoomed back. */
 async function lookAround(h: NestHands): Promise<number> {
@@ -143,11 +152,14 @@ export const nestTool = (interrupted?: () => Promise<boolean>, note?: (line: str
     let base = linkedBase(nests, target);
     if (!base.length) {
       const gone = await forgetGone(h, held, near).catch(() => undefined);
+      const unseen = knownNests((h.looks as Partial<Looks>).memory).find(near);
+      if (unseen) return { ok: false, reason: `not started: no nest is in sight within ${NEST_RADIUS} tiles of there, but the nest at ${Math.round(unseen.x)}, ${Math.round(unseen.y)} is out of sight and the walking guard still counts it. Looking at the place on the map settles it: look_at there once it is in sight (no walk needed; a radar or roboport near it brings it in sight), then call clear_nest again` };
       return { ok: false, reason: `${gone ? `the nest at ${Math.round(gone.x)}, ${Math.round(gone.y)} is gone` : `no worm or spawner is charted within ${NEST_RADIUS} tiles of there`}; nothing to clear here: go on with your order` };
     }
     if (notBiterNest(base)) {
       try {
-        const plan = raftPlan(base, (await readCombat(hands.bridge, hands.name)).position, await h.self() as Carried);
+        const held = diedByNests((h.looks as Partial<Looks>).memory, base) ? { turrets: HELD_TURRETS, tiles: HELD_TILES } : undefined;
+        const plan = raftPlan(base, (await readCombat(hands.bridge, hands.name)).position, await h.self() as Carried, held);
         if (plan) return plan as unknown as ToolResult;
       } catch (e) { return { ok: false, reason: (e as Error).message }; }
     }

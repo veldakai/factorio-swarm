@@ -15,7 +15,8 @@ import { DEATH_KIND, FOES_KIND } from '../../src/death.ts';
 import { DEATH_FULL_MS, DEATH_MS, DEATH_TILES, deathTiles, knownNests, nestNear, TeamNests, useNests, type Nest } from '../../src/losses-nests.ts';
 import { rememberBody } from '../../src/bodies.ts';
 import { mine, walkingFirst, walkTo, type Hands, type Tool } from '../../src/tools.ts';
-import { allowed, LOOK_AGAIN_TICKS, useWalkNests } from '../../src/walk-nests.ts';
+import { allowed, HELD_TILES, HELD_TURRETS, LOOK_AGAIN_TICKS, useWalkNests } from '../../src/walk-nests.ts';
+import { raftPlan } from '../../../rig/src/routines/clear-nest.ts';
 
 type P = { x: number; y: number };
 /** The nests round -300, 0 and -335, -105 as the team's list had them. */
@@ -566,4 +567,36 @@ test('a worm only the client remembers: the second call stays refused, with or w
     if (died) assert.match(r.reason, /you died once near there.*so calling again does not pass/);
     w.end();
   }
+});
+
+test('every walk of the egg-raft creep plan passes the walking guard, with and without a late death', async () => {
+  const raft: Nest = { x: 0, y: 0, worm: false, name: 'gleba-spawner-small' }, carried = { inventory: [{ name: 'gun-turret', count: 68 }] };
+  /** The plan's steps: a line outside the nest's reach, then 14 tiles closer, the rear line mined once the next stands. */
+  const creep = async (line: number, died: boolean) => {
+    const w = world({ nests: [raft], from: { x: -(SPAWNER_TILES + 2), y: 0 } });
+    if (died) w.memory.remember(DEATH_KIND, 'past', [{ x: -50, y: 20, surface: w.memory.surface, at: Date.now() }], { tick: 1, wall: Date.now() });
+    await w.sees();
+    const put = (x: number, ammo: number, tick: number) => w.board.turretLooks('mira', Array.from({ length: line }, (_, i) => ({ x, y: 2 * i - line + 1, ammo, tick, ...(ammo ? {} : { dead: true }) })));
+    let x = -(SPAWNER_TILES + 1), tick = 10;
+    await put(x, 20, tick);
+    const refused: string[] = [];
+    while (-x > 18) {
+      const to = x + 14;
+      const r = await walkTo.run(w.p as Hands, { x: to, y: 0 }) as any;
+      if (!r.ok) refused.push(r.reason);
+      await put(to, 20, ++tick);
+      await put(x, 0, ++tick);
+      x = to;
+    }
+    w.end();
+    return refused;
+  };
+  const plan = (held?: { turrets: number; tiles: number }) => raftPlan([raft], FROM, carried, held)!;
+  assert.deepEqual(plan().need, { turrets: 4, magazines: 80, magazines_at_least: 40 });
+  assert.deepEqual(await creep(plan().need.turrets / 2, false), []);
+  const strict = plan({ turrets: HELD_TURRETS, tiles: HELD_TILES });
+  assert.deepEqual(strict.need, { turrets: 8, magazines: 160, magazines_at_least: 80 });
+  assert.match(strict.plan[1]!, /place the next line of 4\.$/);
+  assert.deepEqual(await creep(strict.need.turrets / 2, true), []);
+  assert.match((await creep(2, true))[0]!, /you died once near there/, 'the pair sequence is refused after a death');
 });

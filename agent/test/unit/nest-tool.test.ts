@@ -8,6 +8,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
 import { armourAdvice, begun, nestTool, oldSight } from '../../src/nest-tool.ts';
+import { DEATH_KIND } from '../../src/death.ts';
 import { useNests, TeamNests } from '../../src/losses-nests.ts';
 import { notBiterNest, raftPlan } from '../../../rig/src/routines/clear-nest.ts';
 import { LIMIT_KIT, noteSight, OLD_SIGHT_MS } from '../../../rig/src/routines/clear-nest.ts';
@@ -123,6 +124,18 @@ test('a remembered nest the map in sight no longer shows is said to be gone and 
   assert.equal(await run(true, true), `the nest at 40, 107 is gone${tail}`);
   assert.equal(await run(true, false), `no worm or spawner is charted within 40 tiles of there${tail}`);
   assert.equal(await run(false, true), `no worm or spawner is charted within 40 tiles of there${tail}`);
+});
+
+test('a nest the team\'s list still holds under fog is named as out of sight, not as nothing to clear', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nests-'));
+  try {
+    const h = hands([], [], [], { fresh: false }), memory = new Memory(), list = new TeamNests(dir);
+    Object.assign((h as any).looks, { memory });
+    useNests(memory, { dir } as never, 't');
+    list.saw([{ x: 40, y: 107, worm: false }], 1);
+    const r = await nestTool().run(h, { x: 40, y: 107, max_seconds: 240, dry_run: true }) as any;
+    assert.equal(r.reason, 'not started: no nest is in sight within 40 tiles of there, but the nest at 40, 107 is out of sight and the walking guard still counts it. Looking at the place on the map settles it: look_at there once it is in sight (no walk needed; a radar or roboport near it brings it in sight), then call clear_nest again');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the team\'s list forgets a gone nest, and says it gone again on the next call', async () => {
@@ -250,4 +263,13 @@ test('dry run: medium biters seen ask for 400 piercing rounds and name a chest t
   memory.remember('at', 'iron-chest@5,6', { name: 'iron-chest', type: 'container', position: { x: 5, y: 6 }, contents: [{ name: 'piercing-rounds-magazine', count: 800 }] }, { tick: 1, wall: 1 });
   assert.match((await dry(h, 30)).lacking.join('; '), /1 more piercing-rounds-magazine \(you carry 399, need 400: medium biters or spitters were seen on this map\): you saw 800 in the iron-chest at 5, 6/);
   assert.deepEqual((await dry(rounds(400), 30)).lacking, []);
+});
+
+test('after an own death within the hour the plan is the strict one, also when the death lies beyond the rafts\' own 80 tiles', async () => {
+  const h = pentapods(['gleba-spawner-small']), memory = new Memory();
+  Object.assign((h as any).looks, { memory });
+  memory.remember(DEATH_KIND, 'past', [{ x: -20, y: 0, surface: memory.surface, at: Date.now() }], { tick: 1, wall: Date.now() }); // 120 tiles from the raft
+  const r = await dry(h, 100);
+  assert.equal(r.need.turrets, 8);
+  assert.match(r.plan[1], /^you died near there lately.*4 loaded gun-turret within 30 tiles/);
 });

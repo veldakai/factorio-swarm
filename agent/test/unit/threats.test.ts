@@ -176,12 +176,12 @@ test('once clear_nest refuses every nest, look_threats does not advise clearing 
 test('on gleba look_threats advises turrets for small spawners only, and never creep, laser turrets or laser_strike', async () => {
   const near = { x: 200, y: 0, worm: false }, t = assess({ ...read, nests: [near] }, origin);
   const lines = (name?: string) => threatLines(t, 320, 'defence', true, [{ ...near, ...(name ? { name } : {}) }]).join('\n');
-  assert.match(lines('gleba-spawner-small'), /^Pentapod nest at 200, 0 \(1 spawner, 0 worms\): 4 gun-turret, 4 magazines each, 15 tiles off on dry ground; when no wriggler comes any more, fight\.$/m);
+  assert.match(lines('gleba-spawner-small'), /^Pentapod nest at 200, 0 \(1 spawner, 0 worms\): call clear_nest with its x, y and dry_run true for the turret plan; clear_nest does not clear it itself \(playbook gleba-base\)\.$/m);
   for (const name of ['gleba-spawner', undefined]) assert.match(lines(name), /: do not go there; no laser turrets and no laser_strike against pentapods; artillery \(playbook gleba-base\)\.$/m);
   for (const name of ['gleba-spawner-small', 'gleba-spawner']) assert.doesNotMatch(lines(name), /creep|call laser_strike|laser-turrets on/);
   // The tool itself names them on gleba.
   const f = fake({ nests: [near] }), bridge = (f.hands.looks as any).p.bridge, raw = bridge.raw;
   bridge.raw = async (op: { code: string }) => (op.code.includes('A.nests') ? { ok: true, result: JSON.stringify([{ i: 1, name: 'gleba-spawner-small' }]) } : raw(op));
   f.hands.self = async () => ({ position: origin, surface: 'gleba' }) as any;
-  assert.match((await lookThreats.run(f.hands, {}) as any).lines.join('\n'), /Pentapod nest at 200, 0 .*4 gun-turret/);
+  assert.match((await lookThreats.run(f.hands, {}) as any).lines.join('\n'), /Pentapod nest at 200, 0 .*dry_run true for the turret plan/);
 });

@@ -249,16 +249,18 @@ const BITER_SPAWNERS = new Set(['biter-spawner', 'spitter-spawner']);
 export function pentapodAdvice(nests: Nest[]): string {
   const spawners = nests.filter((n) => !n.worm);
   return spawners.length && spawners.every((n) => n.name === 'gleba-spawner-small')
-    ? '4 gun-turret, 4 magazines each, 15 tiles off on dry ground; when no wriggler comes any more, fight.'
+    ? 'call clear_nest with its x, y and dry_run true for the turret plan; clear_nest does not clear it itself (playbook gleba-base).'
     : 'do not go there; no laser turrets and no laser_strike against pentapods; artillery (playbook gleba-base).';
 }
 
-/** The turret creep on small egg rafts, done by the agent itself: two pairs that leapfrog, so walk_to's nest guard opens the way. */
+/** The turret creep on small egg rafts, done by the agent itself: two lines that leapfrog, so walk_to's nest guard opens the way.
+ *  held: what the guard asks of an agent that died there lately (agent/src/walk-nests.ts), absent when it did not. */
 export const RAFT_TURRETS = 4, RAFT_STEP = 14;
-export function raftPlan(nests: Nest[], me: Pos, carried: Carried) {
+export function raftPlan(nests: Nest[], me: Pos, carried: Carried, held?: { turrets: number; tiles: number }) {
   if (!nests.length || !nests.every((n) => !n.worm && n.name === 'gleba-spawner-small')) return undefined;
   const turrets = carried.inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), 0), rounds = magazines(spare(carried));
-  const need = { turrets: RAFT_TURRETS, magazines: RAFT_TURRETS * USUAL_LOAD, magazines_at_least: RAFT_TURRETS * LEAST };
+  const line = held?.turrets ?? RAFT_TURRETS / 2, all = 2 * line;
+  const need = { turrets: all, magazines: all * USUAL_LOAD, magazines_at_least: all * LEAST };
   return {
     ok: false,
     reason: `not started: clear_nest does not walk or place at a pentapod nest; ${nests.length} small egg raft${nests.length > 1 ? 's' : ''}: do the turret creep in plan yourself. You have ${turrets} of ${need.turrets} gun-turret and ${rounds} of ${need.magazines} magazines (${need.magazines_at_least} at least)`,
@@ -266,9 +268,10 @@ export function raftPlan(nests: Nest[], me: Pos, carried: Carried) {
     distance: Math.round(Math.min(...nests.map((n) => Math.hypot(n.x - me.x, n.y - me.y)))),
     need, carried: { turrets, magazines: rounds },
     plan: [
-      `place 2 gun-turret just outside ${SPAWNER_TILES} tiles of the rafts (place loads each).`,
-      `walk_to about ${RAFT_STEP} tiles closer (a place within ${TURRET_TILES} tiles of a loaded one opens) and place 2 more.`,
-      `mine the rear pair (the rounds come back) and go on so until one loaded gun-turret is within ${TURRET_TILES} tiles of the rafts: it kills them without your shooting.`,
+      `place ${line} gun-turret ${held ? 'in a line ' : ''}just outside ${SPAWNER_TILES} tiles of the rafts (place loads each).`,
+      held ? `you died near there lately, so walk_to opens a place near the rafts only with ${held.turrets} loaded gun-turret within ${held.tiles} tiles of it: walk_to about ${RAFT_STEP} tiles closer and place the next line of ${line}.`
+        : `walk_to about ${RAFT_STEP} tiles closer (a place within ${TURRET_TILES} tiles of a loaded one opens) and place ${line} more.`,
+      `${held ? 'mine the rear line only when the next line stands loaded' : 'mine the rear pair'} (the rounds come back) and go on so until one loaded gun-turret is within ${TURRET_TILES} tiles of the rafts: it kills them without your shooting.`,
       'No laser turrets; wetland can be walked but not built on: where place refuses, build_plan with dry_run true names a shift that fits.',
       'Done when the rafts are gone; a pentapod-egg may lie there and hatches within minutes: pick eggs up only when a fed biochamber waits.',
     ],
