@@ -2,6 +2,8 @@
 // wait, move them forward, and pick everything up afterwards. Only the hands of the Player and read-only looks at the screen.
 import type { Bridge } from '../bridge.ts';
 import { MAGAZINES } from './arm.ts';
+import { LEAST, magazines, PER_TURRET as USUAL_LOAD, spare, type Carried } from './turret-load.ts';
+import { SPAWNER_TILES, TURRET_TILES } from '../safe-route.ts';
 import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { readCombat, MAX_HALF, type Combat } from '../combat.ts';
 import { capacity, noteSeen, spot as turretKey, weigh } from '../refuge.ts';
@@ -18,7 +20,7 @@ import { noteKinds, noteWorms, seenKinds } from '../refuge.ts';
 /** Beside every walk the screen is read this often: a cut walk stands within a second, so attackers are met in under 2 s. */
 export const LOOK_MS = 1000;
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 15 };
+export const CLEAR_NEST = { name: 'clear_nest', version: 16 };
 export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
@@ -249,6 +251,28 @@ export function pentapodAdvice(nests: Nest[]): string {
   return spawners.length && spawners.every((n) => n.name === 'gleba-spawner-small')
     ? '4 gun-turret, 4 magazines each, 15 tiles off on dry ground; when no wriggler comes any more, fight.'
     : 'do not go there; no laser turrets and no laser_strike against pentapods; artillery (playbook gleba-base).';
+}
+
+/** The turret creep on small egg rafts, done by the agent itself: two pairs that leapfrog, so walk_to's nest guard opens the way. */
+export const RAFT_TURRETS = 4, RAFT_STEP = 14;
+export function raftPlan(nests: Nest[], me: Pos, carried: Carried) {
+  if (!nests.length || !nests.every((n) => !n.worm && n.name === 'gleba-spawner-small')) return undefined;
+  const turrets = carried.inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), 0), rounds = magazines(spare(carried));
+  const need = { turrets: RAFT_TURRETS, magazines: RAFT_TURRETS * USUAL_LOAD, magazines_at_least: RAFT_TURRETS * LEAST };
+  return {
+    ok: false,
+    reason: `not started: clear_nest does not walk or place at a pentapod nest; ${nests.length} small egg raft${nests.length > 1 ? 's' : ''}: do the turret creep in plan yourself. You have ${turrets} of ${need.turrets} gun-turret and ${rounds} of ${need.magazines} magazines (${need.magazines_at_least} at least)`,
+    rafts: nests.map((n) => ({ x: Math.round(n.x), y: Math.round(n.y) })),
+    distance: Math.round(Math.min(...nests.map((n) => Math.hypot(n.x - me.x, n.y - me.y)))),
+    need, carried: { turrets, magazines: rounds },
+    plan: [
+      `place 2 gun-turret just outside ${SPAWNER_TILES} tiles of the rafts (place loads each).`,
+      `walk_to about ${RAFT_STEP} tiles closer (a place within ${TURRET_TILES} tiles of a loaded one opens) and place 2 more.`,
+      `mine the rear pair (the rounds come back) and go on so until one loaded gun-turret is within ${TURRET_TILES} tiles of the rafts: it kills them without your shooting.`,
+      'No laser turrets; wetland can be walked but not built on: where place refuses, build_plan with dry_run true names a shift that fits.',
+      'Done when the rafts are gone; a pentapod-egg may lie there and hatches within minutes: pick eggs up only when a fed biochamber waits.',
+    ],
+  };
 }
 
 /** Why this is no nest for clear_nest at all: a spawner there is not a biter's or a spitter's. */

@@ -8,7 +8,8 @@ import path from 'node:path';
 import type { Memory } from '../../rig/src/memory.ts';
 import { HOME, surfaceFile } from '../../rig/src/place.ts';
 import { kindTicks, seedKinds } from '../../rig/src/refuge.ts';
-import { tooStrongKinds } from '../../rig/src/routines/clear-nest.ts';
+import { inSight, tooStrongKinds } from '../../rig/src/routines/clear-nest.ts';
+import type { Looks } from '../../rig/src/looks.ts';
 import { nestReach, planRoute, SPAWNER_TILES, TURRET_TILES, WORM_MARGIN, type Danger } from '../../rig/src/safe-route.ts';
 import { tick as gameTick, type Pos } from '../../rig/src/senses.ts';
 import { MAX_NESTS } from '../../rig/src/threats.ts';
@@ -17,6 +18,7 @@ import type { Board, LossBook } from './board.ts';
 import { BITERS, DEATH_KIND, FOES_KIND, type DeathFact } from './death.ts';
 import { WIRE } from './ghost-sweep.ts';
 import { lasersKnown } from './losses-lasers.ts';
+import { dropNests } from './threats-tool.ts';
 import { GROUP_TILES, HOT_TILES, isListed, lossLines, ofLine, release, knownStanding, type Loss } from './losses.ts';
 
 /** This near a spawner, or this far beyond a worm's own range, nothing is rebuilt, and no way leads there (safe-route.ts). */
@@ -185,6 +187,23 @@ export class TeamNests {
     if (JSON.stringify([next.nests, next.gone, deaths]) === before) return;
     this.write(next);
   }
+}
+
+/** A nest that was held near a place where the map now shows none: the one that is gone, else undefined. held: what was known
+ *  before the look. It counts only where the map is in sight, or where the team's list already has it as seen gone; then it is
+ *  forgotten by the team's list and the agent's memory. */
+export async function forgetGone(h: { looks: unknown }, held: Pos[], near: (p: Pos) => boolean): Promise<Pos | undefined> {
+  const looks = h.looks as Partial<Looks> | undefined, p = looks?.p;
+  if (!looks?.memory || !p) return undefined;
+  const team = nestTeam(looks.memory), list = team && new TeamNests(team.board.dir, team.board.surface);
+  const shown = held.length ? await inSight(p.bridge, p.name, held) : [];
+  const gone = held.filter((_, i) => shown[i]);
+  if (gone.length) {
+    list?.drop(gone, await gameTick(p.bridge));
+    dropNests(looks, (n) => gone.some((m) => dist(m, n) < 1.5));
+    return gone[0];
+  }
+  return [...(list?.goneAt().keys() ?? [])].map((k) => { const [x, y] = k.split(',').map(Number); return { x: x!, y: y! }; }).find(near);
 }
 
 /**

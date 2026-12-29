@@ -1082,8 +1082,10 @@ board. Turrets that lie past the enemy are not run to, and a crowd of medium spi
 
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
 `x`, `y`, `max_seconds` (60 to 420), `dry_run`. It is for biter nests only: dry run and real run
-refuse, before any walking, a nest with a spawner that is not `biter-spawner` or `spitter-spawner` (Gleba: see the
-`gleba-base` playbook). It refuses without a loaded gun and the parts below,
+refuse, before any walking, a nest with a spawner that is not `biter-spawner` or `spitter-spawner`. For a nest of
+only `gleba-spawner-small` the refusal carries a turret-creep plan (rafts, distance, turrets and magazines needed and
+held, steps) for the agent to do itself; unit tested, not run live. Where no nest is left it says so (a remembered one
+"is gone") and to go on with the order. It refuses without a loaded gun and the parts below,
 and on a big worm or a nest over every size: 5 spawners, 5 small worms and 8 together; or 4 spawners, 6 small worms and
 10 together; or 5 spawners, 4 small and 2 medium worms, 11 together (see [Medium worms](#medium-worms)). Without armour worn it refuses
 a nest with more than 1 spawner and names the armour that can be made now with its parts, light armour too.

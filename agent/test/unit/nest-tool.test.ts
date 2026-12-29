@@ -1,11 +1,15 @@
 // Unit: clear_nest's dry run counts each nest once, the map read and the screen read together, and counts the linked base.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
 import { armourAdvice, begun, nestTool, oldSight } from '../../src/nest-tool.ts';
-import { notBiterNest } from '../../../rig/src/routines/clear-nest.ts';
+import { useNests, TeamNests } from '../../src/losses-nests.ts';
+import { notBiterNest, raftPlan } from '../../../rig/src/routines/clear-nest.ts';
 import { LIMIT_KIT, noteSight, OLD_SIGHT_MS } from '../../../rig/src/routines/clear-nest.ts';
 
 /** The real Player over a bridge that answers the three senses: the map (no names), the screen (entity names) and combat. */
@@ -71,15 +75,66 @@ test('a gleba spawner is refused, dry or not, with what to do instead; a biter s
   for (const name of ['gleba-spawner', 'gleba-spawner-small']) for (const dry_run of [true, false]) {
     const r = await nestTool().run(named(name), { x: 30, y: 0, max_seconds: 240, dry_run }) as any;
     assert.equal(r.ok, false, JSON.stringify(r));
-    const advice = name === 'gleba-spawner-small'
-      ? '4 gun-turret, 4 magazines each, 15 tiles off on dry ground; when no wriggler comes any more, fight.'
-      : 'do not go there; no laser turrets and no laser_strike against pentapods; artillery (playbook gleba-base).';
+    if (name === 'gleba-spawner-small') { assert.match(r.reason, /^not started: clear_nest does not walk or place at a pentapod nest; 1 small egg raft: /); continue; }
+    const advice = 'do not go there; no laser turrets and no laser_strike against pentapods; artillery (playbook gleba-base).';
     assert.ok(r.reason.startsWith(`not started: clear_nest is for biter nests only (biter-spawner, spitter-spawner); ${name} there, whose pentapods kill you: ${advice}`), r.reason);
   }
   const r = await dry(named('biter-spawner'), 30);
   assert.deepEqual([r.ok, r.spawners], [true, 1], JSON.stringify(r));
   // The routine itself, for a caller that names them: nothing is walked.
   assert.match(notBiterNest([{ x: 0, y: 0, worm: false, name: 'gleba-spawner' }, { x: 9, y: 0, worm: true, name: 'small-worm-turret' }])!, /gleba-spawner there/);
+});
+
+/** A map of spawners at these places, named by the sense that names them. */
+function pentapods(names: string[], opts: Parameters<typeof hands>[3] = {}) {
+  const h = hands(names.map((_, i) => ({ x: 100 + 8 * i, y: 0, worm: false })), [], [], opts), bridge = (h as any).looks.p.bridge, raw = bridge.raw;
+  bridge.raw = async (r: any) => (r.code?.includes('A.nests') ? { ok: true, result: JSON.stringify(names.map((name, i) => ({ i: i + 1, name }))) } : raw(r));
+  return h;
+}
+
+test('small egg rafts give the turret-creep plan, dry or not, with what is held; the own gun keeps its magazines', async () => {
+  const h = pentapods(['gleba-spawner-small', 'gleba-spawner-small']);
+  Object.assign(h, { self: async () => ({ inventory: [{ name: 'gun-turret', count: 39 }, { name: 'firearm-magazine', count: 50 }], ammo: [{ name: 'firearm-magazine', count: 40 }], guns: [{ name: 'submachine-gun', count: 1 }] }) });
+  for (const dry_run of [true, false]) {
+    const r = await nestTool().run(h, { x: 100, y: 0, max_seconds: 240, dry_run }) as any;
+    assert.deepEqual([r.ok, r.rafts, r.distance, r.need, r.carried], [false, [{ x: 100, y: 0 }, { x: 108, y: 0 }], 100, { turrets: 4, magazines: 80, magazines_at_least: 40 }, { turrets: 39, magazines: 80 }]);
+    assert.equal(r.reason, 'not started: clear_nest does not walk or place at a pentapod nest; 2 small egg rafts: do the turret creep in plan yourself. You have 39 of 4 gun-turret and 80 of 80 magazines (40 at least)');
+    assert.equal(r.plan.length, 5);
+    assert.match(r.plan.join(' '), /outside 60 tiles.*about 14 tiles closer \(a place within 18 tiles.*within 18 tiles of the rafts.*pentapod-egg/);
+  }
+});
+
+test('a big raft among the small ones, or a worm, gets no plan', async () => {
+  const r = await dry(pentapods(['gleba-spawner-small', 'gleba-spawner']), 100);
+  assert.equal(r.plan, undefined);
+  assert.match(r.reason, /gleba-spawner and gleba-spawner-small there.*do not go there.*artillery/);
+  assert.equal(raftPlan([{ x: 0, y: 0, worm: false, name: 'gleba-spawner-small' }, { x: 1, y: 0, worm: true, name: 'small-worm-turret' }], { x: 0, y: 0 }, { inventory: [] }), undefined);
+  assert.equal(raftPlan([], { x: 0, y: 0 }, { inventory: [] }), undefined);
+});
+
+test('a remembered nest the map in sight no longer shows is said to be gone and forgotten; under fog or never held, today\'s sentence', async () => {
+  const tail = '; nothing to clear here: go on with your order';
+  const run = async (fresh: boolean, held: boolean) => {
+    const h = hands([], [], [], { fresh }), memory = new Memory();
+    Object.assign((h as any).looks, { memory });
+    if (held) memory.remember('threats', 'me', { lines: [], radius: 96, nests: [{ x: 40, y: 107, worm: false }] }, { tick: 1, wall: 1 });
+    return (await nestTool().run(h, { x: 40, y: 107, max_seconds: 240, dry_run: true }) as any).reason;
+  };
+  assert.equal(await run(true, true), `the nest at 40, 107 is gone${tail}`);
+  assert.equal(await run(true, false), `no worm or spawner is charted within 40 tiles of there${tail}`);
+  assert.equal(await run(false, true), `no worm or spawner is charted within 40 tiles of there${tail}`);
+});
+
+test('the team\'s list forgets a gone nest, and says it gone again on the next call', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nests-'));
+  try {
+    const h = hands([], []), memory = new Memory(), list = new TeamNests(dir);
+    Object.assign((h as any).looks, { memory });
+    useNests(memory, { dir } as never, 't');
+    list.saw([{ x: 40, y: 107, worm: false }], 1);
+    for (let i = 0; i < 2; i++) assert.match((await nestTool().run(h, { x: 40, y: 107, max_seconds: 240, dry_run: true }) as any).reason, /^the nest at 40, 107 is gone/);
+    assert.deepEqual(list.list(), []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('dry run: aiming at the edge of a base counts all of it, and a medium worm on screen is refused', async () => {
