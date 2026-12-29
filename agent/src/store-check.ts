@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Recipe } from '../../rig/src/gamedata.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { namedItems } from './chests.ts';
+import { readWaitsFor } from './needs.ts';
 import { inStore, lastStore, storeLine } from './store.ts';
 import { OLD_MS } from './supply-duty.ts';
 import { BY_HAND, FINISH_TOOL, ToolRegistry, type Hands, type ToolResult } from './tools.ts';
@@ -24,6 +25,8 @@ const CRAFTS = 100;
 /** finish_task is not refused in so many of a task's last steps: it would end with no report. */
 const LAST_STEPS = 2;
 
+/** A wait for a rate, not for a stock: what lies in a store does not end it. */
+const RATE = /\b(?:(?:a|per) min(?:ute)?|production)\b|\/ ?min\b/i;
 /** What a text says of a thing that stands in the world, not of one that is missing. */
 const STANDING = /(?<![\w-])[\w-]+(?: at -?\d+(?:\.\d+)?, ?-?\d+(?:\.\d+)?)?(?: (?:is|are|was|were|still))*(?: (?:(?:not|isn't|aren't|wasn't|weren't)(?: yet| been)? (?:connected|placed|powered|working|fed|joined|linked|running|built|rotated|facing)|unconnected|disconnected|unpowered))(?![\w-])/g;
 /**
@@ -101,6 +104,18 @@ export function storeCheck(o: StoreCheckOptions) {
   const safe = (h: Hands, text: string, need?: Lacking, of?: string): Promise<Verdict> => check(h, text, need, of).catch(() => ({}));
 
   /**
+   * What finish_task blocked is checked by: the one item waits_for names, the reason's items when waits_for names nothing at all, and
+   * no item when it names something else or a rate (the cap of refusals still counts then).
+   */
+  async function blocked(h: Hands, reason: string, waitsFor: string, of: string): Promise<Verdict> {
+    try {
+      const need = readWaitsFor(wanted(waitsFor, Object.keys(o.recipes())));
+      if (!need) return await safe(h, `${reason}. ${waitsFor}`, undefined, of);
+      return await safe(h, '', need.kind === 'item' && !RATE.test(waitsFor) ? need : undefined, of);
+    } catch { return {}; }
+  }
+
+  /**
    * finish_task of named (the tools with their own answers to a block, store.ts namesStore), with status blocked: refused when the store
    * has it; a report refused before goes to finish_task of plain, so no other answer turns it down a second time. Made anew for each
    * task: its tool calls count as the steps, and in the last LAST_STEPS of maxSteps nothing is refused. of names the task or order.
@@ -113,7 +128,7 @@ export function storeCheck(o: StoreCheckOptions) {
       out.add({ ...tool, async run(h, i, ctx): Promise<ToolResult> {
         used++;
         if (name !== FINISH_TOOL) return tool.run(h, i, ctx);
-        const v = i.status === 'blocked' && used <= maxSteps - LAST_STEPS ? await safe(h, `${i.reason ?? ''}. ${i.waits_for ?? ''}`, undefined, of) : {};
+        const v = i.status === 'blocked' && used <= maxSteps - LAST_STEPS ? await blocked(h, String(i.reason ?? ''), String(i.waits_for ?? ''), of) : {};
         if (v.refuse) return { ok: false, reason: v.refuse };
         return (v.again ? plain.get(name)! : tool).run(h, i, ctx);
       } });

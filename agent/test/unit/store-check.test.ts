@@ -138,3 +138,32 @@ test('after two refusals of one order in 10 minutes anything is taken; another o
   c.pass(AGAIN_MS - 1000);
   assert.ok((await of('no pipe', 'p1')).refuse, 'the first refusal is 10 minutes old');
 });
+
+/** finish_task blocked, once, over a store with these items: the refusal, or 'named' when the report goes on to the tool. */
+const finished = async (store: Record<string, number>, reason: string, waits_for?: string) => {
+  const c = checker(store), r = new ToolRegistry();
+  r.add({ name: 'finish_task', description: '', input_schema: {}, run: async () => ({ ok: false, reason: 'named' }) } as unknown as Tool);
+  const input = { status: 'blocked', reason, ...(waits_for === undefined ? {} : { waits_for }) };
+  return ((await c.finish(r, r, 20, 'order').get('finish_task')!.run(c.h, input, {} as never)) as { reason: string }).reason;
+};
+const MENTIONED = 'the pipe is short, iron plates and drills too';
+const STORE = { pipe: 9, 'iron-plate': 9, 'electric-mining-drill': 9, 'processing-unit': 9 };
+
+test('a waits_for that is no item (a rate, a ship state, a place) leaves the store unasked', async () => {
+  for (const waits of ['iron-plate production of about 600 a minute (more drills on iron)', 'pipes, 60 per minute', 'iron-plate 30/min',
+    'platform Nirahiel back over vulcanus', 'clear 10,20']) {
+    assert.equal(await finished(STORE, MENTIONED, waits), 'named', waits);
+  }
+});
+
+test('a waits_for item is the only one looked at, whatever the reason names', async () => {
+  assert.equal(await finished(STORE, MENTIONED, '440 plastic-bar'), 'named');
+  const no = await finished({ ...STORE, 'plastic-bar': 900 }, MENTIONED, 'plastic-bar 200');
+  assert.match(no, /holds 900 plastic-bar: bag_request plastic-bar 200,/);
+  assert.doesNotMatch(no, /pipe|iron-plate|drill/);
+  assert.match(await finished({ ...STORE, 'pipe-to-ground': 4 }, 'stuck', '2 pipes to ground'), /holds 4 pipe-to-ground:/);
+});
+
+test('with waits_for empty or absent the reason says what is lacking', async () => {
+  for (const waits of ['', undefined, 'none']) assert.match(await finished(STORE, 'no iron plates', waits), /^not taken yet: .*9 iron-plate/, String(waits));
+});
