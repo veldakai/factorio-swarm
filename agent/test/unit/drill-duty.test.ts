@@ -95,6 +95,18 @@ test('under an order: no job, and after OFFER_MS one line that leaves the order 
   r.end();
 });
 
+test('with an order not reported done there is no job, waiting or not; one reported done holds nothing back', async () => {
+  const r = rig(), a = r.agent('a1');
+  const { plan } = await r.board.addPlan('human:lead', 'NOW a1: lay an ore belt') as { plan: { id: string } };
+  await a.job(true); r.pass(LOOK_MS);
+  assert.equal(await a.job(true), undefined);
+  assert.equal(await a.job(false), undefined);
+  assert.ok((await r.board.report(plan.id, 'a1', 'done', 'it runs')).ok);
+  assert.equal(await a.job(false), undefined, 'as before: an order still posted gives no job unless it only waits');
+  assert.ok(await a.job(true));
+  r.end();
+});
+
 test('a stay run takes the job as a model turn, also on another planet', async () => {
   const prompts: string[] = [], ctl = new AbortController();
   const model = new ScriptedModel([calls([['finish_task', { status: 'done', reason: 'moved' }]]), say('ok')]);
@@ -110,7 +122,7 @@ test('a stay run takes the job as a model turn, also on another planet', async (
   assert.equal(done, 1);
 });
 
-test('the job of an agent whose order waits stands before that order; a new order that cuts it off gives the job back', async () => {
+test('a job handed to the driver for an agent whose order waits stands before that order; a new order that cuts it off gives the job back', async () => {
   const prompts: string[] = [], ctl = new AbortController(), orders = ['p1: NOW mira: send the ship'], waits: boolean[] = [];
   const charter = { name: 'c', version: 1, text: 'Wood.', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 } }] } as unknown as Charter;
   const model = new ScriptedModel(Array.from({ length: 9 }, () => calls([['finish_task', { status: 'blocked', reason: 'no rocket fuel', waits_for: 'rocket-fuel' }]])));

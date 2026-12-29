@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ASK_MS, BACK_MS, fallDuty, fallWorker, type FallHands, AGAIN_MS, HOUR_MS, REST_MS, SAY_MS, THERE_TILES, TURNS, WATCH_MS } from '../../src/fall-duty.ts';
+import { ASK_MS, BACK_MS, ORDER_TILES, fallDuty, fallWorker, type FallHands, AGAIN_MS, HOUR_MS, REST_MS, SAY_MS, THERE_TILES, TURNS, WATCH_MS } from '../../src/fall-duty.ts';
 import { MS_PER_TILE, OFFER_MS } from '../../src/belt-duty.ts';
 import { drillDuty, LOOK_MS } from '../../src/drill-duty.ts';
 import { Board } from '../../src/board.ts';
@@ -19,6 +19,12 @@ import type { MakerLook, Why } from '../../../rig/src/product-falls.ts';
 
 const n = (count: number, v: number) => Array.from({ length: count }, () => v);
 const hour = (...parts: number[][]) => { const l = parts.flat(); return [...l, ...n(60 - l.length, l.at(-1)!)]; };
+/** An order of the lead for that agent; done: it reported it, and the report waits for the lead. */
+const order = async (b: Board, agent: string, done: boolean) => {
+  const { plan } = await b.addPlan('human:lead', `NOW ${agent}: send the ship`) as { plan: { id: string } };
+  if (done) assert.ok((await b.report(plan.id, agent, 'done', 'it flies')).ok);
+  return plan.id;
+};
 /** Coal as it was told of on Vulcanus: 414 a minute, then 100, its use to zero. minutes: how long ago; used: how long ago its use fell. */
 const fell = (minutes: number, used = minutes): Flow => ({ made: hour(n(minutes, 100), n(1, 414)), used: hour(n(used, 0), n(1, 400)) });
 const runs: Flow = { made: n(60, 414), used: n(60, 400) };
@@ -621,7 +627,7 @@ test('all under orders after the job was cut off: one of them gets the line, onc
   r.end();
 });
 
-test('an agent whose orders all wait takes the job, one with an order to fight or one that may go on does not; drills the same', async () => {
+test('an agent whose orders all wait takes a fall job close by, one with an order to fight or one that may go on does not; drills give none', async () => {
   for (const [order, waits, gets] of [['send the ship', true, true], ['send the ship', false, false], ['attack the nest', true, false]] as const) {
     const r = rig(), a = r.agent('mira');
     await r.board.addPlan('human:pat', `NOW: ${order}`);
@@ -630,7 +636,17 @@ test('an agent whose orders all wait takes the job, one with an order to fight o
     const dry = drillDuty({ agent: 'mira', board: r.board, now: r.now, trouble: () => false, tick: async () => 1, hands: { self: async () => ({ position: { x: 0, y: 0 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never,
       drills: async () => Array.from({ length: 4 }, (_, i) => ({ name: 'electric-mining-drill', x: 3 * i, y: 0, drop: { x: 3 * i, y: 2 }, empty: true, ore: 'calcite' })) } });
     await r.board.message('juno', 'all', 'Empty drills at 4.5, 0: 4 of 4 calcite drills stand on ground with no ore left.', 1, true); r.pass(ASK_MS);
-    assert.equal(!!await dry.job(waits), gets, `${order}, drills`);
+    assert.equal(await dry.job(waits), undefined, `${order}, drills`);
+    r.end();
+  }
+});
+
+test('with an order not reported done the job is given only within ORDER_TILES; one reported done holds nothing back', async () => {
+  for (const [tiles, done, gets] of [[ORDER_TILES, false, true], [ORDER_TILES + 1, false, false], [500, false, false], [500, true, true]] as const) {
+    const r = rig(), a = r.agent('mira', -88.5 + tiles);
+    const id = await order(r.board, 'mira', done);
+    await a.job(true); r.pass(ASK_MS + 500 * MS_PER_TILE);
+    assert.equal(!!await a.job(true), gets, `${tiles} tiles, order ${id} done ${done}`);
     r.end();
   }
 });

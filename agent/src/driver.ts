@@ -125,7 +125,7 @@ export type DriverOptions = {
   /** The job of clearing a reported belt jam (agent/src/belt-duty.ts), when it is this agent's. Stay mode only. */
   jam?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
   /** The job of moving drills off mined-out ground (agent/src/drill-duty.ts) or of a good that fell (fall-duty.ts), when it is this agent's; on every planet.
-   *  waits: every open order of the agent waits, so the job is taken before it stands. left: the task was cut off. Stay mode only. */
+   *  waits: every open order of the agent waits, so the job is taken before it stands (not all: openOrder in drill-duty.ts). left: the task was cut off. Stay mode only. */
   /** A look for the team that is nobody's job (supply-duty.ts): taken between tasks whatever the role. */
   watch?: () => Promise<void>;
   drills?: (waits: boolean) => Promise<{ text: string; done(): Promise<void>; left?(): Promise<void> } | undefined>;

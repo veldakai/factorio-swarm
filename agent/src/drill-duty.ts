@@ -59,13 +59,17 @@ export const drillHandsOf = (p: Pick<Player, 'bridge' | 'name' | 'self'>, memory
 
 export type DrillDutyOptions = {
   agent: string; hands: DrillHands; tick: () => Promise<number>;
-  board: Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders' | 'combat'>;
+  board: Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders' | 'proposal' | 'combat'>;
   trouble?: () => boolean; now?: () => number;
   /** Who is at that place for the fall of its ore (fall-duty.ts): the field is not given to a second one. */
   taken?: (at: Pos) => string | undefined;
 };
 /** left: the task was cut off (an order, a death) before it ran its course. */
 export type DrillJob = { text: string; done(): Promise<void>; left?(): Promise<void> };
+
+/** Whether one of these orders is still this agent's to do: not reported done and waiting for the lead (the driver's test). A coded job that is not
+ *  about keeping the base alive does not lead the agent away from one. */
+export const openOrder = (board: Pick<Board, 'proposal'>, agent: string, orders: { id: string }[]): boolean => orders.some((p) => board.proposal(p.id, agent)?.state !== 'proposed-done');
 
 const LINE = /^Empty drills at (-?[\d.]+), (-?[\d.]+): (.*)$/;
 /** Whether this duty named empty drills within so many tiles of a place lately: it hands them out itself. */
@@ -96,7 +100,7 @@ export const jobText = (f: EmptyField): string => [
   'Then call finish_task with status done, or failed with the reason.',
 ].join('\n');
 
-export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due and this agent is the one to take it. waits: its open orders all wait, so it has nothing else to do. No model call and no walking here. */ job(waits?: boolean): Promise<DrillJob | undefined>; /** For an agent under an order: one line about a field nobody took for OFFER_MS. The first call of a run instead tells of a move that a restart cut off, whoever gave the work. */ offer(): Promise<string | undefined>;
+export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due and this agent is the one to take it. None with an order that is not reported done; waits: the reported ones only wait, so it has nothing else to do. No model call and no walking here. */ job(waits?: boolean): Promise<DrillJob | undefined>; /** For an agent under an order: one line about a field nobody took for OFFER_MS. The first call of a run instead tells of a move that a restart cut off, whoever gave the work. */ offer(): Promise<string | undefined>;
   /** The agent is on another surface: the drills it knew are not there. */ moved(): void } {
   const trouble = o.trouble ?? recentTrouble, now = o.now ?? Date.now;
   let known: DrillSeen[] = [], looked = -Infinity, trips = 0, asked = false, checked = false;
@@ -159,7 +163,7 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
       await letGo();
       if (trouble() || now() - looked < LOOK_MS) return undefined;
       const orders = await o.board.orders(o.agent);
-      if (orders.length && (!waits || orders.some((p) => FIGHT.test(p.text))) || underAttack(await o.hands.combat())) return undefined;
+      if (openOrder(o.board, o.agent, orders) || orders.length && (!waits || orders.some((p) => FIGHT.test(p.text))) || underAttack(await o.hands.combat())) return undefined;
       const { fields, tick } = await due(0), x = fields.find((y) => !spent(y.takes, now()));
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
       const say = (rest: string) => o.board.message(o.agent, 'all', `Empty drills at ${place(x.f.at)}: ${rest}`, tick, true);

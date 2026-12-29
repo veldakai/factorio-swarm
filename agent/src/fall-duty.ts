@@ -20,7 +20,7 @@ import type { Pos } from '../../rig/src/senses.ts';
 import { FIGHT, MS_PER_TILE, OFFER_MS } from './belt-duty.ts';
 import type { Board } from './board.ts';
 import { afterAct } from './after-act.ts';
-import { BACK_MS, fieldNamed, heldBack, HOUR_MS, JOB_MS, moveCall, spent, THERE_TILES, TURNS, type DrillJob } from './drill-duty.ts';
+import { BACK_MS, fieldNamed, heldBack, HOUR_MS, JOB_MS, moveCall, openOrder, spent, THERE_TILES, TURNS, type DrillJob } from './drill-duty.ts';
 import { recentTrouble } from './self-defence.ts';
 
 /** How often the team looks at the production window for this, on each planet. */
@@ -31,6 +31,8 @@ export const ASK_MS = 60_000;
 export const SAY_MS = 30 * 60_000;
 /** An attack this near to a field, or anywhere when all fell at once, is the cause. */
 export const ATTACK_TILES = 60;
+/** An agent with an order that is not reported done takes a job only this near to where it stands. */
+export const ORDER_TILES = 60;
 /** What two lines or two duties name this near to each other is one field: two of them on one ore can stand 33 tiles apart. */
 export const SAME_FIELD = 25;
 /** Looks at the map in one go, between two model steps. */
@@ -79,7 +81,7 @@ export const fallHandsOf = (p: FieldHands & Pick<Player, 'self'>, flows: FallHan
   },
   said: async (f) => { if (memory) fieldSaid(memory, f, { tick: (await p.self()).tick, wall: Date.now() }); },
 });
-type FallBoard = Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders' | 'stocks' | 'combat'>;
+type FallBoard = Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders' | 'proposal' | 'stocks' | 'combat'>;
 export type FallDutyOptions = { agent: string; hands: FallHands; board: FallBoard; tick: () => Promise<number>; trouble?: () => boolean; now?: () => number; /** The look for a brake failed: the line goes out without it. */ failed?: (e: unknown) => void };
 
 /** What a line is about: a good, one field of a good, everything at once, the power. */
@@ -161,7 +163,7 @@ const jobText = (good: string, r: Report & { field: NonNullable<Report['field']>
   `Look at production (look_production, 1m) at the end: ${plain(good)} was ${r.before} a minute before. Then call finish_task with status done, or failed with the reason.`,
 ].join('\n');
 
-export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and this agent is the one to take it. waits: its open orders all wait, so it has nothing else to do. No model call and no walking here. */ job(waits?: boolean): Promise<DrillJob | undefined>;
+export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and this agent is the one to take it. waits: its open orders all wait, so it has nothing else to do; with one not reported done the job is within ORDER_TILES. No model call and no walking here. */ job(waits?: boolean): Promise<DrillJob | undefined>;
   /** Before a step: looks when the team is due to, and gives an agent under an order one line about a fall nobody took for OFFER_MS. */ offer(): Promise<string | undefined>;
   /** The agent is on another surface. */ moved(): void } {
   const trouble = o.trouble ?? recentTrouble, now = o.now ?? Date.now;
@@ -379,7 +381,9 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (orders.length && (!waits || orders.some((p) => FIGHT.test(p.text))) || underAttack(await o.hands.combat())) return undefined;
       asked = now();
       await watch();
-      const x = (await open(0)).find((y) => !spent(y.s.turns, now()));
+      // with an order not reported done, only a place close by: the walk there and back is what the order would lose
+      const me = openOrder(o.board, o.agent, orders) ? (await o.hands.self()).position : undefined;
+      const x = (await open(0)).find((y) => !spent(y.s.turns, now()) && (!me || Math.hypot(y.report.field.at.x - me.x, y.report.field.at.y - me.y) <= ORDER_TILES));
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
       const trip = trips;
       await say(x.key, `${o.agent} goes there.`);
