@@ -4258,7 +4258,7 @@
           "title": "Fuel a standing locomotive by hand: insert_into works on both locomotives of a train",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "finding the locomotive fuel refusal"
+          "note": "review fixes: hand refill read as refusal in locomotive fuelling"
         }
       ]
     },
