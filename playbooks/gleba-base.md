@@ -158,7 +158,7 @@ The shorter wire counts. Engines, drill, cell: one net, `look_at` the drill and 
 
 - **Belts end in fire**: boiler and heating-tower burn spoilage, eggs, mash, jelly, fruit, seeds. **They do not burn nutrients and bioflux**: nutrients block the end 5 minutes, no bioflux there. Feed both from a spoilage chest by inserter.
 - A boiler burns only for used steam, a heating-tower always: put one at 16.5, 0.5, pipe E separately.
-- Eggs: never in a chest, never E running while S stands. A big wriggler (400 health, loses 8 a second) **dies in 50 seconds only if it bites nothing**: keep E's guns loaded. **Stop eggs**: `pick_up_entity` the inserter at 6.5, 1.5, `take_from` E and S every egg but one, `insert_into` the boiler. Start again within 15 minutes or burn the last one.
+- Eggs: in no chest or bag, never E running while S stands. A big wriggler (400 health, loses 8 a second) **dies in 50 seconds only if it bites nothing**: keep E's guns loaded. **Stop eggs**: `pick_up_entity` the inserter at 6.5, 1.5, `take_from` E and S every egg but one, `insert_into` the boiler. Start again within 15 minutes or burn the last one.
 ## Towers, after the cell
 1. Artillery at the soil first.
 2. `craft` 2 agricultural-tower, mid soil: 15 yumako-seed, 7 jellynut-seed. Out: inserter to a provider chest, roboports 50 apart. Keep 20 seeds of each.

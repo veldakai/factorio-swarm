@@ -28,6 +28,14 @@ Measured in the live game on 2026-12-30. Read it with gleba-base.
   nutrients, but gives about 1 seed for a tree instead of 1.5: the farm does not grow that
   way.
 
+## Eggs
+- Pentapod eggs hatch 15 minutes after the nest dies, in your bag too. With eggs in the bag
+  never wait and never walk off for parts: at once each egg goes into the egg biochamber,
+  into a biochamber you craft (it needs no extra iron), or into the boiler.
+- Where artillery kills a nest, eggs lie on the ground: fetch them at once.
+- A tower plants only on whole 3 by 3 cells of soil; count the cells, not the soil tiles.
+- Wetland takes no building or pole: check the spot and the pole route before you build.
+
 ## A goal you cannot meet
 When one of these causes stops it, say the cause with the number you read (seeds held,
 free soil cells), not only what is missing.
