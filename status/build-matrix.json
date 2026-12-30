@@ -4267,7 +4267,7 @@
           "title": "Electric network id in hover memory; one steamOnLine test replaces the distance proxies in fix_power, upkeep and power advice",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "keep electric network id in hover memory; one steamOnLine test"
+          "note": "step 1: revert rejected 5efcf6d0"
         }
       ]
     },
