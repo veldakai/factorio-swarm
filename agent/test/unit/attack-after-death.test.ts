@@ -44,6 +44,7 @@ test('died 30 minutes ago at an attack, same kit or less: not a call, no "Go and
     const { v, text } = await look(b, NEXT, who);
     assert.equal(v.call, false);
     assert.doesNotMatch(text, /go and fight/i);
+    assert.match(text, /For you: you were beaten at an attack \d+ minutes ago with this kit\./);
     clock.t += 5 * 60_000;
   }
 }));

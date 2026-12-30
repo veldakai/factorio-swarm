@@ -290,7 +290,7 @@ type SentBack = Pos & { agent: string; off: boolean; turrets: string[]; with: st
  * nobody: none goes; 'area': this agent's order keeps it from alarms there
  * (by is '' for all these); 'far': nobody who could go is near enough (inReach), fit and with a safe way (ready); 'over': the attack has ended, whoever answered it.
  */
-export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; /** The attack this agent was to walk to has ended. */ over?: boolean; /** over: something was destroyed there. */ lost?: boolean; /** over: nobody called is left to do the round there, this agent does it. */ round?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'front' | 'zone' | 'area' | 'over' | 'far' | 'mended' | 'bait'; /** nobody 'held': by so many working turrets, when that is why. */ guns?: number; /** nobody 'zone': whose zone it is. */ zone?: string; /** It was sent back from there: not called again yet. */ sentBack?: boolean; /** Its turrets hold it, or may, and this agent, the nearest or the one called, has a look at it on the map first (lookingAt). */ look?: boolean; /** The place is at the front: stand here, never past it. */ stand?: Pos; /** At the front, and no roboport or chest is out of every worm's reach: no walk. */ noStand?: boolean; /** Called although the place is outside the areas its order names: nobody whose place it is can come ('theirs'), or it is nobody's. */ outside?: 'theirs' | 'nobody'; /** The laser block of this agent's strike, bait: meant to be hit, or (lost) gone. */ bait?: { of: string; lost: boolean } };
+export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; /** The attack this agent was to walk to has ended. */ over?: boolean; /** over: something was destroyed there. */ lost?: boolean; /** over: nobody called is left to do the round there, this agent does it. */ round?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'front' | 'zone' | 'area' | 'over' | 'far' | 'mended' | 'bait'; /** nobody 'held': by so many working turrets, when that is why. */ guns?: number; /** nobody 'far': this agent's death record holds it back, from so many minutes ago. */ beaten?: number; /** nobody 'zone': whose zone it is. */ zone?: string; /** It was sent back from there: not called again yet. */ sentBack?: boolean; /** Its turrets hold it, or may, and this agent, the nearest or the one called, has a look at it on the map first (lookingAt). */ look?: boolean; /** The place is at the front: stand here, never past it. */ stand?: Pos; /** At the front, and no roboport or chest is out of every worm's reach: no walk. */ noStand?: boolean; /** Called although the place is outside the areas its order names: nobody whose place it is can come ('theirs'), or it is nobody's. */ outside?: 'theirs' | 'nobody'; /** The laser block of this agent's strike, bait: meant to be hit, or (lost) gone. */ bait?: { of: string; lost: boolean } };
 /** A call that stands on the board: for agents whose alert is old or who were only told who answers. */
 /** An alert's place, with what this agent remembers standing round it (worked: game tick it was last seen working). */
 export type AttackPlace = Pos & { name?: string; tick?: number; /** How long ago the last hit was: the game lists an alert for 10 s after it. */ ageMs?: number; stands?: (Pos & { name?: string; worked?: number })[] };
@@ -1213,9 +1213,9 @@ export class Board {
       this.stand(s, agent, me);
       this.zoning(s, emit);
       const [a] = this.takeAlerts(s, [{ ...place, type: kind }], me, agent);
-      if (!a) return unanswered(agent, this.others(s, agent) || this.beaten(s, agent));
+      if (!a) return this.downed(s, agent, unanswered(agent, this.others(s, agent) || this.beaten(s, agent)));
       this.judge(s, a, emit);
-      return this.verdict(s, a, agent, this.others(s, agent));
+      return this.downed(s, agent, this.verdict(s, a, agent, this.others(s, agent)));
     });
   }
 
@@ -1238,8 +1238,8 @@ export class Board {
       const told = new Map<Attack, AttackVerdict>();
       const verdicts = found.map((a, i): AttackVerdict => {
         if (bait[i]) return this.baitVerdict(s, bait[i]!, agent);
-        if (!a) return unanswered(agent, others || this.beaten(s, agent));
-        if (!told.has(a)) told.set(a, this.verdict(s, a, agent, others));
+        if (!a) return this.downed(s, agent, unanswered(agent, others || this.beaten(s, agent)));
+        if (!told.has(a)) told.set(a, this.downed(s, agent, this.verdict(s, a, agent, others)));
         return told.get(a)!;
       });
       return { verdicts, calls };
@@ -1778,6 +1778,11 @@ export class Board {
   /** Can be sent there: fit, and with a safe way (FIT_HEALTH, WAY_TILES). Who is called already stays called. */
   private ready(s: State, a: Attack, n: string): boolean {
     return (this.onIt(s, a).includes(n) && !a.died?.includes(n)) || this.fitToGo(s, a, n);
+  }
+
+  /** Nobody goes and this agent is held back by its death record: the answer says how long ago that was. */
+  private downed(s: State, n: string, v: AttackVerdict): AttackVerdict {
+    return v.nobody === 'far' && this.beaten(s, n) ? { ...v, beaten: Math.floor((this.now() - s.downs![n]!.at) / 60_000) } : v;
   }
 
   /** It died at an attack within DOWN_MS and has neither better armour nor a better gun than then. A respawn with less is no change. */
