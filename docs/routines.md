@@ -3655,3 +3655,25 @@ only says it. More is left alone.
 Not yet confirmed in a client: the way over the shortcut list (its search, icon and box), taken only
 when "Import string" is not first on the bar; a cell on Vulcanus ground beside lava and its own cliffs;
 small poles as the kind chosen; a long way of poles.
+
+## Trains: a shuttle on one straight line
+
+Working, proven on a lab copy (2.1.28, one locomotive at each end, ground rail). The agent tool is
+`train`; the gestures are `rig/src/routines/train-place.ts` and `train-schedule.ts`; the whole run is
+`rig/lab/train-gestures.ts`.
+
+| action | what it does |
+|---|---|
+| `stop` | A train stop 2 tiles to the right of the rail, seen in the driving direction. Answers its name. |
+| `train` | Locomotive at x, y facing `heading`, cargo wagon 7 tiles behind, second locomotive 14 behind facing back; one stack of fuel into each locomotive. |
+| `schedule` | Loading stop with 'full cargo', unloading stop with 'empty cargo', switch to Automatic. Another schedule is cleared first. |
+| `status` | The schedule, the switch and the state of the train, from the locomotive's window. |
+
+- A train drives only the way a locomotive faces, so a line without curves needs a locomotive at
+  each end.
+- At a stop the wagon's centre is 10 tiles short of the stop's rail position, along the driving
+  direction: put inserters and chests there.
+- Place the train with its front towards the loading stop, with straight rail under all of it
+  (from 2 tiles ahead of the front to 16 behind).
+- Not tried: a whole run on a north-south line (stop sides and locomotive facing are measured),
+  elevated rail, a station list that needs scrolling, a clash of equal stop names.

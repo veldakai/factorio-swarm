@@ -366,6 +366,11 @@ export function schedulePane(t: Tree): SchedulePane | null {
   const own = add && (interrupts ? add.index < interrupts.index : stops.size > 0);
   return { automatic: spot(words[0]), paused: spot(words[1]), stops, ...(own ? { add: spot(add) } : {}), pane: pane.rect };
 }
+/** The tree with a locomotive's window passed off as a platform's hub window, so that the flight plan's readers above read a train's
+ *  schedule too (measured, 2.1.28: the same parts; the window lies deeper in the tree). Without that window, the tree as it is. */
+export function trainTree(t: Tree): Tree {
+  return { ...t, widgets: t.widgets.map((w) => (w.cls === 'TrainGui' ? { ...w, cls: 'SpacePlatformHubGui', depth: 1 } : w)) };
+}
 export type SchedulePart = { stop: number; part: 'remove' | 'add' } | { stop: number; condition: number; part: keyof ConditionRow } | { part: 'station'; stops: number };
 /** Where a part of the plan is, or which way to scroll to it. station: the button that adds a stop after so many. Null: not where it should be (yet). */
 export function schedulePart(p: SchedulePane, want: SchedulePart): Spot | 'up' | 'down' | null {

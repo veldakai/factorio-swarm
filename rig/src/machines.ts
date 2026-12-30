@@ -44,6 +44,7 @@ const ROLES = `local ROLES = {
   ['rocket-silo'] = {[2] = 'input', [3] = 'output', [4] = 'modules', [5] = 'pod', [8] = 'dump', [9] = 'cargo', [11] = 'trash'},
   roboport = {[defines.inventory.roboport_robot] = 'robots', [defines.inventory.roboport_material] = 'repair'}, -- the robot slots, then the repair pack slots
   beacon = {[defines.inventory.beacon_modules] = 'modules'},
+  locomotive = {[1] = 'fuel', [6] = 'burnt'},
   boiler = {[1] = 'fuel', [6] = 'burnt'}, inserter = {[1] = 'fuel', [6] = 'burnt'},
   ['agricultural-tower'] = {[defines.inventory.agricultural_tower_input] = 'input', [defines.inventory.agricultural_tower_output] = 'output',
     [defines.inventory.agricultural_tower_modules] = 'modules'}, -- input: the seeds; output: the harvest

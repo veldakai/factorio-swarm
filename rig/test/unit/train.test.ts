@@ -1,0 +1,98 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { scheduleList, schedulePane, trainTree, type Tree, type Widget } from '../../src/layout.ts';
+import { listed, setTrainSchedule, wanted } from '../../src/routines/train-schedule.ts';
+import { cell, placeTrain, placeTrainStop, type TrainHands } from '../../src/routines/train-place.ts';
+import { trainToolWith } from '../../../agent/src/train-tool.ts';
+
+/** The locomotive window as recorded on 2.1.28 (1280x720 lab client), the parts the reader uses: TrainGui lies at depth 6, the switch and
+ *  the schedule inside it, two stops with a condition each. */
+function recorded(): Tree {
+  const widgets: Widget[] = [], children: number[][] = [];
+  const add = (cls: string, x: number, y: number, w: number, h: number, parent: number, index = 0): number => {
+    const i = widgets.length, rect = { x, y, w, h };
+    widgets.push({ i, cls, rect, clip: rect, depth: parent < 0 ? 1 : widgets[parent]!.depth + 1, index, parent, toggled: null });
+    children.push([]);
+    if (parent >= 0) children[parent]!.push(i);
+    return i;
+  };
+  let at = add('agui::TopContainer', 0, 0, 1280, 720, -1);
+  for (const cls of ['agui::Window', 'agui::VerticalFlow', 'agui::HorizontalFlow', 'agui::Frame']) at = add(cls, 0, 0, 1280, 720, at);
+  const win = add('TrainGui', 8, 25, 1265, 688, at);
+  const sw = add('LabeledSwitch', 25, 218, 91, 13, win, 4);
+  add('agui::Label', 25, 218, 38, 13, sw, 0);
+  add('agui::Label', 88, 218, 28, 13, sw, 2);
+  const gui = add('ScheduleGui', 15, 277, 260, 426, win);
+  const pane = add('agui::VerticalScrollPane', 20, 280, 250, 421, gui, 1);
+  const flow = add('agui::VerticalFlow', 23, 282, 245, 416, pane);
+  add('agui::TextButton', 23, 382, 245, 23, flow, 1); // add station
+  add('agui::Frame', 23, 407, 245, 23, flow, 2); // interrupts
+  return { widgets, children };
+}
+
+test('the recorded locomotive window is read as a flight plan only through trainTree', () => {
+  const t = recorded();
+  assert.equal(schedulePane(t), null);
+  const p = schedulePane(trainTree(t))!;
+  assert.deepEqual(p.automatic.rect, { x: 25, y: 218, w: 38, h: 13 });
+  assert.deepEqual(p.paused.rect, { x: 88, y: 218, w: 28, h: 13 });
+  assert.deepEqual(p.add?.rect, { x: 23, y: 382, w: 245, h: 23 });
+  assert.equal(p.stops.size, 0);
+  assert.equal(scheduleList(t, 'stations'), null);
+  assert.equal(t.widgets.find((w) => w.cls === 'TrainGui')!.depth, 6); // the given tree is not changed
+});
+
+test('names, conditions, rail cells', () => {
+  assert.deepEqual(listed(['b', 'A', 'b']), ['A', 'b']);
+  assert.deepEqual(wanted('a', 'b'), [{ station: 'a', conditions: ['full'] }, { station: 'b', conditions: ['empty'] }]);
+  assert.deepEqual([cell(1000), cell(1001), cell(1001.9), cell(1002), cell(-1)], [1001, 1001, 1001, 1003, -1]);
+});
+
+/** Hands that see no rail and hold nothing: every click or key is a failure. */
+const bare = (nearby: unknown[] = [], dead = false) => {
+  const calls: string[] = [];
+  const h = new Proxy({}, {
+    get: (_, k) => {
+      if (k === 'bridge' || k === 'name') return 'x';
+      return async () => {
+        calls.push(String(k));
+        if (k === 'nearby') { if (dead) throw new Error('dead'); return nearby; }
+        if (k === 'self') return { inventory: [], cursor: null, position: { x: 0, y: 0 }, reach: null };
+        return { ok: true };
+      };
+    },
+  }) as unknown as TrainHands;
+  return { h, calls };
+};
+
+test('a stop or a train without straight rail of the right axis is refused, nothing placed', async () => {
+  const none = bare();
+  const stop = await placeTrainStop(none.h, { rail: { x: 10, y: 10 }, heading: 'east' });
+  assert.match((stop as { reason: string }).reason, /no straight ground rail running east-west at 11, 11/);
+  const northSouth = bare([{ direction: 0 }]);
+  const train = await placeTrain(northSouth.h, { at: { x: 0, y: 1 }, heading: 'west', fuel: 'coal' });
+  assert.match((train as { reason: string }).reason, /rail is not straight and whole/);
+  for (const c of [...none.calls, ...northSouth.calls]) assert.doesNotMatch(c, /place|tap|click|pickItem/);
+});
+
+test('a sense that throws ends as a refusal with the input released', async () => {
+  const { h, calls } = bare([], true);
+  assert.deepEqual(await placeTrainStop(h, { rail: { x: 1, y: 1 }, heading: 'east' }), { ok: false, reason: 'dead' });
+  assert.ok(calls.includes('releaseAll'));
+});
+
+test('a schedule needs two different stops', async () => {
+  const r = await setTrainSchedule({} as never, { locomotive: { x: 0, y: 0 }, load: 'a', unload: 'a' });
+  assert.match((r as { reason: string }).reason, /two different stop names/);
+});
+
+test('the tool refuses a call that lacks what its action needs, before any routine', async () => {
+  const never = async () => { throw new Error('called'); };
+  const tool = trainToolWith({ placeTrainStop: never, placeTrain: never, setTrainSchedule: never, trainStatus: never });
+  const run = async (i: Record<string, unknown>) => (await tool.run({} as never, { x: 1, y: 1, heading: '', fuel: '', load: '', unload: '', reason: '', ...i }) as { ok: boolean; reason: string }).reason;
+  assert.match(await run({ action: 'drive' }), /action is/);
+  assert.match(await run({ action: 'stop' }), /give heading/);
+  assert.match(await run({ action: 'train', heading: 'east' }), /give fuel/);
+  assert.match(await run({ action: 'schedule', load: 'a', unload: 'a' }), /two different/);
+  assert.match(await run({ action: 'status', x: NaN }), /give x and y/);
+});
