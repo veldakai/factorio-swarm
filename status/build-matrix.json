@@ -4172,9 +4172,18 @@
         {
           "id": "hold-order-rests-1",
           "title": "An agent whose order is a standing hold, reported done with nothing changed, rests instead of being woken 8 times an hour",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "reviewing idle away-agent long wait",
+          "loadable": true,
+          "loadableAt": "e78058dece775af882094429569080c0bca7afa4"
+        },
+        {
+          "id": "science-line-own-planet-1",
+          "title": "An away agent's idle wake no longer shows another planet's science shortage as its job",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "longer away stand-by after workless turns"
+          "note": "science line not a call to act away from the shortage planet"
         }
       ]
     },
