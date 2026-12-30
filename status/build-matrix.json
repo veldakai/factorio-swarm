@@ -3768,6 +3768,13 @@
           "state": "done",
           "changed": "2026-12-29",
           "note": "nest tools on Gleba: safe advice"
+        },
+        {
+          "id": "train-tools-1",
+          "title": "Train: stops, placing, fuel, two-stop schedule tools",
+          "state": "doing",
+          "changed": "2026-12-30",
+          "note": "train routines and tool, proven on a lab copy"
         }
       ]
     },
@@ -5719,7 +5726,7 @@
           "title": "Trains and logistics bots",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "rail_bridge routine and tool (rail-bridge-routine-1)"
+          "note": "rail-bridge-routine-1 fix round 1: cleanup reasons, cancelled message, live tool proof"
         },
         {
           "id": "planets-combat",
