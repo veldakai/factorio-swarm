@@ -4181,9 +4181,18 @@
         {
           "id": "science-line-own-planet-1",
           "title": "An away agent's idle wake no longer shows another planet's science shortage as its job",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "doc-only: add all-stocked science line fact to docs/team.md",
+          "loadable": true,
+          "loadableAt": "35877fa9d5cfe8895360f5bdbb752b7a4becc760"
+        },
+        {
+          "id": "schedule-replace-says-lost-1",
+          "title": "Replacing a ship's schedule says which stops and waits are lost and tells the team on the board",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "doc-only: add all-stocked science line fact to docs/team.md"
+          "note": "platform_go: name dropped stops, post board line"
         }
       ]
     },
