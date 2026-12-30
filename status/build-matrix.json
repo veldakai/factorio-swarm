@@ -4127,9 +4127,18 @@
         {
           "id": "tower-take-insert-1",
           "title": "take_from and insert_into work on an agricultural tower (harvest out, seeds in)",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "reviewing tower take/insert",
+          "loadable": true,
+          "loadableAt": "354bc7647b4c9b177ee5f5d443d7de290bfb37db"
+        },
+        {
+          "id": "store-check-rate-refusals-1",
+          "title": "Blocked finish on a rate goal is not refused by the store check (11 refusals after the first fix)",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "tower inventory roles and seed check; lab smoke next"
+          "note": "skip finish_task store refusals for rate reasons"
         }
       ]
     },
