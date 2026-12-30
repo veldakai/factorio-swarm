@@ -78,7 +78,7 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
   let t = 0;
   /** The boiler as plant.ts reads it, without a fault but its fuel. */
   const sound = (more: Partial<Boiler> = {}): Plant => ({ boilers: [{ name: 'boiler', ...boiler.position, direction: 0, box: box(boiler.position, 1.29, 0.79), water: 200, steam: 0, ports: [], out: [{ x: -16.5, y: -59.5, dx: 0, dy: -1, to: 'steam-engine' }], run: 1, ...more }], engines: [], pumps: [], runs: [] });
-  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], gapMs: 0, now: () => (t += 20), plant: async () => sound(), sources: async () => [], feed: async () => null, ...more });
+  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], gapMs: 0, now: () => (t += 20), plant: async () => sound(), sources: async () => [], window: async () => ({}), feed: async () => null, ...more });
   const lines = async () => (answer(`[==[${JSON.stringify({ box: box(P(0, 0), 1000) })}]==] 'electric-pole', 'generator', 'boiler'`) as any).poles;
   return { st, go, sound, lines };
 }
@@ -465,3 +465,15 @@ for (const [what, remembered] of [['a remembered boiler', [{ name: 'boiler', pos
     assert.ok(w.st.maps.length >= 2, 'the map around the machine is opened again');
   });
 }
+
+test('the pole window is opened before the producers are read; without a window they are unknown and nothing is read', async () => {
+  for (const window of [{}, undefined]) {
+    const w = world({ engine: false, fed: true, surface: 'gleba' }), seen: string[] = [];
+    const r = await w.go({ remembered: [],
+      window: async (p: { position: XY }) => { seen.push(w.st.poles.some((q) => dist(q, p.position) < 0.1) ? 'window' : 'window at no pole'); return window; },
+      feed: async () => { seen.push('producers'); return fed('solar-panel')(); },
+      sources: solar(w, [[0, 'solar-panel', 54], [0, 'accumulator', 16], [WEST.length, 'solar-panel', 16]]) });
+    assert.deepEqual(seen, window ? ['window', 'producers'] : ['window']);
+    assert.ok(r.ok, JSON.stringify(r));
+  }
+});

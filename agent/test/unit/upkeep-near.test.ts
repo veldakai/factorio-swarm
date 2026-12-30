@@ -9,7 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, boardBoilerTeam, ALL_FED_LINE, SHORTAGE_END_TICKS, SHORTAGE_LOOK_TICKS, EXTRA_LOOK_TICKS, YIELD_TICKS, HOURLY_MARK_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, boardBoilerTeam, ALL_FED_LINE, SHORTAGE_END_TICKS, FEED_KEEP_TICKS, SHORTAGE_LOOK_TICKS, EXTRA_LOOK_TICKS, YIELD_TICKS, HOURLY_MARK_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
@@ -40,8 +40,14 @@ function agent(board: Board, name: string, home: Pos, tick: { v: number }, coal 
   const up = makeUpkeep({ memory, tick: async () => tick.v, hands, burn, now: () => 0, boilerTeam: boardBoilerTeam(board, name, async () => tick.v) });
   return { up, st, memory, home, hands };
 }
-/** Fakes what the pole's electricity window lists for every machine asked about. */
-const fed = (hands: UpkeepHands, ...made: string[]) => { hands.powerFeeds = async (list) => list.map(() => ({ network: true, producers: Object.fromEntries(made.map((n) => [n, 1000])) })); };
+/** Fakes a pole over every machine, its window, and what the window lists. seen: the clicks and reads in order. */
+const fed = (hands: UpkeepHands, ...made: string[]) => {
+  const seen: string[] = [];
+  hands.poleOver = async () => ({ name: 'small-electric-pole', position: { x: 0.5, y: 2.5 } });
+  hands.powerLook = async () => { seen.push('window'); return { satisfaction: 0, output: 0, max: 0, demand: 1 }; };
+  hands.powerFeeds = async (list) => { seen.push(`producers ${list.length}`); return list.map(() => ({ network: true, producers: Object.fromEntries(made.map((n) => [n, 1000])) })); };
+  return seen;
+};
 const stand = (board: Board, name: string, p: Pos) => board.standing(name, { x: p.x, y: p.y, alive: true });
 
 test('an agent 400 tiles off does not walk to look at a belt-fed boiler for 20 minutes', async () => {
@@ -245,6 +251,35 @@ test('a dark machine beside solar panels, the only boilers 400 tiles off, sends 
   await kit.up.step();
   assert.equal(kit.st.looks, 0);
   assert.equal((await board.list('pax')).messages.filter((m) => m.text.startsWith('low-power')).length, 0);
+});
+
+test('upkeep opens one window for the machines under a pole, then reads, and does not click again for 2 game minutes', async () => {
+  const tick = { v: 3 * 3600 };
+  const kit = agent(tmpBoard(), 'kit', { x: -10, y: -20 }, tick);
+  const seen = fed(kit.hands, 'solar-panel');
+  const dark = () => { for (const x of [0.5, 2.5]) see(kit.memory, { name: 'inserter', type: 'inserter', position: { x, y: 0.5 }, status: 'no_power', electric: { connected: true } } as Hovered, tick.v); };
+  const at = async (t: number) => { tick.v = t; dark(); await kit.up.step(); return [...seen]; };
+  const t0 = 3 * 3600;
+  assert.deepEqual(await at(t0), ['window', 'producers 2']);
+  assert.equal((await at(t0 + 60)).length, 2);
+  assert.equal((await at(t0 + FEED_KEEP_TICKS)).length, 2); // still trusted at exactly 2 minutes
+  assert.deepEqual((await at(t0 + FEED_KEEP_TICKS + 1)).slice(2), ['window', 'producers 2']);
+});
+
+test('upkeep reads no producers without a window or a pole in view: unknown, so the dark machine counts for the boilers', async () => {
+  for (const [pole, clicks] of [[true, 1], [false, 0]] as const) {
+    const board = tmpBoard(), tick = { v: 3 * 3600 };
+    const kit = agent(board, 'kit', { x: -10, y: -20 }, tick);
+    const seen = fed(kit.hands, 'solar-panel');
+    kit.hands.powerLook = async () => { seen.push('window'); return undefined; };
+    if (!pole) kit.hands.poleOver = async () => undefined;
+    see(kit.memory, lab('no_power'), tick.v);
+    await kit.up.step();
+    tick.v += 60;
+    await kit.up.step();
+    assert.equal(seen.length, clicks); // no second click a moment later, and no read at all
+    assert.ok(await board.shortage((b) => b.shortage?.since), 'taken as a possible shortage');
+  }
 });
 
 test('a shortage ends after 5 minutes without a sighting; the next look waits 10 minutes inside one episode', async () => {

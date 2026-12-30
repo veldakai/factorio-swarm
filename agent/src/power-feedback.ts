@@ -5,7 +5,8 @@
 import type { Hands } from './tools.ts';
 import { buildHands } from './hands-guard.ts';
 import { canPlace, protos } from '../../rig/src/build.ts';
-import { feedKind, powerFeeds, type PowerFeed } from '../../rig/src/power-feed.ts';
+import { coveringPole, feedKind, powerFeeds, type PowerFeed } from '../../rig/src/power-feed.ts';
+import { Cancelled } from '../../rig/src/cancel.ts';
 import { boxGap, reservedTiles, suggestPole, type PoleKind, type StandingPole } from '../../rig/src/pole-geometry.ts';
 import type { Box, Hovered, Pos } from '../../rig/src/senses.ts';
 
@@ -69,7 +70,7 @@ async function onScreen(h: Hands): Promise<Seen<{ rect: Box; list: { name: strin
 export type PoleIo = {
   protos(names: string[]): Promise<Awaited<ReturnType<typeof protos>>>;
   free(pole: string, spots: Pos[]): Promise<boolean[]>;
-  /** What feeds the machine's network (power-feed.ts), read now and not kept. */
+  /** What feeds the machine's network (power-feed.ts), read now and not kept; only asked with its pole's window just opened. */
   feed?(machine: { name: string; position: Pos }): Promise<PowerFeed | null>;
 };
 const realIo = (h: Hands): PoleIo => {
@@ -162,9 +163,24 @@ async function dryText(h: Hands, v: Hovered, first: string, feed: PowerFeed | nu
   return `${head}: ${pre}you know ${rest.length} boilers and cannot tell which feeds the engine: ${rest.map((k) => `${at2(k.position)} (${lastLook(k)})`).join('; ')}. Look at each.`;
 }
 
-/** A read that fails is no fact: the text then speaks of boilers as before. */
+/**
+ * What the electricity window of the pole over the machine lists: the pole is clicked first (looks.power), then read. No such pole on
+ * screen, no window or a failed read is no fact: the text then speaks of boilers as before.
+ */
 const feedOf = async (h: Hands, v: Hovered, io: PoleIo | undefined): Promise<PowerFeed | null> => {
-  try { return (await (io ?? realIo(h)).feed?.(v)) ?? null; } catch { return null; }
+  try {
+    const r = io ?? realIo(h);
+    const scr = await onScreen(h);
+    if (!scr.ok) return null;
+    const pole = coveringPole(scr.value.list, await r.protos(POLES), v);
+    if (!pole) return null;
+    if ((await h.self()).cursor && !(await h.clearCursor()).ok) return null; // a click with something in the hand opens no window
+    if (!(await h.looks.power(pole))) return null;
+    return (await r.feed?.(v)) ?? null;
+  } catch (e) {
+    if (e instanceof Cancelled) throw e;
+    return null;
+  }
 };
 
 /** How every such line ends: the one call that finds the cause and mends it. */

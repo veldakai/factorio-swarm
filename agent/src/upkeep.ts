@@ -16,7 +16,8 @@ import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { Cancelled } from '../../rig/src/cancel.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
-import { feedKind, powerFeeds, type PowerFeed } from '../../rig/src/power-feed.ts';
+import { coveringPole, feedKind, powerFeeds, type PowerFeed } from '../../rig/src/power-feed.ts';
+import { protos } from '../../rig/src/build.ts';
 import { buildHands } from './hands-guard.ts';
 import { BELTS, brokenFeeds, dropSeen, fedState, fedToCheck, brokenPart, emptyCause, fuelWay, gone, isFuel, mended, markFed, noteDry, fuelBesidesCoal, rememberedNear, suppliedByInserter, unfed, coalSupply, FED_DRY_TICKS, type BrokenPart, type FuelWay } from '../../rig/src/fed.ts';
 import type { PlantFacts, PowerWindow } from '../../rig/src/senses.ts';
@@ -108,6 +109,8 @@ export const FAILED_LOOK_TICKS = 5 * 3600;
 export const DARK_LOOK_TICKS = 2 * 3600;
 /** A power shortage is one episode for the team: it ends when nobody has seen a dark machine for this long. */
 export const SHORTAGE_END_TICKS = 5 * 3600;
+/** How long what a pole's window listed is trusted before the pole is clicked again. */
+export const FEED_KEEP_TICKS = 2 * 3600;
 /** In an episode one agent looks at the boilers, then nobody for this long. */
 export const SHORTAGE_LOOK_TICKS = 10 * 3600;
 /** The agents' clients differ by a few ticks: only a record further ahead than this is from a game left for an older save. */
@@ -232,7 +235,9 @@ export type UpkeepHands = {
   powerIcon?(): Promise<{ network: number; dead: boolean } | undefined>;
   /** Clicks the pole, reads its window and closes it; undefined when no window came up. plant: asked meanwhile whether to look at the power plants too. */
   powerLook?(pole: Machine, plant?: (w: PowerWindow) => Promise<boolean>): Promise<PowerWindow | undefined>;
-  /** What feeds the network of each machine, as its pole's electricity window lists it (power-feed.ts): read now, never kept. */
+  /** The pole on screen whose supply square covers this machine; none when the machine is not in view. */
+  poleOver?(machine: Machine): Promise<Machine | undefined>;
+  /** What feeds the network of each machine, as its pole's electricity window lists it (power-feed.ts): asked only after powerLook opened it. */
   powerFeeds?(machines: Machine[]): Promise<(PowerFeed | null)[]>;
   /** Looks at the screen anew. */
   screen?(): Promise<unknown>;
@@ -264,6 +269,12 @@ export function upkeepHandsOf(hIn: GuardedHands): UpkeepHands {
     pole: () => h.looks.powerPole(POLE_TILES, POLE_TILES_UP),
     powerIcon: () => h.looks.powerIcon(POLE_TILES, POLE_TILES_UP),
     powerLook: (pole, plant) => h.looks.power(pole, plant),
+    poleOver: async (m) => {
+      const a = await h.looks.around({ refresh: true });
+      if (!a.ok) return undefined;
+      const names = [...new Set(a.value.entities.filter((e) => e.type === 'electric-pole').map((e) => e.name))];
+      return names.length ? coveringPole(a.value.entities, await protos(buildHands(hIn).bridge, names), m) : undefined;
+    },
     powerFeeds: async (list) => { const b = buildHands(hIn); return powerFeeds(b.bridge, b.name, list); },
     screen: () => h.looks.around({ refresh: true }),
     beltCoal: async (belt) => {
@@ -976,14 +987,41 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     (box.outageTold ??= []).push(who);
     return true;
   });
+  /** What a pole's window listed for a machine, and when (ticks). Reused for FEED_KEEP_TICKS, then the pole is clicked again. */
+  const feedSeen = new Map<string, { tick: number; feed: PowerFeed | null }>();
+  /** What feeds each machine's network: the window of the pole over it is opened first. No pole in view or no window: unknown (null). */
+  const feedsOf = async (machines: Machine[], tick: number): Promise<(PowerFeed | null)[]> => {
+    const key = (m: Machine) => `${m.name}@${m.position.x},${m.position.y}`;
+    const kept = (m: Machine) => { const s = feedSeen.get(key(m)); return s && tick >= s.tick && tick - s.tick <= FEED_KEEP_TICKS ? s : undefined; };
+    const due = machines.filter((m) => !kept(m));
+    const h = o.hands;
+    // never into the model's open window, a held item or a fight
+    if (due.length && h.poleOver && h.powerLook && h.powerFeeds && !(await h.guiOpen()) && !(await h.cursor()) && !(h.calm && !(await h.calm().catch(() => false)))) {
+      const opened = new Map<string, boolean>(); // by pole: one click serves every machine under it
+      const listed: Machine[] = [];
+      try {
+        for (const m of due) {
+          const pole = await h.poleOver(m);
+          if (!pole) continue; // nothing clicked: asked again at the next step
+          if (!opened.has(key(pole))) opened.set(key(pole), !!(await h.powerLook(pole)));
+          if (opened.get(key(pole))) listed.push(m); else feedSeen.set(key(m), { tick, feed: null });
+        }
+        const feeds = listed.length ? await h.powerFeeds(listed) : [];
+        listed.forEach((m, i) => feedSeen.set(key(m), { tick, feed: feeds[i] ?? null }));
+      } catch (e) {
+        if (e instanceof Cancelled) throw e; // else unknown
+      }
+    }
+    return machines.map((m) => kept(m)?.feed ?? null);
+  };
   /** Takes in what this agent sees of low or no power; returns when the open episode began, if one is. */
   const shortageSince = async (tick: number, now: { tick: number; wall: number }): Promise<number | undefined> => {
     const facts = o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)).filter((f) => !!f?.value.position).map((f) => f!);
     const lostPole = (d: (typeof facts)[number]) => d.value.status === 'no_power' && (d.value.electric?.connected === false || facts.some((w) => w.value.status === 'working' && !!o.burn.electric?.(w.value.name) && w.tick >= d.tick - 1800 && dist(w.value.position!, d.value.position!) <= BESIDE_TILES));
     // A dark machine on a network that only something else than steam has fed is no boiler's matter. Unknown counts: it may be.
     const asked = facts.filter((f) => f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? ''));
-    const feeds = asked.length ? await o.hands.powerFeeds?.(asked.map((f) => ({ name: f.value.name, position: f.value.position! }))).catch(() => undefined) : undefined;
-    const notSteam = new Set(asked.filter((_, i) => feedKind(feeds?.[i]) === 'other'));
+    const feeds = await feedsOf(asked.map((f) => ({ name: f.value.name, position: f.value.position! })), tick);
+    const notSteam = new Set(asked.filter((_, i) => feedKind(feeds[i]) === 'other'));
     const otherFed = (d: (typeof facts)[number]) => notSteam.has(d);
     // One inserter alone without power, while the team's clicks on poles show every network good: its own pole is at fault, not the plant.
     const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; read?: number }) })))) ?? [];

@@ -1,10 +1,11 @@
 // What feeds the electric network an entity is on, as the electricity window of a pole beside it lists it: the energy made per producer
-// prototype since the network exists (output_counts; input_counts is what was used). Read only, taken fresh at the moment of a fault
-// and never kept: the game renumbers networks, and a player looks again.
+// prototype since the network exists (output_counts; input_counts is what was used). Read only. Every caller opens that window first
+// (looks.power) and, with no window, knows nothing. The game renumbers networks, so an answer is kept for minutes at most.
 // The totals are history, not the present: after a line is cut or a pole mined, one half (the larger one) keeps all of it, the other
 // starts empty (measured 2.1.28). So an empty list says nothing, and a listed steam engine may stand on a line cut off since.
 import type { Bridge } from './bridge.ts';
-import { CHARTED, query, type Pos } from './senses.ts';
+import { covers } from './pole-geometry.ts';
+import { CHARTED, query, type Box, type Pos } from './senses.ts';
 
 /** network: false, the entity is on none. producers: prototype name to energy made, empty when nothing was ever made. */
 export type PowerFeed = { network: boolean; producers: Record<string, number> };
@@ -42,4 +43,12 @@ const STEAM = new Set(['steam-engine', 'steam-turbine']);
 export function feedKind(f: PowerFeed | null | undefined): 'steam' | 'other' | 'unknown' {
   const names = f?.network ? Object.keys(f.producers) : [];
   return !names.length ? 'unknown' : names.some((n) => STEAM.has(n)) ? 'steam' : 'other';
+}
+
+/** Of the things on screen, the pole whose supply square covers the machine: the one to click for its network's window. */
+export function coveringPole(screen: { name: string; type: string; position: Pos; box?: Box }[], kinds: Record<string, { supplyArea?: number } | undefined>, machine: { name: string; position: Pos }): { name: string; position: Pos } | undefined {
+  const far = (p: Pos) => Math.hypot(p.x - machine.position.x, p.y - machine.position.y);
+  const { x, y } = machine.position;
+  const box = screen.find((e) => e.name === machine.name && far(e.position) < 0.5)?.box ?? { left_top: { x: x - 0.5, y: y - 0.5 }, right_bottom: { x: x + 0.5, y: y + 0.5 } };
+  return screen.filter((e) => e.type === 'electric-pole' && covers({ position: e.position, supply: kinds[e.name]?.supplyArea ?? 2.5 }, box)).sort((a, b) => far(a.position) - far(b.position))[0];
 }

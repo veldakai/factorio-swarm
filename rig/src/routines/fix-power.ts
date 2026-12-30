@@ -15,6 +15,7 @@ import { boxGap, covers, reservedTiles } from '../pole-geometry.ts';
 import { polePath } from './power.ts';
 import { readLand } from './base-layout.ts';
 import { feedKind, powerFeeds, type PowerFeed } from '../power-feed.ts';
+import { Looks } from '../looks.ts';
 import { fixPlant, fuelInBag, PLANT_TILES, readSteam, steamTrouble, turnWrong, type PlantCall, type SteamNet } from './fix-plant.ts';
 import { beltFeeds, faultOf, noFuel, readPlant, type Lost, type Plant } from '../plant.ts';
 
@@ -26,7 +27,7 @@ export type Source = { name: string; position: Pos; network?: number };
 const SOURCES = ['solar-panel', 'accumulator', 'lightning-rod', 'lightning-collector', 'fusion-generator', 'burner-generator'];
 const STORE = 'accumulator';
 
-export type FixHands = Pick<Player, 'self' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'craft' | 'rotateEntity'>;
+export type FixHands = Pick<Player, 'self' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'craft' | 'rotateEntity' | 'click' | 'until'>;
 export type FixOptions = {
   machine: { name: string; position: Pos };
   /** The map gesture (Looks.map): opens the map over the area and says which rectangle it showed. Only that rectangle is read. */
@@ -37,7 +38,9 @@ export type FixOptions = {
   plant?: (rect: Box) => Promise<Plant>;
   /** Default: the own sources of power but steam engines on the map shown (readLand), with their line; tests pass their own. */
   sources?: (rect: Box) => Promise<Source[]>;
-  /** Default: what feeds the machine's network (power-feed.ts, as its pole's electricity window lists it); tests pass their own. */
+  /** Default: clicks the pole and reads its electricity window (looks.power); undefined when none came up. Tests pass their own. */
+  window?: (pole: { name: string; position: Pos }) => Promise<unknown>;
+  /** Default: what feeds the machine's network (power-feed.ts, as that window lists it), read with the window just looked at. */
   feed?: (machine: { name: string; position: Pos }) => Promise<PowerFeed | null>;
   /** Parts of a plant the team noted as destroyed and not built again: no boiler near one is turned. A throw: none is turned at all. */
   lost?: () => Promise<Lost[]>;
@@ -355,10 +358,22 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
       return lines;
     };
     const onLine = (n: PowerLines) => { const lines = linesOf(n); return n.engines.some((e) => e.network !== undefined && lines.has(e.network)); };
-    // What the pole's electricity window lists for the machine's network, read now and not kept.
+    // What the electricity window of a pole on the machine's network lists: opened first, then read now and not kept. No window: unknown.
+    const producersAt = async (n: PowerLines): Promise<PowerFeed | null> => {
+      const lines = linesOf(n), own = n.machine?.network;
+      const pole = n.poles.filter((p) => (own === undefined ? lines.has(p.network) : p.network === own)).sort((p, q) => dist(p.position, m.position) - dist(q.position, m.position))[0];
+      if (!pole) return null; // on no network shown: nothing to click
+      const why = await walkNear(pole.position, 8) ?? await (async () => {
+        left();
+        await h.clearCursor(); // a click with something in the hand would not open the window
+        return (await (o.window ?? ((p) => new Looks(h as unknown as Player).power(p)))(pole)) ? null : 'no window came up';
+      })();
+      if (why) { also = [`the electricity window of the pole at ${at(pole.position)} could not be opened: ${why}`]; return null; }
+      return (o.feed ?? (async (e) => (await powerFeeds(h.bridge, h.name, [e]))[0] ?? null))(machine);
+    };
     let feed: PowerFeed | null = null;
     if (!onLine(net)) {
-      try { feed = await (o.feed ?? (async (e) => (await powerFeeds(h.bridge, h.name, [e]))[0] ?? null))(machine); }
+      try { feed = await producersAt(net); }
       catch (err) { if (err instanceof Cancelled) throw err; also = [`what feeds the network could not be read: ${(err as Error).message.slice(0, 120)}`]; }
     }
     const fed = feedKind(feed);

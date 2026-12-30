@@ -150,10 +150,33 @@ test('a boiler with no water and no other known: it says so and what to do', asy
   assert.match(line, /has no water: it is not connected to the pump: it does nothing; no other boiler is known/);
 });
 
+/** A pole whose supply square covers the inserter at 10.5, 0.5. */
+const POLE_AT = ent('small-electric-pole', 'electric-pole', 10.5, 2.5);
+
+test('the pole over the machine is clicked before its producers are read; no window or no such pole: unknown, nothing read', async () => {
+  const run = async (screen: any[], window: unknown, held: string | null = null) => {
+    const seen: string[] = [];
+    const f = fakeHands({ self: async () => ({ tick: 5000, cursor: held ? { name: held, count: 1 } : null }), clearCursor: async () => { seen.push('clear'); return { ok: true }; } },
+      { around: around(screen), power: async (p: any) => { seen.push(`window ${p.position.x},${p.position.y}`); return window; } });
+    const reads: PoleIo = { ...io(), feed: async () => { seen.push('producers'); return { network: true, producers: { 'solar-panel': 1 } }; } };
+    const line = (await powerLine(f.hands as any, ins({ connected: true, charge: 0 }), false, reads))!;
+    return { seen, line };
+  };
+  const other = ent('small-electric-pole', 'electric-pole', 4.5, 0.5);
+  const open = await run([other, POLE_AT], {});
+  assert.deepEqual(open.seen, ['window 10.5,2.5', 'producers']);
+  assert.match(open.line, /electricity window lists solar-panel/);
+  assert.deepEqual((await run([POLE_AT], {}, 'inserter')).seen, ['clear', 'window 10.5,2.5', 'producers']);
+  const shut = await run([POLE_AT], undefined);
+  assert.deepEqual(shut.seen, ['window 10.5,2.5']);
+  assert.doesNotMatch(shut.line, /window lists/);
+  assert.deepEqual((await run([other], {})).seen, []);
+});
+
 test('the network is fed by something else than steam: it is named, no boiler is asked for, however near one is known', async () => {
   const self = async () => ({ tick: 5000 });
   const dark = ins({ connected: true, charge: 0 });
-  const f = fakeHands({ self }, { around: around([]) });
+  const f = fakeHands({ self }, { around: around([POLE_AT]), power: async () => ({}) });
   f.hands.looks.memory.remember('at', 'boiler@10.5,6.5', { name: 'boiler', type: 'boiler', position: { x: 10.5, y: 6.5 }, status: 'no_fuel' }, { tick: 1, wall: 0 });
   const line = (await powerLine(f.hands as any, dark, false, io(true, 'solar-panel')))!;
   assert.match(line, /electricity window lists solar-panel and no steam engine: at night that takes charged accumulators, on this line or on one joined to it\. Call fix_power on this machine\.$/);
@@ -164,7 +187,7 @@ test('the network is fed by steam: the boiler is named, a panel beside and the b
   const self = async () => ({ tick: 5000 });
   const dark = ins({ connected: true, charge: 0 });
   const line = async (...made: string[]) => {
-    const f = fakeHands({ self }, { around: around([ent('solar-panel', 'solar-panel', 14.5, 0.5, 1.5)]) });
+    const f = fakeHands({ self }, { around: around([ent('solar-panel', 'solar-panel', 14.5, 0.5, 1.5), POLE_AT]), power: async () => ({}) });
     f.hands.looks.memory.remember('at', 'boiler@10.5,400.5', { name: 'boiler', type: 'boiler', position: { x: 10.5, y: 400.5 }, status: 'no_fuel' }, { tick: 1, wall: 0 });
     return (await powerLine(f.hands as any, dark, false, io(true, ...made)))!;
   };
