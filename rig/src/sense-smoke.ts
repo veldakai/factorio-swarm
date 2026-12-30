@@ -58,6 +58,7 @@ import { demolisherAreas, readDemolishers } from './demolishers.ts';
 import { readField, readPower } from './routines/kill-demolisher.ts';
 import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
+import { readAim, readTarget } from './routines/artillery-aim.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
 import { readPad, readPadAsks } from './routines/pad-request.ts';
 import { readWire } from './routines/wire-sense.ts';
@@ -129,6 +130,8 @@ export const READS: SenseRead[] = [
   read('senses.ts', 'find', (s) => senses.find(s.b, s.player, s.machine?.name ?? 'assembling-machine-2')),
   read('senses.ts', 'entitiesIn', (s) => senses.entitiesIn(s.b, s.player, s.box)),
   read('senses.ts', 'hovered', (s) => senses.hovered(s.b, s.player)),
+  read('routines/artillery-aim.ts', 'readAim', (s) => readAim({ bridge: s.b, name: s.player }, s.pos)),
+  read('routines/artillery-aim.ts', 'readTarget', (s) => readTarget({ bridge: s.b, name: s.player }, s.pos)),
   read('module-slots.ts', 'readModuleGroups', (s) => readModuleGroups(s.b, s.player, s.box), () => 'machines with module slots, once a module can be made'),
   read('module-slots.ts', 'readModuleFit', (s) => { const e = sample(s, s.machine, 'assembling-machine-2'); return readModuleFit(s.b, s.player, e.name, e.position, 'productivity-module'); }, () => 'a machine near'),
   read('senses.ts', 'resourceTile', (s) => senses.resourceTile(s.b, s.player, 'iron-ore', s.pos, HALF)),

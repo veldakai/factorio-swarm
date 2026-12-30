@@ -1,0 +1,48 @@
+// artillery_aim on a COPY of a real save, never the live game: a lab server from the copy and one client on it, then
+//   FSWARM_LIVE=1 FSWARM_SOCK=... FSWARM_PLAYER=... FSWARM_RCON=... FSWARM_RCON_PASS=... node rig/lab/artillery-aim.ts
+// Fixtures by RCON: artillery researched, a gun with 5 shells near the body, powered lasers round it, a charted target 360 tiles away.
+// Then the tool itself: refused without the lasers, fired with them, and the server's own shell count.
+import { connect } from '../test/live/fixture.ts';
+import { Looks } from '../src/looks.ts';
+import { artilleryAimTool } from '../../agent/src/artillery-aim-tool.ts';
+
+if (['a1', 'a2', 'juno', 'kit', 'mira', 'otto'].includes(process.env.FSWARM_PLAYER ?? '')) throw new Error('never a live client name');
+const { p, truth } = await connect();
+const looks = new Looks(p);
+const tool = artilleryAimTool(undefined);
+const setUp = await truth(`local F, S = P.force, P.physical_surface
+F.technologies.artillery.researched = true
+for _, e in ipairs(S.find_entities_filtered{force = F, type = {'artillery-turret', 'artillery-wagon'}}) do e.destroy() end -- only the fixture's gun answers
+local c = {x = math.floor(P.position.x) + 40, y = math.floor(P.position.y)}
+local area = {{c.x - 32, c.y - 32}, {c.x + 32, c.y + 32}}
+for _, e in ipairs(S.find_entities_filtered{area = area}) do if e.type ~= 'character' then e.destroy() end end
+local tiles = {}
+for x = -32, 32 do for y = -32, 32 do tiles[#tiles+1] = {name = 'landfill', position = {c.x + x, c.y + y}} end end
+S.set_tiles(tiles)
+local g = S.create_entity{name = 'artillery-turret', position = c, force = F}
+g.artillery_auto_targeting = false -- every shell gone is then one of the remote's
+g.insert{name = 'artillery-shell', count = 5}
+local t = {x = g.position.x, y = g.position.y + 360}
+F.chart(S, {{t.x - 64, t.y - 64}, {t.x + 64, t.y + 64}})
+return {x = g.position.x, y = g.position.y, tx = t.x, ty = t.y}`) as { x: number; y: number; tx: number; ty: number };
+console.log('gun and target', JSON.stringify(setUp));
+const shells = () => truth(`return {n = P.physical_surface.find_entities_filtered{name = 'artillery-turret', position = {${setUp.x}, ${setUp.y}}}[1].get_item_count('artillery-shell')}`);
+const hands = Object.assign(p, { looks }) as unknown as Parameters<typeof tool.run>[0];
+const fire = () => tool.run(hands, { x: setUp.tx, y: setUp.ty, shots: 3 }, {} as Parameters<typeof tool.run>[2]);
+await new Promise((r) => setTimeout(r, 2000));
+console.log('unprotected:', JSON.stringify(await fire()), 'server shells', JSON.stringify(await shells()));
+console.log('lasers', JSON.stringify(await truth(`local F, S = P.force, P.physical_surface
+local made = 0
+for _, side in ipairs{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} do for i = -5, 4 do
+  local t = S.create_entity{name = 'laser-turret', position = {${setUp.x} + side[1] * 20 + side[2] * i * 2, ${setUp.y} + side[2] * 20 + side[1] * i * 2}, force = F}
+  if t then made = made + 1 end
+end end
+for _, d in ipairs{{13, 13}, {-13, 13}, {13, -13}, {-13, -13}} do
+  S.create_entity{name = 'substation', position = {${setUp.x} + d[1], ${setUp.y} + d[2]}, force = F}
+  S.create_entity{name = 'electric-energy-interface', position = {${setUp.x} + d[1] * 0.6, ${setUp.y} + d[2] * 0.6}, force = F}
+end
+for _, d in ipairs{{26, 0}, {-26, 0}, {0, 26}, {0, -26}} do S.create_entity{name = 'substation', position = {${setUp.x} + d[1], ${setUp.y} + d[2]}, force = F} end
+return {made = made}`)));
+await new Promise((r) => setTimeout(r, 3000));
+console.log('protected:', JSON.stringify(await fire()), 'server shells', JSON.stringify(await shells()));
+process.exit(0);
