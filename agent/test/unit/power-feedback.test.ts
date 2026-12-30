@@ -149,3 +149,13 @@ test('a boiler with no water and no other known: it says so and what to do', asy
   const line = (await powerLine(f.hands as any, dryIns(), false, io()))!;
   assert.match(line, /has no water: it is not connected to the pump: it does nothing; no other boiler is known/);
 });
+
+test('a network with no boiler: the source that is known is named, or that none is, and no boiler is asked for', async () => {
+  const self = async () => ({ tick: 5000 });
+  const dark = ins({ connected: true, charge: 0 });
+  const solar = await powerLine(fakeHands({ self }, { around: around([ent('solar-panel', 'solar-panel', 4.5, 0.5, 1.5)]) }).hands as any, dark, false, io());
+  assert.match(solar!, /the source known here is the solar-panel at 4\.5, 0\.5, 6 tiles away: at night it takes charged accumulators/);
+  const none = await powerLine(fakeHands({ self }, { around: around([]) }).hands as any, dark, false, io());
+  assert.match(none!, /no source of power is on screen or remembered\. Call fix_power on this machine\.$/);
+  assert.doesNotMatch(solar! + none!, /boiler|steam/);
+});

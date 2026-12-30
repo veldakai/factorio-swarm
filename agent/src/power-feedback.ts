@@ -10,6 +10,8 @@ import type { Box, Hovered, Pos } from '../../rig/src/senses.ts';
 
 const POLES = ['small-electric-pole', 'medium-electric-pole', 'big-electric-pole', 'substation'];
 const PLANT = ['boiler', 'steam-engine'];
+/** What powers a network without a steam plant. */
+const SOURCES = ['solar-panel', 'accumulator', 'lightning-rod', 'lightning-collector', 'fusion-generator', 'burner-generator'];
 const SMALL_POLE: PoleKind = { name: 'small-electric-pole', supply: 2.5, wire: 7.5 }; // used only when the prototype cannot be read
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const at2 = (p: Pos) => `${round1(p.x)}, ${round1(p.y)}`;
@@ -89,9 +91,9 @@ async function unconnectedText(h: Hands, v: Hovered, first: string, io: PoleIo):
       if (e.name === v.name && Math.hypot(e.position.x - here.x, e.position.y - here.y) < 0.5) box = e.box;
     }
   }
-  const fixHint = `Place a ${kind.name} within ${kind.supply} tiles of this machine and chain poles (at most ${kind.wire} tiles apart) from the steam engine.`;
+  const fixHint = `Place a ${kind.name} within ${kind.supply} tiles of this machine and chain poles (at most ${kind.wire} tiles apart) from a powered pole.`;
   if (!standing.length) {
-    const m = remembered(h, [...POLES, ...PLANT], here)[0];
+    const m = remembered(h, [...POLES, ...PLANT, ...SOURCES], here)[0];
     return `${head} No pole is on screen.${m ? ` The nearest one you remember: ${m.name} at ${at2(m.position)}, ${far(m.position, here)} tiles away.` : ' You remember no pole or engine.'} ${fixHint}`;
   }
   const r = await suggestPole({
@@ -134,7 +136,14 @@ async function dryText(h: Hands, v: Hovered, first: string): Promise<string> {
   const tick = await h.self().then((s) => s.tick).catch(() => 0);
   const all = knownBoilers(h, scr.ok ? scr.value.list.filter((e) => e.name === 'boiler').map((e) => e.position) : [], tick, v.position);
   const head = `${first}: it is connected, but the network has no power`;
-  if (!all.length) return `${head}: no boiler is on screen or remembered: find your boiler and steam engine, then check the boiler fuel and the water.`;
+  // a source that is not steam: on screen, or remembered nearer than any boiler. Then no boiler is what to look for
+  const shown = scr.ok ? scr.value.list.filter((e) => SOURCES.includes(e.name)) : [];
+  const source = [...shown, ...remembered(h, SOURCES, v.position)].sort((a, b) => far(a.position, v.position) - far(b.position, v.position))[0];
+  const boilerShown = !!scr.ok && scr.value.list.some((e) => e.name === 'boiler');
+  if (source && (!all.length || (!boilerShown && far(source.position, v.position) < far(all[0]!.position, v.position)))) {
+    return `${head}: the source known here is the ${source.name} at ${at2(source.position)}, ${far(source.position, v.position)} tiles away: at night it takes charged accumulators, and this machine's pole line may not be joined to theirs.`;
+  }
+  if (!all.length) return `${head}: no source of power is on screen or remembered.`;
   const noWater = all.filter((k) => k.status === 'no_input_fluid');
   const rest = all.filter((k) => k.status !== 'no_input_fluid');
   const dead = noWater.map((k) => `the boiler at ${at2(k.position)} has no water: it is not connected to the pump: it does nothing`).join('; ');
