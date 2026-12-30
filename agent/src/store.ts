@@ -9,6 +9,7 @@ import { allTeamChests, chestsWith, mergeChests, ownChests } from './chests.ts';
 import type { FinishClaim } from './loop.ts';
 import { needIn } from './needs.ts';
 import { askedFor } from './request-chests.ts';
+import { isRate } from './store-check.ts';
 import { FINISH_TOOL, ToolRegistry, type Hands, type ToolResult } from './tools.ts';
 
 type Eyes = { p?: { bridge?: Bridge; name?: string } };
@@ -176,7 +177,9 @@ export function namesStore(reg: ToolRegistry, maxSteps: number, team?: { board: 
     out.add({ ...tool, async run(h, i, ctx): Promise<ToolResult> {
       used++;
       if (name === FINISH_TOOL && i.status === 'blocked' && !refused && used * 2 < maxSteps && String(i.reason ?? '').trim()) {
-        const want = needIn(i as unknown as FinishClaim), n = want?.count ?? FEW;
+        const need = needIn(i as unknown as FinishClaim), n = need?.count ?? FEW;
+        // A rate is too low: what lies in a store or a chest does not end that.
+        const want = need && isRate(`${i.reason} ${i.waits_for ?? ''}`.toLowerCase(), need.what) ? undefined : need;
         const at = want?.kind === 'item' ? await placesOf(h, want.what, Math.min(n, FEW), n, team, `${i.reason} ${i.waits_for ?? ''}`).catch(() => '') : '';
         if (at) { refused = true; return { ok: false, reason: `the task goes on: ${want!.what} is there: ${at}. Get it and go on; if you cannot, call finish_task again and say why.` }; }
         const open = want?.kind === 'item' ? await h.self().then((s) => unopened(h.looks.memory as Memory, want.what, s.position, s.tick)).catch(() => '') : '';

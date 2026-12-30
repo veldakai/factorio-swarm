@@ -119,7 +119,7 @@ reads the whole charted map in one go). Tying them to gaze is the first agent-si
 taken at first when the robots' store holds the item or what it is crafted from: the answer gives the `bag_request`
 and `craft` calls to make. It is taken on a repeat, after two refusals in 10 minutes, and, for `finish_task`, in the
 last 2 steps of a task (`agent/src/store-check.ts`; unit-tested only). The store check on a blocked `finish_task`
-follows `waits_for`: its item only; a place, ship state or rate is not checked.
+follows `waits_for`: its item only; a place, ship state or rate is not checked. A reason or `waits_for` that speaks of a rate is never refused for what lies in store or in an unopened chest or machine.
 
 ## Goals
 

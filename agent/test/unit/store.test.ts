@@ -224,3 +224,25 @@ test('with waits_for empty or absent the reason says what is lacking', async () 
     assert.match((await blockedOn({ 'advanced-circuit': 500 }, 'no advanced-circuit', waits)).reason!, /^the task goes on: advanced-circuit is there/);
   }
 });
+
+// Real refused reports of 30 December (runtime/traces/20261230-*/mira.jsonl): each speaks of a rate.
+const RATE_REPORTS = [
+  { reason: "Production-science-pack on Vulcanus runs 11.7/min of 45. Two AM2 pack machines (78.5,60.5 and 79.5,66.5) work with full inputs. 45/min needs 450 rail, 15 electric furnaces and 15 productivity modules a minute; the factory makes 103 rail, 3.5 furnaces and 3.7 modules. Rail is the first lack.", waits_for: "rail 450 a minute (103 made now)" },
+  { reason: "Pack rate on Vulcanus still 11.7/min against 45 wanted. The 450 plastic-bar it waits for are not in any chest: the plastic-bar store reads 0, and the 95 a minute made are all used by the advanced circuits (40.5 a minute). I hold 1 plastic-bar. Posted a board request (r23661) for any holder. Plastic cannot be hand-crafted; more plastic needs more chemical plants and refinery gas, a build of its own.", waits_for: "plastic-bar 450" },
+  { reason: "Pack rate is 11.4/min against 45. Heavy oil is not the lack: both pack machines (78.5,60.5 and 79.5,66.5) run with full inputs. The chain ends at productivity modules: 3.6/min made, 15/min needed, which needs about 75 advanced circuits/min against 43 made. Rail 128/min made, 102 used, so rail is fine; electric furnaces 3.9/min made, 100 in store.", waits_for: "advanced-circuit 75 a minute (for productivity modules at 15 a minute)" },
+];
+
+test('a blocked report about a rate is not refused for the store or an unopened chest; a missing item still is', async () => {
+  const end = async (i: object, items: Record<string, number>) =>
+    (await namesStore(mine(), 20).get('finish_task')!.run(hands(() => view(items)).hands, { status: 'blocked', ...i } as never)) as { ok: boolean; reason?: string };
+  const stocked = { rail: 392, 'plastic-bar': 500, 'advanced-circuit': 44, 'steel-plate': 4764 };
+  for (const r of RATE_REPORTS) assert.equal((await end(r, stocked)).ok, true, r.waits_for);
+  const no = await end({ reason: 'blocked: no steel-plate' }, stocked);
+  assert.equal(no.ok, false);
+  assert.match(no.reason!, /^the task goes on: steel-plate is there: the robots' store on this planet holds 4,764 steel-plate/);
+  const f = hands(() => view({}));
+  f.hands.looks.memory.remember('built', 'c', { name: 'steel-chest', position: { x: 3, y: 3 } }, { tick: 1000, wall: 0 });
+  const run = (reason: string) => namesStore(mine(), 20).get('finish_task')!.run(f.hands, { status: 'blocked', reason, waits_for: 'concrete 30' } as never) as Promise<{ ok: boolean }>;
+  assert.equal((await run('concrete at 12 against 45')).ok, true);
+  assert.equal((await run('no concrete')).ok, false);
+});
