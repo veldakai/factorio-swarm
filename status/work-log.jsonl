@@ -2400,3 +2400,5 @@
 {"at":"2026-12-30T08:44:35.364Z","item":"trains-bots","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"rail-bridge-routine-1 fix round 1: cleanup reasons, cancelled message, live tool proof"}
 {"at":"2026-12-30T08:54:35.993Z","item":"train-tools-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 7e4f934..866bdd2"}
 {"at":"2026-12-30T08:58:31.280Z","item":"train-tools-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix round 1: locomotive refusals, placeTrain fuel check, window closing, schedule claim guard"}
+{"at":"2026-12-30T09:20:31.604Z","item":"train-tools-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round 1, c6fff7a..ac48756"}
+{"at":"2026-12-30T09:20:32.402Z","item":"trains-bots","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"rail-train-end-to-end-1: lab proof of rail_bridge + train across the Fulgora sea"}
