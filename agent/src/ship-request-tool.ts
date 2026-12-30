@@ -5,10 +5,11 @@ import { SILO_AUTO, SILO_AUTO_SECONDS, siloAuto, type SiloHands } from '../../ri
 import { loose, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 import { requestCount } from './pad-tool.ts';
+import { addWarnings, CHECKS, LOOK_SECONDS, type Checks } from './ship-wait-tool.ts';
 
 const changed = (h: { looks: { changed(k: string): void } }): void => { for (const k of ['map', 'at', 'inventory']) h.looks.changed(k); };
 
-export const shipRequestTool = (run: typeof shipRequest = shipRequest): Tool => ({
+export const shipRequestTool = (run: typeof shipRequest = shipRequest, checks: Checks = CHECKS): Tool => ({
   name: 'ship_request',
   description:
     'Set a standing request of a space platform\'s hub, from the ground: whenever the platform stands over the planet "from" and its hub holds less than count, robots load a rocket in the silo there and it starts by itself. No cargo is carried by hand and no launch_rocket is needed. ' +
@@ -26,13 +27,16 @@ export const shipRequestTool = (run: typeof shipRequest = shipRequest): Tool => 
   },
   routine: { name: SHIP_REQUEST.name, version: SHIP_REQUEST.version },
   effect: 'global',
-  deadlineSeconds: () => SHIP_REQUEST_SECONDS + 10,
+  deadlineSeconds: () => SHIP_REQUEST_SECONDS + LOOK_SECONDS + 10,
   async run(h, i) {
     const item = String(i.item ?? '').trim(), count = item ? requestCount(i.count) : 0, least = item ? requestCount(i.smallest_load ?? 0) : 0;
     if (count === null) return { ok: false, reason: '"count" must be a whole number, 0 to remove the request; nothing was changed' };
     if (least === null) return { ok: false, reason: '"smallest_load" must be a whole number, 0 lets the tool choose; nothing was changed' };
     try {
-      return await run(powerHands(h) as unknown as ShipHands, { platform: String(i.platform ?? '').trim() || undefined, item, count, from: String(i.from ?? ''), least }) as unknown as ToolResult;
+      const hands = powerHands(h) as unknown as ShipHands, from = String(i.from ?? '').trim().toLowerCase();
+      const res = await run(hands, { platform: String(i.platform ?? '').trim() || undefined, item, count, from, least }) as unknown as ToolResult & { platform?: string };
+      await addWarnings(hands, res, checks, item && count ? { item: item.toLowerCase(), count, planet: () => from } : undefined);
+      return res;
     } finally { changed(h); }
   },
 });
