@@ -191,7 +191,7 @@ test('a new request with its planet; the same again clicks nothing; another coun
   assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'vulcanus', least: 200 }]);
   assert.equal((await ask({ count: 1500 })).ok, true);
   assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'vulcanus', least: 167 }]);
-  assert.match((await ask({ count: 1500, from: 'gleba' })).note!, /^it came from vulcanus before/);
+  assert.match((await ask({ count: 1500, from: 'gleba', move: true })).note!, /^it came from vulcanus before/);
   assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'gleba', least: 167 }]);
   assert.match((await ask({ count: 0 })).line!, /^there was no such request/);
   assert.match((await ask({ count: 0, from: '' })).line!, /^request taken away/);
@@ -233,8 +233,8 @@ test('from nauvis, which a new request starts with: the list of planets is close
     closed(f);
   }
   assert.equal((await shipRequest(f.h, { item: 'coal', count: 5, from: 'nauvis', least: 100 })).ok, true);
-  assert.equal((await shipRequest(f.h, { item: 'coal', count: 5, from: 'gleba' })).ok, true);
-  assert.equal((await shipRequest(f.h, { item: 'coal', count: 5, from: 'nauvis' })).ok, true); // back to the first planet of the list
+  assert.equal((await shipRequest(f.h, { item: 'coal', count: 5, from: 'gleba', move: true })).ok, true);
+  assert.equal((await shipRequest(f.h, { item: 'coal', count: 5, from: 'nauvis', move: true })).ok, true); // back to the first planet of the list
   assert.deepEqual(f.reqs(), [{ name: 'coal', min: 5, from: 'nauvis' }]);
 });
 
@@ -408,4 +408,17 @@ test('a request group that a stopped platform_go left off is on again after a lo
   recordOff(k, [0]);
   await shipRequest(on.h, {});
   assert.deepEqual([on.box.clicks, leftOff(k)], [0, []]); // a person ticked it meanwhile
+});
+
+test('an item requested from another planet is not moved: the refusal names the request and the call; move true and the same planet pass', async () => {
+  const f = fake({ reqs: [{ name: 'coal', min: 900, from: 'nauvis' }] }), ask = (o: object) => shipRequest(f.h, { item: 'coal', count: 900, from: 'vulcanus', ...o });
+  const r = await ask({});
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'Ramon\'s hub already requests 900 coal from nauvis, and a hub keeps one request per item: asking from vulcanus moves it, so the ship no longer keeps coal at nauvis and the landing pad there may take it. Nothing was changed. To move it anyway: ship_request {"platform":"Ramon","item":"coal","count":900,"from":"vulcanus","smallest_load":0,"move":true}');
+  assert.deepEqual([f.reqs(), f.s.seen], [[{ name: 'coal', min: 900, from: 'nauvis' }], []]);
+  closed(f);
+  assert.equal((await ask({ from: 'nauvis', count: 800 })).ok, true);
+  assert.equal(f.reqs()[0]!.from, 'nauvis');
+  assert.equal((await ask({ move: true })).ok, true);
+  assert.equal(f.reqs()[0]!.from, 'vulcanus');
 });

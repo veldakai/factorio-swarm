@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { onOff, shipRequestTool, siloAutoTool } from '../../src/ship-request-tool.ts';
 import { onlyLooked } from '../../src/team.ts';
+import { validateInput } from '../../src/tools.ts';
 
 const hands = { looks: { changed: () => {} } } as any;
 const got: any[] = [];
@@ -27,4 +28,13 @@ test('the box: true, false and look in any spelling, nothing else', async () => 
 test('looking is no work', () => {
   const look = (name: string, input: Record<string, unknown>) => onlyLooked({ name, input });
   assert.deepEqual([look('ship_request', { item: ' ' }), look('ship_request', { item: 'coal' }), look('silo_auto', { on: 'look' }), look('silo_auto', { on: 'true' })], [true, false, true, false]);
+});
+
+test('move reaches the routine only when true; a call without it is valid as before', async () => {
+  const t = shipRequestTool(run), i = { platform: '', item: 'coal', count: 5, from: 'vulcanus', smallest_load: 0 };
+  assert.equal(validateInput(t.input_schema, i), null);
+  for (const [move, want] of [[true, true], ['true', true], [false, undefined], [undefined, undefined]] as const) {
+    await t.run(hands, { ...i, move }, {} as never);
+    assert.equal(got.pop().move, want);
+  }
 });

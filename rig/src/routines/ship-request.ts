@@ -28,7 +28,7 @@ export function leastFor(count: number, load: number): number {
 
 /** Hands for the hub in remote view: no entity in reach is opened. */
 export type ShipHands = ViewHands & Omit<RequestHands, 'openEntity' | 'closeGui'>;
-export type ShipOptions = { platform?: string; /** Empty: only look. */ item?: string; /** 0 takes the request away. */ count?: number; /** The planet it comes from. */ from?: string; /** The least a rocket may start with; 0 or omitted: leastFor chooses. */ least?: number };
+export type ShipOptions = { platform?: string; /** Empty: only look. */ item?: string; /** 0 takes the request away. */ count?: number; /** The planet it comes from. */ from?: string; /** The least a rocket may start with; 0 or omitted: leastFor chooses. */ least?: number; /** Move a request that names another planet; without it such a call is refused. */ move?: boolean };
 /** A rocket silo on the planet of origin. box: automatic requests; covered: in the area of a roboport; robots: logistic ones of that network; has: of each requested item in its chests. */
 export type OriginSilo = { x: number; y: number; box: boolean; covered: boolean; robots: number; has: Record<string, number>; stage: string; /** The platform whose request it fills now. */ target?: string; /** What robots bring into its rocket for this platform. */ fills?: Record<string, number>; parts: number; needed: number };
 /** What one item's description says. load: how many a full rocket carries. */
@@ -248,6 +248,11 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
     if (!open.held) remote.refuse('the hub window did not open. Next: call again');
     mended = await mendGroups(h, remote.tree);
     const before = findRequest(open.value!, item)?.slot;
+    // A hub has one request of an item: another planet takes it from the first, and there the pad may then take the item off the ship.
+    if (count && before?.from && before.from !== from && !o.move) {
+      const call = JSON.stringify({ platform: mine, item, count, from, smallest_load: o.least ?? 0, move: true });
+      remote.refuse(`${mine}'s hub already requests ${before.min} ${item} from ${before.from}, and a hub keeps one request per item: asking from ${from} moves it, so the ship no longer keeps ${item} at ${before.from} and the landing pad there may take it. Nothing was changed. To move it anyway: ship_request ${call}`);
+    }
     const kind = item && count ? await readKind(h, item) : {}, load = open.value!.loads[item]?.load ?? (kind.weight ? Math.floor((kind.lift! + 0.5) / kind.weight) : 0);
     if (least && load && least > load) remote.refuse(`smallest_load ${least} is more than the ${load} ${item} a rocket lifts; nothing was changed`);
     const chosen = !least && count > 0 && load > 0;

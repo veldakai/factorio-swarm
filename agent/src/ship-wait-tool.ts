@@ -12,7 +12,18 @@ import { requestCount } from './pad-tool.ts';
 import { nestTeam } from './losses-nests.ts';
 import type { Board } from './board.ts';
 
-const SIGNS: Record<string, Sign> = { '>=': '≥', '≥': '≥', '<=': '≤', '≤': '≤', '=': '=' };
+const SIGNS: Record<string, Sign> = { '>=': '≥', '=>': '≥', '≥': '≥', at_least: '≥', '<=': '≤', '=<': '≤', '≤': '≤', at_most: '≤', '=': '=', '==': '=', equal: '=' };
+
+/** A comparator as a model writes it, also HTML-escaped once or twice. */
+const plain = (s: string): string => s.replaceAll('&amp;', '&').replaceAll('&gt;', '>').replaceAll('&lt;', '<').toLowerCase();
+
+/** The refusal of a group that cannot take a new condition, ending with the same call for the last group. */
+function withCall(reason: string, i: Record<string, unknown>, edit: WaitEdit, platform: string | undefined): string {
+  const last = /a new condition goes to the end of the list: group (\d+) \(the last\)/.exec(reason)?.[1];
+  if (last === undefined) return reason;
+  const call = { platform: platform ?? String(i.platform ?? ''), action: edit.do, stop: edit.stop, group: Math.max(1, Number(last)), item: edit.item, comparator: { '≥': '>=', '≤': '<=', '=': '=' }[edit.sign ?? '≥'], value: edit.value, dry_run: i.dry_run === true || i.dry_run === 'true' };
+  return `${reason}. The same condition at the end of group ${call.group}: ship_wait ${JSON.stringify(call)}`;
+}
 
 /** The call's input as an edit; undefined: only look. */
 export function waitEdit(i: Record<string, unknown>): { edit?: WaitEdit } | { fault: string } {
@@ -21,7 +32,7 @@ export function waitEdit(i: Record<string, unknown>): { edit?: WaitEdit } | { fa
   if (action !== 'set' && action !== 'add' && action !== 'remove') return { fault: '"action" is "look", "set", "add" or "remove"' };
   const stop = requestCount(i.stop), group = requestCount(i.group), item = String(i.item ?? '').trim().toLowerCase();
   if (!stop || !group || !item) return { fault: 'give "stop", "group" (both from 1, as action look numbers them) and "item"' };
-  const text = String(i.comparator ?? '').trim(), sign = SIGNS[text];
+  const text = plain(String(i.comparator ?? '').trim()), sign = SIGNS[text];
   if (text && !sign) return { fault: '"comparator" is ">=", "=" or "<="' };
   if (action === 'remove') return { edit: { do: action, stop, group, item, ...(sign ? { sign } : {}) } };
   const value = requestCount(i.value);
@@ -157,6 +168,7 @@ export const shipWaitTool = (run: typeof shipWait = shipWait, checks: Checks = C
     try {
       const dryRun = i.dry_run === true || i.dry_run === 'true';
       const res = await run(powerHands(h) as unknown as WaitHands, { platform: String(i.platform ?? '').trim() || undefined, ...r, dryRun, ...(r.edit ? { keepFloor: !(await ordered(h)) } : {}) });
+      if (!res.ok && res.reason && r.edit) res.reason = withCall(res.reason, i, r.edit, res.platform);
       const team = h.looks.memory && nestTeam(h.looks.memory);
       const board = team?.board as Partial<Board> | undefined;
       if (board?.tuneShip && r.edit && !dryRun && (res.ok || res.changed) && res.platform) {

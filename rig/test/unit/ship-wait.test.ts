@@ -212,3 +212,18 @@ test('floor: none where platform_go waits for none (a planet without supply); an
   assert.match(floor({ do: 'remove', item: 'thruster-fuel' }, TRIP, null), /thruster-fuel would not be waited for/);
   assert.equal(floor({ value: 400 }, TRIP, null), '');
 });
+
+test('the comparator forms a model writes, also escaped, map to the window signs', () => {
+  const sign = (comparator: string) => (waitEdit({ action: 'add', stop: 3, group: 1, item: 'calcite', value: 600, comparator }) as { edit?: WaitEdit }).edit?.sign;
+  for (const c of ['>=', '&gt;=', '&amp;gt;=', '≥', '=>', 'at_least']) assert.equal(sign(c), '≥', c);
+  for (const c of ['<=', '&lt;=', '&amp;lt;=', '≤', '=<', 'at_most']) assert.equal(sign(c), '≤', c);
+  for (const c of ['=', '==', 'equal']) assert.equal(sign(c), '=', c);
+});
+
+test('a refused group ends with the same call for the last group', async () => {
+  const conditions: Condition[] = [1, 2, 3].map((n) => ({ type: 'item_count', mode: 'or', item: 'item-' + n, sign: '≥', count: n }));
+  const planned = planEdit(conditions, { do: 'add', stop: 3, group: 1, item: 'calcite', value: 600 }) as { fault: string };
+  const tool = shipWaitTool((async () => ({ ok: false, platform: 'Rex', reason: planned.fault })) as never);
+  const r = await tool.run({ looks: { changed: () => {} }, self: async () => ({}) } as never, { platform: '', action: 'add', stop: 3, group: 1, item: 'calcite', comparator: '&gt;=', value: 600, dry_run: false }) as { reason: string };
+  assert.ok(r.reason.endsWith('ship_wait {"platform":"Rex","action":"add","stop":3,"group":3,"item":"calcite","comparator":">=","value":600,"dry_run":false}'), r.reason);
+});
