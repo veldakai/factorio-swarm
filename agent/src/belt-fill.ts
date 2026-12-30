@@ -14,11 +14,12 @@ export function beltFill(type: string, contents: readonly { name: string; count:
     return total ? `${what} on this ${type} and the belts joined to it: how full a tile is cannot be told here; look at a plain belt tile`
       : `empty: nothing on this ${type} and the belts joined to it`;
   }
-  const line = `this belt line of about ${LINE_TILES} tiles (fewer at an end)`;
+  const line = `this belt line of ${LINE_TILES} tiles mid-run (4 at an end, 1 if alone)`;
   if (!total) return `empty: nothing on ${line}`;
-  // More than the line holds: more pieces were counted than a straight run has, so the length is not known.
-  if (total > LINE_TILES * PER_TILE) return `${what} on this belt and the pieces joined to it, more than ${LINE_TILES} tiles: how full a tile is cannot be told here`;
-  const each = Math.round((total / LINE_TILES) * 10) / 10;
-  const word = total === LINE_TILES * PER_TILE ? 'packed' : 'part full';
-  return `${what} on ${line}, both lanes together: about ${each} a tile of at most ${PER_TILE}, ${word}`;
+  // The length is not known from the read, so no per-tile figure: two belts compare by the count and this line.
+  const full = LINE_TILES * PER_TILE;
+  const said = `${what} on ${line}, both lanes together: `;
+  if (total < full) return `${said}part full if this is the middle of a run, but may be packed if the belt is short or ends here (a packed end reads about 32, a packed lone tile 8)`;
+  if (total === full) return `${said}packed if this is a plain run, but an underground belt or splitter beside it, or stacked items, can raise the sum`;
+  return `${said}more than a plain run of unstacked items holds (${full}), so how full it is cannot be told (an underground belt or splitter beside it, or stacked items, can raise the sum)`;
 }

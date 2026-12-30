@@ -1,5 +1,6 @@
 // What the agent has built and knows, as short lines for a task prompt. Read only from Memory: facts the agent's own looks
 // wrote (hover panels, kind "at") and the placements it made (kind "placed"). Nothing is read from the game here.
+import { beltFill } from './belt-fill.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
@@ -28,7 +29,8 @@ function describe(h: Hovered): string {
   else if (h.type === 'mining-drill') parts.push('output on the ground');
   if (h.fuel?.length) parts.push(`fuel ${h.fuel.map((i) => `${i.count} ${i.name}`).join(', ')}`);
   else if (h.type === 'mining-drill' || /furnace|boiler/.test(h.name)) parts.push('no fuel');
-  if (h.contents?.length) parts.push(`holds ${h.contents.slice(0, 4).map((i) => `${i.count} ${i.name}`).join(', ')}`);
+  // A belt's sum runs over several tiles: worded as such, as look_at says it.
+  if (h.contents?.length) parts.push(/^(transport-belt|underground-belt|splitter)$/.test(h.type) ? beltFill(h.type, h.contents) : `holds ${h.contents.slice(0, 4).map((i) => `${i.count} ${i.name}`).join(', ')}`);
   if (h.status) parts.push(h.status);
   return parts.join('; ');
 }
