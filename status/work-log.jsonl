@@ -2408,3 +2408,5 @@
 {"at":"2026-12-30T17:21:12.297Z","item":"artillery-aim","phase":"blocked","note":"bridge left click does not use capsules (remote and grenade): no flare, no shell; not landed"}
 {"at":"2026-12-30T17:25:38.520Z","item":"capsule-click","phase":"build","agent":"bridge-engineer","model":"claude-opus-5-6","note":"finding why an injected click does not use a held capsule"}
 {"at":"2026-12-30T17:36:45.651Z","item":"artillery-aim","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"landing artillery_aim with the right-button click"}
+{"at":"2026-12-30T17:52:12.280Z","item":"artillery-aim","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing artillery_aim tool"}
+{"at":"2026-12-30T17:54:09.620Z","item":"artillery-aim","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: cover read on own surface, quality range, new guns, unseen shells, chunk sight, lab guard, tool lists"}

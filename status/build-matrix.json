@@ -3783,7 +3783,9 @@
           "title": "An agent fires artillery by hand at a place on the map",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "landing artillery_aim with the right-button click"
+          "note": "review fixes: cover read on own surface, quality range, new guns, unseen shells, chunk sight, lab guard, tool lists",
+          "loadable": true,
+          "loadableAt": "1b44bd106e7216dc2accb9ffb37f5eb2df8d1b05"
         }
       ]
     },
