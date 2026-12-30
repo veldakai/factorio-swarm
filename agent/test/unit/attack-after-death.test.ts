@@ -54,6 +54,17 @@ test('the same death, better armour or a better gun since: called as before', ()
   assert.equal((await look(b, NEXT, stand(HOME, { wears: 'power-armor' }))).v.call, true);
 }));
 
+test('died armed, died again naked, the first kit back: not a call', () => withBoard(async (b, clock) => {
+  await die(b, clock);
+  later(clock);
+  const naked = { armour: false, wears: null, gun: 'pistol' };
+  await b.standing('otto', stand(HOME, naked));
+  await b.standing('otto', stand(HOME, { ...naked, alive: false }));
+  await b.standing('otto', stand(HOME, naked));
+  clock.t += 2 * 60_000;
+  assert.equal((await look(b, NEXT, stand(HOME))).v.call, false);
+}));
+
 test('two hours after the death it is called again', () => withBoard(async (b, clock) => {
   await die(b, clock);
   later(clock, DOWN_MS);

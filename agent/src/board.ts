@@ -225,6 +225,8 @@ export const DOWN_TILES = 100;
 const ARMOURS = ['light-armor', 'heavy-armor', 'modular-armor', 'power-armor', 'power-armor-mk2', 'mech-armor'];
 /** What an agent wore and held in the life that ended. */
 type Down = { at: number; wears?: string | null; gun?: string | null };
+/** The higher ranked of two pieces of kit; undefined is not known and loses. */
+const better = <T>(a: T | undefined, b: T | undefined, rank: (x: T) => number): T | undefined => (a !== undefined && (b === undefined || rank(a) > rank(b)) ? a : b);
 /** From over FAR_TILES nobody is sent past a group of at least GROUP_FOES enemies seen in the last HELD_PAUSE_MS this near to the straight way, unless loaded turrets cover it there. */
 export const WAY_TILES = 60;
 export const GROUP_FOES = 5;
@@ -1147,7 +1149,11 @@ export class Board {
     const was = s.where?.[agent], fightingAt = me.fighting ? this.now() : was?.fightingAt, fought = me.fighting ? { x: me.x, y: me.y } : was?.fought;
     const old = was?.usual ?? me, usual = me.alive ? { x: old.x + (me.x - old.x) * USUAL_SHARE, y: old.y + (me.y - old.y) * USUAL_SHARE } : old;
     const backAt = me.alive && was && !was.alive ? this.now() : was?.backAt;
-    if (was?.alive && !me.alive && (was.wears !== undefined || was.gun !== undefined) && (s.attacks ?? []).some((a) => this.onIt(s, a).includes(agent) || near(a, was) <= DOWN_TILES)) (s.downs ??= {})[agent] = { at: this.now(), wears: was.wears, gun: was.gun };
+    if (was?.alive && !me.alive && (was.wears !== undefined || was.gun !== undefined) && (s.attacks ?? []).some((a) => this.onIt(s, a).includes(agent) || near(a, was) <= DOWN_TILES)) {
+      // A second death soon after, with less on, keeps the better armour and gun: getting the old kit back is no gain.
+      const old = s.downs?.[agent], kept = old && this.now() - old.at < DOWN_MS ? old : undefined;
+      (s.downs ??= {})[agent] = { at: this.now(), wears: better(kept?.wears, was.wears, (x) => ARMOURS.indexOf(x ?? '')), gun: better(kept?.gun, was.gun, crowdLimit) };
+    }
     const fightFrom = me.fighting && (was?.fightingAt === undefined || this.now() - was.fightingAt >= ANSWERED_MS) ? this.now() : was?.fightFrom;
     (s.where ??= {})[agent] = { ...(fightingAt === undefined ? {} : { fightingAt }), ...(fought ? { fought } : {}), ...(fightFrom === undefined ? {} : { fightFrom }), x: me.x, y: me.y, usual: { x: usual.x, y: usual.y }, alive: me.alive, ...(me.armed === undefined ? {} : { armed: me.armed }), ...(me.armour === undefined ? {} : { armour: me.armour }), ...(me.wears === undefined ? {} : { wears: me.wears }), ...(me.enemies ? { enemies: me.enemies } : {}), ...(me.worth ? { worth: me.worth } : {}), ...(me.foesAt?.length ? { foesAt: me.foesAt } : {}), ...(me.health === undefined ? {} : { health: me.health }), ...(me.magazines === undefined ? {} : { magazines: me.magazines }), ...(me.gun === undefined ? {} : { gun: me.gun }), ...(backAt === undefined ? {} : { backAt }), ...(me.busy ? { busy: true, busyAt: this.now() } : was?.busyAt === undefined ? {} : { busyAt: was.busyAt }), at: this.now(), ...(me.alive ? { aliveAt: this.now() } : was?.aliveAt === undefined ? {} : { aliveAt: was.aliveAt }) };
     // there: the body, or what a body farther off sees standing there
