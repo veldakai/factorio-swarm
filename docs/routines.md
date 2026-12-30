@@ -3198,8 +3198,9 @@ swaps it for the worse one.
 
 `rail_bridge` builds one straight east-west elevated rail line across shallow oil between two
 shores: a rail-ramp at each end and elevated rail between. Proven once on 2.1.28, on a lab copy
-of the Fulgora save: ramp centres x -166 and -100 on y 61, three pairs of clicks, 38 s; the
-server saw one connected line of 27 pieces; 25 rail, 2 rail-ramp and 2 rail-support used.
+of the Fulgora save: ramp centres x -166 and -100 on y 61, three pairs of clicks, 39 s, run as
+the agent tool with board-guarded hands (dry run, then build); the server saw one connected line
+of 27 pieces; 25 rail, 2 rail-ramp and 2 rail-support used.
 
 | Input | What |
 |---|---|
@@ -3214,6 +3215,7 @@ other ramp, may hang over shallow oil. The line may be half built: it is finishe
 | Both ramps | placed first, from beside their ground ends. Elevated rail built up to an empty spot gets a support there, which then blocks the ramp |
 | Elevated rail | rail in hand: a click on the end where it is drawn (3 tiles above its y), a click up to 20 tiles ahead. Supports come from the bag by themselves |
 | Check | the line is read back after every pair; a pair that built nothing stops the run |
+| End | any open window is closed and the hand emptied; if rail stays in the hand the result is a failure that says so |
 
 | Refused | |
 |---|---|
