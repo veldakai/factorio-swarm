@@ -411,3 +411,33 @@ test('no steam engine and no pole at the machine: poles of a held kind from the 
   assert.match(r.cause, /^no pole reaches the electric-mining-drill/);
   assert.deepEqual([...new Set(r.placed.map((p) => p.name))], ['medium-electric-pole']);
 });
+
+/** A line along the engine's row to a drill 300 tiles off, the character standing at the drill. */
+const longLine = (coal: number) => {
+  const row = Array.from({ length: 44 }, (_, i) => [-16.5 + 7 * i, -58.5]);
+  const w = world({ coal, drill: P(284.5, -60.5), poles: [...row, [284.5, -45.5]], bag: { coal: 50 } });
+  w.st.pos = P(280, -60);
+  return w;
+};
+
+test('an engine on the machine\'s network 300 tiles off, 4 panels on the line, a solar outpost beside it: the boiler is named, no pole is set', async () => {
+  const w = longLine(0), outpost = w.st.poles.length - 1;
+  const r = await w.go({ sources: solar(w, [[outpost - 1, 'solar-panel', 4], [outpost, 'solar-panel', 54], [outpost, 'accumulator', 16]]) });
+  assert.match(r.cause, /boiler at -16\.5, -58 has no fuel/);
+  assert.equal(r.placed.length, 0);
+  assert.ok(w.st.log.some((l) => l.startsWith('insert boiler')), JSON.stringify(w.st.log));
+});
+
+test('a boiler remembered 400 tiles off on no shared line: the gap to the accumulators is named and bridged, and the boiler too', async () => {
+  const w = world({ engine: false, fed: true, surface: 'gleba' });
+  const r = await w.go({ remembered: [{ name: 'boiler', position: P(479.5, -12.5) }], sources: solar(w, [[0, 'solar-panel', 54], [0, 'accumulator', 16], [WEST.length, 'solar-panel', 16]]) });
+  assert.match(r.cause, /^the pole line is broken: .*\. A boiler is remembered at 479\.5, -12\.5, 400 tiles off: whether it feeds this line is not known$/);
+  assert.ok(r.ok && r.placed.length === 1, JSON.stringify(r));
+});
+
+test('a dark line fed by a fusion generator alone has too little power, it is not told to add accumulators for the night', async () => {
+  const w = world({ engine: false, surface: 'aquilo', poles: [...WEST, [8.5, -43.5], ...EAST] });
+  const r = await w.go({ remembered: [], sources: solar(w, [[0, 'fusion-generator', 1]]) });
+  assert.ok(!r.ok && /too little power for the machines/.test(r.reason), JSON.stringify(r));
+  assert.doesNotMatch(r.cause + (r.ok ? '' : r.reason), /night|charged accumulator/);
+});

@@ -243,7 +243,10 @@ Working: a gap in the pole line, an empty boiler and the plant called by itself,
 | Boilers of the plant do not run while others do | names them and the next step |
 | More machines than the engines feed | says so |
 
-**No steam plant.** Where the map shown has no steam engine, it reads the solar panels, accumulators, lightning rods and
+**Steam or not** is decided by the machine's own electric network, never by the planet: an engine on it (also a
+remembered one, opened on the map up to 600 tiles off) means steam answers. A remembered one whose line stays unknown is named.
+
+**No steam plant.** Where the machine's line has no steam engine and the other sources are its own or the nearer ones, it reads the solar panels, accumulators, lightning rods and
 collectors, fusion and burner generators there (`readLand`) and follows the pole lines to those, a line with accumulators
 first. Unit tested only; not verified in a game.
 

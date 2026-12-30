@@ -222,9 +222,21 @@ test('a machine no pole reaches, with nothing working beside it: no walk to the 
   }
 });
 
-test('a dark machine beside solar panels, nearer than any boiler, sends nobody to the boilers', async () => {
+test('three dark inserters beside a panel, the boilers 56 tiles off and empty: still one look and one fill', async () => {
   const board = tmpBoard(), tick = { v: 3 * 3600 };
-  const kit = agent(board, 'kit', { x: -10, y: -20 }, tick);
+  const kit = agent(board, 'kit', { x: -10, y: -20 }, tick, 5, { coal: 0 }); // full when last seen, empty now
+  see(kit.memory, { name: 'solar-panel', type: 'solar-panel', position: { x: 16.5, y: 0.5 } } as Hovered, tick.v);
+  for (const x of [0.5, 2.5, -2.5]) see(kit.memory, { name: 'inserter', type: 'inserter', position: { x, y: 0.5 }, status: 'no_power', electric: { connected: true } } as Hovered, tick.v);
+  await kit.up.step();
+  tick.v += 10 * 60;
+  await kit.up.step();
+  assert.deepEqual([kit.st.looks, kit.st.fills], [1, 1]);
+});
+
+test('a dark machine beside solar panels, the only boilers 400 tiles off, sends nobody to the boilers', async () => {
+  const board = tmpBoard(), tick = { v: 3 * 3600 };
+  const old = boilers.map((p) => ({ x: p.x, y: p.y - 400 }));
+  const kit = agent(board, 'kit', { x: -10, y: -20 }, tick, 5, { coal: 5 }, () => false, old);
   see(kit.memory, { name: 'solar-panel', type: 'solar-panel', position: { x: 8.5, y: 0.5 } } as Hovered, tick.v);
   see(kit.memory, { ...lab('no_power'), electric: { connected: true } } as Hovered, tick.v);
   await kit.up.step();

@@ -115,6 +115,8 @@ export const EXTRA_LOOK_TICKS = 3 * 3600;
 /** A no_power machine that no pole reaches, or with a working electric one this near (seen no more than 30 s earlier), lacks a pole: no plant shortage. */
 export const BESIDE_TILES = 10;
 const OTHER_SOURCES = /^(solar-panel|accumulator|lightning-rod|lightning-collector)$/, OTHER_SOURCE_TILES = 40;
+/** No memory says which network a boiler or engine is on: one known this near a dark machine is taken to share it. */
+export const STEAM_NEAR_TILES = 250;
 export const ALL_FED_LINE = 'all boilers have fuel but machines lack power: the plant is too small or a pole is missing';
 /** A belt-fed boiler nobody has looked at for this long is looked at by the nearest agent from any distance: proven, and not yet proven. */
 export const BELT_ANY_TICKS = 60 * 3600;
@@ -976,12 +978,11 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const shortageSince = async (tick: number, now: { tick: number; wall: number }): Promise<number | undefined> => {
     const facts = o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)).filter((f) => !!f?.value.position).map((f) => f!);
     const lostPole = (d: (typeof facts)[number]) => d.value.status === 'no_power' && (d.value.electric?.connected === false || facts.some((w) => w.value.status === 'working' && !!o.burn.electric?.(w.value.name) && w.tick >= d.tick - 1800 && dist(w.value.position!, d.value.position!) <= BESIDE_TILES));
-    // A machine beside panels, rods or accumulators, nearer than any boiler known, is fed by them: no boiler's shortage.
+    // A machine beside panels, rods or accumulators is fed by them, unless a steam plant is known that may share its network.
     const known = ['at', 'placed'].flatMap((kind) => o.memory.keys(kind).map((k) => o.memory.recall<{ name?: string; position?: Pos }>(kind, k, now)?.value)).filter((v) => !!v?.position);
     const otherFed = (d: (typeof facts)[number]) => {
-      const to = (match: (name: string) => boolean) => Math.min(Infinity, ...known.filter((v) => match(v!.name ?? '')).map((v) => dist(v!.position!, d.value.position!)));
-      const source = to((n) => OTHER_SOURCES.test(n));
-      return source <= OTHER_SOURCE_TILES && source < to((n) => n === BOILER);
+      const within = (tiles: number, match: (name: string) => boolean) => known.some((v) => match(v!.name ?? '') && dist(v!.position!, d.value.position!) <= tiles);
+      return within(OTHER_SOURCE_TILES, (n) => OTHER_SOURCES.test(n)) && !within(STEAM_NEAR_TILES, (n) => n === BOILER || n === 'steam-engine');
     };
     // One inserter alone without power, while the team's clicks on poles show every network good: its own pole is at fault, not the plant.
     const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; read?: number }) })))) ?? [];

@@ -159,3 +159,15 @@ test('a network with no boiler: the source that is known is named, or that none 
   assert.match(none!, /no source of power is on screen or remembered\. Call fix_power on this machine\.$/);
   assert.doesNotMatch(solar! + none!, /boiler|steam/);
 });
+
+test('a dry boiler farther off than a panel is still named; one 400 tiles off is only mentioned', async () => {
+  const self = async () => ({ tick: 5000 });
+  const dark = ins({ connected: true, charge: 0 });
+  const line = async (y: number) => {
+    const f = fakeHands({ self }, { around: around([ent('solar-panel', 'solar-panel', 14.5, 0.5, 1.5)]) });
+    f.hands.looks.memory.remember('at', `boiler@10.5,${y}`, { name: 'boiler', type: 'boiler', position: { x: 10.5, y }, status: 'no_fuel' }, { tick: 1, wall: 0 });
+    return (await powerLine(f.hands as any, dark, false, io()))!;
+  };
+  assert.match(await line(60.5), /boiler is at 10\.5, 60\.5/);
+  assert.match(await line(400.5), /source known here is the solar-panel .*A boiler is remembered at 10\.5, 400\.5, 400 tiles away: whether it feeds this line is not known/);
+});

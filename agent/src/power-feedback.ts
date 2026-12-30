@@ -10,6 +10,7 @@ import type { Box, Hovered, Pos } from '../../rig/src/senses.ts';
 
 const POLES = ['small-electric-pole', 'medium-electric-pole', 'big-electric-pole', 'substation'];
 const PLANT = ['boiler', 'steam-engine'];
+const STEAM_NEAR_TILES = 250; // as in upkeep.ts
 /** What powers a network without a steam plant. */
 const SOURCES = ['solar-panel', 'accumulator', 'lightning-rod', 'lightning-collector', 'fusion-generator', 'burner-generator'];
 const SMALL_POLE: PoleKind = { name: 'small-electric-pole', supply: 2.5, wire: 7.5 }; // used only when the prototype cannot be read
@@ -136,12 +137,12 @@ async function dryText(h: Hands, v: Hovered, first: string): Promise<string> {
   const tick = await h.self().then((s) => s.tick).catch(() => 0);
   const all = knownBoilers(h, scr.ok ? scr.value.list.filter((e) => e.name === 'boiler').map((e) => e.position) : [], tick, v.position);
   const head = `${first}: it is connected, but the network has no power`;
-  // a source that is not steam: on screen, or remembered nearer than any boiler. Then no boiler is what to look for
+  // A source that is not steam: said only where no boiler is near enough to share the machine's network (no memory says which it is on).
   const shown = scr.ok ? scr.value.list.filter((e) => SOURCES.includes(e.name)) : [];
   const source = [...shown, ...remembered(h, SOURCES, v.position)].sort((a, b) => far(a.position, v.position) - far(b.position, v.position))[0];
-  const boilerShown = !!scr.ok && scr.value.list.some((e) => e.name === 'boiler');
-  if (source && (!all.length || (!boilerShown && far(source.position, v.position) < far(all[0]!.position, v.position)))) {
-    return `${head}: the source known here is the ${source.name} at ${at2(source.position)}, ${far(source.position, v.position)} tiles away: at night it takes charged accumulators, and this machine's pole line may not be joined to theirs.`;
+  if (source && !all.some((k) => far(k.position, v.position) <= STEAM_NEAR_TILES)) {
+    const old = all[0] ? ` A boiler is remembered at ${at2(all[0].position)}, ${far(all[0].position, v.position)} tiles away: whether it feeds this line is not known.` : '';
+    return `${head}: the source known here is the ${source.name} at ${at2(source.position)}, ${far(source.position, v.position)} tiles away: at night it takes charged accumulators, and this machine's pole line may not be joined to theirs.${old}`;
   }
   if (!all.length) return `${head}: no source of power is on screen or remembered.`;
   const noWater = all.filter((k) => k.status === 'no_input_fluid');
