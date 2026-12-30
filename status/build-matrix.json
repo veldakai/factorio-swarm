@@ -4219,7 +4219,7 @@
           "title": "platform_go never leaves a ship without a running schedule, and every ship look says NOT RUNNING first",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "retry plan start and NOT RUNNING line"
+          "note": "reviewing ff7275c8: NOT RUNNING line"
         }
       ]
     },
@@ -5717,7 +5717,9 @@
         {
           "id": "trains-bots",
           "title": "Trains and logistics bots",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-30",
+          "note": "rail-gestures-measured-1: lab script measuring rail gestures on Fulgora"
         },
         {
           "id": "planets-combat",
