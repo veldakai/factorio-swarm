@@ -5728,7 +5728,9 @@
           "title": "Trains and logistics bots",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "rail-train-end-to-end-1: lab proof of rail_bridge + train across the Fulgora sea"
+          "note": "fix round: prove rail_bridge west start on a lab copy; lab script name guard",
+          "loadable": true,
+          "loadableAt": "f125d4d0872f795110425826d1aa2d7551dbb325"
         },
         {
           "id": "planets-combat",

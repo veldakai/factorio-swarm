@@ -2402,3 +2402,5 @@
 {"at":"2026-12-30T08:58:31.280Z","item":"train-tools-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix round 1: locomotive refusals, placeTrain fuel check, window closing, schedule claim guard"}
 {"at":"2026-12-30T09:20:31.604Z","item":"train-tools-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round 1, c6fff7a..ac48756"}
 {"at":"2026-12-30T09:20:32.402Z","item":"trains-bots","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"rail-train-end-to-end-1: lab proof of rail_bridge + train across the Fulgora sea"}
+{"at":"2026-12-30T09:58:37.532Z","item":"trains-bots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing rail-train-end-to-end-1 west-start rail bridge change"}
+{"at":"2026-12-30T10:00:19.738Z","item":"trains-bots","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix round: prove rail_bridge west start on a lab copy; lab script name guard"}
