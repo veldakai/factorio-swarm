@@ -3214,7 +3214,8 @@ other ramp, may hang over shallow oil. The line may be half built: it is finishe
 |---|---|
 | Both ramps | placed first, from beside their ground ends. Elevated rail built up to an empty spot gets a support there, which then blocks the ramp |
 | Elevated rail | rail in hand: a click on the end where it is drawn (3 tiles above its y), a click up to 20 tiles ahead. Supports come from the bag by themselves |
-| Check | the line is read back after every pair; a pair that built nothing stops the run |
+| Check | the line is read back after every pair |
+| A pair that builds nothing | tried once from the west ramp eastward, 10 tiles, then the east goes on; else the run stops. Needed where cliffs under the west end leave no room for a support |
 | End | any open window is closed and the hand emptied; if rail stays in the hand the result is a failure that says so |
 
 | Refused | |
@@ -3229,6 +3230,14 @@ box: name, position, direction, layer (`ground`, `ramp`, `elevated`, `support`).
 `rig/lab/rail-bridge.ts`. A second call finished a line whose elevated rail had been
 removed, ramps standing. Not tried: zooming out for a click, a line longer than 74 tiles, a
 stop by chat, a line with a gap in its middle.
+
+Cliffs under a ramp stop it, and no tool clears cliffs. On the Fulgora play save both ramps of
+row y 61 overlap the coast cliffs; row y 49 (ramps x -92 and -186) is free of them.
+
+A whole crossing by the agent tools alone (`rig/lab/rail-train-e2e.ts`, lab copy): `rail_bridge`,
+ground rail beyond each ramp with `place` (item `rail`, one call for each 2 tiles, direction
+`east`), `train` stop at each end, `train` train, `train` schedule. The train carried 40 tanks
+over and came back empty. Ground rail cannot cross a standing belt: the belt goes under it first.
 
 ## craft: hand crafting says why
 
@@ -3660,7 +3669,8 @@ small poles as the kind chosen; a long way of poles.
 
 ## Trains: a shuttle on one straight line
 
-Working, proven on a lab copy (2.1.28, one locomotive at each end, ground rail). The agent tool is
+Working, proven on a lab copy (2.1.28, one locomotive at each end, ground rail and, on Fulgora,
+over an elevated line). The agent tool is
 `train`; the gestures are `rig/src/routines/train-place.ts` and `train-schedule.ts`; the whole run is
 `rig/lab/train-gestures.ts`.
 
