@@ -4145,11 +4145,18 @@
         {
           "id": "ship-request-replace-warn-1",
           "title": "ship_request does not silently move a request to another planet; ship_wait takes escaped comparators and names the next call",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-30",
           "note": "fix doc: move input and one-request-per-item sentence in ship_request",
           "loadable": true,
           "loadableAt": "6fb91de0c105e11b4cd01e10f975574ee5792b9c"
+        },
+        {
+          "id": "no-fuel-names-the-fuel-1",
+          "title": "A machine shown with no_fuel names the fuel it takes and how to get it (biochamber: nutrients)",
+          "state": "doing",
+          "changed": "2026-12-30",
+          "note": "add fuel hint next to no_fuel in look answer"
         }
       ]
     },

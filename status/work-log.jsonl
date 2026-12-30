@@ -2370,3 +2370,4 @@
 {"at":"2026-12-30T03:02:18.938Z","item":"ship-request-replace-warn-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"ship_request refuses silent planet moves; ship_wait comparator forms and group hint"}
 {"at":"2026-12-30T03:07:54.051Z","item":"ship-request-replace-warn-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing range e99ae2c..6fb91de"}
 {"at":"2026-12-30T03:09:05.958Z","item":"ship-request-replace-warn-1","phase":"fix","agent":"builder","model":"claude-haiku-5-5","note":"fix doc: move input and one-request-per-item sentence in ship_request"}
+{"at":"2026-12-30T03:42:43.332Z","item":"no-fuel-names-the-fuel-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"add fuel hint next to no_fuel in look answer"}
