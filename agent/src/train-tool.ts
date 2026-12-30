@@ -39,7 +39,7 @@ export const trainToolWith = (r: TrainRoutines): Tool => ({
   name: 'train',
   description:
     'A train that shuttles between two stops on one straight ground rail (no curves needed). action "stop": a train stop beside the rail cell x, y for trains going heading; answers its name. ' +
-    '"train": front locomotive at x, y facing heading (towards the loading stop), cargo wagon 7 tiles behind, a second locomotive 14 behind facing back, each locomotive fuelled with one stack of fuel; needs 2 locomotive, 1 cargo-wagon and straight rail under all of it. ' +
+    '"train": front locomotive at x, y facing heading (towards the loading stop), cargo wagon 7 tiles behind, a second locomotive 14 behind facing back, each locomotive fuelled with one stack of fuel; needs 2 locomotive, 1 cargo-wagon and straight rail under all of it. It builds a train: to refuel one that stands, use insert_into on each locomotive. ' +
     '"schedule": x, y = a locomotive of the train (standing still); wait "full cargo" at load and "empty cargo" at unload, then automatic. "status": x, y = a locomotive; its schedule and state. ' +
     'The wagon halts 10 tiles short of a stop (centre to the stop\'s rail x or y): put inserters and chests there.',
   input_schema: {

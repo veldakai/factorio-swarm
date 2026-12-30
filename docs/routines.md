@@ -3701,7 +3701,10 @@ over an elevated line). The agent tool is
 | `schedule` | Loading stop with 'full cargo', unloading stop with 'empty cargo', switch to Automatic. Another schedule is cleared first: another agent's claim refuses that unless a reason is given, and the change goes on the board. |
 | `status` | The schedule, the switch and the state of the train, from the locomotive's window. |
 
-- `insert_into`, `take_from` and the slot tools refuse a locomotive and name this tool.
+- A standing locomotive takes fuel with `insert_into`: x, y of that locomotive, one a call. The
+  fuel goes in from the hand with no window (the window opens in the map view, without the bag). A
+  moving train and an item that is no locomotive fuel are refused. `put_in_slot` points to
+  `insert_into`; `take_from` and `pick_from_slot` refuse: no tool takes fuel out.
 - A train drives only the way a locomotive faces, so a line without curves needs a locomotive at
   each end.
 - At a stop the wagon's centre is 10 tiles short of the stop's rail position, along the driving

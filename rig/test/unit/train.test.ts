@@ -6,6 +6,7 @@ import { cell, placeTrain, placeTrainStop, type TrainHands } from '../../src/rou
 import { trainTool, trainToolWith } from '../../../agent/src/train-tool.ts';
 import { useNests } from '../../../agent/src/losses-nests.ts';
 import { Player } from '../../src/player.ts';
+import type { Pos } from '../../src/senses.ts';
 
 /** The locomotive window as recorded on 2.1.28 (1280x720 lab client), the parts the reader uses: TrainGui lies at depth 6, the switch and
  *  the schedule inside it, two stops with a condition each. */
@@ -99,17 +100,56 @@ test('the tool refuses a call that lacks what its action needs, before any routi
   assert.match(await run({ action: 'status', x: NaN }), /give x and y/);
 });
 
-test('insert_into, take_from, pick_from_slot and put_in_slot refuse a locomotive before they touch anything', async () => {
-  const e = { name: 'locomotive', position: { x: 1, y: 1 } }, p = Player.prototype;
-  const none = {} as Player; // any look or input would throw
-  for (const r of [
-    await p.insertInto.call(none, e, 'solid-fuel', 10), await p.insertInto.call(none, e, 'solid-fuel'),
-    await p.takeFrom.call(none, e, 'solid-fuel', { count: 10 }), await p.takeFrom.call(none, e),
-    await p.pickFromSlot.call(none, e, 'fuel', 1, 10), await p.pickFromSlot.call(none, e, 'fuel', 1),
-    await p.putInSlot.call(none, e, 'fuel', 1, { item: 'solid-fuel', n: 10 }), await p.putInSlot.call(none, e, 'fuel', 1, { item: 'solid-fuel' }),
-  ]) {
+const loco = { name: 'locomotive', position: { x: -192, y: 49 } };
+/** A Player beside a locomotive: what the read answers, and each gesture it then makes. */
+const fuelling = (o: { speed?: number; fuel?: boolean } = {}) => {
+  const did: string[] = [];
+  let bag = 80, hand = 0;
+  const step = (name: string) => async () => { did.push(name); return { ok: true }; };
+  const p = Object.assign(Object.create(Player.prototype) as object, {
+    name: 'x',
+    bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ speed: o.speed ?? 0, fuel: o.fuel ?? true }) }) },
+    startCost() {}, endCost() {}, async returnBorrowed() {}, async releaseAll() {},
+    async have() { return bag; }, async held() { return bag; }, async self() { return { cursor: null }; }, async handOut() { return { ok: false }; },
+    closeGui: step('closeGui'), closeMap: step('closeMap'), clearCursor: step('clearCursor'), pickItem: step('pickItem'), openEntity: step('openEntity'),
+    async inReach(e: { position: Pos }) { did.push(`at ${e.position.x}`); return { ok: true, entity: { ...loco, position: e.position } }; },
+    async dropItems(_e: unknown, _item: string, n: number) { did.push(`drop ${n}`); bag -= n; return { moved: n, why: '' }; },
+    async select() { return { ok: true, at: {}, screen: {} }; }, async aim() { return { ok: true, screen: {} }; },
+    async ctrlClick() { did.push('ctrlClick'); hand = Math.min(50, bag); bag -= hand; },
+    async until(_read: unknown) { return { held: true, value: bag }; },
+  }) as unknown as Player;
+  return { p, did };
+};
+
+test('a standing locomotive takes fuel from the hand with no window, the rear one of a train by its own position', async () => {
+  const part = fuelling();
+  assert.deepEqual(await part.p.insertInto(loco, 'solid-fuel', 20), { ok: true, moved: 20, requested: 20 });
+  assert.ok(part.did.includes(`at ${loco.position.x}`) && part.did.includes('drop 20'));
+  const all = fuelling();
+  assert.deepEqual(await all.p.insertInto(loco, 'solid-fuel'), { ok: true, moved: 80, requested: null });
+  assert.equal(all.did.filter((d) => d === 'ctrlClick').length, 2);
+  const one = fuelling();
+  one.p.self = async () => ({ cursor: { name: 'solid-fuel', count: 30 } }) as never;
+  assert.match((await one.p.insertInto(loco, 'solid-fuel') as { why: string }).why, /one stack: call again/);
+  assert.ok(!all.did.includes('openEntity') && !part.did.includes('openEntity'));
+});
+
+test('a moving train and a thing that is no fuel are refused with nothing touched; put_in_slot names insert_into', async () => {
+  for (const [o, why] of [[{ speed: -0.2 }, /is moving.*when it has stopped/], [{ fuel: false }, /is not a fuel a locomotive burns/]] as const) {
+    const f = fuelling(o);
+    const r = await f.p.insertInto(loco, 'solid-fuel', 10);
     assert.equal(r.ok, false);
-    assert.match((r as { reason: string }).reason, /use the tool train, action train/);
+    assert.match((r as { reason: string }).reason, why);
+    assert.deepEqual(f.did, []);
+  }
+  const s = await Player.prototype.putInSlot.call({} as Player, loco, 'fuel', 1, { item: 'solid-fuel' });
+  assert.match((s as { reason: string }).reason, /use insert_into/);
+});
+
+test('take_from and pick_from_slot refuse a locomotive and point to no tool that empties it', async () => {
+  const p = Player.prototype, none = {} as Player;
+  for (const r of [await p.takeFrom.call(none, loco), await p.pickFromSlot.call(none, loco, 'fuel', 1)]) {
+    assert.match((r as { reason: string }).reason, /nothing is taken out of a locomotive.*insert_into/);
   }
 });
 

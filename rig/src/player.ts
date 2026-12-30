@@ -68,8 +68,22 @@ export function addLosses(into: Losses, r: object): void {
 }
 /** The plants of Gleba that are picked by hand, and the item each gives (2.1.28, space-age plants.lua). */
 export const PLANT_FRUIT: Record<string, string> = { 'yumako-tree': 'yumako', jellystem: 'jellynut' };
+/** put_in_slot on a locomotive: its window opens in the map view, with no bag beside it. */
+const LOCO_NO_SLOT = "a locomotive's window has no bag beside it to put from: use insert_into with its x, y and the fuel item";
+/** take_from and pick_from_slot on a locomotive. No tool takes fuel out, so none is named for it. */
+const LOCO_KEEPS = 'nothing is taken out of a locomotive: what is in it stays there. To add fuel while it stands: insert_into with its x, y and the fuel item';
+// What a player sees of a locomotive before fuelling it: whether it moves, and whether the item in question is a fuel it burns.
+const LOCO = `local P = game.get_player(A.player)
+local e = P.surface.find_entities_filtered{position = A.position, radius = 1, name = 'locomotive'}[1]
+if not e then return 'null' end
+local it = prototypes.item[A.item]
+local b = e.prototype.burner_prototype
+local burns = false
+if it and b and it.fuel_value > 0 then for _, c in pairs(it.fuel_categories) do burns = burns or b.fuel_categories[c] == true end end
+return helpers.table_to_json{speed = e.train.speed, fuel = burns}`;
+export const readFuelling = (b: Bridge, player: string, position: Pos, item: string): Promise<{ speed: number; fuel: boolean } | null> =>
+  senses.query(b, LOCO, { player, position, item });
 /** How far round the target mine() looks for things that went with it, in tiles. */
-const locoRefusal = (what: 'fuelled' | 'emptied') => `a locomotive is not ${what} this way: use the tool train, action train (it puts one stack of the fuel you name into each locomotive)`;
 const AROUND = 6;
 /** How often mine() puts the pointer back on the target before it gives up. */
 const PRESSES = 4;
@@ -2547,11 +2561,11 @@ export class Player {
    * call. Nothing moved is ok: false. Verified by the player's item total (inventory + hand).
    */
   async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Further ones of the same kind, served in the same call; count is for each. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean; /** Turrets only: this kind and no better one that is carried. */ asked?: boolean; /** An easy number near count will do (aboutRange). false: exactly count also in a furnace, assembling machine or fuel slot, where up to a fifth less may go in otherwise, and in a gun turret, where an easy number is the rule. */ about?: boolean; /** Chests only: also an item nothing the chest feeds uses (feedsOther). */ mixed?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; /** The chest feeds something that is not on screen. */ note?: string; turrets?: { x: number; y: number; moved: number }[]; machines?: { x: number; y: number; moved: number }[] }>> {
-    if (e.name === 'locomotive') return { ok: false, reason: locoRefusal('fuelled'), moved: 0 };
     let before: number | undefined;
     this.startCost();
     try {
       before = await this.have(item);
+      if (e.name === 'locomotive') return await this.fuelLoco(e, item, count, opts.about, opts.also);
       // A tower takes seeds (and modules): its window says which, and anything else is refused with nothing moved.
       if (e.name === machines.TOWER && !isModule(item)) {
         const o = await this.openEntity(e);
@@ -2988,6 +3002,31 @@ export class Player {
     return { ok: true, moved: d.moved, requested: count ?? null, ...own, ...(why ? { why } : {}) };
   }
 
+  /**
+   * insertInto's part for a locomotive: the fuel goes from the hand into it with no window (Ctrl+click for all of a stack, the drop-item
+   * key for fewer). Its own window opens in the map view, with no bag to take from. One that moves and a thing it does not burn are refused.
+   */
+  private async fuelLoco(e: { name: string; position: Pos }, item: string, count: number | undefined, about?: boolean, also?: Pos[]): Promise<Result<{ moved: number; requested: number | null; why?: string }>> {
+    const no = (reason: string) => ({ ok: false as const, reason, moved: 0 });
+    const { x, y } = e.position;
+    if (also?.length) return no('one locomotive a call: call again for the other one with its x, y');
+    const l = await readFuelling(this.bridge, this.name, e.position, item);
+    if (!l) return no(`no locomotive at ${x}, ${y}: a train that drove off is elsewhere now, look for it again`);
+    if (!l.fuel) return no(`${item} is not a fuel a locomotive burns: give a fuel such as solid-fuel, rocket-fuel or coal`);
+    if (l.speed !== 0) return no(`the train at ${x}, ${y} is moving: a locomotive is fuelled only while it stands, so call again when it has stopped`);
+    // open_entity on a locomotive leaves the map view up: back to the character first
+    const g = await this.closeGui();
+    if (!g.ok) return { ...g, moved: 0 };
+    const m = await this.closeMap();
+    if (!m.ok) return { ...m, moved: 0 };
+    const r = await this.inReach(e);
+    if (!r.ok) return { ...r, moved: 0 };
+    const want = count ?? await this.held(item);
+    const put = await this.putCarried(r.entity, e, item, count, {}, about);
+    // One click gives one stack, and the hand fills up again from the bag: that is not a full locomotive.
+    return put.ok && put.moved < want && count === undefined ? { ...put, why: 'one click gives one stack: call again to put in more' } : put;
+  }
+
   /** Ctrl+click on a bag stack beside the open window of e: every stack of it, as far as e takes it. 0: nothing went, the hand is next. */
   private async giveAll(e: { name: string; position: Pos }, item: string, start: number): Promise<number> {
     const o = await this.openEntity(e);
@@ -3082,7 +3121,7 @@ export class Player {
       await this.clearCursor();
       if (d.moved) return { ok: true, moved: d.moved, requested: count, ...own, ...(d.moved < aboutRange(count, 0).lo ? { why: `${d.why}: the rest stays in your bag` } : {}) };
     }
-    if (count !== undefined && count < start) {
+    if (count !== undefined && count < start && e.name !== 'locomotive') {
       // Ctrl+click moves a whole stack. For an exact count the target decides where the item goes, and the count is split off
       // with right clicks, as a player does. Rule: a container takes it in its main inventory (a slot already holding the item,
       // else the first empty one); a machine with a fuel inventory takes a fuel item there (a burner machine's fuel wins over
@@ -3156,7 +3195,7 @@ export class Player {
         return { ok: true, moved: d.moved, requested: count ?? null, ...own, ...(part ? { why: part } : {}) };
       }
       // Several stacks and all of them wanted: one Ctrl+click in the machine's window gives what fits.
-      if (!/turret$/.test(e.name) && (await this.bagSlots()).filter(([, name]) => name === item).length > 1) {
+      if (!/turret$|^locomotive$/.test(e.name) && (await this.bagSlots()).filter(([, name]) => name === item).length > 1) {
         const all = await this.giveAll(e, item, start);
         if (all) return { ok: true, moved: all, requested: count ?? null, ...own, ...(all < start ? { why: `the ${e.name} took only that much: the rest stays in your bag` } : {}) };
       }
@@ -3328,7 +3367,7 @@ export class Player {
    * Returns what was gained.
    */
   async takeFrom(e: { name: string; position: Pos }, item?: string, opts: { /** With item: click only a slot of the output, never the input or fuel. */ outputOnly?: boolean; /** Exactly this many; 0 or omitted: all. */ count?: number; /** An easy number near count will do. */ about?: boolean } = {}): Promise<Result<{ taken: Record<string, number>; requested?: number; /** What stays in a body taken as a whole. */ left?: machines.BodyHolds; why?: string }>> {
-    if (e.name === 'locomotive') return { ok: false, reason: locoRefusal('emptied') };
+    if (e.name === 'locomotive') return { ok: false, reason: LOCO_KEEPS };
     const bagged = async (): Promise<Map<string, number>> => sum(await this.carried());
     const inSlots = async () => sum((await this.ammoSlots()).map(([, name, count]) => ({ name, count })));
     let before: Map<string, number> | undefined;
@@ -3869,7 +3908,7 @@ export class Player {
    */
   async pickFromSlot(e: { name: string; position: Pos }, role: string, slot: number, n?: number):
     Promise<Result<{ item: string; count: number }>> {
-    if (e.name === 'locomotive') return { ok: false, reason: locoRefusal('emptied') };
+    if (e.name === 'locomotive') return { ok: false, reason: LOCO_KEEPS };
     const c = await this.clearCursor();
     if (!c.ok) return c;
     const s = await this.slotOf(e, role, slot);
@@ -3998,7 +4037,7 @@ export class Player {
    */
   async putInSlot(e: { name: string; position: Pos }, role: string, slot: number, opts: { item?: string; n?: number; min?: number; until?: number; /** Skips the check of what a chest feeds: for what came out of it. */ mixed?: boolean } = {}):
     Promise<Result<{ item: string; count: number; note?: string }>> {
-    if (e.name === 'locomotive') return { ok: false, reason: locoRefusal('fuelled') };
+    if (e.name === 'locomotive') return { ok: false, reason: LOCO_NO_SLOT };
     const { item, n, min } = opts;
     let held = (await this.self()).cursor;
     if (item) {

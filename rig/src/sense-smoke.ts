@@ -25,7 +25,7 @@ import { readCuts } from './line-cuts.ts';
 import { readMakers as readRobotMakers, readRobots } from './robots.ts';
 import { readOpened } from './machines.ts';
 import { readModuleFit, readModuleGroups } from './module-slots.ts';
-import { AIM, AMMO_SLOTS, BLUEPRINT_NAMED, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SELECTED_GUN, SLOTS, TILE_HERE } from './player.ts';
+import { AIM, AMMO_SLOTS, BLUEPRINT_NAMED, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, readFuelling, SELECTED_GUN, SLOTS, TILE_HERE } from './player.ts';
 import { readWindow } from './production.ts';
 import { INFO } from './recipes.ts';
 import { readView, researchGlance, searchText, techState } from './research.ts';
@@ -224,6 +224,7 @@ export const READS: SenseRead[] = [
   read('routines/train-place.ts', 'readStops', (s) => readTrainStops(s.b, s.player), () => 'train stops that exist'),
   read('routines/train-place.ts', 'carriage', (s) => carriage(hands(s), 'locomotive', s.pos), () => 'a locomotive there, if any'),
   read('routines/train-place.ts', 'locoFuel', (s) => locoFuel(hands(s), s.pos), () => 'a locomotive there, if any'),
+  read('player.ts', 'readFuelling', (s) => readFuelling(s.b, s.player, s.pos, 'solid-fuel'), () => 'a locomotive there, if any'),
   read('routines/train-schedule.ts', 'readTrain', (s) => readTrain(hands(s)), () => "the open locomotive's window, if any"),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
