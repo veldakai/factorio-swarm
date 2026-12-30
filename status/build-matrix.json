@@ -4183,7 +4183,7 @@
           "title": "An away agent's idle wake no longer shows another planet's science shortage as its job",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "science line not a call to act away from the shortage planet"
+          "note": "review fix: short ingredient and first-ending pack made on own planet keep the line"
         }
       ]
     },
