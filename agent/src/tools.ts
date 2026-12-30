@@ -26,6 +26,7 @@ import { allowed, atNest, checkNests, deathBar, nestsFor, noteRefused, outlineTu
 import { NEST_TILES, Trips } from './trips.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
+import { beltFill } from './belt-fill.ts';
 import { guardBelts, type MendHands } from '../../rig/src/routines/belt-guard.ts';
 import { inserterReport, isInserter, rawDirection, rawEntries } from './inserter-plan.ts';
 import { layBelt, placeInserter, INSERTERS, DIRS, dirOf, facingName, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
@@ -463,8 +464,11 @@ const fuelHint = (v: { name: string; status?: string }): { fuel_hint?: string } 
 function hoveredOut(v: Hovered): Record<string, unknown> {
   // A silo: first whether a finished rocket stands in it, and with what.
   const out: Record<string, unknown> = { ...(v.rocket ? { rocket: launchText(v.rocket.stage, itemCounts(v.rocket.cargo)) + (v.rocket.needs?.length ? `; the next part waits for ${v.rocket.needs.map((n) => `${n.count} ${n.name} (${liesText(n.lies)})`).join(', ')}` : '') } : {}), name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...fuelHint(v), ...(v.marked ? { marked_for_deconstruction: true } : {}), ...(v.limit === undefined ? {} : { limit_open_slots: v.limit }), ...(v.filter ? { filter: filterText(v.type, v.filter, true) } : {}), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
+  // A belt's sum runs over several tiles: said in words, never as bare counts.
+  const belt = /^(transport-belt|underground-belt|splitter)$/.test(v.type);
+  if (belt) out.on_belt = beltFill(v.type, v.contents ?? []);
   for (const k of ['contents', 'fuel', 'ammo'] as const) {
-    const l = v[k];
+    const l = belt && k === 'contents' ? undefined : v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
   }
   if (v.type === BODY) { delete out.contents; delete out.contents_omitted; Object.assign(out, bodyHolds(v.contents ?? [], v.slots ?? 0)); }
@@ -646,7 +650,7 @@ const REACH_NOTE = ' A thing of ours known there is walked to from up to 800 til
 export const lookAt: Tool = {
   name: 'look_at',
   description:
-    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, the module slots of a machine (how many, what is in them, how many are empty), what lies on a belt there, what a drill drops on, the filter of an inserter or splitter, why an inserter stands (stands: its filter, an item its machine does not want, a condition, a full target), why robots do not fill a requester or buffer chest (unfilled_requests), the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid (of the recipe set, also while empty), the side of the machine, and pipe_tile, where a pipe joins it. ' +
+    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, the module slots of a machine (how many, what is in them, how many are empty), how full a belt is there (on_belt: a sum over about 5 tiles with the average a tile, not the count on one tile), what a drill drops on, the filter of an inserter or splitter, why an inserter stands (stands: its filter, an item its machine does not want, a condition, a full target), why robots do not fill a requester or buffer chest (unfilled_requests), the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid (of the recipe set, also while empty), the side of the machine, and pipe_tile, where a pipe joins it. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
     'If the thing is off screen and the map shows the place in sight now (radar, roboport, turret), it is read on the map, without walking ("seen_on_map"). Otherwise it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. It does not walk ' + NEAR_LOOK_TILES + ' tiles or more into or past a known nest or worm. Any point on the thing finds it.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
     'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do. A waiting machine whose feed a foreign item blocks (in an inserter\'s hand, or where its belt ends), or that an inserter stands beside, gets "held_up": which item or inserter, where, and what to do.',
