@@ -2550,9 +2550,13 @@ export class Player {
     this.startCost();
     try {
       before = await this.have(item);
-      // A tower takes seeds (and modules): anything else is refused before the hand or a window is touched.
+      // A tower takes seeds (and modules): its window says which, and anything else is refused with nothing moved.
       if (e.name === machines.TOWER && !isModule(item)) {
-        const seeds = await machines.readSeeds(this.bridge);
+        const o = await this.openEntity(e);
+        if (!o.ok) return { ...o, moved: 0 };
+        const g = await this.closeGui();
+        if (!g.ok) return { ...g, moved: 0 };
+        const seeds = o.opened.seeds ?? [];
         if (!seeds.includes(item)) return { ok: false, reason: `an agricultural tower takes only seeds (${seeds.join(', ')}), not ${item}`, moved: 0 };
       }
       // A gun turret holding another kind: the exchange is loadTurrets' work, also without a count.

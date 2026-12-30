@@ -29,8 +29,7 @@ test('take_from with a count takes the harvest out of output', async () => {
   assert.deepEqual(roles, ['output']);
 });
 
-const seeds = '{"names":["jellynut-seed","tree-seed","yumako-seed"]}';
-const bridge = { raw: async (q: { code: string }) => ({ ok: true, result: q.code.includes('plant_result') ? seeds : '{"fuel":false,"stack":10}' }) };
+const bridge = { raw: async () => ({ ok: true, result: '{"fuel":false,"stack":10}' }) };
 
 test('a seed goes into the input', async () => {
   const p: any = Object.create(Player.prototype);
@@ -46,9 +45,13 @@ test('a seed goes into the input', async () => {
   assert.deepEqual([r.ok, r.moved, puts], [true, 5, [['input', 1, 5]]]);
 });
 
-test('what is no seed is refused, naming what the tower takes, with no window opened', async () => {
+test('what is no seed is refused, naming what the tower takes, and the window is shut', async () => {
   const p: any = Object.create(Player.prototype);
-  Object.assign(p, { bridge, have: async () => 5, startCost: () => {}, endCost: () => {}, returnBorrowed: async () => {} });
+  let shut = 0;
+  Object.assign(p, { bridge, have: async () => 5, startCost: () => {}, endCost: () => {}, returnBorrowed: async () => {},
+    openEntity: async () => ({ ok: true, opened: { ...window(), seeds: ['jellynut-seed', 'tree-seed', 'yumako-seed'] } }),
+    closeGui: async () => { shut++; return { ok: true }; } });
   assert.deepEqual(await p.insertInto(tower, 'iron-plate', 5), { ok: false, moved: 0,
     reason: 'an agricultural tower takes only seeds (jellynut-seed, tree-seed, yumako-seed), not iron-plate' });
+  assert.equal(shut, 1);
 });

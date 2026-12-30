@@ -5,6 +5,8 @@ import type { Bridge } from './bridge.ts';
 import { FILTER_LUA, query, type Pos, type Item } from './senses.ts';
 import { readTree, entitySlot, choose, noteFallback, lastTreeError, type Found } from './layout.ts';
 
+export const TOWER = 'agricultural-tower';
+
 /** One inventory of the opened entity: its slot count and the occupied slots (1-based index). */
 export type Slots = { size: number; items: { slot: number; name: string; count: number }[] };
 
@@ -17,6 +19,8 @@ export type Opened = {
   progress: number | null; // crafting progress 0..1 of the current craft
   /** Rocket silos only: the two bars under 'Rocket progress' and what the silo is doing with its rocket (defines.rocket_silo_status name). */
   rocket?: { parts: number; parts_needed: number; stage: string };
+  /** Agricultural towers only: the items its seed slots take. */
+  seeds?: string[];
   /** Chests with the red X set only: how many slots stay open (the first ones). */
   limit?: number;
   /** Inserters and splitters: the filter part of their window. */
@@ -96,10 +100,16 @@ if e.type == 'rocket-silo' then
   for k, v in pairs(defines.rocket_silo_status) do if v == e.rocket_silo_status then stage = k end end
   rocket = {parts = e.rocket_parts, parts_needed = e.prototype.rocket_parts_required, stage = stage}
 end
+local seeds -- an agricultural tower: every item that grows into a plant, as its seed slots take
+if e.type == 'agricultural-tower' then
+  seeds = {}
+  for name, p in pairs(prototypes.item) do if p.plant_result then seeds[#seeds+1] = name end end
+  table.sort(seeds)
+end
 local st
 for k, v in pairs(defines.entity_status) do if v == e.status then st = k end end
 return helpers.table_to_json{name = e.name, type = e.type, position = e.position, status = st or 'normal',
-  recipe = recipe or '\\0', progress = progress or '\\0', rocket = rocket, limit = limit, filter = filter, inventories = inv}`;
+  recipe = recipe or '\\0', progress = progress or '\\0', rocket = rocket, seeds = seeds, limit = limit, filter = filter, inventories = inv}`;
 
 /** What the open entity GUI shows, or null when no entity GUI is open. */
 export async function readOpened(b: Bridge, player: string): Promise<Opened | null> {
@@ -109,14 +119,6 @@ export async function readOpened(b: Bridge, player: string): Promise<Opened | nu
   if (r.progress === '\0') r.progress = null;
   for (const s of Object.values(r.inventories) as Slots[]) if (!Array.isArray(s.items)) s.items = [];
   return r;
-}
-
-export const TOWER = 'agricultural-tower';
-
-/** The items an agricultural tower plants, as its seed slots' tooltip says: every item that grows into a plant. */
-export async function readSeeds(b: Bridge): Promise<string[]> {
-  const r: { names: string[] } = await query(b, `local n = {} for name, p in pairs(prototypes.item) do if p.plant_result then n[#n+1] = name end end table.sort(n) return helpers.table_to_json{names = n}`, {});
-  return Array.isArray(r.names) ? r.names : [];
 }
 
 /**
