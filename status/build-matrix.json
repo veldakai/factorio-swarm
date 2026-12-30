@@ -5719,7 +5719,7 @@
           "title": "Trains and logistics bots",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "rail-gestures-measured-1: lab script measuring rail gestures on Fulgora"
+          "note": "rail_bridge routine and tool (rail-bridge-routine-1)"
         },
         {
           "id": "planets-combat",
