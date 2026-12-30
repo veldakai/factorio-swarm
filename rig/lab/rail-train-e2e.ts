@@ -21,7 +21,8 @@ import { Rcon } from '../src/rcon.ts';
 import { loadServer } from '../src/server.ts';
 
 const [server, client] = process.argv.slice(2);
-if (!server || !client || server === 'first') throw new Error('usage: node rig/lab/rail-train-e2e.ts SERVER CLIENT (a lab server, never first)');
+const LIVE = ['a1', 'a2', 'juno', 'kit', 'mira', 'otto'];
+if (!server || !client || server === 'first' || LIVE.includes(client)) throw new Error(`usage: node rig/lab/rail-train-e2e.ts SERVER CLIENT (a lab server, never first; a lab client, never ${LIVE.join(', ')})`);
 setTimeout(() => { console.error('gave up after 9 minutes'); process.exit(1); }, 540_000).unref();
 
 const Y = 49, EAST_RAMP = -92, WEST_RAMP = -186, EAST_STOP = -55, WEST_STOP = -209, FRONT = -58, CARGO = 40;

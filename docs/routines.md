@@ -3231,6 +3231,11 @@ box: name, position, direction, layer (`ground`, `ramp`, `elevated`, `support`).
 removed, ramps standing. Not tried: zooming out for a click, a line longer than 74 tiles, a
 stop by chat, a line with a gap in its middle.
 
+The pair from the west ramp has not yet built anything through the tool. On a lab copy, row y 51
+(ramps x -188 and -90, cliffs under the west end), three pairs from the east reached x -158, the
+next built nothing, the pair from the west ramp (clicks at x -180.5 and -169.5) built nothing
+either, and the run stopped 22 tiles short.
+
 Cliffs under a ramp stop it, and no tool clears cliffs. On the Fulgora play save both ramps of
 row y 61 overlap the coast cliffs; row y 49 (ramps x -92 and -186) is free of them.
 
