@@ -605,6 +605,10 @@ An agent without armour, under 95 % health or less than a minute after a death i
 another is whole. With nobody whole (an early base has no armour) the nearest goes: it
 stands behind the turrets within 40 tiles of the place, and with none there it goes to the place itself.
 
+An agent that died at an attack (its own, or within 100 tiles of one) is not sent on foot for 2 hours
+unless it has better armour or a better gun than then. Where nobody can go and turrets and a roboport
+cover the place, the line says so: do not walk there, check the robots' stock from the map.
+
 ## Laser front
 
 A creep's block under a nest is bait, meant to be shot at, so nobody goes. Code: `front` in

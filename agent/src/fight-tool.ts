@@ -57,7 +57,7 @@ const biters = (e: Combat['enemies']) => e.filter((x) => x.kind !== 'unit-spawne
 export const standingOf = (c: Combat, fighting = false): Standing => {
   const { worth } = weigh(c, c.position), weak = weakTurrets({ turrets: c.turrets ?? [] });
   const foesAt = biters(c.enemies).flatMap((e): { x: number; y: number }[] => (e.groups?.length ? e.groups : [e.nearest])).slice(0, 8).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
-  return { x: c.position.x, y: c.position.y, alive: c.health !== null, armed: c.loadedSlot !== null, foes: threatening(c.enemies).length > 0, fighting, health: (c.health ?? 0) / c.maxHealth, ...(c.armour === undefined ? {} : { armour: c.armour !== null }), magazines: c.magazines + c.spare, gun: c.gun, enemies: biters(c.enemies).reduce((n, e) => n + e.count, 0), ...(worth ? { worth } : {}), ...(weak.length ? { weak } : {}), ...(foesAt.length ? { foesAt } : {}) };
+  return { x: c.position.x, y: c.position.y, alive: c.health !== null, armed: c.loadedSlot !== null, foes: threatening(c.enemies).length > 0, fighting, health: (c.health ?? 0) / c.maxHealth, ...(c.armour === undefined ? {} : { armour: c.armour !== null, wears: c.armour }), magazines: c.magazines + c.spare, gun: c.gun, enemies: biters(c.enemies).reduce((n, e) => n + e.count, 0), ...(worth ? { worth } : {}), ...(weak.length ? { weak } : {}), ...(foesAt.length ? { foesAt } : {}) };
 };
 
 /** The newest attack alert that is new and not told yet. */
@@ -119,6 +119,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
   if (v?.nobody === 'over') return `The attack at ${at} is over; keep on with your work. No chat line is wanted.`;
   if (v?.nobody === 'area') return `Attack at ${at}: outside the area your order gives you for alarms, and nothing has fallen there. Keep on with your work; you are called if it needs you.`;
   if (v?.nobody === 'far') return `Attack at ${at}: nobody goes: who could is too far off, has no safe way there, or is not fit (half of its health, a gun with ${FIT_MAGAZINES} magazines, a minute after a death). Keep on with your work; you are called if it needs you.`;
+  if (v?.nobody === 'mended') return `Attack at ${at}: turrets and robots hold it, do not walk there. Check from the map that robots have ${lasers ? 'laser-turret' : 'gun-turret'} and repair-pack; go on with your task.`;
   if (v?.nobody === 'zone') return `Attack at ${at}: in the zone of ${v.zone}, who cannot answer now; nobody else is near and free. Keep on with your work.`;
   if (v?.nobody === 'held' && v.guns) return `Attack at ${at}: held by ${v.guns} turrets. Keep on with your work.`;
   if (v?.nobody) return `Attack at ${at}: the turrets there hold it; nobody is called. Keep on with your work.`;
