@@ -4100,9 +4100,18 @@
         {
           "id": "review-leftovers-30dec-1",
           "title": "Leftovers of reviews: ship look names unmet waits, death record keeps best kit, texts",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "four small review leftovers",
+          "loadable": true,
+          "loadableAt": "e0b1ebb3234cc802ac2a209d2a5b062cc3084392"
+        },
+        {
+          "id": "front-attack-no-task-1",
+          "title": "An attack the agent is told not to go to is no task: one line, not a call every 40 s",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "four small review leftovers"
+          "note": "front attack with stand place asks once per place and interval"
         }
       ]
     },
