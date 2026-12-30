@@ -4208,9 +4208,18 @@
         {
           "id": "belt-look-says-how-full-1",
           "title": "Looking at a belt says how full it is in words an agent can compare (packed, part, empty), not a raw count",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "review fix: belt wording claims no more than the read; known list too",
+          "loadable": true,
+          "loadableAt": "85b2cd53352f3e3bb4d7d424faffe4aa48f84363"
+        },
+        {
+          "id": "ship-plan-never-left-idle-1",
+          "title": "platform_go never leaves a ship without a running schedule, and every ship look says NOT RUNNING first",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "review fix: belt wording claims no more than the read; known list too"
+          "note": "retry plan start and NOT RUNNING line"
         }
       ]
     },

@@ -2391,3 +2391,4 @@
 {"at":"2026-12-30T07:08:51.111Z","item":"belt-look-says-how-full-1","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"word belt looks as per tile fill"}
 {"at":"2026-12-30T07:17:24.260Z","item":"belt-look-says-how-full-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing the belt fill wording"}
 {"at":"2026-12-30T07:19:21.019Z","item":"belt-look-says-how-full-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fix: belt wording claims no more than the read; known list too"}
+{"at":"2026-12-30T07:25:17.355Z","item":"ship-plan-never-left-idle-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"retry plan start and NOT RUNNING line"}
