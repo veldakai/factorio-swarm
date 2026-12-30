@@ -61,6 +61,7 @@ import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
 import { readPad, readPadAsks } from './routines/pad-request.ts';
 import { readWire } from './routines/wire-sense.ts';
+import { readRails, readRailSite } from './rails.ts';
 import { WIRE_HAND } from './routines/wire.ts';
 import { readBag, readTrash } from './routines/bag-request.ts';
 import { readOrigins, readShip } from './routines/ship-request.ts';
@@ -334,6 +335,8 @@ export const READS: SenseRead[] = [
   read('routines/orbital-drop.ts', 'readLanding', (s) => readLanding(hands(s), 'nauvis')),
   read('routines/pad-request.ts', 'readPad', (s) => readPad(hands(s))),
   read('routines/pad-request.ts', 'readPadAsks', (s) => readPadAsks(hands(s), 'nauvis')),
+  read('rails.ts', 'readRails', (s) => readRails(s.b, s.player, { x1: Math.floor(s.pos.x) - 20, y1: Math.floor(s.pos.y) - 20, x2: Math.floor(s.pos.x) + 20, y2: Math.floor(s.pos.y) + 20 })),
+  read('rails.ts', 'readRailSite', (s) => readRailSite(s.b, s.player, { x1: Math.floor(s.pos.x) - 20, y1: Math.floor(s.pos.y) - 2, x2: Math.floor(s.pos.x) + 20, y2: Math.floor(s.pos.y) + 2 })),
   read('routines/wire-sense.ts', 'readWire', (s) => readWire(hands(s), { name: 'inserter', position: { x: 2.5, y: 0.5 } }, { name: 'buffer-chest', position: { x: 3.5, y: 0.5 } }, 'red')),
   read('routines/wire.ts', 'touch', (s) => lua(s, WIRE_HAND)),
   read('routines/bag-request.ts', 'readTrash', (s) => readTrash(hands(s))),

@@ -3194,6 +3194,40 @@ Working (live, 2.1.25: after a respawn, before a trip, at the corpse). `agent/sr
 A corpse keeps the armour with its grid. Emptied with no armour worn, the game puts that armour on by itself; otherwise the duty
 swaps it for the worse one.
 
+## rail_bridge
+
+`rail_bridge` builds one straight east-west elevated rail line across shallow oil between two
+shores: a rail-ramp at each end and elevated rail between. Proven once on 2.1.28, on a lab copy
+of the Fulgora save: ramp centres x -166 and -100 on y 61, three pairs of clicks, 38 s; the
+server saw one connected line of 27 pieces; 25 rail, 2 rail-ramp and 2 rail-support used.
+
+| Input | What |
+|---|---|
+| `x`, `y`, `to_x`, `to_y` | the two ramp centres, either way round: x even, y odd, the same y |
+| `dry_run` | only look: what the bag still needs and lacks, whether both ground ends can stand, what is missing |
+
+A ramp is 16 long and 4 wide. Its outer end stands on land; its high end, 8 tiles toward the
+other ramp, may hang over shallow oil. The line may be half built: it is finished from the east.
+
+| Step | What |
+|---|---|
+| Both ramps | placed first, from beside their ground ends. Elevated rail built up to an empty spot gets a support there, which then blocks the ramp |
+| Elevated rail | rail in hand: a click on the end where it is drawn (3 tiles above its y), a click up to 20 tiles ahead. Supports come from the bag by themselves |
+| Check | the line is read back after every pair; a pair that built nothing stops the run |
+
+| Refused | |
+|---|---|
+| north-south, curves | only two centres with the same y |
+| deep oil | rail is only built across shallow oil |
+| ground end on oil | the reason says which ramp and which way to move it |
+| uncharted ground, a bag that lacks parts | nothing is built |
+
+The read-only sense (`rig/src/rails.ts`) gives the rails, ramps and supports of the own side in a
+box: name, position, direction, layer (`ground`, `ramp`, `elevated`, `support`). Lab run:
+`rig/lab/rail-bridge.ts`. A second call finished a line whose elevated rail had been
+removed, ramps standing. Not tried: zooming out for a click, a line longer than 74 tiles, a
+stop by chat, a line with a gap in its middle.
+
 ## craft: hand crafting says why
 
 Working (live: 3 inserters from 20 iron and 20 copper plates in about 8 s; 1 each of pipe, transport belt, inserter, small
