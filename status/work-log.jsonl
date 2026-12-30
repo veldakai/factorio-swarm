@@ -2418,3 +2418,5 @@
 {"at":"2026-12-30T22:01:40.477Z","item":"fuel-locomotive-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 7aec58b..81e5f21"}
 {"at":"2026-12-30T22:03:20.778Z","item":"fuel-locomotive-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: hand refill read as refusal in locomotive fuelling"}
 {"at":"2026-12-30T22:06:34.888Z","item":"fix-power-solar-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of fix e9136643"}
+{"at":"2026-12-30T22:12:54.824Z","item":"fuel-locomotive-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 1d8c2ee3"}
+{"at":"2026-12-30T22:14:31.124Z","item":"power-network-id-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"keep electric network id in hover memory; one steamOnLine test"}

@@ -4258,7 +4258,16 @@
           "title": "Fuel a standing locomotive by hand: insert_into works on both locomotives of a train",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "review fixes: hand refill read as refusal in locomotive fuelling"
+          "note": "re-review of 1d8c2ee3",
+          "loadable": true,
+          "loadableAt": "b2b1a2d974141af189c45fb4902953ad6302b81e"
+        },
+        {
+          "id": "power-network-id-1",
+          "title": "Electric network id in hover memory; one steamOnLine test replaces the distance proxies in fix_power, upkeep and power advice",
+          "state": "doing",
+          "changed": "2026-12-30",
+          "note": "keep electric network id in hover memory; one steamOnLine test"
         }
       ]
     },
