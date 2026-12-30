@@ -2352,3 +2352,5 @@
 {"at":"2026-12-29T23:59:11.201Z","item":"insert-module-swap-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of b240df76"}
 {"at":"2026-12-30T00:00:09.155Z","item":"insert-module-swap-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"swap call must address module slots (pick_from_slot), not take_from by name"}
 {"at":"2026-12-30T00:10:18.414Z","item":"attack-alert-no-walk-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"attack answer: unfit after recent death, held places left to turrets"}
+{"at":"2026-12-30T00:19:40.665Z","item":"attack-alert-no-walk-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review attack alert no-walk"}
+{"at":"2026-12-30T00:43:11.521Z","item":"ship-wait-can-be-met-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"warn when a ship wait or request cannot be met"}

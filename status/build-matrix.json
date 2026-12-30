@@ -4082,9 +4082,18 @@
         {
           "id": "attack-alert-no-walk-1",
           "title": "ATTACK alerts: defended places are left to turrets and robots, no walking into the fight",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "review attack alert no-walk",
+          "loadable": true,
+          "loadableAt": "86c2a82a12030b65d78735145af82fbd51b97c9b"
+        },
+        {
+          "id": "ship-wait-can-be-met-1",
+          "title": "Ship tools say when a wait or request cannot be met (hub slots, planet stock)",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "attack answer: unfit after recent death, held places left to turrets"
+          "note": "warn when a ship wait or request cannot be met"
         }
       ]
     },
