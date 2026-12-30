@@ -102,21 +102,30 @@ test('the tool refuses a call that lacks what its action needs, before any routi
 
 const loco = { name: 'locomotive', position: { x: -192, y: 49 } };
 /** A Player beside a locomotive: what the read answers, and each gesture it then makes. */
-const fuelling = (o: { speed?: number; fuel?: boolean } = {}) => {
+const fuelling = (o: { speed?: number; fuel?: boolean; room?: number } = {}) => {
   const did: string[] = [];
-  let bag = 80, hand = 0;
+  // carried: bag and hand together. A whole hand stack that goes in is followed by the next from the bag, as in the game.
+  let carried = 80, hand = 0, room = o.room ?? 1000;
   const step = (name: string) => async () => { did.push(name); return { ok: true }; };
   const p = Object.assign(Object.create(Player.prototype) as object, {
     name: 'x',
     bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ speed: o.speed ?? 0, fuel: o.fuel ?? true }) }) },
     startCost() {}, endCost() {}, async returnBorrowed() {}, async releaseAll() {},
-    async have() { return bag; }, async held() { return bag; }, async self() { return { cursor: null }; }, async handOut() { return { ok: false }; },
-    closeGui: step('closeGui'), closeMap: step('closeMap'), clearCursor: step('clearCursor'), pickItem: step('pickItem'), openEntity: step('openEntity'),
+    async have() { return carried; }, async held() { return carried; }, async handOut() { return { ok: false }; },
+    async self() { return { cursor: hand ? { name: 'solid-fuel', count: hand } : null }; },
+    closeGui: step('closeGui'), closeMap: step('closeMap'), openEntity: step('openEntity'),
+    async clearCursor() { did.push('clearCursor'); hand = 0; return { ok: true }; },
+    async pickItem() { did.push('pickItem'); hand ||= Math.min(50, carried); return { ok: true, count: hand }; },
     async inReach(e: { position: Pos }) { did.push(`at ${e.position.x}`); return { ok: true, entity: { ...loco, position: e.position } }; },
-    async dropItems(_e: unknown, _item: string, n: number) { did.push(`drop ${n}`); bag -= n; return { moved: n, why: '' }; },
+    async dropItems(_e: unknown, _item: string, n: number) { did.push(`drop ${n}`); carried -= n; return { moved: n, why: '' }; },
     async select() { return { ok: true, at: {}, screen: {} }; }, async aim() { return { ok: true, screen: {} }; },
-    async ctrlClick() { did.push('ctrlClick'); hand = Math.min(50, bag); bag -= hand; },
-    async until(_read: unknown) { return { held: true, value: bag }; },
+    async ctrlClick() {
+      did.push('ctrlClick');
+      const went = Math.min(hand, room), whole = went === hand;
+      carried -= went; room -= went;
+      hand = whole ? Math.min(50, carried) : hand - went;
+    },
+    async until(read: () => Promise<number>, ok: (n: number) => boolean) { const value = await read(); return { held: ok(value), value }; },
   }) as unknown as Player;
   return { p, did };
 };
@@ -125,13 +134,23 @@ test('a standing locomotive takes fuel from the hand with no window, the rear on
   const part = fuelling();
   assert.deepEqual(await part.p.insertInto(loco, 'solid-fuel', 20), { ok: true, moved: 20, requested: 20 });
   assert.ok(part.did.includes(`at ${loco.position.x}`) && part.did.includes('drop 20'));
-  const all = fuelling();
-  assert.deepEqual(await all.p.insertInto(loco, 'solid-fuel'), { ok: true, moved: 80, requested: null });
-  assert.equal(all.did.filter((d) => d === 'ctrlClick').length, 2);
-  const one = fuelling();
-  one.p.self = async () => ({ cursor: { name: 'solid-fuel', count: 30 } }) as never;
-  assert.match((await one.p.insertInto(loco, 'solid-fuel') as { why: string }).why, /one stack: call again/);
-  assert.ok(!all.did.includes('openEntity') && !part.did.includes('openEntity'));
+  assert.ok(!part.did.includes('openEntity'));
+});
+
+test('a locomotive is filled with all that was asked; took only that much is said when it took no more', async () => {
+  const took = 'the locomotive took only that much: the rest stays in your bag';
+  for (const [room, count, moved, clicks, why] of [
+    [1000, undefined, 80, 2, undefined],
+    [1000, 100, 80, 2, undefined],
+    [150, 80, 80, 2, undefined],
+    [20, undefined, 20, 1, took],
+    [50, undefined, 50, 2, took], // a whole stack fits and the next click moves nothing
+  ] as const) {
+    const f = fuelling({ room });
+    assert.deepEqual(await f.p.insertInto(loco, 'solid-fuel', count), { ok: true, moved, requested: count ?? null, ...(why ? { why } : {}) }, `room ${room}, count ${count}`);
+    assert.equal(f.did.filter((d) => d === 'ctrlClick').length, clicks);
+    assert.ok(!f.did.includes('openEntity'));
+  }
 });
 
 test('a moving train and a thing that is no fuel are refused with nothing touched; put_in_slot names insert_into', async () => {

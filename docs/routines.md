@@ -3705,7 +3705,8 @@ over an elevated line). The agent tool is
 | `status` | The schedule, the switch and the state of the train, from the locomotive's window. |
 
 - A standing locomotive takes fuel with `insert_into`: x, y of that locomotive, one a call. The
-  fuel goes in from the hand with no window (the window opens in the map view, without the bag). A
+  fuel goes in from the hand with no window (the window opens in the map view, without the bag),
+  stack after stack until the count is in, the bag is empty or the locomotive takes no more. A
   moving train and an item that is no locomotive fuel are refused. `put_in_slot` points to
   `insert_into`; `take_from` and `pick_from_slot` refuse: no tool takes fuel out.
 - A train drives only the way a locomotive faces, so a line without curves needs a locomotive at

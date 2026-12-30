@@ -3021,10 +3021,7 @@ export class Player {
     if (!m.ok) return { ...m, moved: 0 };
     const r = await this.inReach(e);
     if (!r.ok) return { ...r, moved: 0 };
-    const want = count ?? await this.held(item);
-    const put = await this.putCarried(r.entity, e, item, count, {}, about);
-    // One click gives one stack, and the hand fills up again from the bag: that is not a full locomotive.
-    return put.ok && put.moved < want && count === undefined ? { ...put, why: 'one click gives one stack: call again to put in more' } : put;
+    return this.putCarried(r.entity, e, item, count, {}, about);
   }
 
   /** Ctrl+click on a bag stack beside the open window of e: every stack of it, as far as e takes it. 0: nothing went, the hand is next. */
@@ -3199,6 +3196,9 @@ export class Player {
         const all = await this.giveAll(e, item, start);
         if (all) return { ok: true, moved: all, requested: count ?? null, ...own, ...(all < start ? { why: `the ${e.name} took only that much: the rest stays in your bag` } : {}) };
       }
+      // A locomotive's hand fills up again from the bag once a whole stack went in: only a part of one says it is full.
+      const loco = e.name === 'locomotive';
+      let full = false;
       for (;;) {
         const pick = await this.pickItem(item);
         if (!pick.ok) return { ...pick, moved: start - last };
@@ -3210,15 +3210,17 @@ export class Player {
         if (!aimed.ok) return { ...aimed, moved: start - last };
         await this.ctrlClick(aimed.screen);
         const t = await this.until(() => this.held(item), (n) => n < last, 800);
-        if (!t.held && last < start) break; // full after the stacks before
+        if (!t.held && last < start) { full = loco; break; } // full after the stacks before
         if (!t.held) return { ok: false, reason: 'nothing moved (full, or it does not take this item)', moved: start - last };
+        const went = last - t.value;
         last = t.value;
-        const rest = (await this.self()).cursor?.count ?? 0; // the target took a part of the stack: the hand keeps the rest
+        // the target took a part of the stack: the hand keeps the rest
+        const part = loco ? went < pick.count : !!(await this.self()).cursor?.count;
         await this.clearCursor();
-        if (rest) return { ok: true, moved: start - last, requested: count ?? null, why: `the ${e.name} took only that much: the rest stays in your bag` };
+        if (part) return { ok: true, moved: start - last, requested: count ?? null, why: `the ${e.name} took only that much: the rest stays in your bag` };
         if ((count === undefined && /turret$/.test(e.name)) || start - last >= (count ?? start) || last === 0) break; // a turret holds one stack
       }
-      return { ok: true, moved: start - last, requested: count ?? null, ...own };
+      return { ok: true, moved: start - last, requested: count ?? null, ...own, ...(full ? { why: `the ${e.name} took only that much: the rest stays in your bag` } : {}) };
     } finally {
       await this.clearCursor().catch(() => {});
     }
