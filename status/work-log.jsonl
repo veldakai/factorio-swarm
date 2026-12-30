@@ -2368,3 +2368,5 @@
 {"at":"2026-12-30T02:23:02.543Z","item":"store-check-rate-refusals-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"skip finish_task store refusals for rate reasons"}
 {"at":"2026-12-30T02:27:55.883Z","item":"store-check-rate-refusals-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of rate-report refusal skip"}
 {"at":"2026-12-30T03:02:18.938Z","item":"ship-request-replace-warn-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"ship_request refuses silent planet moves; ship_wait comparator forms and group hint"}
+{"at":"2026-12-30T03:07:54.051Z","item":"ship-request-replace-warn-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing range e99ae2c..6fb91de"}
+{"at":"2026-12-30T03:09:05.958Z","item":"ship-request-replace-warn-1","phase":"fix","agent":"builder","model":"claude-haiku-5-5","note":"fix doc: move input and one-request-per-item sentence in ship_request"}

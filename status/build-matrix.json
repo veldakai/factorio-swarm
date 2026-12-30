@@ -4147,7 +4147,9 @@
           "title": "ship_request does not silently move a request to another planet; ship_wait takes escaped comparators and names the next call",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "ship_request refuses silent planet moves; ship_wait comparator forms and group hint"
+          "note": "fix doc: move input and one-request-per-item sentence in ship_request",
+          "loadable": true,
+          "loadableAt": "6fb91de0c105e11b4cd01e10f975574ee5792b9c"
         }
       ]
     },
