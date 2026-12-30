@@ -3774,7 +3774,7 @@
           "title": "Train: stops, placing, fuel, two-stop schedule tools",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "reviewing 7e4f934..866bdd2"
+          "note": "fix round 1: locomotive refusals, placeTrain fuel check, window closing, schedule claim guard"
         }
       ]
     },
