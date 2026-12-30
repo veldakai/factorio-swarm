@@ -33,6 +33,7 @@ import { LEASH_TILES } from './trips.ts';
 import { FIRST, isMet, needIn, needLine, needRule, needWords, type Known, type Need, type NeedRule } from './needs.ts';
 import type { Wanted } from './projects.ts';
 import { headline, shortNote, type Msg, type Proposal } from './board.ts';
+import { didWork } from './tool-work.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { stillAboard, type Away } from './whereabouts.ts';
 import { names, tellsToTravel } from './passenger-tool.ts';
@@ -55,6 +56,8 @@ export const STAGE_BOUND_MS = 6 * 60_000;
 
 /** A stand-by model call at least this often (stay mode). */
 export const STAND_BY_MS = 5 * 60_000;
+/** Away from Nauvis, after AWAY_IDLE_TURNS stand-by turns in a row that did no work, the next one comes only this long after. */
+export const AWAY_IDLE_MS = 30 * 60_000, AWAY_IDLE_TURNS = 2;
 /** The same while an order rests after a block, and for free play then: so an hour with such an order holds little more idle time than when it was tried again and again. The other work costs some more model calls (about 20 an hour in the simulation). */
 const REST_STAND_BY_MS = 3 * 60_000, REST_PLAY_MS = 75_000;
 /** Stay mode: a blocked goal is tried again this many game ticks after its last failure (2, 5, then every 10 minutes), and after a quarter of that when something relevant changed. Never given up. */
@@ -1258,6 +1261,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
 
   let awayFor: string | undefined; // the surface the last turn away was for
+  /** Stand-by turns away in a row without work (didWork). at: the model turns there were after the last one, so any other turn ends the row. mail: the newest message to this agent by then. */
+  const workless = { n: 0, at: -1, mail: 0 };
+  const longWait = (): boolean => workless.n >= AWAY_IDLE_TURNS && workless.at === turns.tasks;
+  const awayDue = (): boolean => (longWait() ? restBegan() || Date.now() - turns.lastAt >= AWAY_IDLE_MS : wakeDue());
+  const newestToMe = async (): Promise<number> => Math.max(0, ...(await mail()).filter((m) => m.to === o.agent).map((m) => m.id));
+  /** In the long wait only: a board message to this agent by name came. */
+  const written = async (): Promise<boolean> => longWait() && await newestToMe() > workless.mail;
   /**
    * Not on Nauvis: no goal, unit or help of the base at home. Orders and losses came before this. A chat line or an attack gets a turn at once;
    * on another planet a turn comes on arrival and then at the stand-by pace. Aboard a platform nothing else calls the model: it waits, and when the platform
@@ -1279,21 +1289,27 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const resting = here.aboard ? [] : await restingOrders(), goals = resting.length ? await goalsHere(here.surface) : [];
     const working = (): boolean => !!resting.length && (restDid === undefined ? !!goals.length : restDid && Date.now() - turns.lastAt >= REST_WORK_MS);
     const held = await holds(); // then only a chat line or an attack gets a turn here
-    const due = async () => !here.aboard && !await holds() && (awayFor !== here.surface || ((wakeDue() || working()) && await sideDue()));
-    if (chat || attacked || await due()) {
-      const why = chat ? 'chat' : attacked ? 'attack' : awayFor === here.surface && !wakeDue() ? 'rest_work' : 'timer';
-      if (!chat && !attacked) await sideTook();
+    const due = async () => !here.aboard && !await holds() && (awayFor !== here.surface || ((awayDue() || working()) && await sideDue()));
+    const messaged = async () => !here.aboard && !held && await written();
+    const note = await messaged();
+    if (chat || attacked || note || await due()) {
+      const why = chat ? 'chat' : attacked ? 'attack' : note ? 'message' : awayFor === here.surface && !awayDue() ? 'rest_work' : 'timer';
+      if (!chat && !attacked && !note) await sideTook();
+      const standingBy = (why === 'timer' || why === 'rest_work') && awayFor === here.surface;
+      const row = workless.at === turns.tasks ? workless.n : 0, seen = await newestToMe();
       awayFor = here.surface;
       const attack = await o.attack?.line(), orders = await orderTexts(), rest = (await awake(orders)).length ? undefined : await restLine(orders, await gameTick());
       const from = resting.length ? restPlace(here.surface) : undefined;
       const near = resting.length ? ` Your order comes back to you: go no farther than ${LEASH_TILES} tiles from ${from ? `${Math.round(from.x * 10) / 10}, ${Math.round(from.y * 10) / 10}` : 'where you stand'}.` : '';
-      const r = await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now.${near} Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard || held ? [] : goals.length ? goals : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
+      const r = await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : note ? 'A message to you is on the board (board_list): read it, and answer it or do what it asks. Then look at what stands round you and at the board, and do the most useful thing there is to do on this planet.' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now.${near} Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard || held ? [] : goals.length ? goals : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
         { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': why } });
       if (resting.length) restDid = ranItsCourse(r) && gotSomethingDone(r.messages);
+      const idle = standingBy && (r.kind === 'done' || (r.kind === 'claim' && r.claim.status !== 'blocked')) && !didWork(r.messages);
+      Object.assign(workless, { n: idle ? row + 1 : 0, at: turns.tasks, mail: seen });
       return;
     }
     await waiter.waitFor({ reason: here.aboard ? 'aboard a platform, nothing to do' : `on ${here.surface}, nothing to do now${await waitsNote()}`, maxMs: MAX_WAIT_MS, wakeOn: ['chat'],
-      due: async () => off()?.surface !== here.surface || landfall() || await due() || !!await o.attack?.wake() || (!held && await newOrder()) || await orderDue() });
+      due: async () => off()?.surface !== here.surface || landfall() || await messaged() || await due() || !!await o.attack?.wake() || (!held && await newOrder()) || await orderDue() });
   };
 
   /** One agent at a time works on what holds science back (science.ts); asked only in a quiet moment. */

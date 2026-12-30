@@ -58,7 +58,7 @@ A place counts only on the surface it is on. Everything stays as it was while al
 | Where the agent is | What it does |
 | --- | --- |
 | Leaves Nauvis | Lets go of its claims, tasks, jobs, open requests and attack calls there; a task for all, an order to all and the end of a stage do not wait for it |
-| On another planet | Answers attacks and rebuilds losses there. No goals, fuel, science or belt duty of the base at home. One model turn on arrival, then at the stand-by pace |
+| On another planet | Answers attacks and rebuilds losses there. No goals, fuel, science or belt duty of the base at home. One model turn on arrival, then at the stand-by pace (5 minutes). After two stand-by turns in a row that did no work (only looks, board calls and finish_task) the next one comes after 30 minutes; a new or changed order, a chat line, a board message to it by name or an attack ends that wait at once, and any other turn or a turn with work brings back the 5 minutes |
 | Aboard | No duty that walks or builds. Waits without model calls until a chat line, a new order, or the platform comes over a planet: then an open order that says to travel, or names the platform or the planet, gets a task again, once per flight. An order whose last task aboard got something done [goes on](#an-open-order-goes-on) |
 | Aboard, reports an order to travel to a planet as done | The order stays open once and gets one more task that says the journey ends on the planet. Said again, it counts |
 
