@@ -398,6 +398,8 @@ export type Hovered = {
    * Nothing of the network is read: a player sees the machine's status icon and whether it is connected, not the network's production.
    */
   electric?: { connected: boolean; charge?: number };
+  /** Poles and whatever draws, makes or stores electricity: the id of the network it hangs on (equal numbers are one line), 0 when no pole reaches it. */
+  network?: number;
   fluid?: { name: string; amount: number }; // pipes, pipe-to-ground, tanks, fluid turrets: what is in them
   /** Machines with fluid boxes: the arrows alt mode draws. pipe_tile is the middle of the tile a pipe must stand on to join, side the
    *  side of the machine it lies on. With a recipe set, flow and fluid are the recipe's, also for an empty box. */
@@ -529,6 +531,8 @@ if es and (es.usage_priority == 'primary-input' or es.usage_priority == 'seconda
     if buf and buf > 0 then el.charge = math.floor(e.energy / buf * 100 + 0.5) / 100 end
   end
 end
+local netid
+if es or t == 'electric-pole' then netid = e.electric_network_id or 0 end
 local recipe
 if t == 'assembling-machine' or t == 'furnace' then
   local r = e.get_recipe() or (t == 'furnace' and e.previous_recipe and e.previous_recipe.name)
@@ -575,7 +579,7 @@ if t == 'fluid-turret' then
   for n, a in pairs(e.get_fluid_contents()) do fluid = {name = n, amount = math.floor(a)} break end
 end
 local faces = t == 'fluid-turret' or t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' or t == 'inserter'
-return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, position = e.position, recipe = recipe, electric = el, direction = faces and e.direction or nil,
+return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, position = e.position, recipe = recipe, electric = el, network = netid, direction = faces and e.direction or nil,
   status = e.status and rev(defines.entity_status, e.status) or nil,
   marked = e.to_be_deconstructed() or nil,
   underground = t == 'underground-belt' and e.belt_to_ground_type or nil,

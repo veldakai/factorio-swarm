@@ -7,10 +7,12 @@ import { buildHands } from './hands-guard.ts';
 import { canPlace, protos } from '../../rig/src/build.ts';
 import { boxGap, reservedTiles, suggestPole, type PoleKind, type StandingPole } from '../../rig/src/pole-geometry.ts';
 import type { Box, Hovered, Pos } from '../../rig/src/senses.ts';
+import { ENGINES, steamOnLine, type LinePart } from '../../rig/src/steam-line.ts';
 
 const POLES = ['small-electric-pole', 'medium-electric-pole', 'big-electric-pole', 'substation'];
 const PLANT = ['boiler', 'steam-engine'];
-const STEAM_NEAR_TILES = 250; // as in upkeep.ts
+/** A boiler this near (tiles) to an engine is taken for its boiler (as in fix-power.ts). */
+const BOILER_NEAR = 14;
 /** What powers a network without a steam plant. */
 const SOURCES = ['solar-panel', 'accumulator', 'lightning-rod', 'lightning-collector', 'fusion-generator', 'burner-generator'];
 const SMALL_POLE: PoleKind = { name: 'small-electric-pole', supply: 2.5, wire: 7.5 }; // used only when the prototype cannot be read
@@ -50,11 +52,11 @@ type Seen<T> = { ok: true; value: T } | { ok: false };
 const NONE = { tick: 0, wall: 0 };
 
 /** Remembered placed or looked-at things of these names, nearest to `p` first. */
-function remembered(h: Hands, names: string[], p: Pos): { name: string; position: Pos }[] {
-  const out: { name: string; position: Pos }[] = [];
-  for (const kind of ['placed', 'at']) for (const k of h.looks.memory.keys(kind)) {
-    const v = h.looks.memory.recall<{ name?: string; position?: Pos }>(kind, k, NONE)?.value;
-    if (v?.name && v.position && names.includes(v.name) && !out.some((o) => o.name === v.name && Math.hypot(o.position.x - v.position!.x, o.position.y - v.position!.y) < 0.5)) out.push({ name: v.name, position: v.position });
+function remembered(h: Hands, names: string[], p: Pos): LinePart[] {
+  const out: LinePart[] = [];
+  for (const kind of ['at', 'placed']) for (const k of h.looks.memory.keys(kind)) {
+    const v = h.looks.memory.recall<{ name?: string; position?: Pos; network?: number }>(kind, k, NONE)?.value;
+    if (v?.name && v.position && names.includes(v.name) && !out.some((o) => o.name === v.name && Math.hypot(o.position.x - v.position!.x, o.position.y - v.position!.y) < 0.5)) out.push({ name: v.name, position: v.position, ...(v.network === undefined ? {} : { network: v.network }) });
   }
   return out.sort((a, b) => far(a.position, p) - far(b.position, p));
 }
@@ -135,14 +137,24 @@ function knownBoilers(h: Hands, onscreen: Pos[], tick: number, from: Pos): Boile
 async function dryText(h: Hands, v: Hovered, first: string): Promise<string> {
   const scr = await onScreen(h);
   const tick = await h.self().then((s) => s.tick).catch(() => 0);
-  const all = knownBoilers(h, scr.ok ? scr.value.list.filter((e) => e.name === 'boiler').map((e) => e.position) : [], tick, v.position);
-  const head = `${first}: it is connected, but the network has no power`;
-  // A source that is not steam: said only where no boiler is near enough to share the machine's network (no memory says which it is on).
+  let all = knownBoilers(h, scr.ok ? scr.value.list.filter((e) => e.name === 'boiler').map((e) => e.position) : [], tick, v.position);
+  let head = `${first}: it is connected, but the network has no power`;
+  // Is a steam engine on this machine's line? Only the ids the hovers showed say so (steam-line.ts).
+  const engines = [...remembered(h, ENGINES, v.position), ...(scr.ok ? scr.value.list.filter((e) => ENGINES.includes(e.name)) : []).map((e) => ({ name: e.name, position: e.position }))];
+  const steam = steamOnLine([v.network ?? 0], engines);
   const shown = scr.ok ? scr.value.list.filter((e) => SOURCES.includes(e.name)) : [];
   const source = [...shown, ...remembered(h, SOURCES, v.position)].sort((a, b) => far(a.position, v.position) - far(b.position, v.position))[0];
-  if (source && !all.some((k) => far(k.position, v.position) <= STEAM_NEAR_TILES)) {
-    const old = all[0] ? ` A boiler is remembered at ${at2(all[0].position)}, ${far(all[0].position, v.position)} tiles away: whether it feeds this line is not known.` : '';
-    return `${head}: the source known here is the ${source.name} at ${at2(source.position)}, ${far(source.position, v.position)} tiles away: at night it takes charged accumulators, and this machine's pole line may not be joined to theirs.${old}`;
+  if (source && steam.state !== 'on') {
+    const open = [...steam.unlearned].sort((a, b) => far(a.position, v.position) - far(b.position, v.position))[0];
+    const doubt = open ? ` Whether the ${open.name} at ${at2(open.position)} is on this line is not known: look_at it once.`
+      : !engines.length && all[0] ? ` A boiler is remembered at ${at2(all[0].position)}, ${far(all[0].position, v.position)} tiles away: whether it feeds this line is not known (look_at the steam engine beside it once).` : '';
+    return `${head}: the source known here is the ${source.name} at ${at2(source.position)}, ${far(source.position, v.position)} tiles away: at night it takes charged accumulators, and this machine's pole line may not be joined to theirs.${doubt}`;
+  }
+  const mine = [...steam.engines].sort((a, b) => far(a.position, v.position) - far(b.position, v.position))[0];
+  if (mine) {
+    head += `: the ${mine.name} on this line is at ${at2(mine.position)}`;
+    const beside = all.filter((k) => steam.engines.some((e) => far(k.position, e.position) <= BOILER_NEAR));
+    if (beside.length) all = beside;
   }
   if (!all.length) return `${head}: no source of power is on screen or remembered.`;
   const noWater = all.filter((k) => k.status === 'no_input_fluid');

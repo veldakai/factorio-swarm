@@ -34,13 +34,13 @@ export type PowerOptions = {
   /** Pumps, boilers and engines the agent remembers (its own placements and looks): each is walked to and the plant read from the screen there. Nothing else is searched for. */
   remembered?: { name: string; position: Pos }[];
 };
-/** The pumps, boilers and engines Memory knows (own placements and hover looks), once each. */
-export function rememberedPlant(memory: Pick<Memory, 'keys' | 'recall'>): { name: string; position: Pos }[] {
-  const out: { name: string; position: Pos }[] = [];
+/** The pumps, boilers and engines Memory knows (own placements and hover looks), once each; network: what the hover saw (steam-line.ts). */
+export function rememberedPlant(memory: Pick<Memory, 'keys' | 'recall'>): { name: string; position: Pos; network?: number }[] {
+  const out: { name: string; position: Pos; network?: number }[] = [];
   const now = { tick: 0, wall: 0 };
   for (const kind of ['at', 'placed']) for (const key of memory.keys(kind)) {
-    const v = memory.recall<{ name?: string; position?: Pos }>(kind, key, now)?.value;
-    if (v?.name && v.position && STEAM_PARTS.includes(v.name) && !out.some((m) => m.name === v.name && near(m.position, v.position!, 0.5))) out.push({ name: v.name, position: v.position });
+    const v = memory.recall<{ name?: string; position?: Pos; network?: number }>(kind, key, now)?.value;
+    if (v?.name && v.position && STEAM_PARTS.includes(v.name) && !out.some((m) => m.name === v.name && near(m.position, v.position!, 0.5))) out.push({ name: v.name, position: v.position, ...(v.network === undefined ? {} : { network: v.network }) });
   }
   return out;
 }

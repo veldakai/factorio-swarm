@@ -441,3 +441,42 @@ test('a dark line fed by a fusion generator alone has too little power, it is no
   assert.ok(!r.ok && /too little power for the machines/.test(r.reason), JSON.stringify(r));
   assert.doesNotMatch(r.cause + (r.ok ? '' : r.reason), /night|charged accumulator/);
 });
+
+// longLine: the drill hangs on network 1 with the engine, 301 tiles off.
+const panels = (w: ReturnType<typeof world>) => solar(w, [[w.st.poles.length - 1, 'solar-panel', 4]]);
+const REAL = P(-16.5, -61.5), OTHER = P(73.5, -61.5);
+
+test('two remembered engines, a nearer one on another line: the one on the machine\'s line 301 tiles off is opened, no pole is set', async () => {
+  const w = longLine(0);
+  const r = await w.go({ remembered: [{ name: 'steam-engine', position: OTHER, network: 999 }, { name: 'steam-engine', position: REAL, network: 1 }], sources: panels(w) });
+  assert.match(r.cause, /boiler at -16\.5, -58 has no fuel/);
+  assert.equal(r.placed.length, 0);
+});
+
+test('the map does not show the engine on the line: that is said, and no pole is set', async () => {
+  const w = longLine(0);
+  let n = 0;
+  const r = await w.go({ remembered: [{ name: 'steam-engine', position: REAL, network: 1 }], sources: panels(w),
+    map: async (a: any) => (a.left_top.x < 0 && ++n ? { ok: false, reason: 'the map did not move' } : { ok: true, value: { rect: a } }) });
+  assert.ok(n > 0 && !r.ok && /steam-engine at -16\.5, -61\.5 is on could not be seen on the map/.test(r.reason), JSON.stringify(r));
+  assert.equal(r.placed.length, 0);
+});
+
+test('engines whose line is not known are looked at, one look each, nearest first, until the line\'s own shows', async () => {
+  const w = longLine(0);
+  const r = await w.go({ remembered: [{ name: 'steam-engine', position: OTHER }, { name: 'steam-engine', position: REAL }], sources: panels(w) });
+  assert.match(r.cause, /boiler at -16\.5, -58 has no fuel/);
+  assert.equal(r.placed.length, 0);
+});
+
+test('every remembered engine is on another line: no extra map look, the panels answer', async () => {
+  const w = world({ engine: false, fed: true, surface: 'gleba' });
+  const sources = solar(w, [[0, 'solar-panel', 54], [0, 'accumulator', 16], [WEST.length, 'solar-panel', 16]]);
+  await w.go({ remembered: [], sources });
+  const plain = w.st.maps.length;
+  const v = world({ engine: false, fed: true, surface: 'gleba' });
+  const r = await v.go({ remembered: [{ name: 'steam-engine', position: P(479.5, -12.5), network: 999 }], sources: solar(v, [[0, 'solar-panel', 54], [0, 'accumulator', 16], [WEST.length, 'solar-panel', 16]]) });
+  assert.equal(v.st.maps.length, plain);
+  assert.match(r.cause, /^the pole line is broken/);
+  assert.doesNotMatch(r.cause, /remembered/);
+});

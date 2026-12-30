@@ -390,6 +390,7 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   | Entity | Panel shows |
   | --- | --- |
   | any | name, status, health |
+  | pole, machine that draws, makes or stores electricity | which network it is on (`network`, 0 = none) |
   | ore tile | amount |
   | chest | contents |
   | assembling machine, furnace | "Contents": ingredients and products together; fuel (furnace) |
