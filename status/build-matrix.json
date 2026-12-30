@@ -4091,9 +4091,18 @@
         {
           "id": "ship-wait-can-be-met-1",
           "title": "Ship tools say when a wait or request cannot be met (hub slots, planet stock)",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "fixing four review findings on the ship wait warnings",
+          "loadable": true,
+          "loadableAt": "6e23ca28d3c04dadccd1f09b987d443ab58f5b78"
+        },
+        {
+          "id": "review-leftovers-30dec-1",
+          "title": "Leftovers of reviews: ship look names unmet waits, death record keeps best kit, texts",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "fixing four review findings on the ship wait warnings"
+          "note": "four small review leftovers"
         }
       ]
     },
