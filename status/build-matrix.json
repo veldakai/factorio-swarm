@@ -3781,11 +3781,18 @@
         {
           "id": "artillery-aim",
           "title": "An agent fires artillery by hand at a place on the map",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "re-review of fix round 1b44bd1..d89a1c5",
+          "loadable": true,
+          "loadableAt": "d89a1c54096a7cc5bb7b0d134a57f4b4773aa1df"
+        },
+        {
+          "id": "fix-power-solar-1",
+          "title": "fix_power on a grid without steam (solar and accumulators, Fulgora lightning): reads the network instead of asking for a steam engine",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "review fixes: cover read on own surface, quality range, new guns, unseen shells, chunk sight, lab guard, tool lists",
-          "loadable": true,
-          "loadableAt": "1b44bd106e7216dc2accb9ffb37f5eb2df8d1b05"
+          "note": "fix_power names non-steam grid causes"
         }
       ]
     },
