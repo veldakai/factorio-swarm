@@ -4163,9 +4163,18 @@
         {
           "id": "gleba-loop-and-ship-facts-1",
           "title": "Playbooks: Gleba closed loop as built (direct inserter, nutrient machine, landfill), ship schedule edit restarts the wait",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "add gleba smallest loop and ship facts to two playbooks",
+          "loadable": true,
+          "loadableAt": "dc3d8cba4a56595fe2af9cc6c19083e1979bab41"
+        },
+        {
+          "id": "hold-order-rests-1",
+          "title": "An agent whose order is a standing hold, reported done with nothing changed, rests instead of being woken 8 times an hour",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "add gleba smallest loop and ship facts to two playbooks"
+          "note": "longer away stand-by after workless turns"
         }
       ]
     },

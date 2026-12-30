@@ -2373,3 +2373,6 @@
 {"at":"2026-12-30T03:42:43.332Z","item":"no-fuel-names-the-fuel-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"add fuel hint next to no_fuel in look answer"}
 {"at":"2026-12-30T03:48:04.454Z","item":"no-fuel-names-the-fuel-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing d206f814"}
 {"at":"2026-12-30T04:31:32.077Z","item":"gleba-loop-and-ship-facts-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"add gleba smallest loop and ship facts to two playbooks"}
+{"at":"2026-12-30T05:06:54.231Z","item":"hold-order-rests-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"rest a repeated no-action hold order"}
+{"at":"2026-12-30T05:07:23.336Z","item":"hold-order-rests-1","phase":"blocked","note":"cause is the away stand-by wake turn, not an order turn; no change made"}
+{"at":"2026-12-30T05:07:52.623Z","item":"hold-order-rests-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"longer away stand-by after workless turns"}
