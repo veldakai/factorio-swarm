@@ -2907,7 +2907,7 @@ export class Player {
     if (!fit.slots) return undefined;
     const start = await this.held(item), room = moduleRoom(fit), want = Math.min(count ?? share ?? room, room, start);
     if (!start) return { ok: false, reason: 'not in inventory', moved: 0 };
-    if (!room) return this.fullSlots(entity, item, fit);
+    if (!room) return this.fullSlots(entity, item, fit, Math.min(count ?? share ?? fit.slots, start));
     const click = want === room || want === start;
     let moved = 0, why = '';
     try {
@@ -2946,14 +2946,17 @@ export class Player {
   private fullRefused?: Map<string, { at: string; time: number }>;
 
   /** A machine without a slot for the module: it has that very module everywhere (nothing to do), or others sit there, with the calls that swap them. */
-  private fullSlots(entity: Entity, item: string, fit: ModuleFit): Result<{ moved: number; why?: string }> {
+  private fullSlots(entity: Entity, item: string, fit: ModuleFit, want: number): Result<{ moved: number; why?: string }> {
     const items = fit.items ?? [], others = items.filter((i) => i.name !== item);
     if (!others.length) return { ok: true, moved: 0, why: `the ${entity.name} already has them: ${item} in all ${fit.slots} module slots, nothing to do` };
     const { x, y } = entity.position, key = [entity.name, item, ...items.map((i) => `${i.count} ${i.name}`)].join('|');
     const first = (this.fullRefused ??= new Map()).get(key);
-    if (first && Date.now() - first.time < 600_000) return { ok: false, reason: `module slots full as before: swap as answered for ${first.at} (take_from ${others.map((i) => i.name).join(', ')} at ${x}, ${y}, then insert_into)`, moved: 0 };
+    // By slot, never take_from by name: on a machine that uses or makes the module that takes ingredients or output. The first want + own slots hold at least want other modules.
+    const own = items.reduce((s, i) => s + (i.name === item ? i.count : 0), 0);
+    const picked = Array.from({ length: Math.min(fit.slots, want + own) }, (_, i) => i + 1);
+    if (first && Date.now() - first.time < 600_000) return { ok: false, reason: `module slots full as before: swap as answered for ${first.at} (pick_from_slot role modules slot ${picked.join(', ')} at ${x}, ${y}, then insert_into)`, moved: 0 };
     this.fullRefused.set(key, { at: `${x}, ${y}`, time: Date.now() });
-    const takes = others.map((i) => `take_from {"name":"${entity.name}","x":${x},"y":${y},"item":"${i.name}","count":0,"exact":false}`);
+    const takes = picked.map((slot) => `pick_from_slot {"name":"${entity.name}","x":${x},"y":${y},"role":"modules","slot":${slot},"reason":""}`);
     return { ok: false, reason: `${fullText(entity.name, fit)}. To swap, call ${takes.join(' and ')}, then call insert_into again`, moved: 0 };
   }
 

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { Player } from '../../src/player.ts';
 import { MOUSE } from '../../src/keys.ts';
+import { defaultTools, validateInput } from '../../../agent/src/tools.ts';
 import { fullText, groupLines, moduleRefusal, readModuleFit, readModuleGroups, slotsText, type ModuleFit } from '../../src/module-slots.ts';
 
 const skip = spawnSync('lua', ['-v']).status === 0 ? false : 'no lua on this machine';
@@ -207,7 +208,7 @@ test('a click that does nothing is followed by single presses', async () => {
 
 test('full, not allowed, no slots, none carried: refused with the reason and not one input', async () => {
   for (const [fits, stacks, why] of [
-    [{ empty: 0, items: [{ name: 'speed-module-3', count: 4 }] }, [50], /all 4 module slots of the assembling-machine-3 are full \(4 speed-module-3\)\. To swap, call take_from /],
+    [{ empty: 0, items: [{ name: 'speed-module-3', count: 4 }] }, [50], /all 4 module slots of the assembling-machine-3 are full \(4 speed-module-3\)\. To swap, call pick_from_slot /],
     [{ recipe: 'pipe', barred: { by: 'recipe', effect: 'productivity' } }, [50], /while it makes pipe: productivity modules only go where/],
     [{ slots: 0, empty: 0 }, [50], /assembling-machine-3 has no module slots/],
     [{}, [], /not in inventory/],
@@ -219,13 +220,35 @@ test('full, not allowed, no slots, none carried: refused with the reason and not
   assert.equal(fullText('lab', { type: 'lab', slots: 2, empty: 0, lower: 0, items: [{ name: 'speed-module', count: 2 }] }), 'all 2 module slots of the lab are full (2 speed-module)');
 });
 
-test('slots full of other modules: the calls that take them out; a repeat is one line', async () => {
+/** The calls a refusal prints, each checked against the real tool: the name is registered, the arguments pass its schema. */
+function printed(reason: string): { name: string; input: Record<string, unknown> }[] {
+  const registry = defaultTools();
+  return [...reason.matchAll(/([a-z_]+) (\{[^}]*\})/g)].map(([, name, json]) => {
+    const tool = registry.get(name!), input = JSON.parse(json!);
+    assert.ok(tool, `no tool ${name}`);
+    assert.equal(validateInput(tool.input_schema, input), null);
+    return { name: name!, input };
+  });
+}
+const call = (slot: number) => ({ name: 'pick_from_slot', input: { name: 'assembling-machine-3', x: 0, y: 0, role: 'modules', slot, reason: '' } });
+
+test('slots full of other modules: one pick_from_slot per slot to free; a repeat is one line', async () => {
   const items = [{ name: 'productivity-module', count: 3 }, { name: 'efficiency-module', count: 1 }];
   const f = hands([{ empty: 0, items }, { empty: 0, items }]);
-  assert.equal((await f.run()).reason, 'all 4 module slots of the assembling-machine-3 are full (3 productivity-module, 1 efficiency-module). To swap, call take_from {"name":"assembling-machine-3","x":0,"y":0,"item":"productivity-module","count":0,"exact":false} and take_from {"name":"assembling-machine-3","x":0,"y":0,"item":"efficiency-module","count":0,"exact":false}, then call insert_into again');
+  const first = (await f.run()).reason as string;
+  assert.match(first, /^all 4 module slots of the assembling-machine-3 are full \(3 productivity-module, 1 efficiency-module\)\. To swap, call pick_from_slot .*, then call insert_into again$/);
+  assert.deepEqual(printed(first), [1, 2, 3, 4].map(call));
   const again = await f.run();
-  assert.deepEqual([again.ok, again.reason], [false, 'module slots full as before: swap as answered for 0, 0 (take_from productivity-module, efficiency-module at 0, 0, then insert_into)']);
+  assert.deepEqual([again.ok, again.reason], [false, 'module slots full as before: swap as answered for 0, 0 (pick_from_slot role modules slot 1, 2, 3, 4 at 0, 0, then insert_into)']);
   assert.deepEqual([f.w.clicks, f.w.presses], [0, 0]);
+});
+
+test('a machine whose recipe makes the slotted module: the calls still address the module slots; only as many as offered, past its own', async () => {
+  const fit = { empty: 0, recipe: 'speed-module-2', items: [{ name: 'speed-module-3', count: 4 }] };
+  assert.deepEqual(printed((await hands([fit]).run(2)).reason), [1, 2].map(call));
+  assert.deepEqual(printed((await hands([fit], [1]).run()).reason), [1].map(call)); // one carried
+  const mixed = { empty: 0, items: [{ name: 'speed-module', count: 2 }, { name: 'efficiency-module', count: 2 }] };
+  assert.deepEqual(printed((await hands([mixed]).run(1)).reason), [1, 2, 3].map(call)); // which slots hold its own is not known
 });
 
 test('the same module in all slots is not a refusal, for one machine and for several', async () => {
