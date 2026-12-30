@@ -362,28 +362,46 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
       catch (err) { if (err instanceof Cancelled) throw err; also = [`what feeds the network could not be read: ${(err as Error).message.slice(0, 120)}`]; }
     }
     const fed = feedKind(feed);
-    if (fed === 'steam' && !onLine(net) && !net.engines.length) {
-      // Its plant is off the map shown: no pole toward anything else, the plant is what to look at.
-      const away = (p: { position: Pos }) => dist(p.position, m.position);
-      const boiler = (o.remembered ?? []).filter((p) => p.name === 'boiler' || p.name === 'heat-exchanger').sort((x, y) => away(x) - away(y))[0];
-      because(`${who} is on a network fed by steam (${Object.keys(feed!.producers).join(', ')}), and no engine is on the map shown`);
-      if (!boiler) return fail('the steam plant is what to look at and you remember no boiler: follow this pole line on the map to it');
-      because(`the plant is looked at, from the boiler remembered at ${at(boiler.position)}, ${Math.round(away(boiler))} tiles off`);
-      const r = await fixPlant(plantCall(), { name: boiler.name, type: 'boiler', position: boiler.position });
-      also = r.also;
-      if (!r.ok) { missing = r.missing; return fail(r.reason); }
-      const last = await lookUntil(machine, WARM_MS);
-      if ('why' in last) return fail(last.why);
-      status = last.v.status ?? null;
-      if (!hasPower(last.v)) return fail(`${who} still has no power (${status}) after the look at the plant: look at its pole line with look_map`);
-      await tidy();
-      return { ok: true, ...summary() };
-    }
     const sourcesIn = o.sources ?? (async (r: Box): Promise<Source[]> => ((await readLand(h, r, SOURCES)).own as { name: string; x: number; y: number; network?: number }[])
       .map((t) => ({ name: t.name, position: { x: t.x, y: t.y }, ...(t.network === undefined ? {} : { network: t.network }) })));
     let others: Source[] = [];
     let steam = onLine(net);
-    if (!steam) {
+    if (fed === 'steam' && !steam && !net.engines.length) {
+      // Its plant is off the map shown: the plant is what to look at first.
+      const away = (p: { position: Pos }) => dist(p.position, m.position);
+      const boiler = (o.remembered ?? []).filter((p) => p.name === 'boiler' || p.name === 'heat-exchanger').sort((x, y) => away(x) - away(y))[0];
+      because(`${who} is on a network fed by steam (${Object.keys(feed!.producers).join(', ')}), and no engine is on the map shown`);
+      /** What the call fails with when no other source is shown either. */
+      let why = 'the steam plant is what to look at and you remember no boiler: follow this pole line on the map to it';
+      if (boiler) {
+        because(`the plant is looked at, from the boiler remembered at ${at(boiler.position)}, ${Math.round(away(boiler))} tiles off`);
+        const r = await fixPlant(plantCall(), { name: boiler.name, type: 'boiler', position: boiler.position });
+        also = r.also;
+        if (!r.ok) {
+          if (r.missing) { missing = r.missing; return fail(r.reason); }
+          why = r.reason;
+        } else {
+          const last = await lookUntil(machine, WARM_MS);
+          if ('why' in last) return fail(last.why);
+          status = last.v.status ?? null;
+          if (hasPower(last.v)) { await tidy(); return { ok: true, ...summary() }; }
+          why = `${who} still has no power (${status}) after the look at the plant: look at its pole line with look_map`;
+        }
+      }
+      // The window's totals are history: the steam line listed may be cut off since. Other sources shown around the machine answer then.
+      const half = MAP_HALVES[MAP_HALVES.length - 1]!, c = m.position;
+      left();
+      const g = await o.map(aroundMe({ left_top: { x: c.x - half, y: c.y - half }, right_bottom: { x: c.x + half, y: c.y + half } }, (await h.self()).position));
+      if (!g.ok) return fail(why);
+      rect = g.value.rect;
+      net = await senses.powerLines(h.bridge, h.name, rect, machine);
+      steam = onLine(net);
+      if (!steam) {
+        try { others = await sourcesIn(rect); }
+        catch (err) { if (err instanceof Cancelled) throw err; return fail(`${why}; what else feeds the lines there could not be read: ${(err as Error).message.slice(0, 120)}`); }
+        if (!others.length) return fail(why);
+      }
+    } else if (!steam) {
       try { others = await sourcesIn(rect); }
       catch (err) {
         if (err instanceof Cancelled) throw err;

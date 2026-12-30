@@ -448,9 +448,20 @@ test('a dark line fed by a fusion generator alone has too little power, it is no
   assert.doesNotMatch(r.cause + (r.ok ? '' : r.reason), /night|charged accumulator/);
 });
 
-test('a network fed by steam and no boiler remembered: it says to follow the line, and sets no pole toward panels', async () => {
-  const w = longLine(0), outpost = w.st.poles.length - 1;
-  const r = await w.go({ remembered: [], feed: fed('steam-turbine'), sources: solar(w, [[outpost, 'solar-panel', 54], [outpost, 'accumulator', 16]]) });
+test('a network fed by steam, no boiler remembered and no source shown: it says to follow the line, and sets no pole', async () => {
+  const w = longLine(0);
+  const r = await w.go({ remembered: [], feed: fed('steam-turbine') });
   assert.ok(!r.ok && /you remember no boiler/.test(r.reason), JSON.stringify(r));
   assert.equal(r.placed.length, 0);
 });
+
+// The window's totals are history: a farm once joined to a steam line still lists steam-engine.
+for (const [what, remembered] of [['a remembered boiler', [{ name: 'boiler', position: P(479.5, -12.5) }]], ['no boiler remembered', []]] as const) {
+  test(`stale steam totals, ${what}: the solar farm across the gap is still bridged`, async () => {
+    const w = world({ engine: false, fed: true, surface: 'gleba' });
+    const r = await w.go({ remembered, feed: fed('steam-engine', 'solar-panel'), sources: solar(w, [[0, 'solar-panel', 54], [0, 'accumulator', 16], [WEST.length, 'solar-panel', 16]]) });
+    assert.ok(r.ok && r.placed.length === 1, JSON.stringify(r));
+    assert.match(r.cause, /fed by steam .*; then .*the pole line is broken: /);
+    assert.ok(w.st.maps.length >= 2, 'the map around the machine is opened again');
+  });
+}
