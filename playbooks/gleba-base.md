@@ -5,28 +5,27 @@ description: "Load when you stand on Gleba, or pack for it: the first base there
 applies: starter-base-60, builder
 ---
 # The first base on Gleba (2.1.28)
-**Nobody has been there.** No mark = game files. (guide) = players say. (untried) = our plan, as all layouts and times: report what differs.
-Make little, use it, burn the rest.
+No mark = game files. (guide) = players say. (untried) = our plan, as layouts and times are.
 ## Cargo
 | Rocket | Load | kg |
 |-|-|-|
 | 1 | 495 iron-plate, 40 electronic-circuit, 50 steel-plate, 30 copper-plate, 1 big-mining-drill, 2 substation, 2 big-electric-pole, 8 gun-turret, 4 rocket-fuel | 1000 |
 | 2 | 267 iron-plate, 80 electronic-circuit, 15 steel-plate, 15 copper-plate, 1 roboport, 6 logistic-robot, 4 requester-chest, 2 passive-provider-chest, 2 steel-chest, 18 fast-transport-belt, 4 gun-turret | 1000 |
-| 3 | 2 heating-tower, 1 artillery-turret, 4 artillery-shell, 100 iron-plate, 40 steel-plate | 1000 |
+| 3 | 2 heating-tower, 2 artillery-turret, 100 iron-plate, 40 steel-plate | 800 |
+| 4, 5 | 10 artillery-shell each (last table) | 1000 |
 | each launch home | 50 processing-unit, 50 low-density-structure, 50 rocket-fuel | 917 |
 
-- Rockets 1 and 2 fly together. `craft` the rest there. Short of iron: smelt an iron-stromatolite's 45 iron-ore.
-- Rocket 3: after mining a copper-stromatolite. Then four for the silo: 1000 steel-plate, 200 electric-engine-unit, 200 processing-unit, 100 iron-plate, 2 assembling-machine-2, 1 electric-furnace.
-- Flight: like Fulgora, playbook ship-flight (800 magazines, spare thruster, second stop `nauvis`). First: `go_anyway`, min_magazines 1, only on an order "This once: ...": ask lead.
+- Rockets 1, 2 together. `craft` the rest there. Short of iron: smelt an iron-stromatolite's 45 iron-ore.
+- Rockets 3 to 5: after mining a copper-stromatolite. Then four for the silo: 1000 steel-plate, 200 electric-engine-unit, 200 processing-unit, 100 iron-plate, 2 assembling-machine-2, 1 electric-furnace.
+- Flight: playbook ship-flight, second stop `nauvis`. `go_anyway` only on an order "This once: ...": ask lead.
 - **Loads**: ship overhead, `orbital_drop` each kind, count 0, then `take_from` the pods near 0, 0.
 ## The land
-- No iron, copper, coal or oil ore. Hills have stone, carry buildings; soil and nests lie in wetland, which needs landfill first.
-- Mall: playbook mall.
+- No iron, copper, coal or oil ore. Hills have stone, carry buildings; soil and nests lie in wetland, needing landfill.
 - Map: yumako soil yellow, jellynut magenta; `look_around` has yumako-tree and jellystem.
 - From 0, 0: stone about 55 tiles off, yumako soil 215, jellynut soil 215 **on nearly the opposite side**, on the side of the stone. A small nest 145 off, 25 degrees beside the way to the jellynut; big nests from 285.
 - Build near the stone, within 20 tiles of water (`look_shore`), 150+ from any big nest (`look_threats`).
 ## What unlocks what
-Under by_action in `look_technologies`.
+By_action in `look_technologies`.
 | Technology | The act |
 |-|-|
 | agriculture | mine an iron-stromatolite |
@@ -40,7 +39,7 @@ Under by_action in `look_technologies`.
 | bioflux-processing | make 25 bioflux |
 | agricultural-science-pack | make 100 bioflux, after the three above |
 ## Recipes
-Biochamber: speed 2, 50 % extra output (last column), burns 15 nutrients a minute, no power.
+Biochamber: speed 2, 50 % extra output, burns 15 nutrients a minute, no power.
 | Recipe | In | Out | Seconds | One biochamber a minute |
 |-|-|-|-|-|
 | nutrients-from-spoilage | 10 spoilage | 1 nutrients, half rotten | 2 | by hand |
@@ -58,9 +57,9 @@ By hand: biochamber = 1 pentapod-egg, 5 nutrients, 20 iron-plate, 5 electronic-c
 | 10 | 21 | 8 | 25 | 225 |
 | 60 | 102 | 41 | 122 | 980 |
 
-A tree: 50 fruits per 5 minutes. 60 packs need 4 cells, 11 yumako-tree and 5 jellystem, one tower at each soil.
+A tree: 50 fruits in 5 minutes. 60 packs: 4 cells, 11 yumako-tree and 5 jellystem, one tower at each soil.
 ## The first hour, alone (untried)
-1. `drop_to_planet`, bring down both rockets. **First `gather` 10 stone by hand** for the 2 boilers. `craft` offshore-pump, 2 boiler, 3 steam-engine, 8 medium-electric-pole, 1 steel-chest. `place` pump, boiler 1 and two engines at the water (`setup_power` wants coal and wooden poles), `insert_into` the boiler 4 rocket-fuel: 22 minutes of the drill, later jellynut. Drill onto stone, steel-chest where it drops, poles as below: 150 a minute.
+1. `drop_to_planet`, bring down both rockets. **First `gather` 10 stone by hand** for the 2 boilers. `craft` offshore-pump, 2 boiler, 3 steam-engine, 8 medium-electric-pole, 1 steel-chest. `place` pump, boiler 1 and two engines at the water, `insert_into` the boiler 4 rocket-fuel: 22 minutes of the drill, later jellynut. Drill onto stone, steel-chest where it drops, poles as below: 150 a minute.
 2. `mine` an iron-stromatolite, a copper-stromatolite, 20 yumako-tree, 10 jellystem: fruit for 45 minutes. `gather` both, count = trees.
 3. `craft` 75 jellynut-processing: 300 jelly, after 4 minutes 300 spoilage. `craft` 10 nutrients-from-spoilage: opens the biochamber. Keep 200 spoilage.
 4. `craft` 80 firearm-magazine: 20 for the nest, 60 for the 12 gun-turret, 5 each. `craft` piercing-rounds-magazine, count 15: 30 of the 60 become better. `take_from` the steel-chest 500 stone, `craft` 10 landfill.
@@ -78,7 +77,7 @@ A tree: 50 fruits per 5 minutes. 60 packs need 4 cells, 11 yumako-tree and 5 jel
 | again | 2 pentapod-egg, 60 nutrients | is in | 15 | 5 pentapod-egg |
 | again | 1 pentapod-egg, 30 nutrients | is in | 7.5 | 3 pentapod-egg |
 
-- `craft` 20 yumako-processing per mash round while the last runs.
+- `craft` 20 yumako-processing per mash round.
 - Left: 7 eggs, 5 for biochambers, by `put_in_slot` one back into E (slot 1), one into S (slot 2); 210 nutrients, 25 for the biochambers, 20 to start each of the six, 30 into E. They rot in 5 minutes: no pause. **Rotted?** Row "no fuel" at the end, its 5 nutrients from 50 spoilage.
 
 | Pole | Wire | Feeds | Where |
@@ -87,7 +86,7 @@ A tree: 50 fruits per 5 minutes. 60 packs need 4 cells, 11 yumako-tree and 5 jel
 | big-electric-pole, 2 | 32 | 4 x 4, only what touches it | the long way between them |
 | substation, 2 | 18 | 18 x 18 | in the cell, joined to a big or medium one |
 
-Between kinds the shorter wire counts. Engines, drill and cell must be one net: `look_at` the drill and an inserter.
+The shorter wire counts. Engines, drill, cell: one net, `look_at` the drill and an inserter.
 ## Build the cell with base_layout
 `base_layout` gleba-science-cell, group cell: find, dry run, build (run untried). Again after 100 bioflux (S). By hand, at `at`+:
 | Call | At |
@@ -143,7 +142,7 @@ Between kinds the shorter wire counts. Engines, drill and cell must be one net: 
 | gun-turret, for eggs that hatch | 2, 4; 2, 6 |
 
 - Before towers, fruit goes into the chests.
-- More: repeat the cell, 1 rocket, 6 eggs each.
+- More: repeat it, 1 rocket, 6 eggs each.
 ## What rots
 | Item | Minutes | Becomes |
 |-|-|-|
@@ -153,16 +152,16 @@ Between kinds the shorter wire counts. Engines, drill and cell must be one net: 
 | yumako, jellynut, agricultural-science-pack | 60 | spoilage |
 | bioflux | 120 | spoilage |
 
-- **Belts end in fire.** Boiler, heating-tower burn spoilage, eggs, mash, jelly, fruit and seeds. **They do not burn nutrients and bioflux**: nutrients block the end for 5 minutes, then burn as spoilage; never put bioflux there. Feed boiler and heating-tower from a spoilage chest by inserter.
+- **Belts end in fire**: boiler and heating-tower burn spoilage, eggs, mash, jelly, fruit, seeds. **They do not burn nutrients and bioflux**: nutrients block the end 5 minutes, no bioflux there. Feed both from a spoilage chest by inserter.
 - A boiler burns only for used steam, a heating-tower always: for the cell's boiler and engine put one at 16.5, 0.5; pipe E separately then.
-- Eggs: never in a chest, never E running while S stands. One egg, one big wriggler: 400 health. Loses 8 a second, a bite gives it back: **dead after 50 seconds only if it bites nothing**, keep E's guns loaded. **Stop eggs**: `pick_up_entity` the inserter at 6.5, 1.5, `take_from` E and S every egg but one, `insert_into` the boiler. Start again within 15 minutes or burn the last one.
+- Eggs: never in a chest, never E running while S stands. A big wriggler (400 health, loses 8 a second) **dies in 50 seconds only if it bites nothing**: keep E's guns loaded. **Stop eggs**: `pick_up_entity` the inserter at 6.5, 1.5, `take_from` E and S every egg but one, `insert_into` the boiler. Start again within 15 minutes or burn the last one.
 ## Towers, when the cell runs
-1. Artillery at the soil first: 224 tiles, a shell kills a nest (500 health).
+1. Artillery at the soil first (last table).
 2. `craft` 2 agricultural-tower, each in the middle of its soil, seeds by hand: 15 yumako-seed, 7 jellynut-seed. Out: an inserter to a provider chest, roboports 50 tiles apart. Keep 20 seeds of each.
 ## Home
 - Silo: four rockets, 100 pipe, 1000 concrete (1000 stone, 100 iron-ore, water): 11 to 13 minutes.
 - `silo_auto` on, `ship_request` agricultural-science-pack from gleba, `smallest_load` 150, never 1000. On Nauvis `pad_request`, and a way out for spoilage at each lab.
-- A pack loses 1 % per 36 seconds. Aim: 25 minutes machine to lab, so Gleba needs its own ship.
+- A pack loses 1 % per 36 seconds: 25 minutes machine to lab needs Gleba's own ship.
 ## Pentapods
 | | Health small / medium | Bullets |
 |-|-|-|
@@ -171,14 +170,16 @@ Between kinds the shorter wire counts. Engines, drill and cell must be one net: 
 | stomper | 3500 / 8000 | -2, then half |
 | nest (gleba-spawner) | 500 | -2, then 85 % |
 
-- Best: tesla-turret (stompers), rocket-turret (strafers) (guide): ask. No laser-turret: half damage or a fifth. gun-turret reaches 18 tiles, a strafer 25: they shoot first, keep repair-pack and spares.
-- Spores: 15 per tree a tower takes, 4 a minute a tower; machines, hands none. First hour: 12 gun-turret, 2 at E, 10 round cell and power (untried).
+- Best: tesla-turret (stompers), rocket-turret (strafers) (guide): ask. No laser-turret: half damage or a fifth. gun-turret reaches 18 tiles, a strafer 25: they shoot first: keep repair-pack, spares.
+- Spores: 15 per tree a tower takes, 4 a minute a tower; machines, hands none; on a nest (`look_threats`): artillery, or take that tower's seeds out. First hour: 12 gun-turret, 2 at E, 10 round cell and power (untried).
 ## When it stands
 | You see | It is | Do |
 |-|-|-|
-| biochamber: no fuel | nutrients ran out, all stops | N to nutrients-from-yumako-mash, 40 mash and 5 nutrients in as at E; from its output 20 into each of N, M, J, B |
-| M or J full output | seeds stuck | empty the steel-chest, look at its filter |
-| a machine full of spoilage | no way out, or the belt stands | `look_at` the belt end |
-| belt full of nutrients over 5 minutes | the fire is out | heating-tower for the boiler |
+| biochamber: no fuel (no_fuel) | spoilage is no fuel | by hand: step 6. Cell: N makes nutrients-from-yumako-mash from 40 mash and 5 nutrients; 20 into N, M, J, B |
+| agricultural-tower: no_spot_seedable_by_inputs | wrong seed, or no free soil | yumako-seed only on yumako soil (also artificial), jellynut-seed only on jellynut: own tower |
+| fruit, no seed (towers take seeds only) | processing: 2 %, biochamber 3 % | process all until 20 trees |
+| no fruit tree in reach | nests guard them (100 tiles) | artillery first |
+| gleba-spawner rafts, 1500 health, 240 tiles | 1 artillery-turret in the gun ring clears them | load 40 turrets, 1000 piercing or uranium rounds (3 lost), then shells, 1 a nest |
+| ship over Gleba | firearm-magazine used: to Vulcanus 450, from Nauvis 140 | 900+ aboard before leaving; unload, send on |
+| map view: bag empty | map view, not death | leave it |
 | E has no egg | S or the fire took the last | `put_in_slot` an egg, input slot 1; the filter at 6.5, 1.5 must hold pentapod-egg |
-| `look_threats`: spores on a nest | attack coming | artillery, or take the seeds out of that tower |
