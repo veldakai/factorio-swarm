@@ -2366,3 +2366,5 @@
 {"at":"2026-12-30T02:22:26.074Z","item":"store-check-rate-refusals-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"classify refusals and fix store-check rate rule"}
 {"at":"2026-12-30T02:22:40.766Z","item":"store-check-rate-refusals-1","phase":"blocked","note":"all 16 refusals come from agent/src/store.ts namesStore, outside the brief's files"}
 {"at":"2026-12-30T02:23:02.543Z","item":"store-check-rate-refusals-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"skip finish_task store refusals for rate reasons"}
+{"at":"2026-12-30T02:27:55.883Z","item":"store-check-rate-refusals-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of rate-report refusal skip"}
+{"at":"2026-12-30T03:02:18.938Z","item":"ship-request-replace-warn-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"ship_request refuses silent planet moves; ship_wait comparator forms and group hint"}

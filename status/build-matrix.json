@@ -4136,9 +4136,18 @@
         {
           "id": "store-check-rate-refusals-1",
           "title": "Blocked finish on a rate goal is not refused by the store check (11 refusals after the first fix)",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "review of rate-report refusal skip",
+          "loadable": true,
+          "loadableAt": "e99ae2c87eb554e7e5f1d08a31a10d22a9ec1ad0"
+        },
+        {
+          "id": "ship-request-replace-warn-1",
+          "title": "ship_request does not silently move a request to another planet; ship_wait takes escaped comparators and names the next call",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "skip finish_task store refusals for rate reasons"
+          "note": "ship_request refuses silent planet moves; ship_wait comparator forms and group hint"
         }
       ]
     },
