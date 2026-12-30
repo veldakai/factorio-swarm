@@ -114,6 +114,7 @@ export const SKEW_TICKS = 3600;
 export const EXTRA_LOOK_TICKS = 3 * 3600;
 /** A no_power machine that no pole reaches, or with a working electric one this near (seen no more than 30 s earlier), lacks a pole: no plant shortage. */
 export const BESIDE_TILES = 10;
+const OTHER_SOURCES = /^(solar-panel|accumulator|lightning-rod|lightning-collector)$/, OTHER_SOURCE_TILES = 40;
 export const ALL_FED_LINE = 'all boilers have fuel but machines lack power: the plant is too small or a pole is missing';
 /** A belt-fed boiler nobody has looked at for this long is looked at by the nearest agent from any distance: proven, and not yet proven. */
 export const BELT_ANY_TICKS = 60 * 3600;
@@ -975,10 +976,17 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const shortageSince = async (tick: number, now: { tick: number; wall: number }): Promise<number | undefined> => {
     const facts = o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)).filter((f) => !!f?.value.position).map((f) => f!);
     const lostPole = (d: (typeof facts)[number]) => d.value.status === 'no_power' && (d.value.electric?.connected === false || facts.some((w) => w.value.status === 'working' && !!o.burn.electric?.(w.value.name) && w.tick >= d.tick - 1800 && dist(w.value.position!, d.value.position!) <= BESIDE_TILES));
+    // A machine beside panels, rods or accumulators, nearer than any boiler known, is fed by them: no boiler's shortage.
+    const known = ['at', 'placed'].flatMap((kind) => o.memory.keys(kind).map((k) => o.memory.recall<{ name?: string; position?: Pos }>(kind, k, now)?.value)).filter((v) => !!v?.position);
+    const otherFed = (d: (typeof facts)[number]) => {
+      const to = (match: (name: string) => boolean) => Math.min(Infinity, ...known.filter((v) => match(v!.name ?? '')).map((v) => dist(v!.position!, d.value.position!)));
+      const source = to((n) => OTHER_SOURCES.test(n));
+      return source <= OTHER_SOURCE_TILES && source < to((n) => n === BOILER);
+    };
     // One inserter alone without power, while the team's clicks on poles show every network good: its own pole is at fault, not the plant.
     const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; read?: number }) })))) ?? [];
     const healthy = !nets.some((p) => p.out) && nets.some((p) => p.read !== undefined && Math.abs(tick - p.read) <= DARK_LOOK_TICKS);
-    const dark = facts.filter((f) => f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? '') && !lostPole(f));
+    const dark = facts.filter((f) => f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? '') && !lostPole(f) && !otherFed(f));
     for (const f of dark) if (f.value.status === 'no_power') darkAt = Math.max(darkAt ?? -Infinity, f.tick);
     const lone = dark.length === 1 && healthy && dark[0]!.value.status === 'no_power' && /inserter$/.test(dark[0]!.value.name) ? dark[0] : undefined;
     let saw: (typeof facts)[number] | undefined;
@@ -993,7 +1001,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       if (cur) for (const f of facts) {
         if (f.ageTicks > DARK_LOOK_TICKS) continue;
         const { name, status = '', position } = f.value, plant = name === BOILER || name === 'steam-engine';
-        if (!plant && !o.burn.electric?.(name)) continue;
+        if (!plant && (!o.burn.electric?.(name) || otherFed(f))) continue;
         if (lone && keyOf({ name, position: position! }) === keyOf({ name: lone.value.name, position: lone.value.position! })) continue;
         const level = plant ? (status === (name === BOILER ? 'no_fuel' : 'no_input_fluid') ? 2 : 0) : status === 'no_power' && !lostPole(f) ? 2 : status === 'low_power' ? 1 : 0;
         noteLevel(cur, `${name}@${keyOf({ name, position: position! })}`, level, f.tick, plant);

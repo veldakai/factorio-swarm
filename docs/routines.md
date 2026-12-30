@@ -46,7 +46,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
 | `kill_demolisher` | 1 | working against a small demolisher with 100 gun turrets, damage 5 and shooting speed 4 (live tested, 2.1.28); medium and big ones are refused; see [kill_demolisher](#kill_demolisher) |
-| `fix_power` | 3 | working for a gap in the pole line, an empty boiler and a steam plant without water (live tested); the other causes are unit tested only (see below) |
+| `fix_power` | 3 | working for a gap in the pole line, an empty boiler and a steam plant without water (live tested); the other causes, and a grid without a steam plant, are unit tested only (see below) |
 
 ## gather
 
@@ -242,6 +242,20 @@ Working: a gap in the pole line, an empty boiler and the plant called by itself,
 | No engine, or a boiler beside it that is not joined | says so and names `setup_power` |
 | Boilers of the plant do not run while others do | names them and the next step |
 | More machines than the engines feed | says so |
+
+**No steam plant.** Where the map shown has no steam engine, it reads the solar panels, accumulators, lightning rods and
+collectors, fusion and burner generators there (`readLand`) and follows the pole lines to those, a line with accumulators
+first. Unit tested only; not verified in a game.
+
+| Cause | What it does |
+|---|---|
+| No pole reaches the machine | poles from the nearest line that stores power to it |
+| The machine's line has no source, or no accumulator while another line has | names the two poles, the distance and what each line has, and bridges the gap |
+| The line is whole | says the network has no charged accumulator, or too little power, with the counts |
+| No source at all, off Nauvis | says none is known here (on Nauvis: `setup_power`) |
+
+It lays the poles in the bag (medium, big, substation; small ones on Nauvis or with wood) and, with none, names which kinds
+would do.
 
 **The plant.** Called on a boiler, steam engine or offshore pump it looks at the plant itself (`rig/src/routines/fix-plant.ts`): it
 opens the map 40 tiles round it (110 when the water comes from farther off) and reads boilers, engines, pumps and the pipe runs

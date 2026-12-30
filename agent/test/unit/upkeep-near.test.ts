@@ -222,6 +222,16 @@ test('a machine no pole reaches, with nothing working beside it: no walk to the 
   }
 });
 
+test('a dark machine beside solar panels, nearer than any boiler, sends nobody to the boilers', async () => {
+  const board = tmpBoard(), tick = { v: 3 * 3600 };
+  const kit = agent(board, 'kit', { x: -10, y: -20 }, tick);
+  see(kit.memory, { name: 'solar-panel', type: 'solar-panel', position: { x: 8.5, y: 0.5 } } as Hovered, tick.v);
+  see(kit.memory, { ...lab('no_power'), electric: { connected: true } } as Hovered, tick.v);
+  await kit.up.step();
+  assert.equal(kit.st.looks, 0);
+  assert.equal((await board.list('pax')).messages.filter((m) => m.text.startsWith('low-power')).length, 0);
+});
+
 test('a shortage ends after 5 minutes without a sighting; the next look waits 10 minutes inside one episode', async () => {
   const board = tmpBoard(), tick = { v: 3 * 3600 };
   const kit = agent(board, 'kit', { x: -10, y: -20 }, tick);
