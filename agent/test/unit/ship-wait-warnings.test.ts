@@ -24,7 +24,7 @@ test('a wait that fits, or is met already, gives no warning', () => {
 });
 
 test('a wait above hub and planet stock says what the planet holds', () => {
-  assert.deepEqual(cannotMeet(ship({ has: { 'artillery-shell': 0 } }), 'nauvis', 'artillery-shell', 5, 1), ['cannot be met now: nauvis holds 0']);
+  assert.deepEqual(cannotMeet(ship({ has: { 'artillery-shell': 0 } }), 'nauvis', 'artillery-shell', 5, 1), ['cannot be met now: provider and storage chests at the nauvis silo hold 0']);
 });
 
 test('a wait for an item without a request from that planet says nothing brings it', () => {
@@ -42,7 +42,7 @@ test('after more than 10 game minutes only the unmet conditions are named, with 
 });
 
 const hands = { looks: { changed: () => {}, memory: undefined }, self: async () => ({}) } as never;
-const checks: Checks = { look: async () => seen(ship({ items: { 'artillery-shell': 20 } }), 0), kind: async () => ({ stack: 1 }) };
+const checks: Checks = { look: async () => ({ seen: seen(ship({ items: { 'artillery-shell': 20 } }), 0) }), kind: async () => ({ stack: 1 }) };
 const WARNING = ['cannot be met: the hub has room for 28 artillery-shell (8 free slots, stack 1)'];
 
 test('ship_wait and ship_request carry the warning and stay ok', async () => {
@@ -50,4 +50,34 @@ test('ship_wait and ship_request carry the warning and stay ok', async () => {
   const wait = await shipWaitTool(done, checks).run(hands, { platform: 'Rex', action: 'set', stop: 1, group: 1, item: 'artillery-shell', comparator: '', value: 40, dry_run: false });
   const asked = await shipRequestTool(done, checks).run(hands, { platform: 'Rex', item: 'artillery-shell', count: 40, from: 'nauvis', smallest_load: 0 });
   for (const r of [wait, asked] as { ok: boolean; warnings?: string[] }[]) assert.deepEqual([r.ok, r.warnings], [true, WARNING]);
+});
+
+const done = (async () => ({ ok: true, platform: 'Rex' })) as never;
+const set = { platform: 'Rex', action: 'set', stop: 1, group: 1, item: 'artillery-shell', comparator: '', value: 40, dry_run: false };
+
+test('what ends the extra look or is left open reaches the answer, ok as the call had it', async () => {
+  const cut: Checks = { ...checks, look: async () => ({ interrupted: 'alarm', reason: 'biters are here', next: 'call close_map' }) };
+  const res = await shipWaitTool(done, cut).run(hands, set) as { ok: boolean; interrupted?: string; reason?: string; next?: string };
+  assert.deepEqual([res.ok, res.interrupted, res.reason, res.next], [true, 'alarm', 'biters are here', 'call close_map']);
+});
+
+test('setting a ≤ condition without a comparator gives no room or stock warning', async () => {
+  const at: Checks = { ...checks, look: async () => ({ seen: { ...seen(ship(), 0), stops: [{ planet: 'nauvis', conditions: [{ type: 'item_count', item: 'artillery-shell', sign: '≤', count: 40 }] }] } }) };
+  const res = await shipWaitTool(done, at).run(hands, set) as { warnings?: string[] };
+  assert.equal(res.warnings, undefined);
+});
+
+test('a condition that cannot be read is listed as cannot tell, not as unmet', () => {
+  const s: ShipSeen = { ship: ship(), current: 1, waited: STANDS_TICKS + 3600, stops: [{ planet: 'nauvis', conditions: [
+    { type: 'item_count', item: 'calcite', sign: '≥', count: 50 }, { type: 'fluid_count', mode: 'and', item: 'thruster-fuel', sign: '≥', count: 1000 }] }] };
+  assert.equal(standing(s), 'the ship has stood over nauvis for 11 game minutes; not yet met: calcite have 0, want ≥ 50; cannot tell: thruster-fuel ≥ 1000');
+});
+
+test('no extra look for a read, a removal, a dry run, a time or fluid wait, or a removed request', async () => {
+  let looks = 0;
+  const counting: Checks = { look: async () => { looks++; return {}; }, kind: async (_h, item) => (item === 'thruster-fuel' ? { unknown: true } : { stack: 1 }) as never };
+  const wait = shipWaitTool(done, counting);
+  for (const o of [{ action: 'look' }, { action: 'remove' }, { dry_run: true }, { item: 'time' }, { item: 'thruster-fuel' }]) await wait.run(hands, { ...set, ...o });
+  await shipRequestTool(done, counting).run(hands, { platform: 'Rex', item: 'artillery-shell', count: 0, from: 'nauvis', smallest_load: 0 });
+  assert.equal(looks, 0);
 });

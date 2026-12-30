@@ -35,8 +35,11 @@ export const LOOK_SECONDS = 20;
 /** What the open hub window shows, and how long the ship has stood where it is. */
 export type ShipSeen = { ship: Ship; current: number; stops: { planet: string; conditions: Condition[] }[]; waited: number };
 
-/** One more look in the remote view: the hub window of the platform. Undefined: it could not be read. */
-export async function shipLook(h: ShipHands, name: string): Promise<ShipSeen | undefined> {
+/** What a look came to: what it saw (absent when it could not be read), and what ended it or was left open. */
+export type Looked = Pick<ViewResult, 'interrupted' | 'reason' | 'next'> & { seen?: ShipSeen };
+
+/** One more look in the remote view: the hub window of the platform. */
+export async function shipLook(h: ShipHands, name: string): Promise<Looked> {
   const res: ViewResult = { ok: false };
   let seen: ShipSeen | undefined;
   const remote = platformView(h, res);
@@ -48,7 +51,8 @@ export async function shipLook(h: ShipHands, name: string): Promise<ShipSeen | u
     const plan = await readStops(h);
     if (ship?.platform === name && plan?.name === name) seen = { ship, current: plan.current, stops: plan.stops, waited: (await readBelow(h)).waited };
   }, LOOK_SECONDS);
-  return seen;
+  const { interrupted, reason, next } = res;
+  return { seen, interrupted, reason, next };
 }
 
 /** The largest count of an item the hub can come to hold. */
@@ -68,7 +72,7 @@ export function cannotMeet(ship: Ship, planet: string, item: string, want: numbe
   // What the chests at the silos there hold; silos of one network see the same chests, so the largest.
   const stocks = (ship.silos[planet] ?? []).flatMap((s) => (s.has[item] === undefined ? [] : [s.has[item]]));
   const stock = Math.max(...stocks), coming = held + (ship.way[item] ?? 0);
-  if (stocks.length && want > coming + stock) out.push(`cannot be met now: ${planet} holds ${stock}`);
+  if (stocks.length && want > coming + stock) out.push(`cannot be met now: provider and storage chests at the ${planet} silo hold ${stock}`);
   return out;
 }
 
@@ -85,27 +89,44 @@ export function standing({ ship, current, stops, waited }: ShipSeen): string {
     const met = c.sign === '≥' ? have >= want : c.sign === '≤' ? have <= want : c.sign === '=' ? have === want : null;
     return met === null ? null : met ? '' : `${c.item} have ${have}, want ${c.sign} ${want}`;
   };
-  const groups = groupsOf(stop.conditions).map((g) => g.flatMap((c) => { const o = open(c); return o === '' ? [] : [o ?? `${conditionText(c)} (not read here)`]; }));
-  if (!groups.length || groups.some((g) => !g.length)) return '';
-  return `the ship has stood over ${stop.planet} for ${Math.floor(waited / 3600)} game minutes; not yet met: ${groups.map((g, i) => `${groups.length > 1 ? `group ${i + 1}: ` : ''}${g.join(', ')}`).join(' or ')}`;
+  const groups = groupsOf(stop.conditions).map((g) => {
+    const unmet: string[] = [], unknown: string[] = [];
+    for (const c of g) { const o = open(c); if (o === null) unknown.push(conditionText(c)); else if (o) unmet.push(o); }
+    return [unmet.length ? `not yet met: ${unmet.join(', ')}` : '', unknown.length ? `cannot tell: ${unknown.join(', ')}` : ''].filter(Boolean).join('; ');
+  });
+  if (!groups.length || groups.some((g) => !g)) return '';
+  return `the ship has stood over ${stop.planet} for ${Math.floor(waited / 3600)} game minutes; ${groups.map((g, i) => `${groups.length > 1 ? `group ${i + 1}: ` : ''}${g}`).join(' or ')}`;
 }
 
 export type Checks = { look: typeof shipLook; kind: typeof readKind };
 export const CHECKS: Checks = { look: shipLook, kind: readKind };
 
-/** Warnings for a count that was asked for (none for a look) and for a long stand; they never change ok. */
-export async function addWarnings(h: ShipHands, res: ToolResult & { platform?: string }, checks: Checks, want?: { item: string; count: number; planet: (s: ShipSeen) => string | undefined }): Promise<void> {
-  if (!res.ok || !res.platform) return;
+/** After a call that set or changed an item wait or request (want): warnings for the count and for a long stand. ok stays as it was; what ended the extra look or was left open is passed on. */
+export async function addWarnings(h: ShipHands, res: ToolResult & { platform?: string; interrupted?: string; next?: string }, checks: Checks, want?: { item: string; count: number; planet: (s: ShipSeen) => string | undefined }): Promise<void> {
+  if (!res.ok || !res.platform || !want) return;
   try {
-    const seen = await checks.look(h, res.platform);
+    const kind = await checks.kind(h, want.item);
+    if (kind.unknown) return; // a fluid
+    const { seen, interrupted, reason, next } = await checks.look(h, res.platform);
+    if (interrupted) res.interrupted = interrupted;
+    if (reason) res.reason = [res.reason, reason].filter(Boolean).join('. ');
+    if (next) res.next = [next, res.next].filter(Boolean).join('. ');
     if (!seen) throw new Error('the hub window was not read');
-    const planet = want?.planet(seen), kind = want && await checks.kind(h, want.item);
+    const planet = want.planet(seen);
     const warnings = [
-      ...(want && planet ? cannotMeet(seen.ship, planet, want.item, want.count, kind!.unknown ? undefined : kind!.stack) : []),
+      ...(planet ? cannotMeet(seen.ship, planet, want.item, want.count, kind.stack) : []),
       standing(seen),
     ].filter(Boolean);
     if (warnings.length) Object.assign(res, { warnings });
   } catch (e) { Object.assign(res, { unchecked: `whether the wait can be met was not checked: ${(e as Error).message}` }); }
+}
+
+/** The planet of the stop whose item count the edit set; undefined for a '≤' condition, which room and stock cannot hinder. */
+function editedPlanet(e: WaitEdit & { value?: number }, { stops }: ShipSeen): string | undefined {
+  const stop = stops[e.stop - 1], sign = e.sign ?? (e.do === 'add' ? '≥' : undefined);
+  const counted = stop && groupsOf(stop.conditions)[e.group - 1]?.some((c) =>
+    c.type === 'item_count' && c.item === e.item && c.count === e.value && c.sign !== '≤' && (!sign || c.sign === sign));
+  return counted ? stop.planet : undefined;
 }
 
 export const shipWaitTool = (run: typeof shipWait = shipWait, checks: Checks = CHECKS): Tool => ({
@@ -142,8 +163,8 @@ export const shipWaitTool = (run: typeof shipWait = shipWait, checks: Checks = C
         try { await board.tuneShip(team!.agent, res.platform); }
         catch (e) { res.note = [res.note, `this change could not be noted for platform_go (${(e as Error).message}): platform_go may write over it`].filter(Boolean).join('. '); }
       }
-      const e = r.edit, wanted = e && e.do !== 'remove' && e.item !== 'time' && e.item !== 'unfinished' && e.sign !== '≤' && e.value !== undefined
-        ? { item: e.item, count: e.value, planet: (s: ShipSeen) => s.stops[e.stop - 1]?.planet } : undefined;
+      const e = r.edit, wanted = e && !dryRun && e.do !== 'remove' && e.item !== 'time' && e.item !== 'unfinished' && e.value !== undefined
+        ? { item: e.item, count: e.value, planet: (s: ShipSeen) => editedPlanet(e, s) } : undefined;
       await addWarnings(powerHands(h) as unknown as ShipHands, res as unknown as ToolResult & { platform?: string }, checks, wanted);
       return res as unknown as ToolResult;
     } finally { for (const k of ['map', 'at', 'inventory']) h.looks.changed(k); }
