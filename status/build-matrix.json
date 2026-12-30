@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-30",
+  "updated": "2026-12-31",
   "states": [
     "todo",
     "doing",
@@ -4266,8 +4266,8 @@
           "id": "power-network-id-1",
           "title": "Electric network id in hover memory; one steamOnLine test replaces the distance proxies in fix_power, upkeep and power advice",
           "state": "doing",
-          "changed": "2026-12-30",
-          "note": "step 1: revert rejected 5efcf6d0"
+          "changed": "2026-12-31",
+          "note": "review fixes: stale steam totals must not block solar bridging; pole window before producer reads"
         }
       ]
     },
