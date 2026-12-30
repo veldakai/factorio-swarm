@@ -4073,9 +4073,18 @@
         {
           "id": "insert-module-swap-1",
           "title": "insert_into: full module slots can be swapped for the offered module",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "swap call must address module slots (pick_from_slot), not take_from by name",
+          "loadable": true,
+          "loadableAt": "62f44b8eda8e381c2fd6e09468fe0e94167f8546"
+        },
+        {
+          "id": "attack-alert-no-walk-1",
+          "title": "ATTACK alerts: defended places are left to turrets and robots, no walking into the fight",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "swap call must address module slots (pick_from_slot), not take_from by name"
+          "note": "attack answer: unfit after recent death, held places left to turrets"
         }
       ]
     },
