@@ -4199,9 +4199,18 @@
         {
           "id": "gleba-soil-and-landfill-facts-1",
           "title": "Gleba playbook: soil caps the trees, landfill is the first import, what burns nutrients",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "new small playbook gleba-ground",
+          "loadable": true,
+          "loadableAt": "1f511bbfadd14bd89d12a568a0ed69bd325756b0"
+        },
+        {
+          "id": "belt-look-says-how-full-1",
+          "title": "Looking at a belt says how full it is in words an agent can compare (packed, part, empty), not a raw count",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "new small playbook gleba-ground"
+          "note": "word belt looks as per tile fill"
         }
       ]
     },
