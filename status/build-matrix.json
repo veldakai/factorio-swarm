@@ -3792,7 +3792,7 @@
           "title": "fix_power on a grid without steam (solar and accumulators, Fulgora lightning): reads the network instead of asking for a steam engine",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "review fixes: decide steam vs non-steam by the machine's electric network"
+          "note": "second review of fix e9136643"
         }
       ]
     },
