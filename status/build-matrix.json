@@ -3774,7 +3774,7 @@
           "title": "Train: stops, placing, fuel, two-stop schedule tools",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "train routines and tool, proven on a lab copy"
+          "note": "reviewing 7e4f934..866bdd2"
         }
       ]
     },
