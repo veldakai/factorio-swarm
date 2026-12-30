@@ -45,3 +45,44 @@ test('an agent farther than the reach from the stand gets no task, only the line
   assert.deepEqual([r.tasks, r.wakes, r.lines.length], [0, 0, 1], r.lines.join('\n'));
   assert.match(r.lines[0]!, /^Front at -20, 350 is under attack again/);
 });
+
+/** A front place at -20, 350 already asked of the agent; show() then gives the board's next alert or stored call. */
+async function atFront() {
+  let tick = 100_000, clock = 0, alerts: Alert[] = [], verdict: AttackVerdict, calls: unknown[] = [];
+  const combat = (): Combat => ({ tick, position: { x: 122, y: 28 }, health: 250, maxHealth: 250, loadedSlot: 1, gun: 'submachine-gun', magazines: 20, spare: 0, enemies: [], turrets: [], alerts, destroyed: [] } as unknown as Combat);
+  const board = { attackLook: async (_n: string, fresh: Alert[]) => ({ calls, verdicts: fresh.map(() => verdict) }) } as unknown as Board;
+  const memory = new Memory();
+  const w = attackWatch(async () => combat(), memory, () => (clock += 5000), { board, agent: 'otto' });
+  const show = async (name: string, x: number, v: AttackVerdict, stored = false) => {
+    tick += 4000;
+    const alert: Alert = { type: 'entity_under_attack', name, x, y: 350, tick };
+    verdict = v;
+    alerts = stored ? [] : [alert];
+    calls = stored ? [{ alert, verdict: v }] : [];
+    return { wake: await w.wake(), pending: await w.pending(), line: await w.line() };
+  };
+  const front = (id: string): AttackVerdict => ({ by: 'otto', call: true, others: true, id, stand: { x: 122, y: 28 } });
+  assert.equal((await show('laser-turret', -20, front('f1'))).wake, true);
+  return { show, front, memory, tick: () => tick };
+}
+const over = (id: string): AttackVerdict => ({ by: 'otto', call: false, others: true, over: true, lost: true, round: true, id: `${id}+round+over` });
+
+test('the round after a base attack 30 tiles from a front place is told; after the front attack itself none', async () => {
+  const f = await atFront();
+  assert.equal((await f.show('laser-turret', -20, over('f1'), true)).line, undefined);
+  assert.match((await f.show('assembling-machine-2', 10, over('b1'), true)).line!, /is over: do one round/);
+});
+
+test('a character hit and a call for help at a front place still call', async () => {
+  const f = await atFront();
+  const hit = await f.show('character', -20, f.front('f2'));
+  assert.deepEqual([hit.wake, hit.pending], [true, true], hit.line);
+  const help = await f.show('laser-turret', -20, { ...f.front('f3+help'), all: 'asked for help' });
+  assert.deepEqual([help.wake, help.pending], [true, true], help.line);
+});
+
+test('a base call near the front keeps the memory of the front place', async () => {
+  const f = await atFront();
+  await f.show('assembling-machine-2', 10, { by: 'otto', call: true, others: true, id: 'b1' });
+  assert.equal(f.memory.recall<unknown[]>('attack', 'front', { tick: f.tick(), wall: 0 })?.value?.length, 1);
+});

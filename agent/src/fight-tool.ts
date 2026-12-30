@@ -72,6 +72,11 @@ const fronts = (m: Memory, tick: number): Front[] => (m.recall<Front[]>(KIND, 'f
 const nearFront = (list: Front[], p: { x: number; y: number }) => list.find((f) => Math.hypot(f.x - p.x, f.y - p.y) <= FRONT_TILES);
 const keepFronts = (m: Memory, list: Front[], tick: number): void => m.remember(KIND, 'front', list.slice(-20), { tick, wall: Date.now() });
 const atTheFront = (v?: AttackVerdict) => !!v && (!!v.stand || !!v.noStand || v.nobody === 'front');
+/** A character that was hit, and a call for help (the board adds +help to the id): somebody is in danger, so never quietened. */
+const inDanger = (a: Alert, v?: AttackVerdict) => a.name === 'character' || !!v?.id?.includes('+help');
+/** Attacks seen with a front verdict: their end calls for no round, whatever else ends near a front. */
+const frontIds = (m: Memory, tick: number): string[] => m.recall<string[]>(KIND, 'front-ids', { tick, wall: 0 })?.value ?? [];
+const endsAtFront = (m: Memory, tick: number, v: AttackVerdict) => frontIds(m, tick).includes(v.id?.replace(/(\+round)?\+over$/, '') ?? '');
 function countFront(m: Memory, a: Alert, tick: number): void {
   const list = fronts(m, tick), f = nearFront(list, a);
   if (!f) list.push({ x: a.x, y: a.y, since: a.tick, seen: a.tick, n: 1 });
@@ -223,7 +228,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
         if (next) noteTurrets(memory, next);
         const v = next && team ? await ask(next, team) : new Map<Alert, AttackVerdict>();
         c = next; verdicts = v; // together: a new screen never stands beside old verdicts
-        if (next) for (const [a, verdict] of v) if (atTheFront(verdict)) countFront(memory, a, next.tick);
+        if (next) for (const [a, verdict] of v) if (atTheFront(verdict) && !inDanger(a, verdict)) countFront(memory, a, next.tick);
       })().finally(() => { reading = undefined; });
     }
     await reading;
@@ -235,6 +240,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     const known = fronts(memory, c.tick);
     /** A front alert: the one task of its place and interval, else at most the information line. */
     const front = (a: Alert, v: AttackVerdict | undefined, stored?: boolean): News | undefined => {
+      if (v?.id && !frontIds(memory, c!.tick).includes(v.id)) memory.remember(KIND, 'front-ids', [...frontIds(memory, c!.tick), v.id].slice(-40), { tick: c!.tick, wall: Date.now() });
       const f = nearFront(known, a) ?? { x: a.x, y: a.y, since: a.tick, seen: a.tick, n: 1 };
       const reach = !!v?.stand && Math.hypot(v.stand.x - c!.position.x, v.stand.y - c!.position.y) <= CALL_TILES;
       if (v?.call && reach && f.asked === undefined) return { a, v, front: f, ...(stored ? { stored } : {}) };
@@ -245,8 +251,8 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (c.tick - a.tick > NEW_ALERT_TICKS) continue;
       const v = verdicts.get(a);
       // without a verdict (the board is slow) a known front place stays one
-      if (atTheFront(v) || (!v && nearFront(known, a))) { const n = front(a, v); if (n) return n; continue; }
-      if (v?.over && nearFront(known, a)) continue; // no round of repair where nobody is to go
+      if (!inDanger(a, v) && (atTheFront(v) || (!v && nearFront(known, a)))) { const n = front(a, v); if (n) return n; continue; }
+      if (v?.over && endsAtFront(memory, c.tick, v)) continue; // no round of repair where nobody is to go
       // a call the board has not been heard to make (a new pick, a new wave) is told whatever was told of the place
       if (!open(a, before) && !(v?.call && v.id && !calls.includes(v.id))) continue;
       if (!v || v.call) return { a, ...(v ? { v } : {}) };
@@ -254,8 +260,8 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     }
     for (const x of stored) {
       if (calls.includes(x.verdict.id!) || (x.verdict.over && !x.verdict.round && !wasCalled(calls, x.verdict))) continue;
-      if (atTheFront(x.verdict)) { const n = front(x.alert, x.verdict, true); if (n) return n; continue; }
-      if (x.verdict.over && nearFront(known, x.alert)) continue;
+      if (x.verdict.over && endsAtFront(memory, c.tick, x.verdict)) continue;
+      if (!inDanger(x.alert, x.verdict) && atTheFront(x.verdict)) { const n = front(x.alert, x.verdict, true); if (n) return n; continue; }
       return { a: x.alert, v: x.verdict, stored: true };
     }
     return quiet ?? info;
@@ -301,7 +307,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (id ? wokenIds.has(id) : n.stored || n.a.tick <= woken) return false;
       if (id) wokenIds.add(id);
       if (!n.stored) woken = c!.tick;
-      const to = n.front ? n.v!.stand! : n.a; // at the front the walk ends at the stand
+      const to = n.v?.stand ?? n.a; // at the front the walk ends at the stand
       far = Math.hypot(to.x - c!.position.x, to.y - c!.position.y) > FAR_CALL_TILES;
       return true;
     },
@@ -321,10 +327,8 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
         lastPlace = undefined; // nobody walks or brings ammunition there
         return n.v ? attackText(n.a, c!, team?.agent, n.v, lasersKnown(memory)) : frontText(entry, c!.tick);
       }
-      // a place that is answered as any other again is no front any more
-      if (f && called(n) && !n.v?.over) keepFronts(memory, list.filter((x) => x !== f), c!.tick);
       tell(memory, n.a.x, n.a.y, c!.tick, called(n) && !n.v?.over);
-      lastPlace = n.v?.over ? undefined : { x: n.a.x, y: n.a.y };
+      lastPlace = n.v?.over || atTheFront(n.v) ? undefined : { x: n.a.x, y: n.a.y };
       if (n.v?.id && n.v.call && !n.v.over) lastCall = { x: n.a.x, y: n.a.y, id: attackOf(n.v.id)! };
       if (n.v?.id && (n.v.call || n.v.over)) memory.remember(KIND, 'calls', [...heard(memory, c!.tick), n.v.id].slice(-20), { tick: c!.tick, wall: Date.now() });
       // where it was when called, to go back to
@@ -332,7 +336,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (called(n) && !n.v?.over && n.v) memory.remember(KIND, 'from', { ...from, [at]: `${Math.round(c!.position.x)}, ${Math.round(c!.position.y)}` }, { tick: c!.tick, wall: Date.now() });
       const back = n.v?.over && from[at] ? ` You were at ${from[at]}.` : '';
       const large = !!n.v?.large || weigh({ enemies: c!.enemies, position: n.a }, n.a).worth > crowdLimit('submachine-gun');
-      const cover = large && !n.v?.over && called(n) ? turretLine(n.a, knownTurrets(memory, c!.tick), lasersKnown(memory)) : '';
+      const cover = large && !n.v?.over && !atTheFront(n.v) && called(n) ? turretLine(n.a, knownTurrets(memory, c!.tick), lasersKnown(memory)) : '';
       return attackText(n.a, c!, team?.agent, n.v, lasersKnown(memory)) + cover + back;
     },
   };
