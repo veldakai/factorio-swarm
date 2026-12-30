@@ -160,20 +160,14 @@ test('a network with no boiler: the source that is known is named, or that none 
   assert.doesNotMatch(solar! + none!, /boiler|steam/);
 });
 
-test('dry, beside a panel: the engine on the line is named however far; another line or a never-seen engine names no boiler', async () => {
+test('a dry boiler farther off than a panel is still named; one 400 tiles off is only mentioned', async () => {
   const self = async () => ({ tick: 5000 });
-  const dark = ins({ connected: true, charge: 0 }, { network: 3 });
-  const line = async (engines: [number, number | undefined][], boilers: number[] = [60.5]) => {
+  const dark = ins({ connected: true, charge: 0 });
+  const line = async (y: number) => {
     const f = fakeHands({ self }, { around: around([ent('solar-panel', 'solar-panel', 14.5, 0.5, 1.5)]) });
-    for (const y of boilers) f.hands.looks.memory.remember('at', `boiler@10.5,${y}`, { name: 'boiler', type: 'boiler', position: { x: 10.5, y }, status: 'no_fuel' }, { tick: 1, wall: 0 });
-    for (const [y, network] of engines) f.hands.looks.memory.remember('at', `steam-engine@10.5,${y}`, { name: 'steam-engine', type: 'generator', position: { x: 10.5, y }, ...(network === undefined ? {} : { network }) }, { tick: 1, wall: 0 });
+    f.hands.looks.memory.remember('at', `boiler@10.5,${y}`, { name: 'boiler', type: 'boiler', position: { x: 10.5, y }, status: 'no_fuel' }, { tick: 1, wall: 0 });
     return (await powerLine(f.hands as any, dark, false, io()))!;
   };
-  // two engines, only the far one on the line: it and its boiler are named, the other boiler is not
-  const on = await line([[55.5, 7], [400.5, 3]], [60.5, 405.5]);
-  assert.match(on, /the steam-engine on this line is at 10\.5, 400\.5: .*boiler is at 10\.5, 405\.5/);
-  assert.doesNotMatch(on, /60\.5|solar/);
-  assert.match(await line([[55.5, 7]]), /source known here is the solar-panel [^B]*theirs\. Call fix_power/);
-  assert.match(await line([[55.5, undefined]]), /source known here is the solar-panel .*Whether the steam-engine at 10\.5, 55\.5 is on this line is not known: look_at it once\./);
-  assert.match(await line([], [400.5]), /source known here is the solar-panel .*A boiler is remembered at 10\.5, 400\.5, 400 tiles away: whether it feeds this line is not known/);
+  assert.match(await line(60.5), /boiler is at 10\.5, 60\.5/);
+  assert.match(await line(400.5), /source known here is the solar-panel .*A boiler is remembered at 10\.5, 400\.5, 400 tiles away: whether it feeds this line is not known/);
 });

@@ -238,30 +238,11 @@ test('a dark machine beside solar panels, the only boilers 400 tiles off, sends 
   const old = boilers.map((p) => ({ x: p.x, y: p.y - 400 }));
   const kit = agent(board, 'kit', { x: -10, y: -20 }, tick, 5, { coal: 5 }, () => false, old);
   see(kit.memory, { name: 'solar-panel', type: 'solar-panel', position: { x: 8.5, y: 0.5 } } as Hovered, tick.v);
-  see(kit.memory, { ...lab('no_power'), electric: { connected: true }, network: 3 } as Hovered, tick.v);
+  see(kit.memory, { ...lab('no_power'), electric: { connected: true } } as Hovered, tick.v);
   await kit.up.step();
   assert.equal(kit.st.looks, 0);
   assert.equal((await board.list('pax')).messages.filter((m) => m.text.startsWith('low-power')).length, 0);
 });
-
-// The boilers 56 tiles off and empty, a dark lab on network 3 beside a panel; the steam engine remembered is what differs.
-for (const [name, engine, far, fills] of [
-  ['an engine on its line 400 tiles off: the boiler duty stands', 3, 400, 1],
-  ['the only engine on another line, the boilers near: nobody walks', 7, 56, 0],
-  ['an engine never looked at: the duty stands', undefined, 400, 1],
-] as const) {
-  test(`a dark machine beside panels, ${name}`, async () => {
-    const board = tmpBoard(), tick = { v: 3 * 3600 };
-    const kit = agent(board, 'kit', { x: -10, y: -20 }, tick, 5, { coal: 0 });
-    see(kit.memory, { name: 'solar-panel', type: 'solar-panel', position: { x: 8.5, y: 0.5 } } as Hovered, tick.v);
-    see(kit.memory, { name: 'steam-engine', type: 'generator', position: { x: far + 0.5, y: 0.5 }, ...(engine === undefined ? {} : { network: engine }) } as Hovered, 0);
-    see(kit.memory, { ...lab('no_power'), electric: { connected: true }, network: 3 } as Hovered, tick.v);
-    await kit.up.step();
-    tick.v += 10 * 60;
-    await kit.up.step();
-    assert.equal(kit.st.fills, fills);
-  });
-}
 
 test('a shortage ends after 5 minutes without a sighting; the next look waits 10 minutes inside one episode', async () => {
   const board = tmpBoard(), tick = { v: 3 * 3600 };

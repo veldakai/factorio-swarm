@@ -13,7 +13,6 @@ import { Cancelled, rest, runningSignal, stopReason, type StopReason } from '../
 import { canPlace, protos, snap } from '../build.ts';
 import { boxGap, covers, reservedTiles } from '../pole-geometry.ts';
 import { polePath } from './power.ts';
-import { ENGINES, steamOnLine, type LinePart } from '../steam-line.ts';
 import { readLand } from './base-layout.ts';
 import { fixPlant, fuelInBag, PLANT_TILES, readSteam, steamTrouble, turnWrong, type PlantCall, type SteamNet } from './fix-plant.ts';
 import { beltFeeds, faultOf, noFuel, readPlant, type Lost, type Plant } from '../plant.ts';
@@ -32,7 +31,7 @@ export type FixOptions = {
   /** The map gesture (Looks.map): opens the map over the area and says which rectangle it showed. Only that rectangle is read. */
   map: (area: Box) => Promise<{ ok: true; value: { rect: Box } } | { ok: false; reason: string }>;
   /** Pumps, boilers and engines the agent remembers: the map is opened over the ground up to the nearest one. */
-  remembered?: LinePart[];
+  remembered?: { name: string; position: Pos }[];
   /** Default: the boilers, engines and pipes on the map shown (plant.ts); tests pass their own. */
   plant?: (rect: Box) => Promise<Plant>;
   /** Default: the own sources of power but steam engines on the map shown (readLand), with their line; tests pass their own. */
@@ -60,10 +59,9 @@ const MAX_NEW_POLES = 30;
 const MAX_FAILED_PLACES = 2;
 /** A remembered plant farther off than this is not looked for. */
 const PLANT_FAR = 250;
-/** A steam part whose line is not known is not opened on the map farther off than this; one seen on the machine's line is, at any distance. */
+/** A steam part remembered farther off than this is not opened on the map to learn which line it hangs on. */
 const STEAM_LOOK_TILES = 600;
-/** Steam parts of unknown line opened on the map in one call. */
-const STEAM_LOOKS = 3;
+const STEAM_PARTS = new Set(['boiler', 'steam-engine', 'steam-turbine']);
 /** Sources that run at night without an accumulator. */
 const GENERATORS = ['fusion-generator', 'burner-generator'];
 /** Half sides of the map squares around the machine, tried until one shows an engine. */
@@ -153,7 +151,7 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
   const causes: string[] = [], did: string[] = [];
   const placed: { name: string; position: Pos }[] = [];
   let status: string | null = null, missing: Record<string, number> | undefined, also: string[] | undefined;
-  /** A remembered boiler or engine whose line is not known or not as seen, said beside an answer that is not about steam. */
+  /** A remembered boiler or engine whose line is not known, said beside an answer that is not about steam. */
   let unsaid = '';
   const summary = (): Summary => ({ cause: (causes.join('; then ') || 'not found') + unsaid, did, status, placed, ...(missing ? { missing } : {}), ...(also?.length ? { also } : {}), seconds: Math.round((now() - t0) / 100) / 10 });
   const tidy = async () => { await h.releaseAll().catch(() => {}); await h.clearCursor().catch(() => {}); };
@@ -359,35 +357,23 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
       return lines;
     };
     const onLine = (n: PowerLines) => { const lines = linesOf(n); return n.engines.some((e) => e.network !== undefined && lines.has(e.network)); };
-    // No engine of the line on this map: one remembered on it is opened on the map; else, of those whose line is not known, the
-    // nearest, one look each, until one is on it (a boiler stands for its engine only when no engine is remembered).
+    // A remembered entry carries no network: the map is opened over the steam part, where the engines shown carry theirs.
     const away = (p: { position: Pos }) => dist(p.position, m.position);
+    const steamParts = (o.remembered ?? []).filter((p) => STEAM_PARTS.has(p.name)).sort((a, b) => Number(a.name === 'boiler') - Number(b.name === 'boiler') || away(a) - away(b));
+    const part = steamParts[0];
     const holds = (r: Box, p: Pos) => p.x >= r.left_top.x && p.x <= r.right_bottom.x && p.y >= r.left_top.y && p.y <= r.right_bottom.y;
-    let doubt = '';
-    const lines = linesOf(net);
-    if (!onLine(net) && lines.size) {
-      const parts = o.remembered ?? [];
-      const said = steamOnLine(lines, parts);
-      const engine = [...said.engines].sort((a, b) => away(a) - away(b))[0];
-      let open = (parts.some((p) => ENGINES.includes(p.name)) ? said.unlearned : parts.filter((p) => p.name === 'boiler'))
-        .filter((p) => !holds(rect!, p.position)).sort((a, b) => away(a) - away(b));
-      const queue = engine ? [engine] : open.filter((p) => away(p) <= STEAM_LOOK_TILES).slice(0, STEAM_LOOKS);
-      for (const p of queue) {
-        if (!engine && !open.includes(p)) continue; // an earlier look showed it
-        let shown = net!;
-        if (!holds(rect!, p.position)) {
-          left();
-          const E = BOILER_NEAR + 6;
-          const g = await o.map(aroundMe({ left_top: { x: Math.min(p.position.x, m.position.x) - E, y: Math.min(p.position.y, m.position.y) - E }, right_bottom: { x: Math.max(p.position.x, m.position.x) + E, y: Math.max(p.position.y, m.position.y) + E } }, (await h.self()).position));
-          if (!g.ok) return fail(`which line the ${p.name} at ${at(p.position)} is on could not be seen on the map (${g.reason}): look at it, then call fix_power again`);
-          shown = await senses.powerLines(h.bridge, h.name, g.value.rect, machine);
-          if (onLine(shown)) { rect = g.value.rect; net = shown; break; }
+    let unknown: (typeof steamParts)[number] | undefined;
+    if (!onLine(net) && part && !holds(rect, part.position)) {
+      unknown = part;
+      if (away(part) <= STEAM_LOOK_TILES) {
+        left();
+        const E = BOILER_NEAR + 6;
+        const g = await o.map(aroundMe({ left_top: { x: Math.min(part.position.x, m.position.x) - E, y: Math.min(part.position.y, m.position.y) - E }, right_bottom: { x: Math.max(part.position.x, m.position.x) + E, y: Math.max(part.position.y, m.position.y) + E } }, (await h.self()).position));
+        if (g.ok) {
+          const wide = await senses.powerLines(h.bridge, h.name, g.value.rect, machine);
+          if (wide.engines.some((e) => dist(e.position, part.position) <= BOILER_NEAR)) unknown = undefined;
+          if (onLine(wide)) { rect = g.value.rect; net = wide; }
         }
-        open = open.filter((q) => !shown.engines.some((e) => dist(e.position, q.position) <= BOILER_NEAR));
-      }
-      if (!onLine(net)) {
-        if (engine) doubt = `. A ${engine.name} was last seen on this line at ${at(engine.position)}: the map shows none on it now`;
-        else if (open[0]) doubt = `. A ${open[0].name} is remembered at ${at(open[0].position)}, ${Math.round(away(open[0]))} tiles off: whether it feeds this line is not known`;
       }
     }
     const sourcesIn = o.sources ?? (async (r: Box): Promise<Source[]> => ((await readLand(h, r, SOURCES)).own as { name: string; x: number; y: number; network?: number }[])
@@ -412,7 +398,7 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
         return fail(`no engine, solar-panel, accumulator or lightning rod is on the map within ${within} tiles of ${who}: no source of power is known here. Run poles from a powered base to it, or place a source with accumulators beside it`);
       }
       // Neither kind on the machine's line: the nearer powered line of the two is the one it belongs to.
-      const box = net.machine?.box ?? m.box;
+      const lines = linesOf(net), box = net.machine?.box ?? m.box;
       const mineSource = others.some((s) => s.network !== undefined && lines.has(s.network));
       const island = net.poles.filter((p) => lines.has(p.network));
       const gapTo = (of: { network?: number }[]) => {
@@ -421,7 +407,7 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
         return Math.min(Infinity, ...(island.length ? [nearestPair(island, poles)?.gap ?? Infinity] : poles.map((p) => boxGap(p.position, box))));
       };
       steam = !!net.engines.length && !mineSource && (!others.length || gapTo(net.engines) <= gapTo(others));
-      if (!steam) unsaid = doubt;
+      if (!steam && unknown) unsaid = `. A ${unknown.name} is remembered at ${at(unknown.position)}, ${Math.round(away(unknown))} tiles off: whether it feeds this line is not known`;
     }
 
     /** No steam engine on the machine's line: the sources shown (panels, accumulators, rods, other generators) are what the lines are followed to. */
