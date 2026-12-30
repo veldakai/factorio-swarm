@@ -1279,6 +1279,24 @@ test('a plan touched while a silo below loads a rocket: the game does not take i
   assert.doesNotMatch((await platformGo((await loading({})).h, { stops: ROUND, start: true })).note ?? '', /no schedule/);
 });
 
+test('a plan not taken up at once is tried again and then starts without a refusal; one never taken up is refused with the time tried (2026-12-30)', async () => {
+  const late = await loading({ loading: true, rising: true, risen: 2, groups: [] }), ok = await platformGo(late.h, { stops: ROUND, start: true });
+  assert.deepEqual([ok.ok, ok.reason, late.s.blocked, late.s.history.filter((x) => x === 'automatic').length], [true, undefined, false, 3]); // the start, then two tries
+  const never = await loading({ loading: true, rising: true, groups: [] }), no = await platformGo(never.h, { stops: ROUND, start: true });
+  assert.equal(no.ok, false);
+  assert.match(no.reason!, /has not taken it up: .*\(tried for (4\d|5\d) s\)/);
+});
+
+test('a look at a hanging ship begins with SCHEDULE NOT RUNNING and the call that starts it; a flying or waiting one has no such line (2026-12-30)', async () => {
+  const hung = await platformGo((await loading({ loading: true, groups: [true] })).h, { dryRun: true });
+  assert.ok(hung.note!.startsWith('SCHEDULE NOT RUNNING: Pelican stands over vulcanus and will not move. Start it: platform_go with platform Pelican, the same stops as in its plan (nauvis, vulcanus) and start true. '), hung.note);
+  assert.match(hung.line!, /^SCHEDULE NOT RUNNING/);
+  for (const o of [{}, { at: null }] as Options[]) {
+    const r = await platformGo((await loading(o)).h, { dryRun: true });
+    assert.doesNotMatch(`${r.line} ${r.note ?? ''}`, /NOT RUNNING/);
+  }
+});
+
 test('the order of the owner over Vulcanus, first stop where it stands, fewer of the cargo: the stops stay, their conditions change in place, and the game takes the plan up (2026-12-25)', async () => {
   const cargo = PLASTIC.item!, old = (n: number): FakeStop[] => [CARGO_STOP(cargo, n), { planet: 'nauvis', conditions: [...FACTS.conditions, { ...magazines(0), item: cargo, sign: '=' }] }];
   const f = fake({ thruster: CARGO, at: 'vulcanus', fullTank: true, hub: 596, automatic: true, current: 1, wires: WIRED, stops: old(1900), loading: true, groups: [true], below: under(1000, '7:7:998') });

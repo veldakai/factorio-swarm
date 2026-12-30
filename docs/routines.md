@@ -40,7 +40,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 20 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_go` | 21 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 5 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -2287,6 +2287,7 @@ A new plan is read back before the switch goes to automatic; when it reads diffe
 | A rocket launched for the ship | the ship waits for it: its plan let it go while the rocket rose, it left 26 s later with the cargo aboard. A rocket still in the silo does not hold it |
 | Goods for the pad | three pods at a time, 10 stacks of one item each; the next three go when those have landed, about 22 s later |
 | Plan touched over a planet while a silo loads a rocket for the ship | the game shows "no schedule", also long after that rocket has come (45 s and more, seen for 2 min in a real game). Paused and automatic while it is loaded or rises change nothing; once it has come, or with the request groups off, they start the stop |
+| A plan on automatic that the game has not taken up | a call that starts it tries the switch for about 50 s and then says how long it tried. A `dry_run` look begins with `SCHEDULE NOT RUNNING` and the call that starts it (tested against a fake only). `ship_wait` and `ship_request` do not read the flight state and do not say it |
 | A half-loaded rocket when the request groups go off | its cargo moves into the silo's trash (326 iron-plate, seen on a copy of a real game) and stays there; the rocket stays ready. When the ship asks for that item again, robots bring the cargo from the trash back into the rocket: nothing is lost |
 | Wait conditions offered | 12: all requests satisfied, any request not satisfied, any request zero, circuit, damage taken, inactivity, item count, passenger not present, passenger present, request not satisfied, request satisfied, time passed. No fluid count: only the circuit condition sees them, over a wire |
 | Not used by the tool | the other eight conditions, interrupts, unload box, the arrow that sends it to a stop at once |

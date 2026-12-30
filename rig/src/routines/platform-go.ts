@@ -21,7 +21,7 @@ import { COMPARE, CONDITION_ROWS, scheduleWindow } from './schedule-window.ts';
 import { pickSignal, takeWire } from './wire.ts';
 import type { Player } from '../player.ts';
 
-export const PLATFORM_GO = { name: 'platform_go', version: 20 } as const;
+export const PLATFORM_GO = { name: 'platform_go', version: 21 } as const;
 /** A plan with facts and latest times over both planets is some 15 conditions, 3 s each, twice that on a loaded machine. */
 export const GO_SECONDS = 180;
 /** A turret with fewer magazines than this keeps the platform from departing. */
@@ -615,6 +615,9 @@ export function sameWay(asked: Stop[], shown: Shown[], i: number): Stop[] | null
 }
 /** The game takes up a plan that was touched over a planet only when the thrust is switched to automatic with no rocket loaded for the ship or on its way up. Else it shows no schedule, also long after that rocket has come, until the switch goes off and on once more (measured). */
 const hangs = (f: Flight): boolean => f.state === 'no_schedule' && f.at !== null;
+/** The first words of a look at such a ship. A call with no stops only looks, so the start names them. later: a silo must have loaded first. */
+const notRunning = (name: string, over: string, stops: { planet: string }[], later: boolean): string =>
+  `SCHEDULE NOT RUNNING: ${name} stands over ${over} and will not move. Start it${later ? ' once ship_request shows the requests in its hub' : ''}: platform_go with platform ${name}, the same stops as in its plan (${stops.map((x) => x.planet).join(', ')}) and start true`;
 /** A stop that waits for requests, while a silo loads again after it was emptied once: only its cargo helps. next: the planet to send it to. */
 const AGAIN = (next?: string): string => `a silo below loads for the requests of this stop, or its rocket is on the way up, and until all that has come the plan stands still, its latest time too. The silo is not emptied again, that would only begin the load anew. Next: other work until ship_request shows the requests in the hub, then the same call starts the plan${next ? `. To send the ship off without them: the same stops with ${next} first and go_anyway true` : ''}`;
 /** From the start of a rocket until its cargo is in the hub it takes some 35 s; so long a call goes on trying. */
@@ -1304,7 +1307,11 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       const refusedToo = loss.length > 0 && !o.replaceSchedule;
       if (!refusedToo) res.note = say(res.note ?? '', ...droppedWords(dropped), replacedWords(loss)) || undefined;
       else res.note = say(res.note ?? '', `without replace_schedule true a real call of this is refused: ${tunedWords(tuned!, loss, dropped)}`);
-      if (now.at !== null && s.automatic) res.note = say(res.note ?? '', hangs(now) ? 'the game shows no schedule: the plan was touched while a rocket was loaded for the ship or on its way up, and does not go on by itself. ' + (groups && below.load && wasEmptied(groups.key) ? AGAIN(s.stops.find((x) => x.planet !== now.at)?.planet) : 'The same stops with start true start it') : '') || undefined;
+      if (s.automatic && hangs(now)) {
+        const again = groups && below.load && wasEmptied(groups.key) ? AGAIN(s.stops.find((x) => x.planet !== now.at)?.planet) : '';
+        res.note = say(notRunning(res.platform!, now.at!, s.stops, !!again), 'the game shows no schedule: the plan was touched while a rocket was loaded for the ship or on its way up, and does not go on by itself. ' + (again || 'The same stops with start true start it'), res.note ?? '');
+        res.line = `SCHEDULE NOT RUNNING (see note). ${res.line}`;
+      }
       res.ok = true;
       return;
     }
@@ -1380,10 +1387,10 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     let cargo = '';
     if (go && hangs(f)) {
       const stop = s.stops[s.current - 1]?.planet, over = f.at, loads = (await readBelow(h)).load;
-      const taken = await begin();
+      const since = Date.now(), taken = await begin();
       s = await plan(); f = await flight();
       if (!taken && loadsAgain) refuse(`the plan is set and automatic, but the game has not taken it up: ${loadsAgain}`);
-      if (!taken) refuse(`the plan is set and automatic, but the game has not taken it up: a rocket for the ship is on its way up, or is being loaded. Next: the same stops with start true again in half a minute, without that it stays over ${over}`);
+      if (!taken) refuse(`the plan is set and automatic, but the game has not taken it up: a rocket for the ship is on its way up, or is being loaded (tried for ${Math.round((Date.now() - since) / 1000)} s). Next: the same stops with start true again in half a minute, without that it stays over ${over}`);
       if (loads) cargo = stop === over && f.at === null ? `it left ${over} without the rocket a silo below was loading for it: what else its stop there waits for let it go (the latest time, magazines that run low)` : stop === over ? 'a silo below was loading a rocket for the ship: that cargo went back into the silo for a moment, or the game would not take up the plan; it is loaded again' : 'it left without the rocket a silo below was loading for it: that cargo lies in the silo, the requests stay';
     }
     tell(f, s);
