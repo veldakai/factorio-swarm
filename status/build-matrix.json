@@ -3777,6 +3777,13 @@
           "note": "re-review of fix round 1, c6fff7a..ac48756",
           "loadable": true,
           "loadableAt": "ac487568504a8e6f0ab5803d5678bea0743752a0"
+        },
+        {
+          "id": "artillery-aim",
+          "title": "An agent fires artillery by hand at a place on the map",
+          "state": "blocked",
+          "changed": "2026-12-30",
+          "note": "bridge left click does not use capsules (remote and grenade): no flare, no shell; not landed"
         }
       ]
     },
@@ -4229,6 +4236,13 @@
           "state": "doing",
           "changed": "2026-12-30",
           "note": "reviewing ff7275c8: NOT RUNNING line"
+        },
+        {
+          "id": "capsule-click",
+          "title": "A click with a capsule or remote in the hand acts in the game",
+          "state": "doing",
+          "changed": "2026-12-30",
+          "note": "finding why an injected click does not use a held capsule"
         }
       ]
     },
