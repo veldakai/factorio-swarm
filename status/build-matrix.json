@@ -3781,9 +3781,9 @@
         {
           "id": "artillery-aim",
           "title": "An agent fires artillery by hand at a place on the map",
-          "state": "blocked",
+          "state": "doing",
           "changed": "2026-12-30",
-          "note": "bridge left click does not use capsules (remote and grenade): no flare, no shell; not landed"
+          "note": "landing artillery_aim with the right-button click"
         }
       ]
     },
@@ -4240,7 +4240,7 @@
         {
           "id": "capsule-click",
           "title": "A click with a capsule or remote in the hand acts in the game",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-30",
           "note": "finding why an injected click does not use a held capsule"
         }
