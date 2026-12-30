@@ -4,9 +4,13 @@
 // Then the tool itself: refused without the lasers, fired with them, and the server's own shell count.
 import { connect } from '../test/live/fixture.ts';
 import { Looks } from '../src/looks.ts';
+import { platformView } from '../src/routines/platform-view.ts';
 import { artilleryAimTool } from '../../agent/src/artillery-aim-tool.ts';
 
-if (['a1', 'a2', 'juno', 'kit', 'mira', 'otto'].includes(process.env.FSWARM_PLAYER ?? '')) throw new Error('never a live client name');
+const LIVE = ['a1', 'a2', 'juno', 'kit', 'mira', 'otto'];
+// The fixture falls back to the client a1 where a variable is unset: both are required here.
+if (!process.env.FSWARM_PLAYER || !process.env.FSWARM_SOCK) throw new Error('set FSWARM_PLAYER and FSWARM_SOCK to your own lab client');
+if (LIVE.includes(process.env.FSWARM_PLAYER) || LIVE.some((n) => process.env.FSWARM_SOCK!.includes(`/clients/${n}/`))) throw new Error('never a live client name');
 const { p, truth } = await connect();
 const looks = new Looks(p);
 const tool = artilleryAimTool(undefined);
@@ -29,7 +33,29 @@ console.log('gun and target', JSON.stringify(setUp));
 const shells = () => truth(`return {n = P.physical_surface.find_entities_filtered{name = 'artillery-turret', position = {${setUp.x}, ${setUp.y}}}[1].get_item_count('artillery-shell')}`);
 const hands = Object.assign(p, { looks }) as unknown as Parameters<typeof tool.run>[0];
 const fire = () => tool.run(hands, { x: setUp.tx, y: setUp.ty, shots: 3 }, {} as Parameters<typeof tool.run>[2]);
+// Another planet with lasers at the gun's coordinates, and the map left on it: a cover read there would pass the bare gun.
+await truth(`local F = P.force
+F.unlock_space_location('vulcanus')
+local S = game.planets.vulcanus.surface or game.planets.vulcanus.create_surface()
+S.request_to_generate_chunks({${setUp.x}, ${setUp.y}}, 2)
+S.force_generate_chunk_requests()
+F.chart(S, {{${setUp.x} - 64, ${setUp.y} - 64}, {${setUp.x} + 64, ${setUp.y} + 64}})
+local area = {{${setUp.x} - 32, ${setUp.y} - 32}, {${setUp.x} + 32, ${setUp.y} + 32}}
+for _, e in ipairs(S.find_entities_filtered{area = area}) do e.destroy() end
+local tiles = {}
+for x = -32, 32 do for y = -32, 32 do tiles[#tiles+1] = {name = 'landfill', position = {${setUp.x} + x, ${setUp.y} + y}} end end
+S.set_tiles(tiles)
+for _, side in ipairs{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} do for i = -5, 4 do
+  S.create_entity{name = 'gun-turret', position = {${setUp.x} + side[1] * 20 + side[2] * i * 2, ${setUp.y} + side[2] * 20 + side[1] * i * 2}, force = F}.insert{name = 'firearm-magazine', count = 10}
+end end
+return true`);
 await new Promise((r) => setTimeout(r, 2000));
+const view = platformView(hands as unknown as Parameters<typeof platformView>[0], { ok: true });
+await view.openSurface('vulcanus', true);
+await p.closeMap();
+await p.openMap();
+console.log('map left on', (await p.view()).surface);
+await p.closeMap();
 const left = () => truth(`return {hand = P.cursor_stack.valid_for_read and P.cursor_stack.name or '', map_open = P.render_mode ~= defines.render_mode.game}`);
 console.log('unprotected:', JSON.stringify(await fire()), 'server shells', JSON.stringify(await shells()), 'left', JSON.stringify(await left()));
 console.log('lasers', JSON.stringify(await truth(`local F, S = P.force, P.physical_surface
