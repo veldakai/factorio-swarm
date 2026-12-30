@@ -4,7 +4,7 @@ import { artilleryAim, ARTILLERY_AIM, ARTILLERY_AIM_SECONDS, DEFAULT_SHOTS, MAX_
 import type { Pos } from '../../rig/src/senses.ts';
 import { artilleryCover, coverText, readAround, type ReadAround } from './artillery-cover.ts';
 import { powerHands } from './hands-guard.ts';
-import type { Tool, ToolResult } from './tools.ts';
+import { zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 
 type Hands = Parameters<Tool['run']>[0];
 
@@ -29,10 +29,10 @@ export const artilleryAimTool = (watch: Tool['watch']): Tool => ({
     `clicks the place once per shot (shots ${DEFAULT_SHOTS} unless given, at most ${MAX_SHOTS}) and says how many shells left the guns and what stands at the target afterwards. ` +
     'The target must be charted and a gun with shells must have it in manual range. Every gun that could answer must be protected by turrets, as for putting shells in.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['x', 'y'],
+    type: 'object', additionalProperties: false, required: ['x', 'y', 'shots'],
     properties: {
       x: { type: 'number', description: 'World x of the target.' }, y: { type: 'number', description: 'World y of the target.' },
-      shots: { type: 'integer', description: `Shells to fire, 1 to ${MAX_SHOTS}; 0 or none: ${DEFAULT_SHOTS}.` },
+      shots: zeroWhenMissing({ type: 'integer', description: `Shells to fire, 1 to ${MAX_SHOTS}; 0: ${DEFAULT_SHOTS}.` } as const),
     },
   },
   routine: { name: ARTILLERY_AIM.name, version: ARTILLERY_AIM.version },
