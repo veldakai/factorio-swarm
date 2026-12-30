@@ -1,9 +1,10 @@
 // rail_bridge: one straight east-west elevated rail line across shallow oil between two shores, by keyboard and mouse. Both ramps,
 // then pairs of clicks with rail in hand (on the elevated end, then ahead) from the east ramp westward; every step is read back.
+// A pair that builds nothing is answered once by a pair from the west ramp eastward.
 import { canPlace } from '../build.ts';
 import { cleanup } from '../cancel.ts';
 import { inGuiBand, type Player, type Result } from '../player.ts';
-import { CLICK_MAX, clickPair, DRAWN_UP, groundRefusal, highEnd, lineBox, lineState, needed, rampCentre, rampFacing, type Line, type LineState, type Need, type Side } from '../rail-line.ts';
+import { CLICK_MAX, clickPair, DRAWN_UP, groundRefusal, highEnd, lineBox, lineState, needed, rampCentre, rampFacing, westPair, type Line, type LineState, type Need, type Side } from '../rail-line.ts';
 import { readRails, readRailSite } from '../rails.ts';
 import type { Pos } from '../senses.ts';
 
@@ -61,6 +62,29 @@ export async function railBridge(h: RailHands, l: Line, o: { dryRun?: boolean } 
     }
   };
 
+  /** Rail in hand, a click at `from` and one at `to`: why it could not be done, else undefined. */
+  const twoClicks = async (from: Pos, to: Pos): Promise<string | undefined> => {
+    await near(Math.round((from.x + to.x) / 2));
+    let c = await h.clearCursor();
+    if (!c.ok) return c.reason;
+    const pick = await h.pickItem('rail');
+    if (!pick.ok) return `no rail in the hand: ${pick.reason}`;
+    c = await h.closeGui();
+    if (!c.ok) return c.reason;
+    const why = await clickable(from, to);
+    if (why) return why;
+    // The game picks what is under the mouse some ticks after it moved: each click waits for that.
+    for (const p of [from, to]) {
+      const at = h.toScreen(p, await h.view());
+      await h.moveMouse(at);
+      await s.pause(AIM_MS);
+      await h.click(at);
+      await s.pause(BETWEEN_MS);
+    }
+    clicks++;
+    return undefined;
+  };
+
   const build = async (): Promise<BridgeResult> => {
     const [first, site] = [await state(), await s.site(h.bridge, h.name, lineBox(l))];
     if (first.uncharted) return fail('part of the line is not charted: go there or look at it on the map first');
@@ -89,30 +113,24 @@ export async function railBridge(h: RailHands, l: Line, o: { dryRun?: boolean } 
       if (why) return fail(why);
     }
     const west = highEnd(l, 'west');
+    let fromWest = false;
     for (;;) {
       const now = await state();
       if (now.tip <= west) break;
       const { from, to } = clickPair(l, now.tip);
-      await near(Math.round((from.x + to.x) / 2));
-      let c = await h.clearCursor();
-      if (!c.ok) return fail(c.reason);
-      const pick = await h.pickItem('rail');
-      if (!pick.ok) return fail(`no rail in the hand: ${pick.reason}`);
-      c = await h.closeGui();
-      if (!c.ok) return fail(c.reason);
-      const why = await clickable(from, to);
+      const why = await twoClicks(from, to);
       if (why) return fail(why);
-      // The game picks what is under the mouse some ticks after it moved: each click waits for that.
-      for (const p of [from, to]) {
-        const at = h.toScreen(p, await h.view());
-        await h.moveMouse(at);
-        await s.pause(AIM_MS);
-        await h.click(at);
-        await s.pause(BETWEEN_MS);
-      }
-      clicks++;
       const after = await h.until(state, (x) => x.tip < now.tip, SHOWS_MS, 200);
-      if (!after.held) return fail(`the click at ${to.x}, ${l.y - DRAWN_UP} built nothing past x ${now.tip}: look for something on the line, and whether rail and rail-support are in the bag`);
+      if (after.held) continue;
+      // Where no support can stand within reach of the west ramp (cliffs under the line), the same clicks made from that ramp
+      // build the last stretch with its support, and the next pair from the east joins the two. Tried once.
+      if (!fromWest) {
+        fromWest = true;
+        const back = await twoClicks(...westPair(l, now.tip));
+        if (back) return fail(back);
+        continue;
+      }
+      return fail(`the click at ${to.x}, ${l.y - DRAWN_UP} built nothing past x ${now.tip}: look for something on the line, and whether rail and rail-support are in the bag`);
     }
     const done = await state();
     return done.connected ? { ok: true, ...report, clicks } : fail(`the line is not one: ${report.left} elevated tiles are missing`);

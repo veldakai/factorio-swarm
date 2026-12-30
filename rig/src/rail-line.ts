@@ -10,6 +10,8 @@ export const DRAWN_UP = 3;
 export const CLICK_STEP = 20, CLICK_MAX = 28;
 /** The outer tiles of a ramp that the refusal sentence looks at. The game asks for more (3 land tiles were refused, 5 taken): can_place decides. */
 export const GROUND_END = 4;
+/** The step from the west ramp: measured on 2.1.28 with cliffs under that end, 10 tiles built and 18 did not. */
+export const WEST_STEP = 10;
 
 export type Side = 'west' | 'east';
 /** y: the ground row; west and east: the x of the two ramp centres. */
@@ -71,6 +73,12 @@ export function lineState(l: Line, rails: RailPiece[]): LineState {
 export function clickPair(l: Line, tip: number): { from: Pos; to: Pos } {
   const y = l.y - DRAWN_UP;
   return { from: { x: tip + 0.5, y }, to: { x: Math.max(tip - CLICK_STEP, highEnd(l, 'west')) - 0.5, y } };
+}
+
+/** The other way round, for the last stretch: on the west ramp's high end, then ahead eastward, WEST_STEP tiles at most and not past the tip. */
+export function westPair(l: Line, tip: number): [Pos, Pos] {
+  const y = l.y - DRAWN_UP, end = highEnd(l, 'west');
+  return [{ x: end - 0.5, y }, { x: Math.min(end + WEST_STEP, tip) + 0.5, y }];
 }
 
 export type Need = { rail: number; 'rail-ramp': number; 'rail-support': number };

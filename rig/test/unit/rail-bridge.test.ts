@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Cancelled } from '../../src/cancel.ts';
-import { CLICK_MAX, clickPair, groundRefusal, highEnd, lineOf, lineState, needed, type Line, type RailPiece } from '../../src/rail-line.ts';
+import { CLICK_MAX, clickPair, groundRefusal, highEnd, lineOf, lineState, needed, westPair, type Line, type RailPiece } from '../../src/rail-line.ts';
 import { railBridge, type RailHands, type RailSenses } from '../../src/routines/rail-bridge.ts';
 
 const LINE: Line = { y: 61, west: -166, east: -100 };
@@ -50,6 +50,18 @@ test('one line is both ramps and no gap between them', () => {
   assert.equal(gap.connected, false);
   assert.deepEqual(needed(LINE, gap), { rail: 15, 'rail-ramp': 0, 'rail-support': 2 });
   assert.deepEqual(needed(LINE, lineState(LINE, [])), { rail: 25, 'rail-ramp': 2, 'rail-support': 3 });
+});
+
+test('a pair that builds nothing is answered by one from the west ramp, and the east finishes the line', async () => {
+  assert.deepEqual(westPair(LINE, -108), [{ x: -158.5, y: 58 }, { x: -147.5, y: 58 }]);
+  assert.deepEqual(westPair(LINE, -152), [{ x: -158.5, y: 58 }, { x: -151.5, y: 58 }]); // not past the tip
+  const g = game();
+  const click = g.hands.click;
+  let n = 0;
+  g.hands.click = async (p) => { if (++n <= 2) g.did.push(`dud ${p.x}`); else await click(p); };
+  const r = await railBridge(g.hands, LINE, {}, g.senses);
+  assert.equal(r.ok, true);
+  assert.deepEqual(g.did.slice(2, 6), ['dud -107.5', 'dud -128.5', 'click -158.5', 'click -147.5']);
 });
 
 /** A fake game: a ramp place puts it there; every second click builds up to where it was. */
@@ -112,7 +124,8 @@ test('a click that builds nothing stops the run with the hand empty, and a sense
   const g = game({ dud: true });
   const r = await railBridge(g.hands, LINE, {}, g.senses);
   assert.match(r.ok ? '' : r.reason, /built nothing past x -108/);
-  assert.equal(g.did.filter((d) => d.startsWith('click')).length, 2);
+  // one pair from the east, one from the west ramp, one from the east again
+  assert.deepEqual(g.did.filter((d) => d.startsWith('click')), ['click -107.5', 'click -128.5', 'click -158.5', 'click -147.5', 'click -107.5', 'click -128.5']);
   assert.equal(g.held(), false);
   const t = game({ throwAt: 4 });
   const thrown = await railBridge(t.hands, LINE, {}, t.senses);
@@ -132,7 +145,7 @@ test('a cleanup that cannot empty the hand says so in the reason, and still rest
     g.hands.wheel = async (n) => { wheel.push(n); };
     g.hands.click = async (p) => { clicked++; await click(p); };
     g.hands.clearCursor = async () => {
-      if (clicked < 2) return clear();
+      if (clicked < 6) return clear();
       if (how === 'throws') throw new Error('bridge gone');
       return { ok: false, reason: 'cursor not cleared' };
     };
