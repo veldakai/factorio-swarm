@@ -2358,3 +2358,5 @@
 {"at":"2026-12-30T00:51:27.276Z","item":"ship-wait-can-be-met-1","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"fixing four review findings on the ship wait warnings"}
 {"at":"2026-12-30T01:07:24.364Z","item":"review-leftovers-30dec-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"four small review leftovers"}
 {"at":"2026-12-30T01:23:02.091Z","item":"front-attack-no-task-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"front attack with stand place asks once per place and interval"}
+{"at":"2026-12-30T01:30:50.943Z","item":"front-attack-no-task-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c51665f7"}
+{"at":"2026-12-30T01:32:54.618Z","item":"front-attack-no-task-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"three review findings: overs, character hits and help, front memory"}

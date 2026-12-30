@@ -4111,7 +4111,8 @@
           "title": "An attack the agent is told not to go to is no task: one line, not a call every 40 s",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "front attack with stand place asks once per place and interval"
+          "note": "three review findings: overs, character hits and help, front memory",
+          "loadable": false
         }
       ]
     },
