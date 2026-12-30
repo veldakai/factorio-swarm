@@ -62,7 +62,7 @@ import { readHub, readLanding } from './routines/orbital-drop.ts';
 import { readPad, readPadAsks } from './routines/pad-request.ts';
 import { readWire } from './routines/wire-sense.ts';
 import { readRails, readRailSite } from './rails.ts';
-import { carriage, readStops as readTrainStops } from './routines/train-place.ts';
+import { carriage, locoFuel, readStops as readTrainStops } from './routines/train-place.ts';
 import { readTrain } from './routines/train-schedule.ts';
 import { WIRE_HAND } from './routines/wire.ts';
 import { readBag, readTrash } from './routines/bag-request.ts';
@@ -220,6 +220,7 @@ export const READS: SenseRead[] = [
   read('routines/remove-ghosts.ts', 'readGhostsIn', (s) => readGhostsIn(hands(s), s.box), () => 'ghosts and marked things near, if any'),
   read('routines/train-place.ts', 'readStops', (s) => readTrainStops(s.b, s.player), () => 'train stops that exist'),
   read('routines/train-place.ts', 'carriage', (s) => carriage(hands(s), 'locomotive', s.pos), () => 'a locomotive there, if any'),
+  read('routines/train-place.ts', 'locoFuel', (s) => locoFuel(hands(s), s.pos), () => 'a locomotive there, if any'),
   read('routines/train-schedule.ts', 'readTrain', (s) => readTrain(hands(s)), () => "the open locomotive's window, if any"),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),

@@ -75,7 +75,7 @@ export async function trainStatus(h: ScheduleHands, locomotive: Pos): Promise<({
 }
 
 /** Sets the two stops and their wait conditions and switches the train to automatic. A schedule that is something else is cleared first. */
-export async function setTrainSchedule(h: ScheduleHands, o: { locomotive: Pos; load: string; unload: string }): Promise<({ ok: true } & TrainState) | Fail> {
+export async function setTrainSchedule(h: ScheduleHands, o: { locomotive: Pos; load: string; unload: string; /** Asked before a schedule that is there already is cleared, rewritten or set running: a reason refuses. */ allow?: (now: TrainState) => Promise<string | undefined> }): Promise<({ ok: true } & TrainState) | Fail> {
   if (!o.load || !o.unload || o.load === o.unload) return { ok: false, reason: 'give two different stop names: load and unload' };
   return inWindow(h, o.locomotive, async (train) => {
     const names = listed((await readStops(h.bridge, h.name)).map((s) => s.name));
@@ -90,6 +90,10 @@ export async function setTrainSchedule(h: ScheduleHands, o: { locomotive: Pos; l
     const want = wanted(o.load, o.unload);
     const same = (t: TrainState) => JSON.stringify(t.records) === JSON.stringify(want);
     let t = await train();
+    if (t.records.length && (!same(t) || t.manual)) {
+      const no = await o.allow?.(t);
+      if (no) refuse(no);
+    }
     if (!same(t)) {
       for (let n = t.records.length; n > 0; n--) {
         await plan.press({ stop: 0, part: 'remove' });

@@ -52,6 +52,13 @@ async function railAt(h: TrainHands, p: Pos, heading: Heading): Promise<boolean>
   const found = await h.nearby(0.5, { center: at, names: ['straight-rail'], limit: 4 });
   return found.some((e) => (e.direction % 8 === 4) === eastWest);
 }
+/** What the hover panel of the locomotive at a place shows of its fuel: the items in the slot, and whether one burns now. */
+export const LOCO_FUEL = `local P = game.get_player(A.player)
+local e = P.surface.find_entities_filtered{position = A.position, radius = 1, name = 'locomotive'}[1]
+if not e then return 'null' end
+local b = e.burner
+return helpers.table_to_json{fuel = e.get_fuel_inventory().get_item_count(), burning = b ~= nil and b.remaining_burning_fuel > 0}`;
+export const locoFuel = (h: Pick<TrainHands, 'bridge' | 'name'>, position: Pos): Promise<{ fuel: number; burning: boolean } | null> => query(h.bridge, LOCO_FUEL, { player: h.name, position });
 const count = async (h: TrainHands, item: string): Promise<number> => {
   const s = await h.self();
   return s.inventory.filter((i) => i.name === item).reduce((n, i) => n + i.count, 0) + (s.cursor?.name === item ? s.cursor.count : 0);
@@ -69,6 +76,8 @@ async function safe<T>(h: TrainHands, done: string[], run: () => Promise<T | Fai
     await h.releaseAll().catch(() => {});
     return { ok: false, reason: (e as Error).message, ...(done.length ? { done } : {}) };
   } finally {
+    await h.closeGui().catch(() => {});
+    await h.closeMap().catch(() => {});
     await h.clearCursor().catch(() => {});
   }
 }
@@ -110,19 +119,27 @@ async function put(h: TrainHands, item: string, at: Pos, heading: Heading | null
   return null;
 }
 
-/** One stack of fuel into the locomotive at p (Ctrl+click); gives how many went in. */
-async function fuelUp(h: TrainHands, p: Pos, fuel: string): Promise<number | Fail> {
+/** The pointer on the locomotive at p, walking there first when it is out of reach. */
+async function onLoco(h: TrainHands, p: Pos): Promise<{ x: number; y: number } | Fail> {
   const me = await h.self();
   if (me.reach && Math.hypot(p.x - me.position.x, p.y - me.position.y) > me.reach.reach - 1) await h.walkTo(p, me.reach.reach - 2);
+  const hover = await h.hover(p);
+  if (!hover.ok) return { ok: false, reason: hover.reason };
+  if (hover.selected?.name !== 'locomotive') return { ok: false, reason: `the pointer is on ${hover.selected?.name ?? 'nothing'}, not the locomotive at ${p.x}, ${p.y}` };
+  return hover.screen;
+}
+
+/** One stack of fuel into the locomotive at p (Ctrl+click), when the bag has some; gives how many went in. */
+async function fuelUp(h: TrainHands, p: Pos, fuel: string): Promise<number | Fail> {
   const before = await count(h, fuel);
+  if (!before) return 0;
   const pick = await h.pickItem(fuel);
   if (!pick.ok) return { ok: false, reason: `${fuel}: ${pick.reason}` };
   const g = await h.closeGui();
   if (!g.ok) return { ok: false, reason: g.reason };
-  const hover = await h.hover(p);
-  if (!hover.ok) return { ok: false, reason: hover.reason };
-  if (hover.selected?.name !== 'locomotive') return { ok: false, reason: `the pointer is on ${hover.selected?.name ?? 'nothing'}, not the locomotive at ${p.x}, ${p.y}` };
-  await h.ctrlClick(hover.screen);
+  const screen = await onLoco(h, p);
+  if ('ok' in screen) return screen;
+  await h.ctrlClick(screen);
   await new Promise((r) => setTimeout(r, 300));
   const moved = before - (await count(h, fuel));
   await h.clearCursor();
@@ -132,6 +149,7 @@ async function fuelUp(h: TrainHands, p: Pos, fuel: string): Promise<number | Fai
 /**
  * A train facing `heading` with its front locomotive at `at` on a straight ground rail: the wagon ${SPACING} tiles behind, then (back, the
  * default) a second locomotive facing the other way. Each locomotive gets one stack of `fuel`; one that has fuel already may take more.
+ * A locomotive with no fuel after that is a refusal.
  * A carriage that stands there already is kept, so a stopped call may be made again.
  */
 export async function placeTrain(h: TrainHands, o: { at: Pos; heading: Heading; fuel: string; back?: boolean }): Promise<TrainResult> {
@@ -153,7 +171,8 @@ export async function placeTrain(h: TrainHands, o: { at: Pos; heading: Heading; 
       const have = await count(h, item);
       if (have < n) return { ok: false, reason: `need ${n} ${item} in the bag, have ${have}` };
     }
-    if (!(await count(h, o.fuel))) return { ok: false, reason: `no ${o.fuel} in the bag to fuel the train with` };
+    // With nothing to put in, the call goes on only for a train that stands already: its locomotives may have fuel.
+    if (need.locomotive && !(await count(h, o.fuel))) return { ok: false, reason: `no ${o.fuel} in the bag to fuel the train with` };
     for (const [item, p, heading] of parts) {
       const bad = await put(h, item, p, heading);
       if (bad) return { ...bad, ...(done.length ? { done } : {}) };
@@ -167,6 +186,10 @@ export async function placeTrain(h: TrainHands, o: { at: Pos; heading: Heading; 
       const n = await fuelUp(h, p, o.fuel);
       if (typeof n !== 'number') return { ...n, done };
       fuelled += n;
+      const screen = await onLoco(h, p); // the hover panel shows the fuel
+      if ('ok' in screen) return { ...screen, done };
+      const has = await locoFuel(h, p);
+      if (!has?.fuel && !has?.burning) return { ok: false, reason: `the locomotive at ${p.x}, ${p.y} has no fuel: no ${o.fuel} went in (none left in the bag, or it is not a fuel a locomotive burns); bring fuel and call again`, done };
     }
     return { ok: true, locomotive: front, wagon, ...(two ? { back } : {}), fuelled, carriages: parts.length, heading: o.heading };
   });

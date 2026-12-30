@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { scheduleList, schedulePane, trainTree, type Tree, type Widget } from '../../src/layout.ts';
 import { listed, setTrainSchedule, wanted } from '../../src/routines/train-schedule.ts';
 import { cell, placeTrain, placeTrainStop, type TrainHands } from '../../src/routines/train-place.ts';
-import { trainToolWith } from '../../../agent/src/train-tool.ts';
+import { trainTool, trainToolWith } from '../../../agent/src/train-tool.ts';
+import { useNests } from '../../../agent/src/losses-nests.ts';
+import { Player } from '../../src/player.ts';
 
 /** The locomotive window as recorded on 2.1.28 (1280x720 lab client), the parts the reader uses: TrainGui lies at depth 6, the switch and
  *  the schedule inside it, two stops with a condition each. */
@@ -95,4 +97,98 @@ test('the tool refuses a call that lacks what its action needs, before any routi
   assert.match(await run({ action: 'train', heading: 'east' }), /give fuel/);
   assert.match(await run({ action: 'schedule', load: 'a', unload: 'a' }), /two different/);
   assert.match(await run({ action: 'status', x: NaN }), /give x and y/);
+});
+
+test('insert_into, take_from, pick_from_slot and put_in_slot refuse a locomotive before they touch anything', async () => {
+  const e = { name: 'locomotive', position: { x: 1, y: 1 } }, p = Player.prototype;
+  const none = {} as Player; // any look or input would throw
+  for (const r of [
+    await p.insertInto.call(none, e, 'solid-fuel', 10), await p.insertInto.call(none, e, 'solid-fuel'),
+    await p.takeFrom.call(none, e, 'solid-fuel', { count: 10 }), await p.takeFrom.call(none, e),
+    await p.pickFromSlot.call(none, e, 'fuel', 1, 10), await p.pickFromSlot.call(none, e, 'fuel', 1),
+    await p.putInSlot.call(none, e, 'fuel', 1, { item: 'solid-fuel', n: 10 }), await p.putInSlot.call(none, e, 'fuel', 1, { item: 'solid-fuel' }),
+  ]) {
+    assert.equal(r.ok, false);
+    assert.match((r as { reason: string }).reason, /use the tool train, action train/);
+  }
+});
+
+/** A locomotive facing east and its wagon stand on straight rail; the bag holds iron plates. */
+const standing = (o: { fuel: number; pick?: boolean }) => {
+  const calls: string[] = [];
+  const bridge = {
+    raw: async ({ code }: { code: string }) => ({
+      ok: true,
+      result: JSON.stringify(code.includes('get_fuel_inventory') ? { fuel: o.fuel, burning: false } : { orientation: 0.25, carriages: 2, x: 0, y: 1 }),
+    }),
+  };
+  const h = new Proxy({}, {
+    get: (_, k) => {
+      if (k === 'bridge') return bridge;
+      if (k === 'name') return 'x';
+      return async () => {
+        calls.push(String(k));
+        if (k === 'nearby') return [{ direction: 4 }];
+        if (k === 'self') return { inventory: [{ name: 'iron-plate', count: 10 }], cursor: null, position: { x: 0, y: 0 }, reach: null };
+        if (k === 'pickItem') return o.pick === false ? { ok: false, reason: 'no such slot' } : { ok: true };
+        if (k === 'hover') return { ok: true, selected: { name: 'locomotive' }, screen: { x: 0, y: 0 } };
+        return { ok: true };
+      };
+    },
+  }) as unknown as TrainHands;
+  return { h, calls };
+};
+const train = { at: { x: 0, y: 1 }, heading: 'east' as const, fuel: 'iron-plate', back: false };
+
+test('a locomotive with no fuel after fuelling is refused; a fuelled one is ok', async () => {
+  const empty = await placeTrain(standing({ fuel: 0 }).h, train);
+  assert.equal(empty.ok, false);
+  assert.match((empty as { reason: string }).reason, /has no fuel: no iron-plate went in/);
+  assert.equal((await placeTrain(standing({ fuel: 5 }).h, train)).ok, true);
+});
+
+test('the inventory window a failing pickItem leaves is closed', async () => {
+  const { h, calls } = standing({ fuel: 0, pick: false });
+  assert.match((await placeTrain(h, train) as { reason: string }).reason, /no such slot/);
+  const after = calls.slice(calls.lastIndexOf('pickItem'));
+  assert.ok(after.includes('closeGui') && after.includes('closeMap'));
+});
+
+test("rewriting another schedule follows the claim rule and goes on the board", async () => {
+  const bridge = {
+    raw: async ({ code }: { code: string }) => ({
+      ok: true,
+      result: JSON.stringify(code.includes('get_train_stops')
+        ? { stops: [{ name: 'a', x: 0, y: 0, rail: true }, { name: 'b', x: 9, y: 0, rail: true }] }
+        : { records: [{ station: 'c', conditions: ['full'] }], manual: false, state: 'on_the_path', speed: 0, position: { x: 3, y: 1 } }),
+    }),
+  };
+  const run = async (claimed: boolean, reason: string) => {
+    const memory = {}, noted: Record<string, unknown>[] = [], checks: unknown[] = [], calls: string[] = [];
+    useNests(memory as never, {
+      check: async (...a: unknown[]) => { checks.push(a[3]); return claimed ? { ok: false, reason: 'refused: claimed by kit' } : { ok: true }; },
+      noted: async (_agent: string, kind: string, f: Record<string, unknown>) => { noted.push({ kind, ...f }); },
+    } as never, 'juno');
+    const h = new Proxy({}, {
+      get: (_, k) => {
+        if (k === 'bridge') return bridge;
+        if (k === 'name') return 'juno';
+        if (k === 'window') return { pxPerPt: 1 };
+        if (k === 'looks') return { memory, changed: () => {} };
+        if (typeof k === 'symbol' || k === 'act' || k === 'then') return undefined;
+        return async () => { calls.push(String(k)); return k === 'self' ? { position: { x: 0, y: 0 }, reach: null } : { ok: true }; };
+      },
+      ownKeys: () => [],
+    });
+    const r = await trainTool.run(h as never, { action: 'schedule', x: 3, y: 1, heading: '', fuel: '', load: 'a', unload: 'b', reason }) as { ok: boolean; reason: string };
+    return { r, noted, checks, calls };
+  };
+  const held = await run(true, '');
+  assert.equal(held.r.reason, 'refused: claimed by kit');
+  assert.deepEqual(held.checks, [{}]);
+  assert.equal(held.noted.length, 0);
+  assert.ok(!held.calls.includes('click'));
+  const open = await run(false, 'my line');
+  assert.deepEqual(open.checks, [{ help: { additive: true } }]);
+  assert.deepEqual(open.noted, [{ kind: 'touch', act: 'set_schedule', group: 'changing', mode: 'norm', entity: 'locomotive', x: 3, y: 1, owner: 'unknown', reason: 'my line' }]);
 });

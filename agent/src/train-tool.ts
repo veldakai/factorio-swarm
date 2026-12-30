@@ -1,13 +1,39 @@
 // train: put a train stop beside a rail, put a train on a rail and fuel it, set its two-stop shuttle schedule, or look at it
 // (the gestures are rig/src/routines/train-place.ts and train-schedule.ts).
+import type { Board } from './board.ts';
 import { actWith, driveHands } from './hands-guard.ts';
+import { nestTeam } from './losses-nests.ts';
+import type { Memory } from '../../rig/src/memory.ts';
 import { placeTrain, placeTrainStop, type Heading, type TrainHands } from '../../rig/src/routines/train-place.ts';
 import { setTrainSchedule, trainStatus, type ScheduleHands } from '../../rig/src/routines/train-schedule.ts';
-import type { Tool, ToolResult } from './tools.ts';
+import type { Hands, Tool, ToolResult } from './tools.ts';
 
 const HEADINGS = ['north', 'east', 'south', 'west'];
 export const TRAIN_SECONDS = 180;
 export type TrainRoutines = { placeTrainStop: typeof placeTrainStop; placeTrain: typeof placeTrain; setTrainSchedule: typeof setTrainSchedule; trainStatus: typeof trainStatus };
+
+/**
+ * The rule of the guarded hands for changing another's machine (hands-guard.ts), for the clicks in the locomotive's window, which the
+ * hands do not see: another agent's claim stops it unless a reason is given, and the change goes on the board. A train moves, so whose
+ * it is cannot be told from where it stands.
+ */
+function boardRule(h: Hands, at: { x: number; y: number }, reason: string) {
+  const memory = (h.looks as unknown as { memory?: Memory } | undefined)?.memory, team = memory && nestTeam(memory);
+  const board = team?.board as unknown as Partial<Pick<Board, 'check' | 'noted'>> | undefined;
+  let changed = false;
+  return {
+    async allow(): Promise<string | undefined> {
+      const c = await board?.check?.(team!.agent, [{ x1: at.x - 0.5, y1: at.y - 0.5, x2: at.x + 0.5, y2: at.y + 0.5 }], 'set_schedule', reason ? { help: { additive: true } } : {});
+      if (c && !c.ok) return c.reason;
+      changed = true;
+      return undefined;
+    },
+    async note(): Promise<void> {
+      if (!changed) return;
+      try { await board?.noted?.(team!.agent, 'touch', { act: 'set_schedule', group: 'changing', mode: 'norm', entity: 'locomotive', x: at.x, y: at.y, owner: 'unknown', ...(reason ? { reason } : {}) }); } catch { /* the record must not undo the answer */ }
+    },
+  };
+}
 
 export const trainToolWith = (r: TrainRoutines): Tool => ({
   name: 'train',
@@ -42,12 +68,14 @@ export const trainToolWith = (r: TrainRoutines): Tool => ({
     // The full set behind the guard: places go through it; the clicks in the locomotive's window and the fuel are the player's own.
     const hands = driveHands(h) as unknown as TrainHands & ScheduleHands;
     if (action === 'status') return await r.trainStatus(hands, at) as ToolResult;
+    const reason = String(i.reason ?? '').trim().slice(0, 160), rule = boardRule(h, at, reason);
     try {
-      return await actWith(h, String(i.reason ?? ''), (): Promise<unknown> =>
+      return await actWith(h, reason, (): Promise<unknown> =>
         action === 'stop' ? r.placeTrainStop(hands, { rail: at, heading: heading as Heading })
         : action === 'train' ? r.placeTrain(hands, { at, heading: heading as Heading, fuel })
-        : r.setTrainSchedule(hands, { locomotive: at, load, unload })) as ToolResult;
+        : r.setTrainSchedule(hands, { locomotive: at, load, unload, allow: rule.allow })) as ToolResult;
     } finally {
+      await rule.note();
       for (const k of ['inventory', 'at', 'around', 'map']) h.looks.changed(k);
     }
   },

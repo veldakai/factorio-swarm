@@ -69,6 +69,7 @@ export function addLosses(into: Losses, r: object): void {
 /** The plants of Gleba that are picked by hand, and the item each gives (2.1.28, space-age plants.lua). */
 export const PLANT_FRUIT: Record<string, string> = { 'yumako-tree': 'yumako', jellystem: 'jellynut' };
 /** How far round the target mine() looks for things that went with it, in tiles. */
+const locoRefusal = (what: 'fuelled' | 'emptied') => `a locomotive is not ${what} this way: use the tool train, action train (it puts one stack of the fuel you name into each locomotive)`;
 const AROUND = 6;
 /** How often mine() puts the pointer back on the target before it gives up. */
 const PRESSES = 4;
@@ -2546,6 +2547,7 @@ export class Player {
    * call. Nothing moved is ok: false. Verified by the player's item total (inventory + hand).
    */
   async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Further ones of the same kind, served in the same call; count is for each. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean; /** Turrets only: this kind and no better one that is carried. */ asked?: boolean; /** An easy number near count will do (aboutRange). false: exactly count also in a furnace, assembling machine or fuel slot, where up to a fifth less may go in otherwise, and in a gun turret, where an easy number is the rule. */ about?: boolean; /** Chests only: also an item nothing the chest feeds uses (feedsOther). */ mixed?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; /** The chest feeds something that is not on screen. */ note?: string; turrets?: { x: number; y: number; moved: number }[]; machines?: { x: number; y: number; moved: number }[] }>> {
+    if (e.name === 'locomotive') return { ok: false, reason: locoRefusal('fuelled'), moved: 0 };
     let before: number | undefined;
     this.startCost();
     try {
@@ -3326,6 +3328,7 @@ export class Player {
    * Returns what was gained.
    */
   async takeFrom(e: { name: string; position: Pos }, item?: string, opts: { /** With item: click only a slot of the output, never the input or fuel. */ outputOnly?: boolean; /** Exactly this many; 0 or omitted: all. */ count?: number; /** An easy number near count will do. */ about?: boolean } = {}): Promise<Result<{ taken: Record<string, number>; requested?: number; /** What stays in a body taken as a whole. */ left?: machines.BodyHolds; why?: string }>> {
+    if (e.name === 'locomotive') return { ok: false, reason: locoRefusal('emptied') };
     const bagged = async (): Promise<Map<string, number>> => sum(await this.carried());
     const inSlots = async () => sum((await this.ammoSlots()).map(([, name, count]) => ({ name, count })));
     let before: Map<string, number> | undefined;
@@ -3866,6 +3869,7 @@ export class Player {
    */
   async pickFromSlot(e: { name: string; position: Pos }, role: string, slot: number, n?: number):
     Promise<Result<{ item: string; count: number }>> {
+    if (e.name === 'locomotive') return { ok: false, reason: locoRefusal('emptied') };
     const c = await this.clearCursor();
     if (!c.ok) return c;
     const s = await this.slotOf(e, role, slot);
@@ -3994,6 +3998,7 @@ export class Player {
    */
   async putInSlot(e: { name: string; position: Pos }, role: string, slot: number, opts: { item?: string; n?: number; min?: number; until?: number; /** Skips the check of what a chest feeds: for what came out of it. */ mixed?: boolean } = {}):
     Promise<Result<{ item: string; count: number; note?: string }>> {
+    if (e.name === 'locomotive') return { ok: false, reason: locoRefusal('fuelled') };
     const { item, n, min } = opts;
     let held = (await this.self()).cursor;
     if (item) {
