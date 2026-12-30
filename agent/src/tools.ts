@@ -450,9 +450,19 @@ function facing(type: string, n: number | undefined): { direction?: string; carr
 const whyKey = (w: Why): string => (w.k === 'sink' ? 'wrong_chest' : 'stands');
 const itemCounts = (l: { name: string; count: number }[] = []): Record<string, number> => { const out: Record<string, number> = {}; for (const i of l) out[i.name] = (out[i.name] ?? 0) + i.count; return out; };
 
+/** What a burner takes, said where no_fuel is read: agents took a biochamber for a boiler and asked for coal. */
+const CHEMICAL_HINT = 'burns chemical fuel: coal, wood, solid-fuel, rocket-fuel; on Gleba also spoilage; not nutrients';
+const FUEL_HINTS: Record<string, string> = {
+  biochamber: 'fuel is nutrients only (not coal, not spoilage): craft nutrients-from-spoilage, then insert_into its fuel slot',
+  'captive-biter-spawner': 'fuel is bioflux only: insert_into its fuel slot',
+  ...Object.fromEntries(['boiler', 'heating-tower', 'burner-mining-drill', 'burner-inserter', 'stone-furnace', 'steel-furnace'].map((n) => [n, CHEMICAL_HINT])),
+};
+const fuelHint = (v: { name: string; status?: string }): { fuel_hint?: string } =>
+  v.status === 'no_fuel' && FUEL_HINTS[v.name] ? { fuel_hint: FUEL_HINTS[v.name] } : {};
+
 function hoveredOut(v: Hovered): Record<string, unknown> {
   // A silo: first whether a finished rocket stands in it, and with what.
-  const out: Record<string, unknown> = { ...(v.rocket ? { rocket: launchText(v.rocket.stage, itemCounts(v.rocket.cargo)) + (v.rocket.needs?.length ? `; the next part waits for ${v.rocket.needs.map((n) => `${n.count} ${n.name} (${liesText(n.lies)})`).join(', ')}` : '') } : {}), name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), ...(v.limit === undefined ? {} : { limit_open_slots: v.limit }), ...(v.filter ? { filter: filterText(v.type, v.filter, true) } : {}), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
+  const out: Record<string, unknown> = { ...(v.rocket ? { rocket: launchText(v.rocket.stage, itemCounts(v.rocket.cargo)) + (v.rocket.needs?.length ? `; the next part waits for ${v.rocket.needs.map((n) => `${n.count} ${n.name} (${liesText(n.lies)})`).join(', ')}` : '') } : {}), name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...fuelHint(v), ...(v.marked ? { marked_for_deconstruction: true } : {}), ...(v.limit === undefined ? {} : { limit_open_slots: v.limit }), ...(v.filter ? { filter: filterText(v.type, v.filter, true) } : {}), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
   for (const k of ['contents', 'fuel', 'ammo'] as const) {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
@@ -2118,7 +2128,7 @@ function openedOut(o: Opened): Record<string, unknown> {
     const f = first(s.items, 30);
     inventories[role] = { size: s.size, items: f.list, ...(f.omitted ? { omitted: f.omitted } : {}) };
   }
-  return { name: o.name, type: o.type, position: pos(o.position), status: o.status, recipe: o.recipe, progress: o.progress, ...(o.limit === undefined ? {} : { limit_open_slots: o.limit }), ...(o.filter ? { filter: openedFilterText(o.type, o.filter) } : {}), ...(o.rocket ? { rocket: siloRocket(o) } : {}), inventories };
+  return { name: o.name, type: o.type, position: pos(o.position), status: o.status, ...fuelHint(o), recipe: o.recipe, progress: o.progress, ...(o.limit === undefined ? {} : { limit_open_slots: o.limit }), ...(o.filter ? { filter: openedFilterText(o.type, o.filter) } : {}), ...(o.rocket ? { rocket: siloRocket(o) } : {}), inventories };
 }
 
 export const openEntity: Tool = changing({
@@ -2539,7 +2549,7 @@ export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
       try {
         const a = how === 'hover' ? await hoverAfter(h, i, before, moved) : { out: await windowAfter(h, i) };
         const v = a.out;
-        if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}), ...(v.holds ? { holds: v.holds, slots: v.slots } : {}), ...(v.module_slots ? { module_slots: v.module_slots } : {}), ...(a.note ? { note: a.note } : {}) } };
+        if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel_hint ? { fuel_hint: v.fuel_hint } : {}), ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}), ...(v.holds ? { holds: v.holds, slots: v.slots } : {}), ...(v.module_slots ? { module_slots: v.module_slots } : {}), ...(a.note ? { note: a.note } : {}) } };
       } catch { /* the change was made; the fact stays stale */ }
       movedByHand(h, tool.name, seenBefore, moved);
       return r;
