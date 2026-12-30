@@ -50,6 +50,13 @@ test('the planet line: only off nauvis, for a base playbook that is not loaded',
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the planet line names base and ground together, or the one not loaded', () => {
+  const real = { books: () => listPlaybooks(), loaded: () => [] as string[] };
+  assert.equal(planetBookLine('gleba', real), 'Playbooks gleba-base and gleba-ground are there: open_playbook them first');
+  assert.equal(planetBookLine('gleba', { ...real, loaded: () => ['gleba-base'] }), 'Playbook gleba-ground is there: open_playbook first');
+  assert.ok(fs.readFileSync(new URL('../../../playbooks/gleba-ground.md', import.meta.url), 'utf8').length < 2500);
+});
+
 test('it is the last default tool, and the loop does not cut a long playbook', async () => {
   assert.equal(defaultTools().specs().at(-1)!.name, 'open_playbook');
   const dir = books();

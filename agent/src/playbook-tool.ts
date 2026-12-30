@@ -31,9 +31,11 @@ export function openPlaybookTool(src: PlaybookSource = DEFAULT): Tool {
   };
 }
 
-/** The task message's line for a planet with a base playbook that is not in the prompt. */
+/** The task message's line for a planet's base and ground playbooks that are not in the prompt. */
 export function planetBookLine(surface: string, src: PlaybookSource): string | undefined {
-  const name = `${surface}-base`;
-  if (surface === 'nauvis' || src.loaded().includes(name) || !src.books().some((b) => b.name === name)) return undefined;
-  return `Playbook ${name} is there: open_playbook first`;
+  if (surface === 'nauvis') return undefined;
+  const loaded = src.loaded(), books = src.books().map((b) => b.name);
+  const names = [`${surface}-base`, `${surface}-ground`].filter((n) => books.includes(n) && !loaded.includes(n));
+  if (!names.length) return undefined;
+  return names.length === 1 ? `Playbook ${names[0]} is there: open_playbook first` : `Playbooks ${names.join(' and ')} are there: open_playbook them first`;
 }
