@@ -4154,9 +4154,18 @@
         {
           "id": "no-fuel-names-the-fuel-1",
           "title": "A machine shown with no_fuel names the fuel it takes and how to get it (biochamber: nutrients)",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "reviewing d206f814",
+          "loadable": true,
+          "loadableAt": "0cd228ecd048a358116dadeca94e273d2247000e"
+        },
+        {
+          "id": "gleba-loop-and-ship-facts-1",
+          "title": "Playbooks: Gleba closed loop as built (direct inserter, nutrient machine, landfill), ship schedule edit restarts the wait",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "add fuel hint next to no_fuel in look answer"
+          "note": "add gleba smallest loop and ship facts to two playbooks"
         }
       ]
     },
