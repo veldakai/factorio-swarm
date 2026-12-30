@@ -3667,10 +3667,11 @@ Working, proven on a lab copy (2.1.28, one locomotive at each end, ground rail).
 | action | what it does |
 |---|---|
 | `stop` | A train stop 2 tiles to the right of the rail, seen in the driving direction. Answers its name. |
-| `train` | Locomotive at x, y facing `heading`, cargo wagon 7 tiles behind, second locomotive 14 behind facing back; one stack of fuel into each locomotive. |
-| `schedule` | Loading stop with 'full cargo', unloading stop with 'empty cargo', switch to Automatic. Another schedule is cleared first. |
+| `train` | Locomotive at x, y facing `heading`, cargo wagon 7 tiles behind, second locomotive 14 behind facing back; one stack of fuel into each locomotive. A locomotive that then has none is refused. |
+| `schedule` | Loading stop with 'full cargo', unloading stop with 'empty cargo', switch to Automatic. Another schedule is cleared first: another agent's claim refuses that unless a reason is given, and the change goes on the board. |
 | `status` | The schedule, the switch and the state of the train, from the locomotive's window. |
 
+- `insert_into`, `take_from` and the slot tools refuse a locomotive and name this tool.
 - A train drives only the way a locomotive faces, so a line without curves needs a locomotive at
   each end.
 - At a stop the wagon's centre is 10 tiles short of the stop's rail position, along the driving

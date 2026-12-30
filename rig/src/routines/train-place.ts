@@ -123,7 +123,13 @@ async function put(h: TrainHands, item: string, at: Pos, heading: Heading | null
 async function onLoco(h: TrainHands, p: Pos): Promise<{ x: number; y: number } | Fail> {
   const me = await h.self();
   if (me.reach && Math.hypot(p.x - me.position.x, p.y - me.position.y) > me.reach.reach - 1) await h.walkTo(p, me.reach.reach - 2);
-  const hover = await h.hover(p);
+  let hover = await h.hover(p);
+  // Measured on 2.1.28: just after the bag window closes with an item in the hand, the game may still have the rail under the locomotive
+  // selected; 300 ms later it has the locomotive.
+  for (let i = 0; i < 3 && hover.ok && hover.selected?.name !== 'locomotive'; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    hover = await h.hover(p);
+  }
   if (!hover.ok) return { ok: false, reason: hover.reason };
   if (hover.selected?.name !== 'locomotive') return { ok: false, reason: `the pointer is on ${hover.selected?.name ?? 'nothing'}, not the locomotive at ${p.x}, ${p.y}` };
   return hover.screen;
@@ -140,8 +146,13 @@ async function fuelUp(h: TrainHands, p: Pos, fuel: string): Promise<number | Fai
   const screen = await onLoco(h, p);
   if ('ok' in screen) return screen;
   await h.ctrlClick(screen);
-  await new Promise((r) => setTimeout(r, 300));
-  const moved = before - (await count(h, fuel));
+  // The bag shows it a few ticks late: wait for the count to drop, at most 1.5 s.
+  let left = before;
+  for (const end = Date.now() + 1500; left === before && Date.now() < end; ) {
+    await new Promise((r) => setTimeout(r, 100));
+    left = await count(h, fuel);
+  }
+  const moved = before - left;
   await h.clearCursor();
   return moved;
 }
