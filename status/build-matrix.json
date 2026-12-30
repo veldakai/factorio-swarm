@@ -4118,9 +4118,18 @@
         {
           "id": "gleba-start-chain-playbook-1",
           "title": "Gleba playbook: start chain (nutrients by hand, seeds from processing, seed and soil must match), artillery first",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "playbook table When it stands and two corrections",
+          "loadable": true,
+          "loadableAt": "d0a680e965c34f3f353bea69a9ab3208ca714e43"
+        },
+        {
+          "id": "tower-take-insert-1",
+          "title": "take_from and insert_into work on an agricultural tower (harvest out, seeds in)",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "playbook table When it stands and two corrections"
+          "note": "tower inventory roles and seed check; lab smoke next"
         }
       ]
     },
