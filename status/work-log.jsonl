@@ -2389,3 +2389,5 @@
 {"at":"2026-12-30T06:28:11.875Z","item":"gleba-soil-and-landfill-facts-1","phase":"blocked","note":"playbook committed on branch; gleba-playbook.test.ts cases 'nothing on the cell' and 'end of the belt' read the removed fast-inserter table: needs a test edit outside brief"}
 {"at":"2026-12-30T06:28:44.311Z","item":"gleba-soil-and-landfill-facts-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"new small playbook gleba-ground"}
 {"at":"2026-12-30T07:08:51.111Z","item":"belt-look-says-how-full-1","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"word belt looks as per tile fill"}
+{"at":"2026-12-30T07:17:24.260Z","item":"belt-look-says-how-full-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing the belt fill wording"}
+{"at":"2026-12-30T07:19:21.019Z","item":"belt-look-says-how-full-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fix: belt wording claims no more than the read; known list too"}

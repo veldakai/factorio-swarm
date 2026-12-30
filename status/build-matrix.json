@@ -4210,7 +4210,7 @@
           "title": "Looking at a belt says how full it is in words an agent can compare (packed, part, empty), not a raw count",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "word belt looks as per tile fill"
+          "note": "review fix: belt wording claims no more than the read; known list too"
         }
       ]
     },
