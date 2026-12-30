@@ -4190,9 +4190,18 @@
         {
           "id": "schedule-replace-says-lost-1",
           "title": "Replacing a ship's schedule says which stops and waits are lost and tells the team on the board",
+          "state": "done",
+          "changed": "2026-12-30",
+          "note": "reviewing f091b5e3",
+          "loadable": true,
+          "loadableAt": "14cd91030cbe42cd6e7b47c12b963b6ab08b9f52"
+        },
+        {
+          "id": "gleba-soil-and-landfill-facts-1",
+          "title": "Gleba playbook: soil caps the trees, landfill is the first import, what burns nutrients",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "platform_go: name dropped stops, post board line"
+          "note": "new small playbook gleba-ground"
         }
       ]
     },
