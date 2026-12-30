@@ -2550,6 +2550,11 @@ export class Player {
     this.startCost();
     try {
       before = await this.have(item);
+      // A tower takes seeds (and modules): anything else is refused before the hand or a window is touched.
+      if (e.name === machines.TOWER && !isModule(item)) {
+        const seeds = await machines.readSeeds(this.bridge);
+        if (!seeds.includes(item)) return { ok: false, reason: `an agricultural tower takes only seeds (${seeds.join(', ')}), not ${item}`, moved: 0 };
+      }
       // A gun turret holding another kind: the exchange is loadTurrets' work, also without a count.
       if (count === undefined && e.name === 'gun-turret' && !opts.also?.length && MAGAZINES.includes(item)) {
         const r = await this.inReach(e);
@@ -3095,6 +3100,11 @@ export class Player {
             const same = items.filter((i) => i.name === item).map((i) => i.slot);
             const empty = Array.from({ length: inv.contents.size }, (_, k) => k + 1).filter((k) => !items.some((i) => i.slot === k));
             where = { role: 'contents', slots: [...same, ...empty.slice(0, 1)] };
+          } else if (inv.input && o.opened.type === machines.TOWER) {
+            const items = inv.input.items;
+            const same = items.filter((i) => i.name === item).map((i) => i.slot);
+            const empty = Array.from({ length: inv.input.size }, (_, k) => k + 1).filter((k) => !items.some((i) => i.slot === k));
+            where = { role: 'input', slots: [...same, ...empty.slice(0, 1)] };
           } else if (inv.fuel && pr.fuel) where = { role: 'fuel', slots: [1] };
           else if (inv.input && /furnace/.test(e.name)) where = { role: 'input', slots: [1] };
           else if (inv.input && (o.opened.type === 'assembling-machine' || o.opened.type === 'rocket-silo') && o.opened.recipe) {
@@ -3835,7 +3845,7 @@ export class Player {
     if (!o.ok) return o;
     const inv = o.opened.inventories[role];
     if (role === 'modules' && !inv?.size) return { ok: false, reason: `${e.name} has no module slots` };
-    if (!inv) return { ok: false, reason: `${e.name} has no ${role} inventory` };
+    if (!inv) return { ok: false, reason: `${e.name} has no ${role} inventory${e.name === machines.TOWER ? ' (a tower has input, its seeds, and output, its harvest)' : ''}` };
     if (role === 'modules' && o.opened.type === 'assembling-machine' && !o.opened.recipe) return { ok: false, reason: 'it has no recipe yet, so its window shows no slots: set_recipe first' };
     const slots = role === 'cargo' ? Math.max(inv.size + 1, 10) : inv.size; // a rocket's cargo has the size of its stacks, its window shows free slots after them
     if (slot < 1 || slot > slots) return { ok: false, reason: `slot ${slot} outside 1..${slots}` };

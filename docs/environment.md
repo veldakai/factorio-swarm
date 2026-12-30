@@ -329,7 +329,7 @@ The layer agents are built on lives in `rig/src`:
 | `build.ts` | Building by hand, working on top of `player.ts`: directions and fluid-connection geometry from the client's prototype data (`protos`, `connections`, `joinTo`), the green or red ghost (`canPlace`, names what is in the way), `shoreSpots` (valid offshore pump spots on charted shore), `layBelt` (drag a belt run), `placeInserter` (arm read back), `inserterEnds`, `dropOf` |
 | `routines/power.ts` | `power`: pump, boiler, engine, poles and fuel for a consumer (see [routines.md](routines.md)) |
 | `module-slots.ts` | `readModuleGroups(box)`: module slots and empty ones by kind of machine on screen; `readModuleFit`: whether a module may go into a machine (allowed effects of the machine and its recipe), and the words for it |
-| `machines.ts` | `readOpened`: inventories by role (contents, fuel, input, output, modules, burnt), recipe, status and progress of the entity whose GUI is open; `ENTITY_GUI_LAYOUTS` (slot positions: wooden and iron chest, stone furnace) |
+| `machines.ts` | `readOpened`: inventories by role (contents, fuel, input, output, modules, burnt; an agricultural tower: input = seeds, output = harvest), recipe, status and progress of the entity whose GUI is open; `ENTITY_GUI_LAYOUTS` (slot positions: wooden and iron chest, stone furnace) |
 | `research.ts` | The research screen (T): `lookResearchScreen`, `startResearch` (search by the name the screen shows, `TECH_SHOWN_NAMES` in `shown-names.ts`; click, Start research), `feedLab`; `RESEARCH_LAYOUTS` |
 | `recipes.ts` | `setRecipe`: assembling machine window, recipe picker, search, click; `PICKER_LAYOUTS` |
 | `keys.ts` | Default Factorio key bindings as SDL key names |

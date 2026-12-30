@@ -41,6 +41,8 @@ const ROLES = `local ROLES = {
   roboport = {[defines.inventory.roboport_robot] = 'robots', [defines.inventory.roboport_material] = 'repair'}, -- the robot slots, then the repair pack slots
   beacon = {[defines.inventory.beacon_modules] = 'modules'},
   boiler = {[1] = 'fuel', [6] = 'burnt'}, inserter = {[1] = 'fuel', [6] = 'burnt'},
+  ['agricultural-tower'] = {[defines.inventory.agricultural_tower_input] = 'input', [defines.inventory.agricultural_tower_output] = 'output',
+    [defines.inventory.agricultural_tower_modules] = 'modules'}, -- input: the seeds; output: the harvest
   ['character-corpse'] = {[1] = 'contents'}, -- a dead player's body: as many slots as its things took
   car = {[1] = 'fuel', [2] = 'contents', [3] = 'ammo', [4] = 'trash', [6] = 'burnt'}, -- the tank too; contents is the trunk
 }`;
@@ -107,6 +109,14 @@ export async function readOpened(b: Bridge, player: string): Promise<Opened | nu
   if (r.progress === '\0') r.progress = null;
   for (const s of Object.values(r.inventories) as Slots[]) if (!Array.isArray(s.items)) s.items = [];
   return r;
+}
+
+export const TOWER = 'agricultural-tower';
+
+/** The items an agricultural tower plants, as its seed slots' tooltip says: every item that grows into a plant. */
+export async function readSeeds(b: Bridge): Promise<string[]> {
+  const r: { names: string[] } = await query(b, `local n = {} for name, p in pairs(prototypes.item) do if p.plant_result then n[#n+1] = name end end table.sort(n) return helpers.table_to_json{names = n}`, {});
+  return Array.isArray(r.names) ? r.names : [];
 }
 
 /**
