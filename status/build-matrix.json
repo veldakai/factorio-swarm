@@ -3792,7 +3792,7 @@
           "title": "fix_power on a grid without steam (solar and accumulators, Fulgora lightning): reads the network instead of asking for a steam engine",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "fix_power names non-steam grid causes"
+          "note": "review fixes: decide steam vs non-steam by the machine's electric network"
         }
       ]
     },
@@ -4252,6 +4252,13 @@
           "state": "done",
           "changed": "2026-12-30",
           "note": "finding why an injected click does not use a held capsule"
+        },
+        {
+          "id": "fuel-locomotive-1",
+          "title": "Fuel a standing locomotive by hand: insert_into works on both locomotives of a train",
+          "state": "doing",
+          "changed": "2026-12-30",
+          "note": "finding the locomotive fuel refusal"
         }
       ]
     },
