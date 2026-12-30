@@ -2037,6 +2037,7 @@ remote view. A silo with its box on ([silo_auto](#silo_auto)) then sends it up b
 | `item` | empty: only look |
 | `count` | how many the hub shall hold; 0 takes the request away |
 | `from` | the planet it comes from; needed for a new request |
+| `move` | default false; `true` moves an item's request to another planet |
 | `smallest_load` | the least a rocket starts with when the chests hold no full load. 0: the tool chooses a third of a load, or the count when it is smaller, but nothing under a tenth, and says so. A full load: only full rockets |
 
 The answer has every request with what is in the hub and on the way, the free slots, and in `next` the first thing that keeps
@@ -2057,7 +2058,7 @@ loads as room frees up (unit tested only).
 | Time | 1000 coal by ten robots without research, one roboport: 27 minutes. Each carries one piece; a rocket takes 150 s to build |
 | Planet named | nothing comes over any other planet, also from a silo with its box on and the goods beside it |
 | No planet | every planet fills the hub up, and the pad there gets nothing. So the tool asks for one |
-| Same item twice | the window refuses it; the tool changes the planet of the request there is |
+| Same item twice | a hub keeps one request per item. Asking from another planet than the one it is requested from is refused, with the call that moves it (`move` true). Moving means the ship no longer keeps the item at the old planet, and that planet's landing pad may take it |
 | List of planets | a new request starts with nauvis. A click on another planet closes the list within 10 ms; on the one already chosen it does nothing, and the next click only closes the list. So the tool closes it by its cross |
 | Slow client | works with frames of 150 ms: a new request then takes 10 to 19 s instead of 4 |
 | Ghosts and repairs | the hub requests these by itself (50 repair-pack), so a stop `until requests_satisfied` may never end. Wait for `item` and `count` |
