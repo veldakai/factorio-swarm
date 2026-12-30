@@ -159,6 +159,30 @@ test('replace_schedule is in the schema and handed on only when it is true', asy
   assert.deepEqual(got.map((o) => o.replaceSchedule), [true, true, undefined, undefined]);
 });
 
+test('replaced stops are one board line with ship, stops and loss; none without them; a failed post is said', async (tc) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'order-'));
+  tc.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const board = new Board(dir), memory = new Memory();
+  useNests(memory, board, 'mira');
+  const h = { looks: { memory, changed: () => {} } } as never;
+  let replaced: object | undefined = { stops: ['vulcanus', 'nauvis'], lost: ['stop gleba is dropped', 'vulcanus calcite ≥ 600 would be removed'] };
+  const t = goTool(undefined, (async () => ({ ok: true, platform: 'Rex', replaced })) as never);
+  const input = { platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 0, dry_run: false, go_anyway: false, replace_schedule: true };
+  const lines = async () => (await board.list('kit')).messages.map((m) => m.text);
+  const r = await t.run(h, input) as { replaced?: unknown; note?: string };
+  assert.equal(r.replaced, undefined);
+  assert.equal(r.note, undefined);
+  assert.deepEqual(await lines(), ['mira replaced the schedule of Rex: stop gleba is dropped; vulcanus calcite ≥ 600 removed. New stops: vulcanus, nauvis']);
+  replaced = undefined;
+  await t.run(h, input);
+  assert.equal((await lines()).length, 1);
+  replaced = { stops: ['nauvis'], lost: ['stop gleba is dropped'] };
+  board.message = async () => { throw new Error('board locked'); };
+  const failed = await t.run(h, input) as { ok: boolean; note?: string };
+  assert.equal(failed.ok, true);
+  assert.match(failed.note!, /board line about the replaced schedule was not posted \(board locked\)/);
+});
+
 test('turn_round is handed on only when it is true; a call without it is valid; its text names the cost, and go_anyway turns nothing', async (tc) => {
   const hands = await handsUnder(tc, 'Use go_anyway.');
   const got: { turnRound?: boolean }[] = [], t = goTool(undefined, (async (_h: unknown, o: { turnRound?: boolean }) => { got.push(o); return { ok: true }; }) as never);

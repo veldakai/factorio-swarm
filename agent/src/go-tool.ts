@@ -7,6 +7,9 @@ import { markShip, readLaunches } from './launch-record.ts';
 import { nestTeam } from './losses-nests.ts';
 import type { Board } from './board.ts';
 
+/** The team's one line on a schedule that replace_schedule wrote over. What went comes first: the board cuts a long line. */
+const replacedLine = (who: string, ship: string, t: { stops: string[]; lost: string[] }, ok: boolean): string =>
+  `${who} replaced the schedule of ${ship}: ${t.lost.map((l) => l.replace('would be ', '').replace('would become', 'now')).join('; ')}. New stops: ${t.stops.join(', ')}${ok ? '' : '. The call did not end ok, look with dry_run'}`;
 const FORM = '{"planet": "vulcanus", "item": "plastic-bar", "count": 2000}';
 const unjson = (v: unknown): unknown => {
   if (typeof v !== 'string') return v;
@@ -99,6 +102,13 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       if (board?.untuneShip && wrote && r.platform) {
         try { await board.untuneShip(r.platform); }
         catch (e) { r.note = [r.note, `the mark of the ship_wait change could not be cleared (${(e as Error).message}): call again with replace_schedule true when stops are refused`].filter(Boolean).join('. '); }
+      }
+      const taken = r.replaced;
+      delete r.replaced;
+      const team = h.looks.memory && nestTeam(h.looks.memory);
+      if (taken && team) {
+        try { await (team.board as unknown as Board).message(team.agent, 'all', replacedLine(team.agent, r.platform ?? 'the ship', taken, r.ok)); }
+        catch (e) { r.note = [r.note, `the board line about the replaced schedule was not posted (${(e as Error).message}): tell the team yourself`].filter(Boolean).join('. '); }
       }
       if (r.platform && (started || r.state)) {
         try { markShip(h, r.platform, started ? undefined : r.at); }

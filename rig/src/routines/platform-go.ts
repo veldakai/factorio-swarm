@@ -21,7 +21,7 @@ import { COMPARE, CONDITION_ROWS, scheduleWindow } from './schedule-window.ts';
 import { pickSignal, takeWire } from './wire.ts';
 import type { Player } from '../player.ts';
 
-export const PLATFORM_GO = { name: 'platform_go', version: 19 } as const;
+export const PLATFORM_GO = { name: 'platform_go', version: 20 } as const;
 /** A plan with facts and latest times over both planets is some 15 conditions, 3 s each, twice that on a loaded machine. */
 export const GO_SECONDS = 180;
 /** A turret with fewer magazines than this keeps the platform from departing. */
@@ -151,7 +151,7 @@ export function notAboard(launched: Launched[], platform: string, at: string, ti
   return Object.entries(sent).filter(([n, k]) => !USED_UP.test(n) && n !== FOUNDATION && !(plates && n === PLATE) && (stock[n] ?? 0) < k).map(([n, k]) => `${stock[n] ?? 0} of ${k} ${n}`);
 }
 export type GoResult = ViewResult & {
-  line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean; /** Set when tuned wait conditions were written over (the tool drops the mark of them). */ schedule_written?: boolean; /** Set when the launched cargo was looked for in the hub in this call. */ cargo_checked?: boolean;
+  line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean; /** Set when tuned wait conditions were written over (the tool drops the mark of them). */ schedule_written?: boolean; /** Set when replace_schedule took stops or tuned waits from the plan: the new stops and what went (the tool posts it). */ replaced?: { stops: string[]; lost: string[] }; /** Set when the launched cargo was looked for in the hub in this call. */ cargo_checked?: boolean;
   fuel?: number; oxidizer?: number; thrusters?: Ready['thrusters']; turrets?: Ready['turrets']; hub_magazines?: number; /** With start true: what the hub holds, without the ship's critical spares. */ hub_cargo?: Record<string, number>; /** What the hub must hold to leave where it is, as used in this call. */ min_magazines?: number;
   /** The ready layout this ship is, when it is one. */ layout?: string;
   damaged?: string[]; /** What is missing or broken; line, note and reason say whether it holds the platform. */ not_ready?: string[]; note?: string;
@@ -586,10 +586,16 @@ const NEXT: Record<Asked, string> = {
   send: `The plan stands; to send the ship off with go_anyway ${AGAIN_REPLACING}`,
 };
 /** What was tuned, by whom and when (UTC), and what the stops of a call would take from it. */
-const tunedWords = (who: Tuned, loss: string[]): string =>
-  `${who.by} tuned this ship's wait conditions with ship_wait at ${new Date(who.at).toISOString().slice(11, 16)} UTC; these stops would replace them: ${loss.slice(0, 4).join('; ')}${loss.length > 4 ? `; and ${loss.length - 4} more` : ''}`;
+const tunedWords = (who: Tuned, loss: string[], dropped: string[] = []): string => {
+  // Dropped stops are all named; of the conditions four, those of stops that stay first, or a dropped stop's would push them out.
+  const gone = (l: string): number => Number(dropped.includes(l.split(' ')[0]!)), rest = [...loss].sort((a, b) => gone(a) - gone(b));
+  return `these stops would replace tuned wait conditions: ${[...droppedWords(dropped), ...rest.slice(0, 4)].join('; ')}${rest.length > 4 ? `; and ${rest.length - 4} more` : ''} (${who.by} tuned them with ship_wait at ${new Date(who.at).toISOString().slice(11, 16)} UTC)`;
+};
 /** The answer to stops over wait conditions that were tuned with ship_wait. */
-export const lossRefusal = (who: Tuned, loss: string[], asked: Asked = 'anew'): string => `${tunedWords(who, loss)}. ${NEXT[asked]}`;
+export const lossRefusal = (who: Tuned, loss: string[], asked: Asked = 'anew', dropped: string[] = []): string => `${tunedWords(who, loss, dropped)}. ${NEXT[asked]}`;
+/** The planets of the plan in force that no stop of the new one names. */
+export const droppedStops = (now: { planet: string }[], stops: { planet: string }[]): string[] => [...new Set(now.map((s) => s.planet))].filter((p) => !stops.some((s) => s.planet === p));
+const droppedWords = (dropped: string[]): string[] => dropped.map((p) => `stop ${p} is dropped`);
 /** Whether the stops of a call are the plan that stands: the same planets in the same round, with no wait or cargo that is not in it already. */
 export function standsAs(asked: Stop[], plan: { planet: string; conditions: Condition[] }[]): boolean {
   return asked.length === plan.length && plan.some((_, k) => asked.every((a, j) => {
@@ -1266,14 +1272,22 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (!o.start) return 'pause';
       return o.goAnyway && now.at !== null && o.stops![0]!.planet !== now.at ? 'send' : 'stands';
     };
-    let loss: string[] = [];
+    let loss: string[] = [], dropped: string[] = [];
+    /** The stops this call's plan would no longer have; after a stopped call, of the plan the ship had before it. */
+    const drops = (): string[] => (known || cut?.call === call || !flies || o.hold || !stops.length ? [] : droppedStops(before.stops.length ? before.stops : s.stops, place ?? stops));
+    /** For the tool's line on the team board: what replace_schedule took. */
+    const taken = (): void => {
+      const lost = [...droppedWords(dropped), ...loss];
+      if (o.replaceSchedule && lost.length) res.replaced = { stops: (o.hold ? s.stops : place ?? stops).map((x) => x.planet), lost };
+    };
     const keep = async (): Promise<void> => {
       loss = await loses();
-      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss, askedFor())}`);
+      if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss, askedFor(), drops())}`);
     };
     const replacedWords = (loss: string[]): string => (loss.length ? `replace_schedule changes these wait conditions: ${loss.join('; ')}` : '');
     if (o.dryRun || (!stops.length && !o.hold)) {
       loss = await loses(); // a look refuses nothing: it says what a real call would meet
+      dropped = drops();
       const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(now.at, leaves ? 'here' : s.automatic && now.at === null ? 'next' : '');
       const goesOn = (held: string[]): boolean => (waitsThere(s, now.at, need) && planHolds(s, ready.hub_magazines, need) && onlyHub(ready, now.at, held, stop)) || waitsFuel(ready, now.at, held, place?.[0]);
       const loose = flies && !asked.length ? say(unsafePlan(s, need, now.at), byClock(s, need, now.at)) : '';
@@ -1287,7 +1301,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       res.next = planned ? say(finish, elsewhere) : !flies ? say('this platform cannot fly', elsewhere) : say(blind, unknown && ship ? `${unknown}; ${gambleOnly}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
       const short = here && s.automatic && stop.item && (stock[stop.item] ?? 0) < stop.count! ? stop.item : '', asks = short && await readShip(h), why = asks ? whyWaits(asks, short) : '';
       if (why) res.note = say(res.note ?? '', why);
-      if (loss.length) res.note = say(res.note ?? '', o.replaceSchedule ? replacedWords(loss) : `without replace_schedule true a real call of this is refused: ${tunedWords(tuned!, loss)}`);
+      const refusedToo = loss.length > 0 && !o.replaceSchedule;
+      if (!refusedToo) res.note = say(res.note ?? '', ...droppedWords(dropped), replacedWords(loss)) || undefined;
+      else res.note = say(res.note ?? '', `without replace_schedule true a real call of this is refused: ${tunedWords(tuned!, loss, dropped)}`);
       if (now.at !== null && s.automatic) res.note = say(res.note ?? '', hangs(now) ? 'the game shows no schedule: the plan was touched while a rocket was loaded for the ship or on its way up, and does not go on by itself. ' + (groups && below.load && wasEmptied(groups.key) ? AGAIN(s.stops.find((x) => x.planet !== now.at)?.planet) : 'The same stops with start true start it') : '') || undefined;
       res.ok = true;
       return;
@@ -1298,6 +1314,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       await keep();
       await holdHere(now, s, given[0], given.length, stock, ready.hub_magazines, o.minMagazines || undefined, groups?.key ?? '', cut);
       if (loss.length) res.note = say(res.note ?? '', replacedWords(loss));
+      if (s.stops.length > 1) taken();
       return;
     }
     if (unknown && ship && !gamble && !(o.start === false && first.every((p) => s.stops.some((x) => x.planet === p)))) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}; ${gambleOnly}`);
@@ -1339,6 +1356,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     // Written before the first click, for whoever repeats a call that is stopped now: that it was paused, and where it flew.
     if (groups && (!known || !s.automatic)) pausedFor(groups.key, { on: o.start === true, ...(heads ? { to: heads } : {}), ...stood(s, now.at, cut) });
     if (tuned && !known) res.schedule_written = true;
+    dropped = drops();
+    if (!known) taken();
     if (!known && ((place && here) || (((arrived && here) || circle) && !broken))) s = await changeHere(i, place ?? stops, places);
     else if (!known) {
       const all = place ?? stops;
@@ -1374,7 +1393,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const guns = there ? gunsUse(ready.hub_magazines, over!, need, true, s.stops[s.current - 1]?.sinks) : s.stops.length < 2 ? '' : say(...new Set(s.stops.filter((x) => safeStop(x, need)).map((x) => gunsUse(0, x.planet, need, false))));
     const atNow = place && s.stops[s.current - 1], keeps = atNow && !home && here && !sameStop(own(atNow), wants!) ? `over ${over} it goes on waiting for all its plan named there before (${planText([atNow]).slice(3)}); ${cutOff ? `${HOME} as the first stop` : `go_anyway true sends it off (another planet than ${HOME} only with fluids and vital parts in order)${MAY}`}` : '';
     const left = s.stops.length > 1 && s.stops.some((x) => x.planet === HOME && x.fluid !== undefined) ? unawaited(requests) : [], leaves = left.length ? `over ${HOME} its plan does not wait for these requests: ${left.join(', ')}` : '';
-    const note = say(stays ? `over ${over} it waits by its plan${over === HOME && made ? `: ${made}` : ''}` : go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', slowed, replaced, go ? thin : '', unknown, spares, guns, loadWords(asked, given, s.stops, need), little, keeps, leaves, arrived && f.at !== null && stops.length > 1 ? `${known ? 'the ship was paused' : `the plan in force was another (${old}): this one is set`}, and over ${f.at} the ship leaves when its ${known ? '' : 'new '}wait holds. To send it off now: ${sendOff(stops[1].planet)}` : '', cargo, latestWords(s.stops, need), stayNote(s.stops, need), shortWords(s.stops, need, asked), unwired(s, known), unsafePlan(s, need, f.at), byClock(s, need, f.at), replacedWords(loss));
+    const note = say(stays ? `over ${over} it waits by its plan${over === HOME && made ? `: ${made}` : ''}` : go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', slowed, replaced, go ? thin : '', unknown, spares, guns, loadWords(asked, given, s.stops, need), little, keeps, leaves, arrived && f.at !== null && stops.length > 1 ? `${known ? 'the ship was paused' : `the plan in force was another (${old}): this one is set`}, and over ${f.at} the ship leaves when its ${known ? '' : 'new '}wait holds. To send it off now: ${sendOff(stops[1].planet)}` : '', cargo, latestWords(s.stops, need), stayNote(s.stops, need), shortWords(s.stops, need, asked), unwired(s, known), unsafePlan(s, need, f.at), byClock(s, need, f.at), ...droppedWords(dropped), replacedWords(loss));
     if (note) res.note = note;
     if (o.start && !go) {
       const fewer = held.some((x) => hubShort(ready, over, need).includes(x)) ? '; min_magazines under that needs go_anyway' : '';

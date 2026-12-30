@@ -2020,8 +2020,8 @@ test('the real schedules: what platform_go would have taken from the tuned one i
     `nauvis ${MAG} ≥ 400 would become 841`, `nauvis ${MAG} ≥ 300 would become 841`, 'nauvis tungsten-plate = 0 would be removed',
   ]);
   const said = lossRefusal(WHO, loss);
-  assert.equal(said, `mira tuned this ship's wait conditions with ship_wait at 14:53 UTC; these stops would replace them: ${loss.slice(0, 4).join('; ')}; and ${loss.length - 4} more. To fly these stops instead, send the same call with replace_schedule true (your tuned waits are then written anew by the tool)`);
-  assert.match(lossRefusal(WHO, loss, 'stands'), /more\. The plan stands; to change one wait use ship_wait action set with stop, group, item and value \(action look numbers them\)$/);
+  assert.equal(said, `these stops would replace tuned wait conditions: ${loss.slice(0, 4).join('; ')}; and ${loss.length - 4} more (mira tuned them with ship_wait at 14:53 UTC). To fly these stops instead, send the same call with replace_schedule true (your tuned waits are then written anew by the tool)`);
+  assert.match(lossRefusal(WHO, loss, 'stands'), /more \(mira tuned them with ship_wait at 14:53 UTC\)\. The plan stands; to change one wait use ship_wait action set with stop, group, item and value \(action look numbers them\)$/);
   assert.doesNotMatch(lossRefusal(WHO, loss, 'stands'), /replace_schedule/);
   assert.ok(said.length < 600);
 });
@@ -2083,7 +2083,7 @@ test('a tuned ship: stops are refused before anything changes, replace_schedule 
   {
     const f = ship(), r = await platformGo(f.h, { stops: STOPS, start: true, goAnyway: true, tuned });
     assert.equal(r.ok, false);
-    assert.match(r.reason!, /^nothing was changed: mira tuned this ship's wait conditions with ship_wait at 14:53 UTC; these stops would replace them: vulcanus firearm-magazine ≥ 3000 /);
+    assert.match(r.reason!, /^nothing was changed: these stops would replace tuned wait conditions: vulcanus firearm-magazine ≥ 3000 /);
     assert.equal(r.schedule_written, undefined);
     assert.deepEqual(f.s.history, []);
     assert.deepEqual(f.s.stops, TUNED);
@@ -2103,8 +2103,35 @@ test('a dry run of new stops over tuned conditions is answered, changes nothing 
   assert.deepEqual(f.s.history, []);
   assert.deepEqual(f.s.stops, TUNED);
   assert.ok(r.min_magazines);
-  assert.match(r.note!, /without replace_schedule true a real call of this is refused: mira tuned this ship's wait conditions with ship_wait at 14:53 UTC; these stops would replace them: vulcanus /);
+  assert.match(r.note!, /without replace_schedule true a real call of this is refused: these stops would replace tuned wait conditions: vulcanus /);
   ended(f);
+});
+
+const DROPPING = [TUNED[0]!, { planet: 'gleba', conditions: [at(300)] }, TUNED[1]!];
+const three = () => fake({ stops: structuredClone(DROPPING) as never, at: 'vulcanus' });
+
+test('a dry run that drops a stop names it, ahead of the conditions', async () => {
+  const r = await platformGo(three().h, { stops: STOPS, start: true, goAnyway: true, tuned, dryRun: true });
+  assert.match(r.note!, /real call of this is refused: these stops would replace tuned wait conditions: stop gleba is dropped; /);
+  assert.equal(r.replaced, undefined);
+  const untuned = await platformGo(three().h, { stops: STOPS, start: true, goAnyway: true, dryRun: true });
+  assert.match(untuned.note!, /stop gleba is dropped/);
+});
+
+test('the refusal and a real call name the dropped stop; only replace_schedule hands on a board line', async () => {
+  const call: GoOptions = { stops: STOPS, start: true, goAnyway: true, tuned };
+  assert.match((await platformGo(three().h, call)).reason!, /^nothing was changed: these stops would replace tuned wait conditions: stop gleba is dropped; /);
+  const r = await platformGo(three().h, { ...call, replaceSchedule: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.note!, /stop gleba is dropped/);
+  assert.deepEqual(r.replaced!.stops.toSorted(), ['nauvis', 'vulcanus']);
+  assert.equal(r.replaced!.lost[0], 'stop gleba is dropped');
+});
+
+test('replace_schedule that drops nothing and changes no tuned wait hands on no board line', async () => {
+  const f = ship(), r = await platformGo(f.h, { stops: STOPS, start: true, goAnyway: true, replaceSchedule: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.replaced, undefined);
 });
 
 test('a stopped call is finished by the same stops only: any others are still refused over tuned conditions', async () => {
@@ -2114,7 +2141,7 @@ test('a stopped call is finished by the same stops only: any others are still re
   await stoppedAt(f, call, n, 'chat');
   assert.equal(f.s.automatic, false);
   const left = structuredClone(f.s.stops), other = await platformGo(f.h, { ...call, replaceSchedule: false, stops: [{ ...STOPS[0], wait_seconds: 900 }, STOPS[1]] });
-  assert.match(other.reason!, /^nothing was changed: mira tuned/);
+  assert.match(other.reason!, /^nothing was changed: these stops would replace tuned wait conditions: /);
   assert.deepEqual(f.s.stops, left);
   const same = await platformGo(f.h, { ...call, replaceSchedule: false });
   assert.equal(same.ok, true, same.reason);
@@ -2137,7 +2164,7 @@ test('a stopped hold does not let the same stops without hold past the guard', a
     const f = make(91_001 + k);
     await stoppedAt(f, hold, n, 'chat');
     const left = structuredClone(f.s.stops), r = await platformGo(f.h, { ...hold, hold: false, replaceSchedule: false });
-    assert.match(r.reason ?? '', /^nothing was changed: mira tuned/, `stopped at input ${n}`);
+    assert.match(r.reason ?? '', /^nothing was changed: these stops would replace tuned wait conditions: /, `stopped at input ${n}`);
     assert.deepEqual(f.s.stops, left);
   }
 });
