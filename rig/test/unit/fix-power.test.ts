@@ -19,7 +19,7 @@ type Pole = XY & { name?: string };
 const kindOf = (p: Pole) => KIND[p.name ?? 'small-electric-pole']!;
 const DRILL = { name: 'electric-mining-drill', position: P(79.5, -12.5) };
 
-function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boolean; bag?: Record<string, number>; engine?: boolean; low?: boolean; blocked?: (p: XY) => boolean; claimed?: boolean; /** The engine is not joined to the boiler. */ loose?: boolean; boiler?: boolean; over?: Record<string, unknown>; surface?: string; /** What makes the steam on the engine's pipe, when not the boiler. */ pipe?: unknown[]; /** A second engine that works. */ second?: boolean; /** Poles of other kinds beside those of poles. */ large?: Pole[] } = {}) {
+function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boolean; bag?: Record<string, number>; engine?: boolean; low?: boolean; blocked?: (p: XY) => boolean; claimed?: boolean; /** The engine is not joined to the boiler. */ loose?: boolean; boiler?: boolean; over?: Record<string, unknown>; surface?: string; /** What makes the steam on the engine's pipe, when not the boiler. */ pipe?: unknown[]; /** The first pole's line has power without an engine. */ fed?: boolean; /** A second engine that works. */ second?: boolean; /** Poles of other kinds beside those of poles. */ large?: Pole[] } = {}) {
   const st = { pos: P(70, -10), poles: [...(o.poles ?? [...WEST, ...EAST]).map(([x, y]) => P(x, y)), ...(o.large ?? [])] as Pole[], coal: o.coal ?? 5, bag: { 'small-electric-pole': 5, ...(o.bag ?? {}) } as Record<string, number>,
     selected: null as null | { name: string; position: XY }, log: [] as string[], maps: [] as any[], boxes: [] as any[], releases: 0 };
   const drill = { ...DRILL, position: o.drill ?? DRILL.position };
@@ -31,7 +31,7 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
   };
   const netOf = (p: XY, hx: number, hy = hx) => { const ids = lineOf(); const k = st.poles.findIndex((q) => Math.abs(q.x - p.x) < kindOf(q)[1] + hx && Math.abs(q.y - p.y) < kindOf(q)[1] + hy); return k < 0 ? undefined : ids[k]; };
   const steam = () => st.coal > 0 && o.water !== false && !o.loose;
-  const status = () => { const n = netOf(drill.position, 1.4); return n !== undefined && o.engine !== false && n === netOf(engine.position, 1.25, 2.35) && steam() ? (o.low ? 'low_power' : 'working') : 'no_power'; };
+  const status = () => { const n = netOf(drill.position, 1.4); if (o.fed) return n !== undefined && n === lineOf()[0] ? 'working' : 'no_power'; return n !== undefined && o.engine !== false && n === netOf(engine.position, 1.25, 2.35) && steam() ? (o.low ? 'low_power' : 'working') : 'no_power'; };
   const inside = (p: XY, b: any) => p.x >= b.left_top.x && p.x <= b.right_bottom.x && p.y >= b.left_top.y && p.y <= b.right_bottom.y;
   const answer = (code: string): unknown => {
     const A = JSON.parse(code.match(/\[==\[(.*)\]==\]/s)![1]);
@@ -78,8 +78,9 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
   let t = 0;
   /** The boiler as plant.ts reads it, without a fault but its fuel. */
   const sound = (more: Partial<Boiler> = {}): Plant => ({ boilers: [{ name: 'boiler', ...boiler.position, direction: 0, box: box(boiler.position, 1.29, 0.79), water: 200, steam: 0, ports: [], out: [{ x: -16.5, y: -59.5, dx: 0, dy: -1, to: 'steam-engine' }], run: 1, ...more }], engines: [], pumps: [], runs: [] });
-  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], gapMs: 0, now: () => (t += 20), plant: async () => sound(), ...more });
-  return { st, go, sound };
+  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], gapMs: 0, now: () => (t += 20), plant: async () => sound(), sources: async () => [], ...more });
+  const lines = async () => (answer(`[==[${JSON.stringify({ box: box(P(0, 0), 1000) })}]==] 'electric-pole', 'generator', 'boiler'`) as any).poles;
+  return { st, go, sound, lines };
 }
 
 test('the live case: a gap of 7.62 tiles is named and one pole at about 8, -44 mends it', async () => {
@@ -376,4 +377,37 @@ test('one dry engine among working ones: the answer of a plain plant, unless its
   assert.ok(!plain.ok && plain.reason === 'too little power: build one more boiler and steam engine, or take machines off the line', JSON.stringify(plain));
   const acid = await world({ ...o, pipe: [{ ...ACID, x: -16.5, y: -40.5 }] }).go();
   assert.ok(!acid.ok && /chemical-plant at -16\.5, -40\.5/.test(acid.reason) && !BUILD.test(acid.reason), JSON.stringify(acid));
+});
+
+// A grid without a steam plant: panels and accumulators.
+const solar = (w: ReturnType<typeof world>, at: [number, string, number][]) => async () => {
+  const poles = ((await w.lines()) as { position: XY; network: number }[]);
+  return at.flatMap(([pole, name, n]) => { const p = w.st.poles[pole]!; const net = poles.find((q) => dist(q.position, p) < 0.1)!.network; return Array.from({ length: n }, () => ({ name, position: P(p.x, p.y - 3), network: net })); });
+};
+
+test('no steam engine: the gap to the network with the accumulators is named with both counts and bridged', async () => {
+  const w = world({ engine: false, fed: true, surface: 'gleba' });
+  const r = await w.go({ remembered: [], sources: solar(w, [[0, 'solar-panel', 54], [0, 'accumulator', 16], [WEST.length, 'solar-panel', 16]]) });
+  assert.match(r.cause, /^the pole line is broken: the poles at 4\.5, -45\.5 and 11\.5, -42\.5 are 7\.62 tiles apart .*machine's network has 16 solar-panel and no accumulator, the network across has 54 solar-panel and 16 accumulator/);
+  assert.ok(r.ok && r.placed.length === 1, JSON.stringify(r));
+  assert.doesNotMatch(JSON.stringify(r), /steam|boiler/);
+});
+
+test('no steam engine and a whole line that is dark: no charged accumulator, with the counts', async () => {
+  const w = world({ engine: false, surface: 'gleba', poles: [...WEST, [8.5, -43.5], ...EAST] });
+  const r = await w.go({ remembered: [], sources: solar(w, [[0, 'solar-panel', 70], [0, 'accumulator', 17]]) });
+  assert.ok(!r.ok && /no charged accumulator \(70 solar-panel and 17 accumulator\)/.test(r.reason), JSON.stringify(r));
+  assert.doesNotMatch(JSON.stringify(r), /steam|boiler/);
+});
+
+test('no steam engine and no pole at the machine: poles of a held kind from the powered grid, or the kinds that would do', async () => {
+  const none = world({ engine: false, surface: 'fulgora', poles: [...WEST, [8.5, -43.5], ...EAST.slice(0, 9)], bag: { 'small-electric-pole': 0 } });
+  const src = (w: typeof none) => solar(w, [[0, 'lightning-rod', 2], [0, 'accumulator', 4]]);
+  const lacks = await none.go({ remembered: [], sources: src(none) });
+  assert.ok(!lacks.ok && /you carry no pole: medium-electric-pole, big-electric-pole or substation would do/.test(lacks.reason), JSON.stringify(lacks));
+  const held = world({ engine: false, fed: true, surface: 'fulgora', poles: [...WEST, [8.5, -43.5], ...EAST.slice(0, 9)], bag: { 'small-electric-pole': 0, 'medium-electric-pole': 8 } });
+  const r = await held.go({ remembered: [], sources: src(held) });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.match(r.cause, /^no pole reaches the electric-mining-drill/);
+  assert.deepEqual([...new Set(r.placed.map((p) => p.name))], ['medium-electric-pole']);
 });
