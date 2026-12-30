@@ -4109,10 +4109,18 @@
         {
           "id": "front-attack-no-task-1",
           "title": "An attack the agent is told not to go to is no task: one line, not a call every 40 s",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-30",
           "note": "three review findings: overs, character hits and help, front memory",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "1b084f21e52fde1926e3c4906feb01d88702c613"
+        },
+        {
+          "id": "gleba-start-chain-playbook-1",
+          "title": "Gleba playbook: start chain (nutrients by hand, seeds from processing, seed and soil must match), artillery first",
+          "state": "doing",
+          "changed": "2026-12-30",
+          "note": "playbook table When it stands and two corrections"
         }
       ]
     },
