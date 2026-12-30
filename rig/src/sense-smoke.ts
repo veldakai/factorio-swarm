@@ -4,6 +4,7 @@ import type { Bridge, Reply, Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import { BLOCK, readBlock, readNames } from './wayfind.ts';
 import * as build from './build.ts';
+import { powerFeeds } from './power-feed.ts';
 import { pipeEnd, PIPES, WHAT } from './routines/pipe-route.ts';
 import { lookUpgrade } from './routines/upgrade.ts';
 import { REPLACEABLE } from './build.ts';
@@ -140,6 +141,13 @@ export const READS: SenseRead[] = [
   read('senses.ts', 'onlinePlayers', (s) => senses.onlinePlayers(s.b)),
   read('senses.ts', 'obstacles', (s) => senses.obstacles(s.b, s.player, s.pos, HALF)),
   read('senses.ts', 'powerLines', (s) => senses.powerLines(s.b, s.player, s.box, s.machine && sample(s, s.machine, ''))),
+  read('power-feed.ts', 'powerFeeds', async (s) => {
+    const { poles } = await senses.powerLines(s.b, s.player, s.box);
+    const list = [poles[0], s.machine, s.inserter, s.drill].flatMap((e) => (e ? [{ name: e.name, position: e.position }] : []));
+    const r = await powerFeeds(s.b, s.player, list.length ? list : [{ name: BELT, position: s.pos }]);
+    if (list.length && !r.some((f) => f?.network)) throw new Error(`no network read for ${JSON.stringify(list)}`);
+    return r;
+  }, (s) => (s.machine || s.inserter || s.drill ? undefined : 'the networks of a pole near, if any')),
   read('senses.ts', 'powerIcon', (s) => senses.powerIcon(s.b, s.player, s.box), () => 'any power icon on screen'),
   read('senses.ts', 'powerWindow', (s) => senses.powerWindow(s.b, s.player), () => 'the open pole window, if any'),
   read('senses.ts', 'powerPlant', async (s) => {

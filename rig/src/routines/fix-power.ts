@@ -14,6 +14,7 @@ import { canPlace, protos, snap } from '../build.ts';
 import { boxGap, covers, reservedTiles } from '../pole-geometry.ts';
 import { polePath } from './power.ts';
 import { readLand } from './base-layout.ts';
+import { feedKind, powerFeeds, type PowerFeed } from '../power-feed.ts';
 import { fixPlant, fuelInBag, PLANT_TILES, readSteam, steamTrouble, turnWrong, type PlantCall, type SteamNet } from './fix-plant.ts';
 import { beltFeeds, faultOf, noFuel, readPlant, type Lost, type Plant } from '../plant.ts';
 
@@ -36,6 +37,8 @@ export type FixOptions = {
   plant?: (rect: Box) => Promise<Plant>;
   /** Default: the own sources of power but steam engines on the map shown (readLand), with their line; tests pass their own. */
   sources?: (rect: Box) => Promise<Source[]>;
+  /** Default: what feeds the machine's network (power-feed.ts, as its pole's electricity window lists it); tests pass their own. */
+  feed?: (machine: { name: string; position: Pos }) => Promise<PowerFeed | null>;
   /** Parts of a plant the team noted as destroyed and not built again: no boiler near one is turned. A throw: none is turned at all. */
   lost?: () => Promise<Lost[]>;
   maxSeconds?: number;
@@ -59,9 +62,6 @@ const MAX_NEW_POLES = 30;
 const MAX_FAILED_PLACES = 2;
 /** A remembered plant farther off than this is not looked for. */
 const PLANT_FAR = 250;
-/** A steam part remembered farther off than this is not opened on the map to learn which line it hangs on. */
-const STEAM_LOOK_TILES = 600;
-const STEAM_PARTS = new Set(['boiler', 'steam-engine', 'steam-turbine']);
 /** Sources that run at night without an accumulator. */
 const GENERATORS = ['fusion-generator', 'burner-generator'];
 /** Half sides of the map squares around the machine, tried until one shows an engine. */
@@ -151,9 +151,7 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
   const causes: string[] = [], did: string[] = [];
   const placed: { name: string; position: Pos }[] = [];
   let status: string | null = null, missing: Record<string, number> | undefined, also: string[] | undefined;
-  /** A remembered boiler or engine whose line is not known, said beside an answer that is not about steam. */
-  let unsaid = '';
-  const summary = (): Summary => ({ cause: (causes.join('; then ') || 'not found') + unsaid, did, status, placed, ...(missing ? { missing } : {}), ...(also?.length ? { also } : {}), seconds: Math.round((now() - t0) / 100) / 10 });
+  const summary = (): Summary => ({ cause: (causes.join('; then ') || 'not found'), did, status, placed, ...(missing ? { missing } : {}), ...(also?.length ? { also } : {}), seconds: Math.round((now() - t0) / 100) / 10 });
   const tidy = async () => { await h.releaseAll().catch(() => {}); await h.clearCursor().catch(() => {}); };
   const fail = async (reason: string): Promise<FixResult> => { await tidy(); return { ok: false, reason, ...summary() }; };
   const because = (c: string) => { if (!causes.includes(c)) causes.push(c); };
@@ -357,24 +355,29 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
       return lines;
     };
     const onLine = (n: PowerLines) => { const lines = linesOf(n); return n.engines.some((e) => e.network !== undefined && lines.has(e.network)); };
-    // A remembered entry carries no network: the map is opened over the steam part, where the engines shown carry theirs.
-    const away = (p: { position: Pos }) => dist(p.position, m.position);
-    const steamParts = (o.remembered ?? []).filter((p) => STEAM_PARTS.has(p.name)).sort((a, b) => Number(a.name === 'boiler') - Number(b.name === 'boiler') || away(a) - away(b));
-    const part = steamParts[0];
-    const holds = (r: Box, p: Pos) => p.x >= r.left_top.x && p.x <= r.right_bottom.x && p.y >= r.left_top.y && p.y <= r.right_bottom.y;
-    let unknown: (typeof steamParts)[number] | undefined;
-    if (!onLine(net) && part && !holds(rect, part.position)) {
-      unknown = part;
-      if (away(part) <= STEAM_LOOK_TILES) {
-        left();
-        const E = BOILER_NEAR + 6;
-        const g = await o.map(aroundMe({ left_top: { x: Math.min(part.position.x, m.position.x) - E, y: Math.min(part.position.y, m.position.y) - E }, right_bottom: { x: Math.max(part.position.x, m.position.x) + E, y: Math.max(part.position.y, m.position.y) + E } }, (await h.self()).position));
-        if (g.ok) {
-          const wide = await senses.powerLines(h.bridge, h.name, g.value.rect, machine);
-          if (wide.engines.some((e) => dist(e.position, part.position) <= BOILER_NEAR)) unknown = undefined;
-          if (onLine(wide)) { rect = g.value.rect; net = wide; }
-        }
-      }
+    // What the pole's electricity window lists for the machine's network, read now and not kept.
+    let feed: PowerFeed | null = null;
+    if (!onLine(net)) {
+      try { feed = await (o.feed ?? (async (e) => (await powerFeeds(h.bridge, h.name, [e]))[0] ?? null))(machine); }
+      catch (err) { if (err instanceof Cancelled) throw err; also = [`what feeds the network could not be read: ${(err as Error).message.slice(0, 120)}`]; }
+    }
+    const fed = feedKind(feed);
+    if (fed === 'steam' && !onLine(net) && !net.engines.length) {
+      // Its plant is off the map shown: no pole toward anything else, the plant is what to look at.
+      const away = (p: { position: Pos }) => dist(p.position, m.position);
+      const boiler = (o.remembered ?? []).filter((p) => p.name === 'boiler' || p.name === 'heat-exchanger').sort((x, y) => away(x) - away(y))[0];
+      because(`${who} is on a network fed by steam (${Object.keys(feed!.producers).join(', ')}), and no engine is on the map shown`);
+      if (!boiler) return fail('the steam plant is what to look at and you remember no boiler: follow this pole line on the map to it');
+      because(`the plant is looked at, from the boiler remembered at ${at(boiler.position)}, ${Math.round(away(boiler))} tiles off`);
+      const r = await fixPlant(plantCall(), { name: boiler.name, type: 'boiler', position: boiler.position });
+      also = r.also;
+      if (!r.ok) { missing = r.missing; return fail(r.reason); }
+      const last = await lookUntil(machine, WARM_MS);
+      if ('why' in last) return fail(last.why);
+      status = last.v.status ?? null;
+      if (!hasPower(last.v)) return fail(`${who} still has no power (${status}) after the look at the plant: look at its pole line with look_map`);
+      await tidy();
+      return { ok: true, ...summary() };
     }
     const sourcesIn = o.sources ?? (async (r: Box): Promise<Source[]> => ((await readLand(h, r, SOURCES)).own as { name: string; x: number; y: number; network?: number }[])
       .map((t) => ({ name: t.name, position: { x: t.x, y: t.y }, ...(t.network === undefined ? {} : { network: t.network }) })));
@@ -406,8 +409,9 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
         const poles = net!.poles.filter((p) => nets.has(p.network));
         return Math.min(Infinity, ...(island.length ? [nearestPair(island, poles)?.gap ?? Infinity] : poles.map((p) => boxGap(p.position, box))));
       };
-      steam = !!net.engines.length && !mineSource && (!others.length || gapTo(net.engines) <= gapTo(others));
-      if (!steam && unknown) unsaid = `. A ${unknown.name} is remembered at ${at(unknown.position)}, ${Math.round(away(unknown))} tiles off: whether it feeds this line is not known`;
+      if (fed === 'steam') steam = true;
+      else if (fed === 'other') steam = !others.length;
+      else steam = !!net.engines.length && !mineSource && (!others.length || gapTo(net.engines) <= gapTo(others));
     }
 
     /** No steam engine on the machine's line: the sources shown (panels, accumulators, rods, other generators) are what the lines are followed to. */

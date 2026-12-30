@@ -78,7 +78,7 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
   let t = 0;
   /** The boiler as plant.ts reads it, without a fault but its fuel. */
   const sound = (more: Partial<Boiler> = {}): Plant => ({ boilers: [{ name: 'boiler', ...boiler.position, direction: 0, box: box(boiler.position, 1.29, 0.79), water: 200, steam: 0, ports: [], out: [{ x: -16.5, y: -59.5, dx: 0, dy: -1, to: 'steam-engine' }], run: 1, ...more }], engines: [], pumps: [], runs: [] });
-  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], gapMs: 0, now: () => (t += 20), plant: async () => sound(), sources: async () => [], ...more });
+  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], gapMs: 0, now: () => (t += 20), plant: async () => sound(), sources: async () => [], feed: async () => null, ...more });
   const lines = async () => (answer(`[==[${JSON.stringify({ box: box(P(0, 0), 1000) })}]==] 'electric-pole', 'generator', 'boiler'`) as any).poles;
   return { st, go, sound, lines };
 }
@@ -412,6 +412,9 @@ test('no steam engine and no pole at the machine: poles of a held kind from the 
   assert.deepEqual([...new Set(r.placed.map((p) => p.name))], ['medium-electric-pole']);
 });
 
+/** What the pole's electricity window lists, faked. */
+const fed = (...names: string[]) => async () => ({ network: true, producers: Object.fromEntries(names.map((n) => [n, 1000])) });
+
 /** A line along the engine's row to a drill 300 tiles off, the character standing at the drill. */
 const longLine = (coal: number) => {
   const row = Array.from({ length: 44 }, (_, i) => [-16.5 + 7 * i, -58.5]);
@@ -422,17 +425,20 @@ const longLine = (coal: number) => {
 
 test('an engine on the machine\'s network 300 tiles off, 4 panels on the line, a solar outpost beside it: the boiler is named, no pole is set', async () => {
   const w = longLine(0), outpost = w.st.poles.length - 1;
-  const r = await w.go({ sources: solar(w, [[outpost - 1, 'solar-panel', 4], [outpost, 'solar-panel', 54], [outpost, 'accumulator', 16]]) });
-  assert.match(r.cause, /boiler at -16\.5, -58 has no fuel/);
+  const r = await w.go({ remembered: [{ name: 'boiler', position: P(-16.5, -58) }], feed: fed('steam-engine', 'solar-panel'), plant: async () => w.sound({ fuel: w.st.coal }), sources: solar(w, [[outpost - 1, 'solar-panel', 4], [outpost, 'solar-panel', 54], [outpost, 'accumulator', 16]]) });
+  assert.match(r.cause, /fed by steam .*and no engine is on the map shown.*boiler remembered at -16\.5, -58/);
   assert.equal(r.placed.length, 0);
+  assert.ok(r.ok, JSON.stringify(r));
   assert.ok(w.st.log.some((l) => l.startsWith('insert boiler')), JSON.stringify(w.st.log));
 });
 
 test('a boiler remembered 400 tiles off on no shared line: the gap to the accumulators is named and bridged, and the boiler too', async () => {
   const w = world({ engine: false, fed: true, surface: 'gleba' });
-  const r = await w.go({ remembered: [{ name: 'boiler', position: P(479.5, -12.5) }], sources: solar(w, [[0, 'solar-panel', 54], [0, 'accumulator', 16], [WEST.length, 'solar-panel', 16]]) });
-  assert.match(r.cause, /^the pole line is broken: .*\. A boiler is remembered at 479\.5, -12\.5, 400 tiles off: whether it feeds this line is not known$/);
+  const r = await w.go({ remembered: [{ name: 'boiler', position: P(479.5, -12.5) }], feed: fed('solar-panel'), sources: solar(w, [[0, 'solar-panel', 54], [0, 'accumulator', 16], [WEST.length, 'solar-panel', 16]]) });
+  assert.match(r.cause, /^the pole line is broken: /);
   assert.ok(r.ok && r.placed.length === 1, JSON.stringify(r));
+  assert.doesNotMatch(JSON.stringify(r), /steam|boiler/);
+  assert.ok(!w.st.maps.some((a) => a.right_bottom.x > 400), 'no look toward the old boiler');
 });
 
 test('a dark line fed by a fusion generator alone has too little power, it is not told to add accumulators for the night', async () => {
@@ -440,4 +446,11 @@ test('a dark line fed by a fusion generator alone has too little power, it is no
   const r = await w.go({ remembered: [], sources: solar(w, [[0, 'fusion-generator', 1]]) });
   assert.ok(!r.ok && /too little power for the machines/.test(r.reason), JSON.stringify(r));
   assert.doesNotMatch(r.cause + (r.ok ? '' : r.reason), /night|charged accumulator/);
+});
+
+test('a network fed by steam and no boiler remembered: it says to follow the line, and sets no pole toward panels', async () => {
+  const w = longLine(0), outpost = w.st.poles.length - 1;
+  const r = await w.go({ remembered: [], feed: fed('steam-turbine'), sources: solar(w, [[outpost, 'solar-panel', 54], [outpost, 'accumulator', 16]]) });
+  assert.ok(!r.ok && /you remember no boiler/.test(r.reason), JSON.stringify(r));
+  assert.equal(r.placed.length, 0);
 });

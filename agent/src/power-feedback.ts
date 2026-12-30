@@ -5,12 +5,12 @@
 import type { Hands } from './tools.ts';
 import { buildHands } from './hands-guard.ts';
 import { canPlace, protos } from '../../rig/src/build.ts';
+import { feedKind, powerFeeds, type PowerFeed } from '../../rig/src/power-feed.ts';
 import { boxGap, reservedTiles, suggestPole, type PoleKind, type StandingPole } from '../../rig/src/pole-geometry.ts';
 import type { Box, Hovered, Pos } from '../../rig/src/senses.ts';
 
 const POLES = ['small-electric-pole', 'medium-electric-pole', 'big-electric-pole', 'substation'];
 const PLANT = ['boiler', 'steam-engine'];
-const STEAM_NEAR_TILES = 250; // as in upkeep.ts
 /** What powers a network without a steam plant. */
 const SOURCES = ['solar-panel', 'accumulator', 'lightning-rod', 'lightning-collector', 'fusion-generator', 'burner-generator'];
 const SMALL_POLE: PoleKind = { name: 'small-electric-pole', supply: 2.5, wire: 7.5 }; // used only when the prototype cannot be read
@@ -69,11 +69,14 @@ async function onScreen(h: Hands): Promise<Seen<{ rect: Box; list: { name: strin
 export type PoleIo = {
   protos(names: string[]): Promise<Awaited<ReturnType<typeof protos>>>;
   free(pole: string, spots: Pos[]): Promise<boolean[]>;
+  /** What feeds the machine's network (power-feed.ts), read now and not kept. */
+  feed?(machine: { name: string; position: Pos }): Promise<PowerFeed | null>;
 };
 const realIo = (h: Hands): PoleIo => {
   const bh = buildHands(h);
   return {
     protos: (names) => protos(bh.bridge, names),
+    feed: async (m) => (await powerFeeds(bh.bridge, bh.name, [m]))[0] ?? null,
     free: async (pole, spots) => (await canPlace(bh.bridge, bh.name, spots.map((s) => ({ name: pole, position: s, direction: 'north' as const })))).map((x) => x.ok),
   };
 };
@@ -132,17 +135,13 @@ function knownBoilers(h: Hands, onscreen: Pos[], tick: number, from: Pos): Boile
   return list.sort((a, b) => far(a.position, from) - far(b.position, from));
 }
 
-async function dryText(h: Hands, v: Hovered, first: string): Promise<string> {
+async function dryText(h: Hands, v: Hovered, first: string, feed: PowerFeed | null): Promise<string> {
   const scr = await onScreen(h);
   const tick = await h.self().then((s) => s.tick).catch(() => 0);
   const all = knownBoilers(h, scr.ok ? scr.value.list.filter((e) => e.name === 'boiler').map((e) => e.position) : [], tick, v.position);
   const head = `${first}: it is connected, but the network has no power`;
-  // A source that is not steam: said only where no boiler is near enough to share the machine's network (no memory says which it is on).
-  const shown = scr.ok ? scr.value.list.filter((e) => SOURCES.includes(e.name)) : [];
-  const source = [...shown, ...remembered(h, SOURCES, v.position)].sort((a, b) => far(a.position, v.position) - far(b.position, v.position))[0];
-  if (source && !all.some((k) => far(k.position, v.position) <= STEAM_NEAR_TILES)) {
-    const old = all[0] ? ` A boiler is remembered at ${at2(all[0].position)}, ${far(all[0].position, v.position)} tiles away: whether it feeds this line is not known.` : '';
-    return `${head}: the source known here is the ${source.name} at ${at2(source.position)}, ${far(source.position, v.position)} tiles away: at night it takes charged accumulators, and this machine's pole line may not be joined to theirs.${old}`;
+  if (feedKind(feed) === 'other') {
+    return `${head}: its pole's electricity window lists ${Object.keys(feed!.producers).join(', ')} and no steam engine: at night that takes charged accumulators, on this line or on one joined to it.`;
   }
   if (!all.length) return `${head}: no source of power is on screen or remembered.`;
   const noWater = all.filter((k) => k.status === 'no_input_fluid');
@@ -163,6 +162,11 @@ async function dryText(h: Hands, v: Hovered, first: string): Promise<string> {
   return `${head}: ${pre}you know ${rest.length} boilers and cannot tell which feeds the engine: ${rest.map((k) => `${at2(k.position)} (${lastLook(k)})`).join('; ')}. Look at each.`;
 }
 
+/** A read that fails is no fact: the text then speaks of boilers as before. */
+const feedOf = async (h: Hands, v: Hovered, io: PoleIo | undefined): Promise<PowerFeed | null> => {
+  try { return (await (io ?? realIo(h)).feed?.(v)) ?? null; } catch { return null; }
+};
+
 /** How every such line ends: the one call that finds the cause and mends it. */
 const FIX = ' Call fix_power on this machine.';
 
@@ -172,7 +176,7 @@ export async function powerLine(h: Hands, v: Hovered, placed: boolean, io?: Pole
   if (st !== 'unconnected' && st !== 'dry') return undefined;
   const first = placed ? 'placed, but it has no power' : 'no power';
   try {
-    return (st === 'dry' ? await dryText(h, v, first) : await unconnectedText(h, v, first, io ?? realIo(h))) + FIX;
+    return (st === 'dry' ? await dryText(h, v, first, await feedOf(h, v, io)) : await unconnectedText(h, v, first, io ?? realIo(h))) + FIX;
   } catch {
     return (st === 'dry' ? `${first}: it is connected, but the network has no power.` : `${first}: it is outside every pole's supply area.`) + FIX;
   }

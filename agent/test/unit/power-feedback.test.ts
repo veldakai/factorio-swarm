@@ -10,7 +10,7 @@ const box = (x: number, y: number, h = 0.5) => ({ left_top: { x: x - h, y: y - h
 const ent = (name: string, type: string, x: number, y: number, h = 0.5) => ({ name, type, position: { x, y }, box: box(x, y, h), direction: 0, minable: true, dist: 1 });
 const ins = (electric: Hovered['electric'], over: Partial<Hovered> = {}): Hovered => ({ name: 'inserter', type: 'inserter', position: { x: 10.5, y: 0.5 }, status: 'no_power', electric, ...over });
 const PRO = { 'small-electric-pole': { name: 'small-electric-pole', supplyArea: 2.5, wireReach: 7.5 }, 'steam-engine': undefined, inserter: { name: 'inserter', box: box(0, 0, 0.15) } } as any;
-const io = (free = true): PoleIo => ({ protos: async () => PRO, free: async (_n, spots) => spots.map(() => free) });
+const io = (free = true, ...made: string[]): PoleIo => ({ protos: async () => PRO, free: async (_n, spots) => spots.map(() => free), feed: async () => ({ network: true, producers: Object.fromEntries(made.map((n) => [n, 1000])) }) });
 const SCREEN = { left_top: { x: -20, y: -20 }, right_bottom: { x: 30, y: 20 } };
 const around = (entities: any[]) => async () => ({ ok: true, value: { rect: SCREEN, entities, resources: [] }, tick: 1, ageTicks: 0, remembered: false });
 
@@ -150,24 +150,26 @@ test('a boiler with no water and no other known: it says so and what to do', asy
   assert.match(line, /has no water: it is not connected to the pump: it does nothing; no other boiler is known/);
 });
 
-test('a network with no boiler: the source that is known is named, or that none is, and no boiler is asked for', async () => {
+test('the network is fed by something else than steam: it is named, no boiler is asked for, however near one is known', async () => {
   const self = async () => ({ tick: 5000 });
   const dark = ins({ connected: true, charge: 0 });
-  const solar = await powerLine(fakeHands({ self }, { around: around([ent('solar-panel', 'solar-panel', 4.5, 0.5, 1.5)]) }).hands as any, dark, false, io());
-  assert.match(solar!, /the source known here is the solar-panel at 4\.5, 0\.5, 6 tiles away: at night it takes charged accumulators/);
-  const none = await powerLine(fakeHands({ self }, { around: around([]) }).hands as any, dark, false, io());
-  assert.match(none!, /no source of power is on screen or remembered\. Call fix_power on this machine\.$/);
-  assert.doesNotMatch(solar! + none!, /boiler|steam/);
+  const f = fakeHands({ self }, { around: around([]) });
+  f.hands.looks.memory.remember('at', 'boiler@10.5,6.5', { name: 'boiler', type: 'boiler', position: { x: 10.5, y: 6.5 }, status: 'no_fuel' }, { tick: 1, wall: 0 });
+  const line = (await powerLine(f.hands as any, dark, false, io(true, 'solar-panel')))!;
+  assert.match(line, /electricity window lists solar-panel and no steam engine: at night that takes charged accumulators, on this line or on one joined to it\. Call fix_power on this machine\.$/);
+  assert.doesNotMatch(line, /boiler/);
 });
 
-test('a dry boiler farther off than a panel is still named; one 400 tiles off is only mentioned', async () => {
+test('the network is fed by steam: the boiler is named, a panel beside and the boiler 400 tiles off change nothing; nothing ever made says the same', async () => {
   const self = async () => ({ tick: 5000 });
   const dark = ins({ connected: true, charge: 0 });
-  const line = async (y: number) => {
+  const line = async (...made: string[]) => {
     const f = fakeHands({ self }, { around: around([ent('solar-panel', 'solar-panel', 14.5, 0.5, 1.5)]) });
-    f.hands.looks.memory.remember('at', `boiler@10.5,${y}`, { name: 'boiler', type: 'boiler', position: { x: 10.5, y }, status: 'no_fuel' }, { tick: 1, wall: 0 });
-    return (await powerLine(f.hands as any, dark, false, io()))!;
+    f.hands.looks.memory.remember('at', 'boiler@10.5,400.5', { name: 'boiler', type: 'boiler', position: { x: 10.5, y: 400.5 }, status: 'no_fuel' }, { tick: 1, wall: 0 });
+    return (await powerLine(f.hands as any, dark, false, io(true, ...made)))!;
   };
-  assert.match(await line(60.5), /boiler is at 10\.5, 60\.5/);
-  assert.match(await line(400.5), /source known here is the solar-panel .*A boiler is remembered at 10\.5, 400\.5, 400 tiles away: whether it feeds this line is not known/);
+  assert.match(await line('steam-engine', 'solar-panel'), /boiler is at 10\.5, 400\.5/);
+  assert.match(await line(), /boiler is at 10\.5, 400\.5/);
+  const none = await powerLine(fakeHands({ self }, { around: around([]) }).hands as any, dark, false, io());
+  assert.match(none!, /no source of power is on screen or remembered\. Call fix_power on this machine\.$/);
 });

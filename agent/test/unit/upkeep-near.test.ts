@@ -40,6 +40,8 @@ function agent(board: Board, name: string, home: Pos, tick: { v: number }, coal 
   const up = makeUpkeep({ memory, tick: async () => tick.v, hands, burn, now: () => 0, boilerTeam: boardBoilerTeam(board, name, async () => tick.v) });
   return { up, st, memory, home, hands };
 }
+/** Fakes what the pole's electricity window lists for every machine asked about. */
+const fed = (hands: UpkeepHands, ...made: string[]) => { hands.powerFeeds = async (list) => list.map(() => ({ network: true, producers: Object.fromEntries(made.map((n) => [n, 1000])) })); };
 const stand = (board: Board, name: string, p: Pos) => board.standing(name, { x: p.x, y: p.y, alive: true });
 
 test('an agent 400 tiles off does not walk to look at a belt-fed boiler for 20 minutes', async () => {
@@ -226,6 +228,7 @@ test('three dark inserters beside a panel, the boilers 56 tiles off and empty: s
   const board = tmpBoard(), tick = { v: 3 * 3600 };
   const kit = agent(board, 'kit', { x: -10, y: -20 }, tick, 5, { coal: 0 }); // full when last seen, empty now
   see(kit.memory, { name: 'solar-panel', type: 'solar-panel', position: { x: 16.5, y: 0.5 } } as Hovered, tick.v);
+  fed(kit.hands, 'steam-engine', 'solar-panel'); // no engine was ever looked at: the network says it
   for (const x of [0.5, 2.5, -2.5]) see(kit.memory, { name: 'inserter', type: 'inserter', position: { x, y: 0.5 }, status: 'no_power', electric: { connected: true } } as Hovered, tick.v);
   await kit.up.step();
   tick.v += 10 * 60;
@@ -237,7 +240,7 @@ test('a dark machine beside solar panels, the only boilers 400 tiles off, sends 
   const board = tmpBoard(), tick = { v: 3 * 3600 };
   const old = boilers.map((p) => ({ x: p.x, y: p.y - 400 }));
   const kit = agent(board, 'kit', { x: -10, y: -20 }, tick, 5, { coal: 5 }, () => false, old);
-  see(kit.memory, { name: 'solar-panel', type: 'solar-panel', position: { x: 8.5, y: 0.5 } } as Hovered, tick.v);
+  fed(kit.hands, 'solar-panel');
   see(kit.memory, { ...lab('no_power'), electric: { connected: true } } as Hovered, tick.v);
   await kit.up.step();
   assert.equal(kit.st.looks, 0);
