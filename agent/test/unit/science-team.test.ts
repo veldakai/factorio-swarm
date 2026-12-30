@@ -85,7 +85,7 @@ function team(record: Switch = {}) {
 const saw = (m: Memory, tick: number, l = SEEN) => m.remember('production_10m', 'me', { frame: '10m', rows: rows(l) }, { tick, wall: 0 });
 const runs = (m: Memory, tick: number, name: string | null) => m.remember('research', 'me', name && { name, progress: 0.1 }, { tick, wall: 0 });
 
-test('every agent reads the same line, whoever looked, also on another planet; the store is read once for each new look', async () => {
+test('every agent on Nauvis reads the same line, whoever looked, one on another planet reads none; the store is read once for each new look', async () => {
   const t = team(), ada = t.agent('ada'), ben = t.agent('ben'), cid = t.agent('cid');
   saw(ada.memory, 100); runs(ada.memory, 90, 'mining-productivity-3');
   const line = await ada.duty.line();
@@ -95,7 +95,7 @@ test('every agent reads the same line, whoever looked, also on another planet; t
   cid.memory.moveTo('vulcanus');
   saw(cid.memory, 190, { 'utility-science-pack': [1, 50], calcite: [10, 40] }); // Vulcanus: not the labs' planet
   assert.equal(await ben.duty.line(), line);
-  assert.equal(await cid.duty.line(), line);
+  assert.equal(await cid.duty.line(), undefined);
   assert.equal(await ada.duty.line(), line);
   assert.equal(t.asked(), 1);
   assert.match((await cid.duty.runsOut())!, /^calcite \(10 made, 40 used/);

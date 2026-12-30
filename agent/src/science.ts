@@ -355,7 +355,13 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     notice: () => notice().catch(() => undefined), // the record is busy: the next step asks again
     short: async () => { const step = (await say(await now()))?.step; return step && PACK.test(step) ? step : undefined; },
     line: async () => {
-      const s = await say(await now()), makers = s?.step && PACK.test(s.step) ? o.held?.(s.step) : undefined;
+      const s = await say(await now()), here = o.memory.surface ?? HOME;
+      // On another planet the labs' shortage is not this agent's to act on, unless this planet is the known source of the step.
+      if (s?.step && here !== HOME) {
+        const planets: Planets | undefined = await o.board.planets?.(() => {}).catch(() => undefined);
+        if (planetOf(s.step, (item) => madeOn(planets, HOME, item)?.surface) !== here) return undefined;
+      }
+      const makers = s?.step && PACK.test(s.step) ? o.held?.(s.step) : undefined;
       return makers ? `science: ${s!.step}: ${makers}. ${s!.line.replace(/^science: /, '')}` : s?.line;
     },
     runsOut: async () => {
