@@ -4093,7 +4093,7 @@
           "title": "Ship tools say when a wait or request cannot be met (hub slots, planet stock)",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "warn when a ship wait or request cannot be met"
+          "note": "fixing four review findings on the ship wait warnings"
         }
       ]
     },
