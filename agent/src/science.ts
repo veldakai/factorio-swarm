@@ -17,7 +17,7 @@ import { HOME } from '../../rig/src/place.ts';
 export type Ingredients = (item: string) => string[];
 export type Step = { working: number; waiting: number; full: number; total: number };
 export type ScienceFacts = { /** No research is left with the packs there are (research-duty.ts): the further pack that is the step, and why. */ held?: { pack: string; line: string }; machines: Hovered[]; rows?: ProductionRow[]; ingredients: Ingredients; /** The packs of the research that runs, when the research screen showed them. */ research?: string[]; /** The other planet an item is made on (planets.ts): the chain ends there. */ from?: (item: string) => string | undefined };
-export type Science = { line: string; /** Set when something holds science back: 'power', 'labs' or an item. */ step?: string; /** A look that is still missing: the job begins with it. */ look?: string };
+export type Science = { line: string; /** Set when something holds science back: 'power', 'labs' or an item. */ step?: string; /** The short ingredient the line names behind the step. */ part?: string; /** The pack the line says runs out first. */ ending?: string; /** A look that is still missing: the job begins with it. */ look?: string };
 
 /** A hover look older than this says nothing about a machine now. */
 export const SCIENCE_FACT_TICKS = 30 * 3600;
@@ -258,7 +258,8 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     const said = s?.flow && s.tech && s.packs ? teamScience({ tech: s.tech, packs: s.packs, flow: s.flow, ingredients: o.ingredients, from: s.from }) : undefined;
     if (!said) return undefined;
     const end = packEnds(Object.keys(s!.packs!).filter((p) => planetOf(p, s!.from)), s!.flow!, s!.labs, s!.tick, s!.feed)[0];
-    return { ...said, line: said.line + (end && goneUnsure(end, s!.flow!.tick, s!.tick) ? '' : endsSaid(end)) };
+    const tail = end && goneUnsure(end, s!.flow!.tick, s!.tick) ? '' : endsSaid(end);
+    return { ...said, line: said.line + tail, ...(tail ? { ending: end!.pack } : {}) };
   };
   let noticedAt = -Infinity;
   /** To whoever may change research when a pack is used up, and to the agent on the planet that makes a pack which soon is. */
@@ -356,10 +357,12 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     short: async () => { const step = (await say(await now()))?.step; return step && PACK.test(step) ? step : undefined; },
     line: async () => {
       const s = await say(await now()), here = o.memory.surface ?? HOME;
-      // On another planet the labs' shortage is not this agent's to act on, unless this planet is the known source of the step.
+      // On another planet the labs' shortage is not this agent's to act on, unless this planet is the known source of the step, of the
+      // short part behind it or of the pack that runs out first.
       if (s?.step && here !== HOME) {
         const planets: Planets | undefined = await o.board.planets?.(() => {}).catch(() => undefined);
-        if (planetOf(s.step, (item) => madeOn(planets, HOME, item)?.surface) !== here) return undefined;
+        const from = (item: string) => madeOn(planets, HOME, item)?.surface;
+        if (![s.step, s.part, s.ending].some((item) => item && planetOf(item, from) === here)) return undefined;
       }
       const makers = s?.step && PACK.test(s.step) ? o.held?.(s.step) : undefined;
       return makers ? `science: ${s!.step}: ${makers}. ${s!.line.replace(/^science: /, '')}` : s?.line;

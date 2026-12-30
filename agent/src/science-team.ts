@@ -35,8 +35,8 @@ type Rate = ReturnType<typeof rate>;
 const short = (r: Rate): boolean => r.made < r.used * EVEN && (r.stock ?? 0) < (r.used - r.made) * PLENTY_MIN;
 const said = (r: Rate): string => `${r.item} (${round(r.made)} made, ${round(r.used)} used a minute${r.stock === undefined ? '' : `, ${round(r.stock)} in stock`})`;
 
-/** The pack the labs lack most and what is behind it. No step: every pack lies there for the next half hour. Undefined: the technology takes no packs. */
-export function teamScience(f: TeamScience): { line: string; step?: string } | undefined {
+/** The pack the labs lack most (step) and the ingredient behind it (part). No step: every pack lies there for the next half hour. Undefined: the technology takes no packs. */
+export function teamScience(f: TeamScience): { line: string; step?: string; part?: string } | undefined {
   // used beyond made came out of a store nobody counted: so much was there at least
   const next = (r: Rate): number => (NEXT_MIN * (r.stock === undefined ? Math.max(r.made, r.used) : r.made) + (r.stock ?? 0)) / f.packs[r.item]!;
   const pack = Object.keys(f.packs).map((p) => rate(f.flow, p)).sort((a, b) => next(a) - next(b) || a.made - b.made || (a.item < b.item ? -1 : 1))[0];
@@ -48,7 +48,7 @@ export function teamScience(f: TeamScience): { line: string; step?: string } | u
     .sort((a, b) => a.made / (a.used || 1) - b.made / (b.used || 1))[0];
   const away = worst && f.from?.(worst.item);
   const behind = planet ? `it comes from ${planet}, bring it by ship` : worst ? `behind it ${said(worst)}${away ? `, it comes from ${away} by ship` : ''}` : 'no part of it is used faster than made: look what its machines wait for, or add machines';
-  return { step: pack.item, line: `science: for ${f.tech} the labs lack most ${said(pack)}; ${behind}. All of the team read this: take a part nobody works on` };
+  return { step: pack.item, ...(worst ? { part: worst.item } : {}), line: `science: for ${f.tech} the labs lack most ${said(pack)}; ${behind}. All of the team read this: take a part nobody works on` };
 }
 
 /** What is used up first of what lies there: more used than made, by the minutes it lasts; without a known stock the worst gap. Packs are the science line's. */
