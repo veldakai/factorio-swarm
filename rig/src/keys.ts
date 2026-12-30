@@ -34,4 +34,5 @@ export const MOUSE = {
   left: 1, // build, select, open GUI, click slot
   middle: 2,
   right: 3, // mine, deconstruct, pick half a stack, craft 5
+  useItem: 3, // the game's "use item": throws or fires what the hand holds (grenade, cliff explosives, a targeting remote); left does nothing (measured on 2.1.28)
 } as const;

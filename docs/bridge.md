@@ -51,7 +51,7 @@ under [Slow or lost connections](#slow-or-lost-connections).
 | `key` | `key` (SDL scancode name: `"W"`, `"Return"`, `"Left Shift"`, `"F1"`) or `scancode`; `down` | Press or release a key |
 | `text` | `text` | Type text into the focused text box |
 | `mouse_move` | `x`, `y` (window points, origin top-left) | Move the game's cursor |
-| `mouse_button` | `button` (1 left, 2 middle, 3 right), `down` | Press or release a mouse button |
+| `mouse_button` | `button` (1 left, 2 middle, 3 right), `down` | Press or release a mouse button. What the hand holds to throw or fire (grenade, cliff explosives, a targeting remote) is used by the right button, the game's "use item" (`MOUSE.useItem`); the left one does nothing with it (2.1.28, `rig/lab/capsule-click.ts`) |
 | `mouse_wheel` | `x`, `y` | Scroll (`y` > 0 is up / zoom in) |
 | `seq` | `steps`: list of the ops above plus `{"op":"wait","ms":N}` | Runs the steps back to back inside the game, so gesture timing is exact. A failed step ends it (`failed_step`); of the steps after it only the releases still run, and only for keys and buttons this connection holds |
 | `screenshot` | `path` (.png or .jpg), `scale`, `quality` | Writes the last finished frame |
