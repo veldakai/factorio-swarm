@@ -1,4 +1,4 @@
-// artillery_aim on a COPY of a real save, never the live game: a lab server from the copy and one client on it, then
+// artillery_aim on a lab server (a new map will do), never the live game: one client on it, then
 //   FSWARM_LIVE=1 FSWARM_SOCK=... FSWARM_PLAYER=... FSWARM_RCON=... FSWARM_RCON_PASS=... node rig/lab/artillery-aim.ts
 // Fixtures by RCON: artillery researched, a gun with 5 shells near the body, powered lasers round it, a charted target 360 tiles away.
 // Then the tool itself: refused without the lasers, fired with them, and the server's own shell count.
@@ -30,7 +30,8 @@ const shells = () => truth(`return {n = P.physical_surface.find_entities_filtere
 const hands = Object.assign(p, { looks }) as unknown as Parameters<typeof tool.run>[0];
 const fire = () => tool.run(hands, { x: setUp.tx, y: setUp.ty, shots: 3 }, {} as Parameters<typeof tool.run>[2]);
 await new Promise((r) => setTimeout(r, 2000));
-console.log('unprotected:', JSON.stringify(await fire()), 'server shells', JSON.stringify(await shells()));
+const left = () => truth(`return {hand = P.cursor_stack.valid_for_read and P.cursor_stack.name or '', map_open = P.render_mode ~= defines.render_mode.game}`);
+console.log('unprotected:', JSON.stringify(await fire()), 'server shells', JSON.stringify(await shells()), 'left', JSON.stringify(await left()));
 console.log('lasers', JSON.stringify(await truth(`local F, S = P.force, P.physical_surface
 local made = 0
 for _, side in ipairs{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} do for i = -5, 4 do
@@ -44,5 +45,5 @@ end
 for _, d in ipairs{{26, 0}, {-26, 0}, {0, 26}, {0, -26}} do S.create_entity{name = 'substation', position = {${setUp.x} + d[1], ${setUp.y} + d[2]}, force = F} end
 return {made = made}`)));
 await new Promise((r) => setTimeout(r, 3000));
-console.log('protected:', JSON.stringify(await fire()), 'server shells', JSON.stringify(await shells()));
+console.log('protected:', JSON.stringify(await fire()), 'server shells', JSON.stringify(await shells()), 'left', JSON.stringify(await left()));
 process.exit(0);

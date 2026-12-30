@@ -2,7 +2,7 @@
 // key (ALT+T, the game's default), the map is opened on the target and clicked once per shot. Shells spent are read from the guns with the
 // map open on one of them. Only mouse and keyboard; the senses are read-only. The cover of the guns is judged by the caller (`covered`).
 import { cleanup, rest } from '../cancel.ts';
-import { KEYS } from '../keys.ts';
+import { KEYS, MOUSE } from '../keys.ts';
 import { altMode, query, type Pos } from '../senses.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import type { Looks } from '../looks.ts';
@@ -125,7 +125,7 @@ export async function artilleryAim(h: AimHands, o: { x: number; y: number; shots
       const point = await view.pointOf(at);
       for (let i = 0; i < shots; i++) {
         await view.guard();
-        await h.click(point);
+        await h.click(point, MOUSE.useItem); // the game's "use item": the left button does nothing with the remote
         res.clicked++;
         await wait(250);
       }

@@ -37,7 +37,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `mall_cell` | 3 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles. Recipes with one fluid: live checked in a lab (`agent/test/live/mall-fluid.test.ts`); see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 2 | a nest beside a roboport falls block by block to lasers that robots place. Version 1 (strike, take_back) was live tested on 2.1.28; power first, creep and outpost are proven against a fake map only; see [laser_strike](#laser_strike) |
-| `artillery_aim` | 1 | not working: the remote comes into the hand, but the bridge's click fires no shell (lab, 2.1.28); unit tests of the refusals pass; see `rig/src/routines/artillery-aim.ts` |
+| `artillery_aim` | 1 | working: shells by hand at a charted place, only from guns covered by turrets; see `rig/src/routines/artillery-aim.ts` |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
