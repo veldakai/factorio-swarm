@@ -2349,3 +2349,5 @@
 {"at":"2026-12-29T23:39:17.494Z","item":"store-check-waits-only-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing waits_for-only store check"}
 {"at":"2026-12-29T23:40:14.853Z","item":"store-check-waits-only-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"only real rates skip the store check"}
 {"at":"2026-12-29T23:53:24.324Z","item":"insert-module-swap-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"refusal for full module slots names modules and the swap call"}
+{"at":"2026-12-29T23:59:11.201Z","item":"insert-module-swap-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of b240df76"}
+{"at":"2026-12-30T00:00:09.155Z","item":"insert-module-swap-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"swap call must address module slots (pick_from_slot), not take_from by name"}

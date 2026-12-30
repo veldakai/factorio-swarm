@@ -4075,7 +4075,7 @@
           "title": "insert_into: full module slots can be swapped for the offered module",
           "state": "doing",
           "changed": "2026-12-30",
-          "note": "refusal for full module slots names modules and the swap call"
+          "note": "swap call must address module slots (pick_from_slot), not take_from by name"
         }
       ]
     },
