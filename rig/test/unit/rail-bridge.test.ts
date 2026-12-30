@@ -1,6 +1,7 @@
 // rail_bridge: the grid, the spacing of the clicks and the refusals of a line, and the routine against a fake game.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Cancelled } from '../../src/cancel.ts';
 import { CLICK_MAX, clickPair, groundRefusal, highEnd, lineOf, lineState, needed, type Line, type RailPiece } from '../../src/rail-line.ts';
 import { railBridge, type RailHands, type RailSenses } from '../../src/routines/rail-bridge.ts';
 
@@ -117,4 +118,56 @@ test('a click that builds nothing stops the run with the hand empty, and a sense
   const thrown = await railBridge(t.hands, LINE, {}, t.senses);
   assert.equal(thrown.ok ? '' : thrown.reason, 'no character');
   assert.equal(t.held(), false);
+});
+
+const HELD = 'rail is still in your hand: clear it before any click';
+
+test('a cleanup that cannot empty the hand says so in the reason, and still restores the zoom', async () => {
+  for (const how of ['refused', 'throws'] as const) {
+    const g = game({ dud: true });
+    const wheel: number[] = [];
+    let clicked = 0;
+    const click = g.hands.click, clear = g.hands.clearCursor;
+    g.hands.onScreen = () => wheel.length > 0; // one zoom-out is needed
+    g.hands.wheel = async (n) => { wheel.push(n); };
+    g.hands.click = async (p) => { clicked++; await click(p); };
+    g.hands.clearCursor = async () => {
+      if (clicked < 2) return clear();
+      if (how === 'throws') throw new Error('bridge gone');
+      return { ok: false, reason: 'cursor not cleared' };
+    };
+    const r = await railBridge(g.hands, LINE, {}, g.senses);
+    assert.match(r.ok ? '' : r.reason, /built nothing past x -108.*; rail is still in your hand: clear it before any click$/);
+    assert.deepEqual(wheel, [-1, 1]);
+  }
+});
+
+test('a finished line whose hand stays full is not reported as ok', async () => {
+  const g = game();
+  let clicked = 0;
+  const click = g.hands.click, clear = g.hands.clearCursor;
+  g.hands.click = async (p) => { clicked++; await click(p); };
+  g.hands.clearCursor = async () => (clicked < 6 ? clear() : { ok: false, reason: 'cursor not cleared' });
+  const r = await railBridge(g.hands, LINE, {}, g.senses);
+  assert.equal(r.ok ? '' : r.reason, HELD);
+  assert.equal(r.connected, true);
+});
+
+test('a pick that fails with the inventory open closes it and empties the hand', async () => {
+  const g = game();
+  let open = false;
+  g.hands.pickItem = async () => { open = true; return { ok: false, reason: 'no such slot' }; };
+  g.hands.closeGui = async () => { open = false; return { ok: true }; };
+  const r = await railBridge(g.hands, LINE, {}, g.senses);
+  assert.equal(r.ok ? '' : r.reason, 'no rail in the hand: no such slot');
+  assert.equal(open, false);
+  assert.equal(g.held(), false);
+});
+
+test('a stop mid-run says stopped once and leaves the hand empty', async () => {
+  const g = game();
+  g.hands.click = async () => { throw new Cancelled('chat'); };
+  const r = await railBridge(g.hands, LINE, {}, g.senses);
+  assert.equal(r.ok ? '' : r.reason, 'stopped: a chat line is waiting');
+  assert.equal(g.held(), false);
 });

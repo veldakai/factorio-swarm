@@ -1,7 +1,7 @@
 // rail_bridge: one straight east-west elevated rail line across shallow oil between two shores, by keyboard and mouse. Both ramps,
 // then pairs of clicks with rail in hand (on the elevated end, then ahead) from the east ramp westward; every step is read back.
 import { canPlace } from '../build.ts';
-import { cleanup, Cancelled } from '../cancel.ts';
+import { cleanup } from '../cancel.ts';
 import { inGuiBand, type Player, type Result } from '../player.ts';
 import { CLICK_MAX, clickPair, DRAWN_UP, groundRefusal, highEnd, lineBox, lineState, needed, rampCentre, rampFacing, type Line, type LineState, type Need, type Side } from '../rail-line.ts';
 import { readRails, readRailSite } from '../rails.ts';
@@ -10,6 +10,8 @@ import type { Pos } from '../senses.ts';
 export const RAIL_BRIDGE = { name: 'rail_bridge', version: 1 };
 /** How long a click may take to show, and the pause between the two clicks. */
 const SHOWS_MS = 3000, AIM_MS = 400, BETWEEN_MS = 600, ZOOM_NOTCHES = 4;
+/** Added to any result when the cleanup could not empty the hand: the next click would lay rail. */
+const STILL_HELD = 'rail is still in your hand: clear it before any click';
 
 export type RailHands = Pick<Player, 'bridge' | 'name' | 'view' | 'self' | 'toScreen' | 'onScreen' | 'guiRects' | 'walkTo' | 'place' | 'pickItem' | 'clearCursor' | 'closeGui' | 'click' | 'moveMouse' | 'until' | 'wheel'>;
 export type RailSenses = { rails: typeof readRails; site: typeof readRailSite; canPlace: typeof canPlace; pause: (ms: number) => Promise<unknown> };
@@ -59,7 +61,7 @@ export async function railBridge(h: RailHands, l: Line, o: { dryRun?: boolean } 
     }
   };
 
-  try {
+  const build = async (): Promise<BridgeResult> => {
     const [first, site] = [await state(), await s.site(h.bridge, h.name, lineBox(l))];
     if (first.uncharted) return fail('part of the line is not charted: go there or look at it on the map first');
     report = { ...report, have: site.have };
@@ -114,10 +116,22 @@ export async function railBridge(h: RailHands, l: Line, o: { dryRun?: boolean } 
     }
     const done = await state();
     return done.connected ? { ok: true, ...report, clicks } : fail(`the line is not one: ${report.left} elevated tiles are missing`);
+  };
+
+  let out: BridgeResult;
+  try {
+    out = await build();
   } catch (e) {
-    return fail(e instanceof Cancelled ? `stopped: ${e.message}` : (e as Error).message);
-  } finally {
-    // The rail planner stays on while rail is held: the next click of any other tool would build.
-    await cleanup(async () => { await h.clearCursor(); if (zoomed) await h.wheel(zoomed); }, 5000).catch(() => {});
+    out = fail((e as Error).message); // a Cancelled already begins with stopped:
   }
+  // The rail planner stays on while rail is held: the next click of any other tool would build. Each step runs even if the one
+  // before it failed: an open window, then the hand, then the zoom.
+  let empty = false;
+  await cleanup(async () => {
+    await h.closeGui().catch(() => {});
+    empty = await h.clearCursor().then((c) => c.ok, () => false);
+    if (zoomed) await h.wheel(zoomed);
+  }, 5000).catch(() => {});
+  if (empty) return out;
+  return out.ok ? fail(STILL_HELD) : { ...out, reason: `${out.reason}; ${STILL_HELD}` };
 }
