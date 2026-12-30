@@ -29,7 +29,7 @@ test('shots: 3 unless given, at most MAX_SHOTS and the shells seen; the range li
 /** The map was last left on another planet. reads: the guns each read of them shows; the last one stays. */
 function fake(reads: Gun[][]) {
   const s = { viewed: 'vulcanus', open: false, shots: 0, read: 0 };
-  const surface = () => (s.open ? s.viewed : 'nauvis');
+  const surface = () => (s.open ? s.viewed : 'nauvis'); // what the screen shows; view() names the body's surface
   const rows = ['nauvis', 'vulcanus'];
   const reply = (code: string) => {
     if (code.includes('artillery_range_modifier')) return { charted: true, guns: reads[Math.min(s.read++, reads.length - 1)] };
@@ -45,7 +45,7 @@ function fake(reads: Gun[][]) {
     bridge: { raw: async (q: { op: string }) => (q.op === 'gui'
       ? { ok: true, widgets: rows.map((_, i) => ['SurfaceList::SurfaceButton', 10, 100 + 40 * i, 100, 30, 0, i, -1]) }
       : { ok: true, result: JSON.stringify(reply((q as unknown as { code: string }).code)) }) },
-    view: async () => ({ position: { x: 0, y: 0 }, zoom: 0.5, density: 1, render_mode: s.open ? 'chart' : 'game', surface: surface() }),
+    view: async () => ({ position: { x: 0, y: 0 }, zoom: 0.5, density: 1, render_mode: s.open ? 'chart' : 'game', surface: 'nauvis' }),
     openMap, closeMap: async () => { s.open = false; return { ok: true }; },
     closeGui: ok, clearCursor: ok, releaseAll: ok, tap: ok, seq: ok, moveMouse: ok, zoom: ok,
     self: async () => ({ cursor: { name: REMOTE } }),

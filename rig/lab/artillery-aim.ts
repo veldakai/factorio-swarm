@@ -5,6 +5,7 @@
 import { connect } from '../test/live/fixture.ts';
 import { Looks } from '../src/looks.ts';
 import { platformView } from '../src/routines/platform-view.ts';
+import { readScreen } from '../src/routines/platform-look.ts';
 import { artilleryAimTool } from '../../agent/src/artillery-aim-tool.ts';
 
 const LIVE = ['a1', 'a2', 'juno', 'kit', 'mira', 'otto'];
@@ -52,12 +53,15 @@ return true`);
 await new Promise((r) => setTimeout(r, 2000));
 const view = platformView(hands as unknown as Parameters<typeof platformView>[0], { ok: true });
 await view.openSurface('vulcanus', true);
-await p.closeMap();
-await p.openMap();
-console.log('map left on', (await p.view()).surface);
-await p.closeMap();
+// view() names the body's surface; what the map shows is read by readScreen. The map is left open for the first call.
+const viewed = async () => (await readScreen(p)).surface;
+console.log('map left open on', await viewed());
+// The surfaces the map showed as it was closed: the cover is read just before that.
+const shown: string[] = [];
+const close = p.closeMap.bind(p);
+p.closeMap = async () => { if ((await p.view()).render_mode !== 'game') shown.push(await viewed()); return close(); };
 const left = () => truth(`return {hand = P.cursor_stack.valid_for_read and P.cursor_stack.name or '', map_open = P.render_mode ~= defines.render_mode.game}`);
-console.log('unprotected:', JSON.stringify(await fire()), 'server shells', JSON.stringify(await shells()), 'left', JSON.stringify(await left()));
+console.log('unprotected:', JSON.stringify(await fire()), 'map showed on closing', JSON.stringify(shown), 'server shells', JSON.stringify(await shells()), 'left', JSON.stringify(await left()));
 console.log('lasers', JSON.stringify(await truth(`local F, S = P.force, P.physical_surface
 local made = 0
 for _, side in ipairs{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} do for i = -5, 4 do
