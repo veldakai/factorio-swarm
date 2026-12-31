@@ -1,6 +1,6 @@
 // ship_wait: reads the wait conditions of a space platform's flight plan from its open hub window and changes one of them as a player does:
 // the number of a condition (item count, fluid, time), a new item-count condition at the end of a stop, a condition removed. While the plan is
-// edited an automatic platform is paused, and set back only when the plan reads as meant. Measured on 2.1.28
+// edited an automatic platform is paused, and set back when the plan reads as meant, or after a failed edit as it was before. Measured on 2.1.28
 // (docs/routines.md, ship_wait).
 import { centre } from '../layout.ts';
 import type { Pos } from '../senses.ts';
@@ -127,7 +127,8 @@ export type WaitWindow = Pick<ReturnType<typeof scheduleWindow>, 'press' | 'row'
 /** The clicks of one edit. After each one that can change the plan the other stops are read again, and a loss ends the call there.
  *  Every edit pauses an automatic platform first: a half-made condition or number (item >= 0) holds at once. held is true from the
  *  pause click until automatic is read back after the restore; a read of "automatic" after a failed step does not clear it, for the
- *  pause may still take effect. */
+ *  pause may still take effect. A call that fails sets automatic back too, unless a stop was lost or the plan is half changed
+ *  (it may hold at once, and the ship would leave). */
 export async function editStop(w: WaitWindow, was: Plan, e: WaitEdit, planned: { at: number; after: Condition[] }, state: { changed: boolean; held: boolean; plan?: string[] }): Promise<void> {
   const { at, after } = planned, i = e.stop - 1, again = 'Next: call again; when it stays so, tell a person';
   const intact = async (): Promise<Plan> => {
@@ -147,8 +148,18 @@ export async function editStop(w: WaitWindow, was: Plan, e: WaitEdit, planned: {
     await step(() => { if (!automatic) state.held = true; return w.press(automatic ? 'automatic' : 'paused'); });
     if (!(await w.until(intact, (p) => p.automatic === automatic, 1500)).held) w.refuse(`the switch between automatic and paused thrust did not move. ${again}`);
   };
+  let paused = false; // the pause was read back, so a later read of automatic is the restore's
+  const restore = async (): Promise<string> => {
+    try {
+      const c = await now(), untouched = sameConditions(c, was.stops[i]!.conditions);
+      if (!untouched && !sameConditions(c, after)) return 'The plan is half changed and may let the ship leave at once, so it was left paused. ';
+      await thrust(true);
+      if (paused) { state.held = false; if (untouched) state.changed = false; }
+    } catch { /* still held: leftPaused says so */ }
+    return '';
+  };
   try {
-    if (was.automatic) await thrust(false);
+    if (was.automatic) { await thrust(false); paused = true; }
     state.changed = true;
     if (e.do === 'set') {
       await cond(at, after[at]!.type === 'time' ? 'time' : 'number');
@@ -180,7 +191,9 @@ export async function editStop(w: WaitWindow, was: Plan, e: WaitEdit, planned: {
     if (p && loss) {
       state.plan = planTexts(p);
       if (!(err as Error).message.includes(loss)) (err as Error).message = `${loss}. ${(err as Error).message}`;
-    }    throw err;
+    }
+    if (state.held) (err as Error).message = (await restore()) + (err as Error).message;
+    throw err;
   }
 }
 

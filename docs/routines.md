@@ -2159,8 +2159,10 @@ hub window, from the ground. A stop waits until one of its groups holds; a group
 
 | Guard | What happens |
 |---|---|
-| `set`, `add` or `remove` on an automatic platform | thrust is paused before the first click (a half-made condition holds at once) and set to automatic again only when the plan reads as meant. The ship may then leave at once when the new plan holds |
-| The call fails after its pause click, before automatic is read back | taken as paused, also when thrust still reads automatic; `reason` and `line` begin with `LEFT PAUSED` |
+| `set`, `add` or `remove` on an automatic platform | thrust is paused before the first click (a half-made condition holds at once) and set to automatic again when the plan reads as meant. The ship may then leave at once when the new plan holds |
+| The call fails after the pause, the stop reading as before or as meant (also a button that could not be reached) | automatic is set again and read back; the answer is not ok |
+| The call fails and that cannot be done: the switch does not move or cannot be reached, the pause was never read back, a stop is lost or the stop is half changed | `reason` and `line` begin with `LEFT PAUSED` |
+| A platform that was paused before the call | stays paused |
 | A click removes a stop or changes another one | no further click; `reason` names what was lost, `plan` is the plan as it reads now |
 | The ship is under way | it is paused for the edit too and loses speed; `note` says for how long |
 | The agents' tool: the edit takes a way out of a stop under the floor | refused before any click in the plan, also with `dry_run`, naming the condition and both numbers. Lifted by an open order that grants `go_anyway` "This once:" (as for [platform_go](#platform_go)). The operator's calls have no floor |

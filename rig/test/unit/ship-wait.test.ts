@@ -119,11 +119,54 @@ test('add pauses before the first edit click and sets automatic back after the r
   assert.equal(r.state.held, false);
 });
 
-test('a read-back that fails leaves the platform paused and says so', async () => {
+test('a read-back that fails with the plan unchanged sets automatic back', async () => {
   const f = fakeWindow({ deaf: true }), r = await run(f, {});
   assert.match(r.error, /was not added/);
+  assert.equal(f.plan.automatic, true);
+  assert.deepEqual(r.state, { changed: false, held: false });
+});
+
+/** A window in which these buttons are not reached, as scheduleWindow says it. */
+const unreachable = (...parts: string[]) => {
+  const f = fakeWindow(), press = f.window.press;
+  f.window.press = async (part) => {
+    if (parts.includes(typeof part === 'string' ? part : part.part)) throw new Error('a button could not be reached');
+    await press(part);
+  };
+  return f;
+};
+const REMOVE: Partial<WaitEdit> = { do: 'remove', group: 1, item: 'calcite' };
+
+test('a button not reached after pausing: automatic is set back and the answer does not say LEFT PAUSED', async () => {
+  const f = unreachable('cross'), r = await run(f, REMOVE);
+  assert.equal(f.clicks.at(-1), 'automatic paused');
+  assert.equal(f.plan.automatic, true);
+  const res = leftPaused({ ok: false, platform: 'ship', reason: r.error }, r.state.held);
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'a button could not be reached');
+});
+
+test('a restore that fails says LEFT PAUSED', async () => {
+  const f = unreachable('cross', 'automatic'), r = await run(f, REMOVE);
+  assert.equal(f.plan.automatic, false);
+  assert.match(leftPaused({ ok: false, platform: 'ship', reason: r.error }, r.state.held).reason!, /^LEFT PAUSED: ship .*could not be reached/);
+});
+
+test('a half-made condition is not set flying', async () => {
+  const f = unreachable('item'), r = await run(f, {});
+  assert.match(r.error, /half changed/);
   assert.equal(f.plan.automatic, false);
   assert.equal(r.state.held, true);
+});
+
+test('a ship paused before the call stays paused, also when the edit fails', async () => {
+  for (const f of [fakeWindow(), unreachable('cross')]) {
+    f.plan.automatic = false;
+    const r = await run(f, REMOVE);
+    assert.equal(f.plan.automatic, false);
+    assert.equal(r.state.held, false);
+    assert.ok(f.clicks.every((c) => !c.startsWith('automatic ')), f.clicks.join(', '));
+  }
 });
 
 test('a click that deletes a stop ends the call at once and names the loss', async () => {
