@@ -5810,9 +5810,16 @@
         {
           "id": "playbook-lessons-1231",
           "title": "Playbooks: Gleba chain upkeep and whole-rocket requests",
+          "state": "done",
+          "changed": "2026-12-31",
+          "note": "landed 0b2f915d, doc-only, lead spot-check, reloaded"
+        },
+        {
+          "id": "resistances-1231",
+          "title": "Weapons by resistance: playbook table and a look-up for the agents",
           "state": "doing",
           "changed": "2026-12-31",
-          "note": "fitting 31 Dec lessons into playbooks"
+          "note": "writing enemy and asteroid resistances into combat and flight playbooks"
         }
       ]
     },
