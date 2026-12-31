@@ -1,11 +1,15 @@
 ---
 name: gleba-base
-version: 12
+version: 13
 description: "Load on Gleba or packing for it: first base step by step, base_layout cell, rot, pentapods, faults."
 applies: starter-base-60, builder
 ---
 # The first base on Gleba (2.1.28)
 No mark = game files; (guide) players; (untried) our plan.
+## Build first: the cold-start device
+Before the first biochamber chain, on every Gleba base: one assembling-machine-2 set to nutrients-from-spoilage; a requester-chest asking 400 spoilage and a fast-inserter in; a fast-inserter out to a passive-provider-chest. It restarts the farm after any stop.
+
+Eggs: open gleba-eggs.
 ## Cargo
 | Rocket | Load | kg |
 |-|-|-|
@@ -157,7 +161,6 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 
 - **Belts end in fire**: boiler and heating-tower burn spoilage, eggs, mash, jelly, fruit, seeds. **They do not burn nutrients and bioflux**: they block the end 5 minutes. Feed both from a spoilage chest by inserter.
 - A boiler burns only for used steam, a heating-tower always: one at 16.5, 0.5, E piped apart.
-- Eggs hatch after 15 min, also in bags, chests, stopped machines: the wriggler (400 health) kills the unarmoured, dies after 50 s. Carry none past the walk home; store none; E off while S stands; loaded gun-turrets at egg cells. **Chain stops**: `pick_up_entity` inserter 6.5, 1.5, `take_from` E and S all eggs but the seed, `insert_into` boiler. Restart in 15 min or burn it.
 ## Towers, after the cell
 1. Artillery at soil first.
 2. `craft` 2 agricultural-tower, mid soil: 15 yumako-seed, 7 jellynut-seed. Inserter out to provider chest, roboports 50 apart. Keep 20 seeds each.
@@ -165,7 +168,7 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 ## Home
 - Silo: 4 rockets, 100 pipe, 1000 concrete.
 - `silo_auto` on, `ship_request` agricultural-science-pack from gleba, `smallest_load` 150 to 500, never 1000; never then launch by hand or switch off. Nauvis: `pad_request`, spoilage way out at each lab.
-- Packs lose 1 %/36 s: own ship. Stale bioflux, stale packs: small buffer (wire gate), make while ship near, never store.
+- Packs lose 1 %/36 s: own ship. Old bioflux never feeds science: make packs only in the last 20 minutes before the ship comes, small buffer (wire gate), never store.
 ## Pentapods
 | | Health small / medium | Bullets | Laser |
 |-|-|-|-|
@@ -179,13 +182,13 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 ## When it stands
 | You see | It is | Do |
 |-|-|-|
-| biochamber: no fuel | all burn nutrients | `craft` nutrients-from-spoilage (10 give 1), 5 to 10 a fuel slot: processing, bioflux, nutrients. Cell: N gets 40 mash and 5 nutrients. Lasting: electric assembling-machine on it |
+| biochamber: no fuel | all burn nutrients | `craft` nutrients-from-spoilage (10 give 1), 5 to 10 a fuel slot: processing, bioflux, nutrients. Cell: N gets 40 mash and 5 nutrients. Lasting: the cold-start device |
 | tower: no_spot_seedable_by_inputs | wrong seed, no free soil | each seed on its own soil (or artificial), own tower |
 | no fruit tree | nests guard (100 tiles) | artillery |
 | gleba-spawner rafts, 1500 health, 240 tiles | artillery-turret in gun ring | load 40 turrets, 1000 piercing rounds, shells, 1 a nest |
 | full output, spoilage | no drain | boiler with engines, requester asks spoilage 2000, inserter in. No power drawn: chest at network edge, inserters, steel-chests lead **out of roboport range** (sinks pull back), or heating-tower |
 | M or J full output | seeds stuck, tower full | unfiltered output inserter, or 2nd way for seeds |
-| biochamber chest silts, bioflux falls | spoilage | on each, outputs too: fast-inserter, `set_filter` spoilage, to a passive-provider-chest. Requesters: 20 to 30 |
+| a chest silts, its maker stops | spoilage | every chest, a chamber's output too: fast-inserter, `set_filter` spoilage, to a passive-provider-chest. Requesters: 20 to 30 |
 | mash stops, then all | nutrients from mash | nutrients-from-bioflux, chest asks bioflux, nutrients |
 | nutrients on belt 5 minutes | fire out | heating-tower for boiler |
 | 2nd egg cell joined: 1st dry | shared water | `look_at` both |
