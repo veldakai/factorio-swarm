@@ -16,6 +16,7 @@ import * as research from './research.ts';
 import * as recipes from './recipes.ts';
 import * as production from './production.ts';
 import { clipBox, nearestUncharted, readShore, readShoreAvoiding, searchShore, SHORE_RADIUS, type ShoreSearch, type ShoreView } from './shore.ts';
+import { readSoil, soilView, SOIL_MARGIN, SOIL_RADIUS, SOIL_RADIUS_MAX, type SoilView } from './soil.ts';
 
 /** What a look returns: the value, when it was seen, and whether it came from memory (no gesture made). */
 export type Seen<T> = Result<{ value: T; tick: number; ageTicks: number; remembered: boolean }>;
@@ -24,7 +25,7 @@ export type Around = { rect: Box; entities: Entity[]; resources: SeenPatch[]; /*
 export type MapView = { rect: Box; position: Pos; zoom: number; render_mode: string; patches: SeenPatch[] };
 export type TechnologiesView = research.ResearchView;
 export type ProductionView = production.ProductionView;
-export type { ShoreView };
+export type { ShoreView, SoilView };
 export type Richness = { resource: string; position: Pos; amount: number }; // amount of the hovered tile
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -68,7 +69,7 @@ export class Looks {
   changed(kind: string, key?: string): void {
     this.memory.invalidate(kind, key);
     if (kind === 'inventory') this.memory.invalidate('weapons', key); // read in the same look
-    if (kind === 'around') this.memory.invalidate('find'); // what stands changed: a search of the map is out of date
+    if (kind === 'around') for (const k of ['find', 'soil']) this.memory.invalidate(k); // what stands changed: a search of the map and the soil look are out of date
   }
 
   private async clock(): Promise<Clock> {
@@ -332,6 +333,35 @@ export class Looks {
       box = part;
     }
     return this.fresh('shore', key, await readShore(this.p, box, near), now);
+  }
+
+  /**
+   * Yumako and jellynut soil within `radius` tiles of `near`, what is built on it and the cells of the towers there: opens the map,
+   * pans and zooms to the place, reads only what the map showed (charted land), closes it. Remembered like any look.
+   */
+  async soil(near: Pos, opts: { refresh?: boolean; radius?: number } = {}): Promise<Seen<SoilView>> {
+    const r = Math.max(8, Math.min(Math.round(opts.radius || SOIL_RADIUS), SOIL_RADIUS_MAX));
+    const at = { x: Math.round(near.x), y: Math.round(near.y) };
+    const key = `${posKey(at)}|${r}`;
+    const { now, hit } = await this.recalled<SoilView>('soil', key, opts.refresh);
+    if (hit) return hit;
+    const reach = r + SOIL_MARGIN;
+    const box: Box = { left_top: { x: at.x - reach, y: at.y - reach }, right_bottom: { x: at.x + reach, y: at.y + reach } };
+    const o = await this.p.openMap();
+    if (!o.ok) return o;
+    try {
+      const there = await this.panTo(at);
+      if (!there.ok) return there;
+      const z = await this.zoomToFit(box);
+      if (!z.ok) return z;
+      const pan = await this.panTo(at);
+      if (!pan.ok) return pan;
+      const part = clipBox(box, viewRect(this.p, await this.p.view())); // only what the map shows
+      if (!part) return { ok: false, reason: 'the map did not show the place' };
+      return this.fresh('soil', key, soilView(await readSoil(this.p, part), near, r), now);
+    } finally {
+      await this.p.closeMap().catch(() => {});
+    }
   }
 
   /** Tiles to walk from where the agent stands to `stand`, by the path planner the walk uses; null when there is no way on foot. */

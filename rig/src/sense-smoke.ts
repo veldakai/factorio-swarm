@@ -31,6 +31,7 @@ import { readWindow } from './production.ts';
 import { INFO } from './recipes.ts';
 import { readView, researchGlance, searchText, techState } from './research.ts';
 import { nearestUncharted, readShore, readShoreAvoiding } from './shore.ts';
+import { readSoil } from './soil.ts';
 import { SHOWN_NAMES, shownName } from './shown-names.ts';
 import { enemiesInSight, readThreats } from './threats.ts';
 import { RECIPE } from './routines/assembler-row.ts';
@@ -248,6 +249,7 @@ export const READS: SenseRead[] = [
   read('shore.ts', 'readShore', (s) => readShore(hands(s), s.box, s.pos)),
   read('shore.ts', 'readShoreAvoiding', (s) => readShoreAvoiding(hands(s), s.box, s.pos, [])),
   read('shore.ts', 'nearestUncharted', (s) => nearestUncharted(hands(s), s.pos, 320)),
+  read('soil.ts', 'readSoil', (s) => readSoil(hands(s), s.box), () => 'soil and agricultural towers near, if any (Gleba)'),
   read('wayfind.ts', 'readBlock', (s) => readBlock(s.b, s.player)(Math.floor(s.pos.x / BLOCK), Math.floor(s.pos.y / BLOCK))),
   read('wayfind.ts', 'readNames', (s) => readNames(s.b, s.player, [s.pos])),
   read('drive.ts', 'readVehicle', async (s) => (await readVehicle(s.b, s.player)) ?? 'on foot', () => 'sitting in a vehicle only'),

@@ -13,7 +13,7 @@ const run = (name: string, h: any, input: Record<string, unknown> = {}): Promise
 test('the default registry lists the tool set in a fixed order, with strict-ready schemas', () => {
   const specs = defaultTools().specs();
   assert.deepEqual(specs.map((s) => s.name), [
-    'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'find_on_map', 'look_patch_richness', 'look_crafting', 'look_research', 'look_recipe',
+    'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'find_on_map', 'look_soil', 'look_patch_richness', 'look_crafting', 'look_research', 'look_recipe',
     'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_layout', 'upgrade', 'build_ghosts', 'route_belt', 'long_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power', 'craft', 'cancel_craft', 'chat', 'open_map', 'close_map', 'close_gui', 'limit_chest', 'set_filter', 'wire', 'train', 'look_robots',
     'open_entity', 'read_opened', 'insert_into', 'take_from', 'pick_from_slot', 'put_in_slot', 'refuel_round',
     'look_technologies', 'start_research', 'set_recipe', 'feed_lab', 'look_production', 'gap_report', 'wait_until', 'finish_task', 'look_shore', 'look_threats', 'fight', 'clear_nest', 'look_by_hand', 'gear_up', 'repair_area', 'launch_rocket', 'platform_build', 'base_layout', 'orbital_drop', 'platform_go', 'pad_request', 'ship_request', 'ship_wait', 'silo_auto', 'chest_request', 'bag_request', 'mall_cell', 'robot_build', 'laser_strike', 'remove_ghosts', 'robot_remove', 'drive_to', 'tank_nest', 'kill_demolisher', 'board_platform', 'drop_to_planet', 'rail_bridge', 'artillery_aim', 'open_playbook']);

@@ -76,6 +76,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     shoreNearest: ['shore', () => ({ from: { x: 1, y: 2 }, centre: { x: 1, y: 2 }, steps: 1, radius: 48, seconds: 3.2, water: 30, spots: [
       { position: { x: 12.5, y: 20.5 }, direction: 'south', stand: { x: 12.5, y: 18.5 }, distance: 3.2, walk: 21 },
       { position: { x: 30.5, y: 20.5 }, direction: 'north', stand: { x: 30.5, y: 22.5 }, distance: 25, walk: null }] })],
+    soil: ['soil', () => ({ area: { left_top: { x: 0, y: 0 }, right_bottom: { x: 80, y: 80 } }, total: { yumako: { soil_tiles: 90, covered_tiles: 9 }, jellynut: { soil_tiles: 0, covered_tiles: 0 } }, yumako: [{ x: 40.5, y: 40.5, soil_tiles: 90, free_cells: 8, own_buildings: 1, covered_tiles: 9, wetland_tiles: 3 }], jellynut: [], towers: [] })],
     crafting: ['crafting', () => [{ recipe: 'iron-gear-wheel', count: 2 }]],
     research: ['research', () => ({ name: 'automation', progress: 0.25 })],
     production: ['production_10m', () => ({ frame: '10m', rows: [{ item: 'iron-plate', produced: 30, consumed: 12 }, { item: 'iron-ore', produced: 32, consumed: 30 }] })],
