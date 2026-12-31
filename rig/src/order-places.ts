@@ -8,7 +8,7 @@ import { filterText } from './item-filter.ts';
 import type { Bridge } from './bridge.ts';
 
 export const MAX_PLACES = 12;
-const PLANETS = ['nauvis', 'vulcanus', 'gleba', 'fulgora', 'aquilo'];
+export const PLANETS = ['nauvis', 'vulcanus', 'gleba', 'fulgora', 'aquilo'];
 const TOUCH_MS = 5 * 60_000, TOUCH_TILES = 3, NEAR_REACH = 10;
 
 /** before: what the text says in front of the place (from the previous place or sentence on). planet: the one the text names for it. */
@@ -20,8 +20,9 @@ const CHAIN = new RegExp(String.raw`(?<![\w.,-])${NUM}(?:, ?${NUM})+(?![\w]|\.\d
 const XY = new RegExp(String.raw`(?<![\w])x *=? *(${NUM})(?![\d]|\.[\d.])[^\d.;\n]{0,20}?(?<![\w])y *=? *(${NUM})(?![\d]|\.[\d.])`, 'gi');
 const PLACE_WORD = /(?:\b(?:at|to|near|from|by|on|of|around|place|position|and|or)|[(@;:[])\s*$/i;
 
-/** The places a text names, in its order, at most MAX_PLACES unless max says otherwise. */
-export function parsePlaces(text: string, max = MAX_PLACES): Place[] {
+/** The places a text names, in its order, at most MAX_PLACES unless max says otherwise. on: the surface of the agent the text is for;
+ *  a planet mentioned in another sentence does not move its places away from there. */
+export function parsePlaces(text: string, max = MAX_PLACES, on?: string): Place[] {
   const found: { at: number; end: number; pos: Pos[] }[] = [];
   for (const m of text.matchAll(CHAIN)) {
     const parts = m[0].split(','), n = parts.map(Number), lead = PLACE_WORD.test(text.slice(0, m.index));
@@ -46,7 +47,8 @@ export function parsePlaces(text: string, max = MAX_PLACES): Place[] {
     // a planet named in passing counts in its own sentence only; elsewhere the last heading ("Vulcanus: ...") does, else the first one named
     const own = planets.filter((p) => p.index < f.at && !/[.;!?]\s|\n/.test(text.slice(p.index, f.at)));
     const heading = planets.filter((p) => p.index < f.at && text[p.index + p[0].length] === ':').at(-1);
-    const planet = (own.at(-1) ?? heading ?? planets[0])?.[1]?.toLowerCase();
+    const behind = text.slice(f.end).match(new RegExp(`^\\s*(?:on |\\()(${PLANETS.join('|')})\\b`, 'i'));
+    const planet = (own.at(-1) ?? behind ?? heading)?.[1]?.toLowerCase() ?? on ?? planets[0]?.[1]?.toLowerCase();
     for (const p of f.pos) if (!out.some((o) => o.x === p.x && o.y === p.y && o.planet === planet)) out.push({ ...p, before, ...(planet ? { planet } : {}) });
     from = f.end;
   }

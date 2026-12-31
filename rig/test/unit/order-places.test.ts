@@ -80,3 +80,27 @@ test('recentTouches keeps the last five minutes, the boundary included', () => {
   assert.deepEqual(recentTouches(f, 300_001).map((x) => x.at), [1, 300_000]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a worm on nauvis does not flag or hold an order to an agent on gleba; on nauvis it still does', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'order-places-')), board = new Board(dir);
+  // the text names nauvis in passing only
+  const o = { agent: 'kit', texts: ['Science goes to nauvis. Set the pad at 4,215.'], add: false, alarms: [], check: true, anyway: false };
+  const look = async (places: { planet?: string }[]) => places.map((p): PlaceRead => (p.planet === 'nauvis' ? worm(38) : { surface: p.planet!, seen: true, things: [] }));
+  const lines = async () => (await orderCommand(board, o, look, [])).lines.join('\n');
+  assert.match(await lines(), /DANGER/);
+  board.surface = 'gleba';
+  await board.moved('kit');
+  assert.doesNotMatch(await lines(), /DANGER/);
+  assert.equal((await orderCommand(board, { ...o, check: false }, look, [])).held, false);
+  board.surface = 'nauvis';
+  await board.moved('kit');
+  assert.match(await lines(), /DANGER/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('parsePlaces: a planet right after the place counts, and the agent planet beats a passing mention', () => {
+  const planets = (t: string, on?: string) => parsePlaces(t, 12, on).map((p) => p.planet);
+  assert.deepEqual(planets('Packs go to nauvis. Stand at 226.5,300.5 on gleba.'), ['gleba']);
+  assert.deepEqual(planets('Packs go to nauvis. Stand at 222,300.', 'gleba'), ['gleba']);
+  assert.deepEqual(planets('Nauvis: go to 1.5,2.5.', 'gleba'), ['nauvis']);
+});

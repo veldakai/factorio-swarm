@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Bridge } from './bridge.ts';
 import { sockPath } from './client.ts';
-import { MAX_PLACES, covered, parsePlaces, placeLine, readPlaces, recentTouches, type Place, type PlaceRead, type Touch } from './order-places.ts';
+import { MAX_PLACES, PLANETS, covered, parsePlaces, placeLine, readPlaces, recentTouches, type Place, type PlaceRead, type Touch } from './order-places.ts';
 import { Board, rectOf, type Rect } from '../../agent/src/board.ts';
 import { parseZone, zoneText } from '../../agent/src/zones.ts';
 import { buildCandidate, candidateLines, recordCandidate, sessionTree } from './candidate.ts';
@@ -11,6 +11,7 @@ import { run } from './land.ts';
 import { lockDir, takeLock } from './lock.ts';
 import { allItems, readMatrix } from './matrix.ts';
 import { LEAD, orderLines, postOrders } from './orders.ts';
+import { HOME } from './place.ts';
 import { MAIN_ROOT } from './paths.ts';
 import { readSession, sessionDir, type Session } from './play.ts';
 import { parseArgs, flag } from './proc.ts';
@@ -95,8 +96,8 @@ export async function lookThrough(clients: string[], player: string, places: Pla
 }
 
 /** The lines on the places the texts name; held: a worm covers one of them and the order is for an agent. A failed read says so and holds nothing back. */
-export async function orderCheck(agent: string | undefined, texts: string[], look: Look, touches: Touch[]): Promise<{ lines: string[]; held: boolean }> {
-  const all = texts.flatMap((t) => parsePlaces(t, Infinity)), places = all.slice(0, MAX_PLACES);
+export async function orderCheck(agent: string | undefined, texts: string[], look: Look, touches: Touch[], on?: string): Promise<{ lines: string[]; held: boolean }> {
+  const all = texts.flatMap((t) => parsePlaces(t, Infinity, on)), places = all.slice(0, MAX_PLACES);
   if (!places.length) return { lines: [], held: false };
   const rest = all.length > places.length ? [`${all.length - places.length} more places not checked`] : [];
   let reads: PlaceRead[];
@@ -107,7 +108,9 @@ export async function orderCheck(agent: string | undefined, texts: string[], loo
 
 /** swarm play order: shows what is at the named places, and posts unless only checking or held back. */
 export async function orderCommand(board: Board, o: { agent?: string; texts: string[]; add: boolean; alarms: Rect[]; check: boolean; anyway: boolean }, look: Look, touches: Touch[]): Promise<{ lines: string[]; held: boolean }> {
-  const c = await orderCheck(o.agent, o.texts, look, touches);
+  // where the agent is; aboard a platform there is no planet to read, so the text decides
+  const at = o.agent === undefined ? undefined : (await board.awayAgents())[o.agent] ?? HOME;
+  const c = await orderCheck(o.agent, o.texts, look, touches, at !== undefined && PLANETS.includes(at) ? at : undefined);
   if (o.check) return { lines: [...c.lines, ...(c.held && !o.anyway ? ['a worm covers a place: sending needs --anyway'] : []), 'nothing was sent'], held: false };
   if (c.held && !o.anyway) return { lines: [...c.lines, 'NOT SENT: a worm covers a place named for the agent; --anyway sends it'], held: true };
   return { lines: [...c.lines, ...await postOrders(board, o.agent, o.texts, o.add, o.alarms)], held: false };
