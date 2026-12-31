@@ -1,14 +1,14 @@
 // Unit tests: the pure parts of the research screen and recipe picker hands (layout maths, search text, cell order).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RESEARCH_LAYOUTS, resultPoint, searchText, queueCross, QUEUE_MAX, queuePoint, startResearchAll } from '../../src/research.ts';
+import { RESEARCH_LAYOUTS, resultPoint, searchText, queueCross, QUEUE_MAX, queuePoint, startResearchAll, judgePacks } from '../../src/research.ts';
 import type { Player } from '../../src/player.ts';
 import { Looks, SEEN_TICKS } from '../../src/looks.ts';
 import { forgetEntity } from '../../../agent/src/known.ts';
 import { researchDuty } from '../../../agent/src/research-duty.ts';
 import { Board } from '../../../agent/src/board.ts';
 import { teamPacks } from '../../../agent/src/run.ts';
-import { defaultTools } from '../../../agent/src/tools.ts';
+import { defaultTools, rememberingFed, validateInput } from '../../../agent/src/tools.ts';
 import { fakeHands } from '../../../agent/test/unit/helpers.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -498,3 +498,57 @@ for (const [where, away] of [['on Nauvis', false], ['on another planet', true]] 
     }
   });
 }
+
+const AGRI = 'agricultural-science-pack';
+const AGRI_PACKS = { carol: [AGRI] };
+/** carol needs agricultural packs: none made, only in `inLabs`. */
+const bySupply = (inLabs: string[]) => async (_p: unknown, needs: string[]) => ({ ok: true as const, ...judgePacks(new Set(inLabs), needs, { away: false, stock: {}, inLabs, labsSeen: true, askers: [{ name: 'requester-chest', x: 0, y: 0, asks: [] }] }) });
+
+test('packs fed into a lab are on its record, and first then puts the research at the head', async () => {
+  const memory = new Map<string, { value: unknown }>();
+  const h = { self: async () => ({ tick: 100 }), looks: { memory: { recall: (k: string, key: string) => memory.get(`${k} ${key}`), remember: (k: string, key: string, value: unknown) => memory.set(`${k} ${key}`, { value }) } } };
+  const feed = rememberingFed({ name: 'feed_lab', run: async () => ({ ok: true, moved: 10 }) } as never);
+  await feed.run(h as never, { name: 'lab', x: 50.5, y: 122.5, pack: AGRI });
+  const seen = [...memory].filter(([k]) => k.startsWith('lab ')).flatMap(([, f]) => (f.value as { contents: { name: string }[] }).contents.map((c) => c.name));
+  assert.deepEqual(seen, [AGRI]);
+  const f = fakeScreen(SILO, ['laser', 'carol'].slice(0, 1), { packs: AGRI_PACKS });
+  const r = await startResearchAll(f.p, ['carol'], { first: true, made: bySupply(seen) });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['alpha', 'bravo', 'carol', 'laser']);
+});
+
+test('first on a full queue moves a name that stands in it to the head, and takes nothing out', async () => {
+  const f = fakeScreen(SILO, ['laser', 'lamp', 'radar', 'wall', 'gate', 'turret', 'rail']);
+  const r = await startResearchAll(f.p, ['turret'], { first: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['turret', 'laser', 'lamp', 'radar', 'wall', 'gate', 'rail']);
+  assert.equal(r.removed, undefined);
+});
+
+test('remove takes the named entry out of the queue, and says so of one that is not in it', async () => {
+  const f = fakeScreen(SILO, ['laser', 'lamp', 'radar']);
+  const r = await startResearchAll(f.p, [], { remove: ['laser'] });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([f.queue, r.removed], [['lamp', 'radar'], ['laser']]);
+  const gone = await startResearchAll(f.p, [], { remove: ['wall'] });
+  assert.equal(gone.ok, false);
+  assert.equal(!gone.ok && gone.reason, 'wall is not in the research queue');
+  assert.deepEqual(f.queue, ['lamp', 'radar']);
+});
+
+test('start_research: remove is optional and reaches the screen', async () => {
+  const tool = defaultTools().get('start_research')!;
+  assert.equal(validateInput(tool.input_schema, { names: ['lamp'], first: false }), null);
+  const calls: unknown[][] = [];
+  const h = { looks: { changed: () => {}, startResearch: async (...a: unknown[]) => { calls.push(a); return { ok: true }; } } };
+  await tool.run(h as never, { names: [], first: false, remove: ['laser'] });
+  await tool.run(h as never, { names: ['lamp'], first: false, remove: [] });
+  assert.deepEqual(calls, [[[], { remove: ['laser'] }], [['lamp']]]);
+});
+
+test('a pack no lab holds and nobody makes: the research is not moved ahead', async () => {
+  const f = fakeScreen(SILO, ['laser', 'alpha', 'bravo', 'carol'], { packs: AGRI_PACKS });
+  const r = await startResearchAll(f.p, ['carol'], { first: true, made: async (_p, needs) => ({ ok: true, ...judgePacks(new Set(['automation-science-pack']), needs, { away: false, stock: {}, inLabs: [], labsSeen: true, askers: [] }) }) });
+  assert.equal(r.ok, false);
+  assert.deepEqual(f.queue, ['laser', 'alpha', 'bravo', 'carol']);
+});

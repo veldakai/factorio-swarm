@@ -66,13 +66,13 @@ test('17:53: the current one needs a pack at 0 in store: the duty switches altho
 });
 
 const view = (queue: string[]): ResearchView => ({ current: { name: queue[0]!, progress: 0 }, queue, researched: [], by_action: [], available: [processing, steel, bomb] });
-async function start(o: { orders: Order[]; wishes: string[]; stock: Record<string, number>; store?: Record<string, number>; ok?: boolean; names: string[] }) {
+async function start(o: { orders: Order[]; wishes: string[]; stock: Record<string, number>; store?: Record<string, number>; ok?: boolean; names: string[]; inLabs?: string[] }) {
   const calls: Record<string, unknown>[] = [], notes: (Wish | First | undefined)[] = [];
   const tool = withResearchWish(new ToolRegistry().add({ name: 'start_research', run: async (_h: unknown, i: Record<string, unknown>) => {
     calls.push(i); return o.ok === false ? { ok: false, reason: 'not queued', queue: [bomb.name] } : { ok: true, current: { name: processing.name }, queue: [processing.name, steel.name], packs: {} };
   } } as never), { agent: 'otto', queueMax: 7, orders: async () => o.orders, wishes: async () => ({ names: o.wishes, at: 1, ordered: o.wishes }), note: async (f, w) => { notes.push(f, w); }, view: () => view([processing.name]),
     supply: async () => ({ made: { [RED]: 60, [BLUE]: 60, [PURPLE]: 11 }, stock: o.stock }), labs: async () => LABS, store: async () => o.store ?? {} });
-  return { out: await tool.get('start_research')!.run({} as never, { names: o.names, first: true }) as { note?: string }, calls };
+  return { out: await tool.get('start_research')!.run({ looks: { labSupply: async () => ({ inLabs: o.inLabs ?? [] }) } } as never, { names: o.names, first: true }) as { note?: string }, calls };
 }
 
 test('a technology named science pack is a wish', () => {
@@ -162,4 +162,12 @@ test('a refusal names a technology that can run now', async () => {
   assert.match(ahead.out.note!, /processing-unit-productivity stays ahead: a human ordered it\. (processing-unit|steel-plate)-productivity can run now\./);
   const failed = await start({ orders: [], wishes: [], stock: {}, ok: false, names: [bomb.name] });
   assert.match(failed.out.note!, /steel-plate-productivity can run now\./);
+});
+
+test('a wish whose pack is at 0 in the robot store but lies in a lab is put first', async () => {
+  const o = { orders: [], wishes: [bomb.name], stock: { [YELLOW]: 20 }, store: { [YELLOW]: 0 }, names: [bomb.name] };
+  assert.equal((await start(o)).calls[0]!.first, false);
+  const seen = await start({ ...o, inLabs: [YELLOW] });
+  assert.equal(seen.calls[0]!.first, true);
+  assert.doesNotMatch(seen.out.note ?? '', /wish that is kept/);
 });

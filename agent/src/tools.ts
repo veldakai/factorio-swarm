@@ -6,6 +6,7 @@ import type { Player } from '../../rig/src/player.ts';
 import { FEW_SLOTS, PLANT_FRUIT } from '../../rig/src/player.ts';
 import { aboutRange, exactByNature, waitsForAll } from '../../rig/src/transfer-plan.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
+import { SEEN_TICKS } from '../../rig/src/looks.ts';
 import type { Box, Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
 import { groupLines, slotsText } from '../../rig/src/module-slots.ts';
 import { areasIn, demolisherAreas } from '../../rig/src/demolishers.ts';
@@ -2349,15 +2350,19 @@ export const startResearch: Tool = changing({
   description:
     'Start researching technologies, or add them to the end of the research queue when one is already running: opens the research screen (T) once, and for each ' +
     'name in the order given searches it, clicks it and Start research, then closes the screen. Prerequisites that are not researched or queued are queued before the technology, so naming a far one (rocket-silo) queues the way to it. ' +
-    'Queue several at once so that the labs never stand still. first: true moves the named ones and what they need ahead of the rest of the queue (research progress is kept). Research only advances while a powered lab holds the packs it needs (see feed_lab). ' +
+    'Queue several at once so that the labs never stand still. remove: ["name"] takes queued technologies out (the current one too, and what needs them; progress is kept); give names [] to only remove. first: true moves the named ones and what they need ahead of the rest of the queue (research progress is kept). Research only advances while a powered lab holds the packs it needs (see feed_lab). ' +
     'The queue holds 7: of a way that does not fit, the first steps are queued and the rest named. With first: true a full queue loses its last entries to make room; the answer lists them in "removed" (their progress is kept). Fails with "unknown technology", "already researched", "researched by an action, not by labs: ...", "prerequisites not researched: ..." (one finished by an action), "... needs X, which nobody makes" or "too little of it is at hand" (a science pack not seen made or used in the last hour, nor in a lab in the last 30 minutes, nor made earlier in this game, and fewer than 50 in the chests and labs the team has seen on any planet, nor enough stocked by the labs: nothing of that way is queued; an agent on the planet with the labs can try, or open a lab that holds it with open_entity and call again) or "technology was not queued"; the other names are still queued, and the answer says what the queue holds. ' +
     'A pack stocked by the labs counts too. Read "notes": they say when no lab gets a pack and which chest_request to make; such a technology is not put ahead of the running research. ' +
     'Technologies a human ordered stay ahead unless the order is yours. When labs stand still for want of a pack, a technology that has its packs is put first by itself and yours comes back later; "note" says which packs yours lacks.',
-  input_schema: schema({ names: { type: 'array', items: { type: 'string' }, description: 'Technology names in the order to research them, for example ["automation", "lamp"].' }, first: { type: 'boolean', description: 'Put these before the other queued technologies. false to add at the end.' } }),
+  input_schema: schema({ names: { type: 'array', items: { type: 'string' }, description: 'Technology names in the order to research them, for example ["automation", "lamp"].' }, first: { type: 'boolean', description: 'Put these before the other queued technologies. false to add at the end.' }, remove: zeroWhenMissing({ type: 'array', items: { type: 'string' }, description: 'Technology names to take out of the queue, before names are added. An empty list for none.' }) }),
   nearOnly: true, // a call for an attack far away does not end it: it takes seconds and the labs wait for it
   deadlineSeconds: () => 90,
   // after, keep: set by code only (research-order.ts), what a human ordered and this call must not push back, nor take out of a full queue
-  run: (h, i) => (i.first ? h.looks.startResearch(i.names as string[], { first: true, ...(i.after ? { after: i.after as string[] } : {}), ...(i.keep ? { keep: i.keep as string[] } : {}) }) : h.looks.startResearch(i.names as string[])),
+  run(h, i) {
+    const names = i.names as string[], out = (i.remove as string[] | undefined)?.length ? { remove: i.remove as string[] } : undefined;
+    if (i.first) return h.looks.startResearch(names, { first: true, ...(i.after ? { after: i.after as string[] } : {}), ...(i.keep ? { keep: i.keep as string[] } : {}), ...out });
+    return out ? h.looks.startResearch(names, out) : h.looks.startResearch(names);
+  },
 }, ['research', 'technologies']); // the queue and the HUD progress; inventory, entities and the map do not change
 
 export const setRecipe: Tool = changing({
@@ -2665,6 +2670,29 @@ async function rememberLab(h: Hands_, o: Opened): Promise<void> {
   try { await windowAfter(h, { name: o.name, x: o.position.x, y: o.position.y }); } catch { /* the window was still read: only the memory of it is missing */ }
 }
 
+/** Packs put into a lab count as seen there: the transfer leaves no window open, and the hover after it shows none. */
+export function rememberingFed(tool: Tool): Tool {
+  return {
+    ...tool,
+    async run(h, i, ctx) {
+      const r = await tool.run(h, i, ctx);
+      const pack = (i.pack ?? i.item) as string | undefined;
+      if (!r.ok || !/^(lab|biolab)$/.test(i.name as string) || !pack?.endsWith('-science-pack') || !(Number(r.moved) > 0)) return r;
+      try {
+        const t = asTarget(i), key = `${t.name}@${r2(t.position.x)},${r2(t.position.y)}`;
+        const clock = { tick: (await h.self()).tick, wall: Date.now() };
+        const old = h.looks.memory.recall<Hovered>('lab', key, clock);
+        const held = new Map((old && old.ageTicks <= SEEN_TICKS ? old.value.contents ?? [] : []).map((c) => [c.name, c.count]));
+        const read = (r.lab as { packs?: Record<string, number> } | undefined)?.packs; // feed_lab read the window
+        for (const [n, c] of Object.entries(read ?? { [pack]: Number(r.moved) })) held.set(n, c);
+        h.looks.memory.remember('lab', key, { name: t.name, type: 'lab', position: t.position, contents: [...held].map(([name, count]) => ({ name, count })) }, clock);
+        await (h.looks as Pick<Looks, 'labPacks'>).labPacks?.(); // on the team's record at once, as for an opened window
+      } catch { /* the packs went in: only the memory of it is missing */ }
+      return r;
+    },
+  };
+}
+
 /** What the open window of the target shows, in the hover's fields (fuel; contents = everything else together), recorded as the fresh look. */
 async function windowAfter(h: Hands_, i: Record<string, unknown>): Promise<ReturnType<typeof hoveredOut> | undefined> {
   const t = asTarget(i);
@@ -2894,8 +2922,8 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, findOnMap, lookSoil, lookPatchRichness, lookCrafting, lookResearch, lookRecipe,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(robotsReach(walkingFirst(rotate, REACH_WHYS)), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(robotsReach(pickUpEntity), { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildLayoutTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(wireTool, REACH_WHYS)), keepingOtherLooks(trainTool), robotsTool(),
-    walkingFirst(openEntity, REACH_WHYS, WALK_FIRST_MAX_TILES, true), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
-    lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
+    walkingFirst(openEntity, REACH_WHYS, WALK_FIRST_MAX_TILES, true), readOpened, rememberingFed(freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
+    lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), rememberingFed(freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover')), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), shipRequestTool(), shipWaitTool(), keepingOtherLooks(walkingFirst(siloAutoTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), bagTool(), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)), laserStrikeTool(chatOrDeath()), removeGhostsTool(chatOrDeath()), robotRemoveTool(chatOrDeath(opts.interrupted)), // chat does not cut a strike: it ends by itself within minutes
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
     railTool(chatOrDeath(opts.interrupted)),

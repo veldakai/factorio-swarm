@@ -475,12 +475,12 @@ export type Queued = {
   /** Names this call added to the queue (also prerequisites it brought along), and those that stood in it already. */
   queued: string[]; already: string[];
   attempts?: number; layout?: 'widget' | 'table'; fallback?: string;
-  /** With first on a full queue: the last entries, taken out to make room. */ removed?: string[];
+  /** Taken out: what `remove` named (and what needed it), and with first on a full queue the last entries, to make room. */ removed?: string[];
   /** The science packs of the named technologies and of what they still need. */ packs?: Record<string, string[]>;
   /** What to know or do about the packs of what was queued. */ notes?: string[];
 };
 /** first: to the front of the queue. after: with first, behind the last of these that is queued. behind: with first, this queued one stands right behind them, whatever packs it needs. */
-export type Place = { first?: boolean; after?: string[]; behind?: string; /** With first: never taken out of a full queue, nor what they need. */ keep?: string[] };
+export type Place = { first?: boolean; after?: string[]; behind?: string; /** With first: never taken out of a full queue, nor what they need. */ keep?: string[]; /** Taken out of the queue before anything is added (progress is kept by the game). */ remove?: string[] };
 
 /**
  * Starts technologies, or adds them to the queue, in one visit to the screen: T, then for each one search
@@ -498,7 +498,7 @@ export type Place = { first?: boolean; after?: string[]; behind?: string; /** Wi
  * technology and the pack.
  */
 export async function startResearchAll(p: Player, names: string[], opts: Place & { search?: string; /** The look at which science packs are made (tests). */ made?: (p: Player, needs: string[]) => Promise<Result<PacksSeen>> } = {}): Promise<Result<Queued>> {
-  if (!names.length) return { ok: false, reason: 'no technology named' };
+  if (!names.length && !opts.remove?.length) return { ok: false, reason: 'no technology named' };
   const { key, layout: l } = await layoutOf(p);
   const ctx: Visit = { l, widgets: (await readTree(p.bridge, p.window.pxPerPt)) !== null, searchAt: null }; // widgets: the bridge can list the screen's widgets
   if (!ctx.widgets) ctx.fallback = lastTreeError() || 'no gui op';
@@ -533,6 +533,13 @@ export async function startResearchAll(p: Player, names: string[], opts: Place &
     }
     // What each name needs, itself last; a name that cannot be queued is left out with its reason.
     const wanted: string[] = [];
+    for (const name of new Set(opts.remove)) {
+      const { queue } = await researchGlance(p);
+      if (!queue.includes(name)) { failed.push(`${name} is not in the research queue`); continue; }
+      const gone = await crossOut(p, ctx, name);
+      if (gone.gone) (out.removed ??= []).push(...queue.filter((n) => !gone.queue.includes(n)));
+      else failed.push(`could not take ${name} out of the queue`);
+    }
     const { queue: standing } = await researchGlance(p);
     if (opts.first && standing.length) for (const n of new Set([...(opts.after ?? []), ...(opts.behind ? [opts.behind] : []), ...(opts.keep ?? [])])) {
       if (standing.includes(n)) for (const c of (await techState(p, n)).chain!) kept.add(c.name); // the game would take it out with what it needs

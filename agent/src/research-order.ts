@@ -1,5 +1,6 @@
 // Which technology goes first, decided without a model: what the owner ordered, among what the labs can work on now, and
 // when one that waits for packs has enough of them again. Pure functions; research-duty.ts looks and acts.
+import type { Looks } from '../../rig/src/looks.ts';
 import type { ResearchView, Tech } from '../../rig/src/research.ts';
 import type { Tool, ToolRegistry, ToolResult } from './tools.ts';
 
@@ -248,7 +249,9 @@ export function withResearchWish(reg: ToolRegistry, o: WishOptions): ToolRegistr
     const supply = await o.supply().catch(() => undefined), labs = await o.labs().catch(() => undefined);
     // The duty's rule: none in store and hardly any made is at 0. Of a pack whose store is not known, what was seen counts. No production known: nothing does.
     const store = (await o.store?.().catch(() => undefined)) ?? {};
-    const zeros = (t: Tech): Packs => Object.fromEntries(Object.keys(t.packs).map((p) => [p, store[p] ?? supply?.stock[p] ?? 0]));
+    // A pack a lab holds is not at 0, whatever the robots' store says of it (labSupply for no packs reads only the record of labs, no screen).
+    const inLabs = Object.values(store).includes(0) ? (await (h.looks as Pick<Looks, 'labSupply'> | undefined)?.labSupply?.([]).catch(() => undefined))?.inLabs ?? [] : [];
+    const zeros = (t: Tech): Packs => Object.fromEntries(Object.keys(t.packs).map((p) => [p, inLabs.includes(p) ? Math.max(1, supply?.stock[p] ?? 0) : store[p] ?? supply?.stock[p] ?? 0]));
     const atZero = (n: string): string[] => {
       const x = view?.available.find((a) => a.name === n);
       return x && supply && Object.keys(supply.made).length ? dry(Object.keys(x.packs), supply.made, zeros(x), noneLimit(x, labs)) : [];
