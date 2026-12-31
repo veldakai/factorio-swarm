@@ -5244,7 +5244,7 @@
           "title": "platform_go: stops without replace_schedule never shrink or replace a standing plan",
           "state": "doing",
           "changed": "2026-12-31",
-          "note": "refuse platform_go calls that drop planets from the standing plan"
+          "note": "review fix round 1: safe bare start and emergency return"
         }
       ]
     },

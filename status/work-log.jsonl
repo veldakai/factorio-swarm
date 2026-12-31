@@ -2450,3 +2450,5 @@
 {"at":"2026-12-31T20:05:58.048Z","item":"research-first-sees-packs-at-hand","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review fix round 1"}
 {"at":"2026-12-31T20:27:01.500Z","item":"playbook-freshness-and-shuttle-1231","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"lessons into gleba-base, ship-flight, science-line playbooks"}
 {"at":"2026-12-31T20:42:31.986Z","item":"platform-go-keeps-plan","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"refuse platform_go calls that drop planets from the standing plan"}
+{"at":"2026-12-31T20:52:02.719Z","item":"platform-go-keeps-plan","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing platform_go keep-plan refusal"}
+{"at":"2026-12-31T20:54:32.851Z","item":"platform-go-keeps-plan","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fix round 1: safe bare start and emergency return"}
