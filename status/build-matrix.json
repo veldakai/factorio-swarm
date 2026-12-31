@@ -5799,10 +5799,16 @@
         {
           "id": "walk-through-nests-1",
           "title": "walk_to: a way that passes in reach of a nest is refused, with a way round",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "second fix: skip blocked intermediate leg points",
+          "note": "legs along the checked line (cf1974dd, 7e44d351, b4df3542); three reviews, lab smoke: walks arrive; open: obstacle detours ignore nests, a skipped point can cut into reach, fogged nests unknown",
           "loadable": false
+        },
+        {
+          "id": "walk-detour-keeps-off-nests",
+          "title": "walk: the detour round an obstacle and a skipped leg point keep out of nest reach",
+          "state": "todo",
+          "changed": "2026-12-31"
         }
       ]
     },
@@ -5828,6 +5834,13 @@
           "state": "done",
           "changed": "2026-12-31",
           "note": "landed 545cd672 plus lead header fix, doc-only, reloaded; open: a sense for resistances"
+        },
+        {
+          "id": "playbook-gleba-collapse-1231",
+          "title": "playbook gleba-base: what keeps a robot-fed science block alive (spoilage outlets, cold start, no limits)",
+          "state": "doing",
+          "changed": "2026-12-31",
+          "note": "writing seven Gleba science block lessons into gleba-base"
         }
       ]
     },
