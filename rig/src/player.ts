@@ -11,7 +11,7 @@ import { knownTo, readThreats, seenSoFar } from './threats.ts';
 import { BODY_PLAN_TILES, BODY_TILES, demolisherAreas, inAreas, readDemolishers, type Areas } from './demolishers.ts';
 import { leave, readVehicle, restingPlace, type Vehicle } from './drive.ts';
 import { noteWorms, offWay } from './refuge.ts';
-import { AXIS_SHARE, covered, followed, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
+import { AXIS_SHARE, covered, followed, keptLegs, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { bounds, boxesNear, gapTo, hits, type SolidBox } from './boxes.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
@@ -34,6 +34,7 @@ type Unreachable = { at: number; from: Pos; gap: number; points: Pos[]; why: str
 const ATTACK_TILES = 45; // a walk that ends this near a nest or worm goes to attack it
 const FOES_MS = 10_000; // one read of the nests serves the retries of a walk_to
 const DETOUR_MARGIN_MS = 2000; // left over in the caller's time when a walk goes round a nest
+const CLOSE_TILES = 0.5; // how near a way point of a walk along its line is arrived at
 /** The longest an input call waits for the life read; a hung read lets the input through and the next call asks again. */
 const LIFE_READ_MS = 2000;
 /** The one sentence every primitive fails with while the player is dead. Its first words are what callers and tools test for. */
@@ -856,7 +857,7 @@ export class Player {
     const known = knownTo(this.bridge), bodies = this.bodies();
     if (dist(from, target) <= SHORT_TILES) {
       const near = known ? [...bodies, ...seenSoFar(this.bridge), ...(await known.dangers().catch(() => []))] : bodies;
-      if (planRoute(from, target, near, 0).kind === 'straight') return plain();
+      if (planRoute(from, target, near, 0).kind === 'straight' && !followed(from, target, near)) return plain();
     }
     let nests: Danger[];
     try {
@@ -868,9 +869,15 @@ export class Player {
     }
     const first = planRoute(from, target, nests, known || bodies.length ? 0 : SHORT_TILES);
     // The line may keep off where the keys, held at once, would not: then the line is walked in legs.
-    const along = first.kind === 'straight' ? followed(from, target, nests) : undefined;
+    let along = first.kind === 'straight' ? followed(from, target, nests) : undefined;
     if (first.kind === 'straight' && !along) return plain();
-    if (!along && known && covered(from, target, nests, await known.turrets().catch(() => []))) return plain();
+    if (!along && known) {
+      const turrets = await known.turrets().catch(() => []);
+      if (covered(from, target, nests, turrets)) {
+        along = followed(from, target, nests, turrets); // under cover along the line, not wherever the keys go
+        if (!along) return plain();
+      }
+    }
     // A place where somebody died is passed when nothing else is left; a nest is not.
     let route: Route = along ?? (first.kind === 'blocked' && nests.some((n) => n.died) ? planRoute(from, target, nests.filter((n) => !n.died), 0) : first);
     const met = route.kind === 'straight' ? (first as Extract<Route, { nest: Danger }>).nest : route.nest, spot = `${Math.round(met.x)},${Math.round(met.y)}`;
@@ -905,10 +912,12 @@ export class Player {
     // An agent's walk goes round as far as its time reaches.
     if (!known && !body && length * 130 + DETOUR_MARGIN_MS > budget - (Date.now() - start)) return saying(await plain(), `${passes}: no time to go round`);
     let at = from;
-    for (const [i, w] of route.points.entries()) {
-      const last = i === route.points.length - 1, left = budget - (Date.now() - start);
+    // Legs are halved where the keys would stray; such a leg ends close to its point, or the next starts off the line.
+    const points = along ? route.points : keptLegs(from, route.points, nests), near = along || points.length > route.points.length ? CLOSE_TILES : 3;
+    for (const [i, w] of points.entries()) {
+      const last = i === points.length - 1, left = budget - (Date.now() - start);
       if (left <= 0) return saying({ ok: false, reason: 'timeout', position: at, distance: dist(at, target) }, words);
-      const r = await this.steer(last ? target : w, last ? tolerance : 3, left, 4, last);
+      const r = await this.steer(last ? target : w, last ? tolerance : near, left, 4, last);
       if (r.ok) { at = r.position; if (last) return saying(r, words); if (r.note) words = `${r.note}; ${words}`; continue; }
       at = r.position as Pos;
       if (r.interrupted || last) return saying({ ...r, distance: dist(at, target) }, words);
@@ -926,7 +935,16 @@ export class Player {
       const now = (round.position as Pos | undefined) ?? at;
       if (body && planRoute(now, target, nests, 0).kind !== 'straight') return refuse(now);
       if (known && planRoute(now, target, nests, 0).kind !== 'straight' && !(await known.allows(target).catch(() => undefined))) return refuse(now);
-      return saying(await this.steer(target, tolerance, rest, 4, true), `found no way round, walked the plain way: ${passes}`);
+      // The plain way is held to the same: in legs where the keys would stray.
+      const turrets = (await known?.turrets().catch(() => [])) ?? [];
+      const legs = followed(now, target, nests, turrets)?.points ?? [target];
+      let end = now;
+      for (const [j, w] of legs.entries()) {
+        const final = j === legs.length - 1, more = budget - (Date.now() - start);
+        const s = more > 0 ? await this.steer(final ? target : w, final ? tolerance : CLOSE_TILES, more, 4, final) : { ok: false as const, reason: 'timeout', position: end, distance: dist(end, target) };
+        end = (s.position as Pos | undefined) ?? end;
+        if (final || !s.ok) return saying(s.ok ? s : { ...s, distance: dist(end, target) }, `found no way round, walked the plain way: ${passes}`);
+      }
     }
     return saying(await plain(), words); // not reached: a route has at least one point
   }

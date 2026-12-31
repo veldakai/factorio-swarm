@@ -31,18 +31,34 @@ export function covered(from: Pos, to: Pos, nests: Danger[], turrets: Pos[]): bo
 }
 /** The walking keys (player.ts steer) use an axis while it carries this share of what is left: diagonal first, then straight. */
 export const AXIS_SHARE = 0.38;
-/** A long walk held at once leaves its straight line by up to a fifth of its length. When that takes it into reach of a nest the line
- *  stays out of: the way in legs along the line, and that nest. Else undefined. */
-export function followed(from: Pos, to: Pos, nests: Danger[]): Extract<Route, { kind: 'round' }> | undefined {
-  const beside = nests.filter((n) => fromSegment(n, from, to) >= wayKeep(n));
-  for (let p = from, k = Math.ceil(dist(from, to) * 2); k > 0 && dist(p, to) > 1; k--) {
-    const dx = to.x - p.x, dy = to.y - p.y, d = Math.hypot(dx, dy);
-    const sx = Math.abs(dx) > d * AXIS_SHARE ? Math.sign(dx) : 0, sy = Math.abs(dy) > d * AXIS_SHARE ? Math.sign(dy) : 0, n = Math.hypot(sx, sy);
-    p = { x: p.x + sx / n, y: p.y + sy / n };
-    const nest = beside.find((o) => dist(o, p) < wayKeep(o));
-    if (nest) return { kind: 'round', points: legs([from, to]), nest };
+/** A leg is not halved below this to keep the keys off a nest. */
+export const LEG_MIN = 2;
+/** The walking keys held from a to b leave the straight line by up to a fifth of its length. The nest whose reach that takes them into
+ *  although the line stays out of it, or over a tile deeper in than the line goes, away from our turrets. */
+export function strays(a: Pos, b: Pos, nests: Danger[], turrets: Pos[] = []): Danger | undefined {
+  const limits = nests.map((n) => { const line = fromSegment(n, a, b), keep = wayKeep(n); return { n, least: line >= keep ? keep : line - 1 }; });
+  for (let p = a, k = Math.ceil(dist(a, b) * 4); k > 0 && dist(p, b) > 0.5; k--) {
+    const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy);
+    const sx = Math.abs(dx) > d * AXIS_SHARE ? Math.sign(dx) : 0, sy = Math.abs(dy) > d * AXIS_SHARE ? Math.sign(dy) : 0, step = Math.min(0.5, d) / Math.hypot(sx, sy);
+    p = { x: p.x + sx * step, y: p.y + sy * step };
+    const hit = limits.find((l) => dist(l.n, p) < l.least);
+    if (hit && !turrets.some((t) => dist(t, p) <= TURRET_TILES)) return hit.n;
   }
   return undefined;
+}
+/** The same way with each leg halved until the keys, held over it, do not stray (see strays). */
+export function keptLegs(from: Pos, points: Pos[], nests: Danger[], turrets: Pos[] = []): Pos[] {
+  const split = (a: Pos, b: Pos): Pos[] => {
+    if (dist(a, b) < LEG_MIN * 2 || !strays(a, b, nests, turrets)) return [b];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    return [...split(a, mid), ...split(mid, b)];
+  };
+  return points.flatMap((b, i) => split(i ? points[i - 1]! : from, b));
+}
+/** A walk held at once that strays: the way in legs along the line, and the nest it would have neared. Else undefined. */
+export function followed(from: Pos, to: Pos, nests: Danger[], turrets: Pos[] = []): Extract<Route, { kind: 'round' }> | undefined {
+  const nest = strays(from, to, nests, turrets);
+  return nest && { kind: 'round', points: keptLegs(from, legs([from, to]), nests, turrets), nest };
 }
 /** A way round longer than this many times the straight line is not taken. */
 export const LONGEST = 2.5;

@@ -1,5 +1,6 @@
 // Every walk of an agent keeps clear of what its team knows (walk-nests.ts, player.ts travel), with the places of the session of
 // 2026-12-23: mira died at -348, 49 and at -345, 47 on the way from -296, 88 to -392, -8, past a nest she had seen.
+import '../../../rig/test/unit/skip-waits.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
-import { covered, followed, KEEP_TILES, LEG_TILES, nestReach, planRoute, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
+import { covered, followed, keptLegs, KEEP_TILES, LEG_TILES, nestReach, planRoute, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
 import { forgetNests, knownTo, readThreats, standing, useKnown } from '../../../rig/src/threats.ts';
 import { noteWorms } from '../../../rig/src/refuge.ts';
 import { Board, type LossBook } from '../../src/board.ts';
@@ -624,4 +625,76 @@ test('a long walk whose keys keep off too is one walk', async () => {
   await w.p.walkTo({ x: 160, y: 260 });
   assert.equal(w.legs.length, 1);
   w.end();
+});
+
+/** The real steer over fake hands: the keys held move the character half a tile per look. `path`: every place it stood. */
+function onKeys(o: Parameters<typeof world>[0]) {
+  const w = world(o), held = new Set<string>(), path: P[] = [];
+  let at = o!.from!, presses = 0;
+  delete w.p.steer;
+  const down = (k: string) => [...held].some((h) => h.toLowerCase() === k);
+  w.p.view = async () => {
+    const x = +down('d') - +down('a'), y = +down('s') - +down('w'), n = Math.hypot(x, y);
+    if (n) at = { x: at.x + (x * 0.5) / n, y: at.y + (y * 0.5) / n };
+    path.push(at);
+    return { position: at, render_mode: 'game' };
+  };
+  w.p.self = async () => ({ position: at, tick: 1000 });
+  w.p.seq = w.p.letGo = async (steps: { op: string; key: string; down: boolean }[]) => {
+    for (const s of steps) if (s.op === 'key') { if (s.down) { held.add(s.key); presses++; } else held.delete(s.key); }
+  };
+  return { ...w, path, held, presses: () => presses };
+}
+const nearest = (path: P[], n: P) => Math.min(...path.map((p) => dist(p, n)));
+const offLine = (path: P[], a: P, b: P) => Math.max(...path.map((p) => Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / dist(a, b)));
+
+test('real keys: a line 61 tiles from a nest is walked out of its reach, long and short', async () => {
+  // The nest lies on the side the keys stray to: off the middle of the line by 61 tiles (long), and by 62 (short).
+  for (const [to, off] of [[{ x: 160, y: 260 }, 61], [{ x: 30, y: 50 }, 62]] as const) {
+    const from = { x: 0, y: 0 }, d = dist(from, to);
+    const nest: Nest = { x: to.x / 2 + (to.y / d) * off, y: to.y / 2 - (to.x / d) * off, worm: false };
+    const w = onKeys({ nests: [nest], from });
+    await w.sees();
+    const r = await w.p.walkTo(to) as any;
+    assert.equal(r.ok, true, r.reason);
+    assert.ok(nearest(w.path, nest) >= SPAWNER_TILES, `${d} tiles: walked ${nearest(w.path, nest)} from the nest`);
+    assert.equal(w.held.size, 0);
+    w.end();
+  }
+});
+
+test('real keys: a way under our turrets is walked along its line, not where the keys would go', async () => {
+  const from = { x: 0, y: 0 }, to = { x: 160, y: 260 }, d = dist(from, to);
+  const nest: Nest = { x: 80 + (260 / d) * 40, y: 130 - (160 / d) * 40, worm: false };
+  const line = Array.from({ length: 20 }, (_, i) => ({ x: (160 * i) / 19, y: (260 * i) / 19 }));
+  assert.equal(covered(from, to, [nest], line), true);
+  const w = onKeys({ nests: [nest], from });
+  await w.board.turretLooks('kit', line.map((t) => ({ ...t, ammo: 20, tick: 1 })));
+  await w.sees();
+  const r = await w.p.walkTo(to) as any;
+  assert.equal(r.ok, true, r.reason);
+  const uncovered = w.path.filter((p) => dist(p, nest) < SPAWNER_TILES && !line.some((t) => dist(t, p) <= 18));
+  assert.equal(uncovered.length, 0);
+  assert.ok(offLine(w.path, from, to) < 10, String(offLine(w.path, from, to)));
+  w.end();
+});
+
+test('the plain walk after a failed way round is walked in legs where the keys would stray', async () => {
+  const from = { x: 0, y: 0 }, to = { x: 160, y: 260 }, nest: Nest = { x: 155, y: 115, worm: false };
+  const w = world({ nests: [nest], from });
+  await w.sees();
+  w.p.walkRound = async () => ({ ok: false, reason: 'no way', position: from });
+  let failed = false;
+  w.p.steer = async (p: P) => { if (!failed) { failed = true; return { ok: false, reason: 'stuck', position: from }; } w.legs.push(p); return { ok: true, position: p }; };
+  const r = await w.p.walkTo(to) as any;
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.note, /walked the plain way/);
+  assert.ok(w.legs.length > 1);
+  let a = from;
+  for (const b of w.legs) { assert.equal(followed(a, b, [nest]), undefined); a = b as typeof a; }
+  w.end();
+});
+
+test('keptLegs leaves legs far from any nest whole', () => {
+  assert.equal(keptLegs({ x: 0, y: 0 }, [{ x: 32, y: 20 }], [{ x: 500, y: 500, worm: false }]).length, 1);
 });

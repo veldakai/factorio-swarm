@@ -1093,7 +1093,7 @@ agent's last `look_threats` and the team's list (`nests.json`, see [team.md](tea
 | --- | --- |
 | A walk up to 60 tiles | planned over what is already known, without a look at the map |
 | Every part of the straight way that comes too near lies within 18 tiles of a loaded turret of ours | walks straight |
-| The straight line keeps off, but the walking keys, held at once (diagonal first), would not | walks the line in legs of up to 32 tiles; says `kept to the straight line to keep clear of the nest at x,y`. Unit tested only |
+| The straight line keeps off, but the walking keys, held at once (diagonal first), would not | walks the line in legs of up to 32 tiles, halved down to 2 where the keys would still stray; says `kept to the straight line to keep clear of the nest at x,y`. The same for walks of up to 60 tiles, ways under our turrets, ways round and the plain walk after a failed way round (not the walk round water and buildings). Unit tested only |
 | Start or target too near to a nest | goes round at the side only when the line goes more than 5 tiles nearer the nest than that end is |
 | `walk_to` to a place too near to a nest | refused with the nest and one next step: a place out of its reach, or `clear_nest`. A repeat or an order does not change that; loaded turrets of ours over the place do |
 | `take_from`, `mine` or another walking tool on the body of a dead player in reach of a nest | the same rule as `walk_to`; the refusal says what the body holds (when known), that it does not vanish and waits for turrets or the nest to be gone. Unit tested only |

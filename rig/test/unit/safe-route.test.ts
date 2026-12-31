@@ -146,9 +146,9 @@ test('a way point fails and the known map has no way: the plain walk follows', a
   const r = await p.walkTo(TARGET);
   assert.equal(r.ok, true);
   assert.match(r.note, /^found no way round, walked the plain way: the way passes a nest at -?\d+,-?\d+$/);
-  assert.equal(legs.length, 2);
-  assert.deepEqual(legs[1]!.to, TARGET);
-  assert.ok(legs[1]!.ms > 0);
+  assert.ok(legs.length >= 2);
+  assert.deepEqual(legs.at(-1)!.to, TARGET);
+  assert.ok(legs.at(-1)!.ms > 0);
 });
 
 test('a stop while the known map is searched ends the walk as interrupted', async () => {
