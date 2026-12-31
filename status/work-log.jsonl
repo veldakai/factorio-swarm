@@ -2431,3 +2431,5 @@
 {"at":"2026-12-31T10:10:20.277Z","item":"ship-wait-stale-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"finding why stale ship wait conditions stay after request edits"}
 {"at":"2026-12-31T10:25:29.321Z","item":"ship-wait-stale-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 62151c9..70448eb"}
 {"at":"2026-12-31T10:28:31.069Z","item":"ship-wait-stale-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review fixes: request edits remove only intended waits"}
+{"at":"2026-12-31T10:52:21.318Z","item":"ship-wait-stale-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix ff8dbb0c"}
+{"at":"2026-12-31T12:50:33.095Z","item":"playbook-lessons-1231","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"fitting 31 Dec lessons into playbooks"}

@@ -5790,10 +5790,11 @@
         {
           "id": "ship-wait-stale-1",
           "title": "A ship stop stops waiting for an item once its request is removed; no duplicate wait conditions",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "review fixes: request edits remove only intended waits",
-          "loadable": false
+          "note": "accepted on re-review at 31121b5; lead spot-check tsc 0, 168/168; loaded 11:08 UTC 31 Dec",
+          "loadable": true,
+          "loadableAt": "31121b5e91d2487a50961a0caac5e46ecb1a5370"
         }
       ]
     },
@@ -5805,6 +5806,13 @@
           "id": "rung-drift",
           "title": "Decisions per rung drifting down per behaviour",
           "state": "todo"
+        },
+        {
+          "id": "playbook-lessons-1231",
+          "title": "Playbooks: Gleba chain upkeep and whole-rocket requests",
+          "state": "doing",
+          "changed": "2026-12-31",
+          "note": "fitting 31 Dec lessons into playbooks"
         }
       ]
     },
