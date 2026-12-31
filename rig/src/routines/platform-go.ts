@@ -1180,6 +1180,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (groups && s.automatic) { recordPaused(groups.key, undefined); if (!hangs(now)) recordEmptied(groups.key, undefined); }
     /** A call stopped half way has paused it, and its plan may lack stops and conditions. */
     const cut: (Paused & { call?: string }) | undefined = groups ? leftPaused(groups.key) : undefined;
+    // A bare start would switch on what that call left half written, and clear the record that a repeat of it needs.
+    if (asIs && cut && !cut.hold) refuse(`a call of platform_go was stopped while it changed the plan, and what stands may be only half of it: ${planText(s.stops)}. Nothing was changed. Next: repeat that full call, with all its stops and start true`);
     const low = (from: string | null, hold: 'here' | 'next' | ''): string => (flies && !noSupply(from ?? heads, need) && !lowTanks(ready, from, need).length ? lowFuel(res.fuel!, res.oxidizer!, from, hold) : '');
     const say = (...parts: string[]): string => parts.filter(Boolean).join('. ');
     /** The plan waits for fluids it does not see: true of a look, and of a call that changed nothing. */
@@ -1588,7 +1590,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   const others = (r: Ready, over: string | null, held: string[]): string[] => { const own = madeIn({ ...r, jammed: false }, over, need) ? [...lowTanks(r, over, need), ...(over === HOME ? hubShort(r, over, need) : [])] : []; return held.filter((x) => !own.includes(x)); };
   const todo = (r: Ready, over: string | null, held: string[]): string => [...(r.jammed ? [ROOM] : []), ...remedy(r, over, others(r, over, held)), ...[madeIn(r, over, need)].filter(Boolean)].join(', ');
   /** The way out from a planet without supply. */
-  const flyHome = (place: string): string => `fly home now: stops ${HOME}, then ${place}, with start true`;
+  const flyHome = (place: string): string => `fly home now: stops ${HOME}, then ${place}, with start true and replace_schedule true (stops [] does not turn it home)`;
   /** What a look says to do next. leaves: it stands over a planet and its plan takes it away by itself. little: too little fuel for a leg. */
   const advice = (place: string | null, leaves: boolean, s: Schedule, ready: Ready, little: boolean): string => {
     const held = holds(ready, place, need), ghosts = unbuilt(ready), short = shortage(ready, place, need), lacks = [...faults(ready), ...ghosts, ...short, ...lowTanks(ready, place, need)];

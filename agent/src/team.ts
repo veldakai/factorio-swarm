@@ -1038,14 +1038,14 @@ const CHANGES_WORLD = new Set(['build_mine', 'insert_into', 'take_from', 'put_in
 export const madeAChange = (messages: Message[]): boolean => okCalls(messages).some((c) => CHANGES_WORLD.has(c.name) && !onlyLooked(c));
 /** These move nothing unless dry_run is false; the others look only when it is true. */
 const DRY_UNLESS_FALSE = new Set(['base_layout', 'board_platform', 'drop_to_planet', 'kill_demolisher']);
-/** A call that by its own arguments could only look: a dry run, a search for a place, a flight plan without stops. */
+/** A call that by its own arguments could only look: a dry run, a search for a place, a flight plan without stops that starts nothing. */
 export function onlyLooked(c: { name: string; input: Record<string, unknown> }): boolean {
   const dry = String(c.input.dry_run);
   if (DRY_UNLESS_FALSE.has(c.name) ? dry !== 'false' : dry === 'true') return true;
   if (c.name === 'ship_request') return !String(c.input.item ?? '').trim();
   if (c.name === 'ship_wait') return /^(look)?$/i.test(String(c.input.action ?? '').trim());
   if (c.name === 'silo_auto') return /^(look)?$/i.test(String(c.input.on ?? '').trim());
-  return (c.name === 'base_layout' && c.input.find === true) || (c.name === 'platform_go' && !(typeof c.input.stops === 'string' ? c.input.stops.replace(/[\s[\]]/g, '') : c.input.stops as unknown[] | undefined)?.length);
+  return (c.name === 'base_layout' && c.input.find === true) || (c.name === 'platform_go' && String(c.input.start) !== 'true' && !(typeof c.input.stops === 'string' ? c.input.stops.replace(/[\s[\]]/g, '') : c.input.stops as unknown[] | undefined)?.length);
 }
 /** A tool call with its result (out; empty for a plain text). */
 export type ToolCall = { name: string; input: Record<string, unknown>; out: Record<string, unknown>; ok: boolean };

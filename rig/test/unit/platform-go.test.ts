@@ -2287,6 +2287,39 @@ test('no stops with start true starts a paused ship and leaves its plan as it wa
   assert.deepEqual([held.ok, poor.s.automatic, poor.s.stops], [false, false, SIX], held.reason);
 });
 
+test('a bare start after a stopped call is refused, again and again, until the full call is repeated', async () => {
+  const stops = [BACK, FACTS], call: GoOptions = { stops: [{ planet: 'vulcanus', wait_seconds: 900 }, NAUVIS], start: true, goAnyway: true };
+  const make = (ship: number) => fake({ ...over('vulcanus', structuredClone(stops)), ship });
+  const steps = await stoppedAt(make(95_000), call, Infinity, 'chat');
+  let cuts = 0;
+  for (const [k, n] of steps.entries()) {
+    const f = make(95_001 + k);
+    await stoppedAt(f, call, n, 'chat');
+    if (f.s.automatic || !f.s.history.includes('paused') || f.s.history.includes('automatic') || !f.s.stops.length) continue;
+    cuts++;
+    const left = structuredClone(f.s.stops);
+    for (let again = 0; again < 2; again++) {
+      const r = await platformGo(f.h, { stops: [], start: true });
+      assert.match(r.reason ?? r.line!, /^a call of platform_go was stopped while it changed the plan.*repeat that full call/, `stopped at input ${n}`);
+      assert.deepEqual([r.ok, f.s.automatic, f.s.stops], [false, false, left]);
+    }
+    const full = await platformGo(f.h, call);
+    assert.deepEqual([full.ok, f.s.automatic], [true, true], full.reason);
+  }
+  assert.ok(cuts > 0);
+});
+
+test('following the way home advice on a longer standing plan is not refused', async () => {
+  const stops = [SHORT(), FACTS, BOTH[1]!];
+  const make = () => fake({ thruster: CARGO, places: ALL_THREE, at: 'fulgora', stops: structuredClone(stops), automatic: false, hub: 700, fullTank: true, wires: WIRED });
+  const look = await platformGo(make().h, { dryRun: true });
+  assert.match(look.next!, /^fly home now: stops nauvis, then fulgora, with start true and replace_schedule true \(stops \[\] does not turn it home\)/);
+  const home: GoOptions = { stops: [NAUVIS, FULGORA], start: true };
+  assert.match((await platformGo(make().h, home)).reason!, /^nothing was changed: these stops would take vulcanus out of the standing plan/);
+  const f = make(), r = await platformGo(f.h, { ...home, replaceSchedule: true });
+  assert.deepEqual([r.ok, f.s.automatic, f.s.stops.map((x) => x.planet)], [true, true, ['nauvis', 'fulgora']], r.reason);
+});
+
 test('the same planets in the same number with other waits are written without replace_schedule', async () => {
   const f = fake({ stops: structuredClone(TUNED) as never, at: 'vulcanus' }), r = await platformGo(f.h, { stops: [{ planet: 'nauvis', wait_seconds: 90 }, { planet: 'vulcanus', wait_seconds: 900 }], start: true, goAnyway: true });
   assert.equal(r.ok, true, r.reason);

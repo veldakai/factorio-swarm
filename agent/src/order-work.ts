@@ -28,7 +28,7 @@ const spotsOf = (i: Input): { x: number; y: number }[] => [i, i.position, i.from
 /** Whether this call, answered ok, acted at all: no look, no dry run, nothing left to do, not a build of nothing. */
 export function acted(tool: string, i: Input, r: { next?: unknown; placed?: unknown; already_there?: unknown }): boolean {
   if (NO_ACT.test(tool) || String(i.dry_run) === 'true' || r.next) return false;
-  if (tool === 'platform_go' && !stopsOf(i).length) return false;
+  if (tool === 'platform_go' && !stopsOf(i).length && String(i.start) !== 'true') return false; // no stops with start true unpauses
   return !(typeof r.placed === 'object' && r.placed !== null && !Object.keys(r.placed).length && !r.already_there);
 }
 

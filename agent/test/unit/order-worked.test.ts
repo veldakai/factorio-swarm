@@ -126,6 +126,7 @@ test('a call that held or did not start says so; a dry run is not an act', () =>
   assert.match(argsOf('platform_go', { ...GO, start: 'false', stops: Array(6).fill(GO.stops[0]) }), /not started$/);
   assert.doesNotMatch(argsOf('platform_go', GO), /not /);
   assert.ok(!acted('platform_go', { ...GO, dry_run: true }, {}));
+  assert.deepEqual([{ start: true }, { start: 'true' }, { start: false }, { start: true, dry_run: true }].map((i) => acted('platform_go', { stops: [], ...i }, {})), [true, true, false, false]);
 });
 
 test('only an order of the lead is advised to be closed, and only when every part is done', () => {
