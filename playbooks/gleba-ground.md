@@ -33,10 +33,10 @@ Measured in the live game on 2026-12-30. Read it with gleba-base.
   never wait and never walk off for parts: at once each egg goes into the egg biochamber,
   into a biochamber you craft (it needs no extra iron), or into the boiler.
 - Where artillery kills a nest, eggs lie on the ground: fetch them at once.
-- A tower plants only on whole 3 by 3 cells of soil; count the cells, not the soil tiles.
 - Tower plants nothing, or a new one: `look_soil`. Build nothing on its soil.
 - A fruit biochamber keeps its recipe: only it makes seeds.
 - Wetland takes no building or pole: check the spot and the pole route before you build.
+- Past nests: landfill 1 wide, 54+ tiles off each (`walk_to` refuses nearer).
 
 ## A goal you cannot meet
 When one of these causes stops it, say the cause with the number you read (seeds held,
