@@ -138,11 +138,12 @@ test('a detour that does not fit into 15 s: the walk goes straight and names the
 test('a way point fails and the known map has no way: the plain walk follows', async () => {
   const { p, legs } = fake(LIVE);
   const steer = p.steer;
+  let asked = false; // every leg fails until the known map is asked
   p.steer = async (...a: unknown[]) => {
     const r = await steer(...a);
-    return legs.length === 1 ? { ok: false, reason: 'stuck', position: r.position } : r;
+    return asked ? r : { ok: false, reason: 'stuck', position: r.position };
   };
-  p.walkRound = async () => ({ ok: false, reason: 'no way', position: START, distance: 1 });
+  p.walkRound = async () => { asked = true; return { ok: false, reason: 'no way', position: START, distance: 1 }; };
   const r = await p.walkTo(TARGET);
   assert.equal(r.ok, true);
   assert.match(r.note, /^found no way round, walked the plain way: the way passes a nest at -?\d+,-?\d+$/);

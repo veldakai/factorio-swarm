@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Player } from '../../../rig/src/player.ts';
+import { planPath, Player } from '../../../rig/src/player.ts';
 import { covered, followed, keptLegs, KEEP_TILES, LEG_TILES, nestReach, planRoute, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
 import { forgetNests, knownTo, readThreats, standing, useKnown } from '../../../rig/src/threats.ts';
 import { noteWorms } from '../../../rig/src/refuge.ts';
@@ -640,10 +640,12 @@ function onKeys(o: Parameters<typeof world>[0]) {
     return { position: at, render_mode: 'game' };
   };
   w.p.self = async () => ({ position: at, tick: 1000 });
+  const stops: P[] = [], real = w.p.steer ?? (Player.prototype as any).steer;
+  w.p.steer = async (...a: unknown[]) => { stops.push(a[0] as P); return real.apply(w.p, a); };
   w.p.seq = w.p.letGo = async (steps: { op: string; key: string; down: boolean }[]) => {
     for (const s of steps) if (s.op === 'key') { if (s.down) { held.add(s.key); presses++; } else held.delete(s.key); }
   };
-  return { ...w, path, held, presses: () => presses };
+  return { ...w, path, held, stops, at: () => at, setAt: (p: P) => { at = p; path[path.length - 1] = p; }, presses: () => presses };
 }
 const nearest = (path: P[], n: P) => Math.min(...path.map((p) => dist(p, n)));
 const offLine = (path: P[], a: P, b: P) => Math.max(...path.map((p) => Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / dist(a, b)));
@@ -683,9 +685,9 @@ test('the plain walk after a failed way round is walked in legs where the keys w
   const from = { x: 0, y: 0 }, to = { x: 160, y: 260 }, nest: Nest = { x: 155, y: 115, worm: false };
   const w = world({ nests: [nest], from });
   await w.sees();
-  w.p.walkRound = async () => ({ ok: false, reason: 'no way', position: from });
-  let failed = false;
-  w.p.steer = async (p: P) => { if (!failed) { failed = true; return { ok: false, reason: 'stuck', position: from }; } w.legs.push(p); return { ok: true, position: p }; };
+  let asked = false; // every leg fails until the known map is asked
+  w.p.walkRound = async () => { asked = true; return { ok: false, reason: 'no way', position: from }; };
+  w.p.steer = async (p: P) => { if (!asked) return { ok: false, reason: 'stuck', position: from }; w.legs.push(p); return { ok: true, position: p }; };
   const r = await w.p.walkTo(to) as any;
   assert.equal(r.ok, true, r.reason);
   assert.match(r.note, /walked the plain way/);
@@ -693,6 +695,64 @@ test('the plain walk after a failed way round is walked in legs where the keys w
   let a = from;
   for (const b of w.legs) { assert.equal(followed(a, b, [nest]), undefined); a = b as typeof a; }
   w.end();
+});
+
+/** A rock of half-width h on `c`: the character slides along it, the near planner sees it, the known map has no way. */
+function rock(w: ReturnType<typeof onKeys>, from: P, c: P, h: number) {
+  const free = (q: P) => Math.abs(q.x - c.x) >= h + 0.2 || Math.abs(q.y - c.y) >= h + 0.2;
+  const view = w.p.view;
+  let was = from;
+  w.p.view = async () => {
+    const v = await view();
+    if (!free(v.position)) w.setAt([{ x: v.position.x, y: was.y }, { x: was.x, y: v.position.y }].find((q) => free(q) && dist(q, was) > 0.01) ?? was);
+    was = w.at();
+    return { ...v, position: was };
+  };
+  w.p.plan = async (a: P, b: P, tol: number) => {
+    const boxes = [[c.x - h, c.y - h, c.x + h, c.y + h]], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    w.p.lastObstacles = { boxes, water: [] };
+    return planPath(a, b, tol, w.p.lastObstacles, mid, Math.min(96, Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / 2 + 12));
+  };
+  w.p.walkRound = async (_t: P, _o: number, _l: number, _s: number, failed: unknown) => failed;
+}
+
+test('real keys: a rock on a leg point is left out of the legs, under our turrets and without them', async () => {
+  const from = { x: 0, y: 0 }, to = { x: 160, y: 260 }, d = dist(from, to);
+  const line = Array.from({ length: 20 }, (_, i) => ({ x: (160 * i) / 19, y: (260 * i) / 19 }));
+  for (const [off, turrets] of [[40, line], [61, []]] as const) {
+    const w = onKeys({ nests: [{ x: 80 + (260 / d) * off, y: 130 - (160 / d) * off, worm: false }], from });
+    if (turrets.length) await w.board.turretLooks('kit', turrets.map((t) => ({ ...t, ammo: 20, tick: 1 })));
+    await w.sees();
+    rock(w, from, { x: 16, y: 26 }, 2);
+    const r = await w.p.walkTo(to) as any;
+    assert.equal(r.ok, true, r.reason);
+    assert.ok(w.stops.some((s) => dist(s, { x: 16, y: 26 }) < 0.1), 'the rock is on a leg point');
+    assert.equal(w.held.size, 0);
+    w.end();
+  }
+});
+
+test('a leg point is left out only where the longer leg keeps off too', async () => {
+  const from = { x: 0, y: 0 }, to = { x: 160, y: 260 }, d = dist(from, to);
+  const nest: Nest = { x: 80 + (260 / d) * 61, y: 130 - (160 / d) * 61, worm: false };
+  let ended = 0;
+  for (const blocked of followed(from, to, [nest])!.points.slice(0, -1)) {
+    const w = world({ nests: [nest], from });
+    await w.sees();
+    w.p.walkRound = async (_t: P, _o: number, _l: number, _s: number, failed: unknown) => failed;
+    let at = from, failed = false;
+    w.p.steer = async (p: P) => {
+      if (dist(p, blocked) < 0.1) { failed = true; return { ok: false, reason: 'stuck', position: at }; }
+      // Every leg walked is one the keys keep off on (the plain walk after a refusal to skip aside).
+      if (failed) assert.equal(followed(at, p, [nest]), undefined);
+      at = p;
+      return { ok: true, position: p };
+    };
+    const r = await w.p.walkTo(to) as any;
+    if (!r.ok) ended++;
+    w.end();
+  }
+  assert.ok(ended > 0, 'where the longer leg would stray, the walk ends');
 });
 
 test('keptLegs leaves legs far from any nest whole', () => {

@@ -11,7 +11,7 @@ import { knownTo, readThreats, seenSoFar } from './threats.ts';
 import { BODY_PLAN_TILES, BODY_TILES, demolisherAreas, inAreas, readDemolishers, type Areas } from './demolishers.ts';
 import { leave, readVehicle, restingPlace, type Vehicle } from './drive.ts';
 import { noteWorms, offWay } from './refuge.ts';
-import { AXIS_SHARE, covered, followed, keptLegs, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
+import { AXIS_SHARE, covered, followed, keptLegs, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, strays, withKeep, type Danger, type Route } from './safe-route.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { bounds, boxesNear, gapTo, hits, type SolidBox } from './boxes.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
@@ -35,6 +35,7 @@ const ATTACK_TILES = 45; // a walk that ends this near a nest or worm goes to at
 const FOES_MS = 10_000; // one read of the nests serves the retries of a walk_to
 const DETOUR_MARGIN_MS = 2000; // left over in the caller's time when a walk goes round a nest
 const CLOSE_TILES = 0.5; // how near a way point of a walk along its line is arrived at
+const MAX_SKIPPED = 2; // leg points in a row that a walk may leave out when it cannot reach them
 /** The longest an input call waits for the life read; a hung read lets the input through and the next call asks again. */
 const LIFE_READ_MS = 2000;
 /** The one sentence every primitive fails with while the player is dead. Its first words are what callers and tools test for. */
@@ -871,9 +872,11 @@ export class Player {
     // The line may keep off where the keys, held at once, would not: then the line is walked in legs.
     let along = first.kind === 'straight' ? followed(from, target, nests) : undefined;
     if (first.kind === 'straight' && !along) return plain();
+    let cover: Pos[] = []; // the turrets the legs may lie under
     if (!along && known) {
       const turrets = await known.turrets().catch(() => []);
       if (covered(from, target, nests, turrets)) {
+        cover = turrets;
         along = followed(from, target, nests, turrets); // under cover along the line, not wherever the keys go
         if (!along) return plain();
       }
@@ -911,16 +914,20 @@ export class Player {
     // A detour that does not fit into the caller's time would fail a walk that works straight.
     // An agent's walk goes round as far as its time reaches.
     if (!known && !body && length * 130 + DETOUR_MARGIN_MS > budget - (Date.now() - start)) return saying(await plain(), `${passes}: no time to go round`);
-    let at = from;
+    let at = from, skipped = 0;
+    /** Whether a failed leg point may be left out (a rock or water on it): the longer leg to the next one must keep off too. */
+    const skips = (r: { reason?: string; interrupted?: string }, here: Pos, next: Pos | undefined, turrets: Pos[]) =>
+      !!next && skipped < MAX_SKIPPED && !r.interrupted && r.reason !== 'timeout' && !this.shy?.met && !strays(here, next, nests, turrets) && ++skipped > 0;
     // Legs are halved where the keys would stray; such a leg ends close to its point, or the next starts off the line.
     const points = along ? route.points : keptLegs(from, route.points, nests), near = along || points.length > route.points.length ? CLOSE_TILES : 3;
     for (const [i, w] of points.entries()) {
       const last = i === points.length - 1, left = budget - (Date.now() - start);
       if (left <= 0) return saying({ ok: false, reason: 'timeout', position: at, distance: dist(at, target) }, words);
       const r = await this.steer(last ? target : w, last ? tolerance : near, left, 4, last);
-      if (r.ok) { at = r.position; if (last) return saying(r, words); if (r.note) words = `${r.note}; ${words}`; continue; }
+      if (r.ok) { at = r.position; skipped = 0; if (last) return saying(r, words); if (r.note) words = `${r.note}; ${words}`; continue; }
       at = r.position as Pos;
       if (r.interrupted || last) return saying({ ...r, distance: dist(at, target) }, words);
+      if (skips(r, at, points[i + 1], cover)) continue;
       // Water or buildings at a way point: the known map from here, keeping off the nests.
       let round: Awaited<ReturnType<Player['steer']>>;
       try {
@@ -939,10 +946,13 @@ export class Player {
       const turrets = (await known?.turrets().catch(() => [])) ?? [];
       const legs = followed(now, target, nests, turrets)?.points ?? [target];
       let end = now;
+      skipped = 0;
       for (const [j, w] of legs.entries()) {
         const final = j === legs.length - 1, more = budget - (Date.now() - start);
         const s = more > 0 ? await this.steer(final ? target : w, final ? tolerance : CLOSE_TILES, more, 4, final) : { ok: false as const, reason: 'timeout', position: end, distance: dist(end, target) };
         end = (s.position as Pos | undefined) ?? end;
+        if (s.ok) skipped = 0;
+        else if (!final && skips(s, end, legs[j + 1], turrets)) continue;
         if (final || !s.ok) return saying(s.ok ? s : { ...s, distance: dist(end, target) }, `found no way round, walked the plain way: ${passes}`);
       }
     }
