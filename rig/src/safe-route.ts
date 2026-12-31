@@ -29,6 +29,21 @@ export function covered(from: Pos, to: Pos, nests: Danger[], turrets: Pos[]): bo
   }
   return true;
 }
+/** The walking keys (player.ts steer) use an axis while it carries this share of what is left: diagonal first, then straight. */
+export const AXIS_SHARE = 0.38;
+/** A long walk held at once leaves its straight line by up to a fifth of its length. When that takes it into reach of a nest the line
+ *  stays out of: the way in legs along the line, and that nest. Else undefined. */
+export function followed(from: Pos, to: Pos, nests: Danger[]): Extract<Route, { kind: 'round' }> | undefined {
+  const beside = nests.filter((n) => fromSegment(n, from, to) >= wayKeep(n));
+  for (let p = from, k = Math.ceil(dist(from, to) * 2); k > 0 && dist(p, to) > 1; k--) {
+    const dx = to.x - p.x, dy = to.y - p.y, d = Math.hypot(dx, dy);
+    const sx = Math.abs(dx) > d * AXIS_SHARE ? Math.sign(dx) : 0, sy = Math.abs(dy) > d * AXIS_SHARE ? Math.sign(dy) : 0, n = Math.hypot(sx, sy);
+    p = { x: p.x + sx / n, y: p.y + sy / n };
+    const nest = beside.find((o) => dist(o, p) < wayKeep(o));
+    if (nest) return { kind: 'round', points: legs([from, to]), nest };
+  }
+  return undefined;
+}
 /** A way round longer than this many times the straight line is not taken. */
 export const LONGEST = 2.5;
 /** Tiles between way points at most: the 8-way steering strays from a long leg. */

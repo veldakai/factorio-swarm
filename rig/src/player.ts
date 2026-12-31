@@ -11,7 +11,7 @@ import { knownTo, readThreats, seenSoFar } from './threats.ts';
 import { BODY_PLAN_TILES, BODY_TILES, demolisherAreas, inAreas, readDemolishers, type Areas } from './demolishers.ts';
 import { leave, readVehicle, restingPlace, type Vehicle } from './drive.ts';
 import { noteWorms, offWay } from './refuge.ts';
-import { covered, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
+import { AXIS_SHARE, covered, followed, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { bounds, boxesNear, gapTo, hits, type SolidBox } from './boxes.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
@@ -867,11 +867,13 @@ export class Player {
       nests = [...bodies, ...seenSoFar(this.bridge), ...(await known.dangers().catch(() => []))]; // those remembered still count
     }
     const first = planRoute(from, target, nests, known || bodies.length ? 0 : SHORT_TILES);
-    if (first.kind === 'straight') return plain();
-    if (known && covered(from, target, nests, await known.turrets().catch(() => []))) return plain();
+    // The line may keep off where the keys, held at once, would not: then the line is walked in legs.
+    const along = first.kind === 'straight' ? followed(from, target, nests) : undefined;
+    if (first.kind === 'straight' && !along) return plain();
+    if (!along && known && covered(from, target, nests, await known.turrets().catch(() => []))) return plain();
     // A place where somebody died is passed when nothing else is left; a nest is not.
-    let route: Route = first.kind === 'blocked' && nests.some((n) => n.died) ? planRoute(from, target, nests.filter((n) => !n.died), 0) : first;
-    const met = route.kind === 'straight' ? first.nest : route.nest, spot = `${Math.round(met.x)},${Math.round(met.y)}`;
+    let route: Route = along ?? (first.kind === 'blocked' && nests.some((n) => n.died) ? planRoute(from, target, nests.filter((n) => !n.died), 0) : first);
+    const met = route.kind === 'straight' ? (first as Extract<Route, { nest: Danger }>).nest : route.nest, spot = `${Math.round(met.x)},${Math.round(met.y)}`;
     const body = met.name === DEMOLISHER, nest = met.died ? `the place at ${spot} where ${met.died}` : `the ${body ? DEMOLISHER : 'nest'} at ${spot}`;
     const passes = `the way passes ${met.died || body ? nest : `a nest at ${spot}`}`;
     if (route.kind === 'straight') return saying(await plain(), `${passes}: no other way was found`);
@@ -883,7 +885,7 @@ export class Player {
       const must = barred ? `; ${barred}` : '; if you must go there all the same, call walk_to for that place again';
       return { ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first${clear}${must}` };
     };
-    let words = `went round ${nest} to keep clear`;
+    let words = along ? `kept to the straight line to keep clear of ${nest}` : `went round ${nest} to keep clear`;
     if (route.kind === 'blocked') {
       const why = known && (await known.allows(target).catch(() => undefined));
       if (body || (known && !why)) return refuse(from);
@@ -1061,7 +1063,7 @@ export class Player {
         // 8-way steering: an axis is used when it carries at least ~40% of the remaining distance
         // (22.5 degrees off the other axis), or when it is the only one left.
         const want = new Set<string>();
-        const use = (a: number) => Math.abs(a) > Math.max(tolerance * 0.5, d * 0.38);
+        const use = (a: number) => Math.abs(a) > Math.max(tolerance * 0.5, d * AXIS_SHARE);
         if (use(dx)) want.add(dx > 0 ? KEYS['move-right'] : KEYS['move-left']);
         if (use(dy)) want.add(dy > 0 ? KEYS['move-down'] : KEYS['move-up']);
         await set(want);

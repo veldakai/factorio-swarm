@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
-import { covered, KEEP_TILES, nestReach, planRoute, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
+import { covered, followed, KEEP_TILES, LEG_TILES, nestReach, planRoute, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
 import { forgetNests, knownTo, readThreats, standing, useKnown } from '../../../rig/src/threats.ts';
 import { noteWorms } from '../../../rig/src/refuge.ts';
 import { Board, type LossBook } from '../../src/board.ts';
@@ -599,4 +599,29 @@ test('every walk of the egg-raft creep plan passes the walking guard, with and w
   assert.match(strict.plan[1]!, /place the next line of 4\.$/);
   assert.deepEqual(await creep(strict.need.turrets / 2, true), []);
   assert.match((await creep(2, true))[0]!, /you died once near there/, 'the pair sequence is refused after a death');
+});
+
+test('a long walk whose line keeps off but whose keys would not is walked along the line, under noted turrets too', async () => {
+  // Diagonal first: from 0,0 to 160,260 the keys pass 100,100, some 57 tiles from the nest; the line stays over 70 off.
+  const nest: Nest = { x: 155, y: 115, worm: false }, from = { x: 0, y: 0 }, to = { x: 160, y: 260 };
+  assert.equal(planRoute(from, to, [nest], 0).kind, 'straight');
+  assert.ok(followed(from, to, [nest]));
+  const w = world({ nests: [nest], from });
+  await w.sees();
+  w.known.turrets = async () => [{ x: -500, y: -500 }];
+  const r = await w.p.walkTo(to) as any;
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.note, /^kept to the straight line to keep clear of the nest at 155,115$/);
+  let a = from;
+  for (const b of w.legs) { assert.ok(dist(a, b) <= LEG_TILES + 0.01); assert.equal(followed(a, b, [nest]), undefined); a = b as typeof a; }
+  assert.deepEqual(w.legs.at(-1), to);
+  w.end();
+});
+
+test('a long walk whose keys keep off too is one walk', async () => {
+  const w = world({ nests: [{ x: 250, y: 60, worm: false }], from: { x: 0, y: 0 } });
+  await w.sees();
+  await w.p.walkTo({ x: 160, y: 260 });
+  assert.equal(w.legs.length, 1);
+  w.end();
 });
