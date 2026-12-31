@@ -5229,6 +5229,13 @@
           "title": "silo_auto works on a silo of another planet through the map (kit on Gleba could not switch the Nauvis silo)",
           "state": "todo",
           "changed": "2026-12-28"
+        },
+        {
+          "id": "research-first-sees-packs-at-hand",
+          "title": "start_research: first works when the pack lies in labs or on the pad; can drop a stalled head",
+          "state": "doing",
+          "changed": "2026-12-31",
+          "note": "start_research: packs seen in labs, full-queue move to head, remove from queue"
         }
       ]
     },
@@ -5813,9 +5820,11 @@
         {
           "id": "wire-picks-item-not-recipe",
           "title": "wire: the signal chosen is the item itself, not a recipe that carries its name",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "fix wire signal choice picking recipe signal"
+          "note": "pickSignal skips recipe hits (bf6ffcfe); reviewed; live check by the Gleba agent 17:00 UTC: yumako-mash < 200 and jelly < 200 read back as items",
+          "loadable": true,
+          "loadableAt": "d96c3064d45583202df94358fc1a71702d9763d8"
         }
       ]
     },
