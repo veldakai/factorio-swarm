@@ -79,5 +79,5 @@ test('no extra look for a read, a removal, a dry run or a time or fluid wait; a 
   const wait = shipWaitTool(done, counting);
   for (const o of [{ action: 'look' }, { action: 'remove' }, { dry_run: true }, { item: 'time' }, { item: 'thruster-fuel' }]) await wait.run(hands, { ...set, ...o });
   await shipRequestTool(done, counting).run(hands, { platform: 'Rex', item: 'artillery-shell', count: 0, from: 'nauvis', smallest_load: 0 });
-  assert.equal(looks, 1);
+  assert.equal(looks, 1); // before the change; the fake look sees nothing, so the plan is not looked at again
 });

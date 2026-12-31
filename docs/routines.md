@@ -2093,10 +2093,12 @@ loads as room frees up (unit tested only).
 | Slow client | works with frames of 150 ms: a new request then takes 10 to 19 s instead of 4 |
 | Ghosts and repairs | the hub requests these by itself (50 repair-pack), so a stop `until requests_satisfied` may never end. Wait for `item` and `count` |
 
-Removing a request (`count` 0) or moving it (`move`) also takes that item's "at least" condition out of every stop whose planet
-no longer requests it, with the clicks of `ship_wait` (an automatic ship pauses meanwhile; its safety refusals hold). The answer's
-`waits` shows every stop as it reads then. A condition that could not be removed is named as `STILL WAITS`. Unit tested against a
-fake only.
+Removing a request (`count` 0) or moving it (`move`) also takes that item's "at least" condition out of the stops of the planet
+it came from, where the hub no longer requests it, with the clicks of `ship_wait` (an automatic ship pauses meanwhile; its safety
+refusals hold). With no earlier request of the item nothing in the plan is clicked. Never taken out: magazine, thruster fluid and
+time conditions. A lowered count does not lower a wait. The answer's `waits` shows every stop as it reads then; a condition that
+stays is named as `STILL WAITS`, with the `ship_wait` call that changes it. A ship left paused makes the answer not ok and leads
+its reason with `LEFT PAUSED`. Unit tested against a fake only.
 
 ### A ship that runs by itself
 
@@ -2193,7 +2195,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | Input | Meaning |
 |---|---|
 | `platform` | its name; empty when there is one |
-| `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Over Nauvis with wired tanks, where the ship stands, a load the old stop waited for is kept only while the hub requests it from there or the call names it (unit tested only). Empty: only look |
+| `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Over Nauvis with wired tanks, where the ship stands, a load the old stop waited for is kept only while the hub requests it from there or the call names it; left as they are: the loads of a ship tuned with `ship_wait`, a `hold` call, and loads that were added by `hold` or written over after tuning (noted in the ships file's `.kept`, survives a restart) (unit tested only). Empty: only look |
 | stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, 600 s where a ready layout was measured (Vulcanus), or it stays there when it is the only stop. The stops of a round trip get more, see [Round trips](#round-trips) |
 | `start` | true: automatic. false: paused thrust |
 | `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship; to leave a planet in `per_minute` of the layout (Vulcanus) 400. A number holds the ship over any planet. One under what the ship needs there is refused without `go_anyway`; in the plan it never lowers a wait then. The answer names the number used, in the field of the same name |
@@ -2306,7 +2308,7 @@ tank, hub) and reads it back. The stop over Nauvis is then one of two groups, wh
 
 | Case | Behaviour |
 |---|---|
-| `hold` where it waits | the new wait is added to that stop, or its number raised; nothing it waits for is dropped or lowered, the other stops stay, the switch ends as it was. `min_magazines` is added in the same way. A higher count is one click; anything else pauses the ship for some seconds and the whole time of the stop counts anew from then, over Nauvis the long one. The new wait stays for later trips. The answer says both |
+| `hold` where it waits | the new wait is added to that stop, or its number raised; nothing it waits for is dropped or lowered, the other stops stay, the switch ends as it was. `min_magazines` is added in the same way. A higher count is one click; anything else pauses the ship for some seconds and the whole time of the stop counts anew from then, over Nauvis the long one. The new wait stays in the plan for later trips until a later call sets that stop anew (other stops, `go_anyway` and so on); over Nauvis a load added this way is not dropped for want of a hub request. The answer says both |
 | `hold` under way, for another planet, with an item the hub holds already, beside conditions the tool does not know, or after another call that was stopped half way | refused, nothing is changed |
 | `start` true while it waits away from Nauvis, the new plan begins elsewhere and the hub is under the number needed | its plan holds it there (a single stop, or it waits for more magazines than the hub has and at least 400): refused, nothing is changed: "the hub has 473 of 570 magazines, and its plan lets it leave with 500". Else the new plan is set and the ship paused. A look with the same stops says it before |
 | Between planets, the same round, whichever stop the call names first, also with `go_anyway` | "the ship is already under way to nauvis": it flies on, only what its stops wait for changes |

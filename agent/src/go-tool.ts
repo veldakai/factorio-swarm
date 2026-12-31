@@ -50,7 +50,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
   name: 'platform_go',
   description:
     'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready, nor to a planet its layout was never flown to. ' +
-    'hold true keeps it longer where it is. dry_run true or no stops: only look. New stops replace the old plan, waiting only for what the hub requests now and what the call names; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for magazines and fuel home. Steps: playbook ship-flight.',
+    'hold true keeps it longer where it is. dry_run true or no stops: only look. New stops replace the old plan; over nauvis a load the hub no longer requests and the call does not name is dropped, unless hold added it or ship_wait tuned the ship; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for magazines and fuel home. Steps: playbook ship-flight.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'turn_round', 'hold', 'dry_run', 'replace_schedule'],
     properties: {
@@ -72,7 +72,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}; fewer only with go_anyway.` }),
       go_anyway: loose({ type: 'boolean', description: 'Works only when an open order from the lead or a human grants it in a sentence such as "This once: go_anyway true". true: lifts the landing-pad hold (once stuck), a silo load, the stop\'s wait and a low min_magazines. Not an unproven planet, nor (except straight home to nauvis) hurt, missing or ghost vital parts or short fluids: only min_magazines 1 with it flies then, and the ship may be lost. It does not turn a ship between planets.' }),
       turn_round: zeroWhenMissing(loose({ type: 'boolean', description: 'true: a ship between planets flies back to the first stop named. It pauses for about 8 s, the way so far is lost, a whole crossing costs about 400 magazines. Only if its magazines last for the way back or that way is at most half of the way on.' })),
-      hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait, min_magazines counts too. The whole wait of that stop starts anew, over nauvis the long one, and what you add stays for later trips. The rest of the plan stays, start is not used.' })),
+      hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait, min_magazines counts too. The whole wait of that stop starts anew, over nauvis the long one, and what you add stays for later trips until new stops set that stop anew (a load added over nauvis is not dropped for want of a request). The rest of the plan stays, start is not used.' })),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
       replace_schedule: zeroWhenMissing(loose({ type: 'boolean', description: 'true: write the stops although ship_wait tuned the wait conditions since they were last written.' })),
     },

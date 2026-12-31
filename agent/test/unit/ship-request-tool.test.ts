@@ -44,8 +44,10 @@ test('move reaches the routine only when true; a call without it is valid as bef
 function plan(fault = '') {
   const item = (name: string, count: number) => ({ type: 'item_count', mode: 'and', item: name, sign: '≥', count });
   const stops = [{ planet: 'nauvis', conditions: [{ type: 'time', mode: 'and', ticks: 600 }, item('concrete', 1000), item('pipe', 5)] }, { planet: 'vulcanus', conditions: [item('concrete', 2)] }];
+  /** The requests in the hub before the call: what the look sees. */
+  const asked = [{ name: 'concrete', min: 1000, from: 'nauvis' }];
   const edits: unknown[] = [];
-  const checks = { kind: async () => ({ unknown: true }), look: async () => ({ seen: { stops: structuredClone(stops) } }) } as never;
+  const checks = { kind: async () => ({ unknown: true }), look: async () => ({ seen: { stops: structuredClone(stops), ship: { items: [], way: {}, sections: [{ on: true, manual: true, slots: asked }] } } }) } as never;
   const wait = (async (_h: unknown, o: any) => {
     if (fault) return { ok: false, reason: fault };
     edits.push(o.edit);
@@ -53,7 +55,7 @@ function plan(fault = '') {
     s.conditions = r.after;
     return { ok: true };
   }) as never;
-  return { stops, edits, checks, wait };
+  return { stops, edits, checks, wait, asked };
 }
 const removing = (requests: unknown[]) => (async () => ({ ok: true, platform: 'Nirahiel', requests })) as never;
 const gone = { platform: '', item: 'concrete', count: 0, from: 'nauvis', smallest_load: 0, move: false };
@@ -70,7 +72,7 @@ test('a removed request takes its wait out of the stop of that planet, and the a
 test('a wait that could not be removed is said as still waited for, never as removed', async () => {
   const f = plan('the hub window did not open');
   const r = await shipRequestTool(removing([]), f.checks, f.wait).run(hands, gone, {} as never) as any;
-  assert.match(r.note, /STILL WAITS for concrete at stop 1 group 1, stop 2 group 1: the hub window did not open/);
+  assert.match(r.note, /STILL WAITS for concrete at stop 1 group 1: the hub window did not open/);
   assert.equal(r.waits.length, 2);
 });
 
@@ -78,4 +80,48 @@ test('setting or looking at a request leaves the plan alone', async () => {
   const f = plan(), t = shipRequestTool(removing([]), f.checks, f.wait);
   for (const i of [{ ...gone, count: 5 }, { ...gone, item: '' }]) await t.run(hands, i, {} as never);
   assert.deepEqual(f.edits, []);
+});
+
+const run_ = async (f: ReturnType<typeof plan>, i: Record<string, unknown>, requests: unknown[] = []) => await shipRequestTool(removing(requests), f.checks, f.wait).run(hands, { ...gone, ...i }, {} as never) as any;
+
+test('a removal that left the ship paused is not ok, and LEFT PAUSED leads the answer', async () => {
+  const f = plan();
+  const wait = (async () => ({ ok: false, reason: 'LEFT PAUSED: Nirahiel was on automatic. x', line: 'LEFT PAUSED: Nirahiel', interrupted: 'attack' })) as never;
+  const r = await shipRequestTool(removing([]), f.checks, wait).run(hands, gone, {} as never) as any;
+  assert.deepEqual([r.ok, r.interrupted], [false, 'attack']);
+  assert.match(r.reason, /^LEFT PAUSED/);
+  assert.match(r.line, /^LEFT PAUSED/);
+  const other = await shipRequestTool(removing([]), f.checks, plan('the hub window did not open').wait).run(hands, gone, {} as never) as any;
+  assert.deepEqual([other.ok, other.reason], [true, 'the hub window did not open']);
+});
+
+test('magazine and thruster fluid waits are never taken out by a removed request', async () => {
+  for (const name of ['firearm-magazine', 'thruster-fuel', 'thruster-oxidizer']) {
+    const f = plan();
+    f.stops[0]!.conditions.push({ type: 'item_count', mode: 'and', item: name, sign: '≥', count: 400 });
+    f.asked[0]!.name = name;
+    const r = await run_(f, { item: name });
+    assert.deepEqual(f.edits, [], name);
+    assert.match(r.note, new RegExp(`STILL WAITS for ${name} at stop 1 group 1: a safety wait`));
+    assert.equal(r.next, undefined);
+  }
+});
+
+test('only the stops of the old planet lose the wait; with no earlier request nothing is clicked', async () => {
+  const f = plan();
+  await run_(f, {});
+  assert.deepEqual(f.edits, [{ do: 'remove', stop: 1, group: 1, item: 'concrete', sign: '≥' }]);
+  const g = plan();
+  g.asked.length = 0;
+  const r = await run_(g, {});
+  assert.deepEqual(g.edits, []);
+  assert.match(r.note, /no request for concrete before, so no wait in the flight plan was touched/);
+});
+
+test('a lowered count says STILL WAITS and names the ship_wait set call', async () => {
+  const f = plan(), r = await run_(f, { count: 200 }, [{ item: 'concrete', count: 200, from: 'nauvis' }]);
+  assert.deepEqual(f.edits, []);
+  assert.match(r.note, /STILL WAITS for 1000 concrete at stop 1 group 1/);
+  assert.match(r.next, /^ship_wait .*"action":"set","stop":1,"group":1,"item":"concrete","comparator":">=","value":200/);
+  assert.equal((await run_(plan(), { count: 2000 })).note, undefined);
 });

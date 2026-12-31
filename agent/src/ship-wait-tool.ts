@@ -56,11 +56,11 @@ export async function shipLook(h: ShipHands, name: string): Promise<Looked> {
   const remote = platformView(h, res);
   await remote.run(async () => {
     await remote.guard();
-    const { hub } = await remote.enter(name);
+    const { hub } = await remote.enter(name || undefined);
     await h.click(await remote.pointOf(hub));
     const { value: ship } = await remote.until(() => readShip(h), (x) => x !== null, 2000);
     const plan = await readStops(h);
-    if (ship?.platform === name && plan?.name === name) seen = { ship, current: plan.current, stops: plan.stops, waited: (await readBelow(h)).waited };
+    if (ship && (!name || ship.platform === name) && plan?.name === ship.platform) seen = { ship, current: plan.current, stops: plan.stops, waited: (await readBelow(h)).waited };
   }, LOOK_SECONDS);
   const { interrupted, reason, next } = res;
   return { seen, interrupted, reason, next };

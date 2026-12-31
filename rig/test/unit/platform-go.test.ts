@@ -13,6 +13,7 @@ import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRIT
 
 const SHIPS = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ships-')), 'ships.json');
 process.env.FSWARM_SHIPS_FILE = SHIPS;
+const { shipLook } = await import('../../../agent/src/ship-wait-tool.ts');
 after(() => fs.rmSync(path.dirname(SHIPS), { recursive: true, force: true }));
 const MAG = 'firearm-magazine';
 const NAUVIS: Stop = { planet: 'nauvis', wait_seconds: 30 }, VULCANUS: Stop = { planet: 'vulcanus', wait_seconds: 30 };
@@ -144,7 +145,7 @@ function fake(o: Options = {}) {
     if (code.includes('cursor_ghost')) return { ...(hold.ghost ? { ghost: hold.ghost } : {}), surface: s.mode === 3 ? 'platform-1' : 'nauvis', mode: s.mode, zoom: 0.5, opened: s.open ? 1 : 0, tick: 1 };
     if (code.includes('interrupt_count')) {
       if (o.throwAfter !== undefined && s.clicks > o.throwAfter) throw new Error('lost');
-      return s.open ? { current: s.current, automatic: s.automatic, stops: s.stops, interrupts: 0 } : {};
+      return s.open ? { name: 'Pelican', current: s.current, automatic: s.automatic, stops: s.stops, interrupts: 0 } : {};
     }
     if (code.includes('space_connection')) { const at = s.automatic && (s.left || o.leaves || (o.loading && !s.blocked && s.stops[s.current - 1]?.planet !== o.at)) ? null : o.at; return { state: s.automatic ? (at === null ? 'on_the_path' : s.blocked ? 'no_schedule' : 'waiting_at_station') : 'paused', paused: !s.automatic, speed: at === null ? 150 : 0, tons: 80, ...(at === null ? o.way ?? { from: 'nauvis', to: 'vulcanus', km: 5000, length: 15000 } : { at: at ?? 'nauvis' }) }; }
     if (code.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'Pelican', location: 'nauvis', state: 'paused', hub: true }, ...(o.others ?? []).map((p, i) => ({ index: i + 2, ...p, state: 'paused', hub: true }))] };
@@ -1220,6 +1221,41 @@ test('a request taken away while it stands over Nauvis: the same stops drop its 
     assert.deepEqual([r.ok, waits(f), f.s.stops[0]!.conditions.filter((c) => c.item === MAG).length], [true, left, 2], `${name}: ${r.reason}`);
     ended(f);
   }
+});
+
+test('over Nauvis a wait stays: for a requested iron-plate, on a ship tuned with ship_wait, and one added by hold', async () => {
+  const load = 'piercing-firearm-magazine', stops: Stop[] = [{ planet: 'nauvis' }, VULCANUS], asked = (name: string) => [{ slot: 1, name, min: 50, plain: true }];
+  const waits = (f: ReturnType<typeof fake>, item = load) => f.s.stops[0]!.conditions.filter((c) => c.item === item).map((c) => c.count);
+  const first = fake({ thruster: CARGO, hub: 800, wires: WIRED, asked: asked(load) });
+  assert.equal((await platformGo(first.h, { stops, start: true })).ok, true);
+  const at = (o: Options = {}, plan = first.s.stops) => fake({ thruster: CARGO, hub: 800, wires: WIRED, automatic: true, current: 1, stops: structuredClone(plan), asked: [], ...o });
+
+  const plates = at({ asked: asked('iron-plate') });
+  plates.s.stops[0]!.conditions.find((c) => c.item === load)!.item = 'iron-plate';
+  await platformGo(plates.h, { stops, start: true });
+  assert.deepEqual(waits(plates, 'iron-plate'), [50], 'requested iron-plate');
+
+  const tuned = at();
+  const r = await platformGo(tuned.h, { stops: [{ planet: 'nauvis' }, { ...VULCANUS, wait_seconds: 900 }], start: true, replaceSchedule: true, tuned: () => ({ by: 'kit', at: 0 }) });
+  assert.deepEqual([r.ok, r.schedule_written, waits(tuned)], [true, true, [50]], `tuned by hand: ${r.reason}`);
+  await platformGo(tuned.h, { stops, start: true });
+  assert.deepEqual(waits(tuned), [50], 'still kept once the tuned mark is gone');
+  fs.rmSync(`${SHIPS}.kept`, { force: true });
+
+  const held = at();
+  const h = await platformGo(held.h, { stops: [{ planet: 'nauvis', item: load, count: 900 }], hold: true });
+  assert.equal(h.ok, true, h.reason);
+  const later = at({}, held.s.stops);
+  await platformGo(later.h, { stops, start: true });
+  assert.deepEqual(waits(later), [900], 'added by hold');
+  fs.rmSync(`${SHIPS}.kept`, { force: true });
+});
+
+test('ship_request\'s look before a change finds the only platform when the call names none', async () => {
+  const f = fake({ thruster: CARGO, hub: 800, asks: { platform: 'Pelican', size: 59, items: [], sections: [] } });
+  const l = await shipLook(f.h as never, '');
+  assert.ok(l.seen, l.reason);
+  assert.equal(l.seen.ship.platform, 'Pelican');
 });
 
 test('dropStale: only the loads of the stop over Nauvis that nobody asks for any more', () => {

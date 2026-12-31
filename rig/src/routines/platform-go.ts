@@ -1,6 +1,8 @@
 // platform_go: from the ground, in remote view, look at an own space platform as a pilot does (where it is, its plan, fuel, magazines, damage),
 // set its flight plan in the hub window, and let it depart or pause it. A platform that is not ready does not depart. Only mouse and keyboard;
 // every step is read back from the open window. However a call ends, it leaves the remote view. Measured on 2.1.28 (docs/routines.md, platform_go).
+import path from 'node:path';
+import { readJson, RUNTIME, writeJson } from '../paths.ts';
 import { query, type Pos } from '../senses.ts';
 import { centre, signalPicker, type ConditionRow, type Tree } from '../layout.ts';
 import { readItems } from '../item-filter.ts';
@@ -66,7 +68,7 @@ export const MAX_STOPS = 8;
 /** Loads from Nauvis one stop waits for by item and count: the time of a call sets no more. */
 const LOADS = 8;
 const MAX_WAIT = 86_400, MAX_COUNT = 1_000_000;
-const MAGAZINES = ['firearm-magazine', 'piercing-rounds-magazine', 'uranium-rounds-magazine'];
+export const MAGAZINES = ['firearm-magazine', 'piercing-rounds-magazine', 'uranium-rounds-magazine'];
 const FUEL = 'thruster-fuel', OXIDIZER = 'thruster-oxidizer', THRUSTER = 'thruster', TURRET = 'gun-turret';
 /** The window is drawn anew within this time after the plan changed. */
 const DRAWN_MS = 120;
@@ -549,6 +551,15 @@ export function dropStale(p: Shown, requested: ReadonlySet<string>, named: Reado
   if (counts.length) out.counts = counts; else delete out.counts;
   return out;
 }
+/** The items a stop waits for at least. */
+const loadItems = (p: Shown | undefined): string[] => [...(p?.item ? [p.item] : []), ...(p?.counts ?? []).filter((c) => c.sign === '≥').map((c) => c.item)];
+/** Loads over Nauvis added on purpose (hold, or ship_wait before the plan was written over), by ship: dropStale leaves them.
+ *  The game keeps no mark on a condition, so they are noted on disk beside the ships file and survive a restart. */
+const keptFile = (): string => (process.env.FSWARM_SHIPS_FILE ?? path.join(RUNTIME, 'ships.json')) + '.kept';
+export const keptLoads = (key: string): string[] => readJson<Record<string, string[]>>(keptFile())?.[key] ?? [];
+const recordKept = (key: string, items: string[]): void => {
+  if (key) writeJson(keptFile(), { ...readJson<Record<string, string[]>>(keptFile()), [key]: [...new Set(items)] });
+};
 /** The conditions platform_go writes for a stop, as setWaits adds them. */
 export function templateConditions(s: Stop): Condition[] {
   const mag = MAGAZINES[0], out: Condition[] = [];
@@ -1170,8 +1181,13 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     /** The plan this order finds: after a stopped call the one the ship had before that, for what it waited for is not dropped by an order that never came to its end. */
     const had = stood(s, now.at, cut), before: Schedule = { automatic: !!had.ran, current: 1, stops: had.was ?? [], interrupts: 0 };
     // Loads the hub no longer requests are not carried over into a plan this call writes. Only a plan that sees the tanks is written from the requests.
-    const requested = new Set(fromHome(requests).map((x) => x.name)), named = new Set((o.stops ?? []).flatMap((x) => (x.item ? [x.item] : [])));
-    const fresh = (x: Shown): Shown => (wired ? dropStale(x, requested, named) : x);
+    // A hold, a ship tuned with ship_wait and loads noted as kept are left as they are.
+    const requested = new Set(requests.filter((x) => x.min > 0 && (!x.from || x.from === HOME)).map((x) => x.name));
+    const named = new Set((o.stops ?? []).flatMap((x) => (x.item ? [x.item] : []))), kept = keptLoads(groups?.key ?? '');
+    const byHand = o.tuned?.(res.platform!), spared = new Set([...named, ...kept]);
+    const fresh = (x: Shown): Shown => (wired && !byHand && !o.hold ? dropStale(x, requested, spared) : x);
+    /** What the tuned plan waits for over Nauvis that neither a request nor the call asks for. */
+    const handed = byHand ? loadItems(s.stops.find((x) => x.planet === HOME)).filter((x) => !requested.has(x) && !named.has(x)) : [];
     before.stops = before.stops.map(fresh);
     const stale = s.stops.some((x) => fresh(x) !== x);
     // go_anyway lifts what holds this departure, never what the plan waits for later: so the stop where it stands goes last over Vulcanus too.
@@ -1405,6 +1421,10 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const waits = held.length > 0 && (over === HOME ? !more.length && waitsSafely(need.wired || place ? { ...s, automatic: true } : s, need) : onlyHub(ready, over, held, s.stops[s.current - 1]) && waitsThere(waitsFuel(ready, over, held, s.stops[s.current - 1]) || (place && was) ? { ...s, automatic: true } : s, over, need) && magazinesOf(s.stops[s.current - 1]) >= leaveNeed(over, need)), go = o.start === true && (!held.length || waits || o.goAnyway === true);
     s = await setSwitch(go);
     if (groups) recordPaused(groups.key, undefined);
+    if (groups && !known && (kept.length || handed.length)) {
+      const written = loadItems((place ?? stops).find((x) => x.planet === HOME));
+      recordKept(groups.key, [...kept, ...handed].filter((x) => written.includes(x)));
+    }
     const slowed = flew && go ? `to set the plan the ship was paused under way for about ${Math.max(1, Math.round((Date.now() - t0) / 1000))} s and lost speed` : '';
     if (go) await until(flight, (f) => !f.paused && f.state !== 'paused', 1000);
     let f = await flight();
@@ -1511,6 +1531,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (!longer) return refuse(`the stop over ${place} waits for two items already: ${planText([p, p])}. ${none}`);
     // A higher number is one click. Anything else is unfinished for a moment and starts the clock of the stop anew: it is paused meanwhile.
     const pause = s.automatic && (want!.wait_seconds !== undefined || !!longer.requests !== !!p.requests || longer.item !== p.item || (longer.magazines === undefined) !== (p.magazines === undefined) || tally(longer) !== tally(p));
+    if (place === HOME) recordKept(key, [...keptLoads(key), ...items.map(([n]) => n)]);
     if (pause) { pausedFor(key, { on: true, hold: true, ...stood(s, place, cut) }); half = true; await setSwitch(false); }
     await setWaits(i, longer);
     const wants = s.stops.map((x, k) => (k === i ? longer : x)), got = await plan();
