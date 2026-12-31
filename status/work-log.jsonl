@@ -2437,3 +2437,5 @@
 {"at":"2026-12-31T14:39:41.540Z","item":"walk-through-nests-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"guard the walked way against charted nests"}
 {"at":"2026-12-31T14:48:13.037Z","item":"walk-through-nests-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing landed walk leg change"}
 {"at":"2026-12-31T14:52:06.398Z","item":"walk-through-nests-1","phase":"fix","agent":"general","model":"claude-sonnet-5-6","note":"walk guard: covered, short and fallback walks, shorter legs"}
+{"at":"2026-12-31T14:59:47.398Z","item":"walk-through-nests-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of the fix round 37b39bf..e85f2ff"}
+{"at":"2026-12-31T15:03:03.207Z","item":"walk-through-nests-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"second fix: skip blocked intermediate leg points"}
