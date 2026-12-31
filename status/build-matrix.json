@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-31",
+  "updated": "2027-01-01",
   "states": [
     "todo",
     "doing",
@@ -5281,9 +5281,15 @@
         {
           "id": "ship-wait-never-leaves-paused",
           "title": "ship_wait: a failed call sets the ship back to automatic; refuses a stop whose buttons it cannot reach before pausing",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "restore automatic on every ship_wait exit; refuse unreachable before pausing"
+          "note": "b4e0f7b3: a failed edit with the plan unchanged sets the ship back to automatic and reads it; half-made plan stays paused. Review ACCEPT WITH FIXES (no code defect; proven on a fake only): lead loads it, lab proof and the unreachable button go to ship-wait-far-stop-buttons"
+        },
+        {
+          "id": "ship-wait-far-stop-buttons",
+          "title": "ship_wait: measure on a lab copy why stop 5's buttons are out of reach, prove the restore; answer says the ship is back on automatic",
+          "state": "todo",
+          "changed": "2026-12-31"
         }
       ]
     },
@@ -5353,6 +5359,13 @@
           "note": "f87ddb51: gleba-base v11, ship-flight v29, science-line v10; doc-only, no reviewer, lead read the diff and fixed one stale line",
           "loadable": true,
           "loadableAt": "3b04c8fad8e51749692deab53f6cb8836fb850c9"
+        },
+        {
+          "id": "playbook-lessons-1231-evening",
+          "title": "Playbooks carry the twelve lessons of 31 Dec evening",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "writing the twelve lessons into playbooks"
         }
       ]
     },
