@@ -5238,6 +5238,13 @@
           "note": "23b081e5 + f118c98f: lab-held packs count over an empty store (order path and duty), remove argument; reviewed ACCEPT WITH FIXES then ACCEPT; loaded 20:07 UTC 31 Dec; live removal of the current research not yet seen",
           "loadable": true,
           "loadableAt": "8392c568c808d3724bbd3a76979115ae7a4e23a7"
+        },
+        {
+          "id": "platform-go-keeps-plan",
+          "title": "platform_go: stops without replace_schedule never shrink or replace a standing plan",
+          "state": "doing",
+          "changed": "2026-12-31",
+          "note": "refuse platform_go calls that drop planets from the standing plan"
         }
       ]
     },
@@ -5302,9 +5309,11 @@
         {
           "id": "playbook-freshness-and-shuttle-1231",
           "title": "Playbooks: Gleba freshness (flow not stock), silo automatic, spoilage outlets; ship shuttle rules",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "lessons into gleba-base, ship-flight, science-line playbooks"
+          "note": "f87ddb51: gleba-base v11, ship-flight v29, science-line v10; doc-only, no reviewer, lead read the diff and fixed one stale line",
+          "loadable": true,
+          "loadableAt": "3b04c8fad8e51749692deab53f6cb8836fb850c9"
         }
       ]
     },

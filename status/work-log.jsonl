@@ -2449,3 +2449,4 @@
 {"at":"2026-12-31T20:00:17.106Z","item":"research-first-sees-packs-at-hand","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"review fix: research duty counts lab-held packs as not dry"}
 {"at":"2026-12-31T20:05:58.048Z","item":"research-first-sees-packs-at-hand","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review fix round 1"}
 {"at":"2026-12-31T20:27:01.500Z","item":"playbook-freshness-and-shuttle-1231","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"lessons into gleba-base, ship-flight, science-line playbooks"}
+{"at":"2026-12-31T20:42:31.986Z","item":"platform-go-keeps-plan","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"refuse platform_go calls that drop planets from the standing plan"}
