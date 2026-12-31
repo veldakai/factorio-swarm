@@ -5242,9 +5242,18 @@
         {
           "id": "platform-go-keeps-plan",
           "title": "platform_go: stops without replace_schedule never shrink or replace a standing plan",
+          "state": "done",
+          "changed": "2026-12-31",
+          "note": "4994bd1a + fix 4955843d: a real call that drops planets or stops needs replace_schedule true; stops [] start true unpauses without writing; flyHome and ship-flight v31 carry the flag; reviews ACCEPT WITH FIXES then ACCEPT; not yet loaded or seen live",
+          "loadable": true,
+          "loadableAt": "2134c76899052d7056326b8e2ed201b63230e49d"
+        },
+        {
+          "id": "walk-threats-per-planet",
+          "title": "Walk guard and order echo use nests and worms of the player's own planet only",
           "state": "doing",
           "changed": "2026-12-31",
-          "note": "review fix round 1: safe bare start and emergency return"
+          "note": "filter remembered nests and worms by planet in walk guard and order echo"
         }
       ]
     },

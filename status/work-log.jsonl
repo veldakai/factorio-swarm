@@ -2452,3 +2452,5 @@
 {"at":"2026-12-31T20:42:31.986Z","item":"platform-go-keeps-plan","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"refuse platform_go calls that drop planets from the standing plan"}
 {"at":"2026-12-31T20:52:02.719Z","item":"platform-go-keeps-plan","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing platform_go keep-plan refusal"}
 {"at":"2026-12-31T20:54:32.851Z","item":"platform-go-keeps-plan","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fix round 1: safe bare start and emergency return"}
+{"at":"2026-12-31T21:00:39.234Z","item":"platform-go-keeps-plan","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review fix round 1"}
+{"at":"2026-12-31T21:54:12.630Z","item":"walk-threats-per-planet","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"filter remembered nests and worms by planet in walk guard and order echo"}
