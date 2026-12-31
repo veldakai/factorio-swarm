@@ -5795,6 +5795,13 @@
           "note": "accepted on re-review at 31121b5; lead spot-check tsc 0, 168/168; loaded 11:08 UTC 31 Dec",
           "loadable": true,
           "loadableAt": "31121b5e91d2487a50961a0caac5e46ecb1a5370"
+        },
+        {
+          "id": "walk-through-nests-1",
+          "title": "walk_to: a way that passes in reach of a nest is refused, with a way round",
+          "state": "doing",
+          "changed": "2026-12-31",
+          "note": "guard the walked way against charted nests"
         }
       ]
     },
@@ -5817,9 +5824,9 @@
         {
           "id": "resistances-1231",
           "title": "Weapons by resistance: playbook table and a look-up for the agents",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "writing enemy and asteroid resistances into combat and flight playbooks"
+          "note": "landed 545cd672 plus lead header fix, doc-only, reloaded; open: a sense for resistances"
         }
       ]
     },
