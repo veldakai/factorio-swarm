@@ -5809,6 +5809,13 @@
           "title": "walk: the detour round an obstacle and a skipped leg point keep out of nest reach",
           "state": "todo",
           "changed": "2026-12-31"
+        },
+        {
+          "id": "wire-picks-item-not-recipe",
+          "title": "wire: the signal chosen is the item itself, not a recipe that carries its name",
+          "state": "doing",
+          "changed": "2026-12-31",
+          "note": "fix wire signal choice picking recipe signal"
         }
       ]
     },
@@ -5838,9 +5845,9 @@
         {
           "id": "playbook-gleba-collapse-1231",
           "title": "playbook gleba-base: what keeps a robot-fed science block alive (spoilage outlets, cold start, no limits)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "writing seven Gleba science block lessons into gleba-base"
+          "note": "gleba-base v10: spoilage outlets on requesters, sinks outside the network, no limits on perishables, cold start by hand, nutrients under 100 = alarm (58651ca4)"
         }
       ]
     },

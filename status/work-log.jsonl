@@ -2442,3 +2442,4 @@
 {"at":"2026-12-31T15:11:22.231Z","item":"walk-through-nests-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of second fix round e85f2ff..c3b9be8"}
 {"at":"2026-12-31T15:15:19.785Z","item":"walk-through-nests-1","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"lab walk smoke of c3b9be8 on a copy of the first autosave"}
 {"at":"2026-12-31T15:46:45.367Z","item":"playbook-gleba-collapse-1231","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"writing seven Gleba science block lessons into gleba-base"}
+{"at":"2026-12-31T16:46:10.061Z","item":"wire-picks-item-not-recipe","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"fix wire signal choice picking recipe signal"}
