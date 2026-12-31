@@ -728,7 +728,9 @@ export const lookSoil: Tool = {
   name: 'look_soil',
   description:
     'Gleba: where yumako and jellynut soil lies near a place and how much of it is free. Opens the map, pans there, reads charted land only, closes it. ' +
-    'For each fruit up to 8 areas, fullest first: x, y is where an agricultural tower would reach the area, then soil tiles, free whole 3x3 cells (a tower plants only on those), own buildings on the soil and the tiles they cover, wetland tiles (take no building). ' +
+    'For each fruit up to 8 areas, fullest first: x, y is a place for an agricultural tower that reaches the area (3x3 free of water and wetland), then soil tiles, free_cells, own buildings on the soil and the tiles they cover, wetland tiles (take no building). ' +
+    'free_cells counts the whole 3x3 cells (a tower plants only on those) of a tower standing at exactly x, y, on soil no fuller area has counted. in_the_way names what stands at x, y and must be removed first. no_tower_spot: no tower fits, patch is only where the soil is. ' +
+    'truncated: the read hit its limit, so things are missing and cells counted free may be taken; ask a smaller radius. ' +
     'For each own tower within the radius: its free cells by fruit, planted cells, and what blocks the others. Use it to site a tower, or to see why one plants nothing.',
   input_schema: schema({
     x, y,
@@ -739,7 +741,8 @@ export const lookSoil: Tool = {
   async run(h, i) {
     const r = await h.looks.soil({ x: i.x as number, y: i.y as number }, { radius: i.radius as number | undefined, refresh: i.refresh as boolean | undefined });
     return seen(r, ({ area, ...v }) => ({
-      seen_area: { left_top: pos(area.left_top), right_bottom: pos(area.right_bottom) }, ...v,
+      seen_area: { left_top: pos(area.left_top), right_bottom: pos(area.right_bottom) },
+      ...(v.truncated ? { warning: 'truncated: not everything was read, so cells counted free may be taken; ask a smaller radius' } : {}), ...v,
       ...(v.yumako.length || v.jellynut.length ? {} : { note: v.uncharted ? 'no soil seen; part of the area is not charted' : 'no soil of a whole cell in this area: ask for another place or a wider radius' }),
     }));
   },

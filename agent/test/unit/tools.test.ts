@@ -962,3 +962,13 @@ test('route_pipe takes a fluid name, empty for none', () => {
   assert.equal(validateInput(s, { ...run, fluid: '' }), null);
   assert.equal(validateInput(s, { ...run, fluid: 'water' }), null);
 });
+
+test('look_soil warns that a truncated read may count taken cells as free', async () => {
+  const soil = (truncated: boolean) => () => ({ ok: true, tick: 1, ageTicks: 0, remembered: false, value: {
+    area: { left_top: { x: 0, y: 0 }, right_bottom: { x: 80, y: 80 } }, total: { yumako: { soil_tiles: 0, covered_tiles: 0 }, jellynut: { soil_tiles: 0, covered_tiles: 0 } },
+    yumako: [], jellynut: [], towers: [], ...(truncated ? { truncated: true } : {}),
+  } });
+  const cut = await run('look_soil', fakeHands({}, { soil: soil(true) }).hands, { x: 1, y: 2 });
+  assert.match(String(cut.warning), /cells counted free may be taken/);
+  assert.equal((await run('look_soil', fakeHands({}, { soil: soil(false) }).hands, { x: 1, y: 2 })).warning, undefined);
+});
