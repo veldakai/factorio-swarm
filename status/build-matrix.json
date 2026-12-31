@@ -3797,9 +3797,11 @@
         {
           "id": "soil-sense-1",
           "title": "Agents see plantable soil on Gleba (yumako and jellynut) from the map",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "reviewing soil look: Lua bounds, tower cell geometry, gesture"
+          "note": "look_soil accepted on re-review; live since 00:52 UTC 31 Dec",
+          "loadable": true,
+          "loadableAt": "7edf60ca96b69f3606cc17bd9626eeefa804c65b"
         }
       ]
     },
@@ -5784,6 +5786,13 @@
           "id": "planets-combat",
           "title": "Planets and combat",
           "state": "todo"
+        },
+        {
+          "id": "ship-wait-stale-1",
+          "title": "A ship stop stops waiting for an item once its request is removed; no duplicate wait conditions",
+          "state": "doing",
+          "changed": "2026-12-31",
+          "note": "finding why stale ship wait conditions stay after request edits"
         }
       ]
     },

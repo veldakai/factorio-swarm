@@ -2427,3 +2427,5 @@
 {"at":"2026-12-30T23:18:43.163Z","item":"power-network-id-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fixes 282dbb86 and 7aa2cd20"}
 {"at":"2026-12-31T00:18:17.174Z","item":"soil-sense-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"soil look for Gleba agricultural tower siting"}
 {"at":"2026-12-31T00:27:35.702Z","item":"soil-sense-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing soil look: Lua bounds, tower cell geometry, gesture"}
+{"at":"2026-12-31T00:46:54.108Z","item":"soil-sense-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of the soil look fixes"}
+{"at":"2026-12-31T10:10:20.277Z","item":"ship-wait-stale-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"finding why stale ship wait conditions stay after request edits"}
