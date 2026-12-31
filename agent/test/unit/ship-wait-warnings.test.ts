@@ -73,11 +73,11 @@ test('a condition that cannot be read is listed as cannot tell, not as unmet', (
   assert.equal(standing(s), 'the ship has stood over nauvis for 11 game minutes; not yet met: calcite have 0, want ≥ 50; cannot tell: thruster-fuel ≥ 1000');
 });
 
-test('no extra look for a read, a removal, a dry run, a time or fluid wait, or a removed request', async () => {
+test('no extra look for a read, a removal, a dry run or a time or fluid wait; a removed request looks once, for the waits to take out', async () => {
   let looks = 0;
   const counting: Checks = { look: async () => { looks++; return {}; }, kind: async (_h, item) => (item === 'thruster-fuel' ? { unknown: true } : { stack: 1 }) as never };
   const wait = shipWaitTool(done, counting);
   for (const o of [{ action: 'look' }, { action: 'remove' }, { dry_run: true }, { item: 'time' }, { item: 'thruster-fuel' }]) await wait.run(hands, { ...set, ...o });
   await shipRequestTool(done, counting).run(hands, { platform: 'Rex', item: 'artillery-shell', count: 0, from: 'nauvis', smallest_load: 0 });
-  assert.equal(looks, 0);
+  assert.equal(looks, 1);
 });

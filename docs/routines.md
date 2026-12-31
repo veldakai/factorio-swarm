@@ -2093,6 +2093,11 @@ loads as room frees up (unit tested only).
 | Slow client | works with frames of 150 ms: a new request then takes 10 to 19 s instead of 4 |
 | Ghosts and repairs | the hub requests these by itself (50 repair-pack), so a stop `until requests_satisfied` may never end. Wait for `item` and `count` |
 
+Removing a request (`count` 0) or moving it (`move`) also takes that item's "at least" condition out of every stop whose planet
+no longer requests it, with the clicks of `ship_wait` (an automatic ship pauses meanwhile; its safety refusals hold). The answer's
+`waits` shows every stop as it reads then. A condition that could not be removed is named as `STILL WAITS`. Unit tested against a
+fake only.
+
 ### A ship that runs by itself
 
 Set once, then nobody acts. Measured with cargo-ship on a lab server (chests kept full, ten robots, tanks and 840 magazines filled
@@ -2188,7 +2193,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | Input | Meaning |
 |---|---|
 | `platform` | its name; empty when there is one |
-| `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Empty: only look |
+| `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Over Nauvis with wired tanks, where the ship stands, a load the old stop waited for is kept only while the hub requests it from there or the call names it (unit tested only). Empty: only look |
 | stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, 600 s where a ready layout was measured (Vulcanus), or it stays there when it is the only stop. The stops of a round trip get more, see [Round trips](#round-trips) |
 | `start` | true: automatic. false: paused thrust |
 | `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship; to leave a planet in `per_minute` of the layout (Vulcanus) 400. A number holds the ship over any planet. One under what the ship needs there is refused without `go_anyway`; in the plan it never lowers a wait then. The answer names the number used, in the field of the same name |

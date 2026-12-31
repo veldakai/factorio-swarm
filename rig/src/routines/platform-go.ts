@@ -531,6 +531,24 @@ export function stricter(p: Shown, a: Stop): Shown {
   }
   return out;
 }
+/** The stop over Nauvis as it was written from the hub's requests, without the loads that are neither requested from there now nor named by the call:
+ *  a request that was removed or moved must not hold the ship. requested: every item the hub requests from Nauvis. Magazines, fluids, the time and
+ *  "none of it left" counts stay. Returns p itself when nothing is stale. */
+export function dropStale(p: Shown, requested: ReadonlySet<string>, named: ReadonlySet<string>): Shown {
+  if (p.planet !== HOME || p.fluid === undefined) return p;
+  const mag = MAGAZINES[0], stale = (item: string): boolean => item !== mag && !requested.has(item) && !named.has(item);
+  const own = !!p.item && stale(p.item), gone = (p.counts ?? []).filter((c) => c.sign === '≥' && stale(c.item));
+  if (!own && !gone.length) return p;
+  const out: Shown = { ...p }, counts = (p.counts ?? []).filter((c) => !gone.includes(c));
+  if (own) {
+    const k = counts.findIndex((c) => c.sign === '≥');
+    if (k >= 0) Object.assign(out, { item: counts[k]!.item, count: counts.splice(k, 1)[0]!.count });
+    else if (p.magazines !== undefined) { Object.assign(out, { item: mag, count: p.magazines }); delete out.magazines; }
+    else { delete out.item; delete out.count; }
+  }
+  if (counts.length) out.counts = counts; else delete out.counts;
+  return out;
+}
 /** The conditions platform_go writes for a stop, as setWaits adds them. */
 export function templateConditions(s: Stop): Condition[] {
   const mag = MAGAZINES[0], out: Condition[] = [];
@@ -1151,6 +1169,11 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const anyway = `go_anyway true lets it fly all the same${MAY}`, gambleOnly = `only go_anyway with min_magazines ${LOSE_SHIP} flies all the same, and the ship may be lost${MAY}`;
     /** The plan this order finds: after a stopped call the one the ship had before that, for what it waited for is not dropped by an order that never came to its end. */
     const had = stood(s, now.at, cut), before: Schedule = { automatic: !!had.ran, current: 1, stops: had.was ?? [], interrupts: 0 };
+    // Loads the hub no longer requests are not carried over into a plan this call writes. Only a plan that sees the tanks is written from the requests.
+    const requested = new Set(fromHome(requests).map((x) => x.name)), named = new Set((o.stops ?? []).flatMap((x) => (x.item ? [x.item] : [])));
+    const fresh = (x: Shown): Shown => (wired ? dropStale(x, requested, named) : x);
+    before.stops = before.stops.map(fresh);
+    const stale = s.stops.some((x) => fresh(x) !== x);
     // go_anyway lifts what holds this departure, never what the plan waits for later: so the stop where it stands goes last over Vulcanus too.
     const stop = s.stops[s.current - 1], here = now.at !== null && stop?.planet === now.at, i = s.current - 1;
     /** Between planets the same round in another order is the same plan: it goes on to the stop it flies to, whichever the call names first. */
@@ -1192,6 +1215,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       const either = !!before.stops[0]?.other?.some((x) => x.startsWith('or ') || unfinished(x));
       if (place && either) place = place.map(own);
       known = arrived ? repeats() : heads && o.turnRound && stops[0]?.planet !== heads ? false : circle ? samePlan(stops, shown) || !cut && !stayShort(shown) && olderPlan(shown, given, safeStops(plain, { ...need, wired: false }, false), need) : place ? !either && place.length === shown.length && !strange(shown[0], place[0]) && place.every((x, k) => sameStop(k ? x : own(x), k ? shown[k] : own(shown[k]))) : !anew && ((waiting && sameRound(stops.map(same), s.stops)) || samePlan(stops, s.stops) || samePlan(set(!home), s.stops) || (now.at === null && !cut && (older(false) || older(true))));
+      if (stale && !arrived) known = false;
       wants = inRound?.[0] ?? null;
       /** Why this call would not start it, or not turn it: a look with the same stops says it beforehand. */
       const least = hubNeed(now.at, needOf(ship, undefined, true, trip));

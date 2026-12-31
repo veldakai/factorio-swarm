@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parseTree, scheduleList, scheduleNumber, schedulePane, schedulePart, type SchedulePart } from '../../src/layout.ts';
 import { readLayout, shipOf, type Layout } from '../../src/routines/platform-layout.ts';
 import { inputStop, stoppable } from '../../src/cancel.ts';
-import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, conditionLoss, lossRefusal, templateConditions, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, standsAs, type GoOptions, type Wires, gunsUse, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop, notAboard, LAUNCHED_TICKS, LOSE_SHIP, legsToLoad } from '../../src/routines/platform-go.ts';
+import { asStop, BACK_LEAST, BACK_MAGAZINES, checkStops, holdStop, turning, CRITICAL_SPARES, firstFlights, flightText, holds, HUB_MAGAZINES, LEG_FLUID, lowFuel, lowSpares, madeIn, MAX_STOPS, needOf, notReady, planText, platformGo, conditionLoss, lossRefusal, templateConditions, refillSeconds, byClock, loadsOf, wirable, boundSeconds, sameWay, stricter, unawaited, unloadSeconds, standsAs, type GoOptions, type Wires, gunsUse, dropStale, magazinesGone, stayMagazines, stayNote, OUT_MAGAZINES, STAY_MINUTES, LOAD_WAIT, loadWords, safeStops, samePlan, unsafePlan, waitsThere, sameRound, waitsSafely, toGo, type Flight, type GoHands, type Ready, type Stop, notAboard, LAUNCHED_TICKS, LOSE_SHIP, legsToLoad } from '../../src/routines/platform-go.ts';
 
 const SHIPS = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ships-')), 'ships.json');
 process.env.FSWARM_SHIPS_FILE = SHIPS;
@@ -1205,6 +1205,29 @@ test('over Vulcanus the plan by the clock becomes one by facts and the stop it w
   assert.deepEqual([r.ok, f.s.stops, f.s.current, f.s.automatic], [true, [CARGO_STOP('piercing-firearm-magazine', 2000), { ...FACTS, conditions: [...FACTS.conditions, { ...magazines(0), item: 'piercing-firearm-magazine', sign: '=' }] }], 1, true], r.reason);
   assert.deepEqual(f.s.history.filter((x) => /paused|automatic/.test(x)), ['paused', 'automatic']);
   ended(f);
+});
+
+test('a request taken away while it stands over Nauvis: the same stops drop its wait, a load the call names and a request that stays are kept', async () => {
+  const load = 'piercing-firearm-magazine', asked = (name: string) => [{ slot: 1, name, min: 50, plain: true }], waits = (f: ReturnType<typeof fake>) => f.s.stops[0]!.conditions.filter((c) => c.item === load).map((c) => c.count);
+  const stops: Stop[] = [{ planet: 'nauvis' }, VULCANUS];
+  const first = fake({ thruster: CARGO, hub: 800, wires: WIRED, asked: asked(load) });
+  const set = await platformGo(first.h, { stops, start: true });
+  assert.equal(set.ok, true, set.reason);
+  for (const [name, o, named, left] of [['gone', { asked: [] }, stops, []], ['stays', { asked: asked(load) }, stops, [50]], ['named', { asked: [] }, [{ planet: 'nauvis', item: load, count: 50 }, VULCANUS], [50]]] as [string, Options, Stop[], number[]][]) {
+    const f = fake({ thruster: CARGO, hub: 800, wires: WIRED, automatic: true, current: 1, stops: structuredClone(first.s.stops), ...o });
+    assert.deepEqual(waits(f), [50], name);
+    const r = await platformGo(f.h, { stops: named, start: true });
+    assert.deepEqual([r.ok, waits(f), f.s.stops[0]!.conditions.filter((c) => c.item === MAG).length], [true, left, 2], `${name}: ${r.reason}`);
+    ended(f);
+  }
+});
+
+test('dropStale: only the loads of the stop over Nauvis that nobody asks for any more', () => {
+  const p = { planet: 'nauvis', item: 'concrete', count: 9, magazines: 841, fluid: 13_000, bound: 2376, counts: [{ item: 'pipe', sign: '≥' as const, count: 2 }, { item: 'calcite', sign: '=' as const, count: 0 }] };
+  assert.deepEqual(dropStale(p, new Set(['pipe']), new Set()), { ...p, item: 'pipe', count: 2, counts: [p.counts[1]] });
+  assert.deepEqual(dropStale(p, new Set(), new Set()), { planet: 'nauvis', item: MAG, count: 841, fluid: 13_000, bound: 2376, counts: [p.counts[1]] });
+  assert.equal(dropStale(p, new Set(['concrete', 'pipe']), new Set()), p);
+  assert.equal(dropStale({ ...p, planet: 'vulcanus' }, new Set(), new Set()).item, 'concrete');
 });
 
 test('no research, or a wire that does not hold: the plan waits by the clock and says why; the hand is empty', async () => {

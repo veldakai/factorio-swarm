@@ -50,7 +50,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
   name: 'platform_go',
   description:
     'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready, nor to a planet its layout was never flown to. ' +
-    'hold true keeps it longer where it is. dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for magazines and fuel home. Steps: playbook ship-flight.',
+    'hold true keeps it longer where it is. dry_run true or no stops: only look. New stops replace the old plan, waiting only for what the hub requests now and what the call names; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for magazines and fuel home. Steps: playbook ship-flight.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'turn_round', 'hold', 'dry_run', 'replace_schedule'],
     properties: {

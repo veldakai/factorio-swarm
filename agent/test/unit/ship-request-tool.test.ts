@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { onOff, shipRequestTool, siloAutoTool } from '../../src/ship-request-tool.ts';
+import { planEdit } from '../../../rig/src/routines/ship-wait.ts';
 import { onlyLooked } from '../../src/team.ts';
 import { validateInput } from '../../src/tools.ts';
 
@@ -37,4 +38,44 @@ test('move reaches the routine only when true; a call without it is valid as bef
     await t.run(hands, { ...i, move }, {} as never);
     assert.equal(got.pop().move, want);
   }
+});
+
+/** A plan whose Nauvis stop still waits for concrete; the fake ship_wait edits it as planEdit does. */
+function plan(fault = '') {
+  const item = (name: string, count: number) => ({ type: 'item_count', mode: 'and', item: name, sign: '≥', count });
+  const stops = [{ planet: 'nauvis', conditions: [{ type: 'time', mode: 'and', ticks: 600 }, item('concrete', 1000), item('pipe', 5)] }, { planet: 'vulcanus', conditions: [item('concrete', 2)] }];
+  const edits: unknown[] = [];
+  const checks = { kind: async () => ({ unknown: true }), look: async () => ({ seen: { stops: structuredClone(stops) } }) } as never;
+  const wait = (async (_h: unknown, o: any) => {
+    if (fault) return { ok: false, reason: fault };
+    edits.push(o.edit);
+    const s = stops[o.edit.stop - 1]!, r = planEdit(s.conditions, o.edit) as { after: typeof s.conditions };
+    s.conditions = r.after;
+    return { ok: true };
+  }) as never;
+  return { stops, edits, checks, wait };
+}
+const removing = (requests: unknown[]) => (async () => ({ ok: true, platform: 'Nirahiel', requests })) as never;
+const gone = { platform: '', item: 'concrete', count: 0, from: 'nauvis', smallest_load: 0, move: false };
+
+test('a removed request takes its wait out of the stop of that planet, and the answer shows the stops as they read then', async () => {
+  const f = plan();
+  // Still asked for from vulcanus: that stop keeps its wait.
+  const r = await shipRequestTool(removing([{ item: 'concrete', count: 2, from: 'vulcanus' }]), f.checks, f.wait).run(hands, gone, {} as never) as any;
+  assert.deepEqual(f.edits, [{ do: 'remove', stop: 1, group: 1, item: 'concrete', sign: '≥' }]);
+  assert.deepEqual(r.waits, ['1. nauvis: group 1 [time 10 s and pipe ≥ 5]', '2. vulcanus: group 1 [concrete ≥ 2]']);
+  assert.match(r.note, /no longer waits for concrete/);
+});
+
+test('a wait that could not be removed is said as still waited for, never as removed', async () => {
+  const f = plan('the hub window did not open');
+  const r = await shipRequestTool(removing([]), f.checks, f.wait).run(hands, gone, {} as never) as any;
+  assert.match(r.note, /STILL WAITS for concrete at stop 1 group 1, stop 2 group 1: the hub window did not open/);
+  assert.equal(r.waits.length, 2);
+});
+
+test('setting or looking at a request leaves the plan alone', async () => {
+  const f = plan(), t = shipRequestTool(removing([]), f.checks, f.wait);
+  for (const i of [{ ...gone, count: 5 }, { ...gone, item: '' }]) await t.run(hands, i, {} as never);
+  assert.deepEqual(f.edits, []);
 });
