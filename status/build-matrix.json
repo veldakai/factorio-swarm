@@ -3790,9 +3790,16 @@
         {
           "id": "fix-power-solar-1",
           "title": "fix_power on a grid without steam (solar and accumulators, Fulgora lightning): reads the network instead of asking for a steam engine",
+          "state": "done",
+          "changed": "2026-12-31",
+          "note": "superseded and completed by power-network-id-1"
+        },
+        {
+          "id": "soil-sense-1",
+          "title": "Agents see plantable soil on Gleba (yumako and jellynut) from the map",
           "state": "doing",
-          "changed": "2026-12-30",
-          "note": "second review of fix e9136643"
+          "changed": "2026-12-31",
+          "note": "soil look for Gleba agricultural tower siting"
         }
       ]
     },
@@ -4265,9 +4272,11 @@
         {
           "id": "power-network-id-1",
           "title": "Electric network id in hover memory; one steamOnLine test replaces the distance proxies in fix_power, upkeep and power advice",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "review fixes: stale steam totals must not block solar bridging; pole window before producer reads"
+          "note": "producers read with the pole window; accepted on re-review, live since 23:29 UTC 30 Dec",
+          "loadable": true,
+          "loadableAt": "b5e6e8044c62f632f11ad4e95786f4f42dfcc523"
         }
       ]
     },
