@@ -31,7 +31,7 @@ export type WireHands = GroundHands & Pick<Player, 'bridge' | 'name' | 'window' 
 const COMPARE: Comparator[] = ['>', '<', '=', '>=', '<=', '!='];
 const SHOWN: Record<Comparator, string> = { '>': '>', '<': '<', '=': '=', '>=': '≥', '<=': '≤', '!=': '≠' };
 /** Tries to hit the item's cell in the selection window. */
-const PICKS = 6;
+const PICKS = 10;
 
 /** The shortcut of each wire (Alt+R, Alt+G) and the tool it puts into the hand. */
 export const WIRE_KEYS: Record<Color, string> = { red: KEYS.rotate, green: 'G' };
@@ -49,7 +49,11 @@ export async function pickSignal(h: Parameters<typeof readItems>[0] & Pick<Playe
   const text = shownName(item), { list: found, groups } = await readItems(h, text, []);
   const order = inOrder(found), place = (n: string) => order.findIndex((r) => r.n === n);
   const cell = guessCell(found, groups, item) ?? refuse(`the selection window has no ${item}`);
+  // The search also lists recipe signals of the same words between the items, where the guess (items only) does not count them.
+  const tried = new Set<string>();
+  let dir = 1; // recipes push the item back
   for (let n = 0; n < PICKS; n++) {
+    const before = await o.chosen();
     await o.press();
     const first = await open(signalPicker, 'the selection window');
     const all = first.cells.length; // recipes of the same words are listed too, so there may be more cells than items
@@ -65,18 +69,23 @@ export async function pickSignal(h: Parameters<typeof readItems>[0] & Pick<Playe
       await wait(200);
       s = await open((t) => { const x = signalPicker(t); return x?.cells.length ? x : null; }, 'the tab of the selection window');
     }
-    await h.click(centre(s.cells[Math.max(0, Math.min(cell.cell, s.cells.length - 1))]));
+    const at = Math.max(0, Math.min(cell.cell, s.cells.length - 1));
+    await h.click(centre(s.cells[at]));
     await wait(150);
     const t = await tree(), confirm = t && signalPicker(t)?.confirm;
     if (confirm) await h.click(centre(confirm));
     const end = Date.now() + 1000;
     let got = await o.chosen();
-    while (!got && Date.now() < end) { await wait(60); got = await o.chosen(); }
+    while ((!got || got === before) && got !== item && Date.now() < end) { await wait(60); got = await o.chosen(); }
     if (got === item) return;
     if (!got) continue;
     const g = order[place(got)], mine = order[place(item)];
-    // Not an item (a recipe of the same words): the items stand before it.
-    if (!g) cell.cell = Math.min(cell.cell, s.cells.length - 1) - 1; else if (g.g !== mine.g) cell.tab += g.go < mine.go ? 1 : -1; else cell.cell += place(got) < place(item) ? 1 : -1;
+    if (g && g.g !== mine.g) { cell.tab += g.go < mine.go ? 1 : -1; continue; }
+    // Unchanged: it says nothing about where the item is. Not an item (a recipe): go on the same way.
+    if (g && got !== before) dir = place(got) < place(item) ? 1 : -1;
+    tried.add(`${cell.tab}:${at}`);
+    const free = (d: number) => { for (let i = at + d; i >= 0 && i < s.cells.length; i += d) if (!tried.has(`${cell.tab}:${i}`)) return i; return undefined; };
+    cell.cell = free(dir) ?? free(-dir) ?? at;
   }
   refuse(`${item} could not be chosen in the selection window`);
 }
