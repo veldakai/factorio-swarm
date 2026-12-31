@@ -1,6 +1,6 @@
 ---
 name: ship-flight
-version: 29
+version: 30
 description: "Load when a space platform with a thruster shall fly to another planet, or one is on its way: what it needs before it departs, how platform_go sets its plan, what to do when something goes wrong, and how you travel yourself with board_platform and drop_to_planet."
 applies: starter-base-60, builder
 ---
@@ -22,7 +22,7 @@ Stops are flown to in their order, then again from the first, for ever: give the
 | Want | Call (on the way the same stops in any order change only what they wait for. Turning back: let it land, then set the new plan; `turn_round` true turns it at once and loses the way so far, up to 400 magazines) |
 | --- | --- |
 | Depart | `stops` as above, `start` true. The answer reads the plan back. Refused while the pad below takes goods: call again after the seconds it names. A rocket being loaded for it is waited for, 10 minutes at most. To leave now: also `go_anyway` true (only with an order saying "This once: go_anyway"), the next planet as first stop. With the planet where it stands as first stop it stays there and leaves by its plan. A call was stopped half way: give the same call again. A look that begins SCHEDULE NOT RUNNING: the ship will not move until a call starts it |
-| One way | a single stop: it flies there and stays. Never to Fulgora or Gleba |
+| One way | a single stop: it flies there and stays. Never to Fulgora or Gleba. Stops that drop planets or stops from the plan need `replace_schedule` true; to only unpause, send `stops` [] with `start` true |
 | Hold it back (on automatic it departs by itself, ready or not) | the same `stops`, `start` false. Do it over a planet: between planets it drifts on at 10 km/s among asteroids |
 | Keep it longer where it waits | that planet as the only stop with the new wait, `hold` true. The whole wait of that stop starts anew, and the new wait stays for later trips. `start` true with other stops sends it off |
 

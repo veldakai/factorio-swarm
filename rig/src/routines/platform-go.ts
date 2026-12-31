@@ -621,7 +621,13 @@ const tunedWords = (who: Tuned, loss: string[], dropped: string[] = []): string 
   return `these stops would replace tuned wait conditions: ${[...droppedWords(dropped), ...rest.slice(0, 4)].join('; ')}${rest.length > 4 ? `; and ${rest.length - 4} more` : ''} (${who.by} tuned them with ship_wait at ${new Date(who.at).toISOString().slice(11, 16)} UTC)`;
 };
 /** The answer to stops over wait conditions that were tuned with ship_wait. */
-export const lossRefusal = (who: Tuned, loss: string[], asked: Asked = 'anew', dropped: string[] = []): string => `${tunedWords(who, loss, dropped)}. ${NEXT[asked]}`;
+export const lossRefusal = (who: Tuned, loss: string[], asked: Asked = 'anew', dropped: string[] = []): string => `${tunedWords(who, loss, dropped)}. ${NEXT[asked]}${dropped.length ? `. ${ONLY_START}` : ''}`;
+const ONLY_START = 'To only start or unpause the ship send stops [] with start true';
+/** The answer to stops that would take planets out of the standing plan (had), or leave it fewer stops. */
+export const shrinkRefusal = (had: string[], next: string[]): string => {
+  const gone = [...new Set(had)].filter((p) => !next.includes(p));
+  return `these stops would ${gone.length ? `take ${gone.join(' and ')} out of the standing plan` : `cut the standing plan from ${had.length} stops to ${next.length}`} (${had.join(', ')}). ${ONLY_START}; to really fly the new stops send the same call with replace_schedule true`;
+};
 /** The planets of the plan in force that no stop of the new one names. */
 export const droppedStops = (now: { planet: string }[], stops: { planet: string }[]): string[] => [...new Set(now.map((s) => s.planet))].filter((p) => !stops.some((s) => s.planet === p));
 const droppedWords = (dropped: string[]): string[] => dropped.map((p) => `stop ${p} is dropped`);
@@ -644,7 +650,7 @@ export function sameWay(asked: Stop[], shown: Shown[], i: number): Stop[] | null
 }
 /** The game takes up a plan that was touched over a planet only when the thrust is switched to automatic with no rocket loaded for the ship or on its way up. Else it shows no schedule, also long after that rocket has come, until the switch goes off and on once more (measured). */
 const hangs = (f: Flight): boolean => f.state === 'no_schedule' && f.at !== null;
-/** The first words of a look at such a ship. A call with no stops only looks, so the start names them. later: a silo must have loaded first. */
+/** The first words of a look at such a ship. The start it advises names them. later: a silo must have loaded first. */
 const notRunning = (name: string, over: string, stops: { planet: string }[], later: boolean): string =>
   `SCHEDULE NOT RUNNING: ${name} stands over ${over} and will not move. Start it${later ? ' once ship_request shows the requests in its hub' : ''}: platform_go with platform ${name}, the same stops as in its plan (${stops.map((x) => x.planet).join(', ')}) and start true`;
 /** A stop that waits for requests, while a silo loads again after it was emptied once: only its cargo helps. next: the planet to send it to. */
@@ -1138,6 +1144,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (ship) res.layout = ship.name;
     const requests = wired ? await readAsked(h) : [];
     let s = await plan();
+    /** No stops with start true for a ship that does not run: the plan that stands, from the stop it is at, is checked like any start and switched on; no stop of it is written. */
+    const asIs = !asked.length && o.start === true && !o.dryRun && !o.hold && s.stops.length > 0 && (!s.automatic || hangs(now));
+    if (asIs) asked = stops = [...s.stops.slice(s.current - 1), ...s.stops.slice(0, s.current - 1)].map((x) => ({ planet: x.planet, ...(x.wait_seconds !== undefined ? { wait_seconds: x.wait_seconds } : {}) }));
     const trip = stops.length && !o.hold ? stops : s.stops;
     need = { ...needOf(ship, o.minMagazines, o.goAnyway === true, trip), wired, load: loadsOf(requests) };
     /** Nothing can be sent up to it where it stands. */
@@ -1199,7 +1208,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (later) { const turn = <T>(l: T[]): T[] => [...l.slice(later), ...l.slice(0, later)]; asked = turn(asked); given = turn(given); plain = turn(plain); }
     /** The ship stands at the first stop the call names, whatever its plan is, also paused, as a stopped call leaves it: the order has been carried out, or it is a new one.
      *  It is not sent off: this stop is kept, and it goes on automatic. A single stop has no other to be sent to. */
-    const arrived = now.at !== null && o.start === true && o.goAnyway === true && !o.hold && given[0]?.planet === now.at && (given.length > 1 || !s.automatic);
+    const arrived = !asIs && now.at !== null && o.start === true && o.goAnyway === true && !o.hold && given[0]?.planet === now.at && (given.length > 1 || !s.automatic);
     /** The plan in force is just what this call would set. */
     const repeats = (): boolean => arrived && here && stops.length === s.stops.length && stops.every((x, k) => sameStop(x, s.stops[(i + k) % s.stops.length]));
     // From where nothing can be sent up the start for another planet needs no go_anyway.
@@ -1232,7 +1241,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (place && either) place = place.map(own);
       known = arrived ? repeats() : heads && o.turnRound && stops[0]?.planet !== heads ? false : circle ? samePlan(stops, shown) || !cut && !stayShort(shown) && olderPlan(shown, given, safeStops(plain, { ...need, wired: false }, false), need) : place ? !either && place.length === shown.length && !strange(shown[0], place[0]) && place.every((x, k) => sameStop(k ? x : own(x), k ? shown[k] : own(shown[k]))) : !anew && ((waiting && sameRound(stops.map(same), s.stops)) || samePlan(stops, s.stops) || samePlan(set(!home), s.stops) || (now.at === null && !cut && (older(false) || older(true))));
       if (stale && !arrived) known = false;
-      wants = inRound?.[0] ?? null;
+      if (asIs) { known = true; place = null; }
+      wants = !asIs && inRound?.[0] || null;
       /** Why this call would not start it, or not turn it: a look with the same stops says it beforehand. */
       const least = hubNeed(now.at, needOf(ship, undefined, true, trip));
       if (flies && !o.goAnyway && o.minMagazines !== undefined && o.minMagazines < least) refusals.push(`min_magazines ${o.minMagazines} is under the ${least} this ship needs${now.at ? ` over ${now.at}` : ''}: go_anyway true sets it lower${MAY}, 0 takes the safe number`);
@@ -1318,14 +1328,22 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     let loss: string[] = [], dropped: string[] = [];
     /** The stops this call's plan would no longer have; after a stopped call, of the plan the ship had before it. */
     const drops = (): string[] => (known || cut?.call === call || !flies || o.hold || !stops.length ? [] : droppedStops(before.stops.length ? before.stops : s.stops, place ?? stops));
+    /** The stops of the plan this call's stops would take planets from, or cut: it is written over only with replace_schedule. None: nothing goes. */
+    const shrinks = (): string[] => {
+      const had = (before.stops.length ? before.stops : s.stops).map((x) => x.planet), next = place ?? stops;
+      return known || cut?.call === call || !flies || o.hold || !next.length || (next.length >= had.length && !droppedStops(had.map((planet) => ({ planet })), next).length) ? [] : had;
+    };
     /** For the tool's line on the team board: what replace_schedule took. */
     const taken = (): void => {
-      const lost = [...droppedWords(dropped), ...loss];
+      const had = shrinks(), cutTo = had.length && !dropped.length ? [`the plan is cut from ${had.length} to ${(place ?? stops).length} stops`] : [];
+      const lost = [...droppedWords(dropped), ...cutTo, ...loss];
       if (o.replaceSchedule && lost.length) res.replaced = { stops: (o.hold ? s.stops : place ?? stops).map((x) => x.planet), lost };
     };
     const keep = async (): Promise<void> => {
       loss = await loses();
       if (loss.length && !o.replaceSchedule) refuse(`nothing was changed: ${lossRefusal(tuned!, loss, askedFor(), drops())}`);
+      const had = shrinks();
+      if (had.length && !o.replaceSchedule) refuse(`nothing was changed: ${shrinkRefusal(had, (place ?? stops).map((x) => x.planet))}`);
     };
     const replacedWords = (loss: string[]): string => (loss.length ? `replace_schedule changes these wait conditions: ${loss.join('; ')}` : '');
     if (o.dryRun || (!stops.length && !o.hold)) {
@@ -1344,9 +1362,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       res.next = planned ? say(finish, elsewhere) : !flies ? say('this platform cannot fly', elsewhere) : say(blind, unknown && ship ? `${unknown}; ${gambleOnly}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
       const short = here && s.automatic && stop.item && (stock[stop.item] ?? 0) < stop.count! ? stop.item : '', asks = short && await readShip(h), why = asks ? whyWaits(asks, short) : '';
       if (why) res.note = say(res.note ?? '', why);
-      const refusedToo = loss.length > 0 && !o.replaceSchedule;
+      const had = shrinks(), refusedToo = (loss.length > 0 || had.length > 0) && !o.replaceSchedule;
       if (!refusedToo) res.note = say(res.note ?? '', ...droppedWords(dropped), replacedWords(loss)) || undefined;
-      else res.note = say(res.note ?? '', `without replace_schedule true a real call of this is refused: ${tunedWords(tuned!, loss, dropped)}`);
+      else res.note = say(res.note ?? '', `without replace_schedule true a real call of this is refused: ${loss.length ? tunedWords(tuned!, loss, dropped) : shrinkRefusal(had, (place ?? stops).map((x) => x.planet))}`);
       if (s.automatic && hangs(now)) {
         const again = groups && below.load && wasEmptied(groups.key) ? AGAIN(s.stops.find((x) => x.planet !== now.at)?.planet) : '';
         res.note = say(notRunning(res.platform!, now.at!, s.stops, !!again), 'the game shows no schedule: the plan was touched while a rocket was loaded for the ship or on its way up, and does not go on by itself. ' + (again || 'The same stops with start true start it'), res.note ?? '');
