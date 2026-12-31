@@ -5792,7 +5792,8 @@
           "title": "A ship stop stops waiting for an item once its request is removed; no duplicate wait conditions",
           "state": "doing",
           "changed": "2026-12-31",
-          "note": "finding why stale ship wait conditions stay after request edits"
+          "note": "review fixes: request edits remove only intended waits",
+          "loadable": false
         }
       ]
     },
