@@ -2435,3 +2435,5 @@
 {"at":"2026-12-31T12:50:33.095Z","item":"playbook-lessons-1231","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"fitting 31 Dec lessons into playbooks"}
 {"at":"2026-12-31T14:11:56.550Z","item":"resistances-1231","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"writing enemy and asteroid resistances into combat and flight playbooks"}
 {"at":"2026-12-31T14:39:41.540Z","item":"walk-through-nests-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"guard the walked way against charted nests"}
+{"at":"2026-12-31T14:48:13.037Z","item":"walk-through-nests-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing landed walk leg change"}
+{"at":"2026-12-31T14:52:06.398Z","item":"walk-through-nests-1","phase":"fix","agent":"general","model":"claude-sonnet-5-6","note":"walk guard: covered, short and fallback walks, shorter legs"}

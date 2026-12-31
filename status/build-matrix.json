@@ -5801,7 +5801,8 @@
           "title": "walk_to: a way that passes in reach of a nest is refused, with a way round",
           "state": "doing",
           "changed": "2026-12-31",
-          "note": "guard the walked way against charted nests"
+          "note": "walk guard: covered, short and fallback walks, shorter legs",
+          "loadable": false
         }
       ]
     },
