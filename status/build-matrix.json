@@ -5233,11 +5233,11 @@
         {
           "id": "research-first-sees-packs-at-hand",
           "title": "start_research: first works when the pack lies in labs or on the pad; can drop a stalled head",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-31",
-          "note": "review fix: research duty counts lab-held packs as not dry",
+          "note": "23b081e5 + f118c98f: lab-held packs count over an empty store (order path and duty), remove argument; reviewed ACCEPT WITH FIXES then ACCEPT; loaded 20:07 UTC 31 Dec; live removal of the current research not yet seen",
           "loadable": true,
-          "loadableAt": "a2d1ae697d66e6afcd008b85c0bcf274a5b8128e"
+          "loadableAt": "8392c568c808d3724bbd3a76979115ae7a4e23a7"
         }
       ]
     },
@@ -5298,6 +5298,13 @@
           "note": "one mall per planet rule in the playbooks",
           "loadable": true,
           "loadableAt": "9418d10404690fcc964eaf539c8dba512fdca56b"
+        },
+        {
+          "id": "playbook-freshness-and-shuttle-1231",
+          "title": "Playbooks: Gleba freshness (flow not stock), silo automatic, spoilage outlets; ship shuttle rules",
+          "state": "doing",
+          "changed": "2026-12-31",
+          "note": "lessons into gleba-base, ship-flight, science-line playbooks"
         }
       ]
     },
