@@ -3799,7 +3799,7 @@
           "title": "Agents see plantable soil on Gleba (yumako and jellynut) from the map",
           "state": "doing",
           "changed": "2026-12-31",
-          "note": "soil look for Gleba agricultural tower siting"
+          "note": "reviewing soil look: Lua bounds, tower cell geometry, gesture"
         }
       ]
     },
