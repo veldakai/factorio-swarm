@@ -2445,3 +2445,5 @@
 {"at":"2026-12-31T16:46:10.061Z","item":"wire-picks-item-not-recipe","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"fix wire signal choice picking recipe signal"}
 {"at":"2026-12-31T16:54:28.931Z","item":"wire-picks-item-not-recipe","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of pickSignal change"}
 {"at":"2026-12-31T19:46:18.401Z","item":"research-first-sees-packs-at-hand","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"start_research: packs seen in labs, full-queue move to head, remove from queue"}
+{"at":"2026-12-31T19:58:10.011Z","item":"research-first-sees-packs-at-hand","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 23b081e5"}
+{"at":"2026-12-31T20:00:17.106Z","item":"research-first-sees-packs-at-hand","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"review fix: research duty counts lab-held packs as not dry"}

@@ -5235,7 +5235,9 @@
           "title": "start_research: first works when the pack lies in labs or on the pad; can drop a stalled head",
           "state": "doing",
           "changed": "2026-12-31",
-          "note": "start_research: packs seen in labs, full-queue move to head, remove from queue"
+          "note": "review fix: research duty counts lab-held packs as not dry",
+          "loadable": true,
+          "loadableAt": "a2d1ae697d66e6afcd008b85c0bcf274a5b8128e"
         }
       ]
     },
