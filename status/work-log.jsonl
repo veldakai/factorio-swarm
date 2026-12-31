@@ -2454,3 +2454,5 @@
 {"at":"2026-12-31T20:54:32.851Z","item":"platform-go-keeps-plan","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fix round 1: safe bare start and emergency return"}
 {"at":"2026-12-31T21:00:39.234Z","item":"platform-go-keeps-plan","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review fix round 1"}
 {"at":"2026-12-31T21:54:12.630Z","item":"walk-threats-per-planet","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"filter remembered nests and worms by planet in walk guard and order echo"}
+{"at":"2026-12-31T22:02:31.171Z","item":"walk-threats-per-planet","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 2134c76..8720ab6"}
+{"at":"2026-12-31T22:12:07.236Z","item":"death-names-pentapods","phase":"build","agent":"track-hands","model":"claude-sonnet-5-6","note":"death cause names Gleba enemies, egg rule in playbook"}

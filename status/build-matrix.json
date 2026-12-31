@@ -5251,9 +5251,30 @@
         {
           "id": "walk-threats-per-planet",
           "title": "Walk guard and order echo use nests and worms of the player's own planet only",
+          "state": "done",
+          "changed": "2026-12-31",
+          "note": "07d202d9: the lead's order echo reads places on the ordered agent's planet (the walk guard was already per planet); review ACCEPT; pad refusal has another cause, see wayfind-wide-target-blame",
+          "loadable": true,
+          "loadableAt": "8720ab6ae3a80001211bf10135ab29609cdf680a"
+        },
+        {
+          "id": "wayfind-wide-target-blame",
+          "title": "Wayfind: a wide building out of tolerance is not blamed on nests; reach the edge of an 8x8 target",
+          "state": "todo",
+          "changed": "2026-12-31"
+        },
+        {
+          "id": "threats-read-body-surface",
+          "title": "Threat reads refuse when the view is on another surface than the body (needs lab smoke)",
+          "state": "todo",
+          "changed": "2026-12-31"
+        },
+        {
+          "id": "death-names-pentapods",
+          "title": "Death cause names pentapods and premature hatchlings; playbook: eggs hatch in chests and bags",
           "state": "doing",
           "changed": "2026-12-31",
-          "note": "filter remembered nests and worms by planet in walk guard and order echo"
+          "note": "death cause names Gleba enemies, egg rule in playbook"
         }
       ]
     },
