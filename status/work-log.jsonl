@@ -2456,3 +2456,5 @@
 {"at":"2026-12-31T21:54:12.630Z","item":"walk-threats-per-planet","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"filter remembered nests and worms by planet in walk guard and order echo"}
 {"at":"2026-12-31T22:02:31.171Z","item":"walk-threats-per-planet","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 2134c76..8720ab6"}
 {"at":"2026-12-31T22:12:07.236Z","item":"death-names-pentapods","phase":"build","agent":"track-hands","model":"claude-sonnet-5-6","note":"death cause names Gleba enemies, egg rule in playbook"}
+{"at":"2026-12-31T22:18:57.827Z","item":"death-names-pentapods","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing death-names-pentapods"}
+{"at":"2026-12-31T22:39:53.516Z","item":"ship-wait-never-leaves-paused","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"restore automatic on every ship_wait exit; refuse unreachable before pausing"}

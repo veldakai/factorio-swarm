@@ -5272,9 +5272,18 @@
         {
           "id": "death-names-pentapods",
           "title": "Death cause names pentapods and premature hatchlings; playbook: eggs hatch in chests and bags",
+          "state": "done",
+          "changed": "2026-12-31",
+          "note": "2b42ddf7: death cause names pentapods and premature hatchlings, uses the fight record of the last minute; gleba-base v12 egg rule; review ACCEPT",
+          "loadable": true,
+          "loadableAt": "4f7fe4ef87349c4b9edde451a40dad2b7349ba67"
+        },
+        {
+          "id": "ship-wait-never-leaves-paused",
+          "title": "ship_wait: a failed call sets the ship back to automatic; refuses a stop whose buttons it cannot reach before pausing",
           "state": "doing",
           "changed": "2026-12-31",
-          "note": "death cause names Gleba enemies, egg rule in playbook"
+          "note": "restore automatic on every ship_wait exit; refuse unreachable before pausing"
         }
       ]
     },
