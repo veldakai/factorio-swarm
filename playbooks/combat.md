@@ -1,6 +1,6 @@
 ---
 name: combat
-version: 5
+version: 6
 description: Load when you hold the combat role or are to clear a biter nest (the border, tank_nest, clear_nest, artillery).
 applies: starter-base-60, builder
 ---
@@ -11,6 +11,17 @@ The holder of the combat role attacks the nests in and beside the pollution clou
 Once construction robots and laser-turret are there, use `laser_strike` (creep for large nests) for any size instead: `tank_nest` only before that.
 
 For you this playbook replaces the section "Clearing a small nest" of playbook defence.
+
+## What they resist
+| Target | Damage that is cut | So use |
+|-|-|-|
+| big / behemoth biter | each hit -8 / -12 bullet, then 90 % (behemoth also blast) | lasers, or piercing and better |
+| biter and spitter nest | fire -3, then 40 %; bullets -2, then 85 %; blast -5 | lasers or piercing, no flame |
+| medium worm | laser 80 %; fire 50 %; blast 85 %; bullets -5 | lasers, piercing; no flame |
+| big worm | laser 50 %; fire 31 %; blast 70 %; bullets -10 | twice the lasers, or artillery; no flame |
+| behemoth worm | laser 20 %; fire, blast, bullets as big | artillery, not lasers |
+
+No biter, nest or worm above cuts electric or poison damage.
 
 ## The border (standing duty once artillery, laser-turret and construction robots are researched)
 Goal: no nest in the pollution cloud nor within 100 tiles of its edge, so that no attack comes and nobody is called away. Act

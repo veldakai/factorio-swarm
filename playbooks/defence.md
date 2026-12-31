@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 25
+version: 26
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -37,6 +37,8 @@ Lasers or poles under a nest are bait, meant to be shot at: do not go there; an 
   Ask in chat before touching a human's turret.
 - `flamethrower`, oil near: flamethrower-turret (30 steel-plate, 15 iron-gear-wheel, 10 pipe, 5 engine-unit; 2x3, range 30,
   blind under 6 tiles) behind gun or laser turrets; crude, heavy or light oil by `route_pipe`. No power needed.
+- Resistances: biters take full laser and fire; big and behemoth ones shrug off much of each bullet (piercing or better). Nests and
+  worms resist fire: no flame on them. Big and behemoth worms resist lasers too. Table: playbook combat.
 
 ## Why attacks come
 Pollution (per minute: boiler 30, burner drill 12, electric drill 10, assembler 4, furnace 2) spreads, and a nest the

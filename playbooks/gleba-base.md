@@ -1,6 +1,6 @@
 ---
 name: gleba-base
-version: 8
+version: 9
 description: "Load when you stand on Gleba or pack for it: the first base step by step, a cell for base_layout, what rots, pentapods, faults."
 applies: starter-base-60, builder
 ---
@@ -166,14 +166,14 @@ The shorter wire counts. Engines, drill, cell: one net, `look_at` the drill and 
 - `silo_auto` on, `ship_request` agricultural-science-pack from gleba, `smallest_load` 150, never 1000. On Nauvis `pad_request`, and a way out for spoilage at each lab.
 - A pack loses 1 % per 36 s: needs Gleba's own ship.
 ## Pentapods
-| | Health small / medium | Bullets |
-|-|-|-|
-| wriggler | 100 / 200 | full |
-| strafer | 800 / 1400 | -2, then 90 % |
-| stomper | 3500 / 8000 | -2, then half |
-| nest (gleba-spawner) | 500 | -2, then 85 % |
+| | Health small / medium | Bullets | Laser |
+|-|-|-|-|
+| wriggler | 100 / 200 | full | 50 % |
+| strafer | 800 / 1400 | -2, then 90 % | 50 % |
+| stomper | 3500 / 8000 | -2, then half | 20 % |
+| nest (gleba-spawner) | 500 | -2, then 85 % | full |
 
-- Best: tesla-turret, rocket-turret (guide): ask. No laser-turret. A strafer (25 tiles) outranges gun-turret (18): keep repair-pack.
+- Electric, blast, fire, poison: full; rafts: fire 40 %, blast 85 %. Best: tesla-turret, rocket-turret (guide): ask. No laser-turret. Strafers (25 tiles) outrange gun-turret (18): keep repair-pack.
 - Spores: 15 a tree, 4 a minute a tower, none from machines; on a nest (`look_threats`): artillery, or empty that tower of seeds. 12 gun-turret: 2 at E, 10 round cell, power (untried).
 ## When it stands
 | You see | It is | Do |
@@ -186,6 +186,5 @@ The shorter wire counts. Engines, drill, cell: one net, `look_at` the drill and 
 | M or J full output | tower full, seeds stuck | unfiltered output inserter, or seeds get a second way out |
 | requester-chest mostly spoilage | big request: mash, jelly, nutrients | ask 20 to 30, never hundreds |
 | mash stops, then all | nutrients from mash | nutrients-from-bioflux; its chest asks bioflux and nutrients |
-| full or short | | first look at: output chest, inserter filters, fuel slot, belt end |
 | belt full of nutrients over 5 minutes | the fire is out | heating-tower for the boiler |
 | E has no egg | S or the fire took the last | `put_in_slot` an egg, input slot 1; the filter at 6.5, 1.5 must hold pentapod-egg |
