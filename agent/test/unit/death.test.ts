@@ -62,6 +62,16 @@ test('cause: only from the agent\'s own looks; no look of enemies near the place
   }
 });
 
+test('cause: a fight\'s look of the last minute names a Gleba attacker; a premature one is told as hatched from an egg', async () => {
+  const fight = (names: string[], tick: number, x = 90) => { const m = biters(); m.remember('foes', 'fight', { entities: names.map((name) => ({ name, position: { x, y: -59 } })) }, { tick, wall: 1 }); return m; };
+  const causeAfter = async (m: Memory) => { const w = sim(); const { watch } = watchOf(w, m); await watch.probe(); w.die(); return (await watch.probe())!.cause; };
+  assert.equal(await causeAfter(fight(['big-wriggler-pentapod-premature', 'gleba-spawner-small'], 880)), 'probably killed by big-wriggler-pentapod-premature x1 (seen 2 s before); a premature one hatched from a pentapod egg nearby or in the bag');
+  assert.equal(await causeAfter(fight(['small-strafer-pentapod', 'medium-stomper-pentapod'], 880)), 'probably killed by small-strafer-pentapod x1, medium-stomper-pentapod x1 (seen 2 s before)');
+  // exactly a minute old still counts; a tick older falls back to the looks near the place
+  assert.match(await causeAfter(fight(['small-stomper-pentapod'], 1000 - 3600)), /small-stomper-pentapod x1 \(seen 60 s before\)/);
+  assert.equal(await causeAfter(fight(['small-stomper-pentapod'], 999 - 3600)), 'probably killed by small-biter x4 (seen 10 s before)');
+});
+
 test('recover waits for the respawn with no model call, settles the view after it, voids the bag, remembers one fact and says one line', async () => {
   const w = sim(3); const { watch, memory, said } = watchOf(w);
   memory.remember('inventory', 'me', [{ name: 'iron-plate', count: 50 }], { tick: 1000, wall: 1 });

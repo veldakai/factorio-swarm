@@ -43,7 +43,9 @@ export type DeathWatch = {
 };
 
 export const BITERS = /biter|spitter|worm/;
-const ENEMY = /biter|spitter|worm|spawner|acid/;
+const ENEMY = /biter|spitter|worm|spawner|acid|wriggler|strafer|stomper/; // the last three are Gleba's, also as -premature
+/** A fight's look this recent names the attacker, however far from the body it was (game ticks). */
+const FIGHT_TICKS = 60 * 60;
 /** How far from the death place a look still counts as a look at that place (tiles). */
 const NEAR_TILES = 25;
 /**
@@ -52,14 +54,18 @@ const NEAR_TILES = 25;
  */
 export function seenEnemies(memory: Memory, place: Pos, nowTick: number): { enemies: Record<string, number>; ageS: number } | undefined {
   let best: { enemies: Record<string, number>; tick: number } | undefined;
+  const tally = (list: { name: string }[]) => list.reduce<Record<string, number>>((s, e) => ({ ...s, [e.name]: (s[e.name] ?? 0) + 1 }), {});
+  const fight = memory.recall<{ entities?: { name: string }[] }>(FOES_KIND, 'fight', { tick: nowTick, wall: 0 });
+  if (fight && fight.tick <= nowTick && nowTick - fight.tick <= FIGHT_TICKS) {
+    const attackers = (fight.value.entities ?? []).filter((e) => ENEMY.test(e.name) && !/spawner/.test(e.name)); // a nest does not attack
+    if (attackers.length) return { enemies: tally(attackers), ageS: Math.round((nowTick - fight.tick) / 60) };
+  }
   for (const [kind, k] of ['around', FOES_KIND].flatMap((kind) => memory.keys(kind).map((k) => [kind, k] as const))) {
     const r = memory.recall<{ entities?: { name: string; position: Pos }[] }>(kind, k, { tick: nowTick, wall: 0 });
     if (!r || r.tick > nowTick || nowTick - r.tick > 5 * 3600 || (best && r.tick <= best.tick)) continue; // a look older than 5 game minutes says nothing about now
     const near = (r.value.entities ?? []).filter((e) => ENEMY.test(e.name) && Math.hypot(e.position.x - place.x, e.position.y - place.y) <= NEAR_TILES);
     if (!near.length) continue;
-    const enemies: Record<string, number> = {};
-    for (const e of near) enemies[e.name] = (enemies[e.name] ?? 0) + 1;
-    best = { enemies, tick: r.tick };
+    best = { enemies: tally(near), tick: r.tick };
   }
   return best && { enemies: best.enemies, ageS: Math.round((nowTick - best.tick) / 60) };
 }
@@ -68,7 +74,8 @@ export function seenEnemies(memory: Memory, place: Pos, nowTick: number): { enem
 export function causeOf(enemies: Record<string, number>, ageS?: number): string {
   const list = Object.entries(enemies).sort((a, b) => b[1] - a[1]);
   if (!list.length) return 'cause unknown';
-  return `probably killed by ${list.map(([n, c]) => `${n} x${c}`).join(', ')}${ageS === undefined ? '' : ` (seen ${ageS} s before)`}`;
+  const egg = list.some(([n]) => n.endsWith('-premature')) ? '; a premature one hatched from a pentapod egg nearby or in the bag' : '';
+  return `probably killed by ${list.map(([n, c]) => `${n} x${c}`).join(', ')}${ageS === undefined ? '' : ` (seen ${ageS} s before)`}${egg}`;
 }
 const round = (n: number) => Math.round(n * 10) / 10;
 const at = (p: Pos) => `${round(p.x)}, ${round(p.y)}`;

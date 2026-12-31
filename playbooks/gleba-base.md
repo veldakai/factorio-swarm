@@ -1,7 +1,7 @@
 ---
 name: gleba-base
-version: 11
-description: "Load when you stand on Gleba or pack for it: the first base step by step, a cell for base_layout, what rots, pentapods, faults."
+version: 12
+description: "Load on Gleba or packing for it: first base step by step, base_layout cell, rot, pentapods, faults."
 applies: starter-base-60, builder
 ---
 # The first base on Gleba (2.1.28)
@@ -68,8 +68,8 @@ Hand: biochamber = 1 pentapod-egg, 5 nutrients, 20 iron-plate, 5 electronic-circ
 1. `drop_to_planet`, both rockets down. **First `gather` 10 stone by hand**. `craft` offshore-pump, 2 boiler, 3 steam-engine, 8 medium-electric-pole, 1 steel-chest. `place` pump, boiler 1 and two engines at the water, `insert_into` the boiler 4 rocket-fuel: 22 min of the drill, later jellynut. Drill onto stone, steel-chest where it drops, poles as below: 150/min.
 2. `mine` an iron-stromatolite, a copper-stromatolite, 20 yumako-tree, 10 jellystem: fruit for 45 minutes. `gather` both, count = trees.
 3. `craft` 75 jellynut-processing: 300 jelly, after 4 minutes 300 spoilage. `craft` 10 nutrients-from-spoilage: opens the biochamber. Keep 200 spoilage.
-4. `craft` 80 firearm-magazine: 20 for the nest, 60 for the 12 gun-turret, 5 each. `craft` piercing-rounds-magazine, count 15: 30 of the 60 become better. `take_from` the steel-chest 500 stone, `craft` 10 landfill.
-5. **Eggs**: 4 gun-turret, 10 magazines each at least (more from those for home), to the small nest (gleba-spawner-small, 100 health, wrigglers). `clear_nest` dry_run true gives the creep (8 after your death); `mine` turrets back. Walk over the 1 to 3 eggs. **Hatch in 15 min**: go home. You need two, one for E, one to breed. **Only one?** Shoot another small nest. None near: `craft`, `place` E with it, fetch the second, start with 10 new nutrients from the other 100 spoilage.
+4. `craft` 80 firearm-magazine: 20 for the nest, 60 for the 12 gun-turret, 5 each. `craft` piercing-rounds-magazine, count 15: 30 better. `take_from` the steel-chest 500 stone, `craft` 10 landfill.
+5. **Eggs**: 4 gun-turret, 10 magazines each at least (more from those for home), to the small nest (gleba-spawner-small, 100 health, wrigglers). `clear_nest` dry_run true gives the creep (8 after your death); `mine` turrets back. Walk over the 1 to 3 eggs, go home. You need two, one for E, one to breed. **Only one?** Shoot another small nest. None near: `craft`, `place` E with it, fetch the second, start with 10 new nutrients from the other 100 spoilage.
 6. `base_layout` find true gives `at`. `craft` 10 nutrients-from-spoilage, at once 1 biochamber: it takes 5, the other 5 are the first fuel. `place` it as E at `at`+(5,3) facing south, water to it, run it by hand. Then `craft` 5 biochamber: N, M, J, B, S.
 7. 100 bioflux open the pack; N makes the 500 nutrients.
 8. After ten minutes stop eggs: packs rot without silo.
@@ -144,7 +144,7 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 | roboport | -1, 4 |
 | boiler, north | 16.5, 1 |
 | steam-engine, north | 16.5, -2.5 |
-| gun-turret, for eggs that hatch | 2, 4; 2, 6 |
+| gun-turret | 2, 4; 2, 6 |
 
 ## What rots
 | Item | Minutes | Becomes |
@@ -157,7 +157,7 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 
 - **Belts end in fire**: boiler and heating-tower burn spoilage, eggs, mash, jelly, fruit, seeds. **They do not burn nutrients and bioflux**: they block the end 5 minutes. Feed both from a spoilage chest by inserter.
 - A boiler burns only for used steam, a heating-tower always: one at 16.5, 0.5, E piped apart.
-- Eggs: in no chest or bag, never E on while S stands. A big wriggler (400 health) **dies in 50 s if it bites nothing**: keep E's guns loaded. **Stop eggs**: `pick_up_entity` the inserter at 6.5, 1.5, `take_from` E and S every egg but one, `insert_into` the boiler. Restart in 15 min or burn it.
+- Eggs hatch after 15 min, also in bags, chests, stopped machines: the wriggler (400 health) kills the unarmoured, dies after 50 s. Carry none past the walk home; store none; E off while S stands; loaded gun-turrets at egg cells. **Chain stops**: `pick_up_entity` inserter 6.5, 1.5, `take_from` E and S all eggs but the seed, `insert_into` boiler. Restart in 15 min or burn it.
 ## Towers, after the cell
 1. Artillery at soil first.
 2. `craft` 2 agricultural-tower, mid soil: 15 yumako-seed, 7 jellynut-seed. Inserter out to provider chest, roboports 50 apart. Keep 20 seeds each.
