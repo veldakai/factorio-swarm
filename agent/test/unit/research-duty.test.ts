@@ -142,3 +142,20 @@ test('a restart with no pack seen and none noted: the job is given, not held as 
   const d = researchDuty({ glance: async () => null, view: async () => view([]), goals: async () => [], packs: async () => [], known: async () => [] });
   assert.match((await d.job())!, /labs stand idle[^]*automation-2/);
 });
+
+test('store 0: no switch while a lab holds the pack, a switch when no lab holds it', async () => {
+  const BLUE = 'chemical-science-pack';
+  // 5000 units, so that 1% per look is a fast pace: only the empty store can ask for a switch
+  const topics = [tech('carbon-fiber', [RED, BLUE]), tech('steel-axe', [RED])].map((x) => ({ ...x, units: 5000 }));
+  for (const held of [true, false]) {
+    let t = 1_000_000_000, progress = 0.5;
+    const queue = topics.map((x) => x.name), puts: string[] = [];
+    const rec: Parameters<Parameters<NonNullable<DutyOptions['record']>>[0]>[0] = { topics, labs: { '1,1': { tick: 1, items: held ? { [BLUE]: 477 } : { [BLUE]: 0 } } } };
+    const d = researchDuty({ now: () => t, record: async (f) => f(rec), glance: async () => ({ name: queue[0]!, progress }), goals: async () => [], packs: async () => [RED, BLUE], rates: async () => ({ [RED]: 75 }), labs: async () => 29,
+      view: async () => ({ current: { name: queue[0]!, progress }, queue: [...queue], researched: [], by_action: [], available: topics }),
+      store: async () => ({ [BLUE]: 0 }),
+      start: async (name) => { puts.push(name); queue.splice(0, queue.length, name, ...queue.filter((n) => n !== name)); return { ok: true, queue: [...queue] }; } });
+    for (let i = 0; i < 3; i++) { await d.job(); t += 30_000; progress += 0.01; }
+    assert.deepEqual(puts, held ? [] : ['steel-axe'], `held: ${held}`);
+  }
+});

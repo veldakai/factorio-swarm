@@ -270,7 +270,13 @@ export function researchDuty(o: DutyOptions) {
     for (const [p, n] of Object.entries((await o.store?.().catch(() => undefined)) ?? {})) all[p] = Math.max(all[p] ?? 0, n);
     return all;
   };
-  const storeNow = async (): Promise<Record<string, number>> => (await o.store?.().catch(() => undefined)) ?? {};
+  /** The store's counts, without a 0 for a pack a lab holds: it is not at 0 (as research-order.ts does). */
+  const storeNow = async (): Promise<Record<string, number>> => {
+    const store = (await o.store?.().catch(() => undefined)) ?? {};
+    if (!Object.values(store).includes(0)) return store;
+    const labs = Object.values((await record((r) => r.labs)) ?? {});
+    return Object.fromEntries(Object.entries(store).filter(([p, n]) => n !== 0 || !labs.some((l) => (l.items[p] ?? 0) > 0)));
+  };
   /** The current one needs a pack the store holds none of: whether it is made is looked at before anything changes (instead). */
   const emptyStore = async (c: NonNullable<Current>): Promise<boolean> => {
     const store = await storeNow();
