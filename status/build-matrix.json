@@ -5485,9 +5485,11 @@
         {
           "id": "inserter-controls",
           "title": "Filter and spoil priority can be set on long-handed inserters",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "controls of wired windows"
+          "note": "controls of wired windows",
+          "loadable": true,
+          "loadableAt": "5d37961bc8038f41a5129b7ca2f2f068fbff53cc"
         }
       ]
     },
