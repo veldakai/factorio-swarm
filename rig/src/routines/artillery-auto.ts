@@ -59,7 +59,7 @@ export async function artilleryAuto(h: GunAutoHands, o: GunAutoOptions): Promise
   try {
     const ground = await h.closeMap();
     if (!ground.ok) refuse(`the remote view is still open (${ground.reason}). Next: close_map, then call again`);
-    const planet = (await h.view()).surface ?? refuse('which planet your character is on could not be read. Next: call again');
+    const planet = (await h.view()).surface!; // the view sense always sets it (senses.ts)
     const found = await gunAt(h, o.at), gun = { ...found.position, planet };
     const named = `the artillery turret at ${gun.x}, ${gun.y} on ${planet}`;
     let res: GunAutoResult;
