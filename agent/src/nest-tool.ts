@@ -10,7 +10,7 @@ import { clearNest, bring, inSight, raftPlan, noteSight, sightAge, mediumSeen, i
 import { LINK_TILES, MAX_NESTS } from '../../rig/src/threats.ts';
 import { dropNests, hasLasers, hasTank, recallNests, tankStep } from './threats-tool.ts';
 import { MOST } from '../../rig/src/routines/tank-nest.ts';
-import { forgetGone, keepKinds, knownNests } from './losses-nests.ts';
+import { forgetGone, keepKinds, knownNests, label } from './losses-nests.ts';
 import { diedNear } from './death.ts';
 import { HELD_TILES, HELD_TURRETS } from './walk-nests.ts';
 import { SPAWNER_TILES } from '../../rig/src/safe-route.ts';
@@ -118,6 +118,21 @@ const goingOn = (key: object, base: Nest[], standing: Charted['standing']) => {
   return b && base.some((n) => Math.hypot(n.x - b.at.x, n.y - b.at.y) <= NEST_RADIUS) ? { left: b.left.filter(standing) } : undefined;
 };
 
+/** At most so many nests are named where a call finds none. */
+const NESTS_SHOWN = 8;
+/** Where nests are, by what this agent and its team have seen: said where a call aims at none, so nobody probes for one. */
+async function nestsSeen(h: Hands, from: { x: number; y: number }): Promise<string> {
+  const memory = (h.looks as Partial<Looks>).memory;
+  const me = await h.self().then((s) => s.position).catch(() => undefined) ?? from;
+  const far = (n: { x: number; y: number }) => Math.hypot(n.x - me.x, n.y - me.y);
+  const nests = knownNests(memory).filter((n, k, all) => all.findIndex((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5) === k).sort((a, b) => far(a) - far(b));
+  const list = nests.length
+    ? `Charted nests you or the team have seen on this planet, nearest first: ${nests.slice(0, NESTS_SHOWN).map((n) => `${label(n)} at ${Math.round(n.x)}, ${Math.round(n.y)} (${Math.round(far(n))} tiles)`).join('; ')}${nests.length > NESTS_SHOWN ? `; ${nests.length - NESTS_SHOWN} more` : ''}`
+    : 'No nest on this planet has been seen by you or the team';
+  const gleba = memory?.surface === 'gleba' || nests.some((n) => n.name?.startsWith('gleba-'));
+  return `This is no scan: do not try dry runs at guessed points, look_threats shows the nests on the map. ${list}.${gleba ? ' Egg rafts: for small ones clear_nest dry_run at their place gives the turret creep; bigger ones only artillery (playbook gleba-base, Pentapods).' : ''}`;
+}
+
 /** The tool; interrupted tells when a chat line is waiting; note, for tests, gets the routine's steps. */
 export const nestTool = (interrupted?: () => Promise<boolean>, note?: (line: string) => void): Tool => ({
   name: 'clear_nest',
@@ -154,7 +169,7 @@ export const nestTool = (interrupted?: () => Promise<boolean>, note?: (line: str
       const gone = await forgetGone(h, held, near).catch(() => undefined);
       const unseen = knownNests((h.looks as Partial<Looks>).memory).find(near);
       if (unseen) return { ok: false, reason: `not started: no nest is in sight within ${NEST_RADIUS} tiles of there, but the nest at ${Math.round(unseen.x)}, ${Math.round(unseen.y)} is out of sight and the walking guard still counts it. Looking at the place on the map settles it: look_at there once it is in sight (no walk needed; a radar or roboport near it brings it in sight), then call clear_nest again` };
-      return { ok: false, reason: `${gone ? `the nest at ${Math.round(gone.x)}, ${Math.round(gone.y)} is gone` : `no worm or spawner is charted within ${NEST_RADIUS} tiles of there`}; nothing to clear here: go on with your order` };
+      return { ok: false, reason: gone ? `the nest at ${Math.round(gone.x)}, ${Math.round(gone.y)} is gone; nothing to clear here: go on with your order` : `no worm or spawner is charted within ${NEST_RADIUS} tiles of there; nothing to clear here: go on with your order. ${await nestsSeen(h, target)}` };
     }
     if (notBiterNest(base)) {
       try {

@@ -122,8 +122,9 @@ test('a remembered nest the map in sight no longer shows is said to be gone and 
     return (await nestTool().run(h, { x: 40, y: 107, max_seconds: 240, dry_run: true }) as any).reason;
   };
   assert.equal(await run(true, true), `the nest at 40, 107 is gone${tail}`);
-  assert.equal(await run(true, false), `no worm or spawner is charted within 40 tiles of there${tail}`);
-  assert.equal(await run(false, true), `no worm or spawner is charted within 40 tiles of there${tail}`);
+  const none = `no worm or spawner is charted within 40 tiles of there${tail}. This is no scan: do not try dry runs at guessed points, look_threats shows the nests on the map. No nest on this planet has been seen by you or the team.`;
+  assert.equal(await run(true, false), none);
+  assert.equal(await run(false, true), none);
 });
 
 test('a nest the team\'s list still holds under fog is named as out of sight, not as nothing to clear', async () => {
@@ -272,4 +273,13 @@ test('after an own death within the hour the plan is the strict one, also when t
   const r = await dry(h, 100);
   assert.equal(r.need.turrets, 8);
   assert.match(r.plan[1], /^you died near there lately.*4 loaded gun-turret within 30 tiles/);
+});
+
+test('a call on empty ground names the charted nests, nearest first, and the way for egg rafts', async () => {
+  const h = hands([], []), memory = new Memory();
+  Object.assign((h as any).looks, { memory });
+  Object.assign(h, { self: async () => ({ position: { x: 0, y: 0 }, inventory: [] }) });
+  memory.remember('threats', 'me', { lines: [], radius: 96, nests: [{ x: 900, y: 0, worm: false, name: 'gleba-spawner' }, { x: 300, y: 400, worm: false, name: 'gleba-spawner-small' }] }, { tick: 1, wall: 1 });
+  const r = await dry(h, 30);
+  assert.equal(r.reason, 'no worm or spawner is charted within 40 tiles of there; nothing to clear here: go on with your order. This is no scan: do not try dry runs at guessed points, look_threats shows the nests on the map. Charted nests you or the team have seen on this planet, nearest first: gleba-spawner-small at 300, 400 (500 tiles); gleba-spawner at 900, 0 (900 tiles). Egg rafts: for small ones clear_nest dry_run at their place gives the turret creep; bigger ones only artillery (playbook gleba-base, Pentapods).');
 });

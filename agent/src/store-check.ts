@@ -28,7 +28,7 @@ const LAST_STEPS = 2;
 /** A wait for a rate, not for a stock: what lies in a store does not end it. */
 const RATE = /\b(?:a|per) min(?:ute)?\b(?! +ago\b)|\/ ?min\b|\bproduction of\b|\bagainst \d/;
 /** need is the text as wanted() reads it; "production" alone counts only right after the needed item's own name. */
-export const isRate = (need: string, item: string): boolean => RATE.test(need) || new RegExp(`(?<![\\w-])${item}s? production(?![\\w-])`).test(need);
+export const isRate = (need: string, item: string): boolean => RATE.test(need) || new RegExp(`(?<![\\w-])${item.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}s? production(?![\\w-])`).test(need);
 /** What a text says of a thing that stands in the world, not of one that is missing. */
 const STANDING = /(?<![\w-])[\w-]+(?: at -?\d+(?:\.\d+)?, ?-?\d+(?:\.\d+)?)?(?: (?:is|are|was|were|still))*(?: (?:(?:not|isn't|aren't|wasn't|weren't)(?: yet| been)? (?:connected|placed|powered|working|fed|joined|linked|running|built|rotated|facing)|unconnected|disconnected|unpowered))(?![\w-])/g;
 /**

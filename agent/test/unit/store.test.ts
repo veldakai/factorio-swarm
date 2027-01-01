@@ -246,3 +246,9 @@ test('a blocked report about a rate is not refused for the store or an unopened 
   assert.equal((await run('concrete at 12 against 45')).ok, true);
   assert.equal((await run('no concrete')).ok, false);
 });
+
+test('a blocked reason with brackets does not crash finish_task (juno, 1 Jan)', async () => {
+  const reason = 'my map tools reach only this planet (find_on_map lab: 0; Nauvis landing pad 26,138: not found), so I cannot read the pack machines (x) production';
+  const r = await namesStore(mine(), 20).get('finish_task')!.run(hands(() => view({})).hands, { status: 'blocked', reason, waits_for: '' } as never) as { ok: boolean };
+  assert.equal(r.ok, true);
+});

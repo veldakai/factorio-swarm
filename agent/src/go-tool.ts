@@ -1,6 +1,7 @@
 // The platform_go tool: a space platform's flight plan, the check before a departure, start and pause, from the ground
 // (rig/src/routines/platform-go.ts).
 import { platformGo, DEFAULT_WAIT, GO_SECONDS, HUB_MAGAZINES, LOAD_WAIT, PLATFORM_GO, type GoHands, type Stop } from '../../rig/src/routines/platform-go.ts';
+import { readPlatforms, type Platform } from '../../rig/src/routines/launch-rocket.ts';
 import { loose, zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 import { markShip, readLaunches } from './launch-record.ts';
@@ -129,17 +130,30 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
   },
 });
 
-export const shipStatusTool = (watch: Tool['watch'], go: typeof platformGo = platformGo): Tool => ({
+/** What holds a ship, by the state the list of platforms shows. */
+const HOLDS: Record<string, string> = {
+  paused: 'paused (platform_go with start true lets it go)', waiting_at_station: 'waits for the conditions of its stop', waiting_for_departure: 'waits to depart',
+  on_the_path: 'nothing, it is on its way', no_schedule: 'has no stops', no_path: 'no path to its next stop',
+  waiting_for_starter_pack: 'waits for its starter pack', starter_pack_requested: 'waits for its starter pack', starter_pack_on_the_way: 'its starter pack is on the way',
+};
+const shipLine = (p: Platform): string => `${p.name} ${p.location ? `at ${p.location}` : 'travelling'}: ${HOLDS[p.state] ?? p.state.replaceAll('_', ' ')}`;
+
+export const shipStatusTool = (watch: Tool['watch'], go: typeof platformGo = platformGo, platforms: typeof readPlatforms = readPlatforms): Tool => ({
   name: 'ship_status',
-  description: 'The whole state of your space platform before a flight, from the ground: hub contents and free slots, every turret with its ammunition, fluids, reactor, spares, requests, what the landing pad below would take, and the departure gates as have/need. Changes nothing.',
-  input_schema: { type: 'object', additionalProperties: false, required: ['platform'], properties: { platform: { type: 'string', description: 'Empty when there is one.' } } },
+  description: 'The whole state of your space platform before a flight, from the ground: hub contents and free slots, every turret with its ammunition, fluids, reactor, spares, requests, what the landing pad below would take, and the departure gates as have/need. With several ships and an empty platform: one line each, where it is and what holds it. Changes nothing.',
+  input_schema: { type: 'object', additionalProperties: false, required: ['platform'], properties: { platform: { type: 'string', description: 'Empty when there is one, or for the list of all.' } } },
   routine: { name: 'ship_status', version: 1 },
   effect: 'global',
   deadlineSeconds: () => GO_SECONDS,
   watch,
   async run(h, i) {
     try {
-      const r = await go(powerHands(h) as unknown as GoHands, { platform: String(i.platform ?? '').trim() || undefined, ledgerOnly: true });
+      const hands = powerHands(h) as unknown as GoHands, platform = String(i.platform ?? '').trim() || undefined;
+      const r = await go(hands, { platform, ledgerOnly: true });
+      if (!platform && r.reason?.startsWith('name one platform')) {
+        const ships = (await platforms(hands)).list.filter((p) => p.hub).map(shipLine);
+        return { ok: true, ships, next: 'call ship_status with platform set to a name for its numbers' } as unknown as ToolResult;
+      }
       return { ok: r.ok, platform: r.platform, line: r.line, ledger: r.ledger, ...(r.reason ? { reason: r.reason } : {}), ...(r.warning ? { warning: r.warning } : {}), ...(r.next ? { next: r.next } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}) } as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);

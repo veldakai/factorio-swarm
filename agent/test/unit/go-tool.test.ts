@@ -234,6 +234,14 @@ test('ship_status only reads: it asks the routine for the ledger alone and passe
   assert.deepEqual(r, { ok: true, platform: 'Pelican', line: 'l', ledger: ['hub: 1'] });
 });
 
+test('ship_status with no name and several ships lists each with where it is and what holds it', async () => {
+  const ship = (name: string, location: string | null, state: string, hub = true) => ({ index: 1, name, location, state, hub });
+  const tool = shipStatusTool(undefined, (async () => ({ ok: false, reason: 'name one platform: Pelican, Heron' })) as never,
+    async () => ({ here: 'nauvis', list: [ship('Pelican', 'nauvis', 'waiting_at_station'), ship('Heron', null, 'paused'), ship('Wreck', null, 'paused', false)] }));
+  const r = await tool.run({ looks: { changed() {} } } as never, { platform: '' });
+  assert.deepEqual(r, { ok: true, ships: ['Pelican at nauvis: waits for the conditions of its stop', 'Heron travelling: paused (platform_go with start true lets it go)'], next: 'call ship_status with platform set to a name for its numbers' });
+});
+
 test('min_rockets and min_railgun_ammo reach the routine; 0 is not given, a fraction changes nothing', async () => {
   const seen: Record<string, unknown>[] = [];
   const tool = goTool(undefined, (async (_h: unknown, o: Record<string, unknown>) => { seen.push(o); return { ok: true }; }) as never);
