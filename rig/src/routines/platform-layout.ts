@@ -85,7 +85,7 @@ export function holes(floor: [number, number][]): [number, number][] {
 }
 
 /** How far an underground belt reaches, entry to exit, in tiles (2.1.28). */
-const REACH: Record<string, number> = { 'underground-belt': 5, 'fast-underground-belt': 7, 'express-underground-belt': 9, 'turbo-underground-belt': 11 };
+export const REACH: Record<string, number> = { 'underground-belt': 5, 'fast-underground-belt': 7, 'express-underground-belt': 9, 'turbo-underground-belt': 11 };
 /** Pairs of underground belts with empty space between them: they do not connect (measured on 2.1.28). */
 export function gaps(plan: Plan, s: Surface): string[] {
   const floor = new Set([...s.tiles, ...s.tileGhosts, ...plan.tiles].map(([x, y]) => key(x, y)));

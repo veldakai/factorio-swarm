@@ -7,6 +7,7 @@
 // stand, by the same gestures as the single tools; one that is right already costs no click, so the next call does what is open.
 // No group is begun while a filter of an earlier one is not known to be right; the other settings hold up nothing.
 import { readdirSync, readFileSync } from 'node:fs';
+import { checkNamed } from '../layout-check.ts';
 import { buildPlan, planSeconds, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 import { FILTER_LUA, nearby, query, type Box, type Item, type Pos, type ShownFilter } from '../senses.ts';
 import { cleanup, endingSoon, endWanted, runningSignal, stopReason, type StopReason } from '../cancel.ts';
@@ -467,6 +468,7 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
 
     if (o.dryRun) {
       lackInNetwork();
+      if (!o.layout) notes.push(...checkNamed(o.name).slice(0, LIST).map((f) => `the file: ${f.text}`));
       const need = tally(open.filter((k) => !unseen.has(k)).flatMap((k) => missingOf(k).filter((e) => !reached(k) || byHandOnly(e.name)).map((e) => e.name)));
       if (!notRead) for (const k of all.filter((k) => !leftOut.has(k))) for (const s of openSettings(k)) if (s.kind === 'modules') need[s.item!] = (need[s.item!] ?? 0) + lack(k, s);
       const bag = counted((await h.self()).inventory);

@@ -13,6 +13,10 @@ order (at most 60 a group). `build_layout` builds the rows and sets what they ca
 | `modules` | machines | module names with counts: `{"productivity-module": 2}` |
 | `requests` | requester and buffer chests | item names with counts: `{"ice": 50}` |
 
+`rig/src/layout-check.ts` checks every layout file and ship offline (names, overlap, `area`, recipes, underground
+pairs, power from the file's own poles, lightning rods on Fulgora, hub slots, `parts`); `rig/test/unit/layout-check.test.ts`
+holds the known faults, a list that only shrinks. A dry run of `build_layout` names the first findings in `notes`.
+
 A file may give settings once for all its rows instead: `modules` by machine name, `chest_requests` (`x`, `y`,
 `request`) and `chest_limits` (`x`, `y`, `slots`) by place. A field in the row wins. As a text, `chest_requests`
 is only a remark. `area`, `conventions` and `parts` are for the reader.
