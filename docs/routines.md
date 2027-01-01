@@ -2259,15 +2259,20 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | No thruster built, but a ghost of one | refused, nothing is changed; `next`: `platform_build`, or wait for the hub | the same | the same |
 | A thruster without fuel or oxidizer, no `gun-turret` | plan set, stays paused | plan set, stays paused | flies on, `note` |
 | Parts or foundation that are only ghosts (named) | plan set, stays paused | departs, `note`: the hub may lack the part there | flies on, `note` |
-| A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 400 in the hub or 10 in a turret: plan set, stays paused; `next`: `launch_rocket` from a silo there. Only the hub is short and it waits by its plan: it waits on. Else departs, `note` | flies on, `note` |
+| A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 400 in the hub or 10 in a turret: plan set, stays paused; `next`: `launch_rocket` from a silo there. Only the hub is short and it waits by its plan: it waits on. Else departs, `note` (an empty gun turret is held: see the empty turret row) | flies on, `note` |
 | Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (vulcanus-ship 22000, cargo-ship 13000), 12000 for any other ship: plan set, stays paused; with [wired tanks](#wired-tanks) automatic, it waits by its plan | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 6000: plan set, stays paused; with wired tanks automatic, when nothing else is missing and its stop there, as now set, waits for them. Else under 9000: departs, `note` | under 9000: flies on, `note` |
 | A turret under 5 magazines and a hub without room for one | plan set, stays paused; `next`: `orbital_drop` first | the same | flies on |
-| A turret of any kind without ammunition (gun turrets: the row above); fewer rockets or railgun rounds than asked | plan set, stays paused | the same | flies on, `note` |
+| An empty turret of any kind, gun turrets too, over every planet where it does not wait without supply (gun turrets under 10: the rows above); fewer rockets or railgun rounds than asked | plan set, stays paused | the same | flies on, `note` |
 | No free slot in the hub (a full hub stops the crushers and the thrusters starve) | plan set, stays paused | the same | flies on |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
 | No spare `thruster`, `space-platform-foundation`, `pipe` or `storage-tank` in the hub | departs, `note`; a look says it in `next` too | the same | not said |
 | A first flight of a ready layout to a planet not in `proven` of its file | refused, nothing is changed | the same | the same |
 | The same with a ship that is no ready layout | departs, `note` | the same | flies on, `note` |
+
+With a turret empty the refusal says what to load and does not offer `go_anyway`; the switch still lifts it.
+
+These gates are judged only while `platform_go` runs. A departure by an automatic plan, later rounds too, is not checked again: the ship
+can leave with an empty turret.
 
 A first flight is one to an unproven planet other than the one where the ship stands. Under way, the planets of the plan it has are
 let through; over a planet they are not, so the next departure there needs `go_anyway` with `min_magazines` 1 again. The way home is never
