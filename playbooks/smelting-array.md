@@ -15,7 +15,7 @@ a finished module makes the plates for the next one.
 Hours left = ore under the drills (mean of `look_patch_richness` on a few of their tiles x tile count) / (electric drills x 30 + big drills x 75) / 60; mining productivity does not change the drain, speed modules raise it.
 Other ores, drain a minute (electric; big): uranium 15; 37.5. Scrap 60; 150. Tungsten: big only, 15. Use the same hours rule on every mine.
 Check once an hour and on any idle furnace. Under 6 h: start the next mine now (clear, power, belt or rail), say so on the board.
-Under 2 h and no new ore: all ore goes to foundries (1 ore = 2.25 plates, in furnaces 1); cut the furnace feed.
+Under 2 h and no new ore: all ore goes to foundries (1 ore = 2.25 plates, in furnaces 1); cut the furnace feed (playbook nauvis-metal).
 Keep 500 calcite on the planet whenever a foundry casts; request it before it is under 500.
 Never remove or move a drill before its replacement mines onto the belt.
 
