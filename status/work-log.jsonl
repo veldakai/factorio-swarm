@@ -2496,3 +2496,9 @@
 {"at":"2027-01-01T12:36:43.593Z","item":"ship-ledger","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rebasing on main: conflicts with turret_targets in tools.ts"}
 {"at":"2027-01-01T12:37:51.961Z","item":"ship-ledger","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rebased onto d1a3d726, checks pass, not landed"}
 {"at":"2027-01-01T12:48:54.901Z","item":"ship-ledger","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"add ship_status to stop-watch lists in cancel.test.ts"}
+{"at":"2027-01-01T12:59:48.379Z","item":"playbooks-late-game","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rebasing on main, resolving playbook conflicts"}
+{"at":"2027-01-01T12:59:48.557Z","item":"artillery-auto-switch","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rebasing on main, resolving docs conflicts"}
+{"at":"2027-01-01T13:01:15.131Z","item":"idle-beside-order","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"side work while orders wait; no re-run of reported orders"}
+{"at":"2027-01-01T13:01:15.168Z","item":"wait-for-event","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"wait_until request/rocket, repeat-failure refusal, board requests left"}
+{"at":"2027-01-01T13:01:15.307Z","item":"order-park","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"park an order blocked 3x on the same waits_for"}
+{"at":"2027-01-01T13:01:16.893Z","item":"plan-once","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"platform_go: click only plan differences"}
