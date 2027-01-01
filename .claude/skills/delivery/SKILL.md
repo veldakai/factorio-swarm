@@ -43,6 +43,11 @@ Your brief names one build-matrix item id (ITEM below). The owner watches the da
 - Run swarm matrix and swarm work commands one after the other, not in parallel.
 - A phase recorded by mistake: record the right phase straight after with a note saying which line was wrong; never edit the log.
 
+## Game facts
+- A game fact you write or judge (a recipe, rate, range, health, weight, stack size, what a machine or setting can do) comes from the game's own data files under runtime/factorio.app/Contents/data, then from wiki.factorio.com. Not from memory: the game is 2.1 with Space Age and your memory may describe an older version.
+- The same for a claim, an assumption or a discrepancy you meet in a brief, a digest, a playbook or a review: check it there before you build on it or repeat it.
+- What neither source confirms is marked unverified in the text and named in your report, or left out.
+
 ## Report
 - Builders: the format in the rig-typescript skill, with the commit hash. Reviewers: the verdict format in the review-work skill.
 - Keep to the word limit in the brief. End with Suggestions for your skill or brief, or "none".
