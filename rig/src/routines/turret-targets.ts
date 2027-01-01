@@ -4,7 +4,7 @@
 // item chosen goes into that slot; a right click empties a slot and the others stay where they are. The sense is read-only.
 import { query, type Pos } from '../senses.ts';
 import { ancestry, centre, descendants, readTree, windows, type Rect, type Tree } from '../layout.ts';
-import { cleanup } from '../cancel.ts';
+import { cleanup, runningSignal } from '../cancel.ts';
 import { MOUSE } from '../keys.ts';
 import { fromHere, withHands, GROUND_SETTLE_MS, type FromMap, type GroundHands, type MapLook } from './ground-view.ts';
 import { platformView, wait, type ViewResult } from './platform-view.ts';
@@ -271,6 +271,14 @@ async function oneTurret(h: TargetHands, t: { name: string; position: Pos }, o: 
   return res;
 }
 
+/** Turret after turret into done, until go() says no or the call is stopped: a turret not tried is not recorded. */
+export async function eachTurret(list: Turret[], go: () => Promise<boolean>, one: (t: Turret) => Promise<TurretResult>, done: TurretResult[]): Promise<void> {
+  for (const t of list) {
+    if (!await go() || runningSignal()?.aborted) return;
+    done.push(await one(t));
+  }
+}
+
 async function onGround(h: TargetHands, o: TargetOptions): Promise<TargetResult> {
   const at = typeof o.turret === 'string' ? refuse('on the ground name one turret by x,y: a kind name means all of one kind on a platform') : o.turret;
   const ground = await h.closeMap();
@@ -342,13 +350,12 @@ async function onPlatform(h: TargetHands, o: TargetOptions): Promise<TargetResul
     if (at) list = list.filter((t) => Math.abs(t.x - at.x) <= 1 && Math.abs(t.y - at.y) <= 1).slice(0, 1);
     if (!list.length) view.refuse(kind ? `${entered.platform.name} has no ${kind}` : `no turret stands at ${at!.x}, ${at!.y} on ${entered.platform.name}`);
     all = list.length;
-    for (const t of list) {
+    await eachTurret(list, async () => {
       await view.guard();
       const now = (await readPlatforms(h)).list.find((p) => p.index === entered.platform.index);
-      const left = now && flightRefusal(now, !!o.dryRun);
-      if (left) { refused = left; break; }
-      done.push(await oneTurret(viewHands, { name: t.name, position: { x: t.x, y: t.y } }, o));
-    }
+      refused = (now && flightRefusal(now, !!o.dryRun)) || '';
+      return !refused;
+    }, (t) => oneTurret(viewHands, { name: t.name, position: { x: t.x, y: t.y } }, o), done);
   }, PLATFORM_SECONDS, GROUND_SETTLE_MS);
   const more = { ...(res.platform ? { platform: res.platform } : {}), ...(res.next ? { next: res.next } : {}), ...(res.interrupted ? { interrupted: res.interrupted } : {}) };
   if (!all) return { ok: false, reason: res.reason, ...more };

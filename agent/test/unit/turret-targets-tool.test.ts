@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { turretTargetsTool, turretOf } from '../../src/turret-targets-tool.ts';
-import { applyTargets, checkOrder, flightRefusal, summary, MAX_TARGETS, type TargetOptions, type TargetWindow, type Targets } from '../../../rig/src/routines/turret-targets.ts';
+import { applyTargets, checkOrder, eachTurret, flightRefusal, summary, MAX_TARGETS, type TargetOptions, type TargetWindow, type Targets, type TurretResult } from '../../../rig/src/routines/turret-targets.ts';
+import { Cancelled, stoppable } from '../../../rig/src/cancel.ts';
 import { madeAChange } from '../../src/team.ts';
 
 /** A turret window that behaves as measured: a pick goes into its slot, a right click empties one and the others stay. */
@@ -69,6 +70,16 @@ test('a summary names what failed and the turrets with no list', () => {
   const bad = summary(2, [{ ...t, reason: 'no window' }], want, false);
   assert.equal(bad.ok, false);
   assert.match(bad.reason!, /gun-turret at 1, 2: no window/);
+});
+
+test('after a stop the turrets not tried are not recorded', async () => {
+  const stop = new AbortController(), done: TurretResult[] = [];
+  const list = [1, 2, 3].map((x) => ({ name: 'gun-turret', x, y: 0 }));
+  await stoppable(() => eachTurret(list, async () => true, async (t) => {
+    stop.abort(new Cancelled('chat'));
+    return { turret: t.name, x: t.x, y: t.y, reason: 'stopped' };
+  }, done), { hands: {}, limitMs: 1000, signals: [stop.signal] });
+  assert.deepEqual(done.map((t) => t.x), [1]);
 });
 
 test('the arguments of a call reach the routine; a bad one changes nothing', async () => {
