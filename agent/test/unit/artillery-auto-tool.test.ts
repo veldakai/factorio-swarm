@@ -1,7 +1,7 @@
 // artillery_auto as a model calls it: arguments reach the routine, a dry run changes nothing and is no work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { artilleryAutoTool } from '../../src/artillery-auto-tool.ts';
+import { artilleryAutoTool, nestsInRange } from '../../src/artillery-auto-tool.ts';
 import { madeAChange } from '../../src/team.ts';
 import { validateInput } from '../../src/tools.ts';
 import type { Message } from '../../src/model.ts';
@@ -26,4 +26,35 @@ test('artillery_auto is a changing tool; its dry run is not', () => {
   ] as Message[];
   assert.equal(madeAChange(turn({ x: 1, y: 2, on: false })), true);
   assert.equal(madeAChange(turn({ x: 1, y: 2, on: false, dry_run: true })), false);
+});
+
+// A map window that shows at most `widest` tiles a side, over a ground with one visible nest.
+function map(nest: { x: number; y: number }, widest = 1000, fail?: string) {
+  const looked: number[] = [];
+  let box = { left_top: { x: 0, y: 0 }, right_bottom: { x: 0, y: 0 } };
+  const bridge = { raw: async () => {
+    const inside = nest.x >= box.left_top.x && nest.x < box.right_bottom.x && nest.y >= box.left_top.y && nest.y < box.right_bottom.y;
+    return { ok: true, result: JSON.stringify({ tick: 1, nests: inside ? [{ ...nest, worm: false }] : {}, own: {}, polluted: {}, turrets: {} }) };
+  } };
+  const looks = { p: { bridge, name: 'a' }, map: async (area: typeof box) => {
+    looked.push(area.right_bottom.x - area.left_top.x);
+    if (fail) return { ok: false, reason: fail };
+    if (area.right_bottom.x - area.left_top.x > widest) return { ok: false, reason: 'area does not fit the map window' };
+    box = area;
+    return { ok: true, value: { rect: area } };
+  } };
+  return { h: { looks } as any, looked };
+}
+
+test('the nest look covers the whole range: a visible nest 180 tiles off is found', async () => {
+  const f = map({ x: 180, y: 0 });
+  assert.deepEqual(await nestsInRange(f.h, { x: 0, y: 0 }, 224), [{ x: 180, y: 0 }]);
+  assert.equal(f.looked.length, 1);
+});
+
+test('a range the map window cannot hold is looked at in parts, and a part not read is named', async () => {
+  const parts = map({ x: -180, y: 180 }, 300);
+  assert.deepEqual(await nestsInRange(parts.h, { x: 0, y: 0 }, 224), [{ x: -180, y: 180 }]);
+  assert.equal(parts.looked.length, 5);
+  await assert.rejects(nestsInRange(map({ x: 0, y: 0 }, 1000, 'the map did not open').h, { x: 0, y: 0 }, 224), /the part from -224, -224 to 225, 225 was not read: the map did not open/);
 });

@@ -7,7 +7,7 @@ import { cleanup } from '../cancel.ts';
 import { fromHere, type FromMap, type GroundHands, type MapLook } from './ground-view.ts';
 import type { Player } from '../player.ts';
 
-export const ARTILLERY_AUTO = { name: 'artillery_auto', version: 1 } as const;
+export const ARTILLERY_AUTO = { name: 'artillery_auto', version: 2 } as const;
 /** Two tries from the map of 40 s (ground-view.ts), 30 s in the window and 30 s for the look at the nests. */
 export const ARTILLERY_AUTO_SECONDS = 2 * 40 + 30 + 30;
 const GUN = 'artillery-turret';
@@ -36,7 +36,7 @@ export function gunAutoBox(t: Tree): Rect | null {
 
 export type GunAutoHands = Pick<Player, 'nearby' | 'view' | 'openEntity' | 'closeGui' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'> & { /** With them a gun out of reach is opened from the map. */ looks?: MapLook };
 /** on: true ticks the box, false unticks it, undefined only looks. */
-export type GunAutoOptions = { at: Pos; on?: boolean; /** The spawners and worms known round a gun (read-only); without it they are not counted. */ nests?: (gun: Pos, planet: string) => Promise<Pos[]> };
+export type GunAutoOptions = { at: Pos; on?: boolean; /** The spawners and worms on the map or remembered within range of a gun (read-only); without it they are not counted. */ nests?: (gun: Pos, planet: string, range: number) => Promise<Pos[]> };
 export type GunAutoResult = { ok: boolean; reason?: string; line?: string; next?: string; /** The box before and after the call. */ was?: boolean; now?: boolean;
   gun?: Pos & { planet: string }; /** In the gun. */ shells?: number; /** Tiles it shoots by itself. */ range?: number; nests_known?: number } & FromMap;
 
@@ -82,9 +82,9 @@ async function facts(res: GunAutoResult, named: string, o: GunAutoOptions): Prom
   let nests = 'the nests known inside that range were not counted';
   try {
     if (o.nests) {
-      const inRange = (await o.nests(gun, gun.planet)).filter((n) => Math.hypot(n.x - gun.x, n.y - gun.y) <= res.range!);
+      const inRange = (await o.nests(gun, gun.planet, res.range!)).filter((n) => Math.hypot(n.x - gun.x, n.y - gun.y) <= res.range!);
       res.nests_known = new Set(inRange.map((n) => `${n.x},${n.y}`)).size;
-      nests = `${res.nests_known} enemy nests and worms known to you inside that range (only what you have looked at: the range is not surveyed, there may be many more)`;
+      nests = `${res.nests_known} enemy nests and worms inside that range in sight now or remembered (fogged ones you have never seen are missing: there may be many more)`;
     }
   } catch (e) {
     nests = `the nests known inside that range could not be counted (${(e as Error).message})`;

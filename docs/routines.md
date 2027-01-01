@@ -38,7 +38,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 2 | a nest beside a roboport falls block by block to lasers that robots place. Version 1 (strike, take_back) was live tested on 2.1.28; power first, creep and outpost are proven against a fake map only; see [laser_strike](#laser_strike) |
 | `artillery_aim` | 1 | working: shells by hand at a charted place, only from guns covered by turrets; see `rig/src/routines/artillery-aim.ts` |
-| `artillery_auto` | 1 | working: the "Auto targeting" box of one artillery turret, from the map (live tested, 2.1.28); see [artillery_auto](#artillery_auto) |
+| `artillery_auto` | 2 | working: the "Auto targeting" box of one artillery turret, from the map (live tested, 2.1.28); see [artillery_auto](#artillery_auto) |
 | `turret_targets` | 1 | working: the target priority list of turrets and the box to ignore unlisted targets, on a platform or the ground (run on a copy of the live save, 2.1.28); see [turret_targets](#turret_targets) |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
@@ -2156,8 +2156,9 @@ own range, and those nests answer at the gun. A new gun starts with it on: switc
 |---|---|
 | Reach | by hand in reach, else [from the map](#settings-from-the-map). It never walks: a gun the map does not open is refused with the reason |
 | Which gun | the one whose box holds `x`, `y`, else the only one within 2 tiles; two and in neither box: refused |
-| Answer | `gun` (`x`, `y`, `planet`), `was`, `now`, `shells`, `range` (automatic), `nests_known` (spawners and worms the agent knows inside that range, not all there are) |
-| `dry_run` | changes nothing, same answer |
+| Answer | `gun` (`x`, `y`, `planet`), `was`, `now`, `shells`, `range` (automatic), `nests_known` (spawners and worms inside that range, in sight now or remembered; fogged ones never seen are missing) |
+| Nest count | the map is looked over the whole range, in 4 or 16 parts where it does not fit or the list is full; a part not read is named and nothing is counted |
+| `dry_run` | changes nothing, same answer; call it before switching a gun on |
 
 `artillery_aim` names the box of each gun in range (`guns`, `auto_targeting`; absent for a gun not in sight).
 
