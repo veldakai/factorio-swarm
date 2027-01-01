@@ -1,6 +1,6 @@
 ---
 name: gleba-base
-version: 15
+version: 16
 description: "Load on Gleba or packing for it: first base step by step, base_layout cell, rot, pentapods, faults."
 applies: starter-base-60, builder
 ---
@@ -28,7 +28,6 @@ Eggs, restart, fuel: gleba-eggs.
 - From 0, 0: stone 55, yumako soil 215, jellynut 215 **nearly opposite**, stone side. Small nest 145, 25° off the jellynut way; big 285+.
 - Build by stone, water ≤20 (`look_shore`), big nests 150+ (`look_threats`).
 - cargo-landing-pad: at farm, dry, off soil.
-- Alone here: report what lacks, not on the board.
 ## Unlocks
 | Technology | The act |
 |-|-|
@@ -72,7 +71,7 @@ Hand: biochamber = 1 pentapod-egg, 5 nutrients, 20 iron-plate, 5 electronic-circ
 5. **Eggs**: 4 gun-turret, 10 magazines each at least (more from those for home), to the small nest (gleba-spawner-small, 100 health, wrigglers). `clear_nest` dry_run true gives the creep (8 after your death); `mine` turrets back. Walk over the 1 to 3 eggs, go home. You need two, one for E, one to breed. **Only one?** Shoot another small nest. None near: `craft`, `place` E with it, fetch the second, start with 10 new nutrients from the other 100 spoilage.
 6. `base_layout` find true gives `at`. `craft` 10 nutrients-from-spoilage, at once 1 biochamber: it takes 5, the other 5 are the first fuel. `place` it as E at `at`+(5,3) facing south, water to it, run it by hand. Then `craft` 5 biochamber: N, M, J, B, S.
 7. 100 bioflux open the pack; N makes the 500 nutrients.
-8. Let science run while eggs breed, even if packs rot (old: capped, eggs aged to 58-73 % in 6 minutes).
+8. Let science run while eggs breed, even if packs rot (gleba-eggs).
 
 **E by hand.** `take_from` E first; Fuel: `insert_into`. **"Put in": `put_in_slot`**, role input, with n: yumako-mash slot 1; pentapod-egg slot 1, nutrients slot 2 (`insert_into` fills the fuel slot). One nutrients burns 4 seconds. Slots hold 100: bigger batches jam.
 | E runs | Put in | Fuel | Seconds | Take out |
@@ -160,17 +159,18 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 1. Defend the soil first (see Lasting base).
 2. `craft` 2 agricultural-tower, mid soil: 15 yumako-seed, 7 jellynut-seed. Inserter out to provider chest. Keep 200+ seeds in each tower's feed chest (old: 200 to 480 worked; 20 is too few); burn only the surplus.
 3. `craft` artificial-jellynut-soil (2 jellynut-seed, 50 nutrients, 5 landfill → 10) for wetland.
+- A plot: 50 fruit in 5 minutes. A bioflux biochamber eats 10 yumako, 4 jellynut plots.
+- Spores come from towers, 15 more each harvest: build only the towers the packs need, and `wire` each output inserter, ITEM < 100: a full tower stops.
+- `carbon-fiber` (for the edge): biochamber, 10 yumako-mash, 1 carbon (burnt-spoilage), 36 a minute.
 ## Home
 - `silo_auto` on, `ship_request` agricultural-science-pack from gleba, `smallest_load` 150 to 500, never 1000; never then launch by hand or switch off. Nauvis: `pad_request`, spoilage way out at each lab.
 - Packs lose 1 %/36 s: own ship. Fly only with a rocket ready at Gleba and 1050 packs standing; the ship waits there 2 to 4 minutes (`ship_wait`, old).
 ## Lasting base (old)
 - Each biochamber: its own spoilage inserter, no condition (200 in the burnt slot stops it).
 - Each fruit biochamber: its own nutrients assembler, direct insertion (robots have no priority).
-- Gate a consumer where its source is full, not at a floor. No productivity modules on the
-  limiting machine.
+- No productivity modules on the limiting machine.
 - Before leaving: 2000 magazines or local magazine making, every turret fed.
-- Roboports are most of the load: accumulators for the night before more robots.
-- tesla-turret: 1 MW idle (four blacked out a 3 MW base): power before turrets.
+- tesla-turret: 1 MW idle: power before turrets.
 - artillery-turret: before its first shell `artillery_auto` on false (auto hits every nest
   within 224, all armies come). Only `artillery_aim` (560), one nest group, its turrets
   standing; no more shells in robots' reach than you mean to fire.
@@ -182,9 +182,8 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 | stomper | 3500 / 8000 | -2, then half | 20 % |
 | nest (gleba-spawner) | 500 | -2, then 85 % | full |
 
-- Electric, blast, fire, poison: full; rafts: fire 40, blast 85 %. No laser-turret, except over eggs. Strafers outrange gun-turret.
+- Electric, blast, fire, poison: full; rafts: fire 40, blast 85 %. No laser-turret, except over eggs.
 - Stompers: tesla- or rocket-turret, not gun-turret.
-- Spores come from farms: only the towers the packs need.
 - 12 gun-turret: 2 at E, 10 round cell (untried).
 ## When it stands
 | You see | It is | Do |

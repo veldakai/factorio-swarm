@@ -1,6 +1,6 @@
 ---
 name: gleba-ground
-version: 2
+version: 3
 description: "Load on Gleba or when packing for it: free soil for trees, landfill, where biochambers can stand, nutrients."
 applies: starter-base-60, builder
 ---
@@ -15,6 +15,8 @@ Read it with gleba-base.
 | Most ground round the soil is wetland; it carries a tree only as artificial yumako soil, which needs landfill | Landfill is the first import: 200 with the first cargo, and a landing pad request for it, so a ship drops it without anyone calling |
 | No 3x3 machine fits beside a biochamber standing in wetland without landfill | Check the ground before the first biochamber: leave a dry 3x3 beside it, one tile apart, for the machine that makes nutrients |
 | 50 stone make 1 landfill | Copper stromatolites give some stone when mined; stone ore is rare |
+
+Never overlap two towers' reach: no more fruit.
 
 ## Nutrients and fruit
 | Fact | Number |

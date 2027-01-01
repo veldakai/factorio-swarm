@@ -1,6 +1,6 @@
 ---
 name: gleba-eggs
-version: 4
+version: 5
 description: "Load on Gleba before any work on pentapod eggs: the seed, the egg hold, restarting from one egg, blackout restart, fuel and egg sink, egg requests, hatching."
 applies: starter-base-60, builder
 ---
@@ -75,6 +75,7 @@ In this order, each step read before the next:
 ## Fetching eggs
 - The 15 min run from the raft's death, on the ground too. Take them at once; if home is
   more than 8 min away by then, leave them: they hatch in the bag.
+- A small raft gives 1 to 3 eggs, a normal one 9.
 - Only a small raft with no strafer or stomper within 100 tiles. A medium strafer reaches
   28, a gun-turret 18: such a group needs tesla-turret (30, no resistance) or artillery.
 - rocket-launcher (range 36) from inside a ring of 3 to 4 gun-turret, shooting from about

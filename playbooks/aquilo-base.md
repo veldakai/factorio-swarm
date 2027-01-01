@@ -1,6 +1,6 @@
 ---
 name: aquilo-base
-version: 2
+version: 3
 description: "Load before packing for or working on Aquilo: kit list, heat rule, power core start order, ice, fuel, lithium, coolant, science, silo, black start."
 applies: starter-base-60, builder
 ---
@@ -51,17 +51,19 @@ electric-engine-unit, 100 pipe, plus 50 heat-pipe.
 Anything that freezes needs a heat-pipe or heat source on a tile directly beside it (4 sides).
 An underground pipe needs it at its two ends only.
 
-| Heat draw (kW) | pipe 1, belt 10, underground 50, inserter 30, pumpjack 50, tank 100, chemical or cryogenic plant 100, pipe-to-ground 150, roboport 300, long-handed or bulk inserter 50, steam-turbine 50, assembling-machine 100, recycler 100, rocket-silo 300 |
+| Heat draw (kW) | pipe 1, belt 10, underground 50, inserter 30, pumpjack 50, tank 100, chemical or cryogenic plant 100, pipe-to-ground 150, roboport 300, long-handed or bulk inserter 50, steam-turbine 50, assembling-machine 100, recycler 100, rocket-silo 300, pump 30, splitter 40, fast or express underground 100 or 150, gun or laser turret 50, oil-refinery 200, radar 300, beacon 400 |
 |-|-|
 | Never freezes | poles, chests, cargo-landing-pad, heating-tower, heat-pipe, heat-exchanger, solar-panel, accumulator, offshore-pump, burner-inserter |
 
 ## Power core, in this order
 1. heating-tower, heat-exchanger, steam-turbine, a chemical-plant on ice-melting, heat-pipes, all on
    concrete.
-2. 20 rocket-fuel into the tower (an empty core heats to about 500 degrees).
+2. 20 rocket-fuel into the tower: it heats tower, exchanger and 4 heat-pipe to 500 degrees, each
+   further pipe takes 2 more. Keep the core compact, and 20 rocket-fuel in a chest for a restart.
 3. 4 solar-panel run the melter. **The roboport stays unpowered until the turbine turns.**
 4. Tower fed by inserter from a plain chest, not a storage-chest; hold it while the core is above
    600 degrees (`wire` has no temperature condition: watch it).
+Robots here use 5 times the energy: short trips.
 Then roboport, construction-robot, mark icebergs, storage-chest that feeds the melter.
 
 ## Water and ice
@@ -82,25 +84,27 @@ Then roboport, construction-robot, mark icebergs, storage-chest that feeds the m
   cryogenic-plant. Crafting one (assembling-machine-1 can, your hands cannot) opens
   cryogenic-science-pack.
 - Brine outpost: pumpjack on lithium-brine, separation, chemical-plant on lithium (1
-  holmium-plate, 50 lithium-brine, 50 ammonia give 5 lithium), own heating-tower. About 13 a
-  minute. Keep 20 lithium for fluoroketone.
+  holmium-plate, 50 lithium-brine, 50 ammonia give 5 lithium), own heating-tower. One
+  plant makes 15 a minute. Keep 20 lithium for fluoroketone.
 - A burner-inserter on a furnace output never refuels itself.
 
 ## Fluorine and fluoroketone
 - pumpjack on the fluorine vent; build the plants there with their own tower, exchanger and
   turbine. Fluoroketone can be barrelled; fluorine and ammonia cannot.
-- fluoroketone and fluoroketone-cooling: read the recipe in the machine.
+- fluoroketone: 50 fluorine, 50 ammonia, 1 solid-fuel, 1 lithium give 50 hot in 10 s;
+  fluoroketone-cooling turns 10 hot into 10 cold in 5 s. Cool every hot output.
 - **Coolant gate:** the fluoroketone plant takes input only while cold fluoroketone is under
   100, or hot and cold lines fill and all stall. A pack uses 6 cold and returns 3 hot.
 
 ## Science
-cryogenic-science-pack in a cryogenic-plant: read the recipe in the machine. One plant with 6
-speed modules: about 6 to 13 a minute (old). The road needs about 5500 packs.
+cryogenic-science-pack, cryogenic-plant, 20 s: 3 ice, 1 lithium-plate, 6 cold fluoroketone give
+1 pack and 3 hot. One plant without modules: 6 a minute; 8 slots, productivity allowed. The road
+needs about 5500 packs, half that many in biolabs.
 
 Later: quantum-processor (electromagnetic-plant: 1 processing-unit, 1 tungsten-carbide, 1
 superconductor, 1 carbon-fiber, 2 lithium-plate, 10 cold fluoroketone). railgun-turret
 (cryogenic-plant: 100 quantum-processor, 50 superconductor, 30 tungsten-plate, 20 carbon-fiber,
-100 cold fluoroketone).
+100 cold fluoroketone). A quantum-processor craft returns 5 hot fluoroketone.
 
 ## Silo and imports
 - Silo on snow beside the base, a heat-pipe column; requester-chests 50 each of processing-unit,
