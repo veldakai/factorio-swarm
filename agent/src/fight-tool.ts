@@ -373,14 +373,7 @@ export function overResult(r: FightResult, target: { x: number; y: number }): Fi
 /** The tool; interrupted tells when a chat line is waiting. */
 export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'fight',
-  description:
-    'Defend a place against biters: walks towards x, y (from over 60 tiles off round the nests the map shows, refused when there is no way round) and shoots the nearest enemy (holding the shoot key, as a player does) while enemies are on screen, ' +
-    'closing in when they are out of range and stepping back when hurt (towards your turrets); gives up under a quarter of your health, earlier against many. ' +
-    'When what it sees is more than you can meet in the open (about 15 small biters or 2 medium with a submachine gun) it goes behind loaded gun turrets you have seen and shoots from there, or stays out of reach and says what is missing, in fell_back and advice. Use it at once when an ATTACK line or a player reports one. ' +
-    'From over 60 tiles off it looks at the place on the map first and every 10 s of the walk (not while damage arrives there), and ends ok without going when no enemy is there or the turrets there can beat them. ' +
-    'Not walked to: a place enough working turrets hold (ok, nobody is needed), and one a worm known to the team reaches. Without armour, hurt, or just back from a death you stand behind the turrets within ' + POST_WITHIN + ' tiles of the place; with none there you go to the place itself. ' +
-    `Needs a gun with firearm-magazine in its ammunition slot (4 iron plates each, craft by hand; take 5 or more); a gun holding fewer than 10 is loaded from your bag first. Ends when no enemy is on screen for 3 s, after max_seconds (at most ${MAX_FIGHT_SECONDS}; the walk from over 60 tiles off comes on top, up to ${APPROACH_MS / 1000} s; a result that says the place is still tiles away: call fight again; it does not walk you back: after a far fight use walk_to, which goes round the nests), or out of ammunition; a chat line stops it too. Ends ok as soon as the attack is over while you are on the way. ` +
-    'Returns ok, enemies_seen, enemies_left, health, magazines_left and what was destroyed.',
+  description: `Shoot biters attacking a place (use at once on an ATTACK line). Walks to x, y, shoots what is on screen, falls back behind your loaded gun turrets when outnumbered or hurt; with enough turrets there it does not go. Needs a gun and firearm-magazine. It does not clear nests (clear_nest, laser_strike, tank_nest). max_seconds 10 to ${MAX_FIGHT_SECONDS} for the fight, the walk comes on top; if still far, call again. It does not walk you back: use walk_to.`,
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'max_seconds'], // required: the registry has no optional parameters left
     properties: {

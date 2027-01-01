@@ -324,7 +324,7 @@ function changing(tool: Tool, kinds: string[]): Tool {
 }
 
 /** The reason every tool that changes or takes from a build carries. Required (the API allows few optional parameters); an empty string for your own things and natural ones. */
-const reasonProp = { type: 'string', description: "Why, in one short sentence, when a human or another agent built this or you place a part beside it: it is logged, and a change or placement is written to chat while a person is connected (lines within 20 s are grouped), so the others know (for example: it had no pole; the belt ran the wrong way; clearing the old smelter with you). Empty string for your own builds and for trees, rocks and ore." } as const;
+const reasonProp = { type: 'string', description: 'Only when changing what another player or agent built, or placing beside it: why, one sentence (logged and said in chat). Else "".' } as const;
 /** The tool with a required reason (an empty string is a valid one), handed to the hands for the duration of the call (agent/src/hands-guard.ts decides what it is worth). */
 export function withReason(tool: Tool): Tool {
   return {
@@ -662,11 +662,7 @@ const REACH_NOTE = ' A thing of ours known there is walked to from up to 800 til
 
 export const lookAt: Tool = {
   name: 'look_at',
-  description:
-    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, the module slots of a machine (how many, what is in them, how many are empty), how full a belt is there (on_belt: the items summed over about 5 tiles, fewer on a short belt or at its end, not the count on one tile, and what that sum says of fullness), what a drill drops on, the filter of an inserter or splitter, why an inserter stands (stands: its filter, an item its machine does not want, a condition, a full target), why robots do not fill a requester or buffer chest (unfilled_requests), the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid (of the recipe set, also while empty), the side of the machine, and pipe_tile, where a pipe joins it. ' +
-    'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
-    'If the thing is off screen and the map shows the place in sight now (radar, roboport, turret), it is read on the map, without walking ("seen_on_map"). Otherwise it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. It does not walk ' + NEAR_LOOK_TILES + ' tiles or more into or past a known nest or worm. Any point on the thing finds it.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
-    'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do. A waiting machine whose feed a foreign item blocks (in an inserter\'s hand, or where its belt ends), or that an inserter stands beside, gets "held_up": which item or inserter, where, and what to do.',
+  description: `Read one entity or ore tile by hovering it: status, health, contents, fuel, recipe and modules, belt fill, what a drill drops on, filters, why an inserter stands, pipe connections (with the pipe_tile to join). Give the exact position and name as look_around or find_on_map returned them; a guessed position gives "nothing there". Use open_entity only to see full window contents. It reads on the map when the place is in sight, else walks there (${LOOK_WALK_MAX_TILES} tiles, ${OWN_WALK_MAX_TILES} to a thing of ours), never into a nest's reach; "walked" and "now_at" say it did. A "power" or "held_up" field says what is wrong and what to do.`,
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
     const target = { name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } };
@@ -717,9 +713,7 @@ export const lookMap: Tool = {
 
 export const findOnMap: Tool = {
   name: 'find_on_map',
-  description:
-    'Search the map for where the team\'s own things of one name stand on the planet you are on (charted land only), as the factory search of the map does: the nearest first, each with its status if it has one, and how many there are in all. ' +
-    'The name must be the exact entity name, for example "nuclear-reactor", "artillery-turret" or "radar".',
+  description: `Find your team's buildings of one exact entity name on this planet (charted land): nearest first with status and total count. Use it instead of walking around to look. Example names: nuclear-reactor, artillery-turret, radar.`,
   input_schema: schema({
     name: { type: 'string', description: 'Exact entity name, for example "radar".' },
     limit: zeroWhenMissing({ type: 'integer', description: 'Most things to list, nearest first; 0 for 30. At most 100.' } as const),
@@ -925,9 +919,7 @@ async function wayOut(h: Hands, open: Opening[], target: { x: number; y: number 
 
 export const walkTo: Tool = {
   name: 'walk_to',
-  description:
-    'Walk to a world position by holding the movement keys, going around obstacles it can see, and round the nests your team knows. Takes a few seconds to a minute. From 250 tiles on use drive_to. ' +
-    'Returns your final position. It fails with a reason such as "stuck", "no path" or "timeout"; then look around and pick another route or target.',
+  description: `Walk to x, y, round obstacles and the nests your team knows (from 250 tiles on: drive_to). Most tools walk by themselves: do not walk first for insert_into, take_from, look_at, open_entity, place or build_plan. It refuses a destination in reach of a known nest or worm and says where to stand instead; on "no path" or "walled in" follow the advice or pick another target rather than repeating. tolerance: 3 or more when near is enough. Returns your final position.`,
   input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20) }, ['x', 'y']),
   run: async (h, i) => {
     const target = { x: i.x as number, y: i.y as number };
@@ -1019,16 +1011,7 @@ const chatOrDeath = (chat?: () => Promise<boolean>): NonNullable<Tool['watch']> 
 let gatherHinted = -Infinity;
 export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'gather',
-  description:
-    'Gather a number of one resource by hand in one call: finds the nearest ore tiles, trees or rocks on screen, walks to them, mines tile after tile, ' +
-    'and when nothing is in view opens the map to find a charted patch (ores) or a group of trees or rocks, or walks on to look for them. Hand mining is slow (about 30 ore a minute, much faster for wood). The time limit follows the amount (walking, plus 2 s an ore, plus a margin), at most 180 s: one call fits about 80 ore, coal or stone, and 500 wood, a far patch less. ' +
-    'For rock and ash-tree count is the number of rocks or trees, and gained says which items they gave: on Vulcanus rocks give iron-ore, copper-ore, stone and tungsten-ore, about 7 s each with the walking (some 25 in one call), an ash tree gives 2 carbon in about 2.5 s (it leaves out ashland-lichen-tree-flaming: mined, that leaves a fire that spreads and kills, so do not mine one yourself); elsewhere rocks give mostly stone, huge ones coal too. ' +
-    'For yumako-tree and jellystem (Gleba) count is the number of plants; a fully grown one gives 50 fruit. Young ones are left to grow: when only those are left it says so, and not_grown names the most grown of them with their percent. ' +
-    'On Vulcanus it takes nothing in the area of a living demolisher nor within 10 tiles of one, and walks round them. ' +
-    'Prefer it to repeated mine calls whenever you need more than a couple of items. Returns how many were gathered (as the inventory shows), the seconds used and the tiles mined. ' +
-    'When time runs out with part of the amount it still succeeds: gathered, missing and next say how to go on (call again for the rest). Fails with a reason such as "no iron-ore charted near here", "mining keeps failing" or nothing mined at all; it can stop a little after the limit. ' +
-    'It takes nothing near a known nest or worm, and walks to nothing over 100 tiles off: it answers where that is instead. ' +
-    'A count that hand mining cannot reach in max_seconds (2 s an ore, wood 4 a second) is refused with the largest that fits; after "no trees in view" asking for wood again nearby fails at once.',
+  description: `Hand-mine ore (iron-ore, copper-ore, coal, calcite), stone, wood, rocks or fruit plants; it finds them, walks and mines. Use it for a few dozen items; for more use drills. About 30 ore a minute, one call at most 180 s (about 80 ore or 500 wood). count is items, except rock, ash-tree, yumako-tree and jellystem, where it is rocks or plants (a ripe plant gives 50 fruit; unripe are left). Vulcanus has no wood: ash-tree gives carbon, rocks give iron, copper, stone, tungsten (never mine ashland-lichen-tree-flaming: it starts a fire that kills). It skips nests, worms, demolisher areas and targets over 100 tiles off (it says where they are). Partial result: call again.`,
   input_schema: schema({
     resource: { type: 'string', enum: [...GATHER_RESOURCES], description: 'What to gather: iron-ore, copper-ore, coal, stone, calcite, wood from trees, rock (big and huge rocks), ash-tree (the trees of Vulcanus, for carbon; there is no wood there), or yumako-tree or jellystem (the plants of Gleba, for yumako or jellynut).' },
     count: bounded({ type: 'integer', description: 'How many items to gather; for rock, ash-tree, yumako-tree and jellystem how many of them.' }, 1, 500),
@@ -1167,13 +1150,7 @@ function carried(r: ToolResult, carries: string): ToolResult {
 
 export const place: Tool = changing({
   name: 'place',
-  description:
-    'Build an item from your inventory at a world position: walks into reach, picks the item, closes windows and clicks the spot. ' +
-    'Things that face a way take "direction": a belt carries items that way, a mining drill drops on that side, a boiler puts its steam out that side, a pipe-to-ground opens on that side and runs underground the other way (the result says so and what it pairs with). Give "" for things that do not turn. An inserter takes "carries" instead, the way the item travels (it picks up behind and drops in front). The result says which way it ended up facing. ' +
-    'A floor item (landfill, artificial soil, overgrowth soil, foundation, concrete) is laid on the one tile at x, y (direction ""): the result\'s "tile" says what is there now, what was before and how many items it took, or why the tile there does not take it. ' +
-    'Returns the new entity once it is visible there; a mining drill also says where it drops ("drops_at": the tile a chest or furnace goes on). If your own character stands on the spot it steps aside and builds. ' +
-    'Fails with "item cannot be placed", "not in inventory" or "not placed: blocked by NAME at X, Y" (another player\'s character, a building, a tree); items lying on the ground do not block. ' +
-    'A machine that needs electricity (assembling machine, inserter, drill, lab) is hovered afterwards: with no power the first field "power" says why and what to do (the nearest pole and a spot for a new one).',
+  description: `Place one item from your bag at x, y (walks there). For two or more use build_plan. direction: where a belt carries, a drill drops, a boiler or pipe-to-ground opens; "" for things that do not turn. Inserters take carries (the way the item travels) and direction "". Floor items (landfill, soils, foundation, concrete) go on one tile. Fails when blocked (names the blocker) or not in the bag. Returns the entity as seen, drops_at for drills, and "power" with a pole spot if it has no power.`,
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y, direction: { ...direction, description: 'north, east, south or west; "" for a thing that does not turn and for an inserter.', enum: ['', ...DIRS] }, carries: { ...direction, description: 'Inserters only, required for them: the way the item travels.' } }, ['item', 'x', 'y', 'direction']),
   run: async (h, i) => {
     const off = /furnace$/.test(String(i.item)) ? await offTheDrawing(h, [{ x: i.x as number, y: i.y as number }]) : undefined;
@@ -1448,16 +1425,7 @@ function planShape(i: Record<string, unknown>): string | null {
 /** The build_plan tool; interrupted tells it when a chat line is waiting. */
 export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_plan',
-  description:
-    `Build a list of up to ${MAX_ENTRIES} entities in one call (a row of furnaces with inserters, belts and poles): much faster than one place call each. ` +
-    'You walk there and build from your bag: for a place in danger or far away inside a roboport\'s square use robot_build. ' +
-    'Checks everything first (names, free ground, items in your bag, entries overlapping each other) and starts only when all of it can be built, unless partial is true. ' +
-    `Then walks, clears up to ${MAX_CLEAR} trees and rocks, builds, sets recipes and checks each one. What already stands right is skipped and a wrong direction is turned, so call it again with the same list to finish a plan. ` +
-    'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: an entity with an even side sits on a whole number on that axis and one with an odd side on .5 (others are moved and listed in moved), e.g. relative to the anchor: burner drill (10,0) south, inserter (10.5,2.5) north, furnace (11,4). ' +
-    'An inserter is given with carries (the way the item travels), never direction. ' +
-    `A gun-turret is loaded from your bag and your gun's ammo slots (10 of a kind stay there) right after it is put down (${PER_TURRET} magazines, at least ${LEAST}; loaded names each one), and only as many are built as the magazines load (turrets says so). Robots building a turret ghost load nothing. ` +
-    'Returns inserters (from what to what each moves) and inserters_probably_wrong (turn those with rotate), belt_gaps (a tile missing between a standing belt and yours), placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack), warnings (poles too far apart to join) and move_by (a nearby shift of the whole plan that fits). A belt entry that would cut a belt machines live on, or join other items into one, is first only told; the same call again builds. ' +
-    'A belt that would feed a standing belt by accident is refused unless join is true; fed_by names standing belts that run into the plan.',
+  description: `Build up to ${MAX_ENTRIES} entities by hand from your bag in one call (machines with inserters, belts, poles); use it instead of repeated place calls. Far away or in danger, inside a roboport's construction square: robot_build. It starts only if everything can be built (names, free ground, bag, no overlaps), unless partial. It walks there, clears up to ${MAX_CLEAR} trees and rocks, builds and sets recipes. Call it again with the same list to finish or repair: what stands right is skipped, a wrong direction is turned; nothing standing is replaced. Positions are entity centres in tiles (x east, y south, added to the anchor): even-sized sides sit on whole numbers, odd on .5; others are moved (listed in moved). Inserters take carries, never direction. Gun turrets are loaded from your bag (${PER_TURRET} magazines each, at least ${LEAST}; 10 stay in your gun), and only as many are built as you can load. A belt that would feed a standing belt needs join true; a belt that would cut or mix a line in use is only reported the first time, the same call again builds it. Returns placed, failed (with reasons), missing, warnings, inserters_probably_wrong (turn with rotate), belt_gaps and move_by (a shift of the whole plan that fits).`,
   input_schema: schema({
     entities: loose({
       type: 'array', description: 'What to build, for example {"name": "stone-furnace", "x": 10, "y": 4} or {"name": "transport-belt", "x": 12.5, "y": 4.5, "direction": "south"}.',
@@ -1579,11 +1547,7 @@ const failedOut = (list: { name: string; position: { x: number; y: number }; rea
 /** The route_belt tool: a belt that finds its own way. */
 export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'route_belt',
-  description:
-    `Lay a belt from one tile to another that finds its own way over charted land (up to ${MAX_RUN} tiles, long_belt for more): few turns, round water, cliffs, buildings, trees and ore patches (drills go there), and with undergrounds true under a belt, pipe or other gap of up to 4 tiles. ` +
-    'Looks at the land on the map, chooses the path, checks your bag for all of it, then builds and reads every tile back. Use lay_belt for a short straight run on open ground. ' +
-    'Both end tiles must be free, and it feeds no standing belt: with join true the last belt may face one and feed it from the side or from behind (the result says which, in joined). With dry_run true it only says the length, what it needs and what is missing. ' +
-    'Call it again with the same ends to finish or repair a run. Returns tiles, turns, needs, placed, end (the last tile and the way it faces). Fails with "the last tile X,Y is taken", "no way for a belt" or "the bag is short of". A join that would put other items on a line machines live on is first only told; the same call again does it.',
+  description: `Lay one belt up to ${MAX_RUN} tiles that finds its own way round water, cliffs, buildings, trees and ore, with undergrounds if undergrounds is true; use it for any belt that is not a short straight row (that: lay_belt or build_plan). Beyond ${MAX_RUN}: long_belt. Both end tiles free; join true lets the last tile feed the standing belt it faces (a join that mixes items is reported first, the same call again does it). dry_run true: length, needs, missing. The same call finishes or repairs.`,
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first belt tile.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
     to_x: { type: 'number', description: 'World x of the last belt tile.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
@@ -1615,13 +1579,7 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
 /** The long_belt tool: a belt over a long way, laid in legs. */
 export const longBeltTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'long_belt',
-  description:
-    `Lay one belt over a long way (100 to ${LONG_MAX} tiles), for example coal from a far field to the base, so nobody carries it. Items travel from the first tile to the last. It finds the way over charted land: round lakes, cliffs, buildings, ore and the nests you or the team have seen (64 tiles off, less only when nothing else goes: keeps_off_nests says how far; one that comes in sight on the way is gone round then), under rivers and belts of up to 4 tiles with underground belts. No part or end may lie within ${SPAWNER_TILES} tiles of a nest, or within a worm\'s range plus ${WORM_MARGIN} (35 tiles from a small worm, 48 from a big one). ` +
-    `1. Call it with dry_run true, from anywhere: it says tiles, needs, missing in your bag, crossings, nests near the way, minutes of building and next_tile. 2. Put belts and underground belts into the bag, all or a part, and go near next_tile (drive_to). 3. Call it with dry_run false: it walks along and lays for up to ${LONG_SECONDS / 60} minutes a call, as far as the bag reaches. 4. Call it again with the very same ends until finished is true. ` +
-    'It looks at what stands each time, so any agent can go on, also after a death, and the same call on a finished belt checks every tile and mends gaps. It starts only with half your health, a gun and ' + LEAST_MAGAZINES + ' magazines (' + MEND_MAGAZINES + ' to mend one the team was told is broken). When enemies come near it stops, goes back along the belt until nothing follows, and says so; the next call says where they were seen. ' +
-    'Both end tiles must be free of other things; a belt that already ends just before the first tile feeds it. With join true the last belt may feed the standing belt it faces. ' +
-    'Two agents share a long way as two runs: the first ends on a middle tile with join true and end_direction towards the tile after it, the second begins on that tile. ' +
-    'Returns finished, parts_standing, parts_left, reached (the belt runs without a gap from the first tile to here), missing and next (what to do). Fails with "is not on the map yet" and the place to go to, "the bag is empty of", "stopped: 3 enemies" or "no way for a belt".',
+  description: `Lay one belt 100 to ${LONG_MAX} tiles (ore or coal from a far field), items travelling from the first tile to the last, over charted land, round water, cliffs, buildings, ore and the nests you or the team have seen (64 tiles off, less only when nothing else goes: keeps_off_nests says how far), under rivers and belts of up to 4 tiles. Shorter: route_belt. No part or end within ${SPAWNER_TILES} tiles of a nest, or within a worm's range plus ${WORM_MARGIN} (small worm 35, big 48); both ends free (a belt ending just before the first tile feeds it). Steps: (1) dry_run true from anywhere: tiles, needs, missing, next_tile; (2) carry belts and underground belts, all or part, to near next_tile (drive_to); (3) dry_run false: lays for up to ${LONG_SECONDS / 60} minutes; (4) repeat the very same ends until finished (any agent may continue; on a finished belt it checks and mends gaps). Laying needs half health, a gun and ${LEAST_MAGAZINES} magazines (${MEND_MAGAZINES} to mend a belt reported broken); it backs off from enemies. join true lets the last tile feed the standing belt it faces. Two agents share a way as two runs: the first ends on a middle tile with join true and end_direction towards the next tile, the second begins on that tile. Returns finished, parts_left, reached, missing, next.`,
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first belt tile, where the items get on.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
     to_x: { type: 'number', description: 'World x of the last belt tile.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
@@ -1682,12 +1640,7 @@ function samePipeRefusal(agent: object, i: Record<string, unknown>, r: { ok: boo
 /** The route_pipe tool: a pipe that finds its own way. */
 export const routePipeTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'route_pipe',
-  description:
-    `Lay a pipe for water, oil or another fluid from one tile to another over charted land (up to ${PIPE_MAX_RUN} tiles). It goes mostly underground with pipe-to-ground pairs, passes under belts, buildings and other fluids\' pipes, goes round what it cannot pass, and lays no plain pipe beside anything with a fluid box except at the two ends; a plain pipe on an end tile is joined only when it is a lone stub (empty or of the same fluid, beside no other pipe or tank and at most one machine port for that fluid), or, with fluid named, part of a line of that fluid. ` +
-    'The ends are the free tiles beside the fluid connections: look_at the pumpjack or machine, fluid_connections gives each pipe_tile with its way in or out and its fluid. ' +
-    'With dry_run true it only says needs (pipe, pipe-to-ground), tunnels (the pairs it would place), missing in your bag and the iron plates. Call it again with the same ends to finish or repair a run. ' +
-    'With fluid (a fluid name) the line is for that fluid: standing pipes, pipe-to-ground, tanks and machine ports holding or set to it, and dry pipes that feed a machine of it and nothing else, may be tapped, passed beside and ended on, and a line joined to such a port is extended; every other fluid stays foreign. ' +
-    'Returns from_end and to_end: what each end joined and the fluid in the pipe; an empty joined means that end tile is beside no connection. Fails with "the last tile X,Y is taken" or "no way for a pipe", each naming what stands in the way (often with one next call: follow it, and never pick up pipes of a standing line to make room), or "the bag is short of".',
+  description: `Lay a pipe between two tiles (up to ${PIPE_MAX_RUN}), mostly underground, passing under belts, buildings and other fluids. The ends are the free tiles beside fluid connections: take pipe_tile from look_at of the machine or pumpjack. fluid names what the line carries, so it may join standing pipes, tanks and ports of that fluid ("" = join nothing but lone pipe stubs). dry_run true: needs, missing. The same call finishes or repairs a run. A refusal names what blocks and often the next call; never pick up a standing line to make room. Returns what each end joined.`,
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first pipe tile.' }, from_y: { type: 'number', description: 'World y of it.' },
     to_x: { type: 'number', description: 'World x of the last pipe tile.' }, to_y: { type: 'number', description: 'World y of it.' },
@@ -1726,15 +1679,7 @@ async function moveEmpty(h: Hands, i: Record<string, unknown>, ctx?: ToolContext
 /** The build_mine tool: big or electric drills along belts on an ore patch. */
 export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_mine',
-  description:
-    `Build a mine of ${MINE_MIN} to ${MINE_MAX} electric mining drills, or of the big mining drills that replace them, on an ore patch: belts across it with drills on both sides, small poles that power them (medium ones when your bag has no small ones and cannot make them), and one output belt (both lanes) to route_belt on from. ` +
-    'Give the ore, a point on the patch and the side the output leaves to. It hovers a few ore tiles to read their amounts, takes the richest rows first, leaves out rows that would run dry within 30 minutes and places that would also mine another ore, and clears trees and rocks in the way. ' +
-    `Big mining drills first: made in a foundry on Vulcanus, one brings as much as five electric ones and uses up half the ore. drills always counts electric ones: ${bigFor(15)} big ones are built for 15. drill "auto" takes big ones when your bag holds enough for this mine, else electric ones, and big_drills_missing says how many to fetch. ` +
-    'drills is the number of NEW drills: drills that stand on the patch already are not counted. Only the same call again, with the same arguments, counts its own drills and completes a half-built mine. ' +
-    'Ask first with dry_run true: needs (all parts), missing (what your bag lacks: nothing is built then), output (the last belt tile and the way it runs), ore_per_minute, and ore_total with estimated_hours (estimated from the hovered tiles). drills_placed and drills_already_there say what happened. ' +
-    'After building it walks past the drills and returns drills_by_status, wrong (each drill that does not work, where it drops, the nearest pole when it has no power) and output_lanes. ' +
-    'It does not connect power: join its poles to the electric network, then route_belt the output, then turrets. ' +
-    'With move_empty true it moves drills instead (electric or big): those near x, y that show no minable resources go to the nearest rich ground of the same field, joined to the belt they fed, with power. dry_run lists each new place with minutes_of_ore; with no place left on the field it names next_field and the nests on the way.',
+  description: `Build a mine of ${MINE_MIN} to ${MINE_MAX} drills on an ore patch with belts, poles and one output belt. Give ore, a point ON the patch (from look_map) and output_side. dry_run true first: needs, missing (nothing is built while parts are missing), output tile, ore per minute, hours of ore. drills counts electric drills and only NEW ones (a big drill counts as 5, so 15 builds ${bigFor(15)}; auto takes big drills when your bag holds enough). Places that would also mine another ore are left out. It does not connect power: join its poles to the network, then route_belt the output. The same call with the same arguments completes a half-built mine. move_empty true instead moves drills near x, y that have no ore left to fresh ground. Returns placed, drills_by_status, wrong.`,
   input_schema: schema({
     ore: { type: 'string', description: 'Ore name, for example "iron-ore".' },
     x: { type: 'number', description: 'World x of a point on the patch (its centroid).' }, y: { type: 'number', description: 'World y of it.' },
@@ -1983,11 +1928,7 @@ export const setupPower: Tool = changing({
 /** The upgrade tool: rig/src/routines/upgrade.ts, then the memory learns what stands now. interrupted ends it for a chat line. */
 export const upgradeTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'upgrade',
-  description:
-    'Swap standing machines, belts, furnaces or inserters for a better kind where they stand, as a player does by clicking the better one on the old: recipe, direction, contents and connections stay, the old ones come back to your bag. ' +
-    'A faster transport-belt (name transport-belt or empty) takes the undergrounds and splitters of the line with it, each from your bag; slower_left names what slower pieces still stand in the line, and ok is false when undergrounds or splitters were short. ' +
-    'Much faster than taking down and building again, and it gives more on the same ground (assembling-machine-2 over -1, steel-furnace over stone-furnace, fast belts, underground and splitter, fast-inserter). ' +
-    `Name the places with at, or an area; walks along and checks each one. Up to ${MAX_UPGRADES} a call. Returns swapped, not (each with why) and missing (need and have in your bag; it swaps as many as you carry). Stopped by a chat line, or by an attack that is over: call it again for the rest.`,
+  description: `Replace standing belts, inserters, furnaces or machines with a better kind from your bag (fast-inserter, steel-furnace, assembling-machine-2, fast belts), keeping recipe, direction, contents and connections. Give at (list of "x,y") or area; name limits to one old kind. A faster belt takes the line's undergrounds and splitters along (slower_left names what stays). Up to ${MAX_UPGRADES} a call; dry_run true: what would swap and what the bag lacks. Returns swapped, not (why), missing.`,
   input_schema: schema({
     with: { type: 'string', description: 'The better item, from your bag, for example "assembling-machine-2".' },
     at: { type: 'array', items: { type: 'string' }, description: 'Positions of the old ones, each "x,y". Empty list when area is given.' },
@@ -2290,12 +2231,7 @@ const noZeroCount = (tool: Tool): Tool => ({ ...tool, run: (h, i, ctx) => { cons
 
 export const insertInto: Tool = changing({
   name: 'insert_into',
-  description:
-    'Put items from your inventory into a chest, a machine or a standing locomotive (its fuel; either end of a train, one a call) with the fewest clicks (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). Ask once with the whole number, never in portions. No count (or 0): all that fits. ' +
-    'A count is about that many: a stack or half a stack is one click, an odd number may come out up to 20 percent less or half a stack more, and moved and requested say how many; exact true gives just that many and is slow, only when it matters. Counts below 10, modules, robots and packs for a lab are never more than asked anyway (a lab takes at most 50 one by one). A machine whose module slots are full of other modules refuses and names the pick_from_slot calls (role modules, by slot) that empty them; one that already has the module answers moved 0. ' +
-    'Several machines or chests of the same kind: the first by x and y, the others in also, one call; each gets count, or without a count an even share. Prefer it over put_in_slot unless a particular slot matters. ' +
-    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. A better kind (piercing-rounds-magazine) changes out the old one; a turret with a better kind than you give is left alone, unless it holds fewer than 3 and you carry at most 4 of its kind and 5 or more of yours: then yours goes in. For a gun turret count is about what it holds afterwards: only what is missing goes in, a full one gets nothing. Several turrets: name the first by x and y and the others in also, one call: too few magazines are shared evenly, and with an enemy within 40 tiles each gets only 10 at first. ' +
-    'Magazines you craft or take may sit in your weapon\'s ammo slots (look_inventory shows them as ammo_slot): insert_into moves them to the bag when it needs them; the gun in your hand is filled to 10 first and keeps them whatever the count, so it may hand out less; "kept" says what stayed.' + REACH_NOTE,
+  description: `Put items from your bag into chests, machines, turrets or a standing locomotive (as fuel); it walks there itself (${WALK_FIRST_MAX_TILES} tiles, ${OWN_WALK_MAX_TILES} to a thing of ours), so no walk_to first. A result with walked has your new position in now_at. Ask once for the whole number; 0 = all that fits. Counts are approximate (whole stacks and halves, up to 20 percent less or half a stack more) unless exact true; below 10, modules, robots and lab packs are never exceeded. Several of one kind: the first in x, y, the rest in also; each gets count, or an equal share. Gun turrets: always give count (10 is usual); it means what the turret holds afterwards, and better ammunition replaces worse. Science packs go into a lab the same way. A machine with other modules refuses and names the pick_from_slot calls. Returns moved, what the target holds, and walked/now_at.`,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'About how many, for each machine; 0 or omitted: all that fits (a gun turret: always give a count).' }, 0, 10000), exact: { type: 'boolean', description: 'false mostly; true: just that many, slower.' }, also: { type: 'array', items: { type: 'string' }, description: 'Further ones of the same kind to fill in the same call, each written x,y (gun turrets: with a count). An empty list for one.' } }, ['name', 'x', 'y', 'item', 'exact', 'also']), // exact is required, as the optional parameters of all tools are spent
   async run(h, i) {
     const also = alsoSpots(i);
@@ -2316,9 +2252,7 @@ export const insertInto: Tool = changing({
 
 export const takeFrom: Tool = changing({
   name: 'take_from',
-  description:
-    'Take the output or contents of a chest, machine or body of a dead player (character-corpse: count 0 and no item takes all of it at once) into your inventory with the fast clicks (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before). Needs an empty hand. Returns what you gained. ' +
-    'count says about how many you want, asked once for the whole number; 0 takes all of it. A stack or half a stack is one click; an odd number may come out up to 20 percent less or half a stack more, and the answer says so; exact true gives just that many and is slower, only when it matters (counts below 10, modules and robots are exact anyway). Prefer it to collect furnace or assembler output or empty a chest.' + REACH_NOTE,
+  description: `Take items from a chest, machine output or a dead player's body (character-corpse with count 0 and no item takes everything) into your bag; walks there itself as insert_into does. count 0 = all; counts are rounded as for insert_into unless exact true. Empty hand needed. Returns what you gained and what is left.`,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there (with a count: only when it holds one kind of item).' }, count: bounded({ type: 'integer', description: 'About how many to take; 0 for all.' }, 0, 100000), exact: { type: 'boolean', description: 'false mostly; true: just that many, slower.' } }, ['name', 'x', 'y', 'count', 'exact']),
   async run(h, i) {
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
@@ -2378,13 +2312,7 @@ export const lookTechnologies: Tool = {
 
 export const startResearch: Tool = changing({
   name: 'start_research',
-  description:
-    'Start researching technologies, or add them to the end of the research queue when one is already running: opens the research screen (T) once, and for each ' +
-    'name in the order given searches it, clicks it and Start research, then closes the screen. Prerequisites that are not researched or queued are queued before the technology, so naming a far one (rocket-silo) queues the way to it. ' +
-    'Queue several at once so that the labs never stand still. remove: ["name"] takes queued technologies out (the current one too, and what needs them; progress is kept); give names [] to only remove. first: true moves the named ones and what they need ahead of the rest of the queue (research progress is kept). Research only advances while a powered lab holds the packs it needs (see feed_lab). ' +
-    'The queue holds 7: of a way that does not fit, the first steps are queued and the rest named. With first: true a full queue loses its last entries to make room; the answer lists them in "removed" (their progress is kept). Fails with "unknown technology", "already researched", "researched by an action, not by labs: ...", "prerequisites not researched: ..." (one finished by an action), "... needs X, which nobody makes" or "too little of it is at hand" (a science pack not seen made or used in the last hour, nor in a lab in the last 30 minutes, nor made earlier in this game, and fewer than 50 in the chests and labs the team has seen on any planet, nor enough stocked by the labs: nothing of that way is queued; an agent on the planet with the labs can try, or open a lab that holds it with open_entity and call again) or "technology was not queued"; the other names are still queued, and the answer says what the queue holds. ' +
-    'A pack stocked by the labs counts too. Read "notes": they say when no lab gets a pack and which chest_request to make; such a technology is not put ahead of the running research. ' +
-    'Technologies a human ordered stay ahead unless the order is yours. When labs stand still for want of a pack, a technology that has its packs is put first by itself and yours comes back later; "note" says which packs yours lacks.',
+  description: `Queue technologies (prerequisites are added before them) on the research screen. It REFUSES a technology whose science pack is not at hand: each pack must have been made or used in the last hour or earlier in this game, been in a lab in the last 30 minutes, or be stocked (50 or more); a pack stocked by the labs counts too. Check look_production or look_technologies first. names in research order; first true puts them ahead of the queue (progress is kept, technologies a human ordered stay first); remove takes entries out, names [] only removes. The queue holds 7. Returns the queue, removed and "notes" (which packs no lab gets and which chest_request to make).`,
   input_schema: schema({ names: { type: 'array', items: { type: 'string' }, description: 'Technology names in the order to research them, for example ["automation", "lamp"].' }, first: { type: 'boolean', description: 'Put these before the other queued technologies. false to add at the end.' }, remove: zeroWhenMissing({ type: 'array', items: { type: 'string' }, description: 'Technology names to take out of the queue, before names are added. An empty list for none.' }) }),
   nearOnly: true, // a call for an attack far away does not end it: it takes seconds and the labs wait for it
   deadlineSeconds: () => 90,
@@ -2498,22 +2426,7 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
   let craftWait: { item: string; at: number } | undefined; // the last wait for an own craft that was cut short
   return {
     name: 'wait_until',
-    description:
-      'Wait for something, up to max_seconds, instead of standing still: the game runs in real time (60 ticks a second) and while you wait the game code does safe work with your hands ' +
-      '(fuel round when due, a watch round, taking plates out of full furnaces, hand-mining what your open goals lack when a patch is near, queueing crafts, walking toward your machines), ' +
-      'looks at what you wait for between its steps (hovers the machine, opens the inventory) and ends the wait the moment it holds. Say what you wait for: ' +
-      'until "items": at least count of item (what) in "inventory" or in a machine or chest (where, written name@x,y); ' +
-      'until "status": the machine (where) shows the status (what), for example working or full_output; ' +
-      'until "research": the technology (what) is researched; ' +
-      'until "platform": your space platform (what, its name) stands over the planet (where, for example vulcanus): max_seconds is for its start, while it flies the wait goes on until it is there; one that is paused or has no plan is named, with who can start it; ' +
-      'until "request": the chest (where, name@x,y; what: one item, or empty for all) holds what it requests, or the hub of the platform (what, its name; where empty) does; ' +
-      'until "rocket": the rocket silo (where, name@x,y) is idle again, making parts for the next rocket; ' +
-      'for request and rocket you only watch: the window is opened every 15 s and no other work is done. ' +
-      `until "seconds": only time passing, the last resort, at most ${SECONDS_WAIT_S} s (what and where are empty, count 0). ` +
-      'A wait on seconds or research ends at once, naming the job and its first step, while there is other work you can do: do that job. ' +
-      'Crafting goes on while you walk and work, so do not stand waiting for it; rebuild_losses crafts what it needs itself. ' +
-      'It stays still while a window is open or your hand holds an item, so close windows first. Returns two lines: how the wait ended, and what was done meanwhile. ' +
-      'When the machine you wait on cannot reach the condition for a reason visible now (no power, not connected to a pole, no fuel, no recipe, full output) the wait ends at once with "blocked" saying why and what to do; a wait that runs out says the machine\'s status at the end.',
+    description: `Wait for a condition, up to max_seconds, while the game code does safe chores for you (fuel round, emptying furnaces, crafting queue, hand-mining, walking towards your machines). Use it only when nothing else is useful: waits on seconds or research end at once while other work is open. It ends as soon as the condition holds, or with "blocked" and the reason (no power, fuel, recipe, output full). until: items (count of what in "inventory" or name@x,y), status (machine name@x,y shows what), research (technology), platform (ship what arrives at planet where; waits the whole flight), request (chest or hub has its requests), rocket (silo idle again), seconds (last resort, ${SECONDS_WAIT_S} at most). Close windows and empty your hand first. Returns how it ended and what was done.`,
     input_schema: schema({
       until: { type: 'string', description: 'What kind of thing you wait for.', enum: ['items', 'status', 'research', 'platform', 'request', 'rocket', 'seconds'] },
       what: { type: 'string', description: 'The item (iron-plate), the status (working), the technology (automation) or the name of the platform to wait for; for request the item (chest) or the platform (hub). Empty for seconds and rocket.' },
@@ -2571,11 +2484,7 @@ export const FINISH_TOOL = 'finish_task';
 
 export const finishTask: Tool = {
   name: FINISH_TOOL,
-  description:
-    'End your task and say how it went. status "done": you believe the goal is met (the run still checks it against what you looked at, so look first). ' +
-    'status "blocked": this goal cannot be reached now; the reason says what stops you and what you tried. Having done something else first (a wish of a player, fuel) is no block: go on with the goal. ' +
-    'status "goes_on": not finished, but nothing stops you. ' +
-    'The task stops at once, so call it alone, last.',
+  description: `End your task; call it alone, last. status done: the goal is met and you looked at it (it is checked). blocked: it cannot be reached now; reason says what stops you and what you tried, waits_for the ONE thing missing. A player's side wish or fuel is no block: go on with the goal. goes_on: unfinished and nothing stops you.`,
   input_schema: schema({
     status: { type: 'string', description: 'done, blocked or goes_on.', enum: ['done', 'blocked', 'goes_on'] },
     reason: { type: 'string', description: 'One or two sentences: what you did and saw, or what stops you.' },

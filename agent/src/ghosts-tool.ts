@@ -110,13 +110,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       };
     },
     name: 'build_ghosts',
-    description:
-      'Build what a player planned as ghosts (see-through entities; look_around lists them under ghosts), exactly as drawn: belts, inserters, poles, machines. Use it when somebody asks to finish or build the ghosts at a place. ' +
-      `Give a place on or near them: it takes the ghosts within ${GHOST_RADIUS} tiles, nearest to you first, up to ${MAX_ENTRIES} a call, walks along and builds as many as your bag holds. Call it again until ghosts_left is 0. ` +
-      'For a big plan of several equal parts give the area of one part ("x1, y1, x2, y2"): needs, short_of and ghosts_left then count that part only, and one part stands and works before the next is begun. ' +
-      'A ghost the team left unbuilt is skipped for an hour; one at a nest, or where one of the team was killed or things were just lost, is left alone and the others are built: left_alone says how many, where and why. The call again with just that place builds them too. ' +
-      'Ghosts with enemies or hits near them now, or where one of the team was killed in the last 10 minutes, wait whatever you call: not_now says why, where to stand and when to call again. ' +
-      'dry_run true only counts: ghosts by name, needs and what your bag is short of, so craft or fetch that first (a transport belt: craft 2 from 1 gear and 1 plate). Returns placed, short_of, ghosts_left, failed.',
+    description: `Build, from your bag by hand, ghosts that stand on the map (drawn by a player, a layout or after damage). x, y near them: it takes up to ${MAX_ENTRIES} within ${GHOST_RADIUS} tiles; area "x1, y1, x2, y2" limits it to one part. Call until ghosts_left is 0. dry_run true: needs and short_of, fetch those first. Ghosts where things were recently destroyed are left alone or wait (left_alone, not_now say why; calling with that place builds the left ones).`,
     input_schema: {
       type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run', 'area'],
       properties: { x: { type: 'number', description: 'World x of a place on or near the ghosts.' }, y: { type: 'number', description: 'World y of it.' }, dry_run: { type: 'boolean', description: 'true: only count and say what is missing.' },

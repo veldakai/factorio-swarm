@@ -89,10 +89,7 @@ function higherWaits(res: Answer, stops: ShipSeen['stops'], item: string, count:
 
 export const shipRequestTool = (run: typeof shipRequest = shipRequest, checks: Checks = CHECKS, wait: typeof shipWait = shipWait): Tool => ({
   name: 'ship_request',
-  description:
-    'Set a standing request of a space platform\'s hub, from the ground: whenever the platform stands over the planet "from" and its hub holds less than count, robots load a rocket in the silo there and it starts by itself. No cargo is carried by hand and no launch_rocket is needed. ' +
-    'Set it once. Removing a request (count 0) or moving it also takes the waits for that item out of the stops of the planet it came from (the ship pauses for it): the answer\'s "waits" shows every stop as it reads then; report a removal only from that. Waits for magazines, thruster fluids and times are never taken out, and a lowered count does not lower a wait: the answer says STILL WAITS. It needs a silo with silo_auto on, a roboport with logistic robots beside it and the item in provider chests there; the answer names what is missing. ' +
-    'A rocket takes a full ton (500 coal, 1000 iron-plate, or several requests from that planet together), also when less is missing, and the hub needs free slots for it; when the chests hold less it starts from smallest_load on. Empty item: only look at all requests.',
+  description: `Keep a space platform supplied automatically: whenever it is over planet "from" with less than count of item, a silo there (silo_auto on, logistic robots, item in provider chests) launches it. Set once; count 0 removes (that, like move, also takes that item's waits out of the flight plan: read "waits" before reporting). platform: exact name, empty only with one platform; item "" only lists requests. A rocket carries a full ton and needs free hub slots; smallest_load (0 = a third) lets it fly with less.`,
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'item', 'count', 'from', 'smallest_load', 'move'],
     properties: {

@@ -30,12 +30,7 @@ const waitOf = (v: unknown): number => Math.min(Math.max(Number(v) || 0, 0), MAX
 /** The tool; watch stops it for a chat line or a death. */
 export const rocketTool = (watch: NonNullable<Tool['watch']>, launch: typeof launchRocket = launchRocket): Tool => ({
   name: 'launch_rocket',
-  description:
-    'Launch a rocket from a standing rocket-silo. Opens it (dry_run from where you stand, on the map; else it walks there) and says first whether a finished rocket stands there and what is in it ("ready: launch now"), then the parts made for the next one, what is missing, and your space platforms. ' +
-    'First call it with dry_run true: it changes nothing and says the next step. With dry_run false it puts in the processing-unit, low-density-structure and rocket-fuel your bag holds (one of each a part), loads the cargo and launches the rocket if it is ready. ' +
-    `target "${NEW_PLATFORM}": a new space platform; the cargo is one ${STARTER_PACK} from your bag, by itself. target a platform's name (as dry_run lists it): the cargo goes to that platform, several kinds in one rocket if you like; one rocket lifts one ton, and dry_run says the weight of your list. ` +
-    `A rocket still in work: with wait_seconds you stand by at the silo, it is launched the moment it is up, and an attack, a chat line or a new order ends the wait; when it takes longer than that, or with 0, it returns "assembling, come back in about N minutes" (from the pace of the last minutes) and which part it waits for: that is no failure, do other work and call again with the same inputs, it goes on. ` +
-    'Else it returns once the platform exists or the rocket has left. When something is missing it launches nothing and says what to bring (or to wait, when inserters feed the silo).',
+  description: `Load and launch a rocket from your silo by hand. For standing supply of a ship use ship_request with silo_auto instead. dry_run true first: rocket state, parts missing, platforms, weight of your cargo list; it changes nothing. One rocket lifts 1 t; an item heavier than that cannot fly. target "new" creates a platform from a space-platform-starter-pack; else the exact platform name, cargo = items from your bag. dry_run false puts in your processing-unit, low-density-structure and rocket-fuel, loads cargo and launches if ready; else, after up to wait_seconds at the silo, it returns "assembling, come back in about N minutes" (not a failure): call again with the same inputs.`,
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'target', 'cargo', 'count', 'dry_run', 'wait_seconds'], // required: the budget of optional parameters is spent
     properties: {
