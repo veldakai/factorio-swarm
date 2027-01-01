@@ -3,7 +3,7 @@
 import type { Bridge, Reply, Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import { readAreaStatus } from './area-status.ts';
-import { BLOCK, readBlock, readNames } from './wayfind.ts';
+import { BLOCK, readBlock, readRing as readWallRing } from './wayfind.ts';
 import * as build from './build.ts';
 import { powerFeeds } from './power-feed.ts';
 import { pipeEnd, PIPES, WHAT } from './routines/pipe-route.ts';
@@ -259,7 +259,7 @@ export const READS: SenseRead[] = [
   read('shore.ts', 'nearestUncharted', (s) => nearestUncharted(hands(s), s.pos, 320)),
   read('soil.ts', 'readSoil', (s) => readSoil(hands(s), s.box), () => 'soil and agricultural towers near, if any (Gleba)'),
   read('wayfind.ts', 'readBlock', (s) => readBlock(s.b, s.player)(Math.floor(s.pos.x / BLOCK), Math.floor(s.pos.y / BLOCK))),
-  read('wayfind.ts', 'readNames', (s) => readNames(s.b, s.player, [s.pos])),
+  read('wayfind.ts', 'readRing', (s) => readWallRing(s.b, s.player, [s.pos, s.machine?.position ?? s.pos]), no('machine')),
   read('drive.ts', 'readVehicle', async (s) => (await readVehicle(s.b, s.player)) ?? 'on foot', () => 'sitting in a vehicle only'),
   read('drive.ts', 'parkedNear', (s) => parkedNear(s.b, s.player, 50), () => 'a parked car, if any'),
   read('drive.ts', 'peopleNear', (s) => peopleNear(s.b, s.player, 200), () => 'other people in sight, if any'),
