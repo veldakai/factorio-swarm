@@ -2526,3 +2526,17 @@
 {"at":"2027-01-01T13:39:32.038Z","item":"effort-setting","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"effort settings file for game agents' models"}
 {"at":"2027-01-01T13:42:02.415Z","item":"fulgora-surplus","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"lab proof of wired destroyer pair, then scrap layout"}
 {"at":"2027-01-01T13:44:18.193Z","item":"aquilo-ship","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"aquilo-ship layout from the flown old design"}
+{"at":"2027-01-01T14:34:01.725Z","item":"fulgora-surplus","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"settings test and Fulgora playbook"}
+{"at":"2027-01-01T14:34:01.795Z","item":"wait-for-event","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing repeat-refusal rule: next-step test failure and unchanged: resetting the count"}
+{"at":"2027-01-01T14:34:02.557Z","item":"knowledge-into-playbooks","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"planet playbooks from research digests"}
+{"at":"2027-01-01T14:34:03.630Z","item":"knowledge-into-playbooks","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"space digests into ship-flight, rocket-and-platform, road-to-the-edge"}
+{"at":"2027-01-01T14:35:40.062Z","item":"effort-setting","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewed cca16f8f: accept with fixes (stale effort on mid-task model switch)"}
+{"at":"2027-01-01T14:37:26.894Z","item":"knowledge-into-playbooks","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"part nauvis: digest rules into nine playbooks, checked against game data"}
+{"at":"2027-01-01T14:38:50.907Z","item":"effort-setting","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing: effort must follow the current task, not message count"}
+{"at":"2027-01-01T14:40:29.196Z","item":"aquilo-ship","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing fbc058b8"}
+{"at":"2027-01-01T14:41:22.390Z","item":"knowledge-into-playbooks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"space part: review of knowledge-into-playbooks-space"}
+{"at":"2027-01-01T14:49:59.396Z","item":"aquilo-ship","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"layout buildable: furnace recipe, 59 hub slots, 20 panels, no-proven-route message"}
+{"at":"2027-01-01T14:59:45.209Z","item":"knowledge-into-playbooks","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"planets: correct three playbook lines and gleba-ground overlap"}
+{"at":"2027-01-01T14:59:49.779Z","item":"knowledge-into-playbooks","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"make Aquilo kit line actionable, define filler research"}
+{"at":"2027-01-01T15:01:41.177Z","item":"fulgora-surplus","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: rods, storage, substations, plate supply, splitting kinds, productivity"}
+{"at":"2027-01-01T15:02:07.012Z","item":"knowledge-into-playbooks","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"nauvis: defence, labs and pumpjack lines"}

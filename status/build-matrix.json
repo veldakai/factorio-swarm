@@ -5374,9 +5374,15 @@
           "title": "wait_until waits for a request or a rocket; an identical failed call is refused at once; the board says how many requests are left",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "re-review of 08b92b40",
+          "note": "fixing repeat-refusal rule: next-step test failure and unchanged: resetting the count",
           "loadable": true,
           "loadableAt": "0e98b842a507a1eb2c1644aaf11e6470baea964b"
+        },
+        {
+          "id": "wire-signals",
+          "title": "wire tool sets fluid, temperature and logistic-network conditions (cracking pumps, heating towers, capped production)",
+          "state": "doing",
+          "changed": "2027-01-01"
         }
       ]
     },
@@ -5457,23 +5463,32 @@
         {
           "id": "playbooks-from-study",
           "title": "Playbook lines from the 1 Jan study of our play and the wiki: Fulgora surplus, Gleba restart, Nauvis ore and packs, flights",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "gleba-eggs: fresh shell eggs, pack timing, rocket-fuel feed, wire end"
+          "note": "gleba-eggs: fresh shell eggs, pack timing, rocket-fuel feed, wire end",
+          "loadable": true,
+          "loadableAt": "15f39439fc28cea47d653b448ee464746b251e44"
         },
         {
           "id": "aquilo-ship",
           "title": "A ship layout that can fly to Aquilo: rocket turrets with target lists, fuel and ammunition made aboard, gates",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "aquilo-ship layout from the flown old design"
+          "note": "layout buildable: furnace recipe, 59 hub slots, 20 panels, no-proven-route message"
         },
         {
           "id": "fulgora-surplus",
           "title": "Fulgora surplus is destroyed by a wired recycler pair; the scrap layout has no belt that can lock",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "lab proof of wired destroyer pair, then scrap layout"
+          "note": "review fixes: rods, storage, substations, plate supply, splitting kinds, productivity"
+        },
+        {
+          "id": "knowledge-into-playbooks",
+          "title": "Research digests of 17 game areas checked against game data and turned into playbook rules",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "nauvis: defence, labs and pumpjack lines"
         }
       ]
     },
@@ -5587,7 +5602,7 @@
           "title": "The agents' thinking effort is a setting that can be changed while the game runs",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "effort settings file for game agents' models"
+          "note": "fixing: effort must follow the current task, not message count"
         }
       ]
     },
