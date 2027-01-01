@@ -5385,7 +5385,7 @@
           "changed": "2027-01-01",
           "note": "review fixes: smoke reads, test input, picker retry, guard, lab proof",
           "loadable": true,
-          "loadableAt": "41ccd234339e471652d6139c3a164a235614bf26"
+          "loadableAt": "94d2324853c3ef3c8ca1ce9254c1dab72793e078"
         },
         {
           "id": "freshness-read",
@@ -5406,7 +5406,21 @@
           "title": "One look tells which machines in an area stand still and why (recyclers, biochambers, drills, frozen)",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "area_status sense and tool"
+          "note": "say uncharted chunks; register area_status in GOES_ON, KEEPS_CUT, LOOKS"
+        },
+        {
+          "id": "tool-answers-2",
+          "title": "Tool answers from the play study: nests listed, ships listed, finish_task survives a bracket",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "three tool answer faults: clear_nest, ship_status, finish_task"
+        },
+        {
+          "id": "build-refusal-place",
+          "title": "A refused build names a place that would work",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "refusals name the blocking tile and nearest alternative"
         }
       ]
     },
@@ -5514,9 +5528,9 @@
         {
           "id": "knowledge-into-playbooks",
           "title": "Research digests of 17 game areas checked against game data and turned into playbook rules",
-          "state": "done",
+          "state": "doing",
           "changed": "2027-01-01",
-          "note": "nauvis: defence, labs and pumpjack lines",
+          "note": "unblock playbook lines: worms, eggs, iron",
           "loadable": true,
           "loadableAt": "4446e1480a29590b0f433f8b1b8a1c61cb1a8bbb"
         },
@@ -5525,21 +5539,21 @@
           "title": "Every layout is checked offline before a click: overlap, recipes, power and rod cover, slots, materials",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "offline layout validator and its test"
+          "note": "exact quiet findings: no area rule, rod reach 21/15, dry run catches errors"
         },
         {
           "id": "uranium-and-foundries",
           "title": "Playbooks for uranium mining and for Nauvis iron through foundries with productivity",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2027-01-01",
-          "note": "playbooks: Nauvis foundry metal and uranium"
+          "note": "fix brief 1 does not say which two corrections to make"
         },
         {
           "id": "carbon-fiber-cell",
           "title": "Gleba carbon fiber cell: layout and playbook lines",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "layout and playbook for a Gleba carbon-fiber cell"
+          "note": "fix brief 2: build_layout offset so agents can site the cell"
         }
       ]
     },
