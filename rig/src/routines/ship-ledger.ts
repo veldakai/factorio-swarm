@@ -8,12 +8,13 @@ import type { Player } from '../player.ts';
 export type Weapon = { name: string; x: number; y: number; ammo: Record<string, number> };
 export type Reactor = { name: string; x: number; y: number; temperature: number; fuel: Record<string, number>; burnt: Record<string, number> };
 /** One gate of a departure. short: why it refuses, absent when it holds. */
-export type Gate = { label: string; have: number; need: number; short?: string };
+export type Gate = { label: string; have: number; need: number; short?: string; /** Of an ammunition gate: what is missing, and the bare turrets in words. */ item?: string; turrets?: string };
 
 export const ROCKETS = ['rocket', 'explosive-rocket', 'atomic-bomb'];
 export const RAILGUN_AMMO = ['railgun-ammo'];
 const AMMO = /(-magazine|-ammo|^rocket|^explosive-rocket|^atomic-bomb)$/;
 const GUN = 'gun-turret';
+const TURRET_AMMO: Record<string, string> = { [GUN]: 'firearm-magazine', 'rocket-turret': 'rocket', 'railgun-turret': 'railgun-ammo' };
 export const NO_SLOT = 'the hub has 0 free slots, 1 needed: a full hub stops the crushers and the thrusters starve';
 
 const total = (c: Record<string, number>, names?: string[]): number => (names ?? Object.keys(c)).reduce((n, k) => n + (c[k] ?? 0), 0);
@@ -32,12 +33,12 @@ export function ammoGates(r: GateInput, min: Mins, gunLeast = 1): Gate[] {
   const out: Gate[] = [];
   for (const [name, all] of kinds(r.weapons ?? [])) {
     const least = name === GUN ? gunLeast : 1, bare = all.filter((t) => total(t.ammo) < least), have = all.length - bare.length;
-    out.push({ label: `${name} loaded`, have, need: all.length,
+    out.push({ label: `${name} loaded`, have, need: all.length, item: TURRET_AMMO[name], turrets: `${name} at ${bare.map(at).join('; ')}`,
       ...(bare.length ? { short: `${name}: ${have} of ${all.length} loaded, all ${all.length} needed (empty or short at ${bare.map(at).join('; ')})` } : {}) });
   }
   for (const [label, have, need, param] of [['rockets', r.rockets ?? 0, min.rockets, 'min_rockets'], ['railgun-ammo', r.railgun_ammo ?? 0, min.railgun, 'min_railgun_ammo']] as const) {
     if (!need) continue;
-    out.push({ label: `${label} in the hub`, have, need, ...(have < need ? { short: `the hub has ${have} ${label}, ${need} needed (${param})` } : {}) });
+    out.push({ label: `${label} in the hub`, have, need, item: label === 'rockets' ? 'rocket' : label, ...(have < need ? { short: `the hub has ${have} ${label}, ${need} needed (${param})` } : {}) });
   }
   if (r.free !== undefined) out.push({ label: 'free hub slots', have: r.free, need: 1, ...(r.free < 1 ? { short: NO_SLOT } : {}) });
   return out;

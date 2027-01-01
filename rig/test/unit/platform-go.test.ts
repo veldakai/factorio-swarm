@@ -482,7 +482,7 @@ test('cargo to wait for over Nauvis and the magazines are two conditions of one 
 
 test('a look at a platform that is not ready says what it will do by itself and what can be done where it is', async () => {
   const next = async (o: Options) => { const f = fake({ fullTank: true, stops: HERE, ...o }), r = await platformGo(f.h, { dryRun: true }); assert.equal(r.ok, true, r.reason); assert.deepEqual(f.s.history, []); return r.next!; };
-  assert.match(await next({ automatic: true, turret: 0 }), /^it departs by itself although: the gun-turret .*The same stops with start false hold it, then bring what is missing$/);
+  assert.match(await next({ automatic: true, turret: 0 }), /^it departs by itself although: the gun-turret .*The same stops with start false hold it, then the hub holds firearm-magazine: look at the inserter of the gun-turret at 3, -6$/);
   assert.match(await next({ automatic: true, turret: 9, at: 'vulcanus' }), /^it departs by itself although: .*start false hold it; magazines come up from a silo on vulcanus, or over nauvis$/);
   assert.match(await next({ turret: 9, at: 'vulcanus' }), /^it may depart although: .*with start true and stops; magazines come up from a silo on vulcanus, or over nauvis$/);
   assert.match(await next({ turret: 0 }), /^before a departure: the gun-turret/);
@@ -813,7 +813,7 @@ test('missing critical spares are named before a departure and hold nothing', as
 test('a ready ship departs with the magazines of its own layout, one less holds it; go_anyway passes every hold', async () => {
   const ask = { stops: [NAUVIS, VULCANUS], start: true }, depart = (readLayout('cargo-ship') as Layout).depart!;
   assert.equal((await platformGo(fake({ thruster: CARGO, hub: depart, stops: BOTH }).h, ask)).ok, true);
-  const f = fake({ thruster: CARGO, hub: depart - 1, turret: 0, stops: BOTH }), r = await platformGo(f.h, ask);
+  const f = fake({ thruster: CARGO, hub: depart - 1, turret: 9, stops: BOTH }), r = await platformGo(f.h, ask);
   assert.match(r.reason!, new RegExp(`the hub has ${depart - 1} magazines, ${depart} are needed.*go_anyway true with vulcanus as first stop sends it off all the same \\(operator, or an order with 'This once: go_anyway'; else wait or ask the lead\\)$`));
   assert.equal(f.s.automatic, false);
   const go = await platformGo(f.h, { ...ask, goAnyway: true });
@@ -1137,7 +1137,7 @@ test('a full hub and a gun under 5 magazines keep it over any planet, not under 
   assert.equal((await platformGo(fake(own).h, { stops, start: true, goAnyway: true })).ok, true);
   // Over Nauvis nobody waits for magazines a full hub cannot take.
   const home = await platformGo(fake({ free: 0, hub: 100, turret: 4, stops: HERE }).h, { stops, start: true });
-  assert.match(home.reason!, /Next: free slots in the hub with orbital_drop, bring what is missing, then/);
+  assert.match(home.reason!, /Next: free slots in the hub with orbital_drop, the hub holds firearm-magazine: look at the inserter of the gun-turret at 3, -6, then/);
   assert.doesNotMatch(home.reason!, /by itself/);
 });
 
@@ -2367,4 +2367,33 @@ test('the ledger alone changes nothing: no switch, no plan, no request group', a
   assert.match(r.ledger!.join('\n'), /turrets: gun-turret 1: 3, -6 10 firearm-magazine/);
   assert.match(r.ledger!.join('\n'), /reactor: none/);
   ended(f);
+});
+
+test('no rockets at all: the refusal and a dry run name the rocket and one step, over Nauvis and over Vulcanus; with rockets in the hub it is the inserter', async () => {
+  const empty = [rocket(3)];
+  for (const [at, step] of [['nauvis', 'ship_request rocket for the hub (it holds 0)'], ['vulcanus', 'bring rocket with launch_rocket from a silo on vulcanus']] as const) {
+    const o: Options = { at, fullTank: true, stops: BOTH, extra: empty };
+    const real = await platformGo(fake(o).h, { stops: [NAUVIS, VULCANUS], start: true });
+    assert.ok(real.reason!.includes(`Next: ${step}, then call again`), real.reason);
+    const dry = await platformGo(fake(o).h, { dryRun: true });
+    assert.ok(dry.next!.endsWith(`Next: ${step}`) || dry.next!.includes(`Next: ${step}. `), dry.next);
+    assert.doesNotMatch(`${real.reason} ${dry.next}`, /bring what is missing|put it right on board/);
+    const held = await platformGo(fake({ ...o, cargo: [['rocket', 100, 1]] }).h, { dryRun: true });
+    assert.match(held.next!, /Next: the hub holds rocket: look at the inserter of the rocket-turret at 3, -10/);
+  }
+});
+
+test('the ledger marks the magazines SHORT only where they hold the ship', async () => {
+  const gates = async (o: GoOptions): Promise<string> => (await platformGo(fake({ places: ['nauvis', 'vulcanus', 'gleba'], at: 'gleba', hub: 100, fullTank: true, stops: [{ planet: 'gleba', conditions: [] }] }).h, o)).ledger!.at(-1)!;
+  assert.match(await gates({ ledgerOnly: true }), /magazines in the hub 100\/900;/);
+  assert.match(await gates({ ledgerOnly: true, minMagazines: 500 }), /magazines in the hub 100\/900 SHORT;/);
+});
+
+test('a refusal with an empty turret says what to load and does not offer go_anyway; the switch still works', async () => {
+  const o: Options = { at: 'vulcanus', fullTank: true, stops: BOTH, extra: [rocket(3)] };
+  const held = await platformGo(fake(o).h, { stops: [NAUVIS, VULCANUS], start: true });
+  assert.match(held.reason!, /bring rocket with launch_rocket from a silo on vulcanus/);
+  assert.doesNotMatch(held.reason!, /go_anyway/);
+  const sent = await platformGo(fake(o).h, { stops: [NAUVIS, VULCANUS], start: true, goAnyway: true });
+  assert.equal(sent.ok, true, sent.reason);
 });

@@ -1162,7 +1162,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const asked_ = wired ? requests : await readAsked(h);
     const ledgerOf = (below: Below): (() => string[]) => () => {
       const over = now.at, held = noSupply(over, need) && ready.thrusters.length > 0, covered = over === HOME || measured(over, need), magazines = leaveNeed(over, need);
-      const gates = [{ label: 'magazines in the hub', have: ready.hub_magazines, need: magazines, ...(ready.hub_magazines < magazines ? { short: 'magazines' } : {}) },
+      const gates = [{ label: 'magazines in the hub', have: ready.hub_magazines, need: magazines, ...(holds(ready, over, need).some((x) => hubShort(ready, over, need).includes(x)) ? { short: 'magazines' } : {}) },
         ...ammoGates(ready, { rockets: need.rockets, railgun: need.railgun }, covered ? TURRET_MAGAZINES : 1),
         ...([[FUEL, ready.fuel], [OXIDIZER, ready.oxidizer]] as const).map(([label, have]) => ({ label, have, need: fluidNeed(over, need), ...(have < fluidNeed(over, need) ? { short: label } : {}) }))];
       return ledgerLines({ size: inHub?.size ?? 0, free: inHub?.free ?? 0, hub: stock, weapons: ready.weapons ?? [], fluids: ready.fluids ?? {}, thrusters: ready.thrusters, reactors: ready.reactors ?? [], requests: asked_, over, atRisk: below.goods,
@@ -1501,10 +1501,12 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const note = say(stays ? `over ${over} it waits by its plan${over === HOME && made ? `: ${made}` : ''}` : go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', slowed, replaced, go ? thin : '', unknown, spares, guns, loadWords(asked, given, s.stops, need), little, keeps, leaves, arrived && f.at !== null && stops.length > 1 ? `${known ? 'the ship was paused' : `the plan in force was another (${old}): this one is set`}, and over ${f.at} the ship leaves when its ${known ? '' : 'new '}wait holds. To send it off now: ${sendOff(stops[1].planet)}` : '', cargo, latestWords(s.stops, need), stayNote(s.stops, need), shortWords(s.stops, need, asked), unwired(s, known), unsafePlan(s, need, f.at), byClock(s, need, f.at), ...droppedWords(dropped), replacedWords(loss));
     if (note) res.note = note;
     if (o.start && !go) {
-      const fewer = held.some((x) => hubShort(ready, over, need).includes(x)) ? '; min_magazines under that needs go_anyway' : '';
+      // With a turret empty the refusal says what to load and does not offer the switch.
+      const bare = (ready.weapons ?? []).some((w) => !Object.values(w.ammo).some((n) => n > 0));
+      const fewer = !bare && held.some((x) => hubShort(ready, over, need).includes(x)) ? '; min_magazines under that needs go_anyway' : '';
       // go_anyway is not offered for what only the gamble flies with.
       const dest = given.find((x) => x.planet !== over)?.planet, unsafe = !cutOff && dest !== HOME && [...faults(ready), ...unbuilt(ready), ...lowTanks(ready, over, need)].some((x) => held.includes(x));
-      refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${todo(ready, over, held)}, then call again with the same stops; ${unsafe ? gambleOnly : given.length > 1 && given[0].planet === over ? `go_anyway true with ${given[1].planet} as first stop sends it off all the same${MAY}` : anyway}${spares && !wrecked(ready, over) ? `. ${spares}` : ''}`);
+      refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${todo(ready, over, held)}, then call again with the same stops${bare ? '' : `; ${unsafe ? gambleOnly : given.length > 1 && given[0].planet === over ? `go_anyway true with ${given[1].planet} as first stop sends it off all the same${MAY}` : anyway}`}${spares && !wrecked(ready, over) ? `. ${spares}` : ''}`);
     }
     if (go && f.state === 'no_path') refuse('the platform does not leave: the game says no path. Next: call with other stops');
     res.next = say(go ? 'call platform_go with dry_run true to see where it is' : cutOff ? `${flyHome(now.at!)}, paused it never leaves` : 'call again with the same stops and start true to let it fly', little);
@@ -1613,12 +1615,28 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     over !== HOME && held.length > 0 && stop?.planet === over && !hubShort(r, over, need).length && onlyHub(r, over, held, stop) && endsSafely(stop, need);
   /** How what holds it can be put right where it is. */
   const remedy = (r: Ready, over: string | null, held: string[]): string[] => {
-    const missing = held.filter((x) => x !== JAMMED && x !== NO_SLOT);
-    if (!missing.length) return [];
-    if (over === HOME) return ['bring what is missing'];
-    const guns = missing.filter((x) => x.includes(' magazines, ')).length;
-    if (wrecked(r, over)) return [`platform_build first, parts of it are only ghosts: it names what is missing. Send that${guns ? ' and magazines' : ''} up with launch_rocket from a silo on ${over}`];
-    return [...(guns ? [`bring magazines with launch_rocket from a silo on ${over}`] : []), ...(guns < missing.length ? ['put it right on board (fluids are made there, parts come out of the hub)'] : [])];
+    const all = held.filter((x) => x !== JAMMED && x !== NO_SLOT);
+    if (!all.length) return [];
+    const ammo = ammoSteps(r, over, all), sent = ammo.send.includes(MAGAZINES[0]!);
+    const missing = ammo.rest.filter((x) => !sent || !hubShort(r, over, need).includes(x));
+    if (over === HOME) return [...ammo.steps, ...(missing.length ? ['bring what is missing'] : [])];
+    const guns = all.filter((x) => x.includes(' magazines, ')).length;
+    if (wrecked(r, over)) return [`platform_build first, parts of it are only ghosts: it names what is missing. Send that${[guns ? 'magazines' : '', ...ammo.send.filter((x) => x !== MAGAZINES[0])].filter(Boolean).map((x) => ` and ${x}`).join('')} up with launch_rocket from a silo on ${over}`];
+    const hub = missing.filter((x) => x.includes(' magazines, ')).length;
+    return [...ammo.steps, ...(hub ? [`bring magazines with launch_rocket from a silo on ${over}`] : []), ...(hub < missing.length ? ['put it right on board (fluids are made there, parts come out of the hub)'] : [])];
+  };
+  /** One step for each ammunition a turret or a minimum of the call is short of: send it when the hub has none or too few, else the turret's inserter does not feed it.
+   *  send: what has to come up. rest: what of `held` is no such gate. */
+  const ammoSteps = (r: Ready, over: string | null, held: string[]): { steps: string[]; send: string[]; rest: string[] } => {
+    const gunLine = (x: string): boolean => x.startsWith(`the ${TURRET} at `), counted = over === HOME || measured(over, need);
+    const short = ammoGates(r, { rockets: need.rockets, railgun: need.railgun }, counted ? TURRET_MAGAZINES : 1)
+      .filter((g) => g.item && g.short && (held.includes(g.short) || (g.item === MAGAZINES[0] && held.some(gunLine))));
+    const aboard: Record<string, number | undefined> = { [MAGAZINES[0]!]: r.hub_magazines, rocket: r.rockets, 'railgun-ammo': r.railgun_ammo };
+    // A minimum of the call has no turrets: what the hub holds of it is too little.
+    const send = [...new Set(short.filter((g) => !g.turrets || !aboard[g.item!]).map((g) => g.item!))];
+    const steps = [...send.map((item) => (over === HOME ? `ship_request ${item} for the hub (it holds ${aboard[item] ?? 0})` : `bring ${item} with launch_rocket from a silo on ${over}`)),
+      ...short.filter((g) => !send.includes(g.item!)).map((g) => `the hub holds ${g.item}: look at the inserter of the ${g.turrets}`)];
+    return { steps, send, rest: held.filter((x) => !gunLine(x) && !short.some((g) => g.short === x)) };
   };
   /** What holds it beside the fluids and magazines it makes by itself. */
   const others = (r: Ready, over: string | null, held: string[]): string[] => { const own = madeIn({ ...r, jammed: false }, over, need) ? [...lowTanks(r, over, need), ...(over === HOME ? hubShort(r, over, need) : [])] : []; return held.filter((x) => !own.includes(x)); };
@@ -1627,7 +1645,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   const flyHome = (place: string): string => `fly home now: stops ${HOME}, then ${place}, with start true and replace_schedule true (stops [] does not turn it home)`;
   /** What a look says to do next. leaves: it stands over a planet and its plan takes it away by itself. little: too little fuel for a leg. */
   const advice = (place: string | null, leaves: boolean, s: Schedule, ready: Ready, little: boolean): string => {
-    const held = holds(ready, place, need), ghosts = unbuilt(ready), short = shortage(ready, place, need), lacks = [...faults(ready), ...ghosts, ...short, ...lowTanks(ready, place, need)];
+    const held = holds(ready, place, need), ghosts = unbuilt(ready), short = shortage(ready, place, need), lacks = [...faults(ready), ...ghosts, ...short, ...shortAmmo(ready, need, place === HOME || measured(place, need)), ...lowTanks(ready, place, need)];
     const cargo = [...(ghosts.length ? ['parts'] : []), ...(short.length ? ['magazines'] : [])].join(' and ');
     if (place === null) {
       if (!s.automatic) return 'it drifts between planets: call platform_go with stops and start true, under way nothing holds it back';
@@ -1645,7 +1663,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (waitsThere(s, place, need) && onlyHub(ready, place, lacks, s.stops[s.current - 1])) return `nothing to click: over ${place} it waits by its plan`;
       return `it departs by itself although: ${lacks.join('; ')}. The same stops with start false hold it${held.length ? `, then ${todo(ready, place, held)}` : `; ${cargo} come up from a silo on ${place}, or over ${HOME}`}`;
     }
-    if (held.length) return `before a departure: ${held.join('; ')}${madeIn(ready, place, need) || wrecked(ready, place) || ready.jammed || ready.free === 0 ? `. Next: ${todo(ready, place, held)}` : ''}`;
+    if (held.length) return `before a departure: ${held.join('; ')}${madeIn(ready, place, need) || wrecked(ready, place) || ready.jammed || ready.free === 0 || ammoSteps(ready, place, held).steps.length ? `. Next: ${todo(ready, place, held)}` : ''}`;
     if (lacks.length) return `it may depart although: ${lacks.join('; ')}. Call platform_go with start true and stops; ${cargo} come up from a silo on ${place}, or over ${HOME}`;
     return little ? 'call platform_go with stops and start true when the tanks are filled' : 'ready: call platform_go with stops and start true';
   };
