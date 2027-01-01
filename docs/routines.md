@@ -3129,7 +3129,8 @@ moment the condition holds.
 Every tool: the same call (arguments apart from `reason`) that failed twice within 10 minutes with the same reason is answered
 once with `unchanged: REASON; change the place, the item or the tool` without running; the next identical call runs
 (`notAgain`, `agent/src/tools.ts`). Not the calls meant to be repeated (`REPEATS`, `agent/src/refusals.ts`: looks, waits, walks,
-fights, board, chat and the like); a stopped call does not count.
+fights, board, chat and the like); a stopped call does not count, nor does a `still locked` craft (it has its own short
+line, long again 5 minutes after the last one). An `unchanged:` answer does not reset the repeat count of the `again` line.
 
 A wait that only passes time (`seconds`, `research`) ends at once, or mid-way, when there is open
 work, and names the job and its first step. Unit tested only, on a simulated clock.

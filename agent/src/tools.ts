@@ -2989,7 +2989,8 @@ export function notAgain(tool: Tool, now: () => number = Date.now): Tool {
       }
       const r = await tool.run(h, i, ctx);
       if (r.ok) calls.delete(key);
-      else if (!r.interrupted && !ctx?.signal?.aborted) calls.set(key, { reason: r.reason, at: [...(was?.reason === r.reason ? was.at : []).filter((t) => now() - t < REPEAT_MS), now()].slice(-2) });
+      // A locked craft has its own short line (lockedCraft), timed from the last call: counted here, it would never be long again.
+      else if (!r.interrupted && !ctx?.signal?.aborted && !r.reason.startsWith('still locked: ')) calls.set(key, { reason: r.reason, at: [...(was?.reason === r.reason ? was.at : []).filter((t) => now() - t < REPEAT_MS), now()].slice(-2) });
       return r;
     },
   };

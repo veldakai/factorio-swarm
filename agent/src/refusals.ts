@@ -7,7 +7,7 @@ type Input = Record<string, unknown>;
 /** Calls that are meant to be repeated: looking, waiting, walking, fighting, the board and chat. */
 export const REPEATS = /^(look_|board_|walk_|(glance|read_opened|open_map|close_map|open_entity|close_gui|drive_to|wait_until|chat|finish_task|gap_report|fight|clear_nest|tank_nest|laser_strike|kill_demolisher)$)/;
 /** Refusals that say nothing of the call itself. */
-const PASSING = /^(you are dead|tool crashed|the board )/;
+const PASSING = /^(you are dead|tool crashed|the board |unchanged: )/;
 
 /** The call by its main arguments: the words, the places and areas to the tile, and the switches set to true (a dry run is another
  *  call than the real one). Amounts, refresh and the reason given for it are not counted. */

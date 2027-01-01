@@ -36,6 +36,14 @@ test('route_pipe\'s mark of an unchanged answer is no other reason', () => {
   assert.match(r.note('route_pipe', call, no(marked(120)))!, /^3rd time in 3 min with this same reason\./);
 });
 
+test('an answer that a call was not run (unchanged) is no new reason: the count goes on', () => {
+  const { r } = memory();
+  r.note('place', { x: 1 }, no('water there'));
+  r.note('place', { x: 1 }, no('water there'));
+  assert.equal(r.note('place', { x: 1 }, no('unchanged: water there; change the place, the item or the tool')), undefined);
+  assert.match(r.note('place', { x: 1 }, no('water there'))!, /^3rd time/);
+});
+
 test('another place, another reason or another tool is a first refusal; an age in the reason is no change', () => {
   const { r } = memory();
   r.note('place', { x: 1, y: 1 }, no('a (seen 3 min ago)'));

@@ -469,12 +469,14 @@ test('driver: of four agents that all have a unit exactly one starts the job wit
   }
 });
 
-test('driver: an agent whose only order rests takes neither the job nor its goal, and calls no model beside the order', async () => {
+test('driver: an agent whose only order rests takes neither the job nor its goal; the time beside it gets other side turns', async () => {
   const s = setup();
   for (let i = 0; i < 3; i++) await s.carry();
   s.clock.t += CARRY_OPEN_MS;
   const turns = await simulate(s, ['pax'], { turnMs: 2 * MIN, forMs: 60 * MIN, order: true });
-  assert.ok(turns.length > 1 && turns.every((t) => t.what === 'order'), turns.map((t) => t.what).join());
+  const all = turns.map((t) => t.what).join();
+  assert.ok(turns.filter((t) => t.what === 'order').length > 1, all); // the order comes again
+  assert.ok(turns.every((t) => t.what === 'order' || t.what === 'other'), all); // never the job or a goal beside it
   s.end();
 });
 
