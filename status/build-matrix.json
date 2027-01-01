@@ -4866,7 +4866,7 @@
           "title": "Time between tool end and next model call measured and cut",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "spans for beforeStep/afterTool, prompt line, name last"
+          "note": "verdict: accept with fixes (name at end shares no cache; routines.md stale)"
         },
         {
           "id": "speed-results",
@@ -4874,6 +4874,13 @@
           "state": "doing",
           "changed": "2027-01-01",
           "note": "review of speed-results and speed-ship"
+        },
+        {
+          "id": "research-runs",
+          "title": "Labs never stand still behind a research that lacks its packs",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "queue head missing packs: job for agent"
         }
       ]
     },
@@ -5472,7 +5479,7 @@
           "title": "Filter and spoil priority can be set on long-handed inserters",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "finding why long-handed-inserter window controls are not found"
+          "note": "controls of wired windows"
         }
       ]
     },
@@ -5616,11 +5623,11 @@
         {
           "id": "skills-layout",
           "title": "Playbooks loaded by planet, stage and role: small core, planet book by code, index, the rest on demand",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "moved, documented, skill added; committed on skills-folders-move, not landed",
           "loadable": true,
-          "loadableAt": "a7dc4b15e2ae432568d25935682877961e62dbc6"
+          "loadableAt": "4900da29c89a0cc72b7778b3731d8f14a469860a"
         },
         {
           "id": "skills-content",
