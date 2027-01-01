@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { FOUNDATION, needs, normalize, type Entry } from '../../src/routines/platform-build.ts';
 import { asteroidsOver, counts, due, gaps, holes, inTheWay, layoutNames, missing, mustBeEmpty, PACK_TILES, platesFeed, progress, readLayout, rockets, silent, silentText, stages, takesFromHub, type Layout } from '../../src/routines/platform-layout.ts';
 import type { Proto, Surface, Thing } from '../../src/routines/platform-look.ts';
+import { playbookPath } from '../../src/playbook-files.ts';
 
 /** Width, height and kilograms on 2.1.28. */
 const SIZES: Record<string, [number, number, number]> = {
@@ -203,7 +204,7 @@ test('progress: built, ghosts and what is not as the file says, by name', () => 
 });
 
 test('a platform that makes science packs is no place for the ship', () => {
-  const rows = fs.readFileSync(new URL('../../../playbooks/rocket-and-platform.md', import.meta.url), 'utf8').split('\n').filter((l) => /^\| [a-z0-9-]+ \| -?[\d.]+ \|/.test(l)).map((l) => {
+  const rows = fs.readFileSync(playbookPath('rocket-and-platform'), 'utf8').split('\n').filter((l) => /^\| [a-z0-9-]+ \| -?[\d.]+ \|/.test(l)).map((l) => {
     const [name, x, y, more] = l.split('|').slice(1, -1).map((c) => c.trim());
     return { name, x: Number(x), y: Number(y), ...(/^(north|east|south|west)$/.test(more) ? { direction: more as Entry['direction'] } : {}) };
   }).filter((r) => r.name !== FOUNDATION);

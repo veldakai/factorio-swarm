@@ -518,8 +518,8 @@ amounts; with no room at all both calls fail at once and say so. Not done: fleei
 ## Playbooks
 
 A playbook is written know-how a model loads when relevant (an LLM skill): one Markdown
-file, `playbooks/NAME.md`. Format, loader and wiring work and are unit-tested; the
-directory is empty until the real texts are written. A format example lives only as a test
+file, `NAME.md`, in `playbooks/` or any folder below it. Names are unique across folders (a
+name that exists twice is refused). A format example lives only as a test
 fixture (`agent/test/fixtures/playbooks/example.md`) so it can never reach a real prompt.
 
 ```

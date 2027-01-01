@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { loadPlaybook } from '../../src/playbooks.ts';
 import { BOARD_TOOLS } from '../../src/board-tools.ts';
 import { defaultTools } from '../../src/tools.ts';
+import { playbookPath } from '../../src/playbooks.ts';
 
 type Part = { name: string; amount: number };
 type Game = { version: string; recipes: Record<string, { time: number; categories: string[]; ingredients: Part[]; results: Part[] }>; techs: Record<string, { trigger: boolean; prerequisites: string[] }>; fuels: Record<string, { category: string; joules: number }>; machines: Record<string, { speed: number }>; tiers: Record<string, { size?: string; wire?: number; rate?: number }> };
@@ -230,7 +231,7 @@ test('the poles have the wire and the ground of the game, and enough of them are
 });
 
 test('the text stays short enough for a small context', () => {
-  const all = fs.readFileSync(new URL('../../../playbooks/gleba-base.md', import.meta.url), 'utf8');
+  const all = fs.readFileSync(playbookPath('gleba-base'), 'utf8');
   assert.ok(all.length <= 13_000, String(all.length));
 });
 

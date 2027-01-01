@@ -14,6 +14,7 @@ import { executeRun } from '../../src/run.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
 import { fakeHands } from './helpers.ts';
+import { playbookPath } from '../../src/playbooks.ts';
 
 const LONG = `START ${'x'.repeat(12_900)} END`;
 function books() {
@@ -54,7 +55,7 @@ test('the planet line names base and ground together, or the one not loaded', ()
   const real = { books: () => listPlaybooks(), loaded: () => [] as string[] };
   assert.equal(planetBookLine('gleba', real), 'Playbooks gleba-base and gleba-ground are there: open_playbook them first');
   assert.equal(planetBookLine('gleba', { ...real, loaded: () => ['gleba-base'] }), 'Playbook gleba-ground is there: open_playbook first');
-  assert.ok(fs.readFileSync(new URL('../../../playbooks/gleba-ground.md', import.meta.url), 'utf8').length < 2500);
+  assert.ok(fs.readFileSync(playbookPath('gleba-ground'), 'utf8').length < 2500);
   assert.equal(planetBookLine('aquilo', real), 'Playbook aquilo-base is there: open_playbook first');
 });
 

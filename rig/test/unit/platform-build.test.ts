@@ -9,6 +9,7 @@ import { stoppable } from '../../src/cancel.ts';
 import type { Layout } from '../../src/routines/platform-layout.ts';
 import { DANGER, ALERT_TILES, type Proto, type Surface } from '../../src/routines/platform-look.ts';
 import { hasLua, runLua, type World } from './lua-fake.ts';
+import { playbookPath } from '../../src/playbook-files.ts';
 
 const proto = (name: string, w: number, h: number, more: Partial<Proto> = {}): [string, Proto] =>
   [name, { name, w, h, item: name, tile: false, weight: 20000, refused: null, rotates: true, collector: false, ...more }];
@@ -609,7 +610,7 @@ test('an upgrade the game does not take is said, with nothing left in the hand',
 });
 
 test('the playbook says how the cargo is made and that each launch needs a new rocket', () => {
-  const text = readFileSync(new URL('../../../playbooks/rocket-and-platform.md', import.meta.url), 'utf8');
+  const text = readFileSync(playbookPath('rocket-and-platform'), 'utf8');
   assert.match(text, /foundation is 20 steel-plate and 20 copper-cable, made by you with `craft` or in an assembling machine/);
   assert.match(text, /next one needs 50 new parts/);
   assert.match(text, /ready: launch now/);

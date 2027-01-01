@@ -12,6 +12,7 @@ import { AGENT_ENV_BLOCKED } from './eval/milestone.ts';
 import { claudeEnv, DEFAULT_BILLING, loginStatus, parseBilling, type Billing, type LoginStatus } from './claude-login.ts';
 import { DEFAULT_MAX_SHARE, judgeLimit, parseMaxShare, paceLine, planLine, readPlan, weekLine, type PlanMark, type PlanState } from './plan-limit.ts';
 import { effortLine, type EffortSetting } from '../../agent/src/effort.ts';
+import { playbookPath } from './playbook-files.ts';
 
 export const HANDLES = ['mira', 'kit', 'juno', 'otto'];
 export const MAX_AGENTS = HANDLES.length;
@@ -103,7 +104,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
     if (rest[i] !== '--playbook') { others.push(rest[i]); continue; }
     const n = rest[++i];
     if (n === undefined || n.startsWith('-') || !validName(n)) throw new Error('--playbook needs a playbook name such as burner-power');
-    const file = path.join(ROOT, 'playbooks', n + '.md');
+    const file = playbookPath(n, path.join(ROOT, 'playbooks'));
     if (!fs.existsSync(file)) throw new Error(`--playbook ${n}: no such playbook, the file ${file} does not exist`);
     if (!named.includes(n)) named.push(n);
   }
@@ -274,7 +275,7 @@ export async function runChecks(o: PlayOpts, d: CheckDeps, preflight: (x: { avai
   else {
     try { const p = await d.freePorts(); add('server', true, `new server ${o.name}: game port ${p.port}/udp and rcon ${p.rconPort}/tcp are free`); } catch (e) { add('server', false, (e as Error).message); }
   }
-  for (const f of [path.join(ROOT, 'charters', o.charter + '.json'), ...o.playbooks.map((p) => path.join(ROOT, 'playbooks', p + '.md'))]) add(path.basename(f), d.exists(f), d.exists(f) ? 'found' : `missing: ${f}`);
+  for (const f of [path.join(ROOT, 'charters', o.charter + '.json'), ...o.playbooks.map((p) => playbookPath(p, path.join(ROOT, 'playbooks')))]) add(path.basename(f), d.exists(f), d.exists(f) ? 'found' : `missing: ${f}`);
   const key = jevVarIn(d.env);
   if (!o.jev) add('jev', true, 'off (--no-jev): nothing is sent to Jev', true);
   else if (key) add('jev', true, `shadow mode on, key variable ${key} is set (value not shown): the chat lines the agents hear are also sent to TypeSafe`, true);

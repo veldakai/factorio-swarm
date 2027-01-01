@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from '../../src/playbooks.ts';
+import { composeSystem, listPlaybooks, loadPlaybook, playbookId, playbookPath, PLAYBOOKS_DIR } from '../../src/playbooks.ts';
 import { parseRunArgs } from '../../src/args.ts';
 import { executeRun } from '../../src/run.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
@@ -26,7 +26,7 @@ function tmp(files: Record<string, string>): string {
 test('the format example is a test fixture and is never in the real playbooks directory', () => {
   assert.ok(!listPlaybooks().some((x) => x.name === 'example'));
   assert.throws(() => loadPlaybook('example'), /no such file/);
-  assert.ok(!fs.existsSync(path.join(PLAYBOOKS_DIR, 'example.md')));
+  assert.ok(!fs.existsSync(playbookPath('example')));
 });
 
 test('the example playbook parses', () => {
@@ -212,8 +212,8 @@ const yamlRefuses = (v: string) => /^[-?:,[\]{}#&*!|>'"%@`]|:(\s|$)|\s#/.test(v)
 test('every playbook front matter value is quoted or valid plain YAML', () => {
   for (const v of ['a: b', 'ends:', 'a #b', '@x', '[x', "'x"]) assert.ok(yamlRefuses(v), v);
   for (const v of ['a:b', 'a#b', 'plain (red), text']) assert.ok(!yamlRefuses(v), v);
-  for (const f of fs.readdirSync(PLAYBOOKS_DIR).filter((n) => n.endsWith('.md'))) {
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(path.join(PLAYBOOKS_DIR, f), 'utf8'))![1];
+  for (const f of listPlaybooks().map((p) => p.name)) {
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(playbookPath(f), 'utf8'))![1];
     for (const line of fm.split(/\r?\n/).filter((l) => l.trim())) {
       const v = line.slice(line.indexOf(':') + 1).trim();
       if (v.startsWith('"')) assert.doesNotThrow(() => JSON.parse(v), `${f}: ${line}`);
@@ -233,5 +233,26 @@ test('a quoted and an unquoted description load to the same text; a broken quote
     assert.equal(loadPlaybook('plain', dir).description, text);
     assert.equal(loadPlaybook('quoted', dir).description, text);
     assert.throws(() => loadPlaybook('broken', dir), /^Error: playbook "broken": front matter value of description starts with a double quote but is not a quoted string$/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a playbook in a sub-folder is listed and loaded by name', () => {
+  const dir = tmp({ top: pb('top') });
+  try {
+    fs.mkdirSync(path.join(dir, 'gleba', 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'gleba', 'deep', 'low.md'), pb('low'));
+    assert.equal(playbookPath('low', dir), path.join(dir, 'gleba', 'deep', 'low.md'));
+    assert.equal(loadPlaybook('low', dir).name, 'low');
+    assert.deepEqual(listPlaybooks(dir).map((p) => p.name), ['low', 'top']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a name that exists twice is refused, also where broken files are only warned about', () => {
+  const dir = tmp({ a: pb('a') });
+  try {
+    fs.mkdirSync(path.join(dir, 'early'));
+    fs.writeFileSync(path.join(dir, 'early', 'a.md'), pb('a'));
+    assert.throws(() => loadPlaybook('a', dir), /^Error: playbook "a": two files, /);
+    assert.throws(() => listPlaybooks(dir, () => {}), /playbook "a": two files/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

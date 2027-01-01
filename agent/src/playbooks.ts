@@ -1,11 +1,10 @@
-// Playbooks: written know-how a model loads when relevant, one Markdown file each in playbooks/.
+// Playbooks: written know-how a model loads when relevant, one Markdown file each in playbooks/ or a folder below it.
 // Pure file reading. The version and content hash are recorded on every run's task span.
 import fs from 'node:fs';
-import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { PLAYBOOKS_DIR, playbookFiles, playbookPath } from '../../rig/src/playbook-files.ts';
 
-export const PLAYBOOKS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'playbooks');
+export { PLAYBOOKS_DIR, playbookPath };
 
 export type Playbook = { name: string; version: number; description: string; applies: string[]; body: string; hash: string };
 
@@ -14,10 +13,10 @@ const NAME = /^[a-z0-9][a-z0-9-]*$/;
 /** name@version#hash, as recorded in the trace. */
 export const playbookId = (p: Playbook): string => `${p.name}@${p.version}#${p.hash}`;
 
-/** Reads playbooks/NAME.md. Throws a one-line error for a missing file or bad front matter. */
+/** Reads NAME.md. Throws a one-line error for a missing file, a name that exists twice or bad front matter. */
 export function loadPlaybook(name: string, dir: string = PLAYBOOKS_DIR): Playbook {
   if (!NAME.test(name)) throw new Error(`playbook "${name}": name must be lowercase letters, digits and dashes`);
-  const file = path.join(dir, `${name}.md`);
+  const file = playbookPath(name, dir);
   let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
@@ -56,12 +55,11 @@ export function loadPlaybook(name: string, dir: string = PLAYBOOKS_DIR): Playboo
 
 /**
  * All playbooks in the directory, sorted by name. A file that fails to load throws, unless `warn` is given: then it is
- * skipped and warn gets its one-line error (the system prompt's catalogue must never break a run).
+ * skipped and warn gets its one-line error (a broken file must not break a run). A name that exists twice always throws.
  */
 export function listPlaybooks(dir: string = PLAYBOOKS_DIR, warn?: (line: string) => void): Playbook[] {
-  if (!fs.existsSync(dir)) return [];
   const out: Playbook[] = [];
-  for (const n of fs.readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort()) {
+  for (const n of playbookFiles(dir).keys()) {
     try {
       out.push(loadPlaybook(n, dir));
     } catch (e) {

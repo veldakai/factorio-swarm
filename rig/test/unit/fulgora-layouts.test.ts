@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadLayout, type Layout } from '../../src/routines/build-layout.ts';
+import { playbookPath } from '../../src/playbook-files.ts';
 
 const ROOT = new URL('../../../', import.meta.url);
 const NAMES = ['fulgora-start', 'fulgora-scrap', 'fulgora-science'];
@@ -10,7 +11,7 @@ const layouts = NAMES.map((n) => loadLayout(n) as Layout);
 interface Row { name: string; x: number; y: number; direction?: string; recipe?: string; filter?: string; requests?: Record<string, number>; slots?: number }
 const raw = NAMES.map((n) => JSON.parse(fs.readFileSync(new URL(`docs/layouts/${n}.json`, ROOT), 'utf8')) as { parts: Record<string, number>; groups: { name: string; entities: Row[] }[] });
 const rows = raw.flatMap((l) => l.groups.flatMap((g) => g.entities));
-const playbook = fs.readFileSync(new URL('playbooks/fulgora-base.md', ROOT), 'utf8');
+const playbook = fs.readFileSync(playbookPath('fulgora-base'), 'utf8');
 
 /** Tiles east-west and north-south as they stand; a recycler and an offshore pump turn with their direction. */
 function size(e: Row): [number, number] {

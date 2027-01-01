@@ -10,6 +10,7 @@ import { withResearchHold } from '../../src/research-duty.ts';
 import { Board } from '../../src/board.ts';
 import { planRows, platformTool } from '../../src/platform-tool.ts';
 import { cargoList, rocketTool } from '../../src/rocket-tool.ts';
+import { playbookPath } from '../../src/playbooks.ts';
 
 type P = Schema['properties'][string];
 const sample = (p: P): unknown => p.enum?.[0] ?? (p.type === 'string' ? 'a' : p.type === 'boolean' ? true : p.type === 'array' ? [] : 1);
@@ -35,7 +36,7 @@ test('every list of objects a tool declares passes validateInput', (t) => {
 });
 
 /** The rows of the playbook's plan table. */
-const plan = () => fs.readFileSync(new URL('../../../playbooks/rocket-and-platform.md', import.meta.url), 'utf8').split('\n')
+const plan = () => fs.readFileSync(playbookPath('rocket-and-platform'), 'utf8').split('\n')
   .filter((l) => /^\| [a-z0-9-]+ \| -?[\d.]+ \|/.test(l)).map((l) => {
     const [name, x, y, more] = l.split('|').slice(1, -1).map((c) => c.trim());
     const size = more.match(/^w (\d+), h (\d+)$/);

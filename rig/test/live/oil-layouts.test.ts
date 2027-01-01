@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';
 import { buildPlan, type PlanEntry } from '../../src/routines/build-plan.ts';
 import { Looks } from '../../src/looks.ts';
+import { playbookPath } from '../../src/playbook-files.ts';
 
 const ctx = await connect();
 const { p, truth } = ctx;
@@ -15,7 +16,7 @@ after(async () => { await p.releaseAll().catch(() => {}); await p.closeGui().cat
 await truth('return 1').catch(() => {});
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const book = fs.readFileSync(new URL('../../../playbooks/oil-and-blue-science.md', import.meta.url), 'utf8');
+const book = fs.readFileSync(playbookPath('oil-and-blue-science'), 'utf8');
 const [plastic, sulfur, unit] = [...book.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]) as PlanEntry[]);
 
 /** Clear ground, the bag with the plan's items, power north of the anchor's east side; builds the plan. */

@@ -9,7 +9,7 @@ import { Board } from '../../src/board.ts';
 import { charterSig, runCharter, type CharterResult, type LatchState } from '../../src/driver.ts';
 import { charterChain, evaluate, latchOf, loadCharter, stageOfBase, type Charter, type Goal } from '../../src/goals.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
-import { PLAYBOOKS_DIR } from '../../src/playbooks.ts';
+import { playbookPath } from '../../src/playbooks.ts';
 import { rememberByHand } from '../../src/by-hand-tool.ts';
 import { executeRun } from '../../src/run.ts';
 import { RESUME_FILE, STAGE_FILE, stageFrom, teamStage } from '../../src/resume.ts';
@@ -49,7 +49,7 @@ test('the shipped chain: electric-start-1, starter-base-60, automated-base-1; th
   assert.equal(loadCharter('starter-base-60').version, 16, 'another version drops the saved goals of a running game');
   assert.deepEqual(loadCharter('electric-start-1').playbooks, ['electric-start', 'burner-power', 'burner-city', 'road-to-the-edge']);
   assert.deepEqual(loadCharter('science-line-1').playbooks, ['science-line']);
-  for (const n of ['electric-start-1', 'science-line-1', 'starter-base-60', 'automated-base-1']) for (const p of loadCharter(n).playbooks ?? []) assert.ok(fs.existsSync(path.join(PLAYBOOKS_DIR, p + '.md')), n + ': playbook file ' + p);
+  for (const n of ['electric-start-1', 'science-line-1', 'starter-base-60', 'automated-base-1']) for (const p of loadCharter(n).playbooks ?? []) assert.ok(fs.existsSync(playbookPath(p)), n + ': playbook file ' + p);
   for (const n of ['burner-city-2', 'burner-city-3', 'science-line-1', 'automated-base-1']) assert.equal(loadCharter(n).next, undefined, n);
 });
 
