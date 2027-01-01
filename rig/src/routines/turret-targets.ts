@@ -83,9 +83,14 @@ export async function applyTargets(w: TargetWindow, want: Targets): Promise<{ wa
   let now = was;
   for (let i = 0; i < want.targets.length; i++) {
     if (now.targets[i] === want.targets[i]) continue;
-    await w.choose(i, want.targets[i]);
-    now = await w.read();
-    if (now.targets[i] !== want.targets[i]) refuse(`${want.targets[i]} did not get into slot ${i + 1}; the list now reads ${listed(now)}`);
+    const had = now.targets[i] ?? '';
+    try {
+      await w.choose(i, want.targets[i]);
+      now = await w.read();
+      if (now.targets[i] !== want.targets[i]) refuse(`${want.targets[i]} did not get into slot ${i + 1}; the list now reads ${listed(now)}`);
+    } catch (e) {
+      throw await emptyWrong(w, i, had, want.targets[i], e as Error);
+    }
   }
   // Extra slots, from the last one back.
   for (let i = now.targets.length - 1; i >= want.targets.length; i--) {
@@ -100,6 +105,20 @@ export async function applyTargets(w: TargetWindow, want: Targets): Promise<{ wa
   }
   if (!same(now, want)) refuse(`the window does not read as asked: ${words(now)}`);
   return { was, now };
+}
+/** After a failed choice: a wrong entry it left in the slot is emptied again. Returns what to throw. */
+async function emptyWrong(w: TargetWindow, i: number, had: string, name: string, failed: Error): Promise<Error> {
+  const slot = async () => (await w.read()).targets[i] ?? '';
+  let wrong = '';
+  try {
+    wrong = await slot();
+    if (!wrong || wrong === had || wrong === name) return failed;
+    await w.remove(i);
+    if (!await slot()) return new Refused(`${failed.message}; the wrong ${wrong} was emptied from slot ${i + 1}`);
+  } catch {
+    if (!wrong) return failed; // the window cannot be read: the choice's own failure says why
+  }
+  return new Refused(`${failed.message}; ${wrong} may still be in slot ${i + 1}`);
 }
 const listed = (t: Targets): string => t.targets.map((x) => x || '(empty)').join(', ') || 'no list';
 export const words = (t: Targets): string => `${listed(t)}; ignore unlisted ${t.ignore_unprioritised ? 'on' : 'off'}`;

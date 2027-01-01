@@ -39,6 +39,16 @@ test('a slot that does not take the name is a failure', async () => {
   await assert.rejects(applyTargets(f.w, want), /did not get into slot 1/);
 });
 
+test('a wrong name left by a failed choice is emptied, then the failure told', async () => {
+  for (const throws of [false, true]) {
+    const f = fake({ targets: [], ignore_unprioritised: false });
+    const choose = f.w.choose;
+    f.w.choose = async (i) => { await choose(i, 'small-metallic-asteroid'); if (throws) throw new Error('not found'); };
+    await assert.rejects(applyTargets(f.w, want), /(did not get into slot 1|not found).*small-metallic-asteroid was emptied/);
+    assert.deepEqual((await f.w.read()).targets, []);
+  }
+});
+
 const names = (unknown: string[], type: string) => ({ bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ unknown, type }) }) } }) as never;
 const order = (turret: string, targets: string[], dryRun = false): TargetOptions => ({ turret, dryRun, want: { targets, ignore_unprioritised: true } });
 
