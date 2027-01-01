@@ -5303,9 +5303,16 @@
         {
           "id": "research-duty-first-at-landing",
           "title": "Research duty puts the wish first when spoiling packs land",
+          "state": "done",
+          "changed": "2027-01-01",
+          "note": "ce0da3b5 + fix 185c3e3b; review ACCEPT WITH FIXES, fix spot-checked by lead (tsc clean, research tests 159 pass)"
+        },
+        {
+          "id": "research-duty-landing-live-miss",
+          "title": "Research duty missed a live pack landing",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "fix: compare with lowest count since last put first, not previous look"
+          "note": "reading live trace of research duty"
         }
       ]
     },
