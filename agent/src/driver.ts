@@ -697,10 +697,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     besides = besides.filter((x) => !replaced(besides, x));
     try { return await run(); } finally { besides = []; }
   };
-  /** Where a side turn beside waiting orders may go. */
-  const leash = (here: string): string => {
-    const from = restPlace(here);
-    return ` Your order comes back to you: go no farther than ${LEASH_TILES} tiles from ${from ? `${Math.round(from.x * 10) / 10}, ${Math.round(from.y * 10) / 10}` : 'where you stand'}.`;
+  /** What a side turn is told about the waiting orders: not its work, and the distance is for this turn only. */
+  const leash = (here: string, orders: string[]): string => {
+    const from = restPlace(here), ids = orders.filter((x) => !replaced(orders, x)).map(idOf), one = ids.length < 2;
+    return ` This turn is other useful work while your ${one ? 'order' : 'orders'} ${ids.join(', ')} ${one ? 'rests' : 'rest'}. Nothing of ${one ? 'that order' : 'those orders'} is to be done or reported now (no board_done, no finish_task about ${one ? 'it' : 'them'}): ${one ? 'it returns' : 'they return'} to you by ${one ? 'itself' : 'themselves'}. finish_task here is about this other work only. So that you are near then, keep this other work within ${LEASH_TILES} tiles of ${from ? `${Math.round(from.x * 10) / 10}, ${Math.round(from.y * 10) / 10}` : 'where you stand'}. That distance is for this turn, not for ${one ? 'the order' : 'the orders'}: going to a place an order names, on this planet or another, is part of that order's own turn.`;
   };
   /** An order that was parked and has had a newer one posted since: it gets no task while that one is open. */
   let replaced = (_open: string[], _x: string): boolean => false;
@@ -1032,7 +1032,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const call = out && calledOut ? await o.attack?.line() : undefined;
     calledOut = false;
     if (killed || (!chat && !call && (out || !wakeDue() || !await sideDue()))) return false;
-    const held = where === 'order' ? [await restLine(await orderTexts(), await gameTick()), leash(HOME).trim()].filter((x): x is string => !!x) : [];
+    const held = where === 'order' ? [await restLine(await orderTexts(), await gameTick()), leash(HOME, await orderTexts()).trim()].filter((x): x is string => !!x) : [];
     await modelTurn('wake', out ? [await answerOnly(chat), ...(call ? [call] : [])].join('\n') : [...held, `${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, build what is missing (a job below, a belt or inserter where something is still carried by hand); only when nothing can be built now, fuel the machines that run dry, whoever placed them, or do one useful thing for your partner. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'),
       { attributes: { 'swarm.team_wake_where': where, 'swarm.team_wake_reason': chat ? 'chat' : call ? 'attack' : 'timer' } });
     if (!chat && !call) await sideTook();
@@ -1087,9 +1087,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   /** For an agent whose orders all rest: which, until when, and what comes before them. */
   const restLine = async (orders: string[], tick: number): Promise<string | undefined> => {
-    const resting = orders.filter((x) => pace.blocked(x) && !replaced(orders, x));
+    const resting = orders.filter((x) => x !== workingOrder && pace.blocked(x) && !replaced(orders, x)); // never said in the order's own task
     if (!resting.length || off()?.aboard) return undefined;
-    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}${pace.parked(x) ? ' or a message names it; it is parked' : ''}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do a step of it that needs nothing missing before anything else; only an attack on the base and guns without magazines come before it.`;
+    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}${pace.parked(x) ? ' or a message names it; it is parked' : ''}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Until then nothing of ${resting.length < 2 ? 'it' : 'them'} is to be done or reported: ${resting.length < 2 ? 'it comes' : 'they come'} back to you by ${resting.length < 2 ? 'itself' : 'themselves'}.`;
   };
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
   const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
@@ -1342,7 +1342,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const row = workless.at === turns.tasks ? workless.n : 0, seen = await newestToMe();
       awayFor = here.surface;
       const attack = await o.attack?.line(), orders = await orderTexts(), rest = (await awake(orders)).length ? undefined : await restLine(orders, await gameTick());
-      const near = resting.length || (!held && orders.length) ? leash(here.surface) : '';
+      const near = resting.length || (!held && orders.length) ? leash(here.surface, orders) : '';
       const turn = async () => modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : note ? 'A message to you is on the board (board_list): read it, and answer it or do what it asks. Then look at what stands round you and at the board, and do the most useful thing there is to do on this planet.' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now.${near} Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard || held ? [] : goals.length ? goals : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
         { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': why } });
       const r = held || here.aboard ? await turn() : await beside(turn);
@@ -1360,7 +1360,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const job = o.stay && !killed && !await dropped() && await sideDue() ? await o.science?.().catch(() => undefined) : undefined;
     if (!job) return false;
     await sideTook();
-    try { await assist('help', { kind: 'model', job: 'generic', text: job.text + (besides.length ? leash(HOME) : '') }, { 'swarm.team_science': true }); } finally { await job.done().catch(() => {}); }
+    try { await assist('help', { kind: 'model', job: 'generic', text: job.text + (besides.length ? leash(HOME, besides) : '') }, { 'swarm.team_science': true }); } finally { await job.done().catch(() => {}); }
     return true;
   };
 

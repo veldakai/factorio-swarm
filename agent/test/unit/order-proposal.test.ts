@@ -78,7 +78,7 @@ const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: 
 const CHANGED = [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'insert_into', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":true}' }] }];
 
 /** One agent on a real board for so many game minutes. Each task of the order lasts a minute and gets work done; act says what it reports. Returns when the tasks began, in minutes. */
-async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: 'done' | 'failed' | boolean; claim?: FinishClaim; /** false: the task of the order only looked. */ work?: boolean }, each?: (min: number, board: Board) => Promise<void>, order = 'clear the belt', cap = 40, during?: (mine: boolean, opts: { ordered?: () => Promise<string | undefined> }, pass: (ms: number) => void, board: Board) => Promise<void>, extra: Partial<DriverOptions> = {}) {
+async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: 'done' | 'failed' | boolean; claim?: FinishClaim; /** false: the task of the order only looked. */ work?: boolean }, each?: (min: number, board: Board) => Promise<void>, order = 'clear the belt', cap = 40, during?: (mine: boolean, opts: { ordered?: () => Promise<string | undefined> }, pass: (ms: number) => void, board: Board) => Promise<void | FinishClaim>, extra: Partial<DriverOptions> = {}) {
   const dir = tmp(), T0 = Date.now(), ac = new AbortController();
   let ms = T0;
   t.mock.method(Date, 'now', () => ms);
@@ -94,7 +94,7 @@ async function play(t: { mock: { method: any } }, minutes: number, act: (n: numb
     ...extra,
     runOne: async (prompt: string, _tracer: unknown, opts: any) => {
       const mine = /Your task now is this order/.test(prompt);
-      await during?.(mine, opts ?? {}, (n) => { ms += n; }, board);
+      const said = await during?.(mine, opts ?? {}, (n) => { ms += n; }, board);
       if (mine) { tasks.push((ms - T0) / 60_000); prompts.push(prompt); } else { others.push((ms - T0) / 60_000); sides.push(prompt); }
       const from = (ms - T0) / 60_000;
       ms += mine ? 60_000 : 5000;
@@ -103,7 +103,7 @@ async function play(t: { mock: { method: any } }, minutes: number, act: (n: numb
       if (!mine && process.env.DBG) console.log(from.toFixed(2), prompt.slice(0, 200).replace(/\n/g, ' | '));
       await each?.((ms - T0) / 60_000, board);
       if (ms - T0 >= minutes * 60_000 || tasks.length > cap) ac.abort(new Error('over'));
-      if (!mine) return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: CHANGED } as any;
+      if (!mine) return { kind: said ? 'claim' : 'done', ...(said ? { claim: said } : {}), steps: 1, costUsd: 0, text: '', problem: false, messages: CHANGED } as any;
       const a = act(tasks.length), id = board.read()[0]!.id;
       if (a.propose) await board.report(id, 'juno', a.propose === 'done' ? 'done' : 'failed', 'no belt there');
       return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: a.work === false ? [] : CHANGED, ...(a.claim ? { claim: a.claim } : {}) } as any;
@@ -261,7 +261,7 @@ test('a science side turn beside a goes_on order is not asked for it and has the
   const science = sides.filter((p) => p.includes('Science is held back.'));
   assert.ok(science.length > 0, 'no science turn');
   assert.deepEqual(sides.filter((p) => p.includes('Your FIRST job')), []);
-  assert.match(science[0]!, /go no farther than/);
+  assert.match(science[0]!, /other useful work while your order p1 rests/);
 });
 
 test('the rest after blocked grows 1, 2, 5, 10 minutes; work sets it back only with another reason', async (t) => {
@@ -279,4 +279,34 @@ test('a lead order that arrives during a rest starts within a minute', async (t)
   });
   const at = tasks[prompts.findIndex((p) => p.includes('lay the belt'))]!;
   assert.ok(at - sent! <= 1, `sent ${sent}, begun ${at}`);
+});
+
+// Read live by three agents as "the order cannot be reached": the words of a side turn, for their three situations.
+const LIMIT_ON_ORDER = /go no farther|order comes back to you:|cannot (move|reach|go)|beyond the \d+|do a step of it/i;
+for (const [who, order] of [
+  ['otto, a field 230 tiles west', 'mine the field at -1023,-176'],
+  ['otto, packs with no machine near', 'make military-science-pack at the machines at -1100,-197'],
+  ['juno, a place on another planet', 'build the farm on Gleba at -193,112'],
+] as const) {
+  test(`a side turn puts no limit on the order (${who}), and the order's turn has no distance`, async (t) => {
+    const { sides, prompts, board } = await play(t, 12, () => ({ claim: BLOCKED, work: false }), undefined, order, 40, undefined,
+      { science: async () => ({ text: 'Science is held back.', done: async () => {} }) });
+    const side = sides.filter((p) => p.includes('Science is held back.'));
+    assert.ok(side.length > 0, 'no side turn');
+    for (const p of sides) assert.doesNotMatch(p, LIMIT_ON_ORDER);
+    assert.match(side[0]!, /other useful work while your order p1 rests\. Nothing of that order is to be done or reported now/);
+    assert.match(side[0]!, /keep this other work within 150 tiles of .*\. That distance is for this turn, not for the order: going to a place an order names, on this planet or another, is part of that order's own turn\./);
+    for (const p of prompts) assert.doesNotMatch(p, /\d+ tiles of|other useful work|to be done or reported/i);
+    assert.equal(board.read()[0]!.closedAt, undefined);
+  });
+}
+
+test('finish_task blocked in a side turn is not recorded on the waiting order', async (t) => {
+  const ended: string[] = [];
+  let sides = 0;
+  const { board } = await play(t, 12, () => ({ claim: { status: 'goes_on', reason: 'a part stands' }, work: false }), undefined, undefined, 40, async (mine) => { if (mine) return; sides++; return { status: 'blocked', reason: 'order p1 cannot move from here' }; },
+    { science: async () => ({ text: 'Science is held back.', done: async () => {} }), orderEnded: async (_id, claim) => { ended.push(claim.status); } });
+  assert.ok(sides > 0);
+  assert.ok(ended.every((s) => s === 'goes_on'), ended.join());
+  assert.equal(board.read()[0]!.notes, undefined);
 });

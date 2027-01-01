@@ -724,7 +724,7 @@ test('a teammate\'s request turn while the order rests is told of the resting or
   const r = await asked(t, { s: 30, minutes: 12, order: 'send steel to the moon', asks: [{ min: 3, text: PLATES }], act: (_w, _p, order) => (order ? STUCK : {}) });
   const turns = r.tasks.filter((x) => !x.order);
   const ask = turns.find((x) => /A teammate asks for something/.test(x.prompt))!;
-  assert.match(ask.prompt, /Your order p1 is not done: it was reported blocked [^\n]*It is your task again [^\n]*Do a step of it that needs nothing missing before anything else; only an attack on the base and guns without magazines come before it\./);
+  assert.match(ask.prompt, /Your order p1 is not done: it was reported blocked [^\n]*It is your task again [^\n]*Until then nothing of it is to be done or reported: it comes back to you by itself\./);
   assert.doesNotMatch(ask.prompt, /other work goes on|labs lack|runs out next/);
   for (const x of turns) assert.doesNotMatch(x.prompt, /Your FIRST job|Your task now is this order/);
 });
