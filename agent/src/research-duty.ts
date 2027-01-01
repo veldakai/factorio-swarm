@@ -175,7 +175,7 @@ export type Switch = {
   /** What the labs stood still on lately. */ stood?: Record<string, Stood>;
   /** When it was last looked whether the packs suffice again. */ checked?: number;
   /** No look at a standstill before this: nothing can run. */ rest?: number;
-  /** The head of the queue that cannot run: when the network was last read for it, and the job already given (headBlocked). */ head?: { at?: number; net?: Record<string, number>; said?: string };
+  /** The head of the queue that cannot run: when the network was last read for it, and the job already given (headBlocked). */ head?: { at?: number; net?: Record<string, number>; /** Each job given, by key: when its fact was last seen. */ said?: Record<string, number> };
   /** The level rule's last look; name: the research that is to be first while spoiling packs are there; none: none were. */ level?: { at: number; name?: string; none?: boolean; /** The networks at that look. */ net?: Record<string, number>; /** The hold was released: what spoiling packs labs hold are leftovers until more land. */ left?: boolean };
   /** For the science line of all agents (science-team.ts): the newest ten minutes of production on Nauvis, and the research that runs. */ flow?: TeamFlow; run?: Running;
 };
@@ -566,10 +566,12 @@ export function researchDuty(o: DutyOptions) {
   };
   /**
    * The labs stand still and the duty moved nothing: when the head lacks a pack the network holds none of and a later entry
-   * can run, that is the job. Given once for the whole team, again only when the head, its lack or the entries change.
+   * can run, that is the job. Given once for the whole team, again when the head, its lack or the entries change, or the same
+   * fact comes back after SAY_AGAIN_MS unseen (a count going between 0 and 1 gives it no second time). None within CHANGE_MS
+   * of a switch: a teammate may be reordering. A pack a lab holds is not missing (it may come by belt, past the network).
    */
   const blockedHead = async (c: NonNullable<Current>): Promise<string | undefined> => {
-    const got = await record((r) => ({ level: r.level, head: r.head, topics: r.topics ?? [], queue: r.queue ?? [], queueAt: r.queueAt ?? -Infinity }));
+    const got = await record((r) => ({ at: r.at, level: r.level, head: r.head, topics: r.topics ?? [], queue: r.queue ?? [], queueAt: r.queueAt ?? -Infinity }));
     let all = [...topics, ...got.topics.filter((t) => !topics.some((x) => x.name === t.name))], queue = got.queue;
     const look = async (): Promise<boolean> => {
       const view = await o.view(goal);
@@ -578,19 +580,34 @@ export function researchDuty(o: DutyOptions) {
       await record((r) => { r.topics = view.available; r.queue = view.queue; r.queueAt = now(); });
       return view.current?.name === c.name;
     };
+    const switching = (at?: number) => now() - (at ?? -Infinity) < CHANGE_MS;
+    if (switching(got.at)) return undefined;
     const old = now() - got.queueAt >= LOOK_MS || !all.some((t) => t.name === c.name);
     if (old && !(await look())) return undefined;
     // the level rule's reading where it is fresh, else one of our own, once a LAND_MS
     let net = got.level?.net && now() - got.level.at < LAND_MS ? got.level.net : got.head?.at !== undefined && now() - got.head.at < LAND_MS ? got.head.net : undefined;
     if (!net) {
       if (now() - (got.head?.at ?? -Infinity) < LAND_MS) return undefined;
-      net = (await o.arrived!([...new Set(all.flatMap((t) => Object.keys(t.packs)))])) ?? undefined;
-      if (!net) return undefined;
-      await record((r) => { r.head = { ...r.head, at: now(), net }; });
+      const read = await o.arrived!([...new Set(all.flatMap((t) => Object.keys(t.packs)))]);
+      if (read === undefined) return undefined; // no screen opened: the next turn tries
+      // a screen was opened: also with nothing read the next try waits
+      await record((r) => { r.head = { ...(r.head?.said ? { said: r.head.said } : {}), at: now(), ...(read ? { net: read } : {}) }; });
+      if (!read) return undefined;
+      net = read;
     }
-    const job = headBlocked(c.name, queue, all, net);
-    if (!job) { await record((r) => { delete r.head?.said; }); return undefined; }
-    return (await record((r) => { if (r.head?.said === job.key) return false; r.head = { ...r.head, said: job.key }; return true; })) ? job.text : undefined;
+    await o.stock?.(); // brings the record of what lies in the labs up to date
+    const labs = Object.values((await record((r) => r.labs)) ?? {});
+    const held = all.flatMap((t) => Object.keys(t.packs)).filter((p) => labs.some((l) => (l.items[p] ?? 0) > 0));
+    const job = headBlocked(c.name, queue, all, { ...net, ...Object.fromEntries(held.map((p) => [p, Math.max(net![p] ?? 0, 1)])) });
+    if (!job) return undefined;
+    const due = await record((r) => {
+      if (switching(r.at)) return false; // one started while this agent looked
+      const said = Object.fromEntries(Object.entries(r.head?.said ?? {}).filter(([, at]) => now() - at < SAY_AGAIN_MS));
+      const fresh = said[job.key] === undefined;
+      r.head = { ...r.head, said: { ...said, [job.key]: now() } };
+      return fresh;
+    });
+    return due ? job.text : undefined;
   };
   /** The job that puts faster topics first; undefined: none is due (or only the team's line was). */
   const putAhead = async (): Promise<string | undefined> => {
