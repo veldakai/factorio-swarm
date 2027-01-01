@@ -20,7 +20,7 @@ applies: starter-base-60, builder
 | (only solar power) | per 10 lasers 5 accumulator and 6 solar-panel to stand by; at night 4 steam engines (900 kW) per 3 lasers firing | accumulator: 2 iron-plate, 5 battery; panel: 5 steel, 15 circuit, 5 copper | 2x2; 3x3 (60 kW peak) | `electric-energy-accumulators` |
 | science packs into labs | `build_assemblers` with labs at the row's end; inserters hand packs lab to lab | lab: 10 circuit, 10 gear, 4 belt | 3x3; 60 kW | |
 | rocket parts into the silo | requester chest and inserter for each part, `chest_request` | chest: 1 steel-chest, 3 green, 1 red circuit | 1 tile; inside a roboport's 50x50 | `logistic-system` |
-| mall parts from machine to machine | requester chest in, passive provider out (playbook robots) | roboport: 45 steel, 45 gear, 45 red circuit | 4x4; 50 kW, 2 MW charging | `logistic-system` |
+| mall parts from machine to machine | requester chest in, passive provider out (playbook robots) | roboport: 45 steel, 45 gear, 45 red circuit | 4x4; 50 kW, 2 MW charging robots, 5 MW filling | `logistic-system` |
 | fuel into burner drills | `pick_up_entity`, then `build_mine` | big mining drills from Vulcanus first (one for five electric ones); else electric drill: 3 circuit, 5 gear, 10 iron-plate | big 5x5, 300 kW; electric 3x3, 90 kW (burner 2x2) | |
 | fuel into burner inserters | leave those at boilers: they start power again after a blackout; others: `upgrade` with inserter | 1 circuit, 1 gear, 1 iron-plate | same tile; electric | |
 | fuel into furnaces | coal by belt; `upgrade` with steel-furnace; no fuel: electric-furnace, rebuilt | section Upgrades | same 2x2; 3x3, 180 kW | |

@@ -23,7 +23,7 @@ applies: burner-city, builder
 - To pull one item off a mixed belt, filter a splitter's side (`set_filter`): that item goes only there, all else the other way.
 
 ## Power
-- With `substation` researched, power new blocks on an 18-tile substation grid (owner); swap old poles only when a block is rebuilt.
+- With `substation` researched, power new blocks on an 18-tile substation grid (owner); swap old poles only when a block is rebuilt. Short of red circuits: medium poles meanwhile.
 
 ## Before you leave
 - Every machine fed and powered, every output has a taker, nothing half placed; `look_at` one of each.

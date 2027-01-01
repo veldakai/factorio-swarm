@@ -66,7 +66,7 @@ Leave the burner phase as soon as steam stands: electric drills replace burner d
 - Fuel with `refuel_round` (target 20, reserve 10, machines []), never one by one.
 - Carry a coal reserve: at least 30 in the bag. `refuel_round` never spends the last 10.
   Under 30, the next job is coal, before anything else.
-- Coal comes from drill pairs: `take_from` one drill and leave the other 5. One pair feeds about 12 burner machines; build a second before the boiler runs.
+- Coal comes from drill pairs: `take_from` one drill of a pair and leave it 5. One pair feeds about 12 burner machines; build a second before the boiler runs.
 - Fuel every burner machine when you place it.
 - Wood is fine for the first machines; switch to coal as soon as the coal drill runs.
 - Before you say you are done, run `refuel_round` once more, so every machine holds fuel
