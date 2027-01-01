@@ -834,3 +834,19 @@ test('only equal needs tie: not two ship states that look alike, but the same it
   t.mock.restoreAll();
   assert.ok(await gap(['40 artillery-shell', '40 artillery-shell']) >= 1);
 });
+
+test('blocked three times for the same thing: time and arrivals no longer end the rest, only a message that names the order', () => {
+  const p = new OrderPace(), x = 'p1: NOW mira: craft 2 foundry';
+  const block = (waits: string, tick: number) => p.ended(x, { tick, did: true, blocked: true, why: 'stopped', waits, report: 'stopped', seen: { bag: [], goods: new Map(), mail: 0 } });
+  block('processing-unit 20', 0); block('processing-unit 5', 1);
+  assert.equal(p.parked(x), false, 'twice is not enough');
+  block('processing-unit 20', 2);
+  p.wake(1e9); p.restart(x); p.come(x); // time, a word of the lead about other things, the thing arriving
+  assert.ok(p.parked(x) && p.blocked(x));
+  assert.equal(p.names(x, 'nice wall in the west', false), false);
+  p.come(x);
+  assert.equal(p.blocked(x), true);
+  assert.equal(p.names(x, 'p1: take them from the red chest', false), true);
+  p.come(x);
+  assert.equal(p.resting(x), false);
+});
