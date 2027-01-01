@@ -126,6 +126,7 @@ import { liesText, unfilledText } from '../../rig/src/request-why.ts';
 import { reaching, wormText } from '../../rig/src/danger.ts';
 import { noteWorms } from '../../rig/src/refuge.ts';
 import { standsOn } from './stand-on.ts';
+import { REPEATS } from './refusals.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
@@ -2455,15 +2456,17 @@ async function waitForEvent(h: Hands, i: Record<string, unknown>, looks: EventLo
   if (i.until === 'rocket' && !at) return { ok: false, reason: '"where" must be the silo written name@x,y, for example rocket-silo@12.5,-3' };
   if (i.until === 'request' && where && !at) return { ok: false, reason: '"where" must be the chest written name@x,y, or empty for a platform hub named in "what"' };
   const start = now(), end = start + Number(i.max_seconds) * 1000, waited = () => Math.round((now() - start) / 1000);
+  const ended = (met: boolean, seen: string): ToolResult => {
+    const stopped = !met && signal?.aborted ? (signal.reason as StopReason) : undefined;
+    return { ok: true, held: met, ...(stopped ? { interrupted: stopped } : {}), waited_seconds: waited(), result: `${met ? 'It holds' : stopped ? `Stopped: ${STOP_WORDS[stopped] ?? stopped}` : 'The time ran out'}: ${seen}.` };
+  };
   for (;;) {
     const e = i.until === 'rocket' ? await looks.silo(h, at!) : at ? await looks.chest(h, at, what) : await looks.hub(h, what, '');
     if ('reason' in e) return { ok: false, reason: e.reason, waited_seconds: waited() };
     const left = end - now();
-    if (e.met || left <= 0 || signal?.aborted) {
-      const stopped = !e.met && signal?.aborted ? (signal.reason as StopReason) : undefined;
-      return { ok: true, held: e.met, ...(stopped ? { interrupted: stopped } : {}), waited_seconds: waited(), result: `${e.met ? 'It holds' : stopped ? `Stopped: ${STOP_WORDS[stopped] ?? stopped}` : 'The time ran out'}: ${e.seen}.` };
-    }
+    if (e.met || left <= 0 || signal?.aborted) return ended(e.met, e.seen);
     await pause(Math.min(left, EVENT_POLL_S * 1000), signal);
+    if (signal?.aborted) return ended(false, e.seen); // stopped while waiting: no further look
   }
 }
 export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>, longest?: () => number | undefined, events: EventLooks = EVENT_LOOKS, pause: typeof rest = rest, now: () => number = Date.now): Tool {
@@ -2964,14 +2967,13 @@ const ONLY_LOOKS = /^(look_|open_|close_|glance$|read_opened$|gap_report$|finish
 
 /** A call that failed twice this recently with the same reason is not tried a third time. */
 export const REPEAT_MS = 10 * 60_000;
-/** These end or pass time: asked again they may well answer otherwise. */
-const MAY_REPEAT = /^(wait_until|finish_task|chat)$/;
 /** Per agent (its memory outlives a task and its tool set): call -> the reason of its last failures and when they were. */
 const failures = new WeakMap<object, Map<string, { reason: string; at: number[] }>>();
 
-/** The same tool with the same arguments, failed twice within REPEAT_MS with the same reason: answered at once, nothing is done. */
+/** The same tool with the same arguments, failed twice within REPEAT_MS with the same reason: answered once without running, and the call
+ *  after that runs (the cause may be gone). Not the calls meant to be repeated (REPEATS). */
 export function notAgain(tool: Tool, now: () => number = Date.now): Tool {
-  if (MAY_REPEAT.test(tool.name)) return tool;
+  if (REPEATS.test(tool.name)) return tool;
   return {
     ...tool,
     async run(h, i, ctx) {
@@ -2981,10 +2983,13 @@ export function notAgain(tool: Tool, now: () => number = Date.now): Tool {
       const { reason: _, ...args } = i; // why the model asks is no part of what it asks
       const key = `${tool.name} ${JSON.stringify(Object.entries(args).sort())}`;
       const was = calls.get(key);
-      if (was && was.at.length >= 2 && now() - was.at[0]! < REPEAT_MS) return { ok: false, reason: `unchanged: ${was.reason}; change the place, the item or the tool` };
+      if (was && was.at.length >= 2 && now() - was.at[0]! < REPEAT_MS) {
+        calls.delete(key);
+        return { ok: false, reason: `unchanged: ${was.reason}; change the place, the item or the tool` };
+      }
       const r = await tool.run(h, i, ctx);
       if (r.ok) calls.delete(key);
-      else if (!r.interrupted) calls.set(key, { reason: r.reason, at: [...(was?.reason === r.reason ? was.at : []).filter((t) => now() - t < REPEAT_MS), now()].slice(-2) });
+      else if (!r.interrupted && !ctx?.signal?.aborted) calls.set(key, { reason: r.reason, at: [...(was?.reason === r.reason ? was.at : []).filter((t) => now() - t < REPEAT_MS), now()].slice(-2) });
       return r;
     },
   };

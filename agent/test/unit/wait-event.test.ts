@@ -51,7 +51,49 @@ test('a call that failed twice in 10 minutes with the same reason is answered un
   assert.equal(ran, 2);
   await call(2);
   assert.equal(ran, 3, 'other arguments run');
+  await call(2);
   t = REPEAT_MS;
-  await call(1);
-  assert.equal(ran, 4, 'after ten minutes it runs again');
+  await call(2);
+  assert.equal(ran, 5, 'after ten minutes it runs again');
+});
+
+const failingTool = (name: string, run: Tool['run']): Tool => ({ name, description: '', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, run });
+
+test('a refusal is given once: the next identical call runs, and works when the cause is gone', async () => {
+  let gone = false, ran = 0;
+  const tool = notAgain(failingTool('place', async () => { ran++; return gone ? { ok: true } : { ok: false, reason: 'you have no furnace' }; }), () => 0), { hands } = fakeHands();
+  const call = () => tool.run(hands, { x: 1 }) as Promise<any>;
+  await call();
+  await call();
+  gone = true;
+  assert.match((await call()).reason, /^unchanged/);
+  assert.equal((await call()).ok, true);
+  assert.equal(ran, 3);
+});
+
+test('calls meant to be repeated are never refused', async () => {
+  for (const name of ['walk_to', 'fight', 'close_gui', 'look_at', 'clear_nest']) {
+    let ran = 0;
+    const tool = notAgain(failingTool(name, async () => { ran++; return { ok: false, reason: 'no' }; })), { hands } = fakeHands();
+    for (let n = 0; n < 3; n++) await tool.run(hands, {});
+    assert.equal(ran, 3, name);
+  }
+});
+
+test('a failure of a stopped call is not counted', async () => {
+  let ran = 0;
+  const tool = notAgain(failingTool('place', async () => { ran++; return { ok: false, reason: 'stopped' }; })), { hands } = fakeHands();
+  const stop = new AbortController();
+  stop.abort('chat');
+  for (let n = 0; n < 3; n++) await tool.run(hands, {}, { signal: stop.signal } as any);
+  assert.equal(ran, 3);
+});
+
+test('wait_until request: stopped while waiting, it ends interrupted without another look', async () => {
+  const stop = new AbortController();
+  let looked = 0;
+  const eye = async () => (++looked > 1 ? { reason: 'the window was not read' } : { met: false, seen: 'none yet' });
+  const tool = waitUntilTool(undefined, undefined, undefined, { silo: eye, chest: eye, hub: eye }, async () => { stop.abort('chat'); }, () => 0);
+  const r = await tool.run(fakeHands().hands, input('request', 'Rex', ''), { signal: stop.signal } as any) as any;
+  assert.deepEqual([r.ok, r.held, r.interrupted, looked], [true, false, 'chat', 1]);
 });

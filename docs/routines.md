@@ -3122,11 +3122,14 @@ one that does not is given up, and the task stops.
 A wait for an item still in the own crafting queue says in how many seconds it is due and
 that other work can be done meanwhile. A wait for `request` or `rocket` only watches: no filler step runs.
 
-Every tool: the same call (arguments apart from `reason`) that failed twice within 10 minutes with the same reason is answered
-`unchanged: REASON; change the place, the item or the tool` without running, until 10 minutes after the first of the two
-(`notAgain`, `agent/src/tools.ts`; not `wait_until`, `finish_task`, `chat`; a stopped call does not count). `wait_until` replaces the plain `wait` tool (`agent/src/filler.ts`). Status: built and unit tested; live effect measured in
+`wait_until` replaces the plain `wait` tool (`agent/src/filler.ts`). Status: built and unit tested; live effect measured in
 [agents.md](agents.md#flow). The model says what it waits for and a maximum; the driver fills the time and ends the wait the
 moment the condition holds.
+
+Every tool: the same call (arguments apart from `reason`) that failed twice within 10 minutes with the same reason is answered
+once with `unchanged: REASON; change the place, the item or the tool` without running; the next identical call runs
+(`notAgain`, `agent/src/tools.ts`). Not the calls meant to be repeated (`REPEATS`, `agent/src/refusals.ts`: looks, waits, walks,
+fights, board, chat and the like); a stopped call does not count.
 
 A wait that only passes time (`seconds`, `research`) ends at once, or mid-way, when there is open
 work, and names the job and its first step. Unit tested only, on a simulated clock.
