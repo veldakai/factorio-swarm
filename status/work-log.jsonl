@@ -2612,3 +2612,8 @@
 {"at":"2027-01-01T20:55:24.240Z","item":"inserter-controls","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"controls of wired windows"}
 {"at":"2027-01-01T20:56:29.346Z","item":"speed-gaps","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"verdict: accept with fixes (name at end shares no cache; routines.md stale)"}
 {"at":"2027-01-01T22:04:20.360Z","item":"tool-texts","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"audit step 1: tool description texts"}
+{"at":"2027-01-01T22:16:33.894Z","item":"tool-texts","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"audit texts committed on branch, not landed; awaiting review"}
+{"at":"2027-01-01T22:21:05.110Z","item":"tool-texts","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of f1ca3f2a: ACCEPT WITH FIXES"}
+{"at":"2027-01-01T22:46:46.276Z","item":"speed-hooks","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"throttle slow before_step hooks, shared prompt prefix for kit, idle waits"}
+{"at":"2027-01-01T22:46:47.180Z","item":"tool-texts","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix review: false lines, restore warning and item names"}
+{"at":"2027-01-01T22:50:52.056Z","item":"tool-texts","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix committed, not landed"}

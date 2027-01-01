@@ -4886,9 +4886,18 @@
         {
           "id": "research-runs",
           "title": "Labs never stand still behind a research that lacks its packs",
+          "state": "done",
+          "changed": "2027-01-01",
+          "note": "queue head missing packs: job for agent",
+          "loadable": true,
+          "loadableAt": "da6ba9114ae60059a1dd87c32ac568991ce202eb"
+        },
+        {
+          "id": "speed-hooks",
+          "title": "Slow step hooks run only when due; kit shares the prompt cache; long_belt names a way",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "queue head missing packs: job for agent"
+          "note": "throttle slow before_step hooks, shared prompt prefix for kit, idle waits"
         }
       ]
     },
@@ -5498,7 +5507,7 @@
           "title": "Tool descriptions: short, truthful, limits stated; fixed subsets per place and role",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "audit step 1: tool description texts"
+          "note": "fix committed, not landed"
         }
       ]
     },
