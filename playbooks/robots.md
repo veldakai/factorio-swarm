@@ -21,7 +21,7 @@ Settings, requests, filters, recipes and ghosts are done from where you stand: c
 
 - One roboport builds in a square of 110 x 110 tiles and carries for logistic chests in 50 x 50.
 - Ports join into one network when their logistic squares touch: centres at most 50 apart. For construction only that is still the rule, for a port off the network has no robots of yours and no storage.
-- It draws 50 kW at rest and about 2 MW while robots charge: check the power before the next one.
+- It draws 50 kW at rest and about 2 MW while robots charge, up to 5 MW while its buffer fills: check the power before the next one.
 - Robots wait in line to charge (4 slots a roboport): then add roboports along the way or shorten trips, not robots. Keep trips under 100 tiles.
 - Research `worker-robots-storage` 1 before further robot speed levels: a robot then carries 2, not 1.
 
@@ -34,12 +34,13 @@ Settings, requests, filters, recipes and ghosts are done from where you stand: c
 ## The mall cell (the owner's)
 
 One mall per planet and per separate robot network: no cell here makes the part, build one here (playbook mall).
+Machine; requester and buffer chest on one side, one inserter each.
 
 `mall_cell` builds it, inside one roboport's 50 x 50; one makes too few: `cells` 3 (`target`: their stock together), for small numbers (limit below). A recipe with one fluid (concrete) too: then lay the pipe with `route_pipe` to the `pipe_tile` it names.
 
 - `chest_request` works only on a chest that stands: build it (or wait for the ghost) and take its place from `look_around`.
 - A cell built by hand: `wire` from the inserter chest-to-machine to the buffer chest, `item` the product, `count` the target.
-- Never `limit_chest` a cell's buffer chest or lower its request: the inserter's condition limits production. For old chests: `chest_request` radius 32 once.
+- Never `limit_chest` a cell's buffer chest or lower its request: the inserter's condition limits production. Requesters lacking 'request from buffer chests': `chest_request` radius 32.
 - Power: one substation in the middle of a group of cells (18 x 18 supplied), no small poles between them.
 - Order of items (owner): laser turret, substation, roboport and robots, modules, then belts, inserters and assembling machines.
 - An item drawn as ghosts by a human is built as drawn: build_ghosts keeps all settings.

@@ -11,7 +11,7 @@ The combat role ends the nests in and beside the pollution cloud. `look_threats`
 - laser-turret and construction robots: `laser_strike` (playbook defence); no tank attack starts.
 - before: code picks a nest and starts `tank_nest`; get the kit. Small biters only: `clear_nest`.
 
-Gleba pentapods are not for `clear_nest` or lasers: playbook gleba-ground. Alone on the map you still do your other work.
+Pentapods: no lasers; `clear_nest` only plans small egg rafts; else artillery (playbook gleba-ground). Alone on the map you still do your other work.
 
 ## What they resist
 | Target | What gets through of each hit | So use |
