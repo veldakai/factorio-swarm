@@ -5480,18 +5480,18 @@
         {
           "id": "aquilo-ship",
           "title": "A ship layout that can fly to Aquilo: rocket turrets with target lists, fuel and ammunition made aboard, gates",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "layout buildable: furnace recipe, 59 hub slots, 20 panels, no-proven-route message",
           "loadable": true,
-          "loadableAt": "af6db1b2dd90e0293c2f6779a1da32312a4be0c8"
+          "loadableAt": "c02cdaed9cd04f8753d661f8121228dabfc31ea0"
         },
         {
           "id": "fulgora-surplus",
           "title": "Fulgora surplus is destroyed by a wired recycler pair; the scrap layout has no belt that can lock",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "review fixes: rods, storage, substations, plate supply, splitting kinds, productivity"
+          "note": "raise A8 plate and circuit feed, recount budget, add test"
         },
         {
           "id": "knowledge-into-playbooks",

@@ -2545,3 +2545,4 @@
 {"at":"2027-01-01T15:21:46.832Z","item":"wire-signals","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: smoke reads, test input, picker retry, guard, lab proof"}
 {"at":"2027-01-01T15:22:17.242Z","item":"order-park","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"wiring order parking into the driver"}
 {"at":"2027-01-01T15:22:43.288Z","item":"freshness-read","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"spoilage read and inserter spoil priority"}
+{"at":"2027-01-01T15:57:49.801Z","item":"fulgora-surplus","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"raise A8 plate and circuit feed, recount budget, add test"}
