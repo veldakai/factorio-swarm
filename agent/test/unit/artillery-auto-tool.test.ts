@@ -14,7 +14,7 @@ test('on reaches the routine, a dry run only looks, a wrong value changes nothin
   assert.equal(validateInput(t.input_schema, { x: 1, y: 2, on: false }), null);
   await t.run(hands, { x: 1, y: 2, on: false }, {} as never);
   await t.run(hands, { x: 1, y: 2, on: true, dry_run: true }, {} as never);
-  assert.deepEqual(got, [{ at: { x: 1, y: 2 }, on: false }, { at: { x: 1, y: 2 }, on: undefined }]);
+  assert.deepEqual((got as { at: unknown; on: unknown; nests: unknown }[]).map((o) => [o.at, o.on, typeof o.nests]), [[{ x: 1, y: 2 }, false, 'function'], [{ x: 1, y: 2 }, undefined, 'function']]);
   assert.match((await t.run(hands, { x: 1, y: 2, on: 'maybe' }, {} as never) as any).reason, /nothing was changed/);
   assert.equal(got.length, 2);
 });

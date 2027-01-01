@@ -2149,10 +2149,17 @@ answer names it (`to_trash`), and a later look says what still lies there. A loo
 ## artillery_auto
 
 `artilleryAuto` (`rig/src/routines/artillery-auto.ts`, tool `artillery_auto`) ticks or unticks "Auto targeting" in the window of
-the artillery turret at `x`, `y` and answers `was` and `now`; `dry_run` only looks. Off, the gun fires only by `artillery_aim`;
-on, it fires by itself at every nest in its own range, and those nests answer at the gun. It works
-[from the map](#settings-from-the-map). `artillery_aim` names the box of each gun in range (`guns`, `auto_targeting`; absent for
-a gun not in sight).
+an artillery turret on your own planet. Off, the gun fires only by `artillery_aim`; on, it fires by itself at every nest in its
+own range, and those nests answer at the gun. A new gun starts with it on: switch a far or decoy gun off before loading it.
+
+| Point | Behaviour |
+|---|---|
+| Reach | by hand in reach, else [from the map](#settings-from-the-map). It never walks: a gun the map does not open is refused with the reason |
+| Which gun | the one whose box holds `x`, `y`, else the only one within 2 tiles; two and in neither box: refused |
+| Answer | `gun` (`x`, `y`, `planet`), `was`, `now`, `shells`, `range` (automatic), `nests_known` (spawners and worms the agent knows inside that range, not all there are) |
+| `dry_run` | changes nothing, same answer |
+
+`artillery_aim` names the box of each gun in range (`guns`, `auto_targeting`; absent for a gun not in sight).
 
 ## turret_targets
 
