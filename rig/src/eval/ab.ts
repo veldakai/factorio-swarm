@@ -3,6 +3,7 @@
 import { runSuite, type Episode } from './run.ts';
 import { loadCases, type MilestoneCase } from './schema.ts';
 import { checkBudget, requireBilling } from './milestone.ts';
+import { loadCharter } from '../../../agent/src/goals.ts';
 
 export function variantsOf(base: string[], playbook: string): { off: string[]; on: string[] } {
   return { off: base.filter((p) => p !== playbook), on: base.includes(playbook) ? [...base] : [...base, playbook] };
@@ -46,6 +47,8 @@ export async function runAb(o: { caseId: string; playbook: string; slots: string
   const loaded = loadCases().find((l) => l.case.level === 'milestone' && l.case.id === o.caseId);
   if (!loaded) throw new Error(`no milestone case ${o.caseId}`);
   const c = loaded.case as MilestoneCase;
+  // A charter's own list replaces --playbook (agent/src/run.ts), so off and on would load the same set.
+  if (loadCharter(c.charter).playbooks) throw new Error(`eval ab: charter ${c.charter} lists its own playbooks, which override --playbook; use a case whose charter has none`);
   const v = variantsOf(c.agents[0].playbooks, o.playbook);
   const n = o.seeds?.length ?? (Array.isArray(c.world.seeds) ? c.world.seeds.length : 4);
   const expect = c.limits.expectUsd ?? c.limits.usd;

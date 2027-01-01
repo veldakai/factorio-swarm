@@ -65,7 +65,7 @@ export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; chec
 export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[]; /** Player names whose chat may become rules. */ owners?: string[];
   /** Goal hashes (charterSig) this version had before an edit that keeps the meaning of every goal it had: progress saved under them still counts. */ was?: string[];
   /** The charter that follows this one in a play session (--stay): moved to when this one is complete. A chain, never a cycle. */ next?: string;
-  /** Playbooks of this stage, loaded in addition to the session's. */ playbooks?: string[];
+  /** Playbooks of this stage, loaded instead of the session's. */ playbooks?: string[];
   /** A base where one of these holds is this far already: play starts in this stage, or moves to it, whatever earlier stages leave open. */ entry?: StateCheck[] };
 
 export type Status = 'done' | 'not_done' | 'unknown' | 'late';
