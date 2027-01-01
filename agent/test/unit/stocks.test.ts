@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { LOOKS_PER_TRY, armTalk, armer, amongBiters, mergeStocks, share, stockOf, Stocks, towardAttack, ARM_GAP_TICKS, GAVE_TICKS, SKIP_MS } from '../../src/stocks.ts';
+import { STOCKS_EVERY_MS, LOOKS_PER_TRY, armTalk, armer, amongBiters, mergeStocks, share, stockOf, Stocks, towardAttack, ARM_GAP_TICKS, GAVE_TICKS, SKIP_MS } from '../../src/stocks.ts';
 import { takeStock, type ArmHands } from '../../../rig/src/routines/arm.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
 
@@ -234,9 +234,23 @@ test('a search that a chat line cut short does not double the wait', async () =>
   assert.equal(looks, 2 * LOOKS_PER_TRY);
 });
 
+test('without a call the stocks line is read only when due', async () => {
+  let ms = 1000, reads = 0;
+  const talk = armTalk({ urgent: async () => undefined, place: () => undefined, line: async () => { reads++; return 'stocks'; }, now: () => ms });
+  assert.equal(await talk(undefined, []), 'stocks');
+  ms += STOCKS_EVERY_MS - 1;
+  assert.equal(await talk(undefined, []), undefined);
+  assert.equal(reads, 1);
+  assert.equal(await talk('Attack at 1, 2: nobody is called.', []), 'stocks'); // a call is news: said at once
+  ms += STOCKS_EVERY_MS;
+  assert.equal(await talk(undefined, []), 'stocks'); // at exactly the limit
+  assert.equal(reads, 3);
+});
+
 test('an order or a line of the owner comes before the fetch; the attack is fetched for at the next step', async () => {
   const calls: unknown[] = [], at = { x: 7, y: 8 };
-  const talk = armTalk({ urgent: async (_s, p) => { calls.push(p); return 'fetched'; }, place: () => at, line: async () => 'stocks' });
+  let ms = 0; // every step is late enough for the stocks line to be due
+  const talk = armTalk({ urgent: async (_s, p) => { calls.push(p); return 'fetched'; }, place: () => at, line: async () => 'stocks', now: () => (ms += STOCKS_EVERY_MS) });
   const CALL = 'ATTACK at 1, 2: go and fight (fight tool).';
   assert.equal(await talk('Attack at 1, 2: the turrets there hold it; nobody is called. Keep on with your work.', []), 'stocks');
   assert.equal(await talk('The attack at 1, 2 is over. When your work allows, refill the turrets there.', []), 'stocks');

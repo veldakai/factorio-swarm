@@ -49,6 +49,16 @@ export interface Tracer {
   record?(r: ModelRecord): void;
 }
 
+/** Runs fn inside a span. With minMs a call that took less is not written (an unended span leaves no record). */
+export async function timed<T>(tracer: Tracer, name: string, opts: { parent?: Span; attributes?: Attrs; minMs?: number }, fn: (span: Span) => T | Promise<T>): Promise<T> {
+  const span = tracer.startSpan(name, opts), from = performance.now();
+  try {
+    return await fn(span);
+  } finally {
+    if (performance.now() - from >= (opts.minMs ?? 0)) span.end();
+  }
+}
+
 /** Short hash of a whole request, as written in ModelRecord. */
 export const requestHash = (req: { system: string; tools: ToolSpec[]; messages: Message[] }): string =>
   createHash('sha256').update(JSON.stringify([req.system, req.tools, req.messages])).digest('hex').slice(0, 16);

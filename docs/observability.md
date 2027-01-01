@@ -183,6 +183,11 @@ Where the facts are: tool results are spans named `tool NAME` (ok, reason) in
 on `evaluate` spans and the final `charter` span. `NAME.model.jsonl` holds prompts and is
 never read. Code: agent/src/trace-query.ts, tests agent/test/unit/trace-query.test.ts.
 
+Time between a tool and the next model call: spans `hook after_tool` and
+`hook before_step` under the task, and under the latter `hook before_step PART`
+(clear_strikes, attack, orders, board, ears, line_mender, arm_lines, upkeep, ...; parts
+under 1 ms are not written).
+
 ## Where things live
 
 | Path | What |

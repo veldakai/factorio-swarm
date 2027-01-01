@@ -13,3 +13,7 @@ test('placement in an own build is the agent\'s: one short rule with its two exc
   assert.match(rule, /Ask only if the choice would take down what another player or agent built, or needs an item nobody on the planet has\.$/);
   assert.ok(rule.length + 1 < 400, `the rule adds ${rule.length + 1} characters`);
 });
+
+test('independent looks go into one response: one line', () => {
+  assert.match(OPERATOR_PROMPT, /^- Make all independent looks in one response: /m);
+});

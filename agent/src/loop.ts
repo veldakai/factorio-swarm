@@ -7,7 +7,7 @@ import { contextMeter } from './context.ts';
 import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelErrorKind, type ModelResponse, type ToolUseBlock } from './model.ts';
 import { FINISH_TOOL, validateInput, type CostedHands, type Hands, type Tool, type ToolRegistry, type ToolResult } from './tools.ts';
 import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable, type EndWish, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
-import { requestHash, type Span, type Tracer } from './trace.ts';
+import { requestHash, timed, type Span, type Tracer } from './trace.ts';
 import { withoutFuelLine } from './supply-duty.ts';
 import { okGate } from './needs.ts';
 import { saysUrgent } from './order-watch.ts';
@@ -59,7 +59,8 @@ export type RunTaskOptions = {
   /** Asked before every step and while a tool runs (agent/src/order-watch.ts): a line means the task ends, with that line as its detail. */
   ordered?: (inFight?: boolean, idle?: boolean) => Promise<string | undefined>;
   /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
-  beforeStep?: (signal: AbortSignal) => Promise<string | undefined>;
+  /** span: the `hook before_step` span, the parent for the spans of its parts. */
+  beforeStep?: (signal: AbortSignal, span?: Span) => Promise<string | undefined>;
   /** For tools marked nearOnly: made anew for each call, true when an enemy is close or the body was hit. Absent: such a tool is stopped like any other. */
   near?: () => () => Promise<boolean>;
   /** Called after every tool call that ran, with its name. Returning 'stop' ends the task at once as done with no claim (the goal check turned done). Never throws into the run. */
@@ -217,7 +218,8 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
     if (!b.ok) return stop('budget', b.reason, b.resumeAtMs);
 
     if (o.beforeStep) {
-      const h = await hooked(o, clock, (signal) => o.beforeStep!(signal), o.hookTimeoutMs ?? HOOK_TIMEOUT_MS, o.hookGraceMs); // a failing hook does not stop the task
+      const h = await timed(o.tracer, 'hook before_step', { parent: task, attributes: { 'swarm.agent': o.agent } },
+        (span) => hooked(o, clock, (signal) => o.beforeStep!(signal, span), o.hookTimeoutMs ?? HOOK_TIMEOUT_MS, o.hookGraceMs)); // a failing hook does not stop the task
       if (h.why && h.why !== 'timeout') continue; // the run is stopping: said at the top
       if (!h.settled) return stop('tool_timeout', 'a beforeStep hook did not settle after its abort signal');
       if (h.value) messages.push({ role: 'user', content: h.value });
@@ -334,7 +336,8 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
       results.push(r);
       if (call.name === 'fight') fought = true;
       if (o.afterTool && call.name !== FINISH_TOOL) {
-        checked = (await hooked(o, clock, () => o.afterTool!(call.name), HOOK_TIMEOUT_MS)).value === 'stop'; // a failing hook does not stop the task
+        checked = (await timed(o.tracer, 'hook after_tool', { parent: task, attributes: { 'swarm.agent': o.agent, 'swarm.tool': call.name } },
+          () => hooked(o, clock, () => o.afterTool!(call.name), HOOK_TIMEOUT_MS))).value === 'stop'; // a failing hook does not stop the task
         if (checked) {
           for (const rest of calls.slice(results.length)) results.push({ type: 'tool_result', tool_use_id: rest.id, content: JSON.stringify({ ok: false, reason: 'skipped: the goal is already done' }), is_error: true });
           break;

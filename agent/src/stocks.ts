@@ -381,16 +381,23 @@ export function armer(o: ArmOptions) {
   };
 }
 
+/** Without a call to an attack the stocks line is said at most this often. */
+export const STOCKS_EVERY_MS = 60_000;
+
 /**
  * What arming says before a model step. called: the attack watch's line, if there is one now; news: what the owner's side and chat
  * brought for this step. They come before a walk: the fetch for that attack is then owed, and made at the next step without news.
  */
-export function armTalk(o: { urgent: (signal?: AbortSignal, attack?: Pos) => Promise<string | undefined>; place: () => Pos | undefined; line: () => Promise<string | undefined> }) {
-  let owed = false;
+export function armTalk(o: { urgent: (signal?: AbortSignal, attack?: Pos) => Promise<string | undefined>; place: () => Pos | undefined; line: () => Promise<string | undefined>; now?: () => number }) {
+  const now = o.now ?? Date.now;
+  let owed = false, said = -Infinity;
   return async (called: string | undefined, news: (string | undefined)[], signal?: AbortSignal): Promise<string | undefined> => {
     if (called) owed = /go and fight \(fight tool\)/i.test(called); // only the line that asks for a fight
     let got: string | undefined;
     if (owed && !news.some(Boolean)) { owed = false; got = await o.urgent(signal, o.place()); }
+    // The stocks line reads the screen and writes the board, and the last one stands in the history: only when due.
+    if (!called && !got && now() - said < STOCKS_EVERY_MS) return undefined;
+    said = now();
     return [got, await o.line()].filter(Boolean).join('\n') || undefined;
   };
 }

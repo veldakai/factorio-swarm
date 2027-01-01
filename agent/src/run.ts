@@ -47,7 +47,7 @@ import { kitNow } from './own-tank.ts';
 import { Details } from './details.ts';
 import { hasArtillery, hasLasers, lookTargets } from './threats-tool.ts';
 import { readVehicle } from '../../rig/src/drive.ts';
-import { fileTracer, type Tracer } from './trace.ts';
+import { fileTracer, type Tracer, timed } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
 import { charterChain, loadCharter, rateChecks, stageOfBase, type Charter } from './goals.ts';
@@ -234,7 +234,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const combatBook = () => (fighter?.held() && !loaded.some((p) => p.name === 'combat') ? loadPlaybook('combat', dir) : undefined);
   const baseNow = () => { const extra = combatBook(); return extra ? composeSystem(OPERATOR_PROMPT, [...loaded, extra], available()) : base; };
   const bookSource = { books: available, loaded: () => [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map((p) => p.name) }; // for open_playbook
-  const systemNow = () => { const own = baseNow(), w = `You are ${a.agent}, one of the players on this team.\n\n${book ? withRules(own, book) : own}`; return d.board ? `${w}\n\n${boardPrompt(mode)}` : w; }; // rules learned from chat show in the next task's prompt
+  // The agent's own lines (rules learned from chat, which show in the next task's prompt, then the name) come last: the text before them is the same for all.
+  const systemNow = () => { const shared = d.board ? `${baseNow()}\n\n${boardPrompt(mode)}` : baseNow(); return `${book ? withRules(shared, book) : shared}\n\nYou are ${a.agent}, one of the players on this team.`; };
   // A charter may name a next one (a chain, followed in --stay only): the whole chain and its playbooks load now, so a bad name fails before anything is touched.
   const first = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined;
   const chain: Charter[] = first && !a.planner ? charterChain(first as Charter, d.chartersDir) : first ? [first as Charter] : [];
@@ -666,12 +667,15 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
-      ...(ears || wired || attack || armed || research || hooks?.beforeStep ? { beforeStep: async (signal) => {
-        const cleared = await clearStrikes?.(); // before the walks of the line mender and of arming, and before the order is told
-        const call = await attack?.line(), fresh = await newOrders(), order = hooks?.ordered ? undefined : fresh, board = await wired?.beforeStep(), heard = await ears?.poll();
+      ...(ears || wired || attack || armed || research || hooks?.beforeStep ? { beforeStep: async (signal, span) => {
+        // one span for each part that takes time, so that the gap between a tool and the next model call is attributed
+        const part = <T>(name: string, fn: () => T | Promise<T>) => timed(t, `hook before_step ${name}`, { parent: span, attributes: { 'swarm.agent': a.agent }, minMs: 1 }, fn);
+        const cleared = await part('clear_strikes', () => clearStrikes?.()); // before the walks of the line mender and of arming, and before the order is told
+        const call = await part('attack', () => attack?.line()), fresh = await part('orders', newOrders), order = hooks?.ordered ? undefined : fresh;
+        const board = await part('board', () => wired?.beforeStep()), heard = await part('ears', () => ears?.poll());
         if (call) await mender?.drop(); // an attack goes first (as does an urgent order, which the board knows): the next nearest mends the line
-        const mended = await mendLine(signal);
-        return [where.news(), cleared, call, await science?.notice(), mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await research?.job(), call || !where.home || await fighter?.drops() ? undefined : await jamLine?.().catch(() => undefined), call || where.aboard ? undefined : await supplyLook?.(), call || where.aboard || await fighter?.drops() ? undefined : await drillLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        const mended = await part('line_mender', () => mendLine(signal));
+        return [where.news(), cleared, call, await part('science_notice', () => science?.notice()), mended, losses?.told(), await part('arm_lines', () => armLines(call, [order, heard], signal)), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await part('research_job', () => research?.job()), call || !where.home || await fighter?.drops() ? undefined : await part('jam', () => jamLine?.().catch(() => undefined)), call || where.aboard ? undefined : await part('supply_watch', () => supplyLook?.()), call || where.aboard || await fighter?.drops() ? undefined : await part('drill', () => drillLine?.().catch(() => undefined)), await part('upkeep', () => hooks?.beforeStep?.(signal))].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one

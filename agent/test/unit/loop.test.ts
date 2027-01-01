@@ -323,3 +323,15 @@ test('a waits_for of only quotes, spaces or "none" is empty', async () => {
     assert.equal(out.kind === 'done' && out.claim?.waits_for, kept, JSON.stringify(waits));
   }
 });
+
+test('the time between a tool and the next model call is on spans: after_tool and before_step, under the task', async () => {
+  const model = new ScriptedModel([calls([['glance', {}]]), say('done')]);
+  let parent: string | undefined;
+  const t = setup(model, { beforeStep: async (_signal, span) => { parent = span?.spanId; return undefined; }, afterTool: async () => {} });
+  await t.run();
+  const task = t.spans.find((s) => s.name === 'task')!;
+  const after = t.spans.filter((s) => s.name === 'hook after_tool'), before = t.spans.filter((s) => s.name === 'hook before_step');
+  assert.deepEqual(after.map((s) => [s.parentSpanId, s.attributes['swarm.tool']]), [[task.spanId, 'glance']]);
+  assert.deepEqual(before.map((s) => s.parentSpanId), [task.spanId, task.spanId]);
+  assert.equal(parent, before.at(-1)!.spanId); // what run.ts hangs the spans of the parts on
+});
