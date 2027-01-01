@@ -38,6 +38,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 2 | a nest beside a roboport falls block by block to lasers that robots place. Version 1 (strike, take_back) was live tested on 2.1.28; power first, creep and outpost are proven against a fake map only; see [laser_strike](#laser_strike) |
 | `artillery_aim` | 1 | working: shells by hand at a charted place, only from guns covered by turrets; see `rig/src/routines/artillery-aim.ts` |
+| `artillery_auto` | 1 | working: the "Auto targeting" box of one artillery turret, from the map (live tested, 2.1.28); see [artillery_auto](#artillery_auto) |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
@@ -2142,6 +2143,14 @@ unticked, there is no memory of it: a launch then leaves the box off and the ans
 
 Ticking it moves cargo put in by hand from the rocket into the silo's trash (300 plastic-bar, seen on a copy of a real game). The
 answer names it (`to_trash`), and a later look says what still lies there. A look also says when a finished rocket fills no request. Send the half-loaded rocket first, or take the cargo out.
+
+## artillery_auto
+
+`artilleryAuto` (`rig/src/routines/artillery-auto.ts`, tool `artillery_auto`) ticks or unticks "Auto targeting" in the window of
+the artillery turret at `x`, `y` and answers `was` and `now`; `dry_run` only looks. Off, the gun fires only by `artillery_aim`;
+on, it fires by itself at every nest in its own range, and those nests answer at the gun. It works
+[from the map](#settings-from-the-map). `artillery_aim` names the box of each gun in range (`guns`, `auto_targeting`; absent for
+a gun not in sight).
 
 ## ship_wait
 

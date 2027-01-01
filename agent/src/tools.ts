@@ -109,6 +109,7 @@ import { mallTool } from './mall-tool.ts';
 import { robotBuildTool } from './robot-build-tool.ts';
 import { guardArtillery } from './artillery-cover.ts';
 import { artilleryAimTool } from './artillery-aim-tool.ts';
+import { artilleryAutoTool } from './artillery-auto-tool.ts';
 import { laserStrikeTool } from './laser-strike-tool.ts';
 import { removeGhostsTool } from './remove-ghosts-tool.ts';
 import { robotRemoveTool } from './robot-remove-tool.ts';
@@ -2927,7 +2928,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), shipRequestTool(), shipWaitTool(), keepingOtherLooks(walkingFirst(siloAutoTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), bagTool(), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)), laserStrikeTool(chatOrDeath()), removeGhostsTool(chatOrDeath()), robotRemoveTool(chatOrDeath(opts.interrupted)), // chat does not cut a strike: it ends by itself within minutes
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
     railTool(chatOrDeath(opts.interrupted)),
-    artilleryAimTool(chatOrDeath(opts.interrupted)),
+    artilleryAimTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(artilleryAutoTool(), REACH_WHYS)),
     openPlaybookTool(),
   ].map(nearTarget).map((t) => guardArtillery(t)).map(told));
 }

@@ -23,7 +23,7 @@ const SHELL_TILES_A_SECOND = 60;
 const BODY_TILES = 25;
 
 /** shells undefined: the gun is not in sight, so what it holds is not shown. min, max: what it reaches by hand; auto: by itself. */
-export type Gun = { x: number; y: number; d: number; min: number; max: number; auto: number; shells?: number };
+export type Gun = { x: number; y: number; d: number; min: number; max: number; auto: number; shells?: number; /** The box in the gun's window; not there when the gun is not in sight. */ auto_targeting?: boolean };
 export type AimRead = { charted: boolean; guns: Gun[] };
 const sameSpot = (a: Pos) => (b: Pos): boolean => a.x === b.x && a.y === b.y;
 export type TargetRead = { visible: boolean; spawners: number; worms: number };
@@ -38,7 +38,7 @@ for _, e in ipairs(S.find_entities_filtered{force = F, type = {'artillery-turret
   local k = (1 + F.artillery_range_modifier) * e.quality.range_multiplier -- a gun of quality reaches farther
   local dx, dy = e.position.x - A.at.x, e.position.y - A.at.y
   local g = {x = e.position.x, y = e.position.y, d = math.sqrt(dx * dx + dy * dy), min = a.min_range, max = a.range * p.manual_range_modifier * k, auto = a.range * k}
-  if F.is_chunk_visible(S, chunk(e.position)) then g.shells = e.get_item_count('artillery-shell') end
+  if F.is_chunk_visible(S, chunk(e.position)) then g.shells, g.auto_targeting = e.get_item_count('artillery-shell'), e.artillery_auto_targeting end
   o.guns[#o.guns+1] = g
 end
 return helpers.table_to_json(o)`;
@@ -86,6 +86,8 @@ export type AimHands = ViewHands & Pick<Player, 'self' | 'clearCursor' | 'closeG
 export type AimResult = ViewResult & {
   /** Clicks made with the remote. */ clicked?: number; /** Shells in the guns in range, before and after. */ before?: number; after?: number; spent?: number;
   gun?: Pos; at_target?: string; note?: string;
+  /** The guns that have the target in range, with their auto targeting box (artillery_auto); absent where not seen. */
+  guns?: { x: number; y: number; auto_targeting?: boolean }[];
 };
 
 /** covered: why these guns are not to fire, or undefined; it is asked with the map on the own planet. There is no way past it. */
@@ -102,6 +104,8 @@ export async function artilleryAim(h: AimHands, o: { x: number; y: number; shots
     const first = judgeAim(await readAim(h, at), o.shots);
     if ('refuse' in first) view.refuse(first.refuse);
     const plan = first as { shots: number; guns: Gun[] };
+    const boxes = (guns: Gun[]) => guns.map(({ x, y, auto_targeting }) => ({ x, y, auto_targeting }));
+    res.guns = boxes(plan.guns);
     // The map may open on a ship or another planet, and the cover is read on the surface it shows: put it on the own one before each gun.
     const own = (await h.view()).surface ?? view.refuse('which planet your character is on could not be read'); // the map is closed
     for (const { x, y } of plan.guns) {
@@ -116,6 +120,7 @@ export async function artilleryAim(h: AimHands, o: { x: number; y: number; shots
     const judged = judgeAim(await readAim(h, at), o.shots);
     if ('refuse' in judged) view.refuse(judged.refuse);
     const { shots, guns } = judged as { shots: number; guns: Gun[] };
+    res.guns = boxes(guns);
     const added = guns.find((g) => !plan.guns.some(sameSpot(g)));
     if (added) view.refuse(`no shot fired: the artillery at ${Math.round(added.x)}, ${Math.round(added.y)} has the target in range now and its cover was not judged. Next: the same call again`);
     // A judged gun that is not seen may have fired: what it spent cannot be told then.

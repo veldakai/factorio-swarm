@@ -72,6 +72,7 @@ import { readBag, readTrash } from './routines/bag-request.ts';
 import { readOrigins, readShip } from './routines/ship-request.ts';
 import { readGroups } from './routines/ship-groups.ts';
 import { readAuto } from './routines/silo-auto.ts';
+import { readGunAuto } from './routines/artillery-auto.ts';
 import { readChest, readOff } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
 import { readBare, readCell, readMallRoom, readMallSite, readRing } from './routines/mall-cell.ts';
@@ -368,6 +369,7 @@ export const READS: SenseRead[] = [
     return r;
   }),
   read('routines/silo-auto.ts', 'readAuto', (s) => readAuto(hands(s)), () => 'only with the window of a rocket silo open'),
+  read('routines/artillery-auto.ts', 'readGunAuto', (s) => readGunAuto(hands(s)), () => 'only with the window of an artillery turret open'),
   read('routines/platform-go.ts', 'readFlight', (s) => go.readFlight(hands(s)), () => 'only with the remote view on an own platform'),
   read('routines/platform-go.ts', 'readStops', (s) => go.readStops(hands(s)), () => 'only with the hub window open'),
   read('routines/platform-go.ts', 'readPlaces', async (s) => {

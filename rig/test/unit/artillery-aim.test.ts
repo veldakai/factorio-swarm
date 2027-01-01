@@ -83,6 +83,13 @@ test('a gun not in sight after firing: no shell is counted as spent', async () =
   assert.match(r.note!, /cannot be told/);
 });
 
+test('the answer names the auto targeting box of each gun in range, also when nothing is fired', async () => {
+  const f = fake([[{ ...near, auto_targeting: true }]]);
+  const r = await artilleryAim(f.h, target, async () => 'bare');
+  assert.deepEqual(r.guns, [{ x: 0, y: 0, auto_targeting: true }]);
+  assert.match(AIM_READ, /artillery_auto_targeting/);
+});
+
 test('both reads name the quality range and the sight of each chunk', () => {
   assert.match(AIM_READ, /quality\.range_multiplier/);
   assert.match(TARGET_READ, /is_chunk_visible\(S, \{math\.floor\(e\.position/);
