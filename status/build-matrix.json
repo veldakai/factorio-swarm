@@ -5732,8 +5732,10 @@
         {
           "id": "effort-card",
           "title": "Effort card readable: role, model, effort, calls of the last 15 minutes",
-          "state": "doing",
-          "changed": "2027-01-01"
+          "state": "done",
+          "changed": "2027-01-01",
+          "loadable": true,
+          "loadableAt": "41bc4faec21f6bb4567704662dc8033fe60157a5"
         }
       ]
     },
