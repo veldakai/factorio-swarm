@@ -1,13 +1,12 @@
 ---
 name: mall
-version: 12
+version: 13
 description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand, and on any planet when a part is missing.
 applies: starter-base-60, builder
 ---
 # Mall
 
-The mall is the part of the factory that makes what the factory is built from: belts, inserters, poles, assembling
-machines, drills, turrets, magazines, pipes, furnaces. It ends hand-crafting. Later, construction bots draw from it.
+The mall makes what the factory is built from. Without `logistic-system`: belt rows (below). With it: `mall_cell` (playbook robots; it uses assembling machine 2 or 3).
 
 ## One mall per planet and per robot network
 Items do not cross space or water by themselves. A part is missing and no cell on your network makes it: build the
@@ -44,13 +43,10 @@ machine, is the limit. Plates are for the faster column; a machine whose output 
 `-`: three ingredients take one basic and one long-handed inserter, no second.
 When a machine waits for an ingredient although its belt is full, add a second input inserter before a second machine.
 `build_assemblers` places it, and a second output inserter where needed; after `place_inserter` by hand, add them yourself.
-Rows 1 and 2 together already ask 240 iron plates a minute, more than the 225 a splitter can give. Machines then
-run slower until the machines before them are full. That is fine.
+Rows 1 and 2 ask 240 iron plates a minute; a splitter gives half its belt (225 from a 24-furnace column). Slower machines are fine.
 
 ## Where each product stops
-A chest without a limit fills all 16 slots: 6400 iron plates of magazines, 3200 of inserters, 2400 of belts, 1600 of
-pipes. Set `limit_chest` on every output chest: the slots that what is taken in 30 minutes fills, at least 1. With no
-output inserter the machine holds one stack and stops; take it with `take_from` and it fills again.
+Set `limit_chest` on every output chest: slots for 30 minutes' use, at least 1 (playbook automation). With no output inserter the machine stops at one stack.
 
 Where robots carry the product (output inserter into a passive provider chest, inside a roboport's 50 x 50), stop it by the network's
 stock: `wire` with `logistic` true, both ends the output inserter, `item` the product, `comparator` `<`, `count` N. N is what is taken
@@ -75,10 +71,8 @@ A chest that something takes from (science, turrets, another machine) stays; rem
 | iron gear wheel, circuit | inserter or belt straight to the next machine | a few |
 | stone furnace, small pole | wooden chest (no iron: 4000 stone, 400 copper plates) | 0 |
 
-Belts, inserters, pipes and magazines with a 50 tile turret belt hold about 1650 iron plates; full chests of them
-held 13600. Before `laser-turret` keep the magazine machine fed first: gun turrets run empty.
+Before `laser-turret` keep the magazine machine fed first: gun turrets run empty.
 
-`look_by_hand` says nothing takes the output away of a machine without an output inserter: that is intended.
-`build_assemblers` builds each, `dry_run` first; three ingredients take a second belt with long-handed inserters.
+`build_assemblers` with `dry_run` first.
 With `output: chest`, call `limit_chest` on each chest right after building.
 Once logistic robots work, the mall changes to provider and requester chests: playbook robots.

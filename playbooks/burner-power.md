@@ -1,12 +1,14 @@
 ---
 name: burner-power
-version: 5
+version: 6
 description: "Load after the burner base runs: steam power for one lab with setup_power, then research."
 applies: burner-city-3, builder
 ---
 # Burner power
 
 Goal: a lab with electricity, fed red science packs, so research runs.
+A lab runs only on electricity: build power before `feed_lab`. Parts: lab 36 iron and 15 copper, steam engine 31 iron, boiler a furnace and 4 pipes.
+
 ## Main path
 
 1. Craft first, queued before you walk (about 100 iron plates, 25 copper): offshore pump, boiler, steam
@@ -20,20 +22,12 @@ Goal: a lab with electricity, fed red science packs, so research runs.
 4. `missing ...` lists the parts still to get: get them, call it again. Coal is not needed to build: with none,
    the result says `powered: false` and where to put coal. The boiler burns coal: upkeep and `refuel_round` fuel it first.
 
-## Partial result
-After any stop, call `setup_power` again with the same lab: it keeps what stands and builds the rest.
-If it names a piece that does not join the pump, pick that piece up (`pick_up_entity`), then call again.
-
 ## Research
 `feed_lab` red packs (1 copper plate + 1 gear each), `look_technologies`, `start_research`. If
 automation is already researched, pick the next one the screen offers; that is not blocked.
+
+## More power
+One boiler (27 coal a minute at full load) feeds 2 steam engines of 900 kW; one offshore pump is enough for 200 boilers.
+
 ## When it fails
-| Sign | Next move |
-| --- | --- |
-| missing ITEM | craft the list, call setup_power again |
-| no water charted within N tiles: walk DIRECTION | walk that way (uncharted land is there), `look_shore` again, or ask a teammate |
-| water charted, no shore can be walked to | another lake: walk on, `look_shore` again |
-| Standing: .. Remaining: .. (a part is placed) | call setup_power again: it continues |
-| the boiler at X,Y does not join the pump | pick it up, call setup_power again |
-| a machine without power | `fix_power` with its name and position. Small poles at most 7.5 tiles apart in a straight line: 6 over and 4 down, not 7 over and 3 down |
-| no layout fits | walk 20 tiles along the shore, call setup_power again |
+`no layout fits`: walk 20 tiles along the shore, call `setup_power` again.
