@@ -175,7 +175,7 @@ export type Switch = {
   /** What the labs stood still on lately. */ stood?: Record<string, Stood>;
   /** When it was last looked whether the packs suffice again. */ checked?: number;
   /** No look at a standstill before this: nothing can run. */ rest?: number;
-  /** The level rule's last look; name: the research that is to be first while spoiling packs are there; none: none were. */ level?: { at: number; name?: string; none?: boolean };
+  /** The level rule's last look; name: the research that is to be first while spoiling packs are there; none: none were. */ level?: { at: number; name?: string; none?: boolean; /** The networks at that look. */ net?: Record<string, number>; /** The hold was released: what spoiling packs labs hold are leftovers until more land. */ left?: boolean };
   /** For the science line of all agents (science-team.ts): the newest ten minutes of production on Nauvis, and the research that runs. */ flow?: TeamFlow; run?: Running;
 };
 /** Reads and changes the record in one step. */
@@ -190,8 +190,8 @@ export type DutyOptions = {
   stock?: () => Promise<Record<string, number>>;
   /** Science packs in store on the planet with the labs, as the team last read it (supply-duty.ts): counts where it shows more than stock. */
   store?: () => Promise<Record<string, number>>;
-  /** These packs in the robot networks of the labs' planet, looked at with the map open; undefined: not now. */
-  arrived?: (packs: string[]) => Promise<Record<string, number> | undefined>;
+  /** These packs in the robot networks of the labs' planet, looked at with the map open; undefined: not now, no screen opened; null: a screen was opened, nothing read. */
+  arrived?: (packs: string[]) => Promise<Record<string, number> | null | undefined>;
   /** For the trace: a look of the level rule that came to nothing, and at which step; it is tried again at the next turn. */
   missed?: (why: string) => void;
   /** After stock: has anyone seen inside a lab? If not, a pack neither made nor in stock is unknown, not 0. Absent: yes. */
@@ -429,7 +429,8 @@ export function researchDuty(o: DutyOptions) {
   /**
    * The level rule, once a LAND_MS: while packs that spoil are in the labs' robot network or in the labs, the first queued
    * research that needs them and has its other packs is first. 'first': it was put there now. 'hold': it is first, or it
-   * could not be looked at: nothing else the duty does moves another ahead. A refused look does not use up the minute.
+   * could not be looked at: nothing else the duty does moves another ahead. Only a try that opened no screen leaves the
+   * minute unused. A held research that crawls is released or said (released).
    */
   const level = async (c: NonNullable<Current>): Promise<'first' | 'hold' | undefined> => {
     const got = await record((r) => ({ was: r.level, topics: r.topics ?? [], queue: r.queue ?? [], queueAt: r.queueAt ?? -Infinity }));
@@ -441,18 +442,24 @@ export function researchDuty(o: DutyOptions) {
     if (!all.some(spoils) || await o.dark?.()) return holds; // nothing known needs one: no look
     const before = await record((r) => { if (now() - (r.level?.at ?? -Infinity) < LAND_MS) return undefined; const at = r.level?.at ?? 0; r.level = { ...r.level, at: now() }; return { at }; });
     if (!before) return holds;
-    const miss = async (why: string) => {
-      await record((r) => { r.level = { ...r.level, at: before.at }; });
+    const miss = async (why: string, opened = true) => {
+      const held = holds ?? (spoils(cur) && !got.was?.none ? 'hold' as const : undefined);
+      // the minute kept, the hold also stands for the turns until the next try
+      await record((r) => { r.level = { ...r.level, ...(opened ? (held ? { name: c.name } : {}) : { at: before.at }) } as Switch['level']; });
       o.missed?.(why);
-      return holds ?? (spoils(cur) && !got.was?.none ? 'hold' as const : undefined);
+      return held;
     };
     const net = await o.arrived!([...new Set([...PERISHABLE, ...all.flatMap((t) => Object.keys(t.packs))])]);
-    if (!net) return miss('store not looked at');
+    if (!net) return miss('store not looked at', net === null);
+    const left = !!got.was?.left && !PERISHABLE.some((p) => (net[p] ?? 0) > SOME_STOCK);
+    /** What this look came to, with what it read. */
+    const noted = (x: { name?: string; none?: boolean }) => record((r) => { r.level = { at: now(), net, ...(left ? { left } : {}), ...x }; });
+    await record((r) => { r.level = { ...r.level!, net, left }; });
     await o.stock?.(); // brings the record of what lies in the labs up to date
     const labs = Object.values((await record((r) => r.labs)) ?? {});
     const inLabs = (p: string) => labs.some((l) => (l.items[p] ?? 0) > 0);
-    const here = PERISHABLE.filter((p) => (net[p] ?? 0) > SOME_STOCK || inLabs(p));
-    if (!here.length) { await record((r) => { r.level = { at: now(), none: true }; }); return undefined; }
+    const here = PERISHABLE.filter((p) => (net[p] ?? 0) > SOME_STOCK || (!left && inLabs(p)));
+    if (!here.length) { await noted({ none: true }); return undefined; }
     if (!cur || now() - got.queueAt >= LOOK_MS) { // others may have queued something since
       const view = await o.view(goal);
       if (!view) return miss('technology screen not looked at');
@@ -475,7 +482,7 @@ export function researchDuty(o: DutyOptions) {
       chosen = t;
       break;
     }
-    await record((r) => { r.level = { at: now(), ...(chosen ? { name: chosen.name } : {}) }; });
+    await noted(chosen ? { name: chosen.name } : {});
     if (!chosen) return undefined;
     if (chosen.name === c.name) return 'hold';
     const want = (await o.wishes?.([...queue, ...all.map((t) => t.name)])) ?? NONE;
@@ -487,6 +494,28 @@ export function researchDuty(o: DutyOptions) {
     }, true);
     if (ok === undefined) return miss('not put first');
     return ok ? 'first' : spoils(cur) ? 'hold' : undefined;
+  };
+  /**
+   * The level rule holds the current research and it crawls. With every spoiling pack used up in the networks the hold is
+   * released (true): what the labs still hold, or a record of them says, are leftovers. Else the team is told which pack
+   * the labs lack, at most once in SAY_AGAIN_MS.
+   */
+  const released = async (c: NonNullable<Current>): Promise<boolean> => {
+    if (await o.dark?.()) return false;
+    const r = await record((x) => ({ net: x.level?.net, topics: x.topics ?? [], labs: Object.values(x.labs ?? {}) }));
+    const net = r.net;
+    if (!net) return false; // the networks were never read
+    if (!PERISHABLE.some((p) => (net[p] ?? 0) > SOME_STOCK)) {
+      await record((x) => { x.level = { at: x.level!.at, none: true, net, left: true }; });
+      return true;
+    }
+    const t = topics.find((x) => x.name === c.name) ?? r.topics.find((x) => x.name === c.name);
+    const holding = (p: string) => r.labs.filter((l) => (l.items[p] ?? 0) > 0).length;
+    const pack = Object.keys(t?.packs ?? {}).filter((p) => !PERISHABLE.includes(p)).sort((a, b) => holding(a) - holding(b) || (net[a] ?? 0) - (net[b] ?? 0))[0];
+    if (!pack) return false;
+    const say = await record((x) => { if (now() - (x.said ?? -Infinity) < SAY_AGAIN_MS) return false; x.said = now(); return true; });
+    if (say) await o.stuck?.({ pack, line: `research waits: ${c.name} hardly moves while spoiling packs wait: too few ${colour(pack)} science packs reach the labs, bring or make more` });
+    return false;
   };
   /** The labs work: an ordered technology, or the one that waits, goes first again once its packs suffice for some minutes. */
   const backAgain = async (c: NonNullable<Current>): Promise<void> => {
@@ -599,8 +628,9 @@ export function researchDuty(o: DutyOptions) {
           const current = await glance();
           const rule = current && o.start && o.arrived ? await level(current) : undefined;
           if (rule === 'first') return undefined;
-          const held = rule === 'hold'; // no stand-in, no comes-back
-          const slow = !held && current !== undefined && await crawls(current);
+          const crawling = current !== undefined && await crawls(current);
+          const held = rule === 'hold' && !(crawling && await released(current!)); // no stand-in, no comes-back
+          const slow = !held && crawling;
           const empty = !held && !slow && !!current && !!o.start && await emptyStore(current);
           if (slow || empty) {
             const ahead = o.start ? await instead(current!, empty) : await putAhead();

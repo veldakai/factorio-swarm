@@ -1,7 +1,7 @@
 // Unit: the research job (when it is given, to whom, what it offers), the state line, and what ends a nearOnly tool.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGAIN_MS, closeAlarm, LAND_MS, researchDuty, researchState, STUCK_MS, type DutyOptions } from '../../src/research-duty.ts';
+import { AGAIN_MS, closeAlarm, LAND_MS, researchDuty, researchState, SAY_AGAIN_MS, STUCK_MS, type DutyOptions } from '../../src/research-duty.ts';
 import { callTool } from '../../src/loop.ts';
 import { startResearch } from '../../src/tools.ts';
 import type { ResearchView } from '../../../rig/src/research.ts';
@@ -163,10 +163,11 @@ test('store 0: no switch while a lab holds the pack, a switch when no lab holds 
 const AGRI = 'agricultural-science-pack', SPACE = 'space-science-pack';
 
 /** mining runs while carbon-fiber is an ordered wish kept for want of agricultural packs; `landed` is what the robot networks hold. */
-function wishGame(o: { labs?: number; gain?: number; inLabs?: number; needs?: string[] } = {}) {
+function wishGame(o: { labs?: number; gain?: number; inLabs?: number; needs?: string[]; fail?: 'rates' | 'start' | 'read' | 'store'; lacking?: string } = {}) {
   const rec: Parameters<Parameters<NonNullable<DutyOptions['record']>>[0]>[0] = { labs: { '1,1': { tick: 1, items: { [AGRI]: o.inLabs ?? 0 } } } };
+  if (o.lacking) rec.labs = Object.fromEntries([0, 1, 2].map((i) => [`${i},1`, { tick: 1, items: { [AGRI]: 1, [SPACE]: 1, ...(i ? {} : { [o.lacking!]: 1 }) } }]));
   let blind = false;
-  const missed: string[] = [];
+  const missed: string[] = [], said: { at: number; pack: string; line: string }[] = [], opened: number[] = [];
   let t = 0, landed = 0, progress = 0.1, jobs = 0, views = 0;
   const looks: number[] = [], starts: number[] = [], queue = ['mining', 'carbon-fiber'];
   const topics = [tech('mining', [SPACE]), tech('carbon-fiber', o.needs ?? [SPACE, AGRI])].map((x) => ({ ...x, units: 1000 }));
@@ -174,11 +175,18 @@ function wishGame(o: { labs?: number; gain?: number; inLabs?: number; needs?: st
     now: () => t, record: async (f) => f(rec), labs: async () => o.labs ?? 4, goals: async () => [], packs: async () => [SPACE, AGRI],
     glance: async () => ({ name: queue[0]!, progress }),
     view: async () => { views++; return { current: { name: queue[0]!, progress }, queue: [...queue], available: topics, by_action: [], researched: [] }; },
-    rates: async () => ({ [SPACE]: 60 }), store: async () => ({ [AGRI]: 0 }), // the team's reading is from before the landing
+    rates: async () => (o.fail === 'rates' ? undefined : { [SPACE]: 60 }),
+    store: async () => { if (o.fail === 'store') throw new Error('unreadable'); return { [AGRI]: 0 }; }, // the team's reading is from before the landing
+    stuck: async (s) => { if (s) said.push({ at: t, pack: s.pack, line: s.line }); return !!s; },
     wishes: async () => ({ names: ['carbon-fiber'], at: 1, ordered: ['carbon-fiber'] }),
-    arrived: async () => { looks.push(t); return blind ? undefined : { [AGRI]: landed }; },
+    arrived: async () => {
+      looks.push(t);
+      if (blind) return undefined; // the screen is not free: nothing opens
+      opened.push(t);
+      return o.fail === 'read' ? null : { [AGRI]: landed };
+    },
     missed: (why) => { missed.push(why); },
-    start: async (name) => { starts.push(t); queue.splice(queue.indexOf(name), 1); queue.unshift(name); progress = 0.1; return { ok: true, queue: [...queue] }; },
+    start: async (name) => { if (o.fail === 'start') return undefined; starts.push(t); queue.splice(queue.indexOf(name), 1); queue.unshift(name); progress = 0.1; return { ok: true, queue: [...queue] }; },
   });
   const run = async (ms: number) => {
     for (const end = t + ms; t < end; t += 10_000) {
@@ -187,7 +195,7 @@ function wishGame(o: { labs?: number; gain?: number; inLabs?: number; needs?: st
       else if (landed > 0) progress += o.gain ?? 0.005;
     }
   };
-  return { run, missed, blind: (v: boolean) => { blind = v; }, land: (n: number) => { landed = n; }, queue, looks, starts, jobs: () => jobs, views: () => views, now: () => t };
+  return { run, missed, said, opened, blind: (v: boolean) => { blind = v; }, land: (n: number) => { landed = n; }, queue, looks, starts, jobs: () => jobs, views: () => views, now: () => t };
 }
 
 test('a kept wish for a pack that spoils: packs in the robot networks put it first within one look; used up, the stand-in moves on', async () => {
@@ -225,6 +233,45 @@ test('a refused look does not use up the minute: tried again at every turn, and 
   g.blind(false);
   await g.run(10_000);
   assert.equal(g.queue[0], 'carbon-fiber');
+});
+
+test('a look that opened the map and then failed uses up the minute', async () => {
+  const MIL = 'military-science-pack';
+  for (const fail of ['rates', 'start', 'read', 'store'] as const) {
+    const g = wishGame({ fail, ...(fail === 'rates' ? { needs: [SPACE, AGRI, MIL] } : {}) });
+    g.land(500);
+    await g.run(10 * LAND_MS);
+    assert.ok(g.opened.length >= 9, fail);
+    assert.ok(g.opened.every((at, i) => !i || at - g.opened[i - 1]! >= LAND_MS), fail);
+  }
+});
+
+test('held and hardly moving with the packs used up: released within 5 minutes, whatever the lab records say', async () => {
+  const g = wishGame({ inLabs: 5, gain: 0 });
+  g.land(500);
+  await g.run(10 * LAND_MS);
+  assert.equal(g.queue[0], 'carbon-fiber');
+  g.land(20); // 20 are none
+  await g.run(5 * 60_000);
+  assert.equal(g.queue[0], 'mining');
+  await g.run(20 * 60_000);
+  assert.equal(g.queue[0], 'mining', 'the stale records do not bring it back');
+  g.land(21);
+  await g.run(LAND_MS);
+  assert.equal(g.queue[0], 'carbon-fiber', 'more landed');
+});
+
+test('held and hardly moving with the packs there: the pack the labs lack is said, once in SAY_AGAIN_MS', async () => {
+  const MIL = 'military-science-pack';
+  const g = wishGame({ needs: [AGRI, SPACE, MIL], gain: 0, lacking: MIL });
+  g.land(21);
+  await g.run(SAY_AGAIN_MS - LAND_MS);
+  assert.deepEqual([g.queue[0], g.said.length], ['carbon-fiber', 1]);
+  assert.equal(g.said[0]!.pack, MIL);
+  assert.equal(g.said[0]!.line, 'research waits: carbon-fiber hardly moves while spoiling packs wait: too few military science packs reach the labs, bring or make more');
+  await g.run(SAY_AGAIN_MS);
+  assert.equal(g.said.length, 2);
+  assert.ok(g.said[1]!.at - g.said[0]!.at >= SAY_AGAIN_MS);
 });
 
 test('packs that never come: one look a minute at most, over an hour, and nothing else', async () => {
