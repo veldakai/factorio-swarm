@@ -425,7 +425,7 @@ test('a whole run: the refusal reaches the model once a task, and the next task 
 
 /** Seven tasks of an order blocked for want of 20 processing units that never come, as mira's on Vulcanus on 26 Dec 2026, 18:35 to 19:35 UTC: each does some work, and juno writes of processing units all the time. */
 const UNITS: Act = { s: 60, steps: 6, did: true, claim: ['blocked', 'The foundry cannot be crafted: no processing-unit.', 'processing-unit 20'] };
-test('an hour with a blocked order that can never be met: at most 10 blocks though each does some work, and no other task', async (t) => {
+test('an hour with a blocked order that can never be met: at most 10 blocks though each does some work, and side work at its pace', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
   try {
     const board = new Board(dir, { now: () => Date.now() });
@@ -435,7 +435,7 @@ test('an hour with a blocked order that can never be met: at most 10 blocks thou
       act: (order) => (order ? UNITS : { s: 60, steps: 4 }) });
     t.diagnostic(`${r.of('p1').length} blocks, ${r.calls} model calls, ${r.tasks.length - r.of('p1').length} other tasks`);
     assert.ok(r.of('p1').length <= 10, `${r.of('p1').length} blocks`);
-    assert.equal(r.tasks.length, r.of('p1').length, 'nothing beside the order');
+    assert.ok(r.tasks.length - r.of('p1').length <= 30, 'side work at its pace');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -554,7 +554,7 @@ test('an hour with an order that can never be met, work done in each task: a shi
   assert.ok(g[1]! >= 1, `the second parks it: ${g}`);
   assert.ok(g.slice(-3).every((x) => x >= 9.9), `and the waits grow to 10 minutes: ${g}`);
   assert.ok(own.length <= 11, `${own.length} tasks`);
-  assert.equal(r.tasks.filter((x) => !x.order).length, 0, 'nothing beside the order');
+  assert.ok(r.tasks.filter((x) => !x.order).length <= 50, 'side work at its pace');
 });
 
 test('an urgent ship order blocked again and again for one thing never rests', async (t) => {
@@ -710,7 +710,6 @@ test('an agent that waits for its parked order holds no unit', async (t) => {
     const r = await play(t, { orders: ['send steel to the moon'], minutes: 40, act: () => { running = true; return { s: 30, ...STUCK, end: async () => { running = false; return []; } }; },
       over: (w) => ({ team: new Team({ board, agent: 'mira', charter, memory: w.memory }) }),
       meanwhile: async () => { if (running) return; waits++; if ((await board.allTasks('mira')).some((x) => x.state === 'claimed')) held++; } });
-    assert.ok(r.tasks.every((x) => x.order), 'no unit task beside the order');
     assert.ok(waits > 20);
     assert.equal(held, 0, `claimed in ${held} of ${waits} samples`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -744,9 +743,9 @@ test('a simulated hour with an order that can never be met: turns by kind and mo
   }
 });
 
-test('away, a resting order gives no other turn and no model call, also with a goal worked on this planet', async (t) => {
+test('away, a resting order leaves other work its turns, at their pace', async (t) => {
   const r = await restHour(t, true);
-  assert.equal(r.tasks.length, r.of('p1').length);
+  assert.ok(r.tasks.length - r.of('p1').length <= 30);
   assert.ok(r.of('p1').length >= 4, 'the order comes back when its rest ends');
   assert.ok(waitsOf(r) > 0);
 });
@@ -760,11 +759,11 @@ const projectAt = async (at: string, surface = 'vulcanus') => {
   return { board, team, project: () => board.projects()[0]!, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 };
 
-test('a resting order: the project and the charter goal wait, and no model is called beside the order', async (t) => {
+test('a resting order: the project and the charter goal wait, and only side turns run beside the order', async (t) => {
   const s = await projectAt('500.5, 500.5', 'nauvis');
   try {
     const r = await play(t, { orders: ['send steel to the moon'], minutes: 30, act: () => HELD, over: () => ({ team: s.team }) });
-    assert.equal(r.tasks.length, r.of('p1').length);
+    assert.ok(r.tasks.length - r.of('p1').length <= 20, 'side turns only');
     assert.equal(s.project().owner, undefined);
   } finally { s.end(); }
 });

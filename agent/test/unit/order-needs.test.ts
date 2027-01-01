@@ -463,7 +463,7 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
     assert.ok(fifth!.tick - fourth!.tick < 30_000, `after ${fifth!.tick - fourth!.tick} ticks`);
     assert.equal(quiet, 0, 'the store is read with the map open only');
     assert.ok(opened.length >= 2 && opened.slice(1).every((x, i) => x - opened[i]! >= 18_000), `the map was opened at ${opened}`);
-    assert.equal(sent.length, orders().length, 'no model call beside the order');
+    assert.ok(sent.length - orders().length <= orders().length * 3, `side work at its pace: ${sent.length} calls, ${orders().length} on the order`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

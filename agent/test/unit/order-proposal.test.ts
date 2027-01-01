@@ -78,7 +78,7 @@ const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: 
 const CHANGED = [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'insert_into', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":true}' }] }];
 
 /** One agent on a real board for so many game minutes. Each task of the order lasts a minute and gets work done; act says what it reports. Returns when the tasks began, in minutes. */
-async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: 'done' | 'failed' | boolean; claim?: FinishClaim; /** false: the task of the order only looked. */ work?: boolean }, each?: (min: number, board: Board) => Promise<void>, order = 'clear the belt', cap = 40) {
+async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: 'done' | 'failed' | boolean; claim?: FinishClaim; /** false: the task of the order only looked. */ work?: boolean }, each?: (min: number, board: Board) => Promise<void>, order = 'clear the belt', cap = 40, during?: (mine: boolean, opts: { ordered?: () => Promise<string | undefined> }, pass: (ms: number) => void) => Promise<void>) {
   const dir = tmp(), T0 = Date.now(), ac = new AbortController();
   let ms = T0;
   t.mock.method(Date, 'now', () => ms);
@@ -91,8 +91,9 @@ async function play(t: { mock: { method: any } }, minutes: number, act: (n: numb
     team: new Team({ board, agent: 'juno', charter, now: () => ms }),
     orders: async () => (await board.orders('juno')).map((p) => `${p.id}: ${p.text}`),
     orderEnded: (id, claim, text, needs) => board.orderTaskEnded(id, 'juno', claim, text, needs),
-    runOne: async (prompt: string) => {
+    runOne: async (prompt: string, _tracer: unknown, opts: any) => {
       const mine = /Your task now is this order/.test(prompt);
+      await during?.(mine, opts ?? {}, (n) => { ms += n; });
       if (mine) { tasks.push((ms - T0) / 60_000); prompts.push(prompt); } else others.push((ms - T0) / 60_000);
       const from = (ms - T0) / 60_000;
       ms += mine ? 60_000 : 5000;
@@ -210,14 +211,35 @@ test('one hour, the lead silent: work and blocks with different reasons keep the
 test('one hour, the lead silent: the same block after a little work each time backs off all the same', async (t) => {
   const { tasks, others } = await play(t, 60, () => ({ claim: BLOCKED }), undefined, undefined, 500);
   t.diagnostic(`order turns ${tasks.length}, other turns ${others.length}`);
-  assert.ok(tasks.length <= 10 && !others.length, `${tasks.length} turns, ${others.length} other`);
+  assert.ok(tasks.length <= 10 && others.length <= 30, `${tasks.length} turns, ${others.length} other`);
 });
 
-test('one hour, the lead silent: an order that is never met gets at most 9 turns, and no model call is made beside them', async (t) => {
+test('one hour, the lead silent: an order that is never met gets at most 9 turns, and the only other model calls are the side turns', async (t) => {
   const { tasks, others, orderTurns } = await play(t, 60, () => ({ claim: BLOCKED, work: false }), undefined, undefined, 500);
   t.diagnostic(`order turns ${tasks.length} at ${tasks.map((x) => x.toFixed(0))} (${orderTurns.length}), other turns ${others.length}`);
   assert.ok(tasks.length <= MOST_NEVER, `order turns ${tasks.length}`);
-  assert.equal(others.length, 0);
+  assert.ok(others.length > 0 && others.length <= 25, `side turns ${others.length}`); // one at each rest, else one in 3 minutes
+});
+
+test('an order reported done that the board keeps as a note is not given again before a word of the lead', async (t) => {
+  let sent: number | undefined;
+  const { tasks } = await play(t, 40, () => ({ claim: { status: 'done', reason: 'no, Fulgora cannot: nothing built' } }), async (min, board) => {
+    if (min >= 30 && sent === undefined) { sent = min; await board.message('lead', 'juno', 'no, read it again'); }
+  });
+  assert.equal(tasks.filter((x) => x < 30).length, 1, `tasks at ${tasks}`);
+  assert.ok(tasks[1]! >= 30, `tasks at ${tasks}`);
+});
+
+test('a side turn beside a waiting order is told to end once the order may go on', async (t) => {
+  const told: (string | undefined)[] = [];
+  await play(t, 12, () => ({ claim: BLOCKED, work: false }), undefined, undefined, 40, async (mine, opts, pass) => {
+    if (mine || told.length) return;
+    told.push(await opts.ordered?.());
+    pass(3 * 60_000);
+    told.push(await opts.ordered?.());
+  });
+  assert.equal(told[0], undefined);
+  assert.match(told[1] ?? '', /may go on now/);
 });
 
 test('the rest after blocked grows 1, 2, 5, 10 minutes; work sets it back only with another reason', async (t) => {
