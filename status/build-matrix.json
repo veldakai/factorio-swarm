@@ -5472,9 +5472,11 @@
         {
           "id": "walled-in",
           "title": "An agent that is walled in gets itself out or says so at once",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "walled-in answer names the cheapest way out"
+          "note": "walled-in answer names the cheapest way out",
+          "loadable": true,
+          "loadableAt": "b1fbc9e96c22e9d32a0575a3bb8cecabb8c600cf"
         },
         {
           "id": "inserter-controls",
