@@ -960,7 +960,7 @@ test('the texts of trips.ts, goClear and player.ts that close a place, and those
     const found = text.match(WALK_TEXTS.at)!;
     assert.ok(found && Math.abs(Number(found[1]) - at.x) <= 1 && Math.abs(Number(found[2]) - at.y) <= 1, text);
   }
-  for (const text of [ENCLOSED(), said('walled in, no path: the ring round you is ${ring}', 'stone-wall'), `${said('stuck${describeBlock(', '')}near you`,
+  for (const text of [ENCLOSED(), said('walled in, no path: the ring round you is ${describeRing(at, way.ring, found.names)}', 'stone-wall'), `${said('stuck${describeBlock(', '')}near you`,
     said('and a body in its way dies: wait a minute until it has moved on'), 'not walked to 1, 1: an attack 5 tiles from it, at 2, 2, 3 s ago', 'the parts are missing']) {
     assert.ok(!WALK_TEXTS.place.test(text) || (WALK_TEXTS.own.test(text) && !WALK_TEXTS.ownNest.test(text)), text);
   }
