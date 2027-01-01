@@ -1,6 +1,6 @@
 ---
 name: rocket-and-platform
-version: 28
+version: 29
 description: "Load once the technology rocket-silo is researched or a silo stands: silo, rockets, automatic cargo to a platform, building a platform or a ready ship (`platform_build`)."
 applies: starter-base-60, builder
 ---
@@ -51,6 +51,8 @@ Robots load the silo and the rocket starts by itself. Build once, in this order:
 ## A new platform or ready ship
 - New: a hub, 100 foundation tiles, 10 foundation in the hub, no power, no defence. Never leave a platform with guns without power and magazines.
 - cargo-ship: small, proven nauvis, vulcanus, fulgora, gleba. vulcanus-ship: nauvis and vulcanus, bigger load. A first flight elsewhere is refused. A ship is a platform of its own, never one that makes packs.
+- On a ship you build: one ammunition kind per belt; after building, flush the belts and check every turret is loaded.
+- Give each asteroid-collector a condition, or chunks fill the hub and fuel stops.
 - A ready layout goes on a new platform; where other buildings stand in the way it refuses and names them.
 - `platform_build` with `layout` and `entities` [] knows every row, recipe and filter; you type none. Build over nauvis when you can, vulcanus-ship only there: over other planets asteroids hit it from the first minute.
 1. One starter pack, `launch_rocket` target "new". Then `platform_build` `dry_run` true: `make` is all to make on the ground, `loads` the rockets in their order. Start the foundation early: cargo-ship 167 (3340 steel-plate), vulcanus-ship 332 (6640).

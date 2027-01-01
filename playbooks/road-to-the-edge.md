@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 19
+version: 20
 description: "Load in a long game with a human: the goal of the map (the edge of the solar system), the research path to it, the numbers of a starter base that makes 60 red and 60 green science a minute, and the ship to the edge."
 applies: electric-start-1, starter-base-60, builder
 ---
