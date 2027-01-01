@@ -55,7 +55,8 @@ escalates too. Every escalation is logged with its reason.
 All three are versioned files in this repository, and every decision in the log records
 which versions it used. A game agent reads a playbook listed only by title with the tool
 `open_playbook` (whole text, once per task). Off Nauvis, the task message names the
-planet's `PLANET-base` and `PLANET-ground` playbooks that are not loaded.
+planet's `PLANET-base` and `PLANET-ground` playbooks that are not loaded. They are filed by
+planet and job; folders and loading are in [playbooks/README.md](../playbooks/README.md).
 
 ### How a behaviour matures
 

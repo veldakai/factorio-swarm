@@ -243,6 +243,8 @@ test('a playbook in a sub-folder is listed and loaded by name', () => {
     fs.writeFileSync(path.join(dir, 'gleba', 'deep', 'low.md'), pb('low'));
     assert.equal(playbookPath('low', dir), path.join(dir, 'gleba', 'deep', 'low.md'));
     assert.equal(loadPlaybook('low', dir).name, 'low');
+    fs.writeFileSync(path.join(dir, 'README.md'), 'for people');
+    fs.writeFileSync(path.join(dir, 'gleba', 'README.md'), 'for people');
     assert.deepEqual(listPlaybooks(dir).map((p) => p.name), ['low', 'top']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

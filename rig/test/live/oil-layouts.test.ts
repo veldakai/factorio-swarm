@@ -1,4 +1,4 @@
-// Live: the entity lists of playbooks/oil-and-blue-science.md, read from the file, built with build_plan and fed by
+// Live: the entity lists of playbooks/nauvis/oil-and-blue-science.md, read from the file, built with build_plan and fed by
 // fixtures: plastic, sulfur and the three-ingredient machine must each give their product.
 import '../../src/live-guard.ts';
 import fs from 'node:fs';

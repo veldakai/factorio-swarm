@@ -4,12 +4,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadLayout } from '../../src/routines/build-layout.ts';
+import { playbookPath } from '../../src/playbook-files.ts';
 
 const ROOT = new URL('../../../', import.meta.url);
 interface Row { name: string; x: number; y: number; direction?: 'north' | 'east' | 'south' | 'west'; recipe?: string; filter?: string; requests?: Record<string, number>; slots?: number }
 const file = JSON.parse(fs.readFileSync(new URL('docs/layouts/gleba-carbon-fiber.json', ROOT), 'utf8')) as { parts: Record<string, number>; area: { left_top: number[]; right_bottom: number[] }; groups: { entities: Row[] }[] };
 const rows = file.groups.flatMap((g) => g.entities);
-const playbook = fs.readFileSync(new URL('playbooks/gleba-carbon-fiber.md', ROOT), 'utf8');
+const playbook = fs.readFileSync(playbookPath('gleba-carbon-fiber'), 'utf8');
 const game = JSON.parse(fs.readFileSync(new URL('data/gamedata.json', ROOT), 'utf8')) as { recipes: Record<string, { ingredients: { name: string; amount: number }[] }> };
 
 const SIZE: Record<string, number> = { biochamber: 3, substation: 2 };

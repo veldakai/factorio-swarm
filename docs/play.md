@@ -43,7 +43,7 @@ About a minute later the agents are at work.
 | `--pick-map [N]` | off | Try up to N random seeds (default 3, at most 6) and keep the first [map report](#map-report) that passes; contradicts `--seed` |
 | `--bind local\|lan\|IPV4` | local | Who can reach the server (below) |
 | `--no-auto-pause` | pause when nobody is online | Keep the game running without you |
-| `--playbook NAME` (repeat) | burner-city | Playbooks every agent loads in a stage whose charter lists none; a charter's own `playbooks` list replaces them (the file `playbooks/NAME.md` must exist, else the start is refused naming it); give all you want, for example `--charter burner-city-3 --playbook burner-city --playbook burner-power` |
+| `--playbook NAME` (repeat) | burner-city | Playbooks every agent loads in a stage whose charter lists none; a charter's own `playbooks` list replaces them (a file `NAME.md` must exist in a folder of `playbooks/`, else the start is refused naming it); give all you want, for example `--charter burner-city-3 --playbook burner-city --playbook burner-power` |
 | `--planner` | off | The planner (starter intent) sets the goals instead of the burner-city-2 charter |
 | `--agent-cap`, `--session-cap` | 1.00 per hour, 3.00 | USD limits per agent and for the session |
 | `--strong-cap` | 0.60 per hour | Sonnet's own limit per agent; 0 plays on Haiku only |

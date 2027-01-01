@@ -16,7 +16,7 @@ swarm agent run a1 --goal "mine 10 iron ore" [--model ID] [--cap DOLLARS_PER_HOU
 | `--model` | `claude-sonnet-5-5` | Operator rung model (price table in `agent/src/budget.ts`) |
 | `--cap` | 1 | Spend cap, dollars per rolling hour, per agent. The spend is kept in `runtime/agents/AGENT/spend.json`, so the cap holds across restarts |
 | `--max-steps` | 50 | Model calls before the task stops |
-| `--playbook` | none | Load `playbooks/NAME.md` into the system prompt. Repeatable. A charter stage with its own list overrides it. See Playbooks |
+| `--playbook` | none | Load playbook `NAME` into the system prompt. Repeatable. A charter stage with its own list overrides it. See Playbooks |
 | `--billing` | `subscription` | `subscription`: calls through the `claude` program and its login. `api`: the Messages API on API credits. See [below](#claude-through-the-subscription) |
 | `--max-share` | 50 | No calls while this percentage of a window of the plan is used ([play.md](play.md#billing-and-plan-limits)) |
 
@@ -518,8 +518,9 @@ amounts; with no room at all both calls fail at once and say so. Not done: fleei
 ## Playbooks
 
 A playbook is written know-how a model loads when relevant (an LLM skill): one Markdown
-file, `NAME.md`, in `playbooks/` or any folder below it. Names are unique across folders (a
-name that exists twice is refused). A format example lives only as a test
+file, `NAME.md`, in a folder of `playbooks/` (by planet and job; see
+[playbooks/README.md](../playbooks/README.md)). Names are unique across folders (a name that
+exists twice is refused), and a `README.md` is not a playbook. A format example lives only as a test
 fixture (`agent/test/fixtures/playbooks/example.md`) so it can never reach a real prompt.
 
 ```
@@ -539,7 +540,7 @@ The know-how, written for the model.
 | System prompt | Operator prompt, then a catalogue (one line per playbook that is available and not already loaded; left out when none), then each loaded playbook, sorted by name. The same set gives the same bytes, so the prompt-cache prefix holds between runs |
 | Trace | The `task` span records `swarm.playbooks`, a list of `name@version#hash` (empty when none). The hash tells apart two edits that kept the same version |
 
-A file that fails to parse is skipped in the catalogue with one `warning:` line on stderr; naming it with `--playbook` still fails with the one-line error.
+A file that fails to parse is skipped in the catalogue with one `warning:` line on stderr; naming it with `--playbook` still fails with the one-line error. The system prompt holds the charter stage's own list, which replaces `--playbook` (a stage without a list gets those from `--playbook`), and, for the combat role holder, `combat`; the model opens any other with `open_playbook`.
 
 ## Rulebook
 

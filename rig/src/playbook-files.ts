@@ -1,5 +1,5 @@
 // Where a playbook's file is: NAME.md in playbooks/ or in any folder below it. The one place that knows the layout;
-// names are unique across all folders.
+// names are unique across all folders. A README.md is for people and is not a playbook.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ export const PLAYBOOKS_DIR = path.join(path.dirname(fileURLToPath(import.meta.ur
 export function playbookFiles(dir: string = PLAYBOOKS_DIR): Map<string, string> {
   if (!fs.existsSync(dir)) return new Map();
   const found = new Map<string, string>();
-  for (const rel of (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.md')).sort()) {
+  for (const rel of (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.md') && path.basename(f) !== 'README.md').sort()) {
     const name = path.basename(rel, '.md'), file = path.join(dir, rel), other = found.get(name);
     if (other) throw new Error(`playbook "${name}": two files, ${other} and ${file}`);
     found.set(name, file);

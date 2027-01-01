@@ -1636,7 +1636,7 @@ memory is saved every 5 s: after a kill within that time of the first part the p
 `base_layout`) builds a ready base from `rig/data/bases/NAME.json`, one group a call. The first one is
 [the base on Vulcanus](vulcanus.md), another is the Fulgora science cell (`fulgora-science-cell`, one group,
 12 x 7 tiles); the order and the hand work are in the playbook
-[vulcanus-base](../playbooks/vulcanus-base.md).
+[vulcanus-base](../playbooks/vulcanus/vulcanus-base.md).
 
 An empty `layout` is the base file whose `planet` is the one the body stands on; with several or none for it the call is
 refused and names them (all names when there is none).
@@ -1732,7 +1732,7 @@ Measured (2.1.28, background client, stage A and B on one map, the rest on anoth
 ## platform_build
 
 `platformBuild` (`rig/src/routines/platform-build.ts`, tool `platform_build`) places ghosts on an own space platform from the
-ground; the hub builds them from its stock. Plans for it: [rocket-and-platform](../playbooks/rocket-and-platform.md).
+ground; the hub builds them from its stock. Plans for it: [rocket-and-platform](../playbooks/space/rocket-and-platform.md).
 
 | Input | Meaning |
 |---|---|
@@ -2261,7 +2261,7 @@ unpauses, anything else only looks.
 
 `platformGo` (`rig/src/routines/platform-go.ts`, tool `platform_go`) flies an own space platform from the ground: it looks at the
 platform as a pilot does, sets the flight plan in the hub window, and lets it depart or pauses it. Know-how for agents:
-[ship-flight](../playbooks/ship-flight.md).
+[ship-flight](../playbooks/space/ship-flight.md).
 
 | Input | Meaning |
 |---|---|
@@ -3465,7 +3465,7 @@ your body at -323.4, 298.2 on nauvis: 50 cannon-shell (338 tiles from you, died 
 ## Robots
 
 Status: the Lua reads were run on a 2.1.28 server; of the table only the last row was played through a client. The
-playbook for the agents is `playbooks/robots.md`.
+playbook for the agents is `playbooks/nauvis/robots.md`.
 
 | Piece | What it does | Not yet confirmed in a client |
 | --- | --- | --- |
@@ -3751,7 +3751,7 @@ Not measured: what a bait block loses in a minute, and whether a third of it in 
 
 Status: working (live, 2.1.28: `rig/test/live/mall-more.test.ts`). One call places cells of the
 robot-fed mall as ghosts, with every setting. The pattern and its reasons are in
-`playbooks/robots.md`. Code: `rig/src/routines/mall-cell.ts`, further cells, place and poles in
+`playbooks/nauvis/robots.md`. Code: `rig/src/routines/mall-cell.ts`, further cells, place and poles in
 `rig/src/routines/mall-more.ts`, the string in `rig/src/blueprint.ts`, the import in
 `rig/src/routines/import-string.ts`.
 

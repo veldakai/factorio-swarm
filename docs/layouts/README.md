@@ -153,7 +153,7 @@ hand, the rest by robots. Not yet built in a play session.
 `fulgora-start.json`, `fulgora-scrap.json`, `fulgora-science.json`: the first base on Fulgora at
 x -98..-51, y 36..90, in this order: rods, first power and two drills by hand; sorting of the scrap by
 robots; holmium, electromagnetic science (about 10 a minute) and the silo. Built with `build_layout` in a
-lab copy, not yet in a play session. Steps: `playbooks/fulgora-base.md`. Place, cargo, measurements:
+lab copy, not yet in a play session. Steps: `playbooks/fulgora/fulgora-base.md`. Place, cargo, measurements:
 `fulgora-cargo.md`.
 
 `foundry-iron-nauvis.json`: 2 melting foundries, 2 for steel and 4 for iron plates at x -170..-146,
@@ -222,5 +222,5 @@ ground on the map of 18:53, 26 December: melting foundry -155.5,68.5 (north), ca
 at -156.5 and -155.5, y 71.5 from the copper ore belt y 72.5, plates on a belt at y 58.5,
 substations -160,57 and -159,71.
 
-`gleba-carbon-fiber.json`: 4 biochambers fed by robots for carbon-fiber on Gleba (`playbooks/gleba-carbon-fiber.md`). Not built in
+`gleba-carbon-fiber.json`: 4 biochambers fed by robots for carbon-fiber on Gleba (`playbooks/gleba/gleba-carbon-fiber.md`). Not built in
 any game, and its place is checked on no map: agents site it with `build_layout`'s `offset_x`, `offset_y`.

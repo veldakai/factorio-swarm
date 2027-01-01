@@ -2,7 +2,7 @@
 
 The first base on Fulgora of the running game (seed 3315576535 there), read on a lab copy of the save
 of 26 Dec 2026, 18:43 (game 2.1.28). **Status:** tested in a lab; nobody has landed
-in the running game yet. The steps are in `playbooks/fulgora-base.md`, the layouts are `fulgora-start.json`,
+in the running game yet. The steps are in `playbooks/fulgora/fulgora-base.md`, the layouts are `fulgora-start.json`,
 `fulgora-scrap.json` and `fulgora-science.json`.
 
 ## Place
