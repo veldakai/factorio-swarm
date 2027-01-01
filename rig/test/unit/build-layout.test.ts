@@ -39,7 +39,7 @@ const entries = (...k: number[]) => k.flatMap((i) => layout.groups[i]!.entities)
 
 test('the real plan loads: every entry, underground ends as build_plan reads them', () => {
   assert.equal(layout.groups.length, 29);
-  assert.equal(layout.groups.flatMap((g) => g.entities).length, 344);
+  assert.equal(layout.groups.flatMap((g) => g.entities).length, 345);
   assert.ok(layout.groups.flatMap((g) => g.entities).filter((e) => /underground-belt/.test(e.name)).every((e) => e.underground));
   assert.match(layoutLine(layout), /liquefaction-nauvis: on nauvis, runs coal-liquefaction.*345 entities in 29 groups/);
 });
