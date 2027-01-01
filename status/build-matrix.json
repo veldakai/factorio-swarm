@@ -4846,6 +4846,31 @@
           "note": "live check of 8b2f971e: lines of belt kept 10 minutes",
           "loadable": true,
           "loadableAt": "7aa7774de1618096272e5e12f53fb617562c66b2"
+        },
+        {
+          "id": "speed-rest",
+          "title": "Agents do not rest or wait idle while other work exists",
+          "state": "doing",
+          "changed": "2027-01-01"
+        },
+        {
+          "id": "speed-ship",
+          "title": "A ship flight does not block its captain",
+          "state": "doing",
+          "changed": "2027-01-01"
+        },
+        {
+          "id": "speed-gaps",
+          "title": "Time between tool end and next model call measured and cut",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "spans per beforeStep/afterTool part, one prompt line, agent name at end of system prompt"
+        },
+        {
+          "id": "speed-results",
+          "title": "Biggest tool results trimmed; laser_strike refuses before it waits",
+          "state": "doing",
+          "changed": "2027-01-01"
         }
       ]
     },
@@ -5431,6 +5456,13 @@
           "note": "four review findings: verified shift advice, zoom check, long-belt wording",
           "loadable": true,
           "loadableAt": "8448786ee24a6c6eff475ed6c8e1f3a3996ccb60"
+        },
+        {
+          "id": "walled-in",
+          "title": "An agent that is walled in gets itself out or says so at once",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "walled-in answer names the cheapest way out"
         }
       ]
     },
@@ -5574,20 +5606,27 @@
         {
           "id": "skills-layout",
           "title": "Playbooks loaded by planet, stage and role: small core, planet book by code, index, the rest on demand",
-          "state": "done",
+          "state": "doing",
           "changed": "2027-01-01",
-          "note": "fix: eval ab refuses charters with own playbooks; correct precedence texts",
+          "note": "step 3: robot_build limits, look_threats lists all charted nests",
           "loadable": true,
           "loadableAt": "d5fca21b8d1f798b94a9ccd54f8349161968d8c7"
         },
         {
           "id": "skills-content",
           "title": "Playbook content audit applied: wrong lines fixed, dead and duplicate lines cut",
-          "state": "done",
+          "state": "doing",
           "changed": "2027-01-01",
           "note": "planet playbooks: six review findings",
           "loadable": true,
-          "loadableAt": "38269b0e930c60e0e548bd355131c2b4074d899c"
+          "loadableAt": "76ea258a1f7d064f732abecc4cf6aa3fb578948c"
+        },
+        {
+          "id": "layout-faults",
+          "title": "Layouts pass the validator: unpowered inserters and parts outside rod cover fixed",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "fix layout power and lightning faults"
         }
       ]
     },
