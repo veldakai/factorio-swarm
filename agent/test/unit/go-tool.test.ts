@@ -257,3 +257,15 @@ test('min_rockets and min_railgun_ammo reach the routine; 0 is not given, a frac
   assert.equal((await tool.run(h, { platform: '', stops: [], start: false, dry_run: true, min_rockets: 1.5 })).ok, false);
   assert.equal(seen.length, 1);
 });
+
+test('a start seen to have left says to work meanwhile; a ship that stands or a dry run keeps its next', async () => {
+  const old = 'call platform_go with dry_run true to see where it is';
+  const h = { looks: { memory: new Memory(), changed: () => {} } } as never;
+  const call = { platform: 'Ann', stops: [], start: true, dry_run: false };
+  const next = async (r: object, input: object = call) => (await goTool(undefined, (async () => ({ ok: true, platform: 'Ann', next: old, ...r })) as never).run(h, input as never)).next;
+  const left = { state: 'on_the_path', km_to_go: 5872, speed_km_s: 12 };
+  assert.equal(await next(left), 'it has left (5872 km to go, about 490 s at the speed now): do other work now, not wait_until; look later with ship_status Ann');
+  assert.equal(await next({ ...left, speed_km_s: 0 }), 'it has left: do other work now, not wait_until; look later with ship_status Ann');
+  assert.equal(await next({ state: 'waiting_at_station' }), old);
+  assert.equal(await next(left, { ...call, dry_run: true }), old);
+});

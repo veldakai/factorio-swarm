@@ -48,6 +48,15 @@ export function stopRows(v: unknown): { stops: Stop[] } | { error: string } {
   return { stops };
 }
 
+/** After a start that is seen to have left: the agent works meanwhile instead of looking or waiting. The time is a rough one, at the speed now. */
+export function onItsWay(platform: string, r: { state?: string; km_to_go?: number; speed_km_s?: number; next?: string }): string | undefined {
+  if (r.state !== 'on_the_path') return r.next;
+  const eta = r.km_to_go && r.speed_km_s && r.speed_km_s >= 1 ? ` (${r.km_to_go} km to go, about ${Math.ceil(r.km_to_go / r.speed_km_s)} s at the speed now)` : '';
+  const text = `it has left${eta}: do other work now, not wait_until; look later with ship_status ${platform}`;
+  const old = 'call platform_go with dry_run true to see where it is';
+  return r.next?.includes(old) ? r.next.replace(old, text) : [text, r.next].filter(Boolean).join('. ');
+}
+
 /** Keeps what this look saw of the ship for the stall rule (ship-stall.ts); captain: this call set its stops. Returns what could not be kept. */
 async function sawShip(h: Parameters<Tool['run']>[0], r: Sighting, setStops = false): Promise<string | undefined> {
   const team = h.looks.memory && nestTeam(h.looks.memory), board = team?.board as Partial<Board> | undefined;
@@ -137,6 +146,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
         try { markShip(h, r.platform, started ? undefined : r.at); }
         catch (e) { r.note = [r.note, `the launches for this ship could not be marked (${(e as Error).message})`].filter(Boolean).join('. '); }
       }
+      if (r.ok && r.platform && String(i.start) === 'true' && String(i.dry_run) !== 'true') r.next = onItsWay(r.platform, r);
       return r as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);
