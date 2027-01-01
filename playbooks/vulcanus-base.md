@@ -33,7 +33,7 @@ No packs are needed; each act opens the next. Big or huge rock mined: carbon, tu
 
 - Take up the assembler that made the first foundry before the second barrel goes in: it swallows the lubricant of the shop. Three lines keep C alive: calcite in, lava in, **stone out into the lava**. When the stone stands still, both lava foundries stop.
 - Load in parts (a machine takes only part of a big load); a full output is not a shortage. Until belts run: a fast-inserter and chest at each foundry output.
-- Productivity modules in pack, plate and casting foundries and the silo; speed only where a machine count is short. Cast plates, gears, pipes, steel and low-density structure in foundries: no furnaces after the first foundry.
+- Productivity modules in pack, plate and casting foundries and the silo; speed only where a machine count is short. Cast plates, gears, pipes, steel and low-density structure in foundries: no metal furnaces after the first foundry.
 - Keep 500 calcite in the chest at power; check it before you add a foundry.
 - Science that runs alone, per 60 packs a minute, no modules: 15 big drills on tungsten, 240 coal a minute, 60 acid a second, 2 pack and 3 plate foundries, 2 assembling-machine-3 on carbide, 2 chemical plants on carbon, 2 copper and 1 iron lava foundries. 1 lava foundry feeds 3.75 casting ones, 1 calcite makes 56 plates. Once turbines can be made, `power-turbines` replaces `power-engines` (3 times the power from the same acid). Ship at 1000 packs.
 ## Demolishers

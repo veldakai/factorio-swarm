@@ -5,7 +5,7 @@ description: "Load on Gleba or when packing for it: free soil for trees, landfil
 applies: starter-base-60, builder
 ---
 # Ground and soil on Gleba (2.1.28)
-Read it with gleba-base. A tree needs a free 3x3 of soil: build nothing on natural soil.
+Read it with gleba-base. A tree needs a free 3x3 of soil: build nothing on natural soil, except agricultural towers.
 
 ## Soil and landfill
 | Fact | So |

@@ -77,7 +77,7 @@ A fruit biochamber keeps its recipe: only it makes seeds (`yumako-processing` al
 5. **Eggs**: fetch two, one for E, one to breed (gleba-eggs "sources"). **Only one?** Shoot another small nest. None near: `craft`, `place` E with it, fetch the second, start with 10 new nutrients from the other 100 spoilage.
 6. `base_layout` find true gives `at`. `craft` 10 nutrients-from-spoilage, at once 1 biochamber: it takes 5, the other 5 are the first fuel. `place` it as E at `at`+(5,3) facing south, water to it, run it by hand. Then `craft` 5 biochamber: N, M, J, B, S.
 7. 100 bioflux open the pack; N makes the 500 nutrients.
-8. Science takes eggs only above the seed hold; surplus eggs go to the heating-tower (gleba-eggs).
+8. Until a heating-tower stands, never hold or stop science, even if packs rot. Then: the seed hold, surplus eggs into the tower (gleba-eggs).
 
 **E by hand.** `take_from` E first; Fuel: `insert_into`. **"Put in": `put_in_slot`**, role input, with n: yumako-mash slot 1; pentapod-egg slot 1, nutrients slot 2 (`insert_into` fills the fuel slot). One nutrients burns 4 seconds. Slots hold 100: bigger batches jam.
 | E runs | Put in | Fuel | Seconds | Take out |
@@ -92,7 +92,7 @@ A fruit biochamber keeps its recipe: only it makes seeds (`yumako-processing` al
 - Left: 7 eggs and 210 nutrients. Of the eggs 5 go into biochambers, then by `put_in_slot` one back into E (slot 1), one into S (slot 2). Nutrients: 25 fuel for the biochambers, 20 to start each of the six, 30 into E. No pause: eggs rot, nutrients last 5 min. **Rotted?** Row "no fuel" at the end, its 5 nutrients from 50 spoilage.
 
 ## The cell: base_layout, 10 to 18 packs a minute
-`base_layout` gleba-science-cell, group cell: find, dry run, build; the same call again after 100 bioflux (S). It places the cell on 23 x 13 dry tiles. By hand, at `at`+:
+`base_layout` gleba-science-cell, group cell: find, dry run, build; the same call again after 100 bioflux (S). It places the cell on 23 x 13 dry tiles. S at `at`+(9,3), N at `at`+(-3,-3). Power: 2 big-electric-pole join the starter grid to a cell substation; `look_at` drill and inserter. By hand, at `at`+:
 | Call | At |
 |-|-|
 | `chest_request` yumako 50; jellynut 20; bioflux 20 | (0,-6); (8,-6); (-3,-6), (8,6) |

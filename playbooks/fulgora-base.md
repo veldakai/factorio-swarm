@@ -43,7 +43,7 @@ All else comes from scrap (mall: playbook mall). **Each load**: `orbital_drop` e
 - Destroyer: 2 facing recyclers, one inserter from a requester-chest. **Wire before request**: `wire` inserter to the roboport or a wired neighbour, set KIND > cap, only then request one stack. Unwired destroys all.
 - Caps: concrete, steel-plate 2000; electronic-circuit, iron-plate, copper-plate, plastic-bar, solid-fuel, battery, copper-cable 1000; iron-gear-wheel 400; advanced-circuit 300; processing-unit 200; low-density-structure 50; stone, ice 500. Never destroy holmium-ore, holmium-plate, supercapacitor, superconductor.
 - Active providers only for capped items: destroyer, or a feed wire (electronic-circuit < 500, plastic-bar < 200).
-- `look_at` scrap recyclers twice, 30 s apart: waiting for space = destroyer the full kind.
+- `look_at` scrap recyclers twice, 30 s apart: waiting for space = destroyer for the full kind.
 - Holmium starves though recyclers run: more recyclers; check ore in sort lanes.
 ## C. Science
 `plates and circuits` feeds this block: `look_at` its three recyclers before you start.

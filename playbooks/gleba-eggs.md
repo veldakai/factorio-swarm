@@ -8,6 +8,7 @@ applies: starter-base-60, builder
 Read it with gleba-base. Eggs hatch after 15 min, so the seed and the sink come first.
 
 ## Seed and sink
+- Until a heating-tower stands (rocket 3), never hold or stop science, even if packs rot: there is no sink, kept eggs hatch. The holds and sink below need the tower.
 - Science takes eggs at 12 or more; above 20 a fast-inserter burns them in the heating-tower. Wire science's feed inserter to the egg cell's own feed chest (12 or more pentapod-egg there), and the sink inserter to the egg chest (more than 20).
 - Never remove a hold without naming what protects the seed: unheld, science eats it.
 - Never cap science or stop the egg consumer without that sink: the breeder's own eggs then age and hatch. The heating-tower burns even at full heat; a boiler only for used steam.
