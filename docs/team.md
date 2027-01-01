@@ -454,7 +454,7 @@ and gives one agent's model the job (`agent/src/drill-duty.ts`, `rig/src/dry-dri
 
 | What | How |
 |---|---|
-| Looks at | Electric and big drills on ground the force sees now, at most once a minute, between turns; those out of sight count as this agent saw them last |
+| Looks at | Electric and big drills on ground the force sees now, at most once a minute between turns and every 5 minutes before a step under an order; those out of sight count as this agent saw them last |
 | Work | Two empty drills of a field, or half of the drills on one row of belt |
 | Ore | That of the whole connected line of belt; on an empty line, what this agent last saw the drills dig. With several ores on the line, or none known, there is no job: nothing may bring another ore onto a belt |
 | Another planet | The drills known of the one left are forgotten; a job that ends elsewhere says nothing |
