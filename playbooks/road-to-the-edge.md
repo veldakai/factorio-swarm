@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 16
+version: 17
 description: "Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, the numbers of a starter base that makes 60 red and 60 green science a minute, and the last stretch: technologies to the edge and the ship that got there."
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -84,7 +84,15 @@ agricultural, electromagnetic.
 | fusion-reactor | 2000 | packs: base, production, utility, inner, cryogenic |
 | stellar-discovery-solar-system-edge | 1000 | railgun and fusion-reactor; packs: base, production, utility, inner, cryogenic |
 
-Promethium is not needed. About 5500 cryogenic packs; the limit is shipping packs, not labs.
+Promethium is not needed. This table takes 11500 agricultural, 8500 metallurgic and 8500
+electromagnetic and 5500 cryogenic packs; the limit is making and shipping packs, not labs.
+- Queue `rocket-turret`, `advanced-asteroid-processing`, `planet-discovery-aquilo` at the head
+  (`start_research` with `first` true); research off this path waits, and a filler never uses the
+  missing pack.
+- Put 2 productivity-module in every lab (`insert_into`): 8 % more research from each pack.
+- Agricultural packs rot in 60 minutes: send a load as soon as it is there, stock none for later.
+- A production-science-pack takes 10 rail: keep rail supplied by belt.
+- Start the Aquilo shipments when `planet-discovery-aquilo` starts, not when it ends.
 Then one ship flies Aquilo to the edge (100000 km) and the map is won. Railgun turrets are made
 only in a cryogenic-plant on Aquilo: the ship flies there without them.
 
@@ -104,6 +112,12 @@ layout; re-check every number):
 | assembling-machine-3 (2 railgun-ammo, 1 rocket) | 3 |
 | solar-panel, accumulator (cold start) | 8, 10 |
 | asteroid-collector, crusher | 0, all ingredients carried |
+
+- A railgun shot does 6300 to a huge asteroid (5000 health): no railgun damage research is needed.
+- One chemical-plant each of advanced fuel, advanced oxidizer and one ice-melting feed the
+  thruster (150 a second a plant, full thrust burns 120 of each); the basic recipes need 3.2
+  plants each. The advanced ones take calcite.
+- A solar panel in orbit gives 300 % over Nauvis and 60 % over Aquilo: nuclear for the edge.
 
 - Carried at departure: rocket about 3000, railgun-ammo 900 or more, uranium-rounds-magazine
   1300, ice 2000 to 3000, uranium-fuel-cell 30, calcite 200, carbon 150, iron-ore 150
