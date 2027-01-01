@@ -2569,3 +2569,6 @@
 {"at":"2027-01-01T17:14:06.176Z","item":"layout-validator","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"exact quiet findings: no area rule, rod reach 21/15, dry run catches errors"}
 {"at":"2027-01-01T17:14:15.612Z","item":"uranium-and-foundries","phase":"blocked","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix brief 1 does not say which two corrections to make"}
 {"at":"2027-01-01T17:15:10.491Z","item":"carbon-fiber-cell","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix brief 2: build_layout offset so agents can site the cell"}
+{"at":"2027-01-01T17:17:57.289Z","item":"ship-stalled","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: successful platform_go judged, step raises, bound/ends, wording"}
+{"at":"2027-01-01T17:21:25.262Z","item":"build-refusal-place","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing refusal suggestions"}
+{"at":"2027-01-01T17:21:26.353Z","item":"tool-answers-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing three answers"}

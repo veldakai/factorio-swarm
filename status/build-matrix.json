@@ -5390,16 +5390,18 @@
         {
           "id": "freshness-read",
           "title": "Agents read freshness and time to spoil of items in a chest, machine or belt they look at; inserters get spoil priority",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "check_freshness: a read that walks to distant belts"
+          "note": "check_freshness: a read that walks to distant belts",
+          "loadable": true,
+          "loadableAt": "19e54bcefe6839aa9f60d4ce4e48d87780b28c2c"
         },
         {
           "id": "ship-stalled",
           "title": "The captain hears when a ship stands still: which wait is unmet and since when",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "stall rule for a ship waiting at a stop"
+          "note": "review fixes: successful platform_go judged, step raises, bound/ends, wording"
         },
         {
           "id": "area-status",
@@ -5413,14 +5415,16 @@
           "title": "Tool answers from the play study: nests listed, ships listed, finish_task survives a bracket",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "three tool answer faults: clear_nest, ship_status, finish_task"
+          "note": "reviewing three answers",
+          "loadable": false
         },
         {
           "id": "build-refusal-place",
           "title": "A refused build names a place that would work",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "refusals name the blocking tile and nearest alternative"
+          "note": "reviewing refusal suggestions",
+          "loadable": false
         }
       ]
     },
