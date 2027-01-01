@@ -47,6 +47,7 @@ of work, so briefs stay short and the same mistakes are not repeated.
 | `rig-typescript` | builders | Stack rules, fair-play rules, the shape of a primitive, done-checks, report format |
 | `live-game-testing` | builders, reviewers | Starting and stopping clients, never disturbing the operator, timeouts, fixtures, desync check |
 | `bridge-native` | bridge-engineer | What injection allows, how to find functions and offsets, safety rules, window checks |
+| `playbooks` | builders, reviewers | How the game agents' playbooks are filed, written, budgeted and pinned by tests |
 | `docs-style` | anyone writing docs | How documentation here is written |
 | `review-work` | work-reviewer | Review steps, the standing rules to check, the verdict format |
 | `review-play` | play-reviewer | What to look for at each evaluation level, the finding format |
