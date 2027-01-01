@@ -20,6 +20,9 @@ export const ROBOT_BUILD = { name: 'robot_build', version: 1 } as const;
 export const WATCH_SECONDS = 60;
 /** The whole call: drawing takes about a second for each thing. */
 export const ROBOT_BUILD_SECONDS = 170;
+/** The widest list (middle to middle) the zoomed-in map has shown at once: tiles east to west and north to south. Measured from
+ *  the calls in runtime/traces up to 1 Jan 2027: 100 and 59 drew, 118 and 60 were refused. */
+export const SPAN = { x: 100, y: 56 };
 /** An attack this near the body ends the call. The place itself may be under fire: that is what this tool is for. */
 const BODY_TILES = 25;
 /** Worms and spawners are looked for this far round the plan: a big worm shoots 38 tiles. */
@@ -159,6 +162,20 @@ export function outOfReach(parts: Pick<Part, 'name' | 'x' | 'y'>[], r: Pick<Reac
   return `${out.length} of ${parts.length} places lie outside every construction square, the farthest ${spot(worst.p)}: ${d} tiles beyond the square of the nearest roboport, at ${q.x}, ${q.y} (${q.half} tiles to each side). Move the plan ${d} tiles nearer to it, or build another roboport there first`;
 }
 
+/** What to say for a list the map does not show at once: its span, the limit, and the most of it that one call would take. */
+export function tooFar(parts: Pos[]): string {
+  const ends = (l: Pos[], a: 'x' | 'y') => [Math.min(...l.map((p) => p[a])), Math.max(...l.map((p) => p[a]))] as const;
+  const wide = (a: 'x' | 'y') => ends(parts, a)[1] - ends(parts, a)[0];
+  let best: Pos[] = [];
+  for (const { x } of parts) for (const { y } of parts) {
+    const l = parts.filter((p) => p.x >= x && p.x <= x + SPAN.x && p.y >= y && p.y <= y + SPAN.y);
+    if (l.length > best.length) best = l;
+  }
+  const next = best.length === parts.length ? 'split it into parts'
+    : `send the ${best.length} of ${parts.length} entries with x ${ends(best, 'x').join(' to ')} and y ${ends(best, 'y').join(' to ')}, then the rest`;
+  return `nothing was drawn: the list reaches too far to see it at once: it spans ${Math.ceil(wide('x'))} tiles east to west and ${Math.ceil(wide('y'))} north to south, and one call takes at most ${SPAN.x} by ${SPAN.y}. Next: ${next}`;
+}
+
 /** A refused list is looked for this far off, each way. */
 export const NEAR = 20;
 /** Worms and spawners that reach one of these places. */
@@ -259,7 +276,7 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
 
   const parse = async (): Promise<Part[]> => {
     if (!o.entities.length) refuse('the list is empty');
-    if (o.entities.length > MAX_ENTRIES) refuse(`the list has ${o.entities.length} entries: at most ${MAX_ENTRIES} in one call`);
+    if (o.entities.length > MAX_ENTRIES) refuse(`the list has ${o.entities.length} entries: at most ${MAX_ENTRIES} in one call. Next: send the first ${MAX_ENTRIES}, then the rest`);
     const known = await protos(h.bridge, [...new Set(o.entities.map((e) => e.name))]), bad: string[] = [];
     const parts = o.entities.flatMap((e, index): Part[] => {
       const proto = known[e.name], fault = (why: string): Part[] => { bad.push(`${spot(e)}: ${why}`); return []; };
@@ -314,7 +331,7 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
     const half = (a: 'x' | 'y') => ROOM * Math.max(10, (site.right_bottom[a] - site.left_top[a]) / 2 + 2);
     const m = await h.looks.map({ left_top: { x: mid.x - half('x'), y: mid.y - half('y') }, right_bottom: { x: mid.x + half('x'), y: mid.y + half('y') } }, { refresh: true, keepOpen: true });
     if (!m.ok) refuse(`nothing was drawn: the map did not show the place (${m.reason}). Next: call again`);
-    if ((await h.view()).render_mode !== 'chart_zoomed_in') refuse('nothing was drawn: the list reaches too far to see it at once. Next: split it into parts');
+    if ((await h.view()).render_mode !== 'chart_zoomed_in') refuse(tooFar(parts));
 
     const reach = () => readReach(h, parts);
     let r = await reach();

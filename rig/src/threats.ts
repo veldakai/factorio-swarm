@@ -188,11 +188,10 @@ export type NestBase = {
   /** on: pollution is on a nest (attacks come). near: within 2 chunks of one. */
   pollution: 'on' | 'near' | 'no';
 };
-export type Threats = { base: Pos; machines: number; turrets: Pos[]; bases: NestBase[]; omitted: number; /** Tiles the cloud reaches from the base, per direction that has any. */ reach: Record<string, number> };
+export type Threats = { base: Pos; machines: number; turrets: Pos[]; bases: NestBase[]; /** Tiles the cloud reaches from the base, per direction that has any. */ reach: Record<string, number> };
 
 /** Nests closer than this to one another are one base. */
 export const LINK_TILES = 40;
-export const MAX_BASES = 6;
 
 export function assess(r: ThreatRead, from: Pos): Threats {
   const machines = r.own.reduce((s, o) => s + o.n, 0);
@@ -230,5 +229,5 @@ export function assess(r: ThreatRead, from: Pos): Threats {
     const d = direction(base, p);
     reach[d] = Math.max(reach[d] ?? 0, Math.round(dist(base, p)));
   }
-  return { base, machines, turrets: r.turrets, bases: bases.slice(0, MAX_BASES), omitted: Math.max(0, bases.length - MAX_BASES), reach };
+  return { base, machines, turrets: r.turrets, bases, reach };
 }

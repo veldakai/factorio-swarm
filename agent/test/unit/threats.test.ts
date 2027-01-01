@@ -7,7 +7,7 @@ import { markFed } from '../../../rig/src/fed.ts';
 import { evaluate, loadCharter } from '../../src/goals.ts';
 import { Turns } from '../../src/turn.ts';
 import { createTracer } from '../../src/trace.ts';
-import { noteKinds } from '../../../rig/src/refuge.ts';import { lookThreats, noCircle, threatLines, threatsReminder, withThreatsReminder, REMEMBER_TICKS, REMIND_TICKS } from '../../src/threats-tool.ts';
+import { noteKinds } from '../../../rig/src/refuge.ts';import { lookThreats, LISTED, PLACED, noCircle, threatLines, threatsReminder, withThreatsReminder, REMEMBER_TICKS, REMIND_TICKS } from '../../src/threats-tool.ts';
 import type { Hands } from '../../src/tools.ts';
 
 const origin = { x: 0, y: 0 };
@@ -184,4 +184,30 @@ test('on gleba look_threats advises turrets for small spawners only, and never c
   bridge.raw = async (op: { code: string }) => (op.code.includes('A.nests') ? { ok: true, result: JSON.stringify([{ i: 1, name: 'gleba-spawner-small' }]) } : raw(op));
   f.hands.self = async () => ({ position: origin, surface: 'gleba' }) as any;
   assert.match((await lookThreats.run(f.hands, {}) as any).lines.join('\n'), /Pentapod nest at 200, 0 .*dry_run true for the turret plan/);
+});
+
+test('look_threats names every nest group, nearest first: so many with a line each, the rest by position', () => {
+  const nests = Array.from({ length: LISTED + 3 }, (_, i) => ({ x: 100 * (i + 1), y: 0, worm: false }));
+  const t = assess({ ...read, nests: [...nests].reverse() }, origin), lines = threatLines(t, 320);
+  const full = lines.filter((l) => l.startsWith('Nest at '));
+  assert.equal(full.length, LISTED);
+  assert.match(full[0]!, /^Nest at 100, 0,/);
+  assert.ok(lines.includes('3 more nest groups farther off, at 2500, 0; 2600, 0; 2700, 0.'));
+  const many = Array.from({ length: LISTED + PLACED + 2 }, (_, i) => ({ x: 100 * (i + 1), y: 0, worm: false }));
+  assert.match(threatLines(assess({ ...read, nests: many }, origin), 320).join('\n'), /^62 more nest groups farther off, at .* and 2 more\.$/m);
+  // on gleba a group of only small rafts has its line however far it is
+  const named = nests.map((n, i) => ({ ...n, name: i === LISTED + 2 ? 'gleba-spawner-small' : 'gleba-spawner' }));
+  const gleba = threatLines(t, 320, 'defence', false, named).join('\n');
+  assert.match(gleba, /^Nest at 2700, 0, .*: 1 spawner, 0 worms; only small egg rafts; no pollution near it\.$/m);
+  assert.match(gleba, /^Nest at 100, 0, .*; has bigger egg rafts; /m);
+  assert.match(gleba, /^2 more nest groups farther off, at 2500, 0; 2600, 0\.$/m);
+});
+
+test('look_threats lists nests remembered outside what the map showed, says their pollution was not read, and advises nothing for them', async () => {
+  const f = fake();
+  f.memory.remember('threats', 'me', { lines: [], radius: 1, nests: [{ x: 5000, y: 0, worm: false }] }, { tick: 100, wall: 0 });
+  f.st.tick += REMEMBER_TICKS + 1;
+  const lines = (await lookThreats.run(f.hands, {}) as unknown as { lines: string[] }).lines;
+  assert.ok(lines.some((l) => /^Nest at 5000, 0, .*remembered, pollution there not read\.$/.test(l)), lines.join('\n'));
+  assert.doesNotMatch(lines.join('\n'), /nest at 5000/);
 });

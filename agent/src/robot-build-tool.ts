@@ -1,6 +1,6 @@
 // The robot_build tool: a list of things drawn as ghosts on the map in the square of an own roboport, which the construction robots
 // build (rig/src/routines/robot-build.ts). The team leaves those ghosts to the robots (robots-wait.ts).
-import { robotBuild, ROBOT_BUILD, ROBOT_BUILD_SECONDS, type RobotBuildHands, type RobotEntry } from '../../rig/src/routines/robot-build.ts';
+import { robotBuild, ROBOT_BUILD, ROBOT_BUILD_SECONDS, SPAN, type RobotBuildHands, type RobotEntry } from '../../rig/src/routines/robot-build.ts';
 import { MAX_ENTRIES } from '../../rig/src/routines/build-plan.ts';
 import { powerHands, sizeOf, type GuardedHands } from './hands-guard.ts';
 import { rawEntries } from './inserter-plan.ts';
@@ -32,6 +32,7 @@ export const robotBuildTool = (watch: Tool['watch'], build: typeof robotBuild = 
   description:
     'Let construction robots build a list of things: you draw them as ghosts on the map, from wherever you stand, and never walk there. ' +
     'Use it for places in danger (turrets and poles near a nest, under fire) or far away, inside the construction square of a working roboport (55 tiles to each side). ' +
+    `One call takes at most ${MAX_ENTRIES} entries, spanning ${SPAN.x} tiles east to west and ${SPAN.y} north to south, every one inside such a square of a powered roboport that has construction robots. ` +
     'Near your feet and safe, or with no roboport there: build_plan, by hand from your bag. ' +
     'The parts come from the chests of the roboport\'s network, not from your bag: bring says what is missing and which chest to put it into. ' +
     'Robots do not load gun turrets; laser-turret needs only power, so put poles into the list too. ' +

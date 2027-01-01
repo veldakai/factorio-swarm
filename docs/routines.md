@@ -486,6 +486,16 @@ Not handled: splitters, faster belts.
 Measured (Factorio 2.1.25, background client): 69 tiles round a lake and under a belt, 65 pieces: 40.4 s, 2 turns, one pair; the
 same call again 3.8 s; three belts mended 15.3 s. 200 tiles over broken ground are planned in about 10 ms.
 
+## look_threats
+
+Code: `agent/src/threats-tool.ts`, the read in `rig/src/threats.ts`.
+
+| Part of the answer | What it holds |
+| --- | --- |
+| Nest groups | all that the map shows, and those you or the team saw before, nearest first: 24 with a line each, up to 60 more by position, then the count |
+| Outside what the map showed | remembered: its pollution is not said and nothing is advised for it |
+| Gleba | each group says whether its rafts are only small; those have a line however far |
+
 ## long_belt
 
 Status: working, unit tested on a fake world of 1100 tiles (`rig/test/unit/long-belt.test.ts`), one whole belt of 899 tiles laid live
@@ -3539,6 +3549,12 @@ robots build them; the character stays where it is, anywhere on the planet. Code
 | Look | One read: the roboport for each place, power, free robots, stock of the network, poles, nests, what stands there |
 | Draw | Map over the place, ghost from the item window, a click each (Shift over trees), turned and its recipe set at once |
 | Watch | Up to 60 s, then what stands, what waits and why. The same call again draws nothing twice |
+
+| One call takes | |
+| --- | --- |
+| Entries | at most 60 |
+| Span | 100 tiles east to west, 56 north to south (what the zoomed-in map showed at once in the recorded calls, 1280x720 window); a wider list is refused with the most of it that would pass |
+| Reach | every entry in the square of a powered roboport with construction robots (55 tiles to each side) |
 
 | Refused | Only said |
 | --- | --- |

@@ -20,7 +20,7 @@ const failed = (reason: string): Attrs => ({ 'swarm.tool.ok': false, 'swarm.tool
 const answer = (r: Records, agent: string, at: number, x: number, y: number) => takeEvent(r, { kind: 'attack_answer', agent, x, y, at });
 const order = (r: Records, id: string, text: string, at: number) => takeEvent(r, { kind: 'plan_posted', agent: 'human:lead', plan: id, text, at });
 const production = (perMinute: object, frame = '10m', age = 0) => JSON.stringify({ ok: true, frame, produced_per_minute: perMinute, age_ticks: age });
-const threats = (nests: string[], age = 0) => JSON.stringify({ ok: true, lines: [...nests, '9 more nest groups farther off.'], age_ticks: age });
+const threats = (nests: string[], age = 0) => JSON.stringify({ ok: true, lines: [...nests, '2 more nest groups farther off, at 900, 0; -900, 40.'], age_ticks: age });
 const EAST = 'Nest at 164, -35, north-east, 102 tiles from your machines: 6 spawners, 15 worms; pollution is on it.';
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.01, `${a} is not ${b}`);
 

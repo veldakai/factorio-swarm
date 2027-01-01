@@ -3,7 +3,7 @@
 import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { beyond, bringLines, check, nearestFit, outOfReach, REACH, robotBuild, whyWaits, type Part, type Reach, type RobotBuildHands } from '../../src/routines/robot-build.ts';
+import { beyond, bringLines, check, nearestFit, outOfReach, REACH, robotBuild, SPAN, tooFar, whyWaits, type Part, type Reach, type RobotBuildHands } from '../../src/routines/robot-build.ts';
 import { groundOf, mark, TAKEN } from '../../src/routines/belt-route.ts';
 import type { Site } from '../../src/routines/build-plan.ts';
 import type { Proto } from '../../src/build.ts';
@@ -244,4 +244,11 @@ test('a wider look that stays zoomed out names no shift', async () => {
   const f = fake({ hand: 'transport-belt', water: [{ x: 11, y: 0 }], zoomedOut: true });
   const r = await robotBuild(f.h, { entities: BELTS, dryRun: true });
   assert.match(r.reason!, /water there$/);
+});
+
+test('a list too wide to see is told its span, the limit and the most of it one call takes', () => {
+  const at = (x: number, y: number) => ({ x, y });
+  assert.equal(tooFar([at(0, 0), at(10, 10), at(20, SPAN.y), at(20, SPAN.y + 4)]),
+    'nothing was drawn: the list reaches too far to see it at once: it spans 20 tiles east to west and 60 north to south, and one call takes at most 100 by 56. Next: send the 3 of 4 entries with x 0 to 20 and y 0 to 56, then the rest');
+  assert.match(tooFar([at(0, 0), at(SPAN.x, SPAN.y)]), /Next: split it into parts$/);
 });

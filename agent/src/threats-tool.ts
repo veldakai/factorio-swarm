@@ -11,7 +11,7 @@ import { mediumSeen, tooStrong, tooStrongKinds, MEDIUM_PIERCING, PIERCING, nameS
 import { tankAtHand } from '../../rig/src/drive.ts';
 import { FETCH_TILES } from '../../rig/src/routines/drive-to.ts';
 import { keepKinds } from './losses-nests.ts';
-import { assess, direction, forgetNests, knownTo, MAX_NESTS, readThreats, seedNests, COMPASS, LINK_TILES, type NestBase, type ThreatRead, type Threats } from '../../rig/src/threats.ts';
+import { assess, direction, forgetNests, knownTo, MAX_NESTS, readThreats, seedNests, seenSoFar, standing, COMPASS, LINK_TILES, type NestBase, type ThreatRead, type Threats } from '../../rig/src/threats.ts';
 import { MOST } from '../../rig/src/routines/tank-nest.ts';
 import type { Hands, Tool } from './tools.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
@@ -27,6 +27,8 @@ export const REMIND_BURNERS = 5;
 const RADII = [320, 224, 160, 96];
 /** A nest base this small and this close is worth clearing early. */
 export const SMALL = { spawners: 3, worms: 2, distance: 250 };
+/** So many nest groups get a line each, the nearest first; of those after them so many are given by position. */
+export const LISTED = 24, PLACED = 60;
 /** Own gun turrets this near the suggested spot count towards the turrets advised. */
 export const TURRET_NEAR = 18;
 
@@ -55,19 +57,29 @@ function membersOf(b: NestBase, nests: ThreatRead['nests']): ThreatRead['nests']
 }
 
 /** lasers: laser turrets are researched, so no advice sends ammunition to a gun turret. pentapods: the nests of the read with
- *  their names, given on gleba only: no laser advice there, and the advice for a near nest is that of playbook gleba-base. */
-export function threatLines(t: Threats, radius: number, book = 'defence', lasers = false, pentapods?: ThreatRead['nests']): string[] {
+ *  their names, given on gleba only: no laser advice there, and the advice for a near nest is that of playbook gleba-base.
+ *  unread: places this look did not reach, known from before: their pollution is not said and nothing is advised for them. */
+export function threatLines(t: Threats, radius: number, book = 'defence', lasers = false, pentapods?: ThreatRead['nests'], unread: (p: { x: number; y: number }) => boolean = () => false): string[] {
   if (pentapods) lasers = false;
   const lines: string[] = [];
   const reach = COMPASS.filter((d) => t.reach[d] !== undefined).map((d) => `${d} ${t.reach[d]}`);
   lines.push(reach.length ? `Pollution reaches from the base (tiles): ${reach.join(', ')}.` : 'No pollution on the map yet.');
   if (!t.machines) lines.push('None of your machines is in the area shown: distances are from where you stand.');
-  for (const b of t.bases) {
-    const state = b.pollution === 'on' ? 'pollution is on it' : b.pollution === 'near' ? 'pollution is near it' : 'no pollution near it';
-    lines.push(`Nest at ${at(b.center)}, ${b.direction}, ${Math.round(b.distance)} tiles from your machines: ${nestName(b)}; ${state}.`);
+  // on gleba: what the rafts of a group are, as far as their names are known
+  const rafts = (b: NestBase): string => {
+    const s = pentapods ? membersOf(b, pentapods).filter((n) => !n.worm) : [];
+    if (!s.length) return '';
+    if (s.every((n) => n.name === 'gleba-spawner-small')) return 'only small egg rafts; ';
+    return s.some((n) => n.name && n.name !== 'gleba-spawner-small') ? 'has bigger egg rafts; ' : 'raft sizes not seen; ';
+  };
+  const nearest = [...t.bases].sort((a, b) => a.distance - b.distance);
+  const full = nearest.filter((b, i) => i < LISTED || rafts(b) === 'only small egg rafts; '), rest = nearest.filter((b) => !full.includes(b));
+  for (const b of full) {
+    const state = unread(b.center) ? 'remembered, pollution there not read' : b.pollution === 'on' ? 'pollution is on it' : b.pollution === 'near' ? 'pollution is near it' : 'no pollution near it';
+    lines.push(`Nest at ${at(b.center)}, ${b.direction}, ${Math.round(b.distance)} tiles from your machines: ${nestName(b)}; ${rafts(b)}${state}.`);
   }
-  if (t.omitted) lines.push(`${t.omitted} more nest groups farther off.`);
-  const threat = t.bases.filter((b) => b.pollution !== 'no');
+  if (rest.length) lines.push(`${rest.length} more nest groups farther off, at ${rest.slice(0, PLACED).map((b) => at(b.center)).join('; ')}${rest.length > PLACED ? ` and ${rest.length - PLACED} more` : ''}.`);
+  const threat = t.bases.filter((b) => b.pollution !== 'no' && !unread(b.center));
   for (const b of threat.slice(0, 2)) {
     const why = b.pollution === 'on' ? 'Pollution reaches' : 'Pollution is close to';
     const spot = turretSpot(b), side = direction(t.base, b.nearestNest);
@@ -80,7 +92,7 @@ export function threatLines(t: Threats, radius: number, book = 'defence', lasers
     lines.push(`${why} the nest at ${at(b.center)} (${b.direction})${b.pollution === 'on' ? ': attacks come' : ''}. ${advice}`);
   }
   if (!threat.length) lines.push(t.bases.length ? 'No attack expected from these yet.' : `Nothing near: no nest charted within about ${radius} tiles.`);
-  const small = t.bases.filter((b) => b.spawners <= SMALL.spawners && b.worms <= SMALL.worms && b.distance <= SMALL.distance).sort((a, b) => a.distance - b.distance)[0];
+  const small = t.bases.filter((b) => b.spawners <= SMALL.spawners && b.worms <= SMALL.worms && b.distance <= SMALL.distance && !unread(b.center)).sort((a, b) => a.distance - b.distance)[0];
   if (small && pentapods) lines.push(`Pentapod nest at ${at(small.center)} (${nestName(small)}): ${pentapodAdvice(membersOf(small, pentapods))}`);
   else if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: ${lasers ? `call laser_strike at ${at(small.center)} with dry_run true` : 'turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat'} (playbook ${book}).`);
   lines.push('Places outside your view are as the map shows them.');
@@ -173,7 +185,7 @@ export async function lookTargets(h: Pick<Hands, 'looks' | 'closeMap'>, from: { 
 export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => ({
   name: 'look_threats',
   description:
-    'Open the map round you and check the biter threat: how far pollution reaches, the charted nests with their direction and distance, whether pollution is on them (attacks come), ' +
+    `Open the map round you and check the biter threat: how far pollution reaches, every nest group read now or seen before by you or the team (nearest first, ${LISTED} with direction and distance, the rest by position), whether pollution is on them (attacks come), ` +
     'and what to do (where to put gun turrets, which small nest to clear). Use it when the base burns coal or ore is mined, again about every 10 minutes. ' +
     'Only charted land. The answer is remembered for 5 minutes. Takes no arguments.',
   input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
@@ -192,17 +204,23 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
       try {
         const shown = await looks.map({ left_top: { x: from.x - radius, y: from.y - radius }, right_bottom: { x: from.x + radius, y: from.y + radius } }, { refresh: true, keepOpen: true });
         if (!shown.ok) { why = shown.reason; await h.closeMap(); if (/fit/.test(why)) continue; break; }
-        const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
+        const told = ((await knownTo(looks.p.bridge)?.dangers().catch(() => [])) ?? []).filter((n) => !n.died);
+        const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect, told);
+        const { left_top: a, right_bottom: z } = shown.value.rect;
+        const outside = (n: { x: number; y: number }) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y;
+        // what this look did not reach, as remembered: by this agent, by the team, and by this client since it started
+        const remembered = standing(looks.p.bridge, [...(old?.value.nests ?? []), ...told, ...seenSoFar(looks.p.bridge)].filter(outside))
+          .map((n) => ({ x: n.x, y: n.y, worm: !!n.worm, ...(n.name ? { name: n.name } : {}) }))
+          .filter((n, k, all) => all.findIndex((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5) === k);
         // on gleba the advice goes by the spawners' names; one under fog is not asked about, and counts as not small unless named before
         const pentapods = me.surface === 'gleba'
-          ? [...await nameSpawners(looks.p.bridge, looks.p.name, read.nests.filter((n) => !n.fogged)), ...read.nests.filter((n) => n.fogged)]
+          ? [...await nameSpawners(looks.p.bridge, looks.p.name, read.nests.filter((n) => !n.fogged)), ...read.nests.filter((n) => n.fogged), ...remembered]
           : undefined;
-        const lines = threatLines(assess(read, from), radius, book(), lasersKnown(looks.memory), pentapods);
-        const { left_top: a, right_bottom: z } = shown.value.rect;
+        const lines = threatLines(assess({ ...read, nests: [...read.nests, ...remembered] }, from), radius, book(), lasersKnown(looks.memory), pentapods, outside);
         // a fogged nest was not seen by this look: it keeps the time of its last sighting, 0 when none is known
         const seenAt = new Map((old?.value.nests ?? []).map((n) => [`${n.x},${n.y}`, n.last ?? old!.tick]));
         const listed = read.nests.map(({ fogged, ...n }) => (fogged ? { ...n, last: seenAt.get(`${n.x},${n.y}`) ?? 0 } : n));
-        const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y
+        const beyond = (old?.value.nests ?? []).filter((n) => outside(n)
           || (read.nests.length >= MAX_NESTS && !read.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5)))
           .map((n) => ({ ...n, last: n.last ?? old!.tick })); // a cut off read drops nothing
         looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...listed] }, now); // the nests survive a restart here

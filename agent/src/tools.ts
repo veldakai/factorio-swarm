@@ -66,7 +66,7 @@ import type { GuardedHands } from './hands-guard.ts';
 import { electricState, powerLine, withPower } from './power-feedback.ts';
 import { lookThreatsTool, recallNests } from './threats-tool.ts';
 import type { OwnPlaces } from './own-places.ts';
-import { planRoute } from '../../rig/src/safe-route.ts';
+import { planRoute, SPAWNER_TILES, WORM_MARGIN } from '../../rig/src/safe-route.ts';
 import { lookByHand } from './by-hand-tool.ts';
 import { nestTool } from './nest-tool.ts';
 import { rocketTool } from './rocket-tool.ts';
@@ -1597,7 +1597,7 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
 export const longBeltTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'long_belt',
   description:
-    `Lay one belt over a long way (100 to ${LONG_MAX} tiles), for example coal from a far field to the base, so nobody carries it. Items travel from the first tile to the last. It finds the way over charted land: round lakes, cliffs, buildings, ore and the nests you or the team have seen (64 tiles off, less only when nothing else goes: keeps_off_nests says how far; one that comes in sight on the way is gone round then), under rivers and belts of up to 4 tiles with underground belts. ` +
+    `Lay one belt over a long way (100 to ${LONG_MAX} tiles), for example coal from a far field to the base, so nobody carries it. Items travel from the first tile to the last. It finds the way over charted land: round lakes, cliffs, buildings, ore and the nests you or the team have seen (64 tiles off, less only when nothing else goes: keeps_off_nests says how far; one that comes in sight on the way is gone round then), under rivers and belts of up to 4 tiles with underground belts. No part or end may lie within ${SPAWNER_TILES} tiles of a nest, or within a worm\'s range plus ${WORM_MARGIN} (35 tiles from a small worm, 48 from a big one). ` +
     `1. Call it with dry_run true, from anywhere: it says tiles, needs, missing in your bag, crossings, nests near the way, minutes of building and next_tile. 2. Put belts and underground belts into the bag, all or a part, and go near next_tile (drive_to). 3. Call it with dry_run false: it walks along and lays for up to ${LONG_SECONDS / 60} minutes a call, as far as the bag reaches. 4. Call it again with the very same ends until finished is true. ` +
     'It looks at what stands each time, so any agent can go on, also after a death, and the same call on a finished belt checks every tile and mends gaps. It starts only with half your health, a gun and ' + LEAST_MAGAZINES + ' magazines (' + MEND_MAGAZINES + ' to mend one the team was told is broken). When enemies come near it stops, goes back along the belt until nothing follows, and says so; the next call says where they were seen. ' +
     'Both end tiles must be free of other things; a belt that already ends just before the first tile feeds it. With join true the last belt may feed the standing belt it faces. ' +
