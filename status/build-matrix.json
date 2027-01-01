@@ -5532,11 +5532,11 @@
         {
           "id": "knowledge-into-playbooks",
           "title": "Research digests of 17 game areas checked against game data and turned into playbook rules",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "unblock playbook lines: worms, eggs, iron",
           "loadable": true,
-          "loadableAt": "4446e1480a29590b0f433f8b1b8a1c61cb1a8bbb"
+          "loadableAt": "80354f12189a23131a91430015be3a8eeb444c44"
         },
         {
           "id": "layout-validator",
