@@ -24,9 +24,11 @@ export function effortLine(s: EffortSetting): string {
   return `everyday ${s.everyday ?? 'as built in'}, strong ${s.strong ?? 'as built in'} (effort/settings.json)`;
 }
 
-/** One model at the effort that holds for the task: chosen at a task's first request (one message, the goal), kept until the next one. */
+/** One model at the effort that holds for the task: chosen when a request starts another conversation (a new first message, the goal),
+ *  also when that is not the task's first step (a fallback from the stronger model). A chat-only follow-up keeps the current one. */
 export class ByEffort implements Model {
   private current?: Model;
+  private task?: ModelRequest['messages'][number];
   private readonly pick: () => Model;
 
   constructor(pick: () => Model) { this.pick = pick; }
@@ -34,7 +36,11 @@ export class ByEffort implements Model {
   get id(): string { return (this.current ??= this.pick()).id; }
 
   call(req: ModelRequest, signal: AbortSignal): Promise<ModelResponse> {
-    if (req.messages.length === 1 || !this.current) this.current = this.pick();
-    return this.current.call(req, signal);
+    const chatOnly = req.tools?.length === 1 && req.tools[0]!.name === 'chat';
+    if (!chatOnly && req.messages[0] !== this.task) {
+      this.task = req.messages[0];
+      this.current = this.pick();
+    }
+    return (this.current ??= this.pick()).call(req, signal);
   }
 }
