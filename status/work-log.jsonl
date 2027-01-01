@@ -2471,3 +2471,25 @@
 {"at":"2027-01-01T02:33:05.287Z","item":"research-perishable-first-level-rule","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing level rule and landing telemetry"}
 {"at":"2027-01-01T02:35:14.833Z","item":"research-perishable-first-level-rule","phase":"fix","agent":"ts-builder","model":"claude-sonnet-5-6","note":"round 1: minute kept after map opening, crawl release of the hold, stuck line for the short pack"}
 {"at":"2027-01-01T09:23:29.779Z","item":"artillery-auto-switch","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"artillery_auto routine and tool: tick the turret window's auto targeting box"}
+{"at":"2027-01-01T09:43:32.016Z","item":"playbooks-late-game","phase":"build","agent":"general-purpose","model":"claude-sonnet-5-6","note":"writing Gleba, Aquilo and edge playbook text"}
+{"at":"2027-01-01T09:43:35.199Z","item":"turret-targets","phase":"build","agent":"hands","model":"claude-sonnet-5-6","note":"routine, tool turret_targets, one lab smoke"}
+{"at":"2027-01-01T09:43:35.376Z","item":"ship-ledger","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"platform ledger sense, ship_status tool, platform_go ammo/turret/slot gates"}
+{"at":"2027-01-01T09:43:54.580Z","item":"artillery-auto-switch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review b329b0f4"}
+{"at":"2027-01-01T09:45:37.355Z","item":"artillery-auto-switch","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix round 1: no walking, say which gun, report shells/range/nests"}
+{"at":"2027-01-01T10:54:09.666Z","item":"artillery-auto-switch","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"finishing the review fixes of artillery_auto left uncommitted by the restart"}
+{"at":"2027-01-01T10:55:27.727Z","item":"artillery-auto-switch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing fix round 1 a6bb505c"}
+{"at":"2027-01-01T10:58:24.570Z","item":"ship-ledger","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing bf786865"}
+{"at":"2027-01-01T11:03:00.736Z","item":"playbooks-late-game","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 276e5db3 playbooks"}
+{"at":"2027-01-01T11:05:35.192Z","item":"playbooks-late-game","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"eight review findings in aquilo-base and road-to-the-edge"}
+{"at":"2027-01-01T12:12:00.825Z","item":"artillery-auto-switch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of fix round 1: no walking, gun named, shells, range, known nests"}
+{"at":"2027-01-01T12:12:01.173Z","item":"turret-targets","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing turret_targets diff"}
+{"at":"2027-01-01T12:12:01.889Z","item":"ship-ledger","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ledger, gates, uncommitted fixes"}
+{"at":"2027-01-01T12:12:03.728Z","item":"playbooks-late-game","phase":"review"}
+{"at":"2027-01-01T12:15:11.346Z","item":"turret-targets","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing review findings: description, stop, slot cleanup, tool test"}
+{"at":"2027-01-01T12:15:12.328Z","item":"ship-ledger","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: docs, ship_status watch, sense smoke"}
+{"at":"2027-01-01T12:15:12.400Z","item":"artillery-auto-switch","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: nest count over whole gun range, dry_run first, wording, docs"}
+{"at":"2027-01-01T12:15:12.747Z","item":"playbooks-late-game","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing five statements from review"}
+{"at":"2027-01-01T12:23:30.023Z","item":"ship-ledger","phase":"review","note":"re-review of fix round bf786865..HEAD"}
+{"at":"2027-01-01T12:23:30.406Z","item":"playbooks-late-game","phase":"review"}
+{"at":"2027-01-01T12:23:33.560Z","item":"turret-targets","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round 49023cdb..HEAD"}
+{"at":"2027-01-01T12:23:49.427Z","item":"artillery-auto-switch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round a289d226"}

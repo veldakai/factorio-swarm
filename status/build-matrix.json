@@ -4285,19 +4285,27 @@
           "title": "An agent switches an artillery gun's automatic targeting off or on",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "artillery_auto routine and tool: tick the turret window's auto targeting box"
+          "note": "re-review of fix round a289d226",
+          "loadable": true,
+          "loadableAt": "a7279e8d24426a0bd4e1f9907ad2ccd96b300feb"
         },
         {
           "id": "turret-targets",
           "title": "An agent sets a turret's target priorities and ignore-unprioritised, on a ship or on the ground",
           "state": "doing",
-          "changed": "2027-01-01"
+          "changed": "2027-01-01",
+          "note": "re-review of fix round 49023cdb..HEAD",
+          "loadable": true,
+          "loadableAt": "a7279e8d24426a0bd4e1f9907ad2ccd96b300feb"
         },
         {
           "id": "ship-ledger",
           "title": "The ship check lists every ammunition kind, fluids, free slots and turrets before a flight",
           "state": "doing",
-          "changed": "2027-01-01"
+          "changed": "2027-01-01",
+          "note": "re-review of fix round bf786865..HEAD",
+          "loadable": true,
+          "loadableAt": "a7279e8d24426a0bd4e1f9907ad2ccd96b300feb"
         }
       ]
     },
@@ -4350,7 +4358,10 @@
           "id": "playbooks-late-game",
           "title": "Playbooks for Gleba recovery, the Aquilo base and the flight to the edge, from the old play",
           "state": "doing",
-          "changed": "2027-01-01"
+          "changed": "2027-01-01",
+          "note": "fixing five statements from review",
+          "loadable": true,
+          "loadableAt": "a7279e8d24426a0bd4e1f9907ad2ccd96b300feb"
         }
       ]
     },
