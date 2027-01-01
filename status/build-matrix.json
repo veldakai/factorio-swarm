@@ -4279,6 +4279,25 @@
           "note": "producers read with the pole window; accepted on re-review, live since 23:29 UTC 30 Dec",
           "loadable": true,
           "loadableAt": "b5e6e8044c62f632f11ad4e95786f4f42dfcc523"
+        },
+        {
+          "id": "artillery-auto-switch",
+          "title": "An agent switches an artillery gun's automatic targeting off or on",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "artillery_auto routine and tool: tick the turret window's auto targeting box"
+        },
+        {
+          "id": "turret-targets",
+          "title": "An agent sets a turret's target priorities and ignore-unprioritised, on a ship or on the ground",
+          "state": "doing",
+          "changed": "2027-01-01"
+        },
+        {
+          "id": "ship-ledger",
+          "title": "The ship check lists every ammunition kind, fluids, free slots and turrets before a flight",
+          "state": "doing",
+          "changed": "2027-01-01"
         }
       ]
     },
@@ -4326,6 +4345,12 @@
           "state": "done",
           "changed": "2026-12-29",
           "note": "six playbook lines from review of 1bf319d..c306e2f"
+        },
+        {
+          "id": "playbooks-late-game",
+          "title": "Playbooks for Gleba recovery, the Aquilo base and the flight to the edge, from the old play",
+          "state": "doing",
+          "changed": "2027-01-01"
         }
       ]
     },
@@ -5310,18 +5335,18 @@
         {
           "id": "research-duty-landing-live-miss",
           "title": "Research duty missed a live pack landing",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "reading live trace of research duty",
+          "note": "75cfcab1 telemetry; review ACCEPT",
           "loadable": true,
           "loadableAt": "484195315fd678651f10019dd9dcfc505669a95d"
         },
         {
           "id": "research-perishable-first-level-rule",
           "title": "Research duty: one level rule for spoiling packs",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "round 1: minute kept after map opening, crawl release of the hold, stuck line for the short pack",
+          "note": "f941e2a3 + fix b32677ec + a514ed3f; review ACCEPT WITH FIXES, fixes spot-checked by lead (tsc clean, 117/117); live proof pending",
           "loadable": false
         }
       ]

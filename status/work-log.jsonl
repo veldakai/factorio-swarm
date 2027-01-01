@@ -2470,3 +2470,4 @@
 {"at":"2027-01-01T02:24:28.360Z","item":"research-perishable-first-level-rule","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"replacing arrival logic with a level rule"}
 {"at":"2027-01-01T02:33:05.287Z","item":"research-perishable-first-level-rule","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing level rule and landing telemetry"}
 {"at":"2027-01-01T02:35:14.833Z","item":"research-perishable-first-level-rule","phase":"fix","agent":"ts-builder","model":"claude-sonnet-5-6","note":"round 1: minute kept after map opening, crawl release of the hold, stuck line for the short pack"}
+{"at":"2027-01-01T09:23:29.779Z","item":"artillery-auto-switch","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"artillery_auto routine and tool: tick the turret window's auto targeting box"}
