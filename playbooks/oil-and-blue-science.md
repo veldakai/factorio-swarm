@@ -41,7 +41,7 @@ A1 = assembling machine 1, A2 = assembling machine 2. A pair is A1 / A2 for the 
 | crude per second | 42 | 84 |
 
 A pumpjack gives 10 crude/s on a 100% patch, in proportion below (50%: 5/s), loses 1 point of yield per 5 minutes of pumping and never
-gives under 2/s. Read the jacks again every 2 hours and size refineries on what they give now.
+gives under 2/s or 20 % of its starting yield. Read the jacks again every 2 hours and size refineries on what they give now.
 Count: crude per second needed / (yield% / 10). One offshore pump is plenty of water. 2 refineries feed
 plastic for 90 a minute, not also sulfur: build the third for 30 blue.
 

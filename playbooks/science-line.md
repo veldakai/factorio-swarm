@@ -32,7 +32,7 @@ Goal: packs made by machines, a research queue that never starves, turrets befor
 | Gear machine with its inserters | 24 gears a minute with one input inserter, 48 with two |
 | Power | engine 900 kW: 6 drills + 3 machines + 2 labs + inserters is about 1 MW |
 | Lab | 2 labs finish a 30 s technology unit in 15 s, packs permitting |
-| Labs needed | packs of one kind a minute x unit seconds / 60: 30 a minute at 30 s is 15 labs. Idle for a pack: make more of it; all working while packs pile up: add labs |
+| Labs needed | packs of one kind a minute x unit seconds / 60 / (1 + lab speed bonus): 30 a minute at 30 s with no bonus is 15 labs. Idle for a pack: make more of it; all working while packs pile up: add labs |
 
 ## Mistakes seen
 

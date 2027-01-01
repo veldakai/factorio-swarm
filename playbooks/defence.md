@@ -46,7 +46,7 @@ machine 1 4, furnace 2) spreads, and a nest the
 cloud reaches sends biters. `look_threats` says where cloud and nests are and where turrets go: call it about every
 10 minutes and after adding drills or boilers. Tell the human.
 Efficiency modules in drills facing nests cut their pollution: put them in first (`insert_into`).
-Each destroyed nest raises evolution as much as 2222 pollution: kill those the cloud reaches or that block, not every one.
+Each destroyed nest raises evolution as much as 2222 pollution: kill those in the cloud, within 100 tiles of its edge or blocking, not others.
 
 ## Gun turrets fed by machine (only before `laser-turret` is researched)
 - One assembling machine on a plate belt (the mall's, or one by the turrets), recipe firearm-magazine (4 iron plates): 24 a minute with two input inserters (12 with one), 96 plates.
