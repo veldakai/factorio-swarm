@@ -5607,11 +5607,11 @@
         {
           "id": "skills-layout",
           "title": "Playbooks loaded by planet, stage and role: small core, planet book by code, index, the rest on demand",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "moved, documented, skill added; committed on skills-folders-move, not landed",
           "loadable": true,
-          "loadableAt": "d5fca21b8d1f798b94a9ccd54f8349161968d8c7"
+          "loadableAt": "707d6f6eda065569bd2aa5b0f4aad76315ae54e8"
         },
         {
           "id": "skills-content",
