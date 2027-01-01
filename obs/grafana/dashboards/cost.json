@@ -1113,7 +1113,7 @@
       "id": 17,
       "type": "table",
       "title": "Game agents: model calls by agent, model and effort",
-      "description": "Calls in the chosen time range, from the live telemetry. Effort is empty for reflex and plan calls, which do not record it. The panels above are the development cost, which has no effort.",
+      "description": "Effort is how hard the model thinks: low, medium, high.",
       "gridPos": {
         "x": 0,
         "y": 26,
@@ -1131,7 +1131,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sort_desc(sum by (agent, model, effort) (increase(swarm_agent_model_calls_total[$__range])) > 0)",
+          "expr": "sort_desc(round(sum by (agent, role, model, effort) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_join(sum by (agent, model, effort, rung) (increase(swarm_agent_model_calls_total[$__range])), \"use\", \"/\", \"rung\", \"model\"), \"role\", \"$1\", \"rung\", \"(.*)\"), \"role\", \"everyday\", \"use\", \"operator/.*\"), \"role\", \"strong\", \"use\", \"operator/claude-sonnet-5-6\"), \"role\", \"plan\", \"rung\", \"planner\"), \"model\", \"Haiku $1.$2\", \"model\", \"claude-haiku-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"model\", \"Sonnet $1.$2\", \"model\", \"claude-sonnet-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"model\", \"Opus $1.$2\", \"model\", \"claude-opus-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"model\", \"Fable $1.$2\", \"model\", \"claude-fable-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"effort\", \"not recorded\", \"effort\", \"\"))) > 0)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -1143,6 +1143,13 @@
           "options": {
             "excludeByName": {
               "Time": true
+            },
+            "indexByName": {
+              "agent": 1,
+              "role": 2,
+              "model": 3,
+              "effort": 4,
+              "Value": 5
             },
             "renameByName": {
               "Value": "calls"
@@ -1159,7 +1166,13 @@
       },
       "options": {
         "showHeader": true,
-        "cellHeight": "sm"
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "calls",
+            "desc": true
+          }
+        ]
       }
     }
   ]

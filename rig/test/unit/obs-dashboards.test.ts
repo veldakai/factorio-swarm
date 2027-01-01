@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readDashboards, dashboardQueries, substitute } from '../../../obs/check.ts';
 import { navProblems, STREAM_UIDS, TABS } from '../../../obs/nav.ts';
-import { GENERATED } from '../../../obs/live.ts';
+import { GENERATED, modelCallsExpr } from '../../../obs/live.ts';
 import { STREAM_PARAMS } from '../../../obs/check.ts';
 import { Telemetry } from '../../../agent/src/telemetry.ts';
 import fs from 'node:fs';
@@ -223,4 +223,17 @@ test('telemetry: claims, heard chat and added rules become log lines of their ow
   assert.equal(byKind('claim')[0].severityText, 'WARN');
   assert.match(byKind('heard')[0].body.stringValue, /instruction/);
   assert.match(byKind('rule')[0].body.stringValue, /stay near the ore/);
+});
+
+test('the model tables name role, model and effort the same way on Live and Cost', () => {
+  const live = dash('swarm-live').panels;
+  const card = live.find((p) => p.title === 'Models of $agent, last 15 minutes');
+  const all = live.find((p) => p.title === 'Model calls by agent, model and effort');
+  const cost = dash('swarm-cost').panels.find((p) => p.title.startsWith('Game agents: model calls'));
+  assert.equal(sqlOf(card), modelCallsExpr('15m', ['role', 'model', 'effort'], '{agent="$agent"}'));
+  assert.equal(sqlOf(all), modelCallsExpr('$__range', ['agent', 'role', 'model', 'effort']));
+  assert.equal(sqlOf(cost), sqlOf(all));
+  assert.deepEqual(cost.transformations, all.transformations);
+  assert.match(sqlOf(card), /"role", "strong", "use", "operator\/claude-sonnet-5-6"/);
+  assert.match(sqlOf(card), /"effort", "not recorded", "effort", ""/);
 });

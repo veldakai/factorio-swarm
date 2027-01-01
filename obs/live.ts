@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyNav } from './nav.ts';
+import { STRONG_MODEL } from '../agent/src/defaults.ts';
 
 const PROM = { type: 'prometheus', uid: 'prometheus' };
 const LOKI = { type: 'loki', uid: 'loki' };
@@ -148,37 +149,53 @@ export function liveDashboard(): Json {
   const y = 3;
   const card = [
     row('$agent', 2, 'agent'),
-    who({ x: 0, y, w: 4, h: 4, text: 22, title: 'Model and effort', targets: [prom('max by (model, effort) (swarm_agent_model_calls_total{agent="$agent", rung!="reflex"})', '{{model}} {{effort}}')] }),
-    doing({ x: 4, y, w: 9, h: 4, text: 18 }),
-    why({ x: 13, y, w: 7, h: 4, text: 18 }),
-    numbers({ x: 20, y, w: 4, h: 4, text: 20 }),
-    logs('Last tool calls', pick('$agent') + toolLine, { x: 0, y: y + 4, w: 10, h: 6 }),
-    doneWhen({ x: 10, y: y + 4, w: 8, h: 6, text: 16 }),
-    goals({ x: 18, y: y + 4, w: 6, h: 6 }),
-    idleShare({ x: 0, y: y + 10, w: 4, h: 5 }),
-    longestStall({ x: 4, y: y + 10, w: 4, h: 5 }),
-    filler({ x: 8, y: y + 10, w: 4, h: 5 }),
-    spend({ x: 12, y: y + 10, w: 5, h: 5 }),
-    heard({ x: 17, y: y + 10, w: 7, h: 5 }),
+    modelTable('Models of $agent, last 15 minutes', '15m', ['role', 'model', 'effort'], '{agent="$agent"}', { x: 0, y, w: 7, h: 5 }),
+    doing({ x: 7, y, w: 7, h: 5, text: 18 }),
+    why({ x: 14, y, w: 6, h: 5, text: 18 }),
+    numbers({ x: 20, y, w: 4, h: 5, text: 20 }),
+    logs('Last tool calls', pick('$agent') + toolLine, { x: 0, y: y + 5, w: 10, h: 6 }),
+    doneWhen({ x: 10, y: y + 5, w: 8, h: 6, text: 16 }),
+    goals({ x: 18, y: y + 5, w: 6, h: 6 }),
+    idleShare({ x: 0, y: y + 11, w: 4, h: 5 }),
+    longestStall({ x: 4, y: y + 11, w: 4, h: 5 }),
+    filler({ x: 8, y: y + 11, w: 4, h: 5 }),
+    spend({ x: 12, y: y + 11, w: 5, h: 5 }),
+    heard({ x: 17, y: y + 11, w: 7, h: 5 }),
   ];
-  const t = y + 15; // below the card
+  const t = y + 16; // below the card
   const d = base('swarm-live', 'Live', '5s', [agentVar(true)], [...card,
     row('Play session and team', t), humanOnline({ x: 0, y: t + 1, w: 5 }), requests({ x: 5, y: t + 1, w: 5 }), teamTable({ x: 10, y: t + 1, w: 14, h: 6 }),
     row('Events across agents', t + 7), logs('Goals done, tasks, claims, what owners said, rules added', feedExpr, { x: 0, y: t + 8, w: 24, h: 10 }),
     row('Team board', t + 18), boardEvents({ x: 0, y: t + 19, w: 24, h: 8 }),
-    row('Model and effort', t + 27), effortCalls({ x: 0, y: t + 28, w: 24, h: 8 })]);
+    row('Model and effort', t + 27), modelTable('Model calls by agent, model and effort', '$__range', ['agent', 'role', 'model', 'effort'], '', { x: 0, y: t + 28, w: 24, h: 8 })]);
   applyNav(d as never);
   return d;
 }
 
-/** Calls over the chosen time. Reflex and plan calls carry no effort label and show an empty effort. */
-const effortCalls = (gridPos: Json): Json => ({
-  id: id(), type: 'table', title: 'Model calls by agent, model and effort', transparent: true, datasource: PROM, gridPos,
-  description: 'Calls in the chosen time range. Effort is empty for reflex and plan calls, which do not record it.',
-  targets: [{ ...prom('sort_desc(sum by (agent, model, effort) (increase(swarm_agent_model_calls_total[$__range])) > 0)', ''), format: 'table' }],
-  transformations: [{ id: 'organize', options: { excludeByName: { Time: true }, renameByName: { Value: 'calls' } } }],
+/**
+ * Calls counted in a range, one row per agent, role, model and effort, with the names a reader knows. Role comes from the rung; a task call
+ * (rung operator) is "strong" on the stronger model of agent/src/defaults.ts and "everyday" on any other.
+ */
+export const modelCallsExpr = (range: string, by: string[], selector = ''): string => {
+  const relabel = (e: string, to: string, value: string, from: string, regex: string) => `label_replace(${e}, "${to}", "${value}", "${from}", "${regex}")`;
+  let e = `sum by (agent, model, effort, rung) (increase(swarm_agent_model_calls_total${selector}[${range}]))`;
+  e = `label_join(${e}, "use", "/", "rung", "model")`;
+  e = relabel(e, 'role', '$1', 'rung', '(.*)');
+  e = relabel(e, 'role', 'everyday', 'use', 'operator/.*');
+  e = relabel(e, 'role', 'strong', 'use', `operator/${STRONG_MODEL}`);
+  e = relabel(e, 'role', 'plan', 'rung', 'planner');
+  for (const name of ['Haiku', 'Sonnet', 'Opus', 'Fable']) e = relabel(e, 'model', `${name} $1.$2`, 'model', `claude-${name.toLowerCase()}-([0-9]+)-([0-9]+)(-[0-9]{8})?`);
+  e = relabel(e, 'effort', 'not recorded', 'effort', '');
+  return `sort_desc(round(sum by (${by.join(', ')}) (${e})) > 0)`;
+};
+
+const modelTable = (title: string, range: string, by: string[], selector: string, gridPos: Json): Json => ({
+  id: id(), type: 'table', title, transparent: true, datasource: PROM, gridPos,
+  description: 'Effort is how hard the model thinks: low, medium, high.',
+  targets: [{ ...prom(modelCallsExpr(range, by, selector), ''), format: 'table' }],
+  transformations: [{ id: 'organize', options: { excludeByName: { Time: true }, indexByName: Object.fromEntries([...by, 'Value'].map((n, i) => [n, i + 1])), renameByName: { Value: 'calls' } } }],
   fieldConfig: { defaults: { noValue: 'no model call in this time', decimals: 0 }, overrides: [] },
-  options: { showHeader: true, cellHeight: 'sm' },
+  options: { showHeader: true, cellHeight: 'sm', sortBy: [{ displayName: 'calls', desc: true }] },
 });
 
 export function streamAgentDashboard(): Json {

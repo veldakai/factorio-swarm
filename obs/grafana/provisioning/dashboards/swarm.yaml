@@ -5,7 +5,8 @@ providers:
   - name: swarm
     type: file
     allowUiUpdates: false
-    updateIntervalSeconds: 10
+    # Over 10 seconds Grafana polls; at 10 or less it waits for file events, which do not cross the podman mount from macOS.
+    updateIntervalSeconds: 11
     options:
       path: /swarm-dashboards
       foldersFromFilesStructure: true

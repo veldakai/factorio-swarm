@@ -93,19 +93,20 @@
     },
     {
       "id": 102,
-      "type": "stat",
-      "title": "Model and effort",
+      "type": "table",
+      "title": "Models of $agent, last 15 minutes",
       "transparent": true,
       "datasource": {
-        "type": "datasource",
-        "uid": "-- Mixed --"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "gridPos": {
         "x": 0,
         "y": 5,
-        "w": 4,
-        "h": 4
+        "w": 7,
+        "h": 5
       },
+      "description": "Effort is how hard the model thinks: low, medium, high.",
       "targets": [
         {
           "refId": "A",
@@ -113,44 +114,48 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (model, effort) (swarm_agent_model_calls_total{agent=\"$agent\", rung!=\"reflex\"})",
+          "expr": "sort_desc(round(sum by (role, model, effort) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_join(sum by (agent, model, effort, rung) (increase(swarm_agent_model_calls_total{agent=\"$agent\"}[15m])), \"use\", \"/\", \"rung\", \"model\"), \"role\", \"$1\", \"rung\", \"(.*)\"), \"role\", \"everyday\", \"use\", \"operator/.*\"), \"role\", \"strong\", \"use\", \"operator/claude-sonnet-5-6\"), \"role\", \"plan\", \"rung\", \"planner\"), \"model\", \"Haiku $1.$2\", \"model\", \"claude-haiku-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"model\", \"Sonnet $1.$2\", \"model\", \"claude-sonnet-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"model\", \"Opus $1.$2\", \"model\", \"claude-opus-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"model\", \"Fable $1.$2\", \"model\", \"claude-fable-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"effort\", \"not recorded\", \"effort\", \"\"))) > 0)",
           "instant": true,
           "range": false,
-          "legendFormat": "{{model}} {{effort}}"
+          "legendFormat": "",
+          "format": "table"
         }
       ],
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "firstNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "wideLayout": true,
-        "showPercentChange": false,
-        "text": {
-          "valueSize": 22,
-          "titleSize": 14
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "role": 1,
+              "model": 2,
+              "effort": 3,
+              "Value": 4
+            },
+            "renameByName": {
+              "Value": "calls"
+            }
+          }
         }
-      },
+      ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "no model call yet",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          },
-          "mappings": [],
-          "unit": "none",
+          "noValue": "no model call in this time",
           "decimals": 0
         },
         "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "calls",
+            "desc": true
+          }
+        ]
       }
     },
     {
@@ -164,10 +169,10 @@
         "uid": "-- Mixed --"
       },
       "gridPos": {
-        "x": 4,
+        "x": 7,
         "y": 5,
-        "w": 9,
-        "h": 4
+        "w": 7,
+        "h": 5
       },
       "targets": [
         {
@@ -227,10 +232,10 @@
         "uid": "-- Mixed --"
       },
       "gridPos": {
-        "x": 13,
+        "x": 14,
         "y": 5,
-        "w": 7,
-        "h": 4
+        "w": 6,
+        "h": 5
       },
       "targets": [
         {
@@ -292,7 +297,7 @@
         "x": 20,
         "y": 5,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "targets": [
         {
@@ -410,7 +415,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 10,
         "w": 10,
         "h": 6
       },
@@ -450,7 +455,7 @@
       },
       "gridPos": {
         "x": 10,
-        "y": 9,
+        "y": 10,
         "w": 8,
         "h": 6
       },
@@ -513,7 +518,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 9,
+        "y": 10,
         "w": 6,
         "h": 6
       },
@@ -636,7 +641,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 15,
+        "y": 16,
         "w": 4,
         "h": 5
       },
@@ -709,7 +714,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 15,
+        "y": 16,
         "w": 4,
         "h": 5
       },
@@ -784,7 +789,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 15,
+        "y": 16,
         "w": 4,
         "h": 5
       },
@@ -858,7 +863,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 15,
+        "y": 16,
         "w": 5,
         "h": 5
       },
@@ -932,7 +937,7 @@
       },
       "gridPos": {
         "x": 17,
-        "y": 15,
+        "y": 16,
         "w": 7,
         "h": 5
       },
@@ -990,7 +995,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 21,
         "w": 24,
         "h": 1
       },
@@ -1008,7 +1013,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 22,
         "w": 5,
         "h": 6
       },
@@ -1071,7 +1076,7 @@
       },
       "gridPos": {
         "x": 5,
-        "y": 21,
+        "y": 22,
         "w": 5,
         "h": 6
       },
@@ -1164,7 +1169,7 @@
       },
       "gridPos": {
         "x": 10,
-        "y": 21,
+        "y": 22,
         "w": 14,
         "h": 6
       },
@@ -1206,7 +1211,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 28,
         "w": 24,
         "h": 1
       },
@@ -1223,7 +1228,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 29,
         "w": 24,
         "h": 10
       },
@@ -1259,7 +1264,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 39,
         "w": 24,
         "h": 1
       },
@@ -1276,7 +1281,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 39,
+        "y": 40,
         "w": 24,
         "h": 8
       },
@@ -1355,7 +1360,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 48,
         "w": 24,
         "h": 1
       },
@@ -1372,11 +1377,11 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 49,
         "w": 24,
         "h": 8
       },
-      "description": "Calls in the chosen time range. Effort is empty for reflex and plan calls, which do not record it.",
+      "description": "Effort is how hard the model thinks: low, medium, high.",
       "targets": [
         {
           "refId": "A",
@@ -1384,7 +1389,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sort_desc(sum by (agent, model, effort) (increase(swarm_agent_model_calls_total[$__range])) > 0)",
+          "expr": "sort_desc(round(sum by (agent, role, model, effort) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_join(sum by (agent, model, effort, rung) (increase(swarm_agent_model_calls_total[$__range])), \"use\", \"/\", \"rung\", \"model\"), \"role\", \"$1\", \"rung\", \"(.*)\"), \"role\", \"everyday\", \"use\", \"operator/.*\"), \"role\", \"strong\", \"use\", \"operator/claude-sonnet-5-6\"), \"role\", \"plan\", \"rung\", \"planner\"), \"model\", \"Haiku $1.$2\", \"model\", \"claude-haiku-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"model\", \"Sonnet $1.$2\", \"model\", \"claude-sonnet-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"model\", \"Opus $1.$2\", \"model\", \"claude-opus-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"model\", \"Fable $1.$2\", \"model\", \"claude-fable-([0-9]+)-([0-9]+)(-[0-9]{8})?\"), \"effort\", \"not recorded\", \"effort\", \"\"))) > 0)",
           "instant": true,
           "range": false,
           "legendFormat": "",
@@ -1397,6 +1402,13 @@
           "options": {
             "excludeByName": {
               "Time": true
+            },
+            "indexByName": {
+              "agent": 1,
+              "role": 2,
+              "model": 3,
+              "effort": 4,
+              "Value": 5
             },
             "renameByName": {
               "Value": "calls"
@@ -1413,7 +1425,13 @@
       },
       "options": {
         "showHeader": true,
-        "cellHeight": "sm"
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "calls",
+            "desc": true
+          }
+        ]
       }
     }
   ]
