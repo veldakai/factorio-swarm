@@ -5313,6 +5313,13 @@
           "state": "doing",
           "changed": "2027-01-01",
           "note": "reading live trace of research duty"
+        },
+        {
+          "id": "research-perishable-first-level-rule",
+          "title": "Research duty: one level rule for spoiling packs",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "replacing arrival logic with a level rule"
         }
       ]
     },

@@ -2467,3 +2467,4 @@
 {"at":"2027-01-01T01:23:01.615Z","item":"research-duty-first-at-landing","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ce0da3b5"}
 {"at":"2027-01-01T01:24:55.174Z","item":"research-duty-first-at-landing","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix: compare with lowest count since last put first, not previous look"}
 {"at":"2027-01-01T02:15:44.138Z","item":"research-duty-landing-live-miss","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"reading live trace of research duty"}
+{"at":"2027-01-01T02:24:28.360Z","item":"research-perishable-first-level-rule","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"replacing arrival logic with a level rule"}
