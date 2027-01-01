@@ -5578,7 +5578,7 @@
           "changed": "2027-01-01",
           "note": "fix: eval ab refuses charters with own playbooks; correct precedence texts",
           "loadable": true,
-          "loadableAt": "230efd512ef4b5efb15fe4b24ff38b6a91586114"
+          "loadableAt": "d5fca21b8d1f798b94a9ccd54f8349161968d8c7"
         },
         {
           "id": "skills-content",
