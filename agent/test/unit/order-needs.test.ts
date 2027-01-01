@@ -151,7 +151,7 @@ test('the line of the next task: a chest that has it, a part of it, none; a tech
   assert.match(line(told, know({ 'stone-brick': 400 })), /is there now: 400 stone-brick in your bag\. Go on with the order itself/);
 });
 
-test('told is not for ever for a need: TRY_AGAIN_MS later it is to be got; the order itself is parked at the third block', async (t) => {
+test('told is not for ever for a need: TRY_AGAIN_MS later it is to be got; the order itself is parked at the third block, with one try every 30 minutes', async (t) => {
   const place = need({ kind: 'place', what: '1, 2', count: undefined, times: 3, told: 1000 }), at = (n: Need, now: number) => needLine(n, { ...know(), now }, undefined, 0).startsWith(' FIRST get');
   assert.deepEqual([at(place, 1000 + TRY_AGAIN_MS - 1), at(place, 1000 + TRY_AGAIN_MS)], [false, true], 'also a place, which nobody can see cleared');
   const line = needLine(place, { ...know(), now: 1000 + TRY_AGAIN_MS }, undefined, 0), after = needRule(blocked('nests', 'clear 1, 2'), 'x', know(), false, line, 5000 + TRY_AGAIN_MS)(place, 9_000_000);
@@ -162,7 +162,8 @@ test('told is not for ever for a need: TRY_AGAIN_MS later it is to be got; the o
     try {
       await orderOf(dir, 'mira', 'upgrade the furnaces');
       const r = await play(t, dir, 'mira', { minutes: 150, act: (n) => ({ s: 300, ...(claim || n <= 3 ? { claim: claim ?? blocked('no bricks', 'stone-brick 400') } : {}) }) });
-      assert.equal(r.tasks.length, 3, 'parked: time brings no task');
+      // A try that ends without a word is no block: the order goes on as any order does, until one names the thing again.
+      assert.ok(r.tasks.slice(3, claim ? undefined : 4).every((x, i) => x.from - r.tasks[i + 2]!.from >= 35) && r.tasks.length > 3, `parked: ${r.tasks.map((x) => x.from)}`);
       assert.equal((await messages(dir)).length, 1);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
@@ -174,7 +175,7 @@ test('told, and a full chest nobody gets to: fetched at once the first time, the
     await orderOf(dir, 'mira', 'upgrade the furnaces');
     const r = await play(t, dir, 'mira', { minutes: 150, chests: () => [chest({ 'stone-brick': 900 })], act: () => ({ s: 300, claim: blocked('no way to the bricks', 'stone-brick 400') }) });
     assert.match(r.tasks[1]!.prompt, /FIRST get/);
-    assert.ok(r.tasks.length <= 4, `${r.tasks.map((x) => x.from)}`);
+    assert.ok(r.tasks.slice(4).every((x, i) => x.from - r.tasks[i + 3]!.from >= 35), `${r.tasks.map((x) => x.from)}`);
     assert.equal((await messages(dir)).length, 1);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -331,15 +332,15 @@ async function hour(t: { mock: { method: any }; diagnostic: (s: string) => void 
 
 test('the order of 27 Dec, "Board every 15 minutes": the same block rests 1 and 2 minutes, then parks, the agent\'s own note and board message end none', async (t) => {
   const { tasks, gaps } = await hour(t);
-  assert.deepEqual(gaps.map(Math.round), [1, 2], gaps.join());
-  assert.equal(tasks.length, 3);
+  assert.deepEqual(gaps.map(Math.round), [1, 2, 30], gaps.join());
+  assert.equal(tasks.length, 4);
 });
 
 test('a lead who writes of that order at minute 20 ends its rest, and the rests begin short again', async (t) => {
   const { tasks, gaps, wrote } = await hour(t, 20);
   const next = tasks.findIndex((x) => x.from >= wrote!);
   assert.ok(tasks[next]!.from - wrote! < 1.5, `at ${tasks[next]!.from}, written at ${wrote}`);
-  assert.deepEqual(gaps.slice(next).map(Math.round), [1, 2], gaps.join()); // and parked again
+  assert.deepEqual(gaps.slice(next).map(Math.round), [1, 2, 30], gaps.join()); // and parked again
 });
 
 test('what came ends the wait once: a second task with the same need is no loop', async (t) => {

@@ -14,7 +14,7 @@ import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { calls } from '../../src/model.ts';
 import { Ownership } from '../../src/ownership.ts';
-import { gotSomethingDone, linesFree, linesLeft, missingIn, namesGoal, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, sameThing } from '../../src/order-pace.ts';
+import { gotSomethingDone, linesFree, linesLeft, missingIn, namesGoal, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, PARK_TICKS, sameThing } from '../../src/order-pace.ts';
 import { executeRun } from '../../src/run.ts';
 import { madeAChange, Team } from '../../src/team.ts';
 import { loadCharter } from '../../src/goals.ts';
@@ -552,7 +552,8 @@ test('an hour with an order that can never be met, work done in each task: a shi
   t.diagnostic(`${own.length} order tasks, ${calls} model calls on the order, ${r.calls} model calls in all; waits ${g.map((x) => x.toFixed(1))}`);
   assert.ok(g[0]! < 0.5, 'the first block: the order goes on as a ship order does');
   assert.ok(g[1]! >= 1 && g[2]! >= 1, `the second rests it: ${g}`);
-  assert.equal(own.length, 4, 'one as a ship order goes on, then three blocks: parked');
+  assert.equal(own.length, 5, 'one as a ship order goes on, three blocks: parked, then one try');
+  assert.ok(g[3]! >= 30, `${g}`);
   assert.ok(r.tasks.filter((x) => !x.order).length <= 50, 'side work at its pace');
 });
 
@@ -834,13 +835,16 @@ test('only equal needs tie: not two ship states that look alike, but the same it
   assert.ok(await gap(['40 artillery-shell', '40 artillery-shell']) >= 1);
 });
 
-test('blocked three times for the same thing: time no longer ends the rest, only what it waited for or a message that names the order', () => {
+test('blocked three times for the same thing: parked, one try after 30 minutes; sooner when what it waited for comes or a message names the order', () => {
   const p = new OrderPace(), x = 'p1: NOW mira: craft 2 foundry';
   const block = (waits: string, tick: number) => p.ended(x, { tick, did: true, blocked: true, why: 'stopped', waits, report: 'stopped', seen: { bag: [], goods: new Map(), mail: 0 } });
   block('processing-unit 20', 0); block('processing-unit 5', 1);
   assert.equal(p.parked(x), false, 'twice is not enough');
   block('processing-unit 20', 2);
-  p.wake(1e9); p.restart(x); p.come(x); // time, a word of the lead about other things, a come that names nothing
+  assert.equal(p.left(x, 2), PARK_TICKS);
+  p.park(x, { tick: 3, report: 'stopped', seen: { bag: [], goods: new Map(), mail: 0 } }); p.park(x, { tick: 4, report: 'stopped', seen: { bag: [], goods: new Map(), mail: 0 } });
+  assert.equal(p.left(x, 3), PARK_TICKS, 'a report that waits for the lead does not shorten it');
+  p.wake(PARK_TICKS - 1); p.restart(x); p.come(x); // not yet time, a word of the lead about other things, a come that names nothing
   assert.ok(p.parked(x) && p.blocked(x));
   assert.equal(p.names(x, 'nice wall in the west', false), false);
   p.come(x);
@@ -850,6 +854,28 @@ test('blocked three times for the same thing: time no longer ends the rest, only
   assert.equal(p.resting(x), false);
   block('processing-unit 20', 3); block('processing-unit 20', 4); block('processing-unit 20', 5);
   assert.ok(p.parked(x));
+  p.wake(5 + PARK_TICKS);
+  assert.equal(p.resting(x), false, 'one try after 30 minutes');
+  block('processing-unit 20', 6);
+  assert.ok(p.parked(x), 'the same block parks it again');
   p.come(x, true); // the thing arrived
   assert.equal(p.resting(x), false);
+});
+
+test('a message of the lead to the agent wakes its parked order; one to the lead\'s board does not', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-park-'));
+  try {
+    const gap = async (to: string) => {
+      const board = new Board(path.join(dir, to));
+      let sent: number | undefined;
+      const r = await play(t, { orders: ['craft 2 foundry'], place: VULCANUS, minutes: 20, act: (order) => (order ? { s: 20, claim: ['blocked', 'no steel', 'steel-plate 10'] } : { s: 5 }),
+        over: (w) => ({ team: new Team({ board, agent: 'mira', charter, memory: w.memory }) }),
+        meanwhile: async (w) => { if (w.min >= 10 && sent === undefined) { sent = w.min; await board.message('lead', to, 'try again now', null); } } });
+      const own = r.of('p1');
+      t.mock.restoreAll();
+      return { tasks: own.length, woke: own.some((x) => x.from >= sent! && x.from < sent! + 1.5) };
+    };
+    assert.deepEqual(await gap('mira'), { tasks: 6, woke: true }); // woken, then the short rests anew, then parked
+    assert.deepEqual(await gap('otto'), { tasks: 3, woke: false });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

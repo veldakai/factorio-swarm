@@ -715,7 +715,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const heardLead = texts.some((x) => pace.tried(x)) ? await mail() : [];
     for (const x of texts) if (fresh || heardLead.some((m) => m.id > pace.mail(x) && (m.from === 'lead' || m.from === 'human:lead'))) pace.restart(x);
     for (const x of texts) await parkProposed(x, tick);
-    for (const x of texts) if (pace.blocked(x)) { if (off()?.aboard) pace.unrest(x); else { if (await spokenOf(x) || await answered(x)) pace.come(x); if (pace.blocked(x) && await cameSince(x, tick)) { pace.come(x, true); pace.restart(x); } } }
+    for (const x of texts) if (pace.blocked(x)) { if (off()?.aboard) pace.unrest(x); else { if (await spokenOf(x) || await answered(x)) pace.come(x); if (heardLead.some((m) => m.id > pace.mail(x) && m.to === o.agent && (m.from === 'lead' || m.from === 'human:lead'))) pace.come(x, true); if (pace.blocked(x) && await cameSince(x, tick)) { pace.come(x, true); pace.restart(x); } } }
     return texts.filter((x) => !pace.resting(x) && !replaced(texts, x));
   };
   const heard = new Map<string, number>(); // order text -> the reports on it (Proposal.times) that have had their rest
@@ -1089,7 +1089,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const restLine = async (orders: string[], tick: number): Promise<string | undefined> => {
     const resting = orders.filter((x) => pace.blocked(x) && !replaced(orders, x));
     if (!resting.length || off()?.aboard) return undefined;
-    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}${pace.parked(x) ? ' or a message names it; it is parked, time alone does not bring it back' : `, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min`}.`; }).join(' ')} Do a step of it that needs nothing missing before anything else; only an attack on the base and guns without magazines come before it.`;
+    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}${pace.parked(x) ? ' or a message names it; it is parked' : ''}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do a step of it that needs nothing missing before anything else; only an attack on the base and guns without magazines come before it.`;
   };
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
   const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
@@ -1107,7 +1107,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return out;
   };
   /** For the span of a wait: the open orders that wait, and how long. */
-  const waitsNote = async (): Promise<string> => { const tick = await gameTick(); return (await orderTexts()).map((x) => ({ x, min: Math.ceil(pace.left(x, tick) / 3600) })).filter((w) => w.min > 0).map((w) => pace.parked(w.x) ? `; order ${idOf(w.x)} is parked until what it waits for is there or a message names it` : `; order ${idOf(w.x)} goes on in ${w.min} min, sooner when there is news for it`).join(''); };
+  const waitsNote = async (): Promise<string> => { const tick = await gameTick(); return (await orderTexts()).map((x) => ({ x, min: Math.ceil(pace.left(x, tick) / 3600) })).filter((w) => w.min > 0).map((w) => pace.parked(w.x) ? `; order ${idOf(w.x)} is parked until what it waits for is there or a message names it, at the latest ${w.min} min` : `; order ${idOf(w.x)} goes on in ${w.min} min, sooner when there is news for it`).join(''); };
   /** Stay mode: an open order may go on, which ends a wait. */
   const orderDue = async (): Promise<boolean> => !!o.stay && !!o.orders && !killed && (await ripe(await orderTexts(), true)).length > 0;
   /**

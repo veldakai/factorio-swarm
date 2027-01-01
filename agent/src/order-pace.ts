@@ -2,8 +2,8 @@
 // after a task that got nothing done it waits longer each time, then rests; something new that its last report said was missing ends
 // the wait. After a task that ended as blocked it rests at once: until the thing it named is there, somebody writes of the order, or a time
 // that is short while work was done on the order (BLOCK_REST_TICKS), else ORDER_REST_TICKS. Blocked PARK_BLOCKS times in a row for the
-// same thing it is parked: time ends that rest no more, only what it waited for coming or a message that names it (a changed order
-// is a new one). Kept for this run only. The driver (driver.ts, orderTurn) asks.
+// same thing it is parked: it rests PARK_TICKS and then gets one try, sooner when what it waited for comes or a message names it or
+// is from the lead to this agent (a changed order is a new one). Kept for this run only. The driver (driver.ts, orderTurn) asks.
 import type { Message } from './model.ts';
 import { shortNote } from './board.ts';
 import type { FinishClaim } from './loop.ts';
@@ -27,6 +27,8 @@ export const ORDER_WAIT_TICKS = [1, 2, 5].map((min) => min * 3600);
 export const BLOCK_REST_TICKS = [...ORDER_WAIT_TICKS, ORDER_REST_TICKS];
 /** Blocked so many times in a row for the same thing, an order is parked. */
 export const PARK_BLOCKS = 3;
+/** A parked order gets one try after this long. */
+export const PARK_TICKS = 3 * ORDER_REST_TICKS;
 /** While every order rests after a block, an agent on another planet that just did something there gets its next such turn this long after it, not at the stand-by pace. */
 export const REST_WORK_MS = 60_000;
 
@@ -55,7 +57,7 @@ export const gotSomethingDone = (messages: Message[], order = '', been: Readonly
 
 /** What could be news for an order: item names in the bag (empty: not looked at), what the machines and chests looked at hold (by machine), the newest message. */
 export type Seen = { bag: string[]; goods: Map<string, string[]>; mail: number };
-type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** goes_on tasks in a row without tool work. */ workless?: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; until?: number; /** The rest is that after a block. */ blocked?: boolean; /** What the block waited for is there. */ come?: boolean; /** Those with the same one rest and wake together (restWith). */ tie?: number; /** Blocked tasks in a row without work; 0: none since work was done, or since it was set back. */ short: number; /** Blocked tasks in a row, with or without work, that gave the same reason, and the last reason. */ again?: { n: number; why: string }; /** The reason its last task gave for blocked. */ why?: string; /** The rest of that block, for the report on it that now waits for the lead (park). */ rest?: number; /** Time does not end its rest. */ parked?: boolean; /** A message has named it since its last task. */ named?: boolean; bag: Set<string>; goods: Map<string, Set<string>>; mail: number; /** What its last report said was missing. */ lacks: string; /** The places it names where a task of it was. */ been: Set<string> };
+type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** goes_on tasks in a row without tool work. */ workless?: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; until?: number; /** The rest is that after a block. */ blocked?: boolean; /** What the block waited for is there. */ come?: boolean; /** Those with the same one rest and wake together (restWith). */ tie?: number; /** Blocked tasks in a row without work; 0: none since work was done, or since it was set back. */ short: number; /** Blocked tasks in a row, with or without work, that gave the same reason, and the last reason. */ again?: { n: number; why: string }; /** The reason its last task gave for blocked. */ why?: string; /** The rest of that block, for the report on it that now waits for the lead (park). */ rest?: number; /** Its rest is PARK_TICKS. */ parked?: boolean; /** A message has named it since its last task. */ named?: boolean; bag: Set<string>; goods: Map<string, Set<string>>; mail: number; /** What its last report said was missing. */ lacks: string; /** The places it names where a task of it was. */ been: Set<string> };
 
 /** The orders this run has given a task, by id and text. */
 export class OrderPace {
@@ -72,7 +74,7 @@ export class OrderPace {
   resting(x: string): boolean { return this.of.get(x)?.until !== undefined; }
   /** It rests because its last task ended as blocked. */
   blocked(x: string): boolean { return this.resting(x) && !!this.of.get(x)!.blocked; }
-  /** It rests until what it waits for comes or a message names it. */
+  /** Its rest is the long one after PARK_BLOCKS blocks for the same thing. */
   parked(x: string): boolean { return !!this.of.get(x)?.parked; }
   /** Some order rests after a block. */
   anyBlocked(): boolean { return [...this.of.keys()].some((x) => this.blocked(x)); }
@@ -97,11 +99,11 @@ export class OrderPace {
   /** What its last task reported as blocking it. */
   why(x: string): string | undefined { return this.of.get(x)?.why; }
   /** Ends the rests that are over: such an order starts again with a clean count. After a block the time alone met nothing: the count stays, and aboard it is no reason to go on. */
-  wake(tick: number): void { for (const t of this.of.values()) if (t.until !== undefined && !t.parked && tick >= t.until) { t.until = undefined; if (!t.blocked) t.idle = 0; } }
+  wake(tick: number): void { for (const t of this.of.values()) if (t.until !== undefined && tick >= t.until) { t.until = undefined; delete t.parked; if (!t.blocked) t.idle = 0; } }
   /** Ticks until the wait after a task without effect, or the rest after a block, is over. */
   left(x: string, tick: number): number {
     const t = this.of.get(x);
-    if (this.blocked(x)) return t!.parked ? ORDER_REST_TICKS : Math.max(0, t!.until! - tick);
+    if (this.blocked(x)) return Math.max(0, t!.until! - tick);
     return t?.idle ? Math.max(0, t.at + ORDER_WAIT_TICKS[Math.min(t.idle, ORDER_WAIT_TICKS.length) - 1]! - tick) : 0;
   }
   /** The places the order names where a task of it was. */
@@ -114,11 +116,12 @@ export class OrderPace {
     // A block counts to the same reason's row; goes_on and done end it, a task that says nothing does not.
     const why = o.waits || (o.why ?? ''), again = o.blocked ? { n: t?.again && sameWait(t.again.why, why) ? t.again.n + 1 : 1, why } : o.goesOn || o.done ? undefined : t?.again;
     const step = Math.max(short, (again?.n ?? 0) > 2 ? again!.n - 1 : 1);
-    const rest = BLOCK_REST_TICKS[Math.min(step, BLOCK_REST_TICKS.length) - 1]!;
+    const parked = !!(o.blocked && o.waits && again!.n >= PARK_BLOCKS);
+    const rest = parked ? PARK_TICKS : BLOCK_REST_TICKS[Math.min(step, BLOCK_REST_TICKS.length) - 1]!;
     const idle = workless ? Math.min(workless, 2) : o.did && !o.blocked ? 0 : o.blocked ? short : (t?.idle ?? 0) + 1;
     const goods = new Map(t?.goods);
     for (const [k, items] of o.seen.goods) goods.set(k, new Set(items));
-    this.of.set(x, { idle, workless, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked ? { until: o.tick + rest } : idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}), short, ...(again ? { again } : {}), ...(o.why === undefined ? {} : { why: o.why, rest }), ...(o.blocked && o.waits && again!.n >= PARK_BLOCKS ? { parked: true } : {}),
+    this.of.set(x, { idle, workless, at: o.tick, nth: ++this.n, ...(o.blocked ? { blocked: true } : {}), ...(o.blocked ? { until: o.tick + rest } : idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}), short, ...(again ? { again } : {}), ...(o.why === undefined ? {} : { why: o.why, rest }), ...(parked ? { parked } : {}),
       bag: o.seen.bag.length ? new Set(o.seen.bag) : t?.bag ?? new Set(), goods, mail: o.seen.mail, lacks: missingIn(o.report), been: new Set([...t?.been ?? [], ...o.places ?? []]) });
   }
   /** A report on it waits for the lead: it rests as after a block, whatever its task got done; as long as that block when its task ended blocked. mail: the newest message now. */
@@ -128,7 +131,7 @@ export class OrderPace {
     const rest = t.rest ?? ORDER_REST_TICKS;
     delete t.rest;
     delete t.named;
-    Object.assign(t, { blocked: true, come: false, until: o.tick + rest, idle: Math.max(1, t.idle), mail: Math.max(t.mail, o.seen.mail), lacks: missingIn(o.report) });
+    Object.assign(t, { blocked: true, come: false, until: Math.max(o.tick + rest, t.parked ? t.until! : 0), idle: Math.max(1, t.idle), mail: Math.max(t.mail, o.seen.mail), lacks: missingIn(o.report) });
   }
   /** What its last report said was missing is there: an item the bag did not hold at the end of the last task, or a new product in a machine or chest known then. */
   gotNew(x: string, now: Omit<Seen, 'mail'>): boolean {
