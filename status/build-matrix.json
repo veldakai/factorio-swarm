@@ -5583,9 +5583,11 @@
         {
           "id": "skills-content",
           "title": "Playbook content audit applied: wrong lines fixed, dead and duplicate lines cut",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "planet playbooks: six review findings"
+          "note": "planet playbooks: six review findings",
+          "loadable": true,
+          "loadableAt": "38269b0e930c60e0e548bd355131c2b4074d899c"
         }
       ]
     },
