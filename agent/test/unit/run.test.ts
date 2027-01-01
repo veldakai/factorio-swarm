@@ -16,6 +16,7 @@ import { AnthropicModel, ScriptedModel, calls, say } from '../../src/model.ts';
 import { fakeHands } from './helpers.ts';
 import { takeLock } from '../../src/lock.ts';
 import { Board } from '../../src/board.ts';
+import { loadPlaybook } from '../../src/playbooks.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
 
 const args = { agent: 'a1', goal: 'g', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 5 };
@@ -95,6 +96,19 @@ test('without the combat role the prompt does not name playbook combat', async (
     const seen = JSON.stringify(model.requests[0]!.system);
     assert.match(seen, /- defence:/);
     assert.doesNotMatch(seen, /- combat:|playbook combat/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the combat playbook, outside the system prompt, is not counted among its playbooks', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    const model = new ScriptedModel([say('all done')]), t = deps(dir, model);
+    await executeRun({ ...args, playbooks: ['combat', 'defence'] } as any, t.d);
+    const system = model.requests[0]!.system, shared = loadPlaybook('defence').body.length;
+    const trace = fs.readFileSync(path.join(dir, 'traces', 'r1', 'a1.jsonl'), 'utf8');
+    assert.equal(Number(/"swarm\.context\.chars\.system":(\d+)/.exec(trace)?.[1]), system.length - shared);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

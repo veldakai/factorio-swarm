@@ -235,10 +235,12 @@ test('nobody saw it fall: one agent of the team looks each minute at the next pi
   assert.deepEqual(kit.looks[0]!.spots.map((x) => x.name), ['pipe-to-ground', 'pipe-to-ground'], 'a drawing is no gap');
   assert.equal((await s.open()).filter((l) => l.cut).length, 2);
   assert.match(String(said(s)[0]![1]), /^Pipe line cut at -170, 151/);
+  s.clock.t += NEW_LOSS_MS - 10_000; await mira.step();
+  assert.equal(mira.looks.length, 0, 'one square a minute for the team');
+  s.clock.t += 10_000; await mira.step();
+  assert.equal(mira.looks.at(-1)?.x, 160, 'then the next piece of the base');
   s.clock.t += CALL_QUIET_MS; await s.stand('kit', -40, 100); // within the trip leash: farther off it waits PRESS_MS (next test)
   assert.equal((await s.call('kit'))?.length, 2, 'and it is mended by the call for broken lines');
-  s.clock.t += LOOK_MS - CALL_QUIET_MS; await mira.step(); s.clock.t += LOOK_MS; await mira.step();
-  assert.equal(mira.looks.at(-1)!.x, 160, 'then the next piece of the base');
   s.end();
 });
 

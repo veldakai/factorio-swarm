@@ -16,7 +16,7 @@ import type { Model } from './model.ts';
 import { claudeFor, type Claude } from './billing.ts';
 import { TwoModels } from './two-models.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
-import { composeSystem, listPlaybooks, loadPlaybook, playbookId, roleText, PLAYBOOKS_DIR } from './playbooks.ts';
+import { composeSystem, listPlaybooks, loadPlaybook, playbookId, roleText, PLAYBOOKS_DIR, ROLE_PLAYBOOKS } from './playbooks.ts';
 import { DEATH_KIND, makeDeathWatch, type DeathFact, type DeathHands } from './death.ts';
 import { noteAttackSide } from './safe-side.ts';
 import { openPlaybookTool, planetBookLine } from './playbook-tool.ts';
@@ -577,7 +577,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       trouble: () => recentTrouble(),
     }) : undefined;
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are. It works on every machine this agent has looked at, whoever built it.
-    // The research job opens screens and the map: before a step it runs when the research changed, else every RESEARCH_MS (a minute while the labs are idle).
+    // The research job opens screens and the map: before a step it runs when the research changed, else every RESEARCH_MS (a minute while no research is current).
     const researchDue = research && whenDue({ everyMs: (now) => (now ? RESEARCH_MS : IDLE_RESEARCH_MS), key: () => research.current(), run: () => research.job() });
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
@@ -666,7 +666,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let supplyTools: ((reg: ToolRegistry) => ToolRegistry) | undefined; // look_production with the planet's stores (supply-duty.ts)
     let supplyFuel: (() => string | undefined) | undefined; // reactor fuel short on this planet: the top of every turn
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
-      agent: a.agent, goal, preface: prefaceNow(), system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), playbookChars: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].reduce((n, p) => n + p.body.length, 0), model,
+      agent: a.agent, goal, preface: prefaceNow(), system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), playbookChars: loaded.filter((p) => !ROLE_PLAYBOOKS.includes(p.name)).reduce((n, p) => n + p.body.length, 0), model,
       tools: (supplyTools ?? ((t) => t))(askedBeforeFinish(((cut) => inStoreCheck.finish(namesStore(cut, a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), cut, a.maxSteps, goal.split('\n')[0]!))(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined)), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))).replace(openPlaybookTool(bookSource))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       refusals,
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),

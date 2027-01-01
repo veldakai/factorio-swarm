@@ -164,7 +164,7 @@ export function cutLook(o: CutLookOptions): { /** Between two steps, the hands f
     });
     if (!over) first ??= starts[0];
     if (!first) { // no reason: the next piece of the base, one a minute for the team
-      const all = pieces([...lost.base, ...knownStanding(o.memory)]), i = await nextPiece(o.board.dir, all.length, now(), LOOK_MS);
+      const all = pieces([...lost.base, ...knownStanding(o.memory)]), i = await nextPiece(o.board.dir, all.length, now(), NEW_LOSS_MS);
       if (i === undefined) { if (over) looks++; return; }
       first = all[i]!;
     }
