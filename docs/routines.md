@@ -39,6 +39,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `laser_strike` | 2 | a nest beside a roboport falls block by block to lasers that robots place. Version 1 (strike, take_back) was live tested on 2.1.28; power first, creep and outpost are proven against a fake map only; see [laser_strike](#laser_strike) |
 | `artillery_aim` | 1 | working: shells by hand at a charted place, only from guns covered by turrets; see `rig/src/routines/artillery-aim.ts` |
 | `artillery_auto` | 1 | working: the "Auto targeting" box of one artillery turret, from the map (live tested, 2.1.28); see [artillery_auto](#artillery_auto) |
+| `turret_targets` | 1 | working: the target priority list of turrets and the box to ignore unlisted targets, on a platform or the ground (run on a copy of the live save, 2.1.28); see [turret_targets](#turret_targets) |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
@@ -2151,6 +2152,24 @@ the artillery turret at `x`, `y` and answers `was` and `now`; `dry_run` only loo
 on, it fires by itself at every nest in its own range, and those nests answer at the gun. It works
 [from the map](#settings-from-the-map). `artillery_aim` names the box of each gun in range (`guns`, `auto_targeting`; absent for
 a gun not in sight).
+
+## turret_targets
+
+`turretTargets` (`rig/src/routines/turret-targets.ts`, tool `turret_targets`) sets the target priority list of turrets and the box
+"Ignore unlisted targets" in their windows, and answers `was` and `now` for each turret. Only what differs is clicked; an empty
+slot in a list reads as `""`.
+
+| Case | What it does |
+|---|---|
+| `platform` | every turret of the kind (or the one at "x,y") through the remote view, one after another; the camera is dragged to a turret off screen |
+| no `platform` | one turret at "x,y" on the character's planet, by hand in reach, else [from the map](#settings-from-the-map) |
+| `dry_run` | reads each list and box, and names the turrets with no list |
+
+Refused: a name the game does not know, more than 10 targets, no such turret, and any change while the platform is between
+planets (reading is allowed). A call that ran out of time says what it did; the same call again goes on.
+
+Smoked on 2.1.28: a gun and a rocket turret on Nauvis, six gun turrets of a platform (about 6 s each with four names). Not run
+live: the refusal in flight, dragging to a turret off screen, a platform with rocket turrets.
 
 ## ship_wait
 

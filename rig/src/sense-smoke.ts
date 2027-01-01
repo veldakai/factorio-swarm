@@ -73,6 +73,7 @@ import { readOrigins, readShip } from './routines/ship-request.ts';
 import { readGroups } from './routines/ship-groups.ts';
 import { readAuto } from './routines/silo-auto.ts';
 import { readGunAuto } from './routines/artillery-auto.ts';
+import { checkOrder, readPlatformTurrets, readTargets } from './routines/turret-targets.ts';
 import { readChest, readOff } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
 import { readBare, readCell, readMallRoom, readMallSite, readRing } from './routines/mall-cell.ts';
@@ -370,6 +371,9 @@ export const READS: SenseRead[] = [
   }),
   read('routines/silo-auto.ts', 'readAuto', (s) => readAuto(hands(s)), () => 'only with the window of a rocket silo open'),
   read('routines/artillery-auto.ts', 'readGunAuto', (s) => readGunAuto(hands(s)), () => 'only with the window of an artillery turret open'),
+  read('routines/turret-targets.ts', 'readTargets', (s) => readTargets(hands(s)), () => 'only with the window of a turret open'),
+  read('routines/turret-targets.ts', 'readPlatformTurrets', (s) => readPlatformTurrets(hands(s), 1, ''), (v) => `turrets of the first platform: ${JSON.stringify(v).slice(0, 80)}`),
+  read('routines/turret-targets.ts', 'checkOrder', (s) => checkOrder(hands(s), { turret: 'gun-turret', want: { targets: ['big-oxide-asteroid'], ignore_unprioritised: true } }), () => 'asks the game for the names of one order'),
   read('routines/platform-go.ts', 'readFlight', (s) => go.readFlight(hands(s)), () => 'only with the remote view on an own platform'),
   read('routines/platform-go.ts', 'readStops', (s) => go.readStops(hands(s)), () => 'only with the hub window open'),
   read('routines/platform-go.ts', 'readPlaces', async (s) => {

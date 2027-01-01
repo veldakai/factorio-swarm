@@ -22,7 +22,7 @@ const TOOLS: Partial<Record<Kind, string>> = {
   nest: 'laser_strike clear_nest tank_nest kill_demolisher',
   move: 'walk_to drive_to wait_until wait drop_to_planet',
   other: 'chat finish_task board_list board_message board_request board_done board_request_met board_claim_area board_release board_claim_task board_platform board_plan board_share ' +
-    'launch_rocket platform_go orbital_drop pad_request ship_request ship_wait silo_auto artillery_auto start_research cancel_craft',
+    'launch_rocket platform_go orbital_drop pad_request ship_request ship_wait silo_auto artillery_auto turret_targets start_research cancel_craft',
 };
 const KIND = new Map(Object.entries(TOOLS).flatMap(([k, names]) => names.split(' ').map((n) => [n, k as Kind] as const)));
 
