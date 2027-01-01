@@ -278,11 +278,12 @@ test('a resting order stands in no prompt as the first job', async () => {
   let turns = 0;
   const s = scripted(() => done());
   let waits = 0, waited = 0;
-  const clock = { tick: async () => 100 + s.m.n * 3600 + waited * 3600 }; // the waits between the five tasks end; after the fifth the clock stands, so the rest lasts
-  const d = drive(board, s.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 }, clock, orderEnded: async () => {}, sleep: async () => { if (s.m.n < 5) waited++; else if (++waits >= 50) d.stop(); } });
+  const clock = { tick: async () => 100 + s.m.n * 3600 + waited * 3600 }; // the waits between the five tasks end; after the fifth (and the one look round beside them) the clock stands, so the rest lasts
+  const d = drive(board, s.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 }, clock, orderEnded: async () => {}, sleep: async () => { if (s.m.prompts.filter((p) => orderIn(p)).length < 5) waited++; else if (++waits >= 50) d.stop(); } });
   await d.run;
   turns = s.m.prompts.filter((p) => orderIn(p)).length;
-  assert.deepEqual([turns, s.m.n], [5, 5], 'five tasks of the order, then waits without a model call');
+  assert.equal(turns, 5);
+  assert.ok(s.m.n - turns <= 2, `${s.m.n} model calls: the order's tasks, a look round or two while it cools, then waits without one`);
 });
 
 test('a model outage is no try of the order', async () => {

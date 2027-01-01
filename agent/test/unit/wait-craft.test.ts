@@ -48,10 +48,10 @@ test('a wait that held, a short one, and one on a machine are left alone', async
 
 test('a longest wait of the caller cuts what was asked for, not a wait for a platform, and nothing while there is none', async () => {
   const waits: number[] = [], waiter = { wait: async (_c: unknown, max: number) => { waits.push(max); return { ended: 'max', held: null, waited: max, idle: 0, steps: 0, notes: [], lines: ['a', 'b'] }; } };
-  let most: number | undefined = 60;
+  let most: number | undefined = 20;
   const tool = waitUntilTool(waiter as any, undefined, () => most), ask = (over = {}) => tool.run({ self: async () => ({ crafting: [] }) } as any, { until: 'seconds', what: '', where: '', count: 0, max_seconds: 135, ...over });
   await ask(); await ask({ max_seconds: 40 }); await ask({ until: 'platform', what: 'mike', where: 'vulcanus' });
   most = undefined;
   await ask({ until: 'status', what: 'working', where: 'stone-furnace@3,4' }); // plain seconds have their own cap (wait-event.test.ts)
-  assert.deepEqual(waits, [60, 40, 135, 135]);
+  assert.deepEqual(waits, [20, 20, 135, 135]);
 });

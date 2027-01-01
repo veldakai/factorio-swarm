@@ -14,7 +14,7 @@ import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { calls } from '../../src/model.ts';
 import { Ownership } from '../../src/ownership.ts';
-import { gotSomethingDone, linesFree, linesLeft, missingIn, namesGoal, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, PARK_TICKS, sameThing } from '../../src/order-pace.ts';
+import { BLOCK_REST_TICKS, gotSomethingDone, linesFree, linesLeft, missingIn, namesGoal, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, PARK_TICKS, sameThing } from '../../src/order-pace.ts';
 import { executeRun } from '../../src/run.ts';
 import { madeAChange, Team } from '../../src/team.ts';
 import { loadCharter } from '../../src/goals.ts';
@@ -554,7 +554,7 @@ test('an hour with an order that can never be met, work done in each task: a shi
   assert.ok(g[1]! >= 1 && g[2]! >= 1, `the second rests it: ${g}`);
   assert.equal(own.length, 5, 'one as a ship order goes on, three blocks: parked, then one try');
   assert.ok(g[3]! >= 30, `${g}`);
-  assert.ok(r.tasks.filter((x) => !x.order).length <= 50, 'side work at its pace');
+  assert.ok(r.tasks.filter((x) => !x.order).length > 50, 'side work that does something goes on without waits');
 });
 
 test('an urgent ship order blocked again and again for one thing never rests', async (t) => {
@@ -743,11 +743,12 @@ test('a simulated hour with an order that can never be met: turns by kind and mo
   }
 });
 
-test('away, a resting order leaves other work its turns, at their pace', async (t) => {
-  const r = await restHour(t, true);
-  assert.ok(r.tasks.length - r.of('p1').length <= 30);
+test('away, while the order rests, work that goes on leaves no idle time; with nothing to do it keeps the slow pace', async (t) => {
+  const r = await restHour(t, true), idle = 60 - r.tasks.reduce((n, x) => n + Math.min(60, x.to) - x.from, 0);
+  assert.ok(idle < 5, `idle ${idle} min`);
   assert.ok(r.of('p1').length >= 4, 'the order comes back when its rest ends');
-  assert.ok(waitsOf(r) > 0);
+  const none = await restHour(t, false);
+  assert.ok(none.tasks.length - none.of('p1').length <= 30, 'no more calls when there is nothing');
 });
 
 /** A team on a real board with one project at a place, on the planet or at home. */
@@ -785,8 +786,8 @@ test('two orders blocked on the same need rest together and wake together; an or
   const r = await play(t, { orders: SHELLS, minutes: 8, act: (order) => (order ? { ...blockedOn(order), did: order === 'p1' } : { s: 10 }) });
   const rest = r.of('p2')[0]!.to, again = (id: string) => r.of(id).find((x) => x.from >= rest)!.from - rest;
   assert.equal(r.of('p1').filter((x) => x.from < rest).length > 0, true);
-  assert.ok(again('p1') >= 1, `p1 rests with p2: ${again('p1')}`);
-  assert.ok(again('p2') >= 1, `p2: ${again('p2')}`);
+  assert.ok(again('p1') >= 0.5, `p1 rests with p2: ${again('p1')}`);
+  assert.ok(again('p2') >= 0.5, `p2: ${again('p2')}`);
   assert.ok(again('p3') < 1, `p3 is offered: ${again('p3')}`);
 });
 
@@ -832,8 +833,10 @@ test('only equal needs tie: not two ship states that look alike, but the same it
   };
   assert.ok(await gap(['not arrived at Gleba', 'not arrived at Vulcanus']) < 1);
   t.mock.restoreAll();
-  assert.ok(await gap(['40 artillery-shell', '40 artillery-shell']) >= 1);
+  assert.ok(await gap(['40 artillery-shell', '40 artillery-shell']) >= 0.5);
 });
+
+test('the first rest after a block is half a game minute', () => { assert.equal(BLOCK_REST_TICKS[0], 30 * 60); });
 
 test('blocked three times for the same thing: parked, one try after 30 minutes; sooner when what it waited for comes or a message names the order', () => {
   const p = new OrderPace(), x = 'p1: NOW mira: craft 2 foundry';

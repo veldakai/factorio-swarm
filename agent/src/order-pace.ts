@@ -22,15 +22,17 @@ export const MAX_ORDER_TURNS = 5;
 export const ORDER_REST_TICKS = 10 * 3600;
 /** The wait after the first, second and every later task in a row that got nothing done (1, 2, 5 game minutes). */
 export const ORDER_WAIT_TICKS = [1, 2, 5].map((min) => min * 3600);
-/** The rest after a blocked task: the first, and then each further blocked task in a row without work (1, 2, 5, 10 game minutes). Work does not set it back for the
+/** The rest after a blocked task: the first, and then each further blocked task in a row without work (half a minute, then 2, 5, 10 game minutes). Work does not set it back for the
  *  same reason: from the third blocked task in a row that gives it, the rest is 2, 5, then 10 game minutes whatever the tasks did. */
-export const BLOCK_REST_TICKS = [...ORDER_WAIT_TICKS, ORDER_REST_TICKS];
+export const BLOCK_REST_TICKS = [30 * 60, ...ORDER_WAIT_TICKS.slice(1), ORDER_REST_TICKS];
 /** Blocked so many times in a row for the same thing, an order is parked. */
 export const PARK_BLOCKS = 3;
 /** A parked order gets one try after this long. */
 export const PARK_TICKS = 3 * ORDER_REST_TICKS;
 /** While every order rests after a block, an agent on another planet that just did something there gets its next such turn this long after it, not at the stand-by pace. */
 export const REST_WORK_MS = 60_000;
+/** A look round that did work and took at least this long had a job, not a touch-up: the next one follows at once (driver.ts). */
+export const REAL_WORK_MS = 20_000;
 
 /** So near a place the order names, in tiles, is there. */
 export const THERE_TILES = 5;

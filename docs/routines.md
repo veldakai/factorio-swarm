@@ -3168,9 +3168,10 @@ work, and names the job and its first step. Unit tested only, on a simulated clo
 | Rule | Value |
 |---|---|
 | Open work (`--stay` only), in this order | the goal in hand, else an unclaimed unit (alone: the next goal); open duties; a teammate's request |
+| Plain `seconds` | at most 30 s; a wait that runs out names up to 3 other open jobs |
 | Short wait that passes without the question | at most 15 s, once a minute |
 | Same job refuses again | after 10 minutes; 60 refusals per process at most |
-| While a job that already refused is still open | passive waits are cut to 10, 20, 40, then 60 s; 10 s again after a tool that does more than look, or for a new job |
+| While a job that already refused is still open | passive waits are cut to 10, 20, then 30 s; 10 s again after a tool that does more than look, or for a new job |
 | Model calls in an hour for a job nobody takes (simulated) | 63 per agent |
 | With several agents | each open unit, duty or request is named to one of them, dealt by name order among those not silent on the board for 3 minutes; a goal in hand is its holder's |
 | Research that progresses | no job: neither the goal nor its duty |
@@ -3184,7 +3185,7 @@ work, and names the job and its first step. Unit tested only, on a simulated clo
 | `until` platform | the platform `what` stands over the planet `where` (aboard: the view; on the ground: the list beside the map, looked at every 20 s at most) |
 | `until` request | the chest `where` holds what it requests (`what`: one item, empty for all), or, with `where` empty, the hub of the platform `what` does; the chest or hub window, opened every 15 s |
 | `until` rocket | the silo `where` is idle again (its window shows `building_rocket`), opened every 15 s |
-| `until` seconds | plain time, the last resort, 60 s at most |
+| `until` seconds | plain time, the last resort, 30 s at most |
 | `max_seconds` | 1 to 150 (ends at once on a chat line, or when the machine waited on is blocked: see Power feedback). For a platform: the time for it to start; while it flies the wait goes on until it arrives, 25 minutes at most |
 
 A platform that does not come by itself (paused, no plan, no way) ends the wait at once and names who can start it. For the next

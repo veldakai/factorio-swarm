@@ -2415,7 +2415,7 @@ const DELIVERY_WAIT_S = 8;
 const CRAFT_WAIT_S = 10;
 const CRAFT_WAIT_AGAIN_S = 25;
 /** The most plain seconds of one wait: a longer one names what it waits for. */
-export const SECONDS_WAIT_S = 60;
+export const SECONDS_WAIT_S = 30;
 /** A window waited on (chest, hub, silo) is opened again only this often. */
 export const EVENT_POLL_S = 15;
 

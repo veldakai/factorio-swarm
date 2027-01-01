@@ -38,6 +38,7 @@ test(`wait_until seconds: never more than ${SECONDS_WAIT_S}`, async () => {
   const waiter = { wait: async (_c: unknown, max: number) => { asked = max; return { held: null, waited: max, idle: max, lines: ['a', 'b'] }; } } as unknown as Waiter;
   await waitUntilTool(waiter).run(fakeHands().hands, input('seconds', '', '', 150));
   assert.equal(asked, SECONDS_WAIT_S);
+  assert.equal(SECONDS_WAIT_S, 30);
 });
 
 test('a call that failed twice in 10 minutes with the same reason is answered unchanged, without running', async () => {
