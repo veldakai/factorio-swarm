@@ -2422,3 +2422,9 @@ test('a refusal with an empty turret says what to load and does not offer go_any
   const sent = await platformGo(fake(o).h, { stops: [NAUVIS, VULCANUS], start: true, goAnyway: true });
   assert.equal(sent.ok, true, sent.reason);
 });
+
+test('a departure carries its ledger as seen_ledger, for the stall rule', async () => {
+  const r = await platformGo(fake({ fullTank: true, stops: HERE }).h, { stops: [NAUVIS, VULCANUS], start: true });
+  assert.deepEqual([r.ok, r.ledger], [true, undefined]);
+  assert.match((r as { seen_ledger?: string[] }).seen_ledger![0], /^hub: /);
+});

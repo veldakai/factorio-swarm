@@ -1,11 +1,11 @@
 // The stall rule: a space platform that stands at a stop with an unmet wait condition for too long is told once to its captain, the agent
 // that last set its stops (board.ts ShipPlan.by). No reads of its own: it judges what platform_go and ship_status saw (board.shipSeen), and
-// the board raises what is due from that memory after any ok call of any agent. No imports: board.ts imports this file.
+// the board raises what is due from that memory at any agent's next step or ok call. No imports: board.ts imports this file.
 
 /** Under this long at a stop is ordinary waiting; a stop that names a longer time is given that long. */
 export const STALL_MS = 10 * 60_000;
 
-type Stop = { planet: string; wait_seconds?: number; item?: string; count?: number; magazines?: number; requests?: boolean; fluid?: number; counts?: { item: string; sign: '=' | '≥'; count: number }[] };
+type Stop = { planet: string; wait_seconds?: number; bound?: number; ends?: number; item?: string; count?: number; magazines?: number; requests?: boolean; fluid?: number; counts?: { item: string; sign: '=' | '≥'; count: number }[] };
 /** What of a platform_go or ship_status result is judged (GoResult). */
 export type Sighting = { ok: boolean; platform?: string; at?: string; started?: boolean; stops?: Stop[]; ledger?: string[]; hub_magazines?: number; fuel?: number; oxidizer?: number };
 export type ShipStall = { at: string; since: number; seen: number; waitMs: number; paused: boolean; /** Which conditions, without how far they are. */ key: string; text: string; said?: string };
@@ -43,7 +43,7 @@ export function observe(stalls: Record<string, ShipStall>, s: Sighting, now: num
   if (!lacks.length) { delete stalls[s.platform]; return; }
   const old = stalls[s.platform], same = old?.at === s.at ? old : undefined;
   stalls[s.platform] = {
-    at: s.at!, since: same?.since ?? now, seen: now, waitMs: (stop!.wait_seconds ?? 0) * 1000, paused: s.started === false,
+    at: s.at!, since: same?.since ?? now, seen: now, waitMs: Math.max(stop!.wait_seconds ?? 0, stop!.bound ?? 0, stop!.ends ?? 0) * 1000, paused: s.started === false,
     key: lacks.map((l) => l.key).sort().join('; '), text: lacks.map((l) => l.text).join('; '), ...(same?.said ? { said: same.said } : {}),
   };
 }
@@ -59,7 +59,7 @@ export function raise(stalls: Record<string, ShipStall>, captain: (platform: str
     t.said = t.key;
     return {
       to: captain(platform) ?? 'all',
-      text: `Ship ${platform} stalled: over ${t.at} for ${Math.floor((now - t.since) / 60_000)} min${t.paused ? ', paused' : ''}, unmet at the last look (${clock(t.seen)} UTC): ${t.text}. Look with ship_status; if nobody can meet it, change the wait.`,
+      text: `Ship ${platform} not seen to leave: over ${t.at} for ${Math.floor((now - t.since) / 60_000)} min${t.paused ? ', paused' : ''}, unmet at the last look (${clock(t.seen)} UTC): ${t.text}. Look with ship_status; if nobody can meet it, change the wait.`,
     };
   });
 }

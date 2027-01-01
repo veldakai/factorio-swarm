@@ -169,14 +169,14 @@ The first departure came 66 minutes after the build, with 300 magazines sent up 
 
 ## A stalled ship
 
-A ship that stays at a stop with an unmet condition for 10 minutes (or the stop's own time, if longer) is told once to its
+A ship that stays at a stop with an unmet condition for 10 minutes (or the longest time the stop itself names, if longer) is told once to its
 captain, the agent that last set its stops, by a board message from `ship-watch`:
 
-> Ship Pelican stalled: over nauvis for 12 min, unmet at the last look (14:03 UTC): all requests satisfied: low-density-structure 0 of 200. Look with ship_status; if nobody can meet it, change the wait.
+> Ship Pelican not seen to leave: over nauvis for 12 min, unmet at the last look (14:03 UTC): all requests satisfied: low-density-structure 0 of 200. Look with ship_status; if nobody can meet it, change the wait.
 
 It repeats only when other conditions are unmet. Nothing looks at ships by itself: the rule judges what `platform_go` and
-`ship_status` saw, and any agent's next successful call raises what is due. So the time counts from the first such look, and a
-ship nobody looked at is not reported. Code: [ship-stall.ts](../agent/src/ship-stall.ts).
+`ship_status` saw, and any agent's next step or successful call raises what is due. So the time counts from the first such look,
+a ship nobody looked at is not reported, and one that left unseen still is: hence "not seen to leave". Code: [ship-stall.ts](../agent/src/ship-stall.ts).
 
 ## Measured
 

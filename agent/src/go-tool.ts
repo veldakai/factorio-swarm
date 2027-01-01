@@ -122,7 +122,9 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
         catch (e) { r.note = [r.note, `the mark of the ship_wait change could not be cleared (${(e as Error).message}): call again with replace_schedule true when stops are refused`].filter(Boolean).join('. '); }
       }
       const setStops = read.stops.length > 0 && String(i.dry_run) !== 'true' && String(i.hold) !== 'true' && (r.ok || /The plan is set/.test(r.reason ?? ''));
-      const unkept = await sawShip(h, r, setStops);
+      const acted = r as typeof r & { seen_ledger?: string[] }, seenLedger = acted.seen_ledger;
+      delete acted.seen_ledger;
+      const unkept = await sawShip(h, { ...r, ledger: r.ledger ?? seenLedger }, setStops);
       if (unkept) r.note = [r.note, unkept].filter(Boolean).join('. ');
       const taken = r.replaced;
       delete r.replaced;

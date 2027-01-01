@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { goTool, shipStatusTool } from '../../src/go-tool.ts';
+import { withBoard } from '../../src/board-tools.ts';
+import { ToolRegistry } from '../../src/tools.ts';
 import { useNests } from '../../src/losses-nests.ts';
 import { observe, raise, STALL_MS, unmet, type Sighting, type ShipStall } from '../../src/ship-stall.ts';
 import { Memory } from '../../../rig/src/memory.ts';
@@ -29,7 +31,7 @@ test('one message at the boundary, again only for another condition, gone when t
   assert.deepEqual(at(STALL_MS - 1), []);
   const [m] = at(STALL_MS);
   assert.equal(m.to, 'mira');
-  assert.equal(m.text, 'Ship Pelican stalled: over nauvis for 10 min, unmet at the last look (00:00 UTC): all requests satisfied: low-density-structure 0 of 200. Look with ship_status; if nobody can meet it, change the wait.');
+  assert.equal(m.text, 'Ship Pelican not seen to leave: over nauvis for 10 min, unmet at the last look (00:00 UTC): all requests satisfied: low-density-structure 0 of 200. Look with ship_status; if nobody can meet it, change the wait.');
   observe(s, look(), 12 * M);
   assert.deepEqual(at(40 * M), []);
   observe(s, look({}, { stops: [{ planet: 'nauvis', item: 'copper-plate', count: 10 }] }), 41 * M);
@@ -54,7 +56,10 @@ test('the captain is who set the stops, and hears it through a teammate\'s call'
   const board = new Board(dir, { now: () => now });
   const hands = (agent: string) => { const memory = new Memory(); useNests(memory, board, agent); return { looks: { memory, changed: () => {} } } as never; };
   const go = (async () => ({ ...look(), next: 'n', line: 'l' })) as never;
-  await goTool(undefined, go).run(hands('mira'), { platform: '', stops: [{ planet: 'nauvis', until: 'requests_satisfied' }], start: true });
+  // A successful platform_go shows no ledger: it comes as seen_ledger.
+  const acted = (async () => { const { ledger: seen_ledger, ...r } = look(); return { ...r, seen_ledger, line: 'l' }; }) as never;
+  const shown = await goTool(undefined, acted).run(hands('mira'), { platform: '', stops: [{ planet: 'nauvis', until: 'requests_satisfied' }], start: true });
+  assert.ok(!('seen_ledger' in shown) && !('ledger' in shown));
   await shipStatusTool(undefined, go).run(hands('juno'), { platform: '' });
   now = STALL_MS;
   await board.orderCall('mira', 'walk_to', {}, {});
@@ -62,4 +67,23 @@ test('the captain is who set the stops, and hears it through a teammate\'s call'
   const heard = (await board.list('mira')).messages;
   assert.equal(heard.length, 1);
   assert.equal(heard[0].from, 'ship-watch');
+});
+
+test('the longest time the stop names counts, at the boundary', () => {
+  for (const named of [{ wait_seconds: 1200 }, { bound: 1200, wait_seconds: 30 }, { ends: 1200 }]) {
+    const s: Record<string, ShipStall> = {};
+    observe(s, look({}, { stops: [{ planet: 'nauvis', requests: true, ...named }] }), 0);
+    assert.deepEqual(raise(s, () => 'mira', 20 * M - 1), []);
+    assert.equal(raise(s, () => 'mira', 20 * M).length, 1);
+  }
+});
+
+test('the step of an idle captain raises the stall, with no call', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let now = 0;
+  const board = new Board(dir, { now: () => now });
+  await board.shipSeen(look(), 'mira');
+  now = STALL_MS;
+  assert.match((await withBoard(new ToolRegistry(), board, 'mira').beforeStep())!, /Ship Pelican not seen to leave/);
 });

@@ -1680,7 +1680,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   };
 
   await remote.run(run, GO_SECONDS);
-  if (ledger && (looked || !res.ok)) res.ledger = ledger();
+  if (ledger) Object.assign(res, { [looked || !res.ok ? 'ledger' : 'seen_ledger']: ledger() }); // seen_ledger: for the stall rule, not shown (go-tool.ts)
   if (told.length) res.note = [...told, res.note].filter(Boolean).join('. ');
   if (!res.ok && standing.length) res.reason = `${res.reason} (this call wired the tank at ${standing.join(' and the one at ')} to the hub; the wire stays)`;
   if (groupsOff) res.reason = `${res.reason ?? ''} (request groups of the hub are off, no rocket is loaded for them: the next call of platform_go or ship_request switches them on again)`.trim();

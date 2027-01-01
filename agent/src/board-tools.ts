@@ -480,6 +480,7 @@ export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTi
     tools,
     /** The summary when it changed since the last step, plus new messages, quoted. */
     async beforeStep() {
+      await board.raiseStalls().catch(() => undefined); // tried again at the next step
       const v = await board.list(agent, lastMessage);
       const sum = await board.summary(agent, v);
       const parts: string[] = [];
