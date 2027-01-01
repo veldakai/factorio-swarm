@@ -301,7 +301,8 @@ async function logisticWork(h: WireHands, o: WireOptions): Promise<WireResult> {
     return told(end, was && c ? `replaced the condition that stood there: ${was}` : undefined);
   } catch (e) {
     if (!(e instanceof No)) throw e;
-    return { ok: false, reason: `${e.message}${was ? `; before the call it was: ${was}` : ''}` };
+    const left = stands(await read()); // a half-set condition can stop the machine: say what is there now
+    return { ok: false, reason: `${e.message}${left && left !== was ? `; ${o.from.name} now has the logistic condition: ${left}` : ''}${was ? `; before the call it was: ${was}` : ''}` };
   } finally {
     await cleanup(async () => { await h.closeGui(); }, 4000);
   }
