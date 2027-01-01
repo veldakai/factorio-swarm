@@ -4875,9 +4875,11 @@
         {
           "id": "speed-results",
           "title": "Biggest tool results trimmed; laser_strike refuses before it waits",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "review of speed-results and speed-ship"
+          "note": "review of speed-results and speed-ship",
+          "loadable": true,
+          "loadableAt": "46146386d92ec4ef90be86782b74c907c1b36548"
         },
         {
           "id": "research-runs",
