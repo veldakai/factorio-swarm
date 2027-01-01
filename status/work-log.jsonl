@@ -2493,3 +2493,6 @@
 {"at":"2027-01-01T12:23:30.406Z","item":"playbooks-late-game","phase":"review"}
 {"at":"2027-01-01T12:23:33.560Z","item":"turret-targets","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round 49023cdb..HEAD"}
 {"at":"2027-01-01T12:23:49.427Z","item":"artillery-auto-switch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round a289d226"}
+{"at":"2027-01-01T12:36:43.593Z","item":"ship-ledger","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rebasing on main: conflicts with turret_targets in tools.ts"}
+{"at":"2027-01-01T12:37:51.961Z","item":"ship-ledger","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rebased onto d1a3d726, checks pass, not landed"}
+{"at":"2027-01-01T12:48:54.901Z","item":"ship-ledger","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"add ship_status to stop-watch lists in cancel.test.ts"}

@@ -4292,18 +4292,18 @@
         {
           "id": "turret-targets",
           "title": "An agent sets a turret's target priorities and ignore-unprioritised, on a ship or on the ground",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "re-review of fix round 49023cdb..HEAD",
           "loadable": true,
-          "loadableAt": "a7279e8d24426a0bd4e1f9907ad2ccd96b300feb"
+          "loadableAt": "d1a3d726aca23f7156c08624b259a1e4d1487aa6"
         },
         {
           "id": "ship-ledger",
           "title": "The ship check lists every ammunition kind, fluids, free slots and turrets before a flight",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "re-review of fix round bf786865..HEAD",
+          "note": "add ship_status to stop-watch lists in cancel.test.ts",
           "loadable": true,
           "loadableAt": "a7279e8d24426a0bd4e1f9907ad2ccd96b300feb"
         }
