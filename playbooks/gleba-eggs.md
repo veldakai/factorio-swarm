@@ -26,13 +26,12 @@ Read it with gleba-base.
 - Under 20 eggs in stock, only the egg cell's feed chest requests pentapod-egg: every
   other egg request is 0.
 - Surplus eggs always have a way out (untried): a fast-inserter from the egg chest into a
-  heating-tower (burns even at full heat; a boiler only for used steam), `wire` it: enabled
-  when pentapod-egg > 20. Never cap science without that way out.
+  heating-tower (burns even at full heat; a boiler only for used steam), `wire` to the egg
+  chest: enabled when pentapod-egg > 20. Never cap science without that way out.
 - Keep 2 egg chambers, each with an output inserter (untried).
 - Keep 2 spare biochambers in a chest, and parts for one more (20 iron-plate, 5
   electronic-circuit, 1 landfill, 5 nutrients): one egg becomes a new chamber at once.
-- Packs only while a ship that requests them is under 20 min away (untried): else the eggs
-  go to the sink.
+- Packs only while a ship requests them (untried): else the eggs go to the sink.
 - A read of an egg chest older than 15 min says nothing: `look_at` it before you request.
 
 ## Hatching
@@ -41,14 +40,14 @@ Read it with gleba-base.
 - Carry none past the walk home. Store none. E off while S stands. Loaded gun-turrets at
   egg cells.
 - Chain stops: `pick_up_entity` inserter 6.5, 1.5, `take_from` E and S all eggs but the
-  seed, `insert_into` the boiler. Restart in 15 min or burn the seed.
+  seed, `insert_into` the heating-tower. Restart in 15 min or burn the seed.
 
 ## Old shells
 A dead stomper leaves a shell (small-stomper-shell, medium-stomper-shell,
 big-stomper-shell) that does not decay. `mine` it: stone, spoilage and, about every second
-time, a fresh pentapod-egg. No egg left: chamber ready first, then `look_around` where
-stompers died (`find_on_map` lists only our things), home in 8 min. Try shells before any
-raft and before asking the team.
+time, a half-spoiled pentapod-egg: leave it if home is over 6 min away. No egg left:
+chamber ready first, then `look_around` where stompers died (`find_on_map` lists only our
+things). Try shells before any raft and before asking the team.
 
 ## Restart after a blackout (untried)
 In this order, each step read before the next:
@@ -64,8 +63,8 @@ In this order, each step read before the next:
 ## Power and spoilage
 - Boiler or heating-tower fuel, first to last: eggs, spoilage, spare fruit and seeds,
   rocket-fuel.
-- One inserter keeps feeding rocket-fuel from a requester (10), so power lives when the
-  chain stops (untried).
+- The rocket-fuel inserter (requester, 10) feeds a boiler only, so power lives when the
+  chain stops; eggs and spoilage go to the heating-tower (untried).
 - Keep one heating-tower as the surplus sink: it burns even when nothing draws.
 - Every biochamber and requester chest: one fast-inserter, `set_filter` spoilage, out to a
   provider chest. Input inserters: whitelist their item only. Never carry spoilage by hand:
