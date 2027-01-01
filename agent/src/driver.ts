@@ -454,7 +454,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const ordered = watch && (async (inFight?: boolean, idle?: boolean): Promise<string | undefined> => {
       const said = await watch(inFight, idle);
       if (said || inFight || idle || over || !waiting.length || o.fighting?.()) return said ?? over;
-      const tick = await gameTick(), x = waiting.find((w) => pace.left(w, tick) === 0);
+      const x = (await ripe(waiting, true))[0]; // what would wake it: its time, news, the lead's word
       return over = x && `Your order ${idOf(x)} may go on now: this other work ends, the order goes first.`;
     });
     const r = await turns.modelTurn(kind, full, { ...rest, ...(ordered ? { ordered } : {}) });
@@ -747,6 +747,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const workedNote = (x: string): string => { const line = o.orderWorked?.(idOf(x)); return line ? ` ${line}` : ''; };
   /** Only the next order to do is given whole, so a task's text does not carry every long order. */
   const firstJobs = async (): Promise<string[]> => {
+    if (besides.length) return []; // side work beside waiting orders asks for none of them
     const texts = await awake((await orderTexts()).map((x) => (ordersSeen.add(x), knownOrders.add(x), x))), next = [...texts].sort(byWork(texts))[0];
     const shown = (x: string): string => (x === next || headline(x) === x ? JSON.stringify(x) : JSON.stringify(headline(x)) + ' (read the whole order with board_list before you do it)');
     return texts.map((x) => `${FIRST_JOB}, from the owner's side: ${shown(x)}.${placeNote(x)}${x === next ? workedNote(x) : ''} Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
@@ -1359,7 +1360,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const job = o.stay && !killed && !await dropped() && await sideDue() ? await o.science?.().catch(() => undefined) : undefined;
     if (!job) return false;
     await sideTook();
-    try { await assist('help', { kind: 'model', job: 'generic', text: job.text }, { 'swarm.team_science': true }); } finally { await job.done().catch(() => {}); }
+    try { await assist('help', { kind: 'model', job: 'generic', text: job.text + (besides.length ? leash(HOME) : '') }, { 'swarm.team_science': true }); } finally { await job.done().catch(() => {}); }
     return true;
   };
 

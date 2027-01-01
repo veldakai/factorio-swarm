@@ -78,23 +78,24 @@ const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: 
 const CHANGED = [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'insert_into', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":true}' }] }];
 
 /** One agent on a real board for so many game minutes. Each task of the order lasts a minute and gets work done; act says what it reports. Returns when the tasks began, in minutes. */
-async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: 'done' | 'failed' | boolean; claim?: FinishClaim; /** false: the task of the order only looked. */ work?: boolean }, each?: (min: number, board: Board) => Promise<void>, order = 'clear the belt', cap = 40, during?: (mine: boolean, opts: { ordered?: () => Promise<string | undefined> }, pass: (ms: number) => void) => Promise<void>) {
+async function play(t: { mock: { method: any } }, minutes: number, act: (n: number) => { propose?: 'done' | 'failed' | boolean; claim?: FinishClaim; /** false: the task of the order only looked. */ work?: boolean }, each?: (min: number, board: Board) => Promise<void>, order = 'clear the belt', cap = 40, during?: (mine: boolean, opts: { ordered?: () => Promise<string | undefined> }, pass: (ms: number) => void, board: Board) => Promise<void>, extra: Partial<DriverOptions> = {}) {
   const dir = tmp(), T0 = Date.now(), ac = new AbortController();
   let ms = T0;
   t.mock.method(Date, 'now', () => ms);
   const board = new Board(dir, { now: () => ms }), tick = () => Math.floor((ms - T0) * 0.06);
   assert.ok((await board.postHuman('human:lead', 'juno', [order])).ok);
-  const tasks: number[] = [], prompts: string[] = [], others: number[] = [], turns: [number, number][] = [], orderTurns: [number, number][] = [];
+  const tasks: number[] = [], prompts: string[] = [], others: number[] = [], sides: string[] = [], turns: [number, number][] = [], orderTurns: [number, number][] = [];
   await runCharter({
     agent: 'juno', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => tick() }, signal: ac.signal, stay: {},
     sleep: async (n: number) => { ms += n; await each?.((ms - T0) / 60_000, board); if (ms - T0 >= minutes * 60_000) ac.abort(new Error('over')); },
     team: new Team({ board, agent: 'juno', charter, now: () => ms }),
     orders: async () => (await board.orders('juno')).map((p) => `${p.id}: ${p.text}`),
     orderEnded: (id, claim, text, needs) => board.orderTaskEnded(id, 'juno', claim, text, needs),
+    ...extra,
     runOne: async (prompt: string, _tracer: unknown, opts: any) => {
       const mine = /Your task now is this order/.test(prompt);
-      await during?.(mine, opts ?? {}, (n) => { ms += n; });
-      if (mine) { tasks.push((ms - T0) / 60_000); prompts.push(prompt); } else others.push((ms - T0) / 60_000);
+      await during?.(mine, opts ?? {}, (n) => { ms += n; }, board);
+      if (mine) { tasks.push((ms - T0) / 60_000); prompts.push(prompt); } else { others.push((ms - T0) / 60_000); sides.push(prompt); }
       const from = (ms - T0) / 60_000;
       ms += mine ? 60_000 : 5000;
       turns.push([from, (ms - T0) / 60_000]);
@@ -108,7 +109,7 @@ async function play(t: { mock: { method: any } }, minutes: number, act: (n: numb
       return { kind: 'done', steps: 1, costUsd: 0, text: '', problem: false, messages: a.work === false ? [] : CHANGED, ...(a.claim ? { claim: a.claim } : {}) } as any;
     },
   } as DriverOptions);
-  return { tasks, prompts, board, others, turns, orderTurns };
+  return { tasks, prompts, board, others, sides, turns, orderTurns };
 }
 
 /** The longest time in minutes without a model turn, to the end of the hour. */
@@ -240,6 +241,27 @@ test('a side turn beside a waiting order is told to end once the order may go on
   });
   assert.equal(told[0], undefined);
   assert.match(told[1] ?? '', /may go on now/);
+});
+
+test('a side turn beside a waiting order is told to end when the lead answers its report', async (t) => {
+  const told: (string | undefined)[] = [];
+  await play(t, 12, () => ({ propose: 'failed', work: false }), undefined, undefined, 40, async (mine, opts, _pass, board) => {
+    if (mine || told.length) return;
+    told.push(await opts.ordered?.());
+    await board.message('lead', 'juno', 'the pipe is there now');
+    told.push(await opts.ordered?.());
+  });
+  assert.equal(told[0], undefined);
+  assert.match(told[1] ?? '', /may go on now/);
+});
+
+test('a science side turn beside a goes_on order is not asked for it and has the leash', async (t) => {
+  const { sides } = await play(t, 20, () => ({ claim: { status: 'goes_on', reason: 'a part stands' }, work: false }), undefined, undefined, 40, undefined,
+    { science: async () => ({ text: 'Science is held back.', done: async () => {} }) });
+  const science = sides.filter((p) => p.includes('Science is held back.'));
+  assert.ok(science.length > 0, 'no science turn');
+  assert.deepEqual(sides.filter((p) => p.includes('Your FIRST job')), []);
+  assert.match(science[0]!, /go no farther than/);
 });
 
 test('the rest after blocked grows 1, 2, 5, 10 minutes; work sets it back only with another reason', async (t) => {
