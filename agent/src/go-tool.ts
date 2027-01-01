@@ -49,10 +49,10 @@ export function stopRows(v: unknown): { stops: Stop[] } | { error: string } {
 export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo): Tool => ({
   name: 'platform_go',
   description:
-    'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready, nor to a planet its layout was never flown to. ' +
+    'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready (any turret empty, no free hub slot, short magazines or fluids), nor to a planet its layout was never flown to. ' +
     'hold true keeps it longer where it is. dry_run true, or no stops with start false: only look. No stops with start true: unpause, the plan stays as it is. New stops replace the old plan; stops that drop planets or stops from it need replace_schedule true; over nauvis a load the hub no longer requests and the call does not name is dropped, unless hold added it or ship_wait tuned the ship; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for magazines and fuel home. Steps: playbook ship-flight.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'turn_round', 'hold', 'dry_run', 'replace_schedule'],
+    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'min_rockets', 'min_railgun_ammo', 'go_anyway', 'turn_round', 'hold', 'dry_run', 'replace_schedule'],
     properties: {
       platform: { type: 'string', description: 'Empty when there is one.' },
       stops: loose({
@@ -70,6 +70,8 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       }),
       start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
       min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}; fewer only with go_anyway.` }),
+      min_rockets: zeroWhenMissing(loose({ type: 'integer', description: 'Rockets the hub must hold to depart. 0: not judged, but no turret may be empty.' })),
+      min_railgun_ammo: zeroWhenMissing(loose({ type: 'integer', description: 'The same for railgun-ammo. 0: not judged.' })),
       go_anyway: loose({ type: 'boolean', description: 'Works only when an open order from the lead or a human grants it in a sentence such as "This once: go_anyway true". true: lifts the landing-pad hold (once stuck), a silo load, the stop\'s wait and a low min_magazines. Not an unproven planet, nor (except straight home to nauvis) hurt, missing or ghost vital parts or short fluids: only min_magazines 1 with it flies then, and the ship may be lost. It does not turn a ship between planets.' }),
       turn_round: zeroWhenMissing(loose({ type: 'boolean', description: 'true: a ship between planets flies back to the first stop named. It pauses for about 8 s, the way so far is lost, a whole crossing costs about 400 magazines. Only if its magazines last for the way back or that way is at most half of the way on.' })),
       hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait, min_magazines counts too. The whole wait of that stop starts anew, over nauvis the long one, and what you add stays for later trips until new stops set that stop anew (a load added over nauvis is not dropped for want of a request). The rest of the plan stays, start is not used.' })),
@@ -86,13 +88,19 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     if ('error' in read) return { ok: false, reason: read.error };
     const min = given(i.min_magazines) && Number(i.min_magazines) !== 0 ? Number(i.min_magazines) : undefined; // 0 is what a model sends for a field it does not use
     if (min !== undefined && !(Number.isInteger(min) && min >= 0)) return { ok: false, reason: '"min_magazines" must be a whole number; nothing was changed' };
+    const mins: { minRockets?: number; minRailgunAmmo?: number } = {};
+    for (const [field, key] of [['min_rockets', 'minRockets'], ['min_railgun_ammo', 'minRailgunAmmo']] as const) {
+      const n = given(i[field]) ? Number(i[field]) : 0;
+      if (!(Number.isInteger(n) && n >= 0)) return { ok: false, reason: `"${field}" must be a whole number; nothing was changed` };
+      if (n) mins[key] = n;
+    }
     if (String(i.go_anyway) === 'true' && !(await ordered(h))) return { ok: false, reason: NOT_ORDERED };
     try {
       const launched = String(i.start) === 'true' ? readLaunches(h) : [];
       const board = (h.looks.memory && nestTeam(h.looks.memory))?.board as Partial<Board> | undefined;
       const r = await go(powerHands(h) as unknown as GoHands, {
         ...(board?.tunedShip ? { tuned: (p: string) => board.tunedShip!(p) } : {}),
-        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.turn_round) === 'true' ? { turnRound: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}), ...(String(i.replace_schedule) === 'true' ? { replaceSchedule: true } : {}), ...(launched.length ? { launched } : {}),
+        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...mins, ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.turn_round) === 'true' ? { turnRound: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}), ...(String(i.replace_schedule) === 'true' ? { replaceSchedule: true } : {}), ...(launched.length ? { launched } : {}),
       });
       // A start whose cargo was looked for is done with all that was launched; a ship seen elsewhere with what was launched here.
       const started = r.ok && r.cargo_checked;
@@ -115,6 +123,23 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
         catch (e) { r.note = [r.note, `the launches for this ship could not be marked (${(e as Error).message})`].filter(Boolean).join('. '); }
       }
       return r as unknown as ToolResult;
+    } finally {
+      for (const k of ['at', 'map']) h.looks.changed(k);
+    }
+  },
+});
+
+export const shipStatusTool = (go: typeof platformGo = platformGo): Tool => ({
+  name: 'ship_status',
+  description: 'The whole state of your space platform before a flight, from the ground: hub contents and free slots, every turret with its ammunition, fluids, reactor, spares, requests, what the landing pad below would take, and the departure gates as have/need. Changes nothing.',
+  input_schema: { type: 'object', additionalProperties: false, required: ['platform'], properties: { platform: { type: 'string', description: 'Empty when there is one.' } } },
+  routine: { name: 'ship_status', version: 1 },
+  effect: 'global',
+  deadlineSeconds: () => GO_SECONDS,
+  async run(h, i) {
+    try {
+      const r = await go(powerHands(h) as unknown as GoHands, { platform: String(i.platform ?? '').trim() || undefined, ledgerOnly: true });
+      return { ok: r.ok, platform: r.platform, line: r.line, ledger: r.ledger, ...(r.reason ? { reason: r.reason } : {}), ...(r.warning ? { warning: r.warning } : {}), ...(r.next ? { next: r.next } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}) } as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);
     }

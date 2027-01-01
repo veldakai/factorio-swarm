@@ -43,7 +43,8 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 21 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_go` | 22 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids). The ship ledger and the gates on every turret, free hub slots, rockets and railgun rounds are unit tested only; see [platform_go](#platform_go) |
+| `ship_status` | 1 | unit tested only: the ship ledger of a platform, changes nothing; see [Ship ledger](#ship-ledger) |
 | `base_layout` | 5 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -2235,6 +2236,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `hold` | true: stay longer where it is. `stops` is that one planet with the new wait, `start` is not used, see [Staying longer](#staying-longer-and-turning-round) |
 | `go_anyway` | The agents' tool refuses it unless an open order to that agent has a sentence beginning "This once:", "Use" or "You may use" that names `go_anyway` without a negation, "false" or "if"; the operator's CLI needs no order. true: departs now although the pad below still asks for goods (when stuck), a silo loads, the stop waits, or `min_magazines` is under the need. Not to a planet the ship was not proven for, and not on to another planet than Nauvis with a vital part (thruster, chemical-plant, hub, magazine machine) badly damaged, parts missing or only ghosts, or too little fluid: only `min_magazines` 1 with it flies then, and the ship may be lost. Straight home stays free. A damaged vital part, and ghosts away from Nauvis, hold such a departure without `go_anyway` too. The planet where it stands named first: it stays there, on automatic, see [Round trips](#round-trips). Only without a thruster it does not. The plan is the safe one all the same: later stops wait. It does not turn a ship between planets |
 | `replace_schedule` | Stops that would drop a planet or a stop from the standing plan are refused without it (`hold` is exempt), tuned or not. Also, once `ship_wait` changed this platform's wait conditions, stops that would replace them are refused before anything changes (also `hold`), naming up to four, the time (UTC) and the one next call that fits (replace_schedule for other stops, to start or pause the same plan, or to send it off with go_anyway; else ship_wait, action add for a hold that adds an item). `dry_run` is answered and only says so. This lasts until `platform_go` writes the stops again (a `hold` keeps the mark; only a call with the same stops as a stopped one finishes it unasked). Every stop of the plan that the new stops lack is named too (`stop gleba is dropped`): in `dry_run`, in the refusal (first) and in the answer. true: they are written and the answer lists them; when this dropped a stop or changed a tuned wait, the tool posts one board line to all (who, ship, new stops, what went), and says so in `note` if it could not. Other changes to a ship nobody tuned are written as asked |
+| `min_rockets`, `min_railgun_ammo` | rockets (any kind) or `railgun-ammo` the hub must hold to depart; 0: not judged |
 | `turn_round` | true: a ship between planets flies back to the first stop named, see [Staying longer](#staying-longer-and-turning-round) |
 | `dry_run` | only look |
 
@@ -2249,6 +2251,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `note` | what is short although it flies; low fuel; critical spares the hub has none of; a planet without a measured flight; magazines over Vulcanus; a stop too short to load; a plan that is not safe, or has only one stop |
 | `warning` | the hub is full and no firearm-magazine fits in, with the largest stock no flight needs; thruster, hub, magazine machine or chemical plants under half of their health. In every answer, also of a look or a refusal. With `dry_run` or `start` over a planet also: what the drop slots still hold (a ship that leaves takes it along); it refuses nothing |
 | `next` | a step that can be done where the platform is |
+| `ledger` | the [ship ledger](#ship-ledger): in a look and in a refusal |
 
 | Missing | Over Nauvis | Over another planet | Under way |
 |---|---|---|---|
@@ -2259,6 +2262,8 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 400 in the hub or 10 in a turret: plan set, stays paused; `next`: `launch_rocket` from a silo there. Only the hub is short and it waits by its plan: it waits on. Else departs, `note` | flies on, `note` |
 | Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (vulcanus-ship 22000, cargo-ship 13000), 12000 for any other ship: plan set, stays paused; with [wired tanks](#wired-tanks) automatic, it waits by its plan | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 6000: plan set, stays paused; with wired tanks automatic, when nothing else is missing and its stop there, as now set, waits for them. Else under 9000: departs, `note` | under 9000: flies on, `note` |
 | A turret under 5 magazines and a hub without room for one | plan set, stays paused; `next`: `orbital_drop` first | the same | flies on |
+| A turret of any kind without ammunition (gun turrets: the row above); fewer rockets or railgun rounds than asked | plan set, stays paused | the same | flies on, `note` |
+| No free slot in the hub (a full hub stops the crushers and the thrusters starve) | plan set, stays paused | the same | flies on |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
 | No spare `thruster`, `space-platform-foundation`, `pipe` or `storage-tank` in the hub | departs, `note`; a look says it in `next` too | the same | not said |
 | A first flight of a ready layout to a planet not in `proven` of its file | refused, nothing is changed | the same | the same |
@@ -2269,6 +2274,24 @@ let through; over a planet they are not, so the next departure there needs `go_a
 held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare. cargo-ship is proven for
 Fulgora and Gleba too. Both are under `no_supply` in its file: nothing holds it there and its stop ends by itself, unlike the tables here ([ship.md](ship.md#to-fulgora)).
 Magazines a leg, least to most: Vulcanus 150 to 170, Fulgora 240 to 310, Gleba 104 to 186 (the ship of 272 tiles, four round trips on a copy of the play save, 29 Dec 2026).
+
+### Ship ledger
+
+Tool `ship_status` `{platform}` reads it from the ground and changes nothing. A line each:
+
+| Line | Holds |
+|---|---|
+| hub | slots used and free (cargo bays included), contents |
+| turrets | by kind: place and ammunition of each, or `EMPTY` |
+| ammunition | hub and turrets together; belts are not counted |
+| fluids, thrusters | tanks and thrusters by fluid; each thruster |
+| spares | repair packs and foundation in the hub |
+| reactor | temperature, fuel cells, burnt result |
+| requests | count, item, planet, how many are aboard |
+| at risk | hub items the landing pad below requests: it takes them |
+| gates | each departure gate as have/need, `SHORT` when it holds the ship |
+
+`ship_request` says in `note` when the pad below requests the item too.
 
 When it is held for fluids or magazines, `reason` says in one sentence how much is missing and in about how many minutes the ship makes
 it, at the rate in `per_minute` of its layout file; for any other ship at that of the slower measured ship. Away from Nauvis with parts that

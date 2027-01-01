@@ -3,6 +3,7 @@
 // Sets, changes or clears the request by mouse, reads it back from the open hub window and says what deliveries still lack.
 // Measured on 2.1.28 (docs/routines.md, ship_request).
 import { query, type Pos } from '../senses.ts';
+import { readPadAsks } from './ship-ledger.ts';
 import { centre, originCells, originList, readTree, type RequestPicker } from '../layout.ts';
 import { MOUSE } from '../keys.ts';
 import { hubSlots, readKind, SILO } from './launch-rocket.ts';
@@ -270,6 +271,12 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
     }, res);
     if (res.ok && chosen) res.note = [least ? `smallest load ${least} chosen, so that the last ones come too: a rocket starts with ${least} or more and takes what the chests hold, up to ${load}`
       : `no smallest load set, ${count} are ${load < 2 ? 'full loads' : `too few for a rocket of their own (${load} fill it)`}: they come with other requests that fill it, or when the chests hold ${load}. To send them alone give smallest_load`, res.note].filter(Boolean).join('. ');
+    if (res.ok && count && standing) {
+      try {
+        const pad = await readPadAsks(h);
+        if (pad?.items.includes(item)) res.note = [`the landing pad on ${pad.planet} requests ${item} too: it would take it from the hub when the ship stands there`, res.note].filter(Boolean).join('. ');
+      } catch (e) { res.note = [`what the landing pad below requests could not be read (${(e as Error).message})`, res.note].filter(Boolean).join('. '); }
+    }
     if (res.ok && count && before && before.from !== from) res.note = [`it came from ${before.from ?? ANY} before: a hub has one request of an item`, res.note].filter(Boolean).join('. ');
   };
   await remote.run(run, SHIP_REQUEST_SECONDS);

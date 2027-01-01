@@ -1,7 +1,7 @@
 // platform_go as a model calls it: loose arguments reach the routine, a wrong stop changes nothing.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { asksGoAnyway, goTool, stopRows } from '../../src/go-tool.ts';
+import { asksGoAnyway, goTool, shipStatusTool, stopRows } from '../../src/go-tool.ts';
 import { loadPlaybook } from '../../src/playbooks.ts';
 import { loadCharter } from '../../src/goals.ts';
 import { validateInput } from '../../src/tools.ts';
@@ -224,4 +224,22 @@ test('the field hold says that the whole wait starts anew, also the long one ove
   const said = String((goTool(undefined).input_schema.properties.hold as { description?: string }).description);
   assert.match(said, /starts anew, over nauvis the long one/);
   assert.match(said, /stays for later trips/);
+});
+
+test('ship_status only reads: it asks the routine for the ledger alone and passes it on', async () => {
+  const seen: unknown[] = [], changed: string[] = [];
+  const tool = shipStatusTool((async (_h: unknown, o: unknown) => { seen.push(o); return { ok: true, platform: 'Pelican', line: 'l', ledger: ['hub: 1'], fuel: 3 }; }) as never);
+  const r = await tool.run({ looks: { changed: (k: string) => changed.push(k) } } as never, { platform: '' });
+  assert.deepEqual(seen, [{ platform: undefined, ledgerOnly: true }]);
+  assert.deepEqual(r, { ok: true, platform: 'Pelican', line: 'l', ledger: ['hub: 1'] });
+});
+
+test('min_rockets and min_railgun_ammo reach the routine; 0 is not given, a fraction changes nothing', async () => {
+  const seen: Record<string, unknown>[] = [];
+  const tool = goTool(undefined, (async (_h: unknown, o: Record<string, unknown>) => { seen.push(o); return { ok: true }; }) as never);
+  const h = { looks: { changed: () => {} } } as never;
+  await tool.run(h, { platform: '', stops: [], start: false, dry_run: true, min_rockets: '200', min_railgun_ammo: 0 });
+  assert.deepEqual([seen[0]!.minRockets, 'minRailgunAmmo' in seen[0]!], [200, false]);
+  assert.equal((await tool.run(h, { platform: '', stops: [], start: false, dry_run: true, min_rockets: 1.5 })).ok, false);
+  assert.equal(seen.length, 1);
 });

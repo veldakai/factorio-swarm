@@ -98,7 +98,7 @@ after(() => fs.rmSync(path.dirname(SHIPS), { recursive: true, force: true }));
 type Req = { name: string; min: number; from?: string; least?: number };
 const PLANETS = ['nauvis', 'vulcanus', 'gleba'];
 /** A hub window with its fixed and its own section, the selection window and the list of planets. */
-function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Reads until a window is gone after Escape. */ slow?: number; /** The hub that opens belongs to this platform. */ opens?: string; /** A late click on another row: the view shows its surface from this look on. */ lateAfter?: number; /** The check mark takes no click. */ deafCheck?: boolean; /** Whether the own group is ticked. */ group?: boolean } = {}) {
+function fake(o: { /** What the landing pad below requests; 'lost': the read throws. */ pad?: string[] | 'lost'; reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Reads until a window is gone after Escape. */ slow?: number; /** The hub that opens belongs to this platform. */ opens?: string; /** A late click on another row: the view shows its surface from this look on. */ lateAfter?: number; /** The check mark takes no click. */ deafCheck?: boolean; /** Whether the own group is ticked. */ group?: boolean } = {}) {
   const box = { on: o.group ?? true, clicks: 0 };
   const s = { looks: 0, hubClicks: 0, mode: 1, hub: false, closing: 0, menu: false, reqs: [...(o.reqs ?? [])] as (Req | null)[], pick: null as null | { slot: number; name: string; low: string; least: string; box: boolean; from: string; focus: string; text: string; field: boolean; planets: boolean }, seen: [] as string[] };
   const gui = () => {
@@ -131,6 +131,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
     if (code.includes('unknown = p == nil')) return { stack: 50, weight: 2000, lift: 1_000_000 };
     if (code.includes('space_location) do')) return PLANETS.map((n) => ({ n, planet: true }));
     if (code.includes('#groups')) return s.hub ? { on: [box.on], ship: 1, tick: 1, map: '7' } : {};
+    if (code.includes('cargo-landing-pad')) { if (o.pad === 'lost') throw new Error('lost'); return { planet: 'vulcanus', items: o.pad }; }
     if (code.includes('get_logistic_sections')) {
       if (o.loseAt && s.seen.includes(o.loseAt)) throw new Error('lost');
       if (!s.hub) return {};
@@ -175,6 +176,13 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
   return { h: h as unknown as ShipHands, box, s, reqs: () => s.reqs.filter(Boolean) };
 }
 const closed = (f: ReturnType<typeof fake>) => assert.deepEqual([f.s.mode, f.s.hub, f.s.pick], [1, false, null]);
+
+test('an item the landing pad below requests too is said with the request, and only then; a read that fails is said', async () => {
+  const note = async (pad?: string[] | 'lost') => { const r = await shipRequest(fake({ pad }).h, { item: 'coal', count: 1000, from: 'gleba' }); assert.equal(r.ok, true, r.reason); return r.note ?? ''; };
+  assert.match(await note(['coal']), /^the landing pad on vulcanus requests coal too: it would take it from the hub when the ship stands there/);
+  assert.doesNotMatch(await note(['iron-plate']), /landing pad/);
+  assert.match(await note('lost'), /^what the landing pad below requests could not be read \(lost\)/);
+});
 
 test('a new request with its planet; the same again clicks nothing; another count, planet and smallest load change it; 0 clears it', async () => {
   const f = fake(), ask = (o: object) => shipRequest(f.h, { item: 'coal', count: 1000, from: 'vulcanus', ...o });
