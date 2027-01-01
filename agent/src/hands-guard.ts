@@ -185,7 +185,8 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   /** The one chat line about an act on another's build. */
   const sayAct = async (verb: string, e: Ent, why: string, ends: Ent[] = [e]) => {
     const named = ends.map((x) => `the ${richLine('{entity:' + x.name + '}', { known: new Set([x.name]) })} at ${gpsTag({ ...x.position, surface: o.board.surface })}`);
-    const did = ends.length > 1 ? 'set the wire between' : verb.replace(/_/g, ' ');
+    // A wire call with one end is the logistic condition of that thing: no wire is laid.
+    const did = ends.length > 1 ? 'set the wire between' : verb === 'set_wire' ? 'set the logistic condition of' : verb.replace(/_/g, ' ');
     const line = `${o.agent}: ${did} ${named.join(' and ')}${why ? ', ' + tagPlaces(why) : ''}`;
     try { await o.say?.(clipChat(line, 200)); } catch { /* chat is a courtesy */ }
   };
@@ -376,12 +377,12 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     // The red X of a chest (limitSlots below): a change like the others. No method of the Player, so it is added here.
     const limit = gate('set_limit_on', 'changing')((e: Ent, slots: number | 'none') => limitFromHere(raw as Hands, e, slots));
     const filter = gate('set_filter_on', 'changing')((e: Ent, wish: FilterWish) => filterFromHere(raw as Hands, e, wish));
-    // A wire has two ends: each is judged, and one line and one record name both.
+    // A wire has two ends: each is judged, and one line and one record name both. The logistic condition has one.
     const wire = async (w: WireOptions) => {
       await flushNotice();
       // Claims and the ownership ledger know places on the ground only; a platform is the team's, as for platform_build.
       if (w.platform) return wireFromHere(raw as Hands, w);
-      const ends = [w.from, w.to];
+      const ends = w.logistic ? [w.from] : [w.from, w.to];
       let after: ((r?: any) => Promise<void>) | undefined;
       // A teammate's end first: the record's owner is theirs.
       const theirs = (e: Ent) => !!o.own.ownerOf(e.name, e.position) && !o.own.owns(e.name, e.position);

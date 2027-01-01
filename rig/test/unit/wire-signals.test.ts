@@ -36,6 +36,30 @@ test('a signal that is in no tab is refused, not taken for another', async () =>
   await assert.rejects(pickOther(f.h, signal, f.how), /light-oil could not be chosen/);
 });
 
+test('a selection window that stays open with its text is emptied before the next search', async () => {
+  // The signal is in the third tab only: the tab tried first is empty, so the search is left standing there.
+  let text = '', field = false, tab = 0, got = '';
+  const h = {
+    click: async (at: { x: number }, button?: string) => {
+      const x = Math.floor(at.x);
+      if (x === -1) field = true;
+      else if (x === 50 && button) text = '';
+      else if (x >= 100 && x < 200) tab = x - 100;
+      else if (x === 200) got = signal.id;
+    },
+    type: async (t: string) => { text += t; },
+  } as unknown as Parameters<typeof pickOther>[0];
+  await pickOther(h, signal, {
+    press: async () => {}, chosen: async () => got || undefined, tree: async () => null,
+    open: (async (_: unknown, what: string) => what === 'the search box' ? true : {
+      search: rect(-1.5), field: field ? rect(49.5) : null, confirm: null,
+      tabs: [rect(99.5), rect(100.5), rect(101.5)], cells: tab === 2 && text === signal.text ? [rect(199.5)] : [],
+    }) as Parameters<typeof pickOther>[2]['open'],
+    refuse: (why) => { throw new Error(why); },
+  });
+  assert.equal(got, signal.id);
+});
+
 const widget = (i: number, parent: number, cls: string) => ({ i, parent, cls, clip: true, rect: rect(i) });
 const tree = (...w: ReturnType<typeof widget>[]) => ({ widgets: Object.assign([], Object.fromEntries(w.map((x) => [x.i, x]))) }) as unknown as Tree;
 

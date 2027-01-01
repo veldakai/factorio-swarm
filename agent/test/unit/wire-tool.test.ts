@@ -12,7 +12,7 @@ import { ToolRegistry, validateInput } from '../../src/tools.ts';
 import { guardTools } from '../../src/board-tools.ts';
 import { fakeHands } from './helpers.ts';
 
-const input = (over: Record<string, unknown> = {}) => ({ name: 'inserter', x: 2.5, y: 0.5, to: 'buffer-chest', to_x: 3.5, to_y: 0.5, color: 'red', remove: false, item: '', comparator: '<', count: 0, dry_run: false, platform: '', reason: '', ...over });
+const input = (over: Record<string, unknown> = {}) => ({ name: 'inserter', x: 2.5, y: 0.5, to: 'buffer-chest', to_x: 3.5, to_y: 0.5, color: 'red', remove: false, item: '', comparator: '<', count: 0, dry_run: false, platform: '', logistic: false, reason: '', ...over });
 const OLD = { on: true, item: 'iron-plate', comparator: '<', count: 50 };
 
 /** The circuit part of an open window, as the gui read gives it: class, x, y, w, h, depth, index, parent. */
@@ -147,6 +147,17 @@ test("a teammate's thing at the far end: one chat line and one record name both 
   assert.match(r.said[0], /^juno: set the wire between the .*inserter.* and the .*buffer-chest.*, mall cell$/);
   const touches = r.board.events('touch');
   assert.deepEqual(touches.map((e: any) => [e.act, e.owner, e.entity, e.other.entity]), [['set_wire', 'pax', 'buffer-chest', 'inserter']]);
+});
+
+test("the logistic condition of a teammate's thing: one end in the line and the record", async () => {
+  const r = rig();
+  r.pax.record('inserter', { x: 2.5, y: 0.5 });
+  Object.assign(r.f.hands, { bridge: { raw: async (q: { code: string }) => ({ ok: true, result: JSON.stringify(q.code.includes('connect_to_logistic_network') ? { switchable: true, condition: OLD } : {}) }) } });
+  const res = await run(r.h, { logistic: true, item: 'iron-plate', count: 50, reason: 'stock' });
+  assert.equal(res.ok, true, res.reason);
+  assert.equal(r.said.length, 1);
+  assert.match(r.said[0], /^juno: set the logistic condition of the \S*inserter\S* at [^a]+, stock$/);
+  assert.deepEqual(r.board.events('touch').map((e: any) => [e.act, e.entity, e.other]), [['set_wire', 'inserter', undefined]]);
 });
 
 test('the other colour joining the two refuses a second wire; the condition is then set over the wire that stands in one call', async () => {

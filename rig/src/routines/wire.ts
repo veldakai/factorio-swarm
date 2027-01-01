@@ -102,6 +102,12 @@ export async function pickOther(h: Pick<Player, 'click' | 'type'>, s: SignalRow,
       await o.press();
       const first = await open(signalPicker, 'the selection window');
       if (!first.field) await h.click(centre(first.search));
+      else {
+        // The window of the try before still stands, with its text: a right click empties the box.
+        await h.click(centre(first.field), MOUSE.right);
+        await wait(100);
+        await h.click(centre(first.field));
+      }
       await open((t) => (signalPicker(t)?.field ? true : null), 'the search box');
       await wait(250);
       await h.type(s.text);
