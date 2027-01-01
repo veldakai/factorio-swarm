@@ -30,6 +30,8 @@ const FIRE_SECONDS = LOOK_SECONDS + ROBOT_BUILD_SECONDS + WATCH_SECONDS + 60;
 /** Poles stand first and alone: lasers draw every enemy at once and cannot shoot without power. So long after drawing them, at the least, the block's poles
  *  must stand on the network, or no laser is drawn. */
 export const POWER_SECONDS = 45;
+/** The wait for the poles ends early once every construction robot of the network is idle in two looks in a row: none is on the way. */
+const DISPATCH_SECONDS = 10, IDLE_LOOK_SECONDS = 5;
 /** So often in one call the lasers that wait are taken off again because a pole of the block fell, until it stands. */
 const MOST_RELIGHTS = 3;
 export const LASER_STRIKE_SECONDS = FIRE_SECONDS + ROBOT_BUILD_SECONDS + POWER_SECONDS;
@@ -528,6 +530,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       for (const b of fits.sort((x, y) => Number(!!x.alone) - Number(!!y.alone) || x.trees - y.trees)) {
         const w = await waysBack(b, standing, kind, async (list) => { await ask(list); return list.map((t) => ground.get(key(t)) === 0 && clear(t)); });
         if ('why' in w) { why = `${w.why}. Next: put poles from there towards the block first (robot_build)`; continue; }
+        // A ghost outside every construction square of the network is never built: the wait for it would be lost.
+        const bare = w.poles.filter((t) => !ports.some((q) => Math.abs(q.x - t.x) <= q.half && Math.abs(q.y - t.y) <= q.half));
+        if (bare.length) { why = `no construction square of the roboport's network covers ${bare.length} of the ${w.poles.length} ${kind.name} of the pole line, the first at ${round(bare[0]!)}: robots cannot build there. Next: put a roboport of that network there, or poles by hand from there towards the block`; continue; }
         const line = joined([...b.poles, ...w.poles], standing, kind.wire);
         if (!line.all) { why = 'the pole line does not join the network. Next: put poles nearer to the nest first (robot_build)'; continue; }
         return { ...b, ways: w.poles, joins: w.joins, kind };
@@ -724,23 +729,31 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
   const powered = async (p: Plan): Promise<void> => {
     const poles = [...p.poles, ...p.ways], n = p.poles.length, limit = Math.max(POWER_SECONDS, flight + LANDED_SECONDS), t = Date.now();
     await showMap(grown(p.box, 6));
-    let up = 0, lit = 0;
+    let up = 0, lit = 0, look = t + DISPATCH_SECONDS * 1000, idle = 0, none = false;
     for (;;) {
       const l = (await readStrikeNow(h, poles, main ? { grid: main.grid } : {})).spots.slice(0, n);
       up = l.filter((q) => q.state === 'up').length;
       lit = l.filter((q) => q.state === 'up' && q.power).length;
       if (lit >= n) { res.ok = true; return; }
       if (Date.now() - t >= limit * 1000) break;
+      if (Date.now() >= look) {
+        look = Date.now() + IDLE_LOOK_SECONDS * 1000;
+        const n_ = (await readStrikeSite(h, aim, known)).nets.find((q) => q.id === main?.net);
+        idle = n_ && n_.free >= n_.all ? idle + 1 : 0;
+        if ((none = idle >= 2)) break;
+      }
       await guard();
       await wait(1000);
     }
+    const waited = Math.round((Date.now() - t) / 1000);
     const r = await readStrikeSite(h, aim, known), net = r.nets.find((q) => q.id === main?.net), name = p.kind.name;
     const why = up >= n ? 'they stand, but no wire joins them to the network with power' : !net ? 'the network of the roboport is gone' : !net.supply[name] ? `no ${name} is left in the network` : !net.free ? 'no construction robot is idle' : r.units ? `${r.units} biters are there` : 'the robots did not bring them in that time';
+    const onWay = none ? ` No construction robot is on the way, all ${net?.all} are idle.` : '';
     gaveUp = true;
     const { left, stand } = await sweep(placeOf(p));
     res.clean = !left.length;
     res.remains = stand > 0;
-    refuse(`no laser was drawn: ${Math.round(limit)} s after the drawing ${up} of ${n} ${name} of the block stand and ${lit} have power: ${why}. Without power lasers only draw the enemy. Next: mend that, then call again`);
+    refuse(`no laser was drawn: ${waited} s after the drawing ${up} of ${n} ${name} of the block stand and ${lit} have power: ${why}.${onWay} Without power lasers only draw the enemy. Next: mend that, then call again`);
   };
   /** The block as ghosts in two stages: the poles alone, and only when they stand with power all lasers at once. False: res says why not. */
   const draw = async (p: Plan): Promise<boolean> => {

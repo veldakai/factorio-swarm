@@ -1,7 +1,7 @@
 // The look_robots tool: the robot networks, read with the map open (rig/src/robots.ts).
 import { MAX_CHESTS, MAX_PORTS, fewRobotsText, readMakers, readRobots, shortOfRobots, type Chest, type RobotView } from '../../rig/src/robots.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
-import type { Tool, ToolResult } from './tools.ts';
+import { zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { chestsOf, noteRobots, readingsOf } from './robot-duty.ts';
 import { noteStore } from './store.ts';
@@ -45,18 +45,42 @@ export function robotsOut(v: RobotView): ToolResult {
   };
 }
 
+/** What look_robots answers without full: the totals of each network, where its roboports stand, which of them ail, and the chests counted by name. */
+export function robotsSummary(v: RobotView): ToolResult {
+  if (!v.ports.length && !v.chests.length) return robotsOut(v);
+  const full = robotsOut(v) as unknown as { networks?: unknown; no_tick?: string };
+  const net = (n: number | undefined) => (n === undefined ? 'none' : String(n));
+  const ports: Record<string, string[]> = {}, chests: Record<string, Record<string, number>> = {};
+  for (const p of v.ports) {
+    const ails = [p.on === false ? 'off' : '', p.waiting ? `${p.waiting} wait to charge` : ''].filter(Boolean);
+    (ports[net(p.network)] ??= []).push(`${at(p.position)}${p.name === 'roboport' ? '' : ` ${p.name}`}${ails.length ? ` (${ails.join(', ')})` : ''}`);
+  }
+  for (const c of v.chests) { const n = (chests[net(c.network)] ??= {}); n[c.name] = (n[c.name] ?? 0) + 1; }
+  const omitted = v.omitted.ports || v.omitted.chests || v.ports.length > MAX_PORTS;
+  return {
+    ok: true,
+    networks: full.networks,
+    roboports_by_network: Object.fromEntries(Object.entries(ports).map(([k, l]) => [k, `${l.length}: ${l.slice(0, MAX_PORTS).join('; ')}`])),
+    chests_by_network: chests,
+    ...(full.no_tick ? { no_tick: full.no_tick } : {}),
+    ...(omitted ? { omitted: v.omitted } : {}),
+    more: 'look_robots with full true lists each roboport (squares, robots inside, repair packs) and each chest (contents, requests, filter)',
+  } as ToolResult;
+}
+
 export const robotsTool = (read: typeof readRobots = (b, name) => readRobots(b, name, MAX_CHESTS), makers: typeof readMakers = readMakers): Tool => ({
   name: 'look_robots',
   description:
     'Open the map and read your robot networks: each roboport with its construction and logistic square, the robots free in each network and what its chests hold, and every logistic chest with its requests or filter. ' +
-    'Robots inside, charging and repair packs show only where the place is in sight. Use it before building roboports or waiting for robots.',
-  input_schema: { type: 'object', additionalProperties: false, required: [], properties: {} },
-  async run(h): Promise<ToolResult> {
+    'Robots inside, charging and repair packs show only where the place is in sight. Use it before building roboports or waiting for robots. ' +
+    'It answers a summary: each network\'s free robots and items, where its roboports stand and how many chests of each kind; full true lists every roboport and chest.',
+  input_schema: { type: 'object', additionalProperties: false, required: ['full'], properties: { full: zeroWhenMissing({ type: 'boolean', description: 'true: every roboport and chest.' }) } },
+  async run(h, i): Promise<ToolResult> {
     const eyes = (h.looks as unknown as { p: { bridge: Bridge; name: string } }).p;
     const o = await h.openMap();
     if (!o.ok) return o;
     try {
-      const v = await read(eyes.bridge, eyes.name), seen = robotsOut(v), memory = (h.looks as { memory?: Memory }).memory;
+      const v = await read(eyes.bridge, eyes.name), seen = (i.full === true || String(i.full) === 'true' ? robotsOut : robotsSummary)(v), memory = (h.looks as { memory?: Memory }).memory;
       if (memory) await h.self().then((s) => noteStore(memory, v, s.tick), () => {}); // what waits for an item reads it from here
       const short = await noteRobots(memory, readingsOf(v), async () => (await h.self()).tick, { chests: chestsOf(v) });
       const out = short.length ? { robot_shortage: short.join('. '), ...seen } as ToolResult : seen;

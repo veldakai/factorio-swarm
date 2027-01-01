@@ -3470,7 +3470,7 @@ playbook for the agents is `playbooks/nauvis/robots.md`.
 
 | Piece | What it does | Not yet confirmed in a client |
 | --- | --- | --- |
-| `look_robots` | Opens the map and reads each roboport (squares, robots free, contents of the network) and each logistic chest (contents, requests, filter). Robots inside, charging and repair packs only where the place is in sight. `few_robots`: under 10 construction robots, or none free while ghosts wait, with what the cell of construction-robot lacks and why. `no_tick`: how many requester chests do not take from buffer chests. | the answer against the roboport and network windows |
+| `look_robots` | Opens the map and reads the networks (free robots, items). It answers a summary: where the roboports stand and which ail, and the chests counted by kind. `full` true lists each roboport (squares) and each logistic chest (contents, requests, filter). Robots inside, charging and repair packs only where the place is in sight. `few_robots`: under 10 construction robots, or none free while ghosts wait, with what the cell of construction-robot lacks and why. `no_tick`: how many requester chests do not take from buffer chests. | the answer against the roboport and network windows |
 | `insert_into`, `take_from` on a roboport | A whole stack by Ctrl+click, an exact count by the drop-item key. `take_from` needs an item. | that both work on a roboport; that its window shows the 7 robot slots before the 7 repair pack slots |
 | `insert_into`, `take_from` on logistic chests | As on any chest. | a requester chest window with its request section |
 | `chest_request` | `rig/src/routines/chest-request.ts`. Request editing is shared with `pad_request` (`request-window.ts`). count 0 takes the request or filter away. The tick for buffer chests: [below](#requests-from-buffer-chests). | the storage chest's filter button and its selection window |
@@ -3646,7 +3646,9 @@ Lasers come back only into a storage-chest of the roboport's network. All logist
 
 Every block goes up in two stages: its substation or poles alone, and once they stand with power all its lasers at once.
 Lasers draw every enemy and cannot shoot without power; a substation is mostly left alone. When the poles have no power after 45 s
-(later with a long flight), no laser is drawn and the answer says why. When a pole of the block falls while lasers wait as ghosts,
+(later with a long flight), no laser is drawn and the answer says why. The wait ends sooner, from about 15 s, when every
+construction robot of the network is idle in two looks 5 s apart: none is on the way. A pole line outside every
+construction square of the network is refused before anything is drawn, with the first such place. When a pole of the block falls while lasers wait as ghosts,
 those go off the map until it stands again (up to 3 times a call).
 
 A forward store goes only inside turrets. Forward: a known worm or spawner within 100 tiles of the roboport

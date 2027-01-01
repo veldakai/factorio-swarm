@@ -33,7 +33,7 @@ const SPOTS = [{ name: 'inserter', x: 2, y: 2 }, { name: 'pipe', x: 4, y: 4 }];
 test('look_robots reads with the map open and closes it, also when the read fails', async () => {
   const seen: string[] = [];
   const h = { looks: EYES, openMap: async () => { seen.push('open'); return { ok: true }; }, closeMap: async () => { seen.push('close'); } };
-  const r = await robotsTool(async () => { seen.push('read'); return VIEW; }).run(h as never, {}) as unknown as { roboports: Record<string, unknown>[]; chests: Record<string, unknown>[] };
+  const r = await robotsTool(async () => { seen.push('read'); return VIEW; }).run(h as never, { full: true }) as unknown as { roboports: Record<string, unknown>[]; chests: Record<string, unknown>[] };
   assert.deepEqual(seen, ['open', 'read', 'close']);
   assert.equal(r.roboports[0]!.construction_square, 110);
   assert.deepEqual(r.chests[0]!.requests, { inserter: 5 });
@@ -279,8 +279,16 @@ test('99 roboports: look_robots shows 60 and still records the read of the store
   } };
   const memory = new Memory();
   const h = { looks: { p: { bridge, name: 'a' }, memory }, openMap: async () => ({ ok: true }), closeMap: async () => {}, self: async () => ({ tick: 100 }) };
-  const r = await robotsTool().run(h as never, {}) as unknown as { roboports: unknown[]; omitted: { ports: number } };
+  const r = await robotsTool().run(h as never, { full: true }) as unknown as { roboports: unknown[]; omitted: { ports: number } };
   assert.equal(r.roboports.length, 60);
   assert.equal(r.omitted.ports, 39);
   assert.equal(lastStore(memory, 100)?.v.ports.length, 99);
+});
+
+test('look_robots answers a summary: places and counts, no chest contents until full is asked', async () => {
+  const h = { looks: EYES, openMap: async () => ({ ok: true }), closeMap: async () => {} };
+  const r = await robotsTool(async () => VIEW).run(h as never, {}) as unknown as Record<string, unknown>;
+  assert.ok(r.networks && r.roboports_by_network && r.chests_by_network);
+  assert.deepEqual([r.roboports, r.chests], [undefined, undefined]);
+  assert.match(String(r.more), /full true/);
 });

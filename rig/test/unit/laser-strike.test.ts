@@ -249,7 +249,7 @@ test('a strike and a creep draw the poles alone, and no laser before they stand 
     const dark = living({ foes: small, port: -45, dark: true, bare: true }), no = await dark.call({ x: 0, action });
     assert.deepEqual(dark.kinds(), ['poles'], action);
     assert.deepEqual([no.ok, no.clean], [false, true]);
-    assert.match(no.reason!, /no laser was drawn: 45 s after the drawing (\d+) of \1 medium-electric-pole of the block stand and 0 have power: they stand, but no wire joins them/);
+    assert.match(no.reason!, /no laser was drawn: 1[5-7] s after the drawing (\d+) of \1 medium-electric-pole of the block stand and 0 have power: they stand, but no wire joins them.* No construction robot is on the way, all 200 are idle/);
   }
 });
 
@@ -896,4 +896,12 @@ test('no pole window opens: four poles of the grid are tried, none of another gr
   assert.equal(new Set(clicked).size, 4);
   assert.ok(!clicked.includes('-20.5,0.5'), String(clicked));
   assert.deepEqual([f.state.mode, f.state.sent], [1, []]);
+});
+
+test('a pole line outside every construction square is refused before anything is drawn, with the place', async () => {
+  const far_ = [-6, 0, 6].map((y) => ({ name: 'medium-electric-pole', x: -85.5, y: y + 0.5, wire: 9, grid: 1 }));
+  const got: string[] = [];
+  const r = await laserStrike(fake({ ...READY, poles: far_, ports: [{ x: -45, y: 0, half: 30, on: true, net: 1, grid: 1 }] }).h, { x: 0, y: 0, action: 'strike', build: builder(got, {}) });
+  assert.deepEqual([r.ok, got], [false, []]);
+  assert.match(r.reason!, /no construction square of the roboport's network covers \d+ of the \d+ medium-electric-pole of the pole line, the first at -\d/);
 });
