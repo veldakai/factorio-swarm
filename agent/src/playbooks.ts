@@ -74,16 +74,24 @@ export function listPlaybooks(dir: string = PLAYBOOKS_DIR, warn?: (line: string)
  * The operator prompt, then the catalogue of available playbooks that are not already loaded (left out when none
  * remain), then the loaded ones sorted by name.
  * The same set always gives the same bytes, so the prompt-cache prefix holds between runs.
+ * Role playbooks are left out (roleText).
  */
 export function composeSystem(base: string, loaded: Playbook[], available: Playbook[]): string {
   const parts = [base];
-  const unloaded = available.filter((p) => !loaded.some((l) => l.name === p.name));
+  const unloaded = available.filter((p) => !ROLE_PLAYBOOKS.includes(p.name) && !loaded.some((l) => l.name === p.name));
   if (unloaded.length) {
     const lines = [...unloaded].sort((a, b) => (a.name < b.name ? -1 : 1)).map((p) => `- ${p.name}: ${p.description}`);
     parts.push(`Playbooks available to the operator (open_playbook opens one; open it before the first act of such work):\n${lines.join('\n')}`);
   }
-  for (const p of [...loaded].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    parts.push(`# Playbook: ${p.name} (version ${p.version})\n\n${p.body}`);
-  }
+  for (const p of byName(loaded.filter((p) => !ROLE_PLAYBOOKS.includes(p.name)))) parts.push(block(p));
   return parts.join('\n\n');
 }
+
+/**
+ * Playbooks of one agent's role. The system prompt is cached as one block, so a role's text there would leave its holder nothing shared
+ * with the team: it goes to the head of the first user message (roleText) and the system prompt stays the same bytes for all.
+ */
+export const ROLE_PLAYBOOKS = ['combat'];
+export const roleText = (loaded: Playbook[]): string => byName(loaded.filter((p) => ROLE_PLAYBOOKS.includes(p.name))).map(block).join('\n\n');
+const byName = (books: Playbook[]) => [...books].sort((a, b) => (a.name < b.name ? -1 : 1));
+const block = (p: Playbook) => `# Playbook: ${p.name} (version ${p.version})\n\n${p.body}`;

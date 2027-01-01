@@ -1,6 +1,7 @@
 // One model turn, the same for every kind: the span of its kind, the filler's focus, the fuel upkeep before each step, the stop on a kill, a
 // death or a takeover, and the count of cost, tasks and steps. modelTurn is the only caller of the task runner, and says in one word how the
 // turn ended. The death wait and the back-off of a model that does not answer are part of the turn: when it returns, the agent can act again.
+import { whenDue } from './when-due.ts';
 import type { FinishClaim, Outcome, StopCause } from './loop.ts';
 import type { Message } from './model.ts';
 import type { Attrs, Span, Tracer } from './trace.ts';
@@ -46,6 +47,8 @@ export type TurnKind = 'work' | 'look' | 'final' | 'unblock' | 'help' | 'wait_wo
 /** The span a turn is wrapped in; a goal turn has only the task span the runner opens. */
 /** How often a fuel round looks whether somebody wrote in chat or an urgent order came. */
 const UPKEEP_CHAT_MS = 1000;
+/** Within a task the upkeep runs before the first step, then this long after the last time. */
+export const UPKEEP_STEP_MS = 30_000;
 /** An upkeep step slower than this is written to the trace, report or none. */
 const TRIP_MS = 2000;
 const SPAN: Partial<Record<TurnKind, string>> = { help: 'team_help', wait_work: 'team_help', wake: 'team_wake', stand_by: 'stand_by', stuck_chat: 'stuck_chat' };
@@ -181,16 +184,20 @@ export class Turns {
       const watch = await goal.watch();
       return { checks: goal.checks(), ...(watch ? { watch: { machines: watch.machines } } : {}), upkeep: (s) => this.upkeep({ boundary: true, signal: s.signal, goal: s.watch ? goal : undefined, read: true }), tracer: this.tracer };
     }));
+    let stepSignal: AbortSignal | undefined;
     let step = 0, lost: string | undefined, lostAt = 0;
     const askLost = async (): Promise<void> => { lostAt = Date.now(); try { lost ??= await o.lost?.(); } catch { /* no verdict either way: the next tool asks again */ } };
     this.inflight = 0;
+    const stepUpkeep = whenDue({ everyMs: UPKEEP_STEP_MS, run: async () => (await this.upkeep({ boundary: step === 1, signal: stepSignal, goal, read: true, ...(o.ordered ? { ordered: o.ordered } : {}) }))?.line });
     const out = await d.runOne(text, this.tracer, {
       ...(o.ordered ? { ordered: o.ordered } : {}),
       ...(o.finish ? { finish: (claim, maxSteps) => o.finish!(claim, step, maxSteps) } : {}),
       beforeStep: async (signal) => {
         const held = this.reminder;
         this.reminder = undefined;
-        const line = (await this.upkeep({ boundary: step++ === 0, signal, goal, read: true, ...(o.ordered ? { ordered: o.ordered } : {}) }))?.line;
+        step++;
+        stepSignal = signal;
+        const line = await stepUpkeep();
         return [held, line].filter(Boolean).join(' ') || undefined;
       },
       afterTool: async (tool) => {

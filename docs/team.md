@@ -957,8 +957,8 @@ line on both sides (`rig/src/line-cuts.ts`, `agent/src/line-cuts.ts`).
 
 | What | How |
 | --- | --- |
-| Look | One look at the map, at most once a minute for each agent, with free hands and no biters or fresh hits within 40 tiles. It goes to a loss of a line, or to a machine seen standing still in the last 10 minutes. |
-| Look with no reason | One agent of the team a minute looks at the next 320-tile square of the base for ghosts of small gaps. So a piece counts also when nobody saw it fall. Every third look is of this kind, also while a cut is open. |
+| Look | One look at the map, at most every 3 minutes for each agent (after 1 minute for a lost piece nobody has looked at), with free hands and no biters or fresh hits within 40 tiles. It goes to a loss of a line, or to a machine seen standing still in the last 10 minutes. |
+| Look with no reason | One agent of the team every 3 minutes looks at the next 320-tile square of the base for ghosts of small gaps. So a piece counts also when nobody saw it fall. Every third look is of this kind, also while a cut is open. |
 | Something works behind it | It counts only when a machine stands still behind it or before it, or boilers, steam engines, reactors or refineries hang on it, or it split the power net. Any other cut, such as an abandoned belt, gets no mark, call, text or reservation. One that had a machine standing still stays a cut until it is built, also when a later look sees none. |
 | No ghost | One missing pipe, belt or underground end counts when the two open ends face each other. It is found from a machine that stands still behind it, not by the look with no reason. |
 | Order | First a cut in a line to boilers, steam engines, reactors or refineries, or a pole that split the net. Then other cuts, then all other losses. |

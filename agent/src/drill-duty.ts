@@ -15,6 +15,8 @@ import { recentTrouble } from './self-defence.ts';
 
 /** How often one agent looks. */
 export const LOOK_MS = 60_000;
+/** Under an order, before a step, it looks this often: ground is mined out slowly. */
+export const OFFER_LOOK_MS = 5 * 60_000;
 /** A field is tried this often in AGAIN_MS, then left until that time is over. */
 export const TRIES = 2;
 export const AGAIN_MS = 60 * 60_000;
@@ -186,7 +188,7 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
       if (trouble()) return undefined;
       const line = await cutOff();
       if (line) return line;
-      if (mine || now() - looked < LOOK_MS) return undefined; // with a job of its own, the offer below would let go of its claim
+      if (mine || now() - looked < OFFER_LOOK_MS) return undefined; // with a job of its own, the offer below would let go of its claim
       const orders = await o.board.orders(o.agent);
       if (!orders.length || orders.some((p) => FIGHT.test(p.text)) || underAttack(await o.hands.combat())) return undefined;
       const { fields, tick } = await due(OFFER_MS), x = fields.find((y) => y.offered === undefined || now() - y.offered >= SAY_MS);

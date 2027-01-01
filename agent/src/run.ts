@@ -16,7 +16,7 @@ import type { Model } from './model.ts';
 import { claudeFor, type Claude } from './billing.ts';
 import { TwoModels } from './two-models.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
-import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
+import { composeSystem, listPlaybooks, loadPlaybook, playbookId, roleText, PLAYBOOKS_DIR } from './playbooks.ts';
 import { DEATH_KIND, makeDeathWatch, type DeathFact, type DeathHands } from './death.ts';
 import { noteAttackSide } from './safe-side.ts';
 import { openPlaybookTool, planetBookLine } from './playbook-tool.ts';
@@ -81,6 +81,7 @@ import { repairDuty, repairKey, CLAIM_MS } from './repair.ts';
 import { keptChests } from './turret-ammo.ts';
 import { lasersKnown } from './losses-lasers.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
+import { whenDue } from './when-due.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
 import { wished, withResearchWish, type Order } from './research-order.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
@@ -232,13 +233,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const available = () => listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)).filter((p) => p.name !== 'combat' || !!fighter?.held());
   const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
   const combatBook = () => (fighter?.held() && !loaded.some((p) => p.name === 'combat') ? loadPlaybook('combat', dir) : undefined);
-  const baseNow = () => { const extra = combatBook(); return extra ? composeSystem(OPERATOR_PROMPT, [...loaded, extra], available()) : base; };
   const bookSource = { books: available, loaded: () => [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map((p) => p.name) }; // for open_playbook
   // The system prompt is cached as one block, so it holds nothing of this agent: agents with the same playbooks share it. The name and the rules
   // (learned from chat, read anew for each task) stand at the head of the first user message instead.
-  const systemNow = () => d.board ? `${baseNow()}\n\n${boardPrompt(mode)}` : baseNow();
+  const systemNow = () => d.board ? `${base}\n\n${boardPrompt(mode)}` : base;
   const named = new RegExp(`^You are ${a.agent}, one of the players on this team`, 'm'); // a team's texts say it already (Team.identityLine)
-  const prefaceNow = () => { const rules = book ? withRules('', book).trim() : ''; return (text: string) => [named.test(text) ? '' : `You are ${a.agent}, one of the players on this team.`, rules, text].filter(Boolean).join('\n\n'); };
+  const prefaceNow = () => { const rules = book ? withRules('', book).trim() : '', role = roleText([...loaded, ...[combatBook()].flatMap((p) => p ?? [])]); return (text: string) => [role, named.test(text) ? '' : `You are ${a.agent}, one of the players on this team.`, rules, text].filter(Boolean).join('\n\n'); };
   // A charter may name a next one (a chain, followed in --stay only): the whole chain and its playbooks load now, so a bad name fails before anything is touched.
   const first = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined;
   const chain: Charter[] = first && !a.planner ? charterChain(first as Charter, d.chartersDir) : first ? [first as Charter] : [];
@@ -577,6 +577,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       trouble: () => recentTrouble(),
     }) : undefined;
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are. It works on every machine this agent has looked at, whoever built it.
+    // The research job opens screens and the map: before a step it runs when the research changed, else every RESEARCH_MS (a minute while the labs are idle).
+    const researchDue = research && whenDue({ everyMs: (now) => (now ? RESEARCH_MS : IDLE_RESEARCH_MS), key: () => research.current(), run: () => research.job() });
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ clearingBook: () => (fighter?.held() ? 'combat' : 'defence'), rateGoals: () => charter ? rateChecks(charter) : [], longestWait: () => (fighter?.preparing() ? LONGEST_WAIT_S : undefined), ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered(), assaultInterrupted: endsAssault(ears, () => !!fighter?.held()) } : {}) });
@@ -678,7 +680,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         const board = await part('board', () => wired?.beforeStep()), heard = await part('ears', () => ears?.poll());
         if (call) await mender?.drop(); // an attack goes first (as does an urgent order, which the board knows): the next nearest mends the line
         const mended = await part('line_mender', () => mendLine(signal));
-        return [where.news(), cleared, call, await part('science_notice', () => science?.notice()), mended, losses?.told(), await part('arm_lines', () => armLines(call, [order, heard], signal)), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await part('research_job', () => research?.job()), call || !where.home || await fighter?.drops() ? undefined : await part('jam', () => jamLine?.().catch(() => undefined)), call || where.aboard ? undefined : await part('supply_watch', () => supplyLook?.()), call || where.aboard || await fighter?.drops() ? undefined : await part('drill', () => drillLine?.().catch(() => undefined)), await part('upkeep', () => hooks?.beforeStep?.(signal))].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [where.news(), cleared, call, await part('science_notice', () => science?.notice()), mended, losses?.told(), await part('arm_lines', () => armLines(call, [order, heard], signal)), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await part('research_job', () => researchDue?.()), call || !where.home || await fighter?.drops() ? undefined : await part('jam', () => jamLine?.().catch(() => undefined)), call || where.aboard ? undefined : await part('supply_watch', () => supplyLook?.()), call || where.aboard || await fighter?.drops() ? undefined : await part('drill', () => drillLine?.().catch(() => undefined)), await part('upkeep', () => hooks?.beforeStep?.(signal))].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
@@ -976,6 +978,9 @@ const DARK_TICKS = 5 * 3600;
 
 /** An attack on the screen: something bites this agent, or a fresh alert is on. */
 const attackOn = (c: Combat): boolean => !!attacker(c, false) || c.alerts.some((a) => a.type !== 'turret_fire' && c.tick - a.tick <= NEW_ALERT_TICKS);
+
+/** Before a step the research job runs this often while research runs and did not change, and this often while none does. */
+export const RESEARCH_MS = 3 * 60_000, IDLE_RESEARCH_MS = 60_000;
 
 /** An attack alert this near the body keeps the research duty's screens shut; far outposts are nearly always alerting. */
 const ALERT_TILES = 100;

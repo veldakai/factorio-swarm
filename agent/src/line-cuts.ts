@@ -22,7 +22,9 @@ import { recentTrouble } from './self-defence.ts';
 import { ToolRegistry, type ToolResult } from './tools.ts';
 
 /** One agent looks at most this often, and a known cut is looked at again this often: is it still one? */
-export const LOOK_MS = 60_000;
+export const LOOK_MS = 3 * 60_000;
+/** With a lost piece that nobody has looked at yet, this soon after the last look. */
+export const NEW_LOSS_MS = 60_000;
 /** A lost piece that cut nothing, a machine and a ghost looked at from there, and a cut that is left alone are looked at again after this. */
 export const AGAIN_MS = 10 * 60_000;
 /** A machine seen standing still this long ago is a reason to look (game ticks: 10 minutes). */
@@ -139,10 +141,11 @@ export function cutLook(o: CutLookOptions): { /** Between two steps, the hands f
   // also what the board counts as lone: a line cut at a bare place stops what stands elsewhere
   const due = (l: Marked, t: number) => !l.done && !!kindOf(l.name) && t - (l.cutAt ?? -Infinity) >= (l.cut && !l.leave ? LOOK_MS : AGAIN_MS);
   const step = async (): Promise<void> => {
-    if (now() - looked < LOOK_MS || now() - asked < ASK_MS || trouble()) return;
+    if (now() - looked < NEW_LOSS_MS || now() - asked < ASK_MS || trouble()) return;
     asked = now();
     const trip = trips, me = await o.hands.self();
-    const lost = await o.board.losses(o.agent, (b) => ({ due: b.list.some((l) => due(l, b.now)), behind: b.list.flatMap((l) => (l.cut && !l.done ? l.cut.spots.map(spotOf) : [])), base: [...b.anchors, ...(b.works ?? []), ...b.list].map(({ x, y }) => ({ x, y })) }), { read: true });
+    const lost = await o.board.losses(o.agent, (b) => ({ due: b.list.some((l) => due(l, b.now)), unseen: b.list.some((l: Marked) => due(l, b.now) && l.cutAt === undefined), behind: b.list.flatMap((l) => (l.cut && !l.done ? l.cut.spots.map(spotOf) : [])), base: [...b.anchors, ...(b.works ?? []), ...b.list].map(({ x, y }) => ({ x, y })) }), { read: true });
+    if (!lost.unseen && now() - looked < LOOK_MS) return;
     const starts = stillSeen(o.memory, me.tick).filter((m) => !rests(key(m)) && !lost.behind.some((p) => dist(p, m) < 1));
     if (me.opened !== 'none' || me.cursor) return;
     const combat = await o.hands.combat();

@@ -1,4 +1,5 @@
 // Unit: the fuel upkeep rung (estimate, trigger, caps, chest-first supply) and its place in the charter driver, with a fake clock and body.
+import { UPKEEP_STEP_MS } from '../../src/turn.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Memory } from '../../../rig/src/memory.ts';
@@ -296,10 +297,11 @@ test('driver: the model sees the upkeep line before its step, a span records it 
   assert.equal(d.spans.find((x) => x.name === 'charter')!.attributes['swarm.upkeep_rounds'], 1);
 });
 
-test('driver: only the first step of a task is a boundary', async () => {
+test('driver: only the first step of a task is a boundary, and within the task the upkeep runs every UPKEEP_STEP_MS', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
   const seen: (boolean | undefined)[] = [];
   const upkeep = { step: async (o?: { boundary?: boolean }) => { seen.push(o?.boundary); return undefined; }, rounds: () => 0, notes: () => 0 };
-  const d = driver(async (_g, _t, hooks) => { await hooks.beforeStep(); await hooks.beforeStep(); await hooks.beforeStep(); return done({ costUsd: 0 }); }, { upkeep });
+  const d = driver(async (_g, _t, hooks) => { const step = async (ms: number) => { t.mock.timers.tick(ms); await hooks.beforeStep(); }; await step(0); await step(UPKEEP_STEP_MS - 1); await step(1); await step(UPKEEP_STEP_MS); return done({ costUsd: 0 }); }, { upkeep });
   await d.run();
   assert.deepEqual(seen, [true, false, false]);
 });

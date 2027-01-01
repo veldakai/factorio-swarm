@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGAIN_MS, BACK_MS, drillDuty, JOB_MS, LOOK_MS, SAY_MS, TURNS, type Unfinished } from '../../src/drill-duty.ts';
+import { AGAIN_MS, BACK_MS, drillDuty, JOB_MS, LOOK_MS, OFFER_LOOK_MS, SAY_MS, TURNS, type Unfinished } from '../../src/drill-duty.ts';
 import { MS_PER_TILE, OFFER_MS } from '../../src/belt-duty.ts';
 import { Board } from '../../src/board.ts';
 import { dugAt, type DrillSeen } from '../../../rig/src/dry-drills.ts';
@@ -180,11 +180,11 @@ test('empty drills seen on Nauvis are no work on Vulcanus: no line, no job; and 
   assert.equal(await a.offer(), undefined);
   assert.equal(await r.agent('a1').job(), undefined);
   assert.equal(r.texts().length, said);
-  r.world.gone = false; r.pass(LOOK_MS);
+  r.world.gone = false; r.pass(OFFER_LOOK_MS);
   r.world.during = a.moved;
   await assert.rejects(a.offer(), /left for another surface/);
   r.world.during = undefined;
-  r.world.gone = true; r.pass(LOOK_MS);
+  r.world.gone = true; r.pass(OFFER_LOOK_MS);
   assert.equal(await a.offer(), undefined);
   assert.equal(r.texts().length, said);
   r.end();
@@ -308,4 +308,19 @@ test('a whole run: what the drills dig is kept in the memory of the run, and aft
   assert.deepEqual(looks.slice(0, 2), [{ on: 'nauvis', known: 0 }, { on: 'vulcanus', known: 0 }]);
   memory.moveTo('nauvis');
   assert.equal(dugAt(memory, { x: 4.5, y: 2 }), 'coal');
+});
+
+test('before a step an agent under an order looks for empty drills once in OFFER_LOOK_MS', async () => {
+  const r = rig(), a = r.agent('a1');
+  r.world.trouble = false;
+  await r.board.addPlan('human:pat', 'NOW: build a wall in the north');
+  r.world.gone = true; // nothing to find yet
+  await a.offer();
+  r.world.gone = false; r.pass(OFFER_LOOK_MS - 1);
+  await a.offer();
+  assert.equal(r.texts().length, 0);
+  r.pass(1);
+  await a.offer();
+  assert.equal(r.texts().length, 1);
+  r.end();
 });

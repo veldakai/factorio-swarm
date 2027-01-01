@@ -11,7 +11,7 @@ import type { CutRead, LineCut } from '../../../rig/src/line-cuts.ts';
 import { Board, type LossBook } from '../../src/board.ts';
 import { gapsTaken, ghostSweep, takeGap } from '../../src/ghost-sweep.ts';
 import { cutLine, cutLines, LINE_CHARS } from '../../src/cut-line.ts';
-import { AGAIN_MS, cutBehind, cutLook, LOOK_MS, namesCuts, noteCuts, pieces, stillSeen, type CutHands } from '../../src/line-cuts.ts';
+import { AGAIN_MS, cutBehind, cutLook, LOOK_MS, namesCuts, NEW_LOSS_MS, noteCuts, pieces, stillSeen, type CutHands } from '../../src/line-cuts.ts';
 import { claimGroup, JOB_TURNS, KEEP_MS, lossTracker, MAX_KEPT, noteLosses, noteRefusals, planOf, rebuildText, REST_MS, trimLosses, type Crew, type Cut, type Loss } from '../../src/losses.ts';
 import { callFor, CALL_QUIET_MS, PRESS_MS } from '../../src/losses-line.ts';
 import { judgePlaces, type Marked, type Nest } from '../../src/losses-nests.ts';
@@ -188,6 +188,18 @@ test('nobody looks without a reason; a loss is one, and one agent of the team lo
   assert.deepEqual([kit.looks.length, mira.looks.length], [1, 1]);
   assert.equal(said(s).length, 1);
   assert.deepEqual([...kit.errors, ...mira.errors], []);
+  s.end();
+});
+
+test('a lost piece nobody has looked at brings the next look forward', async () => {
+  const s = setup(), kit = looker(s, 'kit', () => []);
+  await s.lose(lost('pipe-to-ground', -170.5, 150.5));
+  await kit.step();
+  await s.lose(lost('pipe-to-ground', -168.5, 150.5));
+  s.clock.t += NEW_LOSS_MS - 1; await kit.step();
+  assert.equal(kit.looks.length, 1);
+  s.clock.t += 10_000; await kit.step();
+  assert.equal(kit.looks.length, 2);
   s.end();
 });
 

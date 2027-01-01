@@ -541,7 +541,7 @@ The know-how, written for the model.
 | System prompt | Operator prompt, then a catalogue (one line per playbook that is available and not already loaded; left out when none), then each loaded playbook, sorted by name. The same set gives the same bytes, so the prompt-cache prefix holds between runs |
 | Trace | The `task` span records `swarm.playbooks`, a list of `name@version#hash` (empty when none). The hash tells apart two edits that kept the same version |
 
-A file that fails to parse is skipped in the catalogue with one `warning:` line on stderr; naming it with `--playbook` still fails with the one-line error. The system prompt holds the charter stage's own list, which replaces `--playbook` (a stage without a list gets those from `--playbook`), and, for the combat role holder, `combat`; the model opens any other with `open_playbook`.
+A file that fails to parse is skipped in the catalogue with one `warning:` line on stderr; naming it with `--playbook` still fails with the one-line error. The system prompt holds the charter stage's own list, which replaces `--playbook` (a stage without a list gets those from `--playbook`), but never `combat`: the system prompt is cached as one block and is the same for the whole team. The combat playbook (charter's or role holder's) stands at the head of the task's first message. The model opens any other with `open_playbook`.
 
 ## Rulebook
 

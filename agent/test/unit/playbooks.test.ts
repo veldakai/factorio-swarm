@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { composeSystem, listPlaybooks, loadPlaybook, playbookId, playbookPath, PLAYBOOKS_DIR } from '../../src/playbooks.ts';
+import { composeSystem, listPlaybooks, loadPlaybook, playbookId, playbookPath, PLAYBOOKS_DIR, roleText } from '../../src/playbooks.ts';
 import { parseRunArgs } from '../../src/args.ts';
 import { executeRun } from '../../src/run.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
@@ -257,4 +257,13 @@ test('a name that exists twice is refused, also where broken files are only warn
     assert.throws(() => loadPlaybook('a', dir), /^Error: playbook "a": two files, /);
     assert.throws(() => listPlaybooks(dir, () => {}), /playbook "a": two files/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an agent with the combat role shares the whole system prompt; its role playbook comes after it', () => {
+  const all = listPlaybooks(PLAYBOOKS_DIR), shared = all.filter((p) => p.name !== 'combat').slice(0, 2), combat = loadPlaybook('combat', PLAYBOOKS_DIR);
+  const other = composeSystem('BASE', shared, all.filter((p) => p.name !== 'combat'));
+  const holder = composeSystem('BASE', [...shared, combat], all);
+  assert.equal(holder, other);
+  assert.match(roleText([...shared, combat]), /^# Playbook: combat /);
+  assert.equal(roleText(shared), '');
 });

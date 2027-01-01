@@ -665,6 +665,8 @@ export function researchDuty(o: DutyOptions) {
   return {
     /** The state line, or undefined when it cannot be read. */
     line: async (): Promise<string | undefined> => { const c = await glance(); return c === undefined ? undefined : researchState(c, queueOf(c)); },
+    /** The name of the current research as last glanced at; null: none; undefined: not to be read. */
+    current: async (): Promise<string | null | undefined> => { const c = await glance(); return c && c.name; },
     /** The job's text when it is this agent's to do now, else undefined. */
     job: async (): Promise<string | undefined> => {
       if (busy || o.trouble?.()) return undefined;
