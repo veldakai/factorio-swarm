@@ -105,8 +105,8 @@ layout; re-check every number):
 | solar-panel, accumulator (cold start) | 8, 10 |
 | asteroid-collector, crusher | 0, all ingredients carried |
 
-- Carried at departure: rocket about 3000, railgun-ammo 900 or more, firearm-magazine
-  (uranium) 1300, ice 2000 to 3000, uranium-fuel-cell 30, calcite 200, carbon 150, iron-ore 150
+- Carried at departure: rocket about 3000, railgun-ammo 900 or more, uranium-rounds-magazine
+  1300, ice 2000 to 3000, uranium-fuel-cell 30, calcite 200, carbon 150, iron-ore 150
   (no crusher aboard: without these two, advanced fuel and oxidizer stop and the ship is lost),
   repair-pack 300. Used on the leg: about 1550 rockets, 540 railgun rounds, 730 magazines.
 - Targets, on every turret, ignoring the rest: guns medium and small, rocket turrets big only,
