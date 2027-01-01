@@ -167,6 +167,17 @@ The first departure came 66 minutes after the build, with 300 magazines sent up 
 | "Time passed" starts with the plan or the switch to automatic | a ship that stood paused over Nauvis for hours would wait the whole time again. So `platform_go`, called over Nauvis, puts a stop by the clock last: once checked, the ship leaves at once |
 | Paused for hours | the assembler goes on, about 13 magazines a minute, until the hub is full |
 
+## A stalled ship
+
+A ship that stays at a stop with an unmet condition for 10 minutes (or the stop's own time, if longer) is told once to its
+captain, the agent that last set its stops, by a board message from `ship-watch`:
+
+> Ship Pelican stalled: over nauvis for 12 min, unmet at the last look (14:03 UTC): all requests satisfied: low-density-structure 0 of 200. Look with ship_status; if nobody can meet it, change the wait.
+
+It repeats only when other conditions are unmet. Nothing looks at ships by itself: the rule judges what `platform_go` and
+`ship_status` saw, and any agent's next successful call raises what is due. So the time counts from the first such look, and a
+ship nobody looked at is not reported. Code: [ship-stall.ts](../agent/src/ship-stall.ts).
+
 ## Measured
 
 Five round trips of the ship as it is above (429 tiles, built by the hub from ghosts, spares aboard, 126 t with an empty hub),

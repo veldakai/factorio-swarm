@@ -7,6 +7,7 @@ import { powerHands } from './hands-guard.ts';
 import { markShip, readLaunches } from './launch-record.ts';
 import { nestTeam } from './losses-nests.ts';
 import type { Board } from './board.ts';
+import type { Sighting } from './ship-stall.ts';
 
 /** The team's one line on a schedule that replace_schedule wrote over. What went comes first: the board cuts a long line. */
 const replacedLine = (who: string, ship: string, t: { stops: string[]; lost: string[] }, ok: boolean): string =>
@@ -45,6 +46,14 @@ export function stopRows(v: unknown): { stops: Stop[] } | { error: string } {
     stops.push({ planet: e.planet, ...(wait_seconds !== undefined ? { wait_seconds } : {}), ...(item ? { item, count } : {}), ...(given(e.until) ? { requests: true } : {}) });
   }
   return { stops };
+}
+
+/** Keeps what this look saw of the ship for the stall rule (ship-stall.ts); captain: this call set its stops. Returns what could not be kept. */
+async function sawShip(h: Parameters<Tool['run']>[0], r: Sighting, setStops = false): Promise<string | undefined> {
+  const team = h.looks.memory && nestTeam(h.looks.memory), board = team?.board as Partial<Board> | undefined;
+  if (!team || !board?.shipSeen) return undefined;
+  try { await board.shipSeen(r, setStops ? team.agent : undefined); return undefined; }
+  catch (e) { return `this look was not kept for the stalled-ship message (${(e as Error).message})`; }
 }
 
 export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo): Tool => ({
@@ -112,6 +121,9 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
         try { await board.untuneShip(r.platform); }
         catch (e) { r.note = [r.note, `the mark of the ship_wait change could not be cleared (${(e as Error).message}): call again with replace_schedule true when stops are refused`].filter(Boolean).join('. '); }
       }
+      const setStops = read.stops.length > 0 && String(i.dry_run) !== 'true' && String(i.hold) !== 'true' && (r.ok || /The plan is set/.test(r.reason ?? ''));
+      const unkept = await sawShip(h, r, setStops);
+      if (unkept) r.note = [r.note, unkept].filter(Boolean).join('. ');
       const taken = r.replaced;
       delete r.replaced;
       const team = h.looks.memory && nestTeam(h.looks.memory);
@@ -165,7 +177,8 @@ export const shipStatusTool = (watch: Tool['watch'], go: typeof platformGo = pla
           await hands.closeMap();
         }
       }
-      return { ok: r.ok, platform: r.platform, line: r.line, ledger: r.ledger, ...(r.reason ? { reason: r.reason } : {}), ...(r.warning ? { warning: r.warning } : {}), ...(r.next ? { next: r.next } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}) } as unknown as ToolResult;
+      const unkept = await sawShip(h, r), warning = [r.warning, unkept].filter(Boolean).join('. ');
+      return { ok: r.ok, platform: r.platform, line: r.line, ledger: r.ledger, ...(r.reason ? { reason: r.reason } : {}), ...(warning ? { warning } : {}), ...(r.next ? { next: r.next } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}) } as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);
     }
