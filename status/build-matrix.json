@@ -5574,9 +5574,11 @@
         {
           "id": "skills-layout",
           "title": "Playbooks loaded by planet, stage and role: small core, planet book by code, index, the rest on demand",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "fix: eval ab refuses charters with own playbooks; correct precedence texts"
+          "note": "fix: eval ab refuses charters with own playbooks; correct precedence texts",
+          "loadable": true,
+          "loadableAt": "230efd512ef4b5efb15fe4b24ff38b6a91586114"
         },
         {
           "id": "skills-content",
