@@ -479,7 +479,7 @@ test('an end within reach of a nest: the nearest tile out of reach, when one lie
     const r = await w.lay({ dryRun: true });
     assert.ok(!r.ok && /lies \d+ tiles from the nest/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
     if (found) assert.match(r.next!, /^call long_belt with to_x \d+, to_y \d+: \d+ tiles off, out of reach/);
-    else assert.match(r.reason, /no tile within 20 of it with a way was found/);
+    else assert.match(r.reason, /a way was found to none of the nearest tried within 20 of it/);
   }
 });
 

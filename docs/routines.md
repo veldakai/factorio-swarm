@@ -3546,8 +3546,9 @@ robots build them; the character stays where it is, anywhere on the planet. Code
 | another building or ghost in the way | no pole reaches a machine; gun turrets stay empty: robots do not load them |
 
 A refused list of which nothing stands (no mining drill or offshore pump in it) is looked at once more, wider: the answer
-names the nearest shift of up to 20 tiles, within what the map shows, at which every footprint is free and in a working
-square, or says there is none. Standing ghosts elsewhere are not checked; the dry run of the new place does that.
+names the nearest shift of up to 20 tiles, within what the zoomed-in map shows, at which every footprint is free and in a
+working square, only when a read there also finds robots, no worm or nest in reach, no ghost, no guarded ground and no
+teammate's claim. Otherwise no shift is said.
 
 | Measured | Result |
 | --- | --- |

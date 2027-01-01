@@ -32,7 +32,8 @@ const LIST = 12;
 
 export type RobotEntry = { name: string; x: number; y: number; direction?: string; recipe?: string };
 export type RobotBuildOptions = { entities: RobotEntry[]; dryRun?: boolean; /** For tests. */ watchSeconds?: number; /** How near the body an attack ends the call, in tiles; default BODY_TILES. */ alertTiles?: number;
-  /** Told of every ghost right before the first is drawn: the team leaves them to the robots. */ drawing?: (ghosts: Spot[]) => Promise<void> };
+  /** Told of every ghost right before the first is drawn: the team leaves them to the robots. */ drawing?: (ghosts: Spot[]) => Promise<void>;
+  /** Whether a teammate claims ground under any of these; without a team board nothing is claimed. */ claimed?: (things: Spot[]) => Promise<boolean> };
 export type RobotBuildHands = ViewHands & Pick<Player, 'type'> & { looks: Pick<Looks, 'map'> };
 export type RobotBuildResult = ViewResult & {
   line?: string; finished?: boolean; placed?: Record<string, number>; stands?: Record<string, number>; seconds?: number;
@@ -160,8 +161,21 @@ export function outOfReach(parts: Pick<Part, 'name' | 'x' | 'y'>[], r: Pick<Reac
 
 /** A refused list is looked for this far off, each way. */
 export const NEAR = 20;
+/** Worms and spawners that reach one of these places. */
+const reaching = (parts: Pos[], foes: Foe[]) => {
+  const away = (f: Foe) => Math.min(...parts.map((p) => dist(p, f)));
+  return { away, worms: foes.filter((f) => f.worm && away(f) <= (f.range ?? 0)), nests: foes.filter((f) => !f.worm && away(f) <= NEST_TILES) };
+};
+const working = (q: Port) => !!q.on && q.net !== undefined;
+
+/** Whether the read made at a shifted place allows naming it: robots for each thing, no worm or nest in reach, no ghost. */
+const clear = (parts: Pos[], r: Reach): boolean => {
+  const { worms, nests } = reaching(parts, r.foes);
+  return !r.platform && !worms.length && !nests.length && parts.every((p, i) => !r.spots[i]?.ghost && r.ports.some((q) => working(q) && covers(q, p) && r.nets.some((n) => n.id === q.net && n.all > 0)));
+};
+
 /** The nearest shift by whole tiles at which every footprint lies on free ground of the land read and inside a working square. */
-export function nearestFit(parts: Pick<Part, 'name' | 'x' | 'y' | 'box'>[], g: Ground, r: Pick<Reach, 'ports' | 'nets'>): Pos | undefined {
+export function nearestFit(parts: Pick<Part, 'name' | 'x' | 'y' | 'box'>[], g: Ground, r: Pick<Reach, 'ports'>): Pos | undefined {
   const shifts: Pos[] = [];
   for (let y = -NEAR; y <= NEAR; y++) for (let x = -NEAR; x <= NEAR; x++) if (x || y) shifts.push({ x, y });
   shifts.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
@@ -169,7 +183,7 @@ export function nearestFit(parts: Pick<Part, 'name' | 'x' | 'y' | 'box'>[], g: G
     for (let y = Math.floor(b.left_top.y + 0.01) + s.y; y < b.right_bottom.y - 0.01 + s.y; y++) for (let x = Math.floor(b.left_top.x + 0.01) + s.x; x < b.right_bottom.x - 0.01 + s.x; x++) if (cellAt(g, { x, y }) & TAKEN) return false;
     return true;
   };
-  return shifts.find((s) => parts.every((p) => free(p.box, s)) && !outOfReach(parts.map((p) => ({ name: p.name, x: p.x + s.x, y: p.y + s.y })), r));
+  return shifts.find((s) => parts.every((p) => free(p.box, s)) && parts.every((p) => r.ports.some((q) => working(q) && covers(q, { x: p.x + s.x, y: p.y + s.y }))));
 }
 
 export type Check = { stop: string[]; notes: string[]; todo: Part[]; /** Items the networks have too few of. */ lack: Record<string, number>; trees: Set<Part> };
@@ -210,8 +224,7 @@ export function check(parts: Part[], sites: Site[], r: Reach, view: Pick<RobotVi
   if (dark.length) notes.push(`no power: no pole reaches ${dark.slice(0, 3).map(spot).join('; ')}${dark.length > 3 ? ` and ${dark.length - 3} more` : ''}. Add poles to the list and call again`);
   notes.push(...poleGaps([...parts.filter((p) => p.proto.supplyArea && p.proto.wireReach).map((p) => ({ position: { x: p.x, y: p.y }, wire: p.proto.wireReach! })),
     ...r.poles.filter((q) => !parts.some((p) => dist(p, q) < 0.5)).map((q) => ({ position: { x: q.x, y: q.y }, wire: q.wire, standing: true }))]));
-  const away = (f: Foe) => Math.min(...parts.map((p) => dist(p, f)));
-  const worms = r.foes.filter((f) => f.worm && away(f) <= (f.range ?? 0)), nests = r.foes.filter((f) => !f.worm && away(f) <= NEST_TILES);
+  const { away, worms, nests } = reaching(parts, r.foes);
   if (worms.length + nests.length) {
     const byDistance = (l: Foe[]) => [...l].sort((a, b) => away(a) - away(b)), first = byDistance([...worms, ...nests])[0]!, worm = byDistance(worms)[0];
     const shoots = !worm ? '' : worm === first ? `; it shoots ${worm.range} tiles far` : `; the nearest worm, a ${worm.name}, is ${Math.round(away(worm))} tiles from it and shoots ${worm.range} tiles far`;
@@ -264,26 +277,31 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
     return parts;
   };
 
-  /** For a refused list of which nothing stands: one more look, wider, at where the same shapes fit. Empty: nothing to say. */
+  /** For a refused list of which nothing stands: one more look, wider, for a shift of the same shapes, named only after the place
+   *  there was read too. Empty: no shift is said. */
   const elsewhere = async (parts: Part[], sites: Site[], r: Reach): Promise<string> => {
     // what stands already would be left behind, and a drill or pump needs what lies under it
-    if (sites.some((s) => s.there) || r.spots.some((s) => s.ghost?.same || s.kind === 'mining-drill' || s.kind === 'offshore-pump')) return '';
+    if (!r.ports.some(working) || sites.some((s) => s.there) || r.spots.some((s) => s.ghost?.same || s.kind === 'mining-drill' || s.kind === 'offshore-pump')) return '';
+    const failed = (why: string): string => { res.notes = [...(res.notes ?? []), `the wider look failed: ${why}`]; return ''; };
     try {
       const u = union(parts.map((p) => p.box));
       const wide = { left_top: { x: Math.floor(u.left_top.x) - NEAR, y: Math.floor(u.left_top.y) - NEAR }, right_bottom: { x: Math.ceil(u.right_bottom.x) + NEAR, y: Math.ceil(u.right_bottom.y) + NEAR } };
       const m = await h.looks.map(wide, { refresh: true, keepOpen: true });
-      if (!m.ok) return `. No other place was looked for: ${m.reason}`;
+      if (!m.ok) return failed(m.reason);
+      if ((await h.view()).render_mode !== 'chart_zoomed_in') return '';
       // only what the map picture shows
       const seen = (m.value as { rect?: Box } | undefined)?.rect ?? wide;
       const box = { left_top: { x: Math.max(wide.left_top.x, Math.ceil(seen.left_top.x)), y: Math.max(wide.left_top.y, Math.ceil(seen.left_top.y)) }, right_bottom: { x: Math.min(wide.right_bottom.x, Math.floor(seen.right_bottom.x)), y: Math.min(wide.right_bottom.y, Math.floor(seen.right_bottom.y)) } };
       const land = await readTiles(h, box);
-      if (!land.ok) return `. No other place was looked for: ${land.reason}`;
+      if (!land.ok) return failed(land.reason);
       const s = nearestFit(parts, land.ground, r);
-      if (!s) return `. No shift of up to ${NEAR} tiles in sight fits the whole list: choose a place farther off`;
-      return `. The whole list fits shifted by x ${s.x}, y ${s.y} (the nearest such place in sight; ${spot({ name: parts[0]!.name, x: parts[0]!.x + s.x, y: parts[0]!.y + s.y })} then)`;
+      if (!s) return '';
+      const moved = parts.map((p) => ({ ...p, x: p.x + s.x, y: p.y + s.y, box: { left_top: { x: p.box.left_top.x + s.x, y: p.box.left_top.y + s.y }, right_bottom: { x: p.box.right_bottom.x + s.x, y: p.box.right_bottom.y + s.y } } }));
+      if (!clear(moved, await readReach(h, moved)) || (await guardedPlaces(h.bridge, h.name, moved.map((p) => ({ ...p, position: { x: p.x, y: p.y } })))).some(Boolean) || await o.claimed?.(moved.map(({ name, x, y }) => ({ name, x, y })))) return '';
+      return `. The whole list fits shifted by x ${s.x}, y ${s.y} (the nearest such place in sight; ${spot(moved[0]!)} then)`;
     } catch (e) {
       if (e instanceof Cancelled) throw e;
-      return `. No other place was looked for: ${e instanceof Error ? e.message : String(e)}`;
+      return failed(e instanceof Error ? e.message : String(e));
     }
   };
 

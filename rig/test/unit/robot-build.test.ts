@@ -104,9 +104,9 @@ test('the read of the networks never asks get_supply_counts, which drops the cli
 });
 
 /** A game with a roboport at 0, 0, whose robots build a ghost some reads after it was drawn. The map's middle is the plan's. */
-function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown[]; nets?: Reach['nets']; chests?: object[]; health?: number; fails?: string; water?: { x: number; y: number }[] } ) {
+function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown[]; nets?: Reach['nets']; chests?: object[]; health?: number; fails?: string; water?: { x: number; y: number }[]; /** The read of a place differs by where it is. */ there?: (list: { x: number; y: number }[]) => Partial<Reach>; /** The wider look stays zoomed out. */ zoomedOut?: boolean } ) {
   const state = { mode: 1, ghost: null as string | null, handDir: o.dir ?? 0, sent: [] as string[] };
-  let at = { x: 0, y: 0 }, middle = { x: 0, y: 0 };
+  let at = { x: 0, y: 0 }, middle = { x: 0, y: 0 }, looks = 0;
   const things: { name: string; x: number; y: number; dir: number; ghost: boolean; age: number }[] = [];
   const reply = (code: string, a: { list?: { name: string; x: number; y: number }[] }): unknown => {
     if (o.fails && code.includes(o.fails)) throw new Error('lost');
@@ -118,7 +118,7 @@ function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown
       const max = (argsOf(code) as { max_chests: number }).max_chests, all = o.chests ?? [];
       return { ports: [], chests: all.slice(0, max), networks: [], omitted: { ports: 0, chests: Math.max(0, all.length - max) } };
     }
-    if (code.includes('A.foes')) return { ...reach(a.list!.map((l) => part(l.name, l.x, l.y))), ...(o.ports ? { ports: o.ports } : {}), ...(o.nets ? { nets: o.nets } : {}), spots: a.list!.map((l) => ({ electric: false, kind: 'x', charted: true, ghost: things.find((t) => t.ghost && t.x === l.x && t.y === l.y) && { name: l.name, dir: 0, same: true } })) };
+    if (code.includes('A.foes')) return { ...reach(a.list!.map((l) => part(l.name, l.x, l.y))), ...(o.ports ? { ports: o.ports } : {}), ...(o.nets ? { nets: o.nets } : {}), spots: a.list!.map((l) => ({ electric: false, kind: 'x', charted: true, ghost: things.find((t) => t.ghost && t.x === l.x && t.y === l.y) && { name: l.name, dir: 0, same: true } })), ...o.there?.(a.list!) };
     if (code.includes('ghost = ghost, dir')) return a.list!.map((l) => { const t = things.find((x) => x.name === l.name && x.x === l.x && x.y === l.y); if (t && o.builds !== false && ++t.age > 6) t.ghost = false; return t ? { name: t.name, ghost: t.ghost, dir: t.dir } : false; });
     const wet = (x: number, y: number) => (o.water ?? []).some((w) => w.x === x && w.y === y);
     if (code.includes('string.format')) { const q = argsOf(code) as unknown as { x: number; y: number; w: number; h: number }; return Array.from({ length: q.h }, (_, j) => Array.from({ length: q.w }, (_, i) => (wet(q.x + i, q.y + j) ? '1' : '0')).join('')); }
@@ -132,8 +132,8 @@ function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown
     openMap: async () => { state.mode = 3; return { ok: true }; },
     closeMap: async () => { state.mode = 1; state.sent.push('close'); return { ok: true }; },
     releaseAll: async () => {},
-    looks: { map: async (b: { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }) => { state.mode = 3; middle = { x: (b.left_top.x + b.right_bottom.x) / 2, y: (b.left_top.y + b.right_bottom.y) / 2 }; return { ok: true }; } },
-    view: async () => ({ position: middle, zoom: 1, render_mode: state.mode === 1 ? 'game' : 'chart_zoomed_in', density: 2 }),
+    looks: { map: async (b: { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }) => { state.mode = o.zoomedOut && looks++ ? 2 : 3; middle = { x: (b.left_top.x + b.right_bottom.x) / 2, y: (b.left_top.y + b.right_bottom.y) / 2 }; return { ok: true }; } },
+    view: async () => ({ position: middle, zoom: 1, render_mode: state.mode === 1 ? 'game' : state.mode === 2 ? 'chart' : 'chart_zoomed_in', density: 2 }),
     toScreen: (p: { x: number; y: number }) => ({ x: 640 + (p.x - middle.x) * 16, y: 340 + (p.y - middle.y) * 16 }),
     moveMouse: async (p: { x: number; y: number }) => { at = p; }, seq: async () => {}, type: async () => {},
     tap: async (k: string) => { if (k === 'open-character-gui') state.ghost = o.hand; if (k === 'clear-cursor') state.ghost = null; if (k === 'rotate') state.handDir = (state.handDir + 4) % 16; },
@@ -215,4 +215,33 @@ test('a refused list on water names the shift where all of it fits', async () =>
   assert.equal(r.ok, false);
   assert.match(r.reason!, /^nothing was drawn: transport-belt at 11\.5, 0\.5: water there\. The whole list fits shifted by x 0, y -1 .*transport-belt at 10\.5, -0\.5 then/);
   assert.equal(f.things.length, 0);
+});
+
+test('a list wholly outside robot reach says that, and nothing about a shift', async () => {
+  const f = fake({ hand: 'transport-belt', ports: [{ ...PORT, x: 200 }], nets: [] });
+  const r = await robotBuild(f.h, { entities: BELTS, dryRun: true });
+  assert.match(r.reason!, /3 of 3 places lie outside every construction square/);
+  assert.doesNotMatch(r.reason!, /shift/i);
+});
+
+test('a shift is not named when the read there finds no robots, a nest, a worm or a ghost, or a teammate claims it', async () => {
+  const shifted = (l: { y: number }[]) => l[0]!.y < 0;
+  const refused = async (there: Partial<Reach>, claimed = false) => {
+    const f = fake({ hand: 'transport-belt', water: [{ x: 11, y: 0 }], there: (l) => (shifted(l) ? there : {}) });
+    const r = await robotBuild(f.h, { entities: BELTS, dryRun: true, claimed: async (l) => claimed && shifted(l) });
+    assert.match(r.reason!, /water there/);
+    return /shift/i.test(r.reason!);
+  };
+  assert.equal(await refused({}), true);
+  assert.equal(await refused({ nets: [{ id: 1, free: 0, all: 0, supply: {} }] }), false);
+  assert.equal(await refused({ foes: [{ name: 'biter-spawner', x: 20, y: 0, worm: false }] }), false);
+  assert.equal(await refused({ foes: [{ name: 'big-worm-turret', x: 40, y: 0, worm: true, range: 38 }] }), false);
+  assert.equal(await refused({ spots: BELTS.map(() => ({ electric: false, kind: 'x', charted: true, ghost: { name: 'radar', dir: 0, same: false } })) }), false);
+  assert.equal(await refused({}, true), false);
+});
+
+test('a wider look that stays zoomed out names no shift', async () => {
+  const f = fake({ hand: 'transport-belt', water: [{ x: 11, y: 0 }], zoomedOut: true });
+  const r = await robotBuild(f.h, { entities: BELTS, dryRun: true });
+  assert.match(r.reason!, /water there$/);
 });

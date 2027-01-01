@@ -678,7 +678,7 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
           const inReach = endInReach(all.nests, A, B);
           if (!inReach || inReach.reason !== p.reason) return fail(p.reason);
           const what = key(inReach.at) === key(A) ? 'first' as const : 'last' as const, found = await nearestEnd(ask, all, what, 1, planned), word = what === 'first' ? 'from' : 'to';
-          return found ? fail(p.reason, `call long_belt with ${word}_x ${found.to.x}, ${word}_y ${found.to.y}: ${found.tiles} tiles off, out of reach, and a way was planned to it`) : fail(`${p.reason} (no tile within ${END_NEAR} of it with a way was found)`);
+          return found ? fail(p.reason, `call long_belt with ${word}_x ${found.to.x}, ${word}_y ${found.to.y}: ${found.tiles} tiles off, out of reach, and a way was planned to it`) : fail(`${p.reason} (a way was found to none of the nearest tried within ${END_NEAR} of it)`);
         }
         const off = await planned(offSteps(ask, land!)), gets = p.gets ?? far.at;
         let nearer: string | undefined; // the same call to the tile the way gets to, when that has a way

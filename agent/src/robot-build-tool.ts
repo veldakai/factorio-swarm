@@ -2,7 +2,7 @@
 // build (rig/src/routines/robot-build.ts). The team leaves those ghosts to the robots (robots-wait.ts).
 import { robotBuild, ROBOT_BUILD, ROBOT_BUILD_SECONDS, type RobotBuildHands, type RobotEntry } from '../../rig/src/routines/robot-build.ts';
 import { MAX_ENTRIES } from '../../rig/src/routines/build-plan.ts';
-import { powerHands, sizeOf } from './hands-guard.ts';
+import { powerHands, sizeOf, type GuardedHands } from './hands-guard.ts';
 import { rawEntries } from './inserter-plan.ts';
 import { drawnForRobots } from './robots-wait.ts';
 import { blindChestLine } from './blind-chest.ts';
@@ -23,6 +23,9 @@ export function robotRows(given: unknown): { rows: RobotEntry[] } | { reason: st
   const raw = rawEntries(rows);
   return 'reason' in raw ? { reason: raw.reason.replace(/^not built/, 'nothing was drawn') } : { rows: raw.entries };
 }
+
+/** The ground of a thing, for the team's claims. */
+const ground = (e: { name: string; x: number; y: number }) => { const half = sizeOf(e.name) / 2 + 0.5; return { x1: e.x - half, y1: e.y - half, x2: e.x + half, y2: e.y + half }; };
 
 export const robotBuildTool = (watch: Tool['watch'], build: typeof robotBuild = robotBuild): Tool => ({
   name: 'robot_build',
@@ -52,16 +55,18 @@ export const robotBuildTool = (watch: Tool['watch'], build: typeof robotBuild = 
     },
   },
   routine: { name: ROBOT_BUILD.name, version: ROBOT_BUILD.version },
-  effect: { cells: (i) => { const r = robotRows(i.entities); return 'reason' in r ? [] : r.rows.map((e) => { const half = sizeOf(e.name) / 2 + 0.5; return { x1: e.x - half, y1: e.y - half, x2: e.x + half, y2: e.y + half }; }); } },
+  effect: { cells: (i) => { const r = robotRows(i.entities); return 'reason' in r ? [] : r.rows.map(ground); } },
   watch,
   deadlineSeconds: () => ROBOT_BUILD_SECONDS + 10,
   async run(h, i): Promise<ToolResult> {
     const read = robotRows(i.entities);
     if ('reason' in read) return { ok: false, reason: read.reason };
     const dry = i.dry_run === true || String(i.dry_run) === 'true';
+    const { claimOn } = h as Partial<GuardedHands>; // a run without a board has none
     try {
       const { built, ...r } = await build(Object.assign(powerHands(h), { looks: h.looks }) as unknown as RobotBuildHands, {
         entities: read.rows, dryRun: dry, drawing: (ghosts) => drawnForRobots(h.looks, ghosts),
+        ...(claimOn ? { claimed: async (l) => !!(await claimOn(l.map(ground))) } : {}),
       });
       if (built?.length) try { // like build_plan: the agent knows what was built for it
         const clock = { tick: (await h.self()).tick, wall: Date.now() };

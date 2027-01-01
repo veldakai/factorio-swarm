@@ -63,3 +63,11 @@ test('behind the board and the guard: a claim there refuses it; else the routine
     assert.deepEqual([typeof h.looks.map, h.name, typeof h.bridge.raw, typeof h.window.pxPerPt], ['function', 't', 'function', 'number']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the routine can ask the team board whether ground it was not called for is claimed', async () => {
+  const s = spy(), asked: unknown[] = [];
+  const claimOn = async (rects: unknown) => { asked.push(rects); return { reason: 'claimed' }; };
+  await s.tool.run({ claimOn, looks: { changed: () => {} } } as never, input);
+  assert.equal(await s.got[0]!.o.claimed([ROW]), true);
+  assert.equal(asked.length, 1);
+});
