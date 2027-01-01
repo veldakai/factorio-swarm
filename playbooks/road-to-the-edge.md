@@ -70,15 +70,19 @@ A belt with gears on one lane and copper plates on the other passes the row; eac
 that belt and one out to a pack belt that ends at the labs. Labs pass packs on by inserters from lab to lab.
 
 ## The last stretch
+Packs, short names: base = automation, logistic, chemical, space. inner = metallurgic,
+agricultural, electromagnetic.
+
 | Technology, in order | Units | Needs |
 |-|-|-|
-| rocket-turret | 1000 | carbon-fiber (Gleba), rocketry, stronger-explosives-2; military and agricultural packs |
-| advanced-asteroid-processing | 2000 | purple, yellow, space and agricultural packs |
-| planet-discovery-aquilo | 3000 | the two above, asteroid-reprocessing, heating-tower; metallurgic, agricultural and electromagnetic packs |
+| rocket-turret | 1000 | carbon-fiber (Gleba), rocketry, stronger-explosives-2; packs: base, military, agricultural |
+| advanced-asteroid-processing | 2000 | packs: base, production, utility, agricultural |
+| planet-discovery-aquilo | 3000 | the two above, asteroid-reprocessing, heating-tower, electromagnetic-science-pack; packs: base, production, utility, inner |
 | lithium-processing, cryogenic-plant, cryogenic-science-pack | by doing | on Aquilo (aquilo-base) |
-| quantum-processor | 500 | cryogenic packs |
-| railgun, fusion-reactor | 2000 each | every planet's pack |
-| stellar-discovery-solar-system-edge | 1000 | both of the above |
+| quantum-processor | 500 | packs: base, production, utility, inner, cryogenic |
+| railgun | 2000 | packs: base, military, utility, inner, cryogenic |
+| fusion-reactor | 2000 | packs: base, production, utility, inner, cryogenic |
+| stellar-discovery-solar-system-edge | 1000 | railgun and fusion-reactor; packs: base, production, utility, inner, cryogenic |
 
 Promethium is not needed. About 5500 cryogenic packs; the limit is shipping packs, not labs.
 Then one ship flies Aquilo to the edge (100000 km) and the map is won. Railgun turrets are made
@@ -102,8 +106,11 @@ layout; re-check every number):
 | asteroid-collector, crusher | 0, all ingredients carried |
 
 - Carried at departure: rocket about 3000, railgun-ammo 900 or more, firearm-magazine
-  (uranium) 1300, ice 2000 to 3000, uranium-fuel-cell 30, calcite 200, repair-pack 300. Used
-  on the leg: about 1550 rockets, 540 railgun rounds, 730 magazines.
+  (uranium) 1300, ice 2000 to 3000, uranium-fuel-cell 30, calcite 200, carbon 150, iron-ore 150
+  (no crusher aboard: without these two, advanced fuel and oxidizer stop and the ship is lost),
+  repair-pack 300. Used on the leg: about 1550 rockets, 540 railgun rounds, 730 magazines.
 - Targets, on every turret, ignoring the rest: guns medium and small, rocket turrets big only,
-  railguns huge and big. A turret rebuilt from a ghost has none.
-- Fly it first on a lab copy; the earlier ships were lost for lack of supply.
+  railguns huge and big. A turret rebuilt from a ghost has none. If the tool `turret_targets` is in your tool list, use
+  it; if not, tell the lead before the flight.
+- `platform_go` refuses the edge leg when a gate is short, and the refusal names what is missing:
+  fix that, never ask to fly anyway. The earlier ships were lost for lack of supply.

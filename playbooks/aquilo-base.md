@@ -24,8 +24,9 @@ Flight: ship-flight. Road after it: road-to-the-edge.
 | chemical-plant, recycler, roboport | 6, 4, 6 |
 | construction-robot, logistic-robot | 100, 20 |
 | solar-panel, accumulator | 54, 7 |
+| substation (count untried) | 20 |
 | storage-chest, requester-chest, passive-provider-chest | 10, 10, 4 |
-| inserter, fast-inserter, long-handed-inserter | 12, 10, 2 |
+| fast-inserter, long-handed-inserter | 22, 2 |
 | ice, rocket-fuel, solid-fuel | 350, 360, 20 |
 
 Also a few pumpjack, burner-inserter, stone-furnace, assembling-machine-2.
@@ -37,7 +38,9 @@ electric-engine-unit, 100 pipe, plus 50 heat-pipe.
 - cargo-landing-pad, crafted on site (200 concrete, 25 steel-plate, 10 processing-unit).
 - Snow takes buildings. Ice tiles melt under heated machines: concrete first. Ocean needs
   ice-platform first; landfill and foundation do not work there. Icebergs give ice,
-  ice-platform and lithium. Nothing can be drilled. No tool of yours lays a floor tile: say so.
+  ice-platform and lithium. Nothing can be drilled.
+- Floor: `place` with concrete or ice-platform, direction "", lays one tile a call at x, y; read
+  the result's "tile".
 
 ## The heat rule
 Anything that freezes needs a heat-pipe or heat source on a tile directly beside it (4 sides).
@@ -68,6 +71,8 @@ Then roboport, construction-robot, mark icebergs, storage-chest that feeds the m
 - Do not join a long cold heat-pipe to a core with an empty tower.
 
 ## Lithium
+- First `mine` a lithium-iceberg-big or lithium-iceberg-huge: only that researches
+  lithium-processing.
 - A stone-furnace smelts the first lithium-plate from iceberg lithium, which opens
   cryogenic-plant. Crafting one (assembling-machine-1 can, your hands cannot) opens
   cryogenic-science-pack.
@@ -95,7 +100,10 @@ superconductor, 1 carbon-fiber, 2 lithium-plate, 10 cold fluoroketone). railgun-
 ## Silo and imports
 - Silo on snow beside the base, a heat-pipe column; requester-chests 50 each of processing-unit,
   low-density-structure, rocket-fuel into it by fast-inserter. It sends full rockets only.
-- One rocket (1000 packs) takes 50 of each of those three: bring them from Fulgora or Nauvis.
+- Make rocket fuel here (every planet makes its own): ammonia-rocket-fuel in a chemical-plant (10
+  solid-fuel, 500 ammonia, 50 water). Import it only as a stopgap for the first rockets.
+- One rocket (1000 packs) takes 50 of each of those three: bring processing-unit and
+  low-density-structure from Fulgora or Nauvis.
   Bring holmium-plate (0.2 a pack), superconductor, robots; tungsten from Vulcanus,
   carbon-fiber from Gleba.
 
