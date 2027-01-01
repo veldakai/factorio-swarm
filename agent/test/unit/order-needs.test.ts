@@ -151,7 +151,7 @@ test('the line of the next task: a chest that has it, a part of it, none; a tech
   assert.match(line(told, know({ 'stone-brick': 400 })), /is there now: 400 stone-brick in your bag\. Go on with the order itself/);
 });
 
-test('told is not for ever: after TRY_AGAIN_MS one task is to get it, then once in every such time, with no new message', async (t) => {
+test('told is not for ever for a need: TRY_AGAIN_MS later it is to be got; the order itself is parked at the third block', async (t) => {
   const place = need({ kind: 'place', what: '1, 2', count: undefined, times: 3, told: 1000 }), at = (n: Need, now: number) => needLine(n, { ...know(), now }, undefined, 0).startsWith(' FIRST get');
   assert.deepEqual([at(place, 1000 + TRY_AGAIN_MS - 1), at(place, 1000 + TRY_AGAIN_MS)], [false, true], 'also a place, which nobody can see cleared');
   const line = needLine(place, { ...know(), now: 1000 + TRY_AGAIN_MS }, undefined, 0), after = needRule(blocked('nests', 'clear 1, 2'), 'x', know(), false, line, 5000 + TRY_AGAIN_MS)(place, 9_000_000);
@@ -162,22 +162,19 @@ test('told is not for ever: after TRY_AGAIN_MS one task is to get it, then once 
     try {
       await orderOf(dir, 'mira', 'upgrade the furnaces');
       const r = await play(t, dir, 'mira', { minutes: 150, act: (n) => ({ s: 300, ...(claim || n <= 3 ? { claim: claim ?? blocked('no bricks', 'stone-brick 400') } : {}) }) });
-      const firsts = r.tasks.slice(3).filter((x) => /FIRST get/.test(x.prompt)).map((x) => x.from);
-      assert.ok(firsts.length >= 3 && firsts[0]! - r.tasks[2]!.to >= 30, firsts.join());
-      assert.ok(firsts.slice(1).every((x, i) => x - firsts[i]! >= 30), firsts.join());
+      assert.equal(r.tasks.length, 3, 'parked: time brings no task');
       assert.equal((await messages(dir)).length, 1);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
 });
 
-test('told, and a full chest nobody gets to: fetched at once the first time, then once in every TRY_AGAIN_MS', async (t) => {
+test('told, and a full chest nobody gets to: fetched at once the first time, then parked', async (t) => {
   const dir = tmp();
   try {
     await orderOf(dir, 'mira', 'upgrade the furnaces');
     const r = await play(t, dir, 'mira', { minutes: 150, chests: () => [chest({ 'stone-brick': 900 })], act: () => ({ s: 300, claim: blocked('no way to the bricks', 'stone-brick 400') }) });
-    const firsts = r.tasks.slice(3).filter((x) => /FIRST get/.test(x.prompt)).map((x) => x.from);
-    assert.ok(firsts.length >= 3 && firsts.length <= 6, firsts.join());
-    assert.ok(firsts.slice(1).every((x, i) => x - firsts[i]! >= 30), firsts.join());
+    assert.match(r.tasks[1]!.prompt, /FIRST get/);
+    assert.ok(r.tasks.length <= 4, `${r.tasks.map((x) => x.from)}`);
     assert.equal((await messages(dir)).length, 1);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -332,17 +329,17 @@ async function hour(t: { mock: { method: any }; diagnostic: (s: string) => void 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('the order of 27 Dec, "Board every 15 minutes": the same block rests 1, 2, 5, 10 minutes, the agent\'s own note and board message end none', async (t) => {
+test('the order of 27 Dec, "Board every 15 minutes": the same block rests 1 and 2 minutes, then parks, the agent\'s own note and board message end none', async (t) => {
   const { tasks, gaps } = await hour(t);
-  assert.deepEqual(gaps.slice(0, 5).map(Math.round), [1, 2, 5, 10, 10], gaps.join());
-  assert.ok(tasks.length <= 9, `${tasks.length} tasks`);
+  assert.deepEqual(gaps.map(Math.round), [1, 2], gaps.join());
+  assert.equal(tasks.length, 3);
 });
 
 test('a lead who writes of that order at minute 20 ends its rest, and the rests begin short again', async (t) => {
   const { tasks, gaps, wrote } = await hour(t, 20);
   const next = tasks.findIndex((x) => x.from >= wrote!);
   assert.ok(tasks[next]!.from - wrote! < 1.5, `at ${tasks[next]!.from}, written at ${wrote}`);
-  assert.deepEqual(gaps.slice(next, next + 3).map(Math.round), [1, 2, 5], gaps.join());
+  assert.deepEqual(gaps.slice(next).map(Math.round), [1, 2], gaps.join()); // and parked again
 });
 
 test('what came ends the wait once: a second task with the same need is no loop', async (t) => {
@@ -444,12 +441,12 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
     const self = fh.hands.self.bind(fh.hands);
     Object.assign(fh.hands, { self: async () => ({ ...(await self()), tick }), openMap: async () => { map = true; opened.push(tick); return { ok: true, render_mode: 'chart' }; }, closeMap: async () => { map = false; return { ok: true }; } });
     (fh.hands.looks as any).memory = memory; // as in Looks
-    (fh.hands.looks as any).p = { name: 'mira', bridge: { raw: async (q: { code?: string }) => { if (q.code?.includes('get_contents') && !map) quiet++; // the bricks come in the fourth rest, the first long one (10 minutes)
-      const last = orders()[3]; if (last && tick > last.tick + 6000) bricks = 400; return { ok: true, result: JSON.stringify({ ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1 }], chests: [], networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'stone-brick', count: bricks }] }] }) }; } } };
+    (fh.hands.looks as any).p = { name: 'mira', bridge: { raw: async (q: { code?: string }) => { if (q.code?.includes('get_contents') && !map) quiet++; // the bricks come while it is parked, after the third block
+      const last = orders()[2]; if (last && tick > last.tick + 6000) bricks = 400; return { ok: true, result: JSON.stringify({ ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1 }], chests: [], networks: [{ id: 1, construction: all, logistic: all, items: [{ name: 'stone-brick', count: bricks }] }] }) }; } } };
     const orders = () => sent.filter((x) => /Your task now is this order/.test(x.text));
     const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
       sent.push({ text: JSON.stringify(req.messages[0]), tick });
-      if (orders().length > 4 || sent.length > 200) ctl.abort();
+      if (orders().length > 3 || sent.length > 200) ctl.abort();
       const r = calls([['finish_task', { status: 'blocked', reason: 'Only 3 of 27 stand.', waits_for: 'stone-brick 400' }]]);
       return { ...r, content: r.content.map((b) => ({ ...b, id: `call${sent.length}` })), model: 'claude-sonnet-5-5' };
     } } as never;
@@ -458,9 +455,9 @@ test('a whole run: the rest after a block ends when the robots\' store holds the
       model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(boardDir),
       connect: async () => ({ hands: fh.hands, close: () => {}, memory, tick: async () => (tick += 20), place: async () => ({ surface: 'vulcanus' }), onPlace: () => {} }) } as any);
     clearTimeout(stop);
-    const [, , , fourth, fifth] = orders();
-    assert.ok(fifth, `${sent.length} prompts`);
-    assert.ok(fifth!.tick - fourth!.tick < 30_000, `after ${fifth!.tick - fourth!.tick} ticks`);
+    const [, , third, fourth] = orders();
+    assert.ok(fourth, `${sent.length} prompts`);
+    assert.ok(fourth!.tick - third!.tick < 30_000, `after ${fourth!.tick - third!.tick} ticks`);
     assert.equal(quiet, 0, 'the store is read with the map open only');
     assert.ok(opened.length >= 2 && opened.slice(1).every((x, i) => x - opened[i]! >= 18_000), `the map was opened at ${opened}`);
     assert.ok(sent.length - orders().length <= orders().length * 3, `side work at its pace: ${sent.length} calls, ${orders().length} on the order`);
@@ -476,20 +473,20 @@ test('a whole run: a human who names the resting order in chat gets it its next 
       let tick = 100, n = 0;
       const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
         if (/Your task now is this order/.test(JSON.stringify(req.messages[0]))) orders.push(tick);
-        if (orders.length > 4 || ++n > 300) ctl.abort(); // the chat line comes in the fourth rest, the first long one
+        if (orders.length > 3 || ++n > 300) ctl.abort(); // the chat line comes while it is parked, after the third block
         const r = calls([['finish_task', { status: 'blocked', reason: 'Only 3 of 27 stand.', waits_for: 'stone-brick 400' }]]);
         return { ...r, content: r.content.map((b) => ({ ...b, id: `call${n}` })), model: 'claude-sonnet-5-5' };
       } } as never;
       const stop = setTimeout(() => ctl.abort(), 20_000);
       await executeRun({ agent: 'mira', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 50 }, {
         model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(boardDir), agentNames: ['mira', 'juno'],
-        connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => (tick += 20), place: async () => ({ surface: 'vulcanus' }), onPlace: () => {},
+        connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => { if ((tick += 20) > 80_000) ctl.abort(); return tick; }, place: async () => ({ surface: 'vulcanus' }), onPlace: () => {},
           heard: async (since: number) => [{ tick: 35_000, kind: 'chat', from, text: 'mira, the furnaces can go on', pings: [] }].filter((l) => tick >= 35_000 && l.tick > since) }) } as any);
       clearTimeout(stop);
-      return (orders[4] ?? Infinity) - orders[3]!;
+      return orders[3] ?? Infinity; // the tick of the task after the park
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };
   const human = await waited('hana'), mate = await waited('juno');
-  assert.ok(human > 0 && human < 20_000, `a human: after ${human} ticks`);
-  assert.ok(mate >= 36_000, `a teammate: after ${mate} ticks`);
+  assert.ok(human >= 35_000 && human < 40_000, `a human: at tick ${human}`);
+  assert.equal(mate, Infinity, `a teammate: at tick ${mate}`);
 });

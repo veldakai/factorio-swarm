@@ -2,7 +2,8 @@
 // after a task that got nothing done it waits longer each time, then rests; something new that its last report said was missing ends
 // the wait. After a task that ended as blocked it rests at once: until the thing it named is there, somebody writes of the order, or a time
 // that is short while work was done on the order (BLOCK_REST_TICKS), else ORDER_REST_TICKS. Blocked PARK_BLOCKS times in a row for the
-// same thing it is parked: only a message that names it ends that rest. Kept for this run only. The driver (driver.ts, orderTurn) asks.
+// same thing it is parked: time ends that rest no more, only what it waited for coming or a message that names it (a changed order
+// is a new one). Kept for this run only. The driver (driver.ts, orderTurn) asks.
 import type { Message } from './model.ts';
 import { shortNote } from './board.ts';
 import type { FinishClaim } from './loop.ts';
@@ -54,7 +55,7 @@ export const gotSomethingDone = (messages: Message[], order = '', been: Readonly
 
 /** What could be news for an order: item names in the bag (empty: not looked at), what the machines and chests looked at hold (by machine), the newest message. */
 export type Seen = { bag: string[]; goods: Map<string, string[]>; mail: number };
-type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** goes_on tasks in a row without tool work. */ workless?: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; until?: number; /** The rest is that after a block. */ blocked?: boolean; /** What the block waited for is there. */ come?: boolean; /** Those with the same one rest and wake together (restWith). */ tie?: number; /** Blocked tasks in a row without work; 0: none since work was done, or since it was set back. */ short: number; /** Blocked tasks in a row, with or without work, that gave the same reason, and the last reason. */ again?: { n: number; why: string }; /** The reason its last task gave for blocked. */ why?: string; /** The rest of that block, for the report on it that now waits for the lead (park). */ rest?: number; /** Neither time nor what arrives ends its rest. */ parked?: boolean; /** A message has named it since its last task. */ named?: boolean; bag: Set<string>; goods: Map<string, Set<string>>; mail: number; /** What its last report said was missing. */ lacks: string; /** The places it names where a task of it was. */ been: Set<string> };
+type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** goes_on tasks in a row without tool work. */ workless?: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; until?: number; /** The rest is that after a block. */ blocked?: boolean; /** What the block waited for is there. */ come?: boolean; /** Those with the same one rest and wake together (restWith). */ tie?: number; /** Blocked tasks in a row without work; 0: none since work was done, or since it was set back. */ short: number; /** Blocked tasks in a row, with or without work, that gave the same reason, and the last reason. */ again?: { n: number; why: string }; /** The reason its last task gave for blocked. */ why?: string; /** The rest of that block, for the report on it that now waits for the lead (park). */ rest?: number; /** Time does not end its rest. */ parked?: boolean; /** A message has named it since its last task. */ named?: boolean; bag: Set<string>; goods: Map<string, Set<string>>; mail: number; /** What its last report said was missing. */ lacks: string; /** The places it names where a task of it was. */ been: Set<string> };
 
 /** The orders this run has given a task, by id and text. */
 export class OrderPace {
@@ -71,18 +72,18 @@ export class OrderPace {
   resting(x: string): boolean { return this.of.get(x)?.until !== undefined; }
   /** It rests because its last task ended as blocked. */
   blocked(x: string): boolean { return this.resting(x) && !!this.of.get(x)!.blocked; }
-  /** It rests until a message names it. */
+  /** It rests until what it waits for comes or a message names it. */
   parked(x: string): boolean { return !!this.of.get(x)?.parked; }
   /** Some order rests after a block. */
   anyBlocked(): boolean { return [...this.of.keys()].some((x) => this.blocked(x)); }
   forget(x: string): void { this.of.delete(x); }
   /** It does not rest after its block any more: from now on it waits like one whose task got nothing done. */
   unrest(x: string): void { const t = this.of.get(x); if (t?.blocked) { t.until = undefined; delete t.parked; } }
-  /** What it waited for is there, or somebody writes of it: it goes on at once, and those that rest with it (restWith). A parked order only after names() found it. */
-  come(x: string): void {
+  /** What it waited for is there, or somebody writes of it: it goes on at once, and those that rest with it (restWith). A parked order only after names() found it, or when what it waited for is there (there). */
+  come(x: string, there = false): void {
     const { tie, parked, named } = this.of.get(x) ?? {};
-    if (parked && !named) return;
-    for (const [y, t] of this.of) if (y === x || (tie !== undefined && t.tie === tie && (named || !t.parked))) { t.until = undefined; t.come = true; delete t.parked; delete t.named; }
+    if (parked && !named && !there) return;
+    for (const [y, t] of this.of) if (y === x || (tie !== undefined && t.tie === tie && (there || named || !t.parked))) { t.until = undefined; t.come = true; delete t.parked; delete t.named; }
   }
   /** It waits for the same thing as of, which just began to rest: it rests as long and wakes with it. */
   restWith(x: string, of: string): void {

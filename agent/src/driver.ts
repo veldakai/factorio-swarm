@@ -715,7 +715,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const heardLead = texts.some((x) => pace.tried(x)) ? await mail() : [];
     for (const x of texts) if (fresh || heardLead.some((m) => m.id > pace.mail(x) && (m.from === 'lead' || m.from === 'human:lead'))) pace.restart(x);
     for (const x of texts) await parkProposed(x, tick);
-    for (const x of texts) if (pace.blocked(x)) { if (off()?.aboard) pace.unrest(x); else if (await spokenOf(x) || await answered(x)) pace.come(x); else if (await cameSince(x, tick)) { pace.come(x); pace.restart(x); } }
+    for (const x of texts) if (pace.blocked(x)) { if (off()?.aboard) pace.unrest(x); else { if (await spokenOf(x) || await answered(x)) pace.come(x); if (pace.blocked(x) && await cameSince(x, tick)) { pace.come(x, true); pace.restart(x); } } }
     return texts.filter((x) => !pace.resting(x) && !replaced(texts, x));
   };
   const heard = new Map<string, number>(); // order text -> the reports on it (Proposal.times) that have had their rest
@@ -1089,7 +1089,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const restLine = async (orders: string[], tick: number): Promise<string | undefined> => {
     const resting = orders.filter((x) => pace.blocked(x) && !replaced(orders, x));
     if (!resting.length || off()?.aboard) return undefined;
-    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min.`; }).join(' ')} Do a step of it that needs nothing missing before anything else; only an attack on the base and guns without magazines come before it.`;
+    return `${resting.map((x) => { const { want, proposed } = blockOf.get(x) ?? {}; return `Your order ${idOf(x)} is not done: ${proposed ? 'your report on it is with the lead' : 'it was reported blocked'} (${JSON.stringify(headline(textOf(x)).replace(/^NOW(?: +[\w-]+)? *: */, ''))}). It is your task again as soon as ${want ? `${needWords(want)} is there` : 'what it waits for is there'}${pace.parked(x) ? ' or a message names it; it is parked, time alone does not bring it back' : `, at the latest in ${Math.ceil(pace.left(x, tick) / 3600)} min`}.`; }).join(' ')} Do a step of it that needs nothing missing before anything else; only an attack on the base and guns without magazines come before it.`;
   };
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
   const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
@@ -1107,7 +1107,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return out;
   };
   /** For the span of a wait: the open orders that wait, and how long. */
-  const waitsNote = async (): Promise<string> => { const tick = await gameTick(); return (await orderTexts()).map((x) => ({ x, min: Math.ceil(pace.left(x, tick) / 3600) })).filter((w) => w.min > 0).map((w) => `; order ${idOf(w.x)} goes on in ${w.min} min, sooner when there is news for it`).join(''); };
+  const waitsNote = async (): Promise<string> => { const tick = await gameTick(); return (await orderTexts()).map((x) => ({ x, min: Math.ceil(pace.left(x, tick) / 3600) })).filter((w) => w.min > 0).map((w) => pace.parked(w.x) ? `; order ${idOf(w.x)} is parked until what it waits for is there or a message names it` : `; order ${idOf(w.x)} goes on in ${w.min} min, sooner when there is news for it`).join(''); };
   /** Stay mode: an open order may go on, which ends a wait. */
   const orderDue = async (): Promise<boolean> => !!o.stay && !!o.orders && !killed && (await ripe(await orderTexts(), true)).length > 0;
   /**
@@ -1161,7 +1161,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const block: Block | undefined = blocked || lacks ? { open: new Set((await orderTexts(), allOpen).map(textOf)), tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim!.reason} ${claim!.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) } : undefined;
     if (lacks) wanted.set(text, block!); else if (r.kind === 'claim') wanted.delete(text);
     if (!blocked) blockOf.delete(text); else blockOf.set(text, block!);
-    pace.ended(text, { tick: over, did, goesOn: goesOnSaid, done: r.kind === 'claim' && r.claim.status === 'done', blocked, why: claim?.reason, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason + (goesOnSaid && r.claim.waits_for ? `. waits for ${r.claim.waits_for}` : '') : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
+    pace.ended(text, { tick: over, did, goesOn: goesOnSaid, done: r.kind === 'claim' && r.claim.status === 'done', blocked, why: claim?.reason, waits: claim?.waits_for, places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason + (goesOnSaid && r.claim.waits_for ? `. waits for ${r.claim.waits_for}` : '') : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
     if (blocked) for (const y of peers) { pace.restWith(y, text); blockOf.set(y, wanted.get(y)!); }
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
     if (early) { doubted.set(text, early); pace.forget(text); } // not reported: it gets one more task at once
