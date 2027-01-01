@@ -1091,6 +1091,10 @@ export function currentGoal(agent: string, sinceMs: number, root: string = RUNTI
       if (!/"from":0\b/.test(l)) continue;
       const m = /Your goal (?:now|after that): ([^\\\n]{1,160})/.exec(l);
       if (m) return m[1].trim();
+      // An order: the words after its number, the NOW mark and the agent's name (the text is JSON in the log: \" is a quote).
+      const o = /(?:Your task now is this order|Your FIRST job, before your goal|A new order), from the owner's side: \\"(?:p\d+: )?(?:NOW )?(?:\w+: ){0,2}([^\\\n]{1,160})/.exec(l);
+      if (o) return o[1].trim();
+      if (/"content":"(?:[^"\\]|\\.){0,400}do the most useful thing there is to do on this planet/.test(l)) return 'the most useful thing on this planet';
     }
   } finally { fs.closeSync(fd); }
   return undefined;

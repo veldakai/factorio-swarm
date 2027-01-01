@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, RUNTIME } from '../rig/src/paths.ts';
+import { ROOT, RUNTIME, headHash } from '../rig/src/paths.ts';
 import { matrixPath, readMatrix } from '../rig/src/matrix.ts';
 import { isPhaseLine, readLog, workLogPath, type Line } from '../rig/src/work.ts';
 import { findSession, makeRun, normRunId, parseTranscript, transcriptsDir, type Msg, type Run, type SelfLink } from '../rig/src/usage.ts';
@@ -35,7 +35,7 @@ const workLog = stamped(() => { const lines = readLog().lines; return { lines, r
 /** The history is read again only when HEAD moved; the rows are made again also when the work log or the item ids did. */
 let logged: { head: string; commits: ReturnType<typeof parseGitLog>; from?: Line[]; ids?: string; rows?: Row[] } | undefined;
 function gitCommitRows(lines: Line[], itemIds: string[]): Row[] {
-  const head = git(['rev-parse', 'HEAD']);
+  const head = headHash(ROOT) ?? git(['rev-parse', 'HEAD']).trim(); // from the files: no git process every pass
   if (logged?.head !== head) logged = { head, commits: parseGitLog(git(GIT_LOG_ARGS)) };
   const ids = itemIds.join(' ');
   if (logged.from !== lines || logged.ids !== ids) Object.assign(logged, { from: lines, ids, rows: commitRows(logged.commits, lines, itemIds) });

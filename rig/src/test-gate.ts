@@ -2,12 +2,12 @@
 // parallel builders queue up instead of slowing each other (and the game) down. State lives in the common git directory:
 // one file per holder and per waiter, named by pid, so whatever a killed process leaves behind is dropped by the next.
 // Nothing here waits for ever: a wait, a run and a slot each have a limit. The default export is the reporter that counts tests.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ROOT } from './paths.ts';
+import { ROOT, gitCommonDir } from './paths.ts';
 import { takeLock } from './lock.ts';
 
 export const DEFAULT_SLOTS = 2;
@@ -25,8 +25,8 @@ export const slotCount = (v = process.env.FSWARM_TEST_SLOTS): number => (/^\d+$/
 
 /** Where all worktrees of the repository of cwd keep the queue; null outside a repository. */
 export function gateDir(cwd: string): string | null {
-  const r = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, encoding: 'utf8', timeout: 5000 });
-  return r.status === 0 ? path.join(r.stdout.trim(), 'fswarm-test-gate') : null;
+  const common = gitCommonDir(cwd);
+  return common ? path.join(common, 'fswarm-test-gate') : null;
 }
 
 /** A run needs a slot unless it names at most 5 files (a directory or a pattern can stand for any number). */

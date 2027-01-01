@@ -70,3 +70,20 @@ test('parseBridge: shared by default, exp on request, anything else refused', ()
   assert.equal(parseBridge('exp'), 'exp');
   assert.throws(() => parseBridge('/tmp/evil.dylib'), /shared or exp/);
 });
+
+test('gitCommonDir reads the shared .git from files: main checkout, worktree, outside a repository', async () => {
+  const { gitCommonDir, mainCheckout } = await import('../../src/paths.ts');
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fswarm-gcd-')));
+  try {
+    const main = path.join(tmp, 'repo'); const tree = path.join(tmp, 'trees', 'a');
+    fs.mkdirSync(path.join(main, '.git', 'worktrees', 'a'), { recursive: true }); fs.mkdirSync(path.join(main, 'rig', 'src'), { recursive: true }); fs.mkdirSync(path.join(tree, 'rig'), { recursive: true });
+    fs.writeFileSync(path.join(main, '.git', 'worktrees', 'a', 'commondir'), '../..\n');
+    fs.writeFileSync(path.join(tree, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'a')}\n`);
+    assert.equal(gitCommonDir(path.join(main, 'rig', 'src')), path.join(main, '.git'));
+    assert.equal(gitCommonDir(path.join(tree, 'rig')), path.join(main, '.git'));
+    assert.equal(mainCheckout(path.join(tree, 'rig')), main);
+    assert.equal(gitCommonDir(tmp), undefined);
+    assert.equal(mainCheckout(tmp), tmp);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

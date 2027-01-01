@@ -2,16 +2,58 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
 
 /** This checkout: source files, charters, playbooks, eval cases and tests come from here (a worktree runs its own code). */
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+/** Git's common dir (the shared .git) of the repository that dir lies in, read from the files, without starting git:
+ *  every swarm command, agent and test file asks this at start. A worktree's .git is a file that names its own git dir,
+ *  whose commondir file names the shared one. Undefined outside a repository. */
+export function gitCommonDir(dir: string): string | undefined {
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    const dot = path.join(d, '.git');
+    let st: fs.Stats | undefined;
+    try { st = fs.statSync(dot); } catch { /* not here: look one up */ }
+    if (st?.isDirectory()) return dot;
+    if (st?.isFile()) {
+      try {
+        const m = /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, 'utf8'));
+        if (!m) return undefined;
+        const own = path.resolve(d, m[1].trim());
+        const common = path.join(own, 'commondir');
+        return fs.existsSync(common) ? path.resolve(own, fs.readFileSync(common, 'utf8').trim()) : own;
+      } catch { return undefined; }
+    }
+    if (path.dirname(d) === d) return undefined;
+  }
+}
+
+/** The commit HEAD of the checkout at dir points at, read from git's files without starting git (the loader asks every pass);
+ *  undefined when the files do not say (git can then be asked). */
+export function headHash(dir: string): string | undefined {
+  try {
+    const common = gitCommonDir(dir);
+    if (!common) return undefined;
+    const dot = path.join(path.resolve(dir), '.git');
+    const own = fs.statSync(dot).isFile() ? path.resolve(dir, /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, 'utf8'))![1].trim()) : dot;
+    const head = fs.readFileSync(path.join(own, 'HEAD'), 'utf8').trim();
+    const hex = /^[0-9a-f]{40,64}$/;
+    if (hex.test(head)) return head;
+    const ref = /^ref: (.+)$/.exec(head)?.[1];
+    if (!ref) return undefined;
+    const loose = path.join(common, ref);
+    if (fs.existsSync(loose)) { const h = fs.readFileSync(loose, 'utf8').trim(); return hex.test(h) ? h : undefined; }
+    const packed = path.join(common, 'packed-refs');
+    if (!fs.existsSync(packed)) return undefined;
+    for (const l of fs.readFileSync(packed, 'utf8').split('\n')) { const [h, r] = l.split(' '); if (r === ref && hex.test(h)) return h; }
+    return undefined;
+  } catch { return undefined; }
+}
+
 /** The main checkout of the repository that dir belongs to: the parent of git's common dir. In the main checkout itself,
- *  and when git cannot say, it is dir. */
+ *  and outside a repository, it is dir. */
 export function mainCheckout(dir: string): string {
-  const r = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: dir, encoding: 'utf8', timeout: 5000 });
-  const common = r.status === 0 ? r.stdout.trim() : '';
+  const common = gitCommonDir(dir);
   return common && path.basename(common) === '.git' ? path.dirname(common) : dir;
 }
 
