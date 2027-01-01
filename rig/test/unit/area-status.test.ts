@@ -25,5 +25,10 @@ test('a status without words of its own is said as it is', () => {
 test('the read takes the empty table Lua sends for no machine', async () => {
   const bridge = { raw: async () => ({ ok: true, result: JSON.stringify({ planet: 'nauvis', kinds: [], hidden: 0 }) }) };
   const r = await readAreaStatus(bridge as never, 'p', { left_top: { x: 0, y: 0 }, right_bottom: { x: 8, y: 8 } });
-  assert.deepEqual(r, { planet: 'nauvis', kinds: [], hidden: 0 });
+  assert.deepEqual(r, { planet: 'nauvis', kinds: [], hidden: 0, uncharted: 0 });
+});
+
+test('the read passes on how many chunks of the box are not charted', async () => {
+  const bridge = { raw: async () => ({ ok: true, result: JSON.stringify({ planet: 'nauvis', kinds: [], hidden: 0, uncharted: 3 }) }) };
+  assert.equal((await readAreaStatus(bridge as never, 'p', { left_top: { x: 0, y: 0 }, right_bottom: { x: 64, y: 64 } })).uncharted, 3);
 });

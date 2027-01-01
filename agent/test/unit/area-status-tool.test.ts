@@ -15,7 +15,7 @@ function fake(shownRight = 100) {
   };
   const read: typeof readAreaStatus = async (_b, _p, box) => {
     s.boxes.push(box);
-    return { planet: 'fulgora', hidden: 2, kinds: [{ name: 'recycler', working: 1, low_power: 0, still: 2, why: { 'output full': { n: 2, at: [{ x: 3, y: 4 }] } } }] };
+    return { planet: 'fulgora', hidden: 2, uncharted: 0, kinds: [{ name: 'recycler', working: 1, low_power: 0, still: 2, why: { 'output full': { n: 2, at: [{ x: 3, y: 4 }] } } }] };
   };
   const hands = { looks, closeMap: async () => { s.closed++; return { ok: true }; } } as never;
   return { s, hands, tool: areaStatusTool(read) };
@@ -60,4 +60,15 @@ test('a read that fails is said, and the map is closed', async () => {
   const r = await areaStatusTool(async () => { throw new Error('boom'); }).run(hands, input) as Record<string, any>;
   assert.match(r.reason, /boom/);
   assert.equal(s.closed, 1);
+});
+
+test('uncharted chunks are said, with machines and with none', async () => {
+  const { hands } = fake();
+  const lab = { name: 'lab', working: 1, low_power: 0, still: 0, why: {} };
+  const some = await areaStatusTool(async () => ({ planet: 'nauvis', hidden: 0, uncharted: 2, kinds: [lab] })).run(hands, input) as Record<string, any>;
+  assert.match(some.not_charted, /not charted \(chunks: 2\)/);
+  const none = fake();
+  const r = await areaStatusTool(async () => ({ planet: 'nauvis', hidden: 0, uncharted: 1, kinds: [] })).run(none.hands, input) as Record<string, any>;
+  assert.match(r.not_charted, /not charted/);
+  assert.equal(r.note, 'no machine of yours in the charted part of this area');
 });

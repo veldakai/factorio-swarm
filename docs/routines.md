@@ -3496,6 +3496,7 @@ Status: unit tested; the Lua read was run on a lab copy of the save.
 | --- | --- |
 | `area_status` | Opens the map over a box of at most 64 by 64 tiles on the planet the agent is on, reads per machine kind (assemblers and the other crafting plants, furnaces, recyclers, drills, labs, inserters) how many work and how many stand still, with the status shown on them and up to 5 places each, then closes the map. |
 | Out of sight | Machines no radar or character sees are only counted. |
+| Uncharted | The box's uncharted chunks are counted and the answer says part is not charted, also when it lists no machine. |
 | Memory | The same box is answered from memory for 30 s; `refresh` looks again. |
 
 ## bag_request

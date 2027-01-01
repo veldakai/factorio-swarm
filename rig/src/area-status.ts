@@ -1,6 +1,6 @@
 // What the map with alt-mode shows over a production area: per kind of machine how many work and how many stand still, and
 // for those that stand the status the game shows on them, with a few places. Read with the map open on that area, own force,
-// and only machines the map shows live (radar or sight); the others are only counted.
+// and only machines the map shows live (radar or sight); the others are only counted, as are the box's uncharted chunks.
 import type { Bridge } from './bridge.ts';
 import { query, type Box, type Pos } from './senses.ts';
 
@@ -31,7 +31,13 @@ for _, e in ipairs(found) do
     elseif force.is_chunk_charted(surf, ch) then hidden = hidden + 1 end
   end
 end
-return helpers.table_to_json{planet = surf.name, kinds = kinds, hidden = hidden}`;
+local uncharted = 0
+for cx = math.floor(b.left_top.x / 32), math.ceil(b.right_bottom.x / 32) - 1 do
+  for cy = math.floor(b.left_top.y / 32), math.ceil(b.right_bottom.y / 32) - 1 do
+    if not force.is_chunk_charted(surf, {cx, cy}) then uncharted = uncharted + 1 end
+  end
+end
+return helpers.table_to_json{planet = surf.name, kinds = kinds, hidden = hidden, uncharted = uncharted}`;
 
 /** Statuses under which a machine works (low_power: slower, counted apart too). */
 const WORKS = new Set(['working', 'normal', 'low_power']);
@@ -47,7 +53,7 @@ export const shownStatus = (name: string): string => SHOWN[name] ?? name.replace
 
 export type Standing = { n: number; at: Pos[] };
 export type KindStatus = { name: string; working: number; low_power: number; still: number; why: Record<string, Standing> };
-export type AreaStatus = { planet: string; kinds: KindStatus[]; hidden: number };
+export type AreaStatus = { planet: string; kinds: KindStatus[]; hidden: number; uncharted: number };
 
 type Raw = Record<string, Record<string, { n: number; at: Pos[] }>>;
 
@@ -69,5 +75,5 @@ export function summarize(kinds: Raw): KindStatus[] {
 /** Reads `box`, which the map must be showing. */
 export async function readAreaStatus(b: Bridge, player: string, box: Box): Promise<AreaStatus> {
   const r = await query(b, AREA, { player, box, max_at: MAX_AT });
-  return { planet: r.planet as string, kinds: summarize((r.kinds ?? {}) as Raw), hidden: r.hidden ?? 0 };
+  return { planet: r.planet as string, kinds: summarize((r.kinds ?? {}) as Raw), hidden: r.hidden ?? 0, uncharted: r.uncharted ?? 0 };
 }

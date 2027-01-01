@@ -19,8 +19,9 @@ function out(v: Kept, age: number, remembered: boolean): ToolResult {
       working: k.working, stand_still: k.still, ...(k.low_power ? { of_working_on_low_power: k.low_power } : {}),
       ...(k.still ? { why: Object.fromEntries(Object.entries(k.why).map(([s, r]) => [s, { count: r.n, at: r.at.map((p) => `${p.x}, ${p.y}`) }])) } : {}),
     }])),
-    ...(v.kinds.length ? {} : { note: v.hidden ? 'no machine of yours shows live here' : 'no machine of yours in this area' }),
+    ...(v.kinds.length ? {} : { note: v.hidden ? 'no machine of yours shows live here' : `no machine of yours in ${v.uncharted ? 'the charted part of ' : ''}this area` }),
     ...(v.hidden ? { not_in_sight: `${v.hidden} machines are on the map but no radar or character sees them: their status is not shown` } : {}),
+    ...(v.uncharted ? { not_charted: `part of this area is not charted (chunks: ${v.uncharted}): what stands there is not shown` } : {}),
     ...(v.partial ? { warning: 'the map did not show the whole area: only seen_area was read' } : {}),
     age_ticks: age, remembered,
   };

@@ -17,7 +17,7 @@ async function run(w: World, script: Parameters<typeof calls>[0][]) {
   const slow = (name: string) => tool(name, async (_h, i, ctx) => { w.ran.push(`${name} ${JSON.stringify(i)}`); if (w.alarms > 0) await rest(20_000, ctx!.signal); return (ctx!.signal.aborted ? w.stopped : { ok: true, did: name }) as never; });
   const model = new ScriptedModel([...script.map((c) => calls(c)), say('done')]);
   const defence = { alarm: async () => { if (w.alarms <= 0 || !w.ran.length || w.ran.at(-1) === 'fight') return false; w.alarms--; return true; }, defend: async () => { w.defended++; }, lines: () => undefined, whileIdle: () => async () => {} };
-  const o: RunTaskOptions = { agent: 'a1', goal: 'g', system: 'S', model, tools: new ToolRegistry().add(slow('walk_to'), slow('build_plan'), slow('mall_cell'), slow('repair_area'), slow('gather'), tool('fight', async () => { w.ran.push('fight'); return { reason: '', ...w.fight } as never; }), tool('chat', async () => { w.ran.push('chat'); return { ok: true }; })), hands: fakeHands().hands,
+  const o: RunTaskOptions = { agent: 'a1', goal: 'g', system: 'S', model, tools: new ToolRegistry().add(slow('walk_to'), slow('build_plan'), slow('mall_cell'), slow('repair_area'), slow('gather'), slow('area_status'), tool('fight', async () => { w.ran.push('fight'); return { reason: '', ...w.fight } as never; }), tool('chat', async () => { w.ran.push('chat'); return { ok: true }; })), hands: fakeHands().hands,
     budget: new Budget({ capUsdPerHour: 100 }), tracer: createTracer({ sink: () => {} }), maxSteps: 10, timeoutMs: 30_000, defence: defence as never };
   const out = await runTask(o);
   assert.equal(out.kind, 'done', JSON.stringify(out));
@@ -74,4 +74,12 @@ test('the model goes on to something else, or makes the call again itself: no li
   const both = await run(world(), [[['walk_to', { x: 5 }]], [['fight', {}], ['walk_to', { x: 5 }]]]);
   assert.deepEqual(both.w.ran, [WALK, 'fight', WALK]);
   assert.equal(both.read(2).length, 2);
+});
+
+test('a cut area_status goes on with the same call, and a look with it does not drop the reminder of another cut call', async () => {
+  const cut = await run(world(), [[['area_status', { n: 1 }]], [['fight', {}]]]);
+  assert.equal(cut.read(2).at(-1), '(The attack cut off area_status({"n":1}), which said: "stopped". The same call goes on with it.)');
+  const kept = await run(world(), [[['walk_to', { x: 5 }]], [['area_status', {}]], [['fight', {}]]]);
+  assert.deepEqual(kept.w.ran, [WALK, 'area_status {}', 'fight']);
+  assert.match(kept.read(3).at(-1)!, /The attack cut off walk_to/);
 });
