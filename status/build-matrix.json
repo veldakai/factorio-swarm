@@ -5290,6 +5290,13 @@
           "title": "ship_wait: measure on a lab copy why stop 5's buttons are out of reach, prove the restore; answer says the ship is back on automatic",
           "state": "todo",
           "changed": "2026-12-31"
+        },
+        {
+          "id": "research-sees-landed-packs",
+          "title": "start_research counts packs that just landed",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "fresh store look before a wish is held for an empty store"
         }
       ]
     },
@@ -5363,9 +5370,9 @@
         {
           "id": "playbook-lessons-1231-evening",
           "title": "Playbooks carry the twelve lessons of 31 Dec evening",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "writing the twelve lessons into playbooks"
+          "note": "d4a0a85c: gleba-base v13 (cold-start device first), new gleba-eggs v1 (seed hold, restart from one egg, egg requests, hatching), ship-flight v32 (hub requests drive Nauvis waits), science-line v11 (packs stay in the pad; trace iron to the ore). Doc-only, lead read the diff"
         }
       ]
     },
