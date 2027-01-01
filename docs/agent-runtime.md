@@ -140,7 +140,8 @@ the clicks and drags of `start_research`; never in a fight, with a window open o
 | The labs seen last had no power, or the hands failed | Nothing is changed; after a failure the model gets the job |
 
 `start_research` says in `note` which packs the technology lacks and what runs meanwhile. Trace: a
-`research_put_first` span with the name, what it replaced, and why.
+`research_put_first` span with the name, what it replaced, and why; a look for arrived packs that came
+to nothing leaves a `research_arrived_missed` span with the step and, when the screen was not free, the reason.
 
 **A research goal** narrows the job. A plan or order of a human on the board with `research goal NAME`
 (for example `research goal rocket-silo`, also with "is", "to", a colon or quotes; the newest wins) makes the job offer only what is on the way to

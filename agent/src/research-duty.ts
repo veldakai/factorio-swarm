@@ -193,6 +193,8 @@ export type DutyOptions = {
   store?: () => Promise<Record<string, number>>;
   /** These packs in the robot networks of the labs' planet, looked at with the map open; undefined: not now. */
   arrived?: (packs: string[]) => Promise<Record<string, number> | undefined>;
+  /** For the trace: a look for arrived packs that was taken up (netAt) and came to nothing, and at which step. */
+  missed?: (why: string) => void;
   /** After stock: has anyone seen inside a lab? If not, a pack neither made nor in stock is unknown, not 0. Absent: yes. */
   labsSeen?: () => Promise<boolean>;
   /** Packs made a minute in the last ten minutes (production window); undefined: not looked at now. Absent: no topic is put ahead. */
@@ -445,26 +447,27 @@ export function researchDuty(o: DutyOptions) {
     if (!packs.length || await o.dark?.()) return false;
     if (!(await record((x) => { if (now() - (x.netAt ?? -Infinity) < LAND_MS) return false; x.netAt = now(); return true; }))) return false;
     const net = await o.arrived!(packs);
-    if (!net) return false;
+    if (!net) { o.missed?.('store not looked at'); return false; }
     const count = Object.fromEntries(packs.map((p) => [p, net[p] ?? 0]));
     /** The counts to compare with: the present one of a pack that put a wish first, else the lowest seen. */
     const note = (put: string[] = []) => record((x) => { x.net = { ...x.net, ...Object.fromEntries(packs.map((p) => [p, put.includes(p) ? count[p]! : Math.min(x.net?.[p] ?? count[p]!, count[p]!)])) }; });
     const fresh = packs.filter((p) => count[p]! > SOME_STOCK && count[p]! > (got.net[p] ?? 0) + SOME_STOCK);
     if (!fresh.length) { await note(); return false; }
     const made = await o.rates!();
-    if (!made) return false; // not the moment: the count is not noted, so they are still new at the next look
+    if (!made) { o.missed?.('production not looked at'); return false; } // not the moment: the count is not noted, so they are still new at the next look
     const stock = await stockNow(), labs = await o.labs?.(), held = { ...store };
     for (const p of fresh) { stock[p] = Math.max(stock[p] ?? 0, count[p]!); held[p] = count[p]!; }
     const current = all.find((t) => t.name === c.name) ?? (got.put?.name === c.name ? got.put : undefined);
     const chosen = comesBack(kept.filter(({ tech }) => fresh.some((p) => p in tech.packs)).map(({ tech }) => ({ tech, fresh: true })),
       { supply: { made, stock }, store: held, now: now(), ...(labs ? { labs } : {}), ...(current ? { current } : {}) });
-    if (!chosen) return false; // another pack is short: looked at again
+    if (!chosen) { o.missed?.('arrived, but no kept one has every pack'); return false; } // looked at again
     const ok = await putFirst(chosen, c.name, undefined, [...want.ordered, ...(got.waits ? [got.waits] : [])], 'its packs arrived', (x) => {
       if (x.waits === chosen.name) { delete x.waits; delete x.waitsNow; if (got.was) x.first = { ...got.was, name: chosen.name }; }
       delete x.stood?.[chosen.name];
       x.arrived = { at: now(), packs: Object.fromEntries(fresh.map((p) => [p, count[p]!])) };
     }, true);
     if (ok !== undefined) await note(fresh); // a failure is not tried again before more arrive
+    else o.missed?.('not put first');
     return true;
   };
   /** The labs work: an ordered technology, or the one that waits, goes first again once its packs suffice for some minutes. */

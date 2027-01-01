@@ -164,6 +164,8 @@ const AGRI = 'agricultural-science-pack', SPACE = 'space-science-pack';
 
 /** mining runs while carbon-fiber is an ordered wish kept for want of agricultural packs; `landed` is what the robot networks hold. */
 function wishGame() {
+  let blind = false;
+  const missed: string[] = [];
   let t = 0, landed = 0, stalled = false, progress = 0.1, jobs = 0, views = 0;
   const looks: number[] = [], starts: number[] = [], queue = ['mining', 'carbon-fiber'];
   const topics = [tech('mining', [SPACE]), tech('carbon-fiber', [SPACE, AGRI])].map((x) => ({ ...x, units: 1000 }));
@@ -173,7 +175,8 @@ function wishGame() {
     view: async () => { views++; return { current: { name: queue[0]!, progress }, queue: [...queue], available: topics, by_action: [], researched: [] }; },
     rates: async () => ({ [SPACE]: 60 }), store: async () => ({ [AGRI]: 0 }), // the team's reading is from before the landing
     wishes: async () => ({ names: ['carbon-fiber'], at: 1, ordered: ['carbon-fiber'] }),
-    arrived: async () => { looks.push(t); return { [AGRI]: landed }; },
+    arrived: async () => { looks.push(t); return blind ? undefined : { [AGRI]: landed }; },
+    missed: (why) => { missed.push(why); },
     start: async (name) => { starts.push(t); queue.splice(queue.indexOf(name), 1); queue.unshift(name); progress = 0.1; return { ok: true, queue: [...queue] }; },
   });
   const run = async (ms: number) => {
@@ -182,7 +185,7 @@ function wishGame() {
       if (queue[0] === 'mining' || (landed > 0 && !stalled)) progress += 0.005;
     }
   };
-  return { run, land: (n: number) => { landed = n; }, stall: (v: boolean) => { stalled = v; }, queue, looks, starts, jobs: () => jobs, views: () => views, now: () => t };
+  return { run, missed, blind: (v: boolean) => { blind = v; }, land: (n: number) => { landed = n; }, stall: (v: boolean) => { stalled = v; }, queue, looks, starts, jobs: () => jobs, views: () => views, now: () => t };
 }
 
 test('a kept wish for a pack that spoils: packs in the robot networks put it first within one look; used up, the stand-in moves on', async () => {
@@ -202,6 +205,18 @@ test('a kept wish for a pack that spoils: packs in the robot networks put it fir
   assert.equal(g.queue[0], 'mining');
   assert.equal(g.starts.length, 2);
   g.land(800); // the next load, right after the switch: no wait
+  await g.run(LAND_MS);
+  assert.equal(g.queue[0], 'carbon-fiber');
+});
+
+test('a look for arrived packs that is refused is reported, once for each look taken up', async () => {
+  const g = wishGame();
+  await g.run(LAND_MS);
+  assert.deepEqual(g.missed, [], 'a look that finds nothing new is no miss');
+  g.blind(true); g.land(900);
+  await g.run(3 * LAND_MS);
+  assert.deepEqual(g.missed, Array(3).fill('store not looked at'));
+  g.blind(false);
   await g.run(LAND_MS);
   assert.equal(g.queue[0], 'carbon-fiber');
 });
