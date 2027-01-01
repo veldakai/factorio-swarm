@@ -52,6 +52,6 @@ test('a longest wait of the caller cuts what was asked for, not a wait for a pla
   const tool = waitUntilTool(waiter as any, undefined, () => most), ask = (over = {}) => tool.run({ self: async () => ({ crafting: [] }) } as any, { until: 'seconds', what: '', where: '', count: 0, max_seconds: 135, ...over });
   await ask(); await ask({ max_seconds: 40 }); await ask({ until: 'platform', what: 'mike', where: 'vulcanus' });
   most = undefined;
-  await ask();
+  await ask({ until: 'status', what: 'working', where: 'stone-furnace@3,4' }); // plain seconds have their own cap (wait-event.test.ts)
   assert.deepEqual(waits, [60, 40, 135, 135]);
 });

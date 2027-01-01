@@ -21,7 +21,7 @@ import { lostOfPlants } from './losses.ts';
 import { nestNear, nestTeam, whyOff } from './losses-nests.ts';
 import { contentsText, ownBodies } from './bodies.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
-import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
+import { rest, runningSignal, STOP_WORDS, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
 import { allowed, atNest, checkNests, deathBar, nestsFor, noteRefused, outlineTurrets, reachText, HELD_TILES, HELD_TURRETS } from './walk-nests.ts';
 import { NEST_TILES, Trips } from './trips.ts';
@@ -60,7 +60,7 @@ import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../ri
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { RateCheck } from './goals.ts';
-import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, PLATFORM_WAIT_SECONDS, type Waiter } from './filler.ts';
+import { fillerHandsOf, makeWaiter, parseCondition, parsePlace, MAX_WAIT_SECONDS, PLATFORM_WAIT_SECONDS, type Waiter } from './filler.ts';
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
 import { electricState, powerLine, withPower } from './power-feedback.ts';
@@ -80,7 +80,7 @@ import { openPlaybookTool } from './playbook-tool.ts';
 import { boardTool, dropTool, type Journey } from './passenger-tool.ts';
 import { padTool } from './pad-tool.ts';
 import { shipRequestTool, siloAutoTool } from './ship-request-tool.ts';
-import { shipWaitTool } from './ship-wait-tool.ts';
+import { CHECKS, shipWaitTool } from './ship-wait-tool.ts';
 import { goTool, shipStatusTool } from './go-tool.ts';
 import { driveTool } from './drive-tool.ts';
 import { lookOwnTank } from './own-tank.ts';
@@ -105,6 +105,9 @@ import { trainTool } from './train-tool.ts';
 import { robotsTool } from './robots-tool.ts';
 import { BLIND_CHEST, blindChestLine, downgradeRefusal, filledChest, filledChests, type Planned } from './blind-chest.ts';
 import { chestTool } from './chest-tool.ts';
+import { chestRequest } from '../../rig/src/routines/chest-request.ts';
+import type { RequestHands } from '../../rig/src/routines/request-window.ts';
+import { requestsOf } from '../../rig/src/routines/ship-request.ts';
 import { bagTool } from './bag-tool.ts';
 import { mallTool } from './mall-tool.ts';
 import { robotBuildTool } from './robot-build-tool.ts';
@@ -2404,7 +2407,66 @@ export const feedLab: Tool = changing({
 const DELIVERY_WAIT_S = 8;
 const CRAFT_WAIT_S = 10;
 const CRAFT_WAIT_AGAIN_S = 25;
-export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>, longest?: () => number | undefined): Tool {
+/** The most plain seconds of one wait: a longer one names what it waits for. */
+export const SECONDS_WAIT_S = 60;
+/** A window waited on (chest, hub, silo) is opened again only this often. */
+export const EVENT_POLL_S = 15;
+
+type Eye = { met: boolean; seen: string } | { reason: string };
+/** The looks of a wait for a request or a rocket: each opens the window as a player does who wants to know, and reads only what it shows. */
+export type EventLooks = {
+  silo(h: Hands, at: Machine): Promise<Eye>;
+  chest(h: Hands, at: Machine, item: string): Promise<Eye>;
+  hub(h: Hands, platform: string, item: string): Promise<Eye>;
+};
+const requestSeen = (place: string, asks: { item: string; count: number; has: number }[], item: string): Eye => {
+  const mine = asks.filter((a) => a.count > 0 && (!item || a.item === item));
+  if (!mine.length) return { reason: `${place} has no request${item ? ` for ${item}` : ''}` };
+  return { met: mine.every((a) => a.has >= a.count), seen: `${place} holds ${mine.map((a) => `${a.has} of ${a.count} ${a.item}`).join(', ')}` };
+};
+export const EVENT_LOOKS: EventLooks = {
+  async silo(h, at) {
+    const e = { name: at.name, position: at.position };
+    const r = await fromHere(powerHands(h) as unknown as GroundHands, h.looks, e, async (hands) => {
+      const o = await hands.openEntity(e);
+      if (o.ok) await (hands as unknown as Hands).closeGui();
+      return o;
+    });
+    h.looks.changed('inventory'); // opening empties the hand into the bag
+    if (!r.ok) return { reason: r.reason };
+    const rocket = r.opened.rocket;
+    return rocket ? { met: rocket.stage === 'building_rocket', seen: `the silo's stage is ${rocket.stage}` } : { reason: `${at.name} is no rocket silo` };
+  },
+  async chest(h, at, item) {
+    const r = await fromHere(powerHands(h) as unknown as RequestHands & GroundHands, h.looks, { name: at.name, position: at.position }, (hands) => chestRequest(hands, { name: at.name, at: at.position, item: '', count: 0 }));
+    h.looks.changed('inventory');
+    if (!r.ok) return { reason: r.reason ?? 'the chest window was not read' };
+    return requestSeen(`the ${at.name} at ${at.position.x}, ${at.position.y}`, (r.requests ?? []).filter((q) => !q.off).map((q) => ({ item: q.item, count: q.count, has: r.holds?.[q.item] ?? 0 })), item);
+  },
+  async hub(h, platform, item) {
+    const l = await CHECKS.look(powerHands(h) as unknown as Parameters<typeof CHECKS.look>[0], platform);
+    if (!l.seen) return { reason: l.reason ?? 'the hub window was not read' };
+    return requestSeen(`the hub of ${platform || 'your platform'}`, requestsOf(l.seen.ship).filter((q) => !q.off).map((q) => ({ item: q.item, count: q.count, has: q.in_hub })), item);
+  },
+};
+/** wait_until 'request' and 'rocket': looks at the window every EVENT_POLL_S until it shows what is waited for. The hands do nothing else. */
+async function waitForEvent(h: Hands, i: Record<string, unknown>, looks: EventLooks, pause: typeof rest, now: () => number, signal?: AbortSignal): Promise<ToolResult> {
+  const what = String(i.what ?? '').trim(), where = String(i.where ?? '').trim(), at = parsePlace(where);
+  if (i.until === 'rocket' && !at) return { ok: false, reason: '"where" must be the silo written name@x,y, for example rocket-silo@12.5,-3' };
+  if (i.until === 'request' && where && !at) return { ok: false, reason: '"where" must be the chest written name@x,y, or empty for a platform hub named in "what"' };
+  const start = now(), end = start + Number(i.max_seconds) * 1000, waited = () => Math.round((now() - start) / 1000);
+  for (;;) {
+    const e = i.until === 'rocket' ? await looks.silo(h, at!) : at ? await looks.chest(h, at, what) : await looks.hub(h, what, '');
+    if ('reason' in e) return { ok: false, reason: e.reason, waited_seconds: waited() };
+    const left = end - now();
+    if (e.met || left <= 0 || signal?.aborted) {
+      const stopped = !e.met && signal?.aborted ? (signal.reason as StopReason) : undefined;
+      return { ok: true, held: e.met, ...(stopped ? { interrupted: stopped } : {}), waited_seconds: waited(), result: `${e.met ? 'It holds' : stopped ? `Stopped: ${STOP_WORDS[stopped] ?? stopped}` : 'The time ran out'}: ${e.seen}.` };
+    }
+    await pause(Math.min(left, EVENT_POLL_S * 1000), signal);
+  }
+}
+export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>, longest?: () => number | undefined, events: EventLooks = EVENT_LOOKS, pause: typeof rest = rest, now: () => number = Date.now): Tool {
   let craftWait: { item: string; at: number } | undefined; // the last wait for an own craft that was cut short
   return {
     name: 'wait_until',
@@ -2416,15 +2478,18 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       'until "status": the machine (where) shows the status (what), for example working or full_output; ' +
       'until "research": the technology (what) is researched; ' +
       'until "platform": your space platform (what, its name) stands over the planet (where, for example vulcanus): max_seconds is for its start, while it flies the wait goes on until it is there; one that is paused or has no plan is named, with who can start it; ' +
-      'until "seconds": only time passing, the last resort (what and where are empty, count 0). ' +
+      'until "request": the chest (where, name@x,y; what: one item, or empty for all) holds what it requests, or the hub of the platform (what, its name; where empty) does; ' +
+      'until "rocket": the rocket silo (where, name@x,y) is idle again, making parts for the next rocket; ' +
+      'for request and rocket you only watch: the window is opened every 15 s and no other work is done. ' +
+      `until "seconds": only time passing, the last resort, at most ${SECONDS_WAIT_S} s (what and where are empty, count 0). ` +
       'A wait on seconds or research ends at once, naming the job and its first step, while there is other work you can do: do that job. ' +
       'Crafting goes on while you walk and work, so do not stand waiting for it; rebuild_losses crafts what it needs itself. ' +
       'It stays still while a window is open or your hand holds an item, so close windows first. Returns two lines: how the wait ended, and what was done meanwhile. ' +
       'When the machine you wait on cannot reach the condition for a reason visible now (no power, not connected to a pole, no fuel, no recipe, full output) the wait ends at once with "blocked" saying why and what to do; a wait that runs out says the machine\'s status at the end.',
     input_schema: schema({
-      until: { type: 'string', description: 'What kind of thing you wait for.', enum: ['items', 'status', 'research', 'platform', 'seconds'] },
-      what: { type: 'string', description: 'The item (iron-plate), the status (working), the technology (automation) or the name of the platform to wait for. Empty for seconds.' },
-      where: { type: 'string', description: 'For items: "inventory" or the machine or chest written name@x,y. For status: the machine, name@x,y. For platform: the planet. Otherwise empty.' },
+      until: { type: 'string', description: 'What kind of thing you wait for.', enum: ['items', 'status', 'research', 'platform', 'request', 'rocket', 'seconds'] },
+      what: { type: 'string', description: 'The item (iron-plate), the status (working), the technology (automation) or the name of the platform to wait for; for request the item (chest) or the platform (hub). Empty for seconds and rocket.' },
+      where: { type: 'string', description: 'For items: "inventory" or the machine or chest written name@x,y. For status: the machine, name@x,y. For platform: the planet. For request: the chest, name@x,y, or empty for a hub. For rocket: the silo, name@x,y. Otherwise empty.' },
       count: bounded({ type: 'integer', description: 'For items: how many are enough (over 10000 counts as 10000). Otherwise 0.' }, 0, Number.MAX_SAFE_INTEGER),
       max_seconds: bounded({ type: 'integer', description: 'The longest this wait may take (platform: until it has started).' }, 1, MAX_WAIT_SECONDS),
     }),
@@ -2432,7 +2497,9 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
     watch: chatOrDeath(interrupted),
     deadlineSeconds: (i) => (i.until === 'platform' ? PLATFORM_WAIT_SECONDS : (i.max_seconds as number | undefined) ?? MAX_WAIT_SECONDS) + 2 * DEADLINE_MARGIN_SECONDS, // a filler step in progress ends after the wait's own limit
     async run(h, input, ctx) {
-      const most = input.until === 'platform' ? undefined : longest?.(), i = most === undefined ? input : { ...input, max_seconds: Math.min(most, input.max_seconds as number) };
+      const most = input.until === 'platform' ? undefined : Math.min(longest?.() ?? Infinity, input.until === 'seconds' ? SECONDS_WAIT_S : Infinity);
+      const i = most === undefined || most === Infinity ? input : { ...input, max_seconds: Math.min(most, input.max_seconds as number) };
+      if (i.until === 'request' || i.until === 'rocket') return waitForEvent(h, i, events, pause, now, ctx?.signal ?? runningSignal());
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: Math.min(i.count as number, 10_000) });
       if (!p.ok) return { ok: false, reason: p.reason };
       const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h), h), tick: async () => (await h.self()).tick }); // no focus: it only looks
@@ -2895,6 +2962,34 @@ const plainRepair = () => repairTool; // the module's tool, which defaultTools s
 
 const ONLY_LOOKS = /^(look_|open_|close_|glance$|read_opened$|gap_report$|finish_task$|wait_until$|chat$)/;
 
+/** A call that failed twice this recently with the same reason is not tried a third time. */
+export const REPEAT_MS = 10 * 60_000;
+/** These end or pass time: asked again they may well answer otherwise. */
+const MAY_REPEAT = /^(wait_until|finish_task|chat)$/;
+/** Per agent (its memory outlives a task and its tool set): call -> the reason of its last failures and when they were. */
+const failures = new WeakMap<object, Map<string, { reason: string; at: number[] }>>();
+
+/** The same tool with the same arguments, failed twice within REPEAT_MS with the same reason: answered at once, nothing is done. */
+export function notAgain(tool: Tool, now: () => number = Date.now): Tool {
+  if (MAY_REPEAT.test(tool.name)) return tool;
+  return {
+    ...tool,
+    async run(h, i, ctx) {
+      const agent: object = h.looks?.memory ?? h;
+      const calls = failures.get(agent) ?? new Map<string, { reason: string; at: number[] }>();
+      failures.set(agent, calls);
+      const { reason: _, ...args } = i; // why the model asks is no part of what it asks
+      const key = `${tool.name} ${JSON.stringify(Object.entries(args).sort())}`;
+      const was = calls.get(key);
+      if (was && was.at.length >= 2 && now() - was.at[0]! < REPEAT_MS) return { ok: false, reason: `unchanged: ${was.reason}; change the place, the item or the tool` };
+      const r = await tool.run(h, i, ctx);
+      if (r.ok) calls.delete(key);
+      else if (!r.interrupted) calls.set(key, { reason: r.reason, at: [...(was?.reason === r.reason ? was.at : []).filter((t) => now() - t < REPEAT_MS), now()].slice(-2) });
+      return r;
+    },
+  };
+}
+
 /** Other words for what gear_up makes anyway. */
 const HEAVY = ['heavy', 'heavy-armor'];
 
@@ -2931,5 +3026,5 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     railTool(chatOrDeath(opts.interrupted)),
     artilleryAimTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(artilleryAutoTool()),
     openPlaybookTool(),
-  ].map(nearTarget).map((t) => guardArtillery(t)).map(told));
+  ].map(nearTarget).map((t) => guardArtillery(t)).map(told).map((t) => notAgain(t)));
 }

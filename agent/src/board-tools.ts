@@ -389,6 +389,8 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       description: 'Ask your partner for something you cannot fetch or make yourself about as fast: a furnace, chest or machine that holds it is open to you, whoever built it. Short and concrete, for example "need: 20 iron plates in the chest at [gps=12,4]". Then go on with other work, do not stand and wait. It shows in their prompt until it is met. Humans do not read the board: ask them in chat.',
       input_schema: obj({ text: str('What you need and where to put it.') }),
       async run(h, i) {
+        // Every answer says how many are left, so that none is spent on a refusal at the limit.
+        const ask = async (): Promise<ToolResult> => {
         if (posted >= MAX_REQUESTS_PER_RUN) return { ok: false, reason: `you posted ${MAX_REQUESTS_PER_RUN} requests in this run: no more; work with what you have` };
         const chests = await requestChests(h, board, agent, gameTick, String(i.text));
         if (chests.enough && Date.now() - hinted > SEEN_MS / 5) { hinted = Date.now(); await chests.told('enough'); return { ok: false, reason: `not sent: the team's chests hold it already: ${chests.enough}. Walk there and take_from. If that is gone or too little, ask again.` }; }
@@ -403,6 +405,8 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         const r = await board.request(agent, tagPlaces(String(i.text)));
         if (r.ok) { posted++; noteRequest(r.request.id); if (chests.some) await chests.told('some'); } else sent.pop();
         return r.ok ? { ok: true, request: r.request, ...(chests.some ? { in_chests: `a part of it lies here meanwhile: ${chests.some}` } : {}), ...(store.enough || store.part ? { in_store: store.enough || `a part of it is there meanwhile: ${store.part}` } : {}), ...(bodies.text && !bodies.enough ? { in_bodies: `a part of it lies in bodies of dead players (take_from character-corpse): ${bodies.text}` } : {}) } : r;
+        };
+        return { ...(await ask()), requests_left: MAX_REQUESTS_PER_RUN - posted };
       },
     },
     {

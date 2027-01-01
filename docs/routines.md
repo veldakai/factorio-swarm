@@ -3120,7 +3120,11 @@ one that does not is given up, and the task stops.
 ## wait_until: the filler
 
 A wait for an item still in the own crafting queue says in how many seconds it is due and
-that other work can be done meanwhile. `wait_until` replaces the plain `wait` tool (`agent/src/filler.ts`). Status: built and unit tested; live effect measured in
+that other work can be done meanwhile. A wait for `request` or `rocket` only watches: no filler step runs.
+
+Every tool: the same call (arguments apart from `reason`) that failed twice within 10 minutes with the same reason is answered
+`unchanged: REASON; change the place, the item or the tool` without running, until 10 minutes after the first of the two
+(`notAgain`, `agent/src/tools.ts`; not `wait_until`, `finish_task`, `chat`; a stopped call does not count). `wait_until` replaces the plain `wait` tool (`agent/src/filler.ts`). Status: built and unit tested; live effect measured in
 [agents.md](agents.md#flow). The model says what it waits for and a maximum; the driver fills the time and ends the wait the
 moment the condition holds.
 
@@ -3144,7 +3148,9 @@ work, and names the job and its first step. Unit tested only, on a simulated clo
 | `until` status | machine `where` shows status `what` (hover) |
 | `until` research | technology `what` is researched (HUD, then the research screen) |
 | `until` platform | the platform `what` stands over the planet `where` (aboard: the view; on the ground: the list beside the map, looked at every 20 s at most) |
-| `until` seconds | plain time, the last resort |
+| `until` request | the chest `where` holds what it requests (`what`: one item, empty for all), or, with `where` empty, the hub of the platform `what` does; the chest or hub window, opened every 15 s |
+| `until` rocket | the silo `where` is idle again (its window shows `building_rocket`), opened every 15 s |
+| `until` seconds | plain time, the last resort, 60 s at most |
 | `max_seconds` | 1 to 150 (ends at once on a chat line, or when the machine waited on is blocked: see Power feedback). For a platform: the time for it to start; while it flies the wait goes on until it arrives, 25 minutes at most |
 
 A platform that does not come by itself (paused, no plan, no way) ends the wait at once and names who can start it. For the next
