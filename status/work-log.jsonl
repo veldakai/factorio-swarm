@@ -2596,3 +2596,6 @@
 {"at":"2027-01-01T18:46:16.695Z","item":"walled-in","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"walled-in answer names the cheapest way out"}
 {"at":"2027-01-01T18:51:57.219Z","item":"walled-in","phase":"review"}
 {"at":"2027-01-01T18:52:02.574Z","item":"speed-gaps","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"spans per beforeStep/afterTool part, one prompt line, agent name at end of system prompt"}
+{"at":"2027-01-01T19:10:18.220Z","item":"speed-rest","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"no rest while work exists: look rounds chain, 30 s first rest and seconds wait"}
+{"at":"2027-01-01T19:11:32.841Z","item":"skills-layout","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"move playbooks into folders, README, playbooks skill"}
+{"at":"2027-01-01T19:13:28.309Z","item":"skills-layout","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"moved, documented, skill added; committed on skills-folders-move, not landed"}

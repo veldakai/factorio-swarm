@@ -4851,7 +4851,8 @@
           "id": "speed-rest",
           "title": "Agents do not rest or wait idle while other work exists",
           "state": "doing",
-          "changed": "2027-01-01"
+          "changed": "2027-01-01",
+          "note": "no rest while work exists: look rounds chain, 30 s first rest and seconds wait"
         },
         {
           "id": "speed-ship",
@@ -5597,25 +5598,25 @@
         {
           "id": "carbon-fiber-cell",
           "title": "Gleba carbon fiber cell: layout and playbook lines",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "fix brief 2: build_layout offset so agents can site the cell",
           "loadable": true,
-          "loadableAt": "8ab1bd46b4febf4256465544f15e5ea66577e02e"
+          "loadableAt": "3324e6c4691165f648d89b7bd1afe6b91beb9220"
         },
         {
           "id": "skills-layout",
           "title": "Playbooks loaded by planet, stage and role: small core, planet book by code, index, the rest on demand",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "step 3: robot_build limits, look_threats lists all charted nests",
+          "note": "moved, documented, skill added; committed on skills-folders-move, not landed",
           "loadable": true,
           "loadableAt": "d5fca21b8d1f798b94a9ccd54f8349161968d8c7"
         },
         {
           "id": "skills-content",
           "title": "Playbook content audit applied: wrong lines fixed, dead and duplicate lines cut",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "planet playbooks: six review findings",
           "loadable": true,
