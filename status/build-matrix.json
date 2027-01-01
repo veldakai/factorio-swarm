@@ -5541,9 +5541,11 @@
         {
           "id": "layout-validator",
           "title": "Every layout is checked offline before a click: overlap, recipes, power and rod cover, slots, materials",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "exact quiet findings: no area rule, rod reach 21/15, dry run catches errors"
+          "note": "exact quiet findings: no area rule, rod reach 21/15, dry run catches errors",
+          "loadable": true,
+          "loadableAt": "730dc58db2bd695eb6cf0926ef329489cf04b280"
         },
         {
           "id": "uranium-and-foundries",
