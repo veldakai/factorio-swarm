@@ -49,6 +49,16 @@ test('the box of the radio buttons own row is found', () => {
   assert.equal(spoilControls(t)!.tick.y, 300);
 });
 
+test('the circuit panel of a wired inserter, with radio buttons of its own, does not hide the box', () => {
+  const panel = [
+    ['agui::HorizontalFlow', 500, 400, 90, 12, 2, 2, 1],
+    ['agui::RadioButton', 500, 400, 30, 12, 3, 0, 8],
+    ['agui::RadioButton', 540, 400, 30, 12, 3, 1, 8],
+  ];
+  const c = spoilControls(parseTree({ widgets: [...WIDGETS, ...panel] }, 1))!;
+  assert.deepEqual([c.tick.y, c.spoiled.y, c.fresh.y], [300, 300, 300]);
+});
+
 test('fresh first: ticks the box, then the radio button, and closes the window', async () => {
   const f = fake('none');
   assert.deepEqual(await setSpoilPriority(f.h, e, 'fresh-first'), { ok: true, name: 'inserter', position: AT, spoil_priority: 'fresh-first' });

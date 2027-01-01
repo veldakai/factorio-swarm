@@ -43,11 +43,12 @@ export function spoilControls(t: Tree): { tick: Rect; spoiled: Rect; fresh: Rect
   const win = windows(t).find((w) => w.cls === 'InserterGui');
   if (!win) return null;
   const all = descendants(t, win.i);
-  const radios = all.filter((w) => w.cls === 'agui::RadioButton');
-  if (radios.length !== 2) return null;
-  // The box stands in the radio buttons' own row.
-  const tick = all.find((w) => w.cls === 'agui::CheckBox' && w.parent === radios[0].parent);
-  return tick ? { tick: tick.rect, spoiled: radios[0].rect, fresh: radios[1].rect } : null;
+  // The box stands in the radio buttons' own row: a wired inserter's circuit panel has radio buttons of its own (measured 2.1.28).
+  for (const tick of all.filter((w) => w.cls === 'agui::CheckBox')) {
+    const radios = all.filter((w) => w.cls === 'agui::RadioButton' && w.parent === tick.parent);
+    if (radios.length === 2) return { tick: tick.rect, spoiled: radios[0].rect, fresh: radios[1].rect };
+  }
+  return null;
 }
 
 export async function setSpoilPriority(h: SpoilHands, e: Target, wish: SpoilPriority): Promise<PriorityResult> {

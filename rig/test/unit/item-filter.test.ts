@@ -18,7 +18,7 @@ const FOUND: Record<string, ItemRow[]> = {
 };
 const GROUPS = { 'group-a': 'a', 'group-c': 'c' };
 
-type Fake = { type?: 'inserter' | 'splitter' | 'container'; filter?: Partial<OpenedFilter>; /** quality is unlocked: a cell is only selected until confirmed. */ quality?: boolean; /** Items the selection window does not show though the recipes say they are unlocked. */ missing?: string[]; throwOnType?: boolean; deaf?: boolean;
+type Fake = { type?: 'inserter' | 'splitter' | 'container'; filter?: Partial<OpenedFilter>; /** Wired to a circuit network: the window has the circuit panel too. */ wired?: boolean; /** quality is unlocked: a cell is only selected until confirmed. */ quality?: boolean; /** Items the selection window does not show though the recipes say they are unlocked. */ missing?: string[]; throwOnType?: boolean; deaf?: boolean;
   /** Once this holds the call is stopped: input throws Cancelled except in a cleanup, as the real Player's does. */ stop?: (clicks: string[], typing: boolean) => boolean; /** ... and what the last click did is not read any more. */ unread?: boolean; /** Typing takes this long after the stop. */ slowMs?: number;
   /** A click on an item after the stop returns only when the time of the undo is over, and the window shows the item this much later. */ lateMs?: number; /** Waits poll as the real Player's do. */ polls?: boolean };
 function fake(o: Fake = {}) {
@@ -50,6 +50,8 @@ function fake(o: Fake = {}) {
     const s = add('13LabeledSwitch', [10, 0], 2, root, 30);
     add('N4agui5LabelE', spots.left, 3, s); add('N4agui6SwitchE', [20, 0], 3, s); add('N4agui5LabelE', spots.right, 3, s);
     for (let i = 0; i < max; i++) add('12ChooseButton', [slotX(i), 0], 2, root);
+    // The circuit panel of a wired entity: signal buttons of its own, after the filter.
+    if (o.wired) { const c = add('N4agui5FrameE', [600, 0], 2, root, 200); add('12ChooseButton', [610, 0], 3, c); add('12ChooseButton', [640, 0], 3, c); }
     if (pick) {
       const p = add('15FilterSelectGui', [0, 100], 1, -1, 900);
       add('9SearchBar', spots.search, 2, p); if (pick.box) add('N4agui9TextFieldE', [900, 100], 2, p);
@@ -108,6 +110,12 @@ test('an inserter: ticks the box, chooses each item in its window, reads back, c
     assert.deepEqual(w.clicks, quality ? ['tick', 'coal', 'confirm', 'inserter', 'confirm'] : ['tick', 'coal', 'inserter']);
     assert.equal(w.open(), false);
   }
+});
+
+test('an inserter wired to a circuit network: the signal buttons of the circuit panel are no filter slots', async () => {
+  const w = fake({ wired: true });
+  const r = await setItemFilter(w.h, e, { items: ['coal'] });
+  assert.equal(r.ok && r.filter, 'takes only coal');
 });
 
 test('what stands already is not clicked; old items go after the new are in; the mode comes last', async () => {

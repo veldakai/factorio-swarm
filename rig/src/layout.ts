@@ -585,7 +585,8 @@ export function filterControls(t: Tree): FilterControls | null {
   // An inserter's filter row comes first in its window; a splitter's row of output priority and filter stands below the one of the input priority.
   const n = inserter ? 0 : 1, tick = of('agui::CheckBox')[n], sw = of('LabeledSwitch')[n];
   const words = sw ? t.children[sw.i].map((k) => t.widgets[k]).filter((w) => w.cls === 'agui::Label') : [];
-  const slots = of('ChooseButton');
+  // The filter slots share the row of the first: the circuit panel of a wired entity has signal buttons of its own (measured 2.1.28).
+  const choose = of('ChooseButton'), slots = choose.filter((w) => w.parent === choose[0].parent);
   return tick && words.length === 2 && slots.length ? { tick: tick.rect, left: words[0].rect, right: words[1].rect, slots: slots.map((w) => w.rect) } : null;
 }
 
