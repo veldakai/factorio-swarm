@@ -10,6 +10,8 @@ import { platformView, wait, type ViewHands, type ViewResult } from './platform-
 import { readLocked } from './platform-look.ts';
 import { ALL_CHESTS, chestToFill, itemOf, readRobots, type RobotView, type Spot } from '../robots.ts';
 import { MOUSE } from '../keys.ts';
+import { Cancelled } from '../cancel.ts';
+import { cellAt, readTiles, TAKEN, type Ground } from './belt-route.ts';
 import type { Looks } from '../looks.ts';
 import type { Player } from '../player.ts';
 
@@ -156,6 +158,20 @@ export function outOfReach(parts: Pick<Part, 'name' | 'x' | 'y'>[], r: Pick<Reac
   return `${out.length} of ${parts.length} places lie outside every construction square, the farthest ${spot(worst.p)}: ${d} tiles beyond the square of the nearest roboport, at ${q.x}, ${q.y} (${q.half} tiles to each side). Move the plan ${d} tiles nearer to it, or build another roboport there first`;
 }
 
+/** A refused list is looked for this far off, each way. */
+export const NEAR = 20;
+/** The nearest shift by whole tiles at which every footprint lies on free ground of the land read and inside a working square. */
+export function nearestFit(parts: Pick<Part, 'name' | 'x' | 'y' | 'box'>[], g: Ground, r: Pick<Reach, 'ports' | 'nets'>): Pos | undefined {
+  const shifts: Pos[] = [];
+  for (let y = -NEAR; y <= NEAR; y++) for (let x = -NEAR; x <= NEAR; x++) if (x || y) shifts.push({ x, y });
+  shifts.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+  const free = (b: Box, s: Pos) => {
+    for (let y = Math.floor(b.left_top.y + 0.01) + s.y; y < b.right_bottom.y - 0.01 + s.y; y++) for (let x = Math.floor(b.left_top.x + 0.01) + s.x; x < b.right_bottom.x - 0.01 + s.x; x++) if (cellAt(g, { x, y }) & TAKEN) return false;
+    return true;
+  };
+  return shifts.find((s) => parts.every((p) => free(p.box, s)) && !outOfReach(parts.map((p) => ({ name: p.name, x: p.x + s.x, y: p.y + s.y })), r));
+}
+
 export type Check = { stop: string[]; notes: string[]; todo: Part[]; /** Items the networks have too few of. */ lack: Record<string, number>; trees: Set<Part> };
 /** What the look at the place means for the plan: pure. */
 export function check(parts: Part[], sites: Site[], r: Reach, view: Pick<RobotView, 'chests'>, areas: (string | undefined)[], locked: string[]): Check {
@@ -248,6 +264,29 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
     return parts;
   };
 
+  /** For a refused list of which nothing stands: one more look, wider, at where the same shapes fit. Empty: nothing to say. */
+  const elsewhere = async (parts: Part[], sites: Site[], r: Reach): Promise<string> => {
+    // what stands already would be left behind, and a drill or pump needs what lies under it
+    if (sites.some((s) => s.there) || r.spots.some((s) => s.ghost?.same || s.kind === 'mining-drill' || s.kind === 'offshore-pump')) return '';
+    try {
+      const u = union(parts.map((p) => p.box));
+      const wide = { left_top: { x: Math.floor(u.left_top.x) - NEAR, y: Math.floor(u.left_top.y) - NEAR }, right_bottom: { x: Math.ceil(u.right_bottom.x) + NEAR, y: Math.ceil(u.right_bottom.y) + NEAR } };
+      const m = await h.looks.map(wide, { refresh: true, keepOpen: true });
+      if (!m.ok) return `. No other place was looked for: ${m.reason}`;
+      // only what the map picture shows
+      const seen = (m.value as { rect?: Box } | undefined)?.rect ?? wide;
+      const box = { left_top: { x: Math.max(wide.left_top.x, Math.ceil(seen.left_top.x)), y: Math.max(wide.left_top.y, Math.ceil(seen.left_top.y)) }, right_bottom: { x: Math.min(wide.right_bottom.x, Math.floor(seen.right_bottom.x)), y: Math.min(wide.right_bottom.y, Math.floor(seen.right_bottom.y)) } };
+      const land = await readTiles(h, box);
+      if (!land.ok) return `. No other place was looked for: ${land.reason}`;
+      const s = nearestFit(parts, land.ground, r);
+      if (!s) return `. No shift of up to ${NEAR} tiles in sight fits the whole list: choose a place farther off`;
+      return `. The whole list fits shifted by x ${s.x}, y ${s.y} (the nearest such place in sight; ${spot({ name: parts[0]!.name, x: parts[0]!.x + s.x, y: parts[0]!.y + s.y })} then)`;
+    } catch (e) {
+      if (e instanceof Cancelled) throw e;
+      return `. No other place was looked for: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  };
+
   const work = async (): Promise<void> => {
     await guard();
     const parts = await parse();
@@ -263,10 +302,12 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
     let r = await reach();
     if (r.platform) refuse('nothing was drawn: this is a space platform. Next: platform_build');
     const view = await readRobots(h.bridge, h.name, ALL_CHESTS);
-    const c = check(parts, await readSite(h as unknown as PlanHands, parts), r, view, await guardedPlaces(h.bridge, h.name, parts), await readLocked(h, [...new Set(parts.flatMap((p) => [p.item, ...(p.recipe ? [p.recipe] : [])]))]));
+    const sites = await readSite(h as unknown as PlanHands, parts);
+    const locked = await readLocked(h, [...new Set(parts.flatMap((p) => [p.item, ...(p.recipe ? [p.recipe] : [])]))]);
+    const c = check(parts, sites, r, view, await guardedPlaces(h.bridge, h.name, parts), locked);
     if (c.notes.length) res.notes = c.notes;
     const bring = bringLines(c.lack, r, view, me);
-    if (c.stop.length) { res.problems = cap(c.stop); refuse(`nothing was drawn: ${c.stop[0]}${c.stop.length > 1 ? ` (and ${c.stop.length - 1} more, see problems)` : ''}`); }
+    if (c.stop.length) { res.problems = cap(c.stop); const other = locked.length ? '' : await elsewhere(parts, sites, r); refuse(`nothing was drawn: ${c.stop[0]}${c.stop.length > 1 ? ` (and ${c.stop.length - 1} more, see problems)` : ''}${other}`); }
     if (bring.length) res.bring = bring;
     const toBring = bring.length ? `bring ${bring.join('; ')}` : '';
     if (o.dryRun) {

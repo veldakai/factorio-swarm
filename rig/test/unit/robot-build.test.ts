@@ -3,7 +3,8 @@
 import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { beyond, bringLines, check, outOfReach, REACH, robotBuild, whyWaits, type Part, type Reach, type RobotBuildHands } from '../../src/routines/robot-build.ts';
+import { beyond, bringLines, check, nearestFit, outOfReach, REACH, robotBuild, whyWaits, type Part, type Reach, type RobotBuildHands } from '../../src/routines/robot-build.ts';
+import { groundOf, mark, TAKEN } from '../../src/routines/belt-route.ts';
 import type { Site } from '../../src/routines/build-plan.ts';
 import type { Proto } from '../../src/build.ts';
 import type { Chest } from '../../src/robots.ts';
@@ -103,7 +104,7 @@ test('the read of the networks never asks get_supply_counts, which drops the cli
 });
 
 /** A game with a roboport at 0, 0, whose robots build a ghost some reads after it was drawn. The map's middle is the plan's. */
-function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown[]; nets?: Reach['nets']; chests?: object[]; health?: number; fails?: string } ) {
+function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown[]; nets?: Reach['nets']; chests?: object[]; health?: number; fails?: string; water?: { x: number; y: number }[] } ) {
   const state = { mode: 1, ghost: null as string | null, handDir: o.dir ?? 0, sent: [] as string[] };
   let at = { x: 0, y: 0 }, middle = { x: 0, y: 0 };
   const things: { name: string; x: number; y: number; dir: number; ghost: boolean; age: number }[] = [];
@@ -119,6 +120,9 @@ function fake(o: { hand: string; dir?: number; builds?: boolean; ports?: unknown
     }
     if (code.includes('A.foes')) return { ...reach(a.list!.map((l) => part(l.name, l.x, l.y))), ...(o.ports ? { ports: o.ports } : {}), ...(o.nets ? { nets: o.nets } : {}), spots: a.list!.map((l) => ({ electric: false, kind: 'x', charted: true, ghost: things.find((t) => t.ghost && t.x === l.x && t.y === l.y) && { name: l.name, dir: 0, same: true } })) };
     if (code.includes('ghost = ghost, dir')) return a.list!.map((l) => { const t = things.find((x) => x.name === l.name && x.x === l.x && x.y === l.y); if (t && o.builds !== false && ++t.age > 6) t.ghost = false; return t ? { name: t.name, ghost: t.ghost, dir: t.dir } : false; });
+    const wet = (x: number, y: number) => (o.water ?? []).some((w) => w.x === x && w.y === y);
+    if (code.includes('string.format')) { const q = argsOf(code) as unknown as { x: number; y: number; w: number; h: number }; return Array.from({ length: q.h }, (_, j) => Array.from({ length: q.w }, (_, i) => (wet(q.x + i, q.y + j) ? '1' : '0')).join('')); }
+    if (o.water && code.includes('o.hits[#o.hits+1]')) return a.list!.map((l) => { const p = (l as unknown as { position: { x: number; y: number } }).position; return { type: 'x', hits: [], water: wet(Math.floor(p.x), Math.floor(p.y)) }; });
     if (code.includes('o.hits[#o.hits+1]')) return a.list!.map((l) => { const b = l as unknown as { name: string; position: { x: number; y: number } }, t = things.find((x) => !x.ghost && x.x === b.position.x && x.y === b.position.y); return { type: 'x', hits: [], water: false, ...(t ? { there: { name: t.name, direction: t.dir } } : {}) }; });
     return [];
   };
@@ -193,4 +197,22 @@ test('a missing part names the chest that takes it, also when 100 other chests c
   const f = fake({ hand: 'transport-belt', chests, nets: [{ id: 1, free: 5, all: 20, supply: {} }] });
   const r = await robotBuild(f.h, { entities: BELTS, dryRun: true });
   assert.deepEqual(r.bring, ['3 transport-belt: put them into the passive-provider-chest at -7, 3']);
+});
+
+test('the nearest shift at which the whole list fits: free ground and a working square for each, none within 20 tiles: nothing', () => {
+  const list = [part('laser-turret', 1, 1), part('laser-turret', 5, 1)], g = groundOf(-40, -40, 80, 80);
+  mark(g, { x: 1, y: 1 }, TAKEN);
+  assert.deepEqual(nearestFit(list, g, reach(list)), { x: 0, y: -1 });
+  // the square ends at x 3: both turrets have to go west of it
+  assert.deepEqual(nearestFit(list, g, reach(list, { ports: [{ ...PORT, half: 3 }] })), { x: -2, y: 0 });
+  g.cells.fill(TAKEN);
+  assert.equal(nearestFit(list, g, reach(list)), undefined);
+});
+
+test('a refused list on water names the shift where all of it fits', async () => {
+  const f = fake({ hand: 'transport-belt', water: [{ x: 11, y: 0 }] });
+  const r = await robotBuild(f.h, { entities: BELTS, dryRun: true });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /^nothing was drawn: transport-belt at 11\.5, 0\.5: water there\. The whole list fits shifted by x 0, y -1 .*transport-belt at 10\.5, -0\.5 then/);
+  assert.equal(f.things.length, 0);
 });

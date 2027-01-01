@@ -505,12 +505,12 @@ is at it, where enemies stopped it and whether it is broken (`agent/src/long-way
 
 | Case | What happens |
 |---|---|
-| Nests | The way keeps 64 tiles from every known nest and worm, else 45, else 30, but never less than its reach (60 from a spawner or a nest of unknown kind, a worm's range and 10; `safe-route.ts`), also near the ends; `keeps_off_nests` names it. Nearer than 64 only where an end lies nearer. An end inside that reach is refused with the nest and the distance. Unit tested only |
+| Nests | The way keeps 64 tiles from every known nest and worm, else 45, else 30, but never less than its reach (60 from a spawner or a nest of unknown kind, a worm's range and 10; `safe-route.ts`), also near the ends; `keeps_off_nests` names it. Nearer than 64 only where an end lies nearer. An end inside that reach is refused with the nest and the distance; `next` is the nearest tile within 20 out of reach with a planned way, if any. Unit tested only |
 | `from` on a standing line | The run goes on from that line's far end. When no call with these ends laid it, the dry run says so (`carried_on`) with the place it would start |
-| Water, cliffs | Gone round, or under when at most 4 tiles wide |
+| Water, cliffs | Gone round, or under when at most 4 tiles wide. With no way and water in it: how many tiles of landfill on the straight line, and whether a way was planned with them filled; a longer stretch names the reach of faster underground belts |
 | Land not on the map | No way over it. When only that is missing, the reason names the first such tile |
 | No way | The reason says how far a belt gets, how many tiles that is, and what is in the way there; `next` is the call with that tile as the end only when it lies within 10 tiles of the wanted end and a way to it was planned, else no call is given |
-| An end tile that is taken | The reason names what stands there; `next` is one planned call: the nearest free tile within 2 (2 off only with free tiles between), else it says why none is named. A belt on the last tile: the call that ends before it with `join` true and `end_direction`, only from behind into a belt nothing feeds or drops on; for a belt that is part of a line the reason says to check what it carries, and no call is given |
+| An end tile that is taken | The reason names what stands there; `next` is one planned call: the nearest free tile within 2 (2 off only with free tiles between), else it says why none is named; an end in open water: the nearest land within 20 tiles that a way arrives at. A belt on the last tile: the call that ends before it with `join` true and `end_direction`, only from behind into a belt nothing feeds or drops on; for a belt that is part of a line the reason says to check what it carries, and no call is given |
 | Trees | As in `route_belt`; more than 10 on one stretch are cleared in smaller bites |
 | Enemies within 40 tiles of the body (where the way passes a nest: 20 less than the way is off it, at least 15) | Stops and goes back along the belt, or any way that leads off when they stand on it, until none is within 60 tiles (at most 400 tiles or 90 s). What catches up is shot at (`fight`). Enemies up to 100 tiles off that run at the body count too |
 | The call after that | Says how many were seen, where and when. For 3 minutes nobody goes to a next tile within 50 tiles of them, unless the place is in sight and empty; a way that passes them farther on goes round |
@@ -3544,6 +3544,10 @@ robots build them; the character stays where it is, anywhere on the planet. Code
 | outside every square: the nearest roboport and by how many tiles | a nest or worm that reaches the place |
 | roboport without power, network without robots | items missing, and the chest to put them into |
 | another building or ghost in the way | no pole reaches a machine; gun turrets stay empty: robots do not load them |
+
+A refused list of which nothing stands (no mining drill or offshore pump in it) is looked at once more, wider: the answer
+names the nearest shift of up to 20 tiles, within what the map shows, at which every footprint is free and in a working
+square, or says there is none. Standing ghosts elsewhere are not checked; the dry run of the new place does that.
 
 | Measured | Result |
 | --- | --- |

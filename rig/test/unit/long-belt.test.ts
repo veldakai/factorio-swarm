@@ -141,7 +141,7 @@ test('enemies: units near the body, or a nest nobody knew by the way still to be
 // ----- the legs, with hands that build in the fake world -----
 
 function world(bag = 3000) {
-  const l = land(), at = new Map<string, Piece>(), st = { places: 0, units: [] as P[], ms: 0, maps: 0, walked: [] as P[], health: 250, gun: 'submachine-gun' as string | null, magazines: 60, beyond: 7, on: [] as { name: string; x: number; y: number }[], drops: [] as [number, number][] }, laid = new Set<string>();
+  const l = land(), at = new Map<string, Piece>(), st = { places: 0, units: [] as P[], ms: 0, maps: 0, walked: [] as P[], health: 250, gun: 'submachine-gun' as string | null, magazines: 60, beyond: 7, on: [] as { name: string; x: number; y: number }[], drops: [] as [number, number][], wet: '' }, laid = new Set<string>();
   let pos = P(0.5, 5.5), tick = 10;
   const proto = (name: string, more = {}) => ({ name, item: name, supports_direction: true, tile_width: 1, tile_height: 1, box: { left_top: P(-0.4, -0.4), right_bottom: P(0.4, 0.4) }, fluidboxes: {}, ...more });
   const pairUp = () => { for (const p of at.values()) { if (p.kind !== 1) continue; delete p.pair; for (let k = 1; k <= 5; k++) { const q = at.get(key(P(p.x + vec(p.d).x * k, p.y + vec(p.d).y * k))); if (q?.kind === 2 && q.d === p.d) { p.pair = key(q); break; } } } };
@@ -168,8 +168,8 @@ function world(bag = 3000) {
         : code.includes('polluted') ? { nests: l.nests.map((n) => ({ worm: false, ...n })), own: {}, polluted: {}, turrets: {} }
         : code.includes('units = units') ? { tick, nests: {}, units: st.units }
         : code.includes('get_alerts') ? { tick, position: pos, health: st.health, maxHealth: 250, gun: st.gun, ammo: 'firearm-magazine', magazines: 10, spare: st.magazines - 10, loadedSlot: 1, selectedSlot: 1, enemies: {}, turrets: {}, friends: {}, alerts: {} }
-        : code.includes('beside = beside') ? { on: st.on, beside: [] }
-        : code.includes('names = out') ? { names: A.tiles.map((t: P) => (t.x >= 500 && t.x <= 502 ? 'water' : t.x === 700 || t.x === 701 ? 'cliff' : 'obstacle')) }
+        : code.includes('beside = beside') ? { on: st.on, beside: [], ...(st.wet ? { ground: st.wet, water: true } : {}) }
+        : code.includes('names = out') ? { names: A.tiles.map((t: P) => (t.x >= 500 && t.x <= 508 ? 'water' : t.x === 700 || t.x === 701 ? 'cliff' : 'obstacle')) }
         : code.includes('fluidbox_prototypes') ? { 'transport-belt': proto('transport-belt'), 'underground-belt': proto('underground-belt', { max_underground: 5 }) }
         : code.includes('#res > 0') ? []
         : code.includes('can_place_entity') ? A.list.map(() => [true, false])
@@ -460,6 +460,35 @@ test('the last tile is taken: what stands there, and the nearest free tile that 
   assert.equal(r.reason, 'the last tile 1000,180 is taken: stone-furnace at 1000,180 stands there');
   assert.equal(r.next, 'call long_belt with to_x 1000, to_y 179');
   assert.ok((await w.lay({ dryRun: true, to: P(1000, 179) })).ok);
+});
+
+test('the last tile lies in open water: the nearest land farther off that a way arrives at, with how far', async () => {
+  const w = world();
+  box(w.l.ground, 997, 177, 1003, 183);
+  w.st.wet = 'deepwater';
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok);
+  assert.equal(r.next, 'call long_belt with to_x 1000, to_y 176 (4 tiles off), or put landfill there first');
+  assert.ok((await w.lay({ dryRun: true, to: P(1000, 176) })).ok);
+});
+
+test('an end within reach of a nest: the nearest tile out of reach, when one lies within 20', async () => {
+  for (const [off, found] of [[50, true], [20, false]] as const) {
+    const w = world();
+    w.l.nests.push(P(1000, 180 + off));
+    const r = await w.lay({ dryRun: true });
+    assert.ok(!r.ok && /lies \d+ tiles from the nest/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+    if (found) assert.match(r.next!, /^call long_belt with to_x \d+, to_y \d+: \d+ tiles off, out of reach/);
+    else assert.match(r.reason, /no tile within 20 of it with a way was found/);
+  }
+});
+
+test('water too wide to dive under: how many tiles of landfill, said to pass only when a way was planned so', async () => {
+  const w = world();
+  box(w.l.ground, 500, -200, 508, 399);
+  w.st.beyond = 1;
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok && /more than the 4 an underground-belt hides.*Landfill on those 9 water tiles lets the belt pass/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
 });
 
 test('a belt stands on the last tile: the call that ends before it with join, from behind', async () => {
