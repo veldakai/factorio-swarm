@@ -157,7 +157,7 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 - **Belts end in fire**: boiler and heating-tower burn spoilage, eggs, mash, jelly, fruit, seeds. **They do not burn nutrients and bioflux**: they block the end 5 minutes. Feed both from a spoilage chest by inserter.
 - A boiler burns only for used steam, a tower always: one at 16.5, 0.5, E piped apart.
 ## Towers, after the cell
-1. Defend the soil first (artillery: see above).
+1. Defend the soil first (see Lasting base).
 2. `craft` 2 agricultural-tower, mid soil: 15 yumako-seed, 7 jellynut-seed. Inserter out to provider chest. Keep 200+ seeds in each tower's feed chest (old: 200 to 480 worked; 20 is too few); burn only the surplus.
 3. `craft` artificial-jellynut-soil (2 jellynut-seed, 50 nutrients, 5 landfill → 10) for wetland.
 ## Home
