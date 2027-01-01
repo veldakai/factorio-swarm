@@ -84,7 +84,7 @@ async function facts(res: GunAutoResult, named: string, o: GunAutoOptions): Prom
     if (o.nests) {
       const inRange = (await o.nests(gun, gun.planet)).filter((n) => Math.hypot(n.x - gun.x, n.y - gun.y) <= res.range!);
       res.nests_known = new Set(inRange.map((n) => `${n.x},${n.y}`)).size;
-      nests = `${res.nests_known} enemy nests and worms known inside that range`;
+      nests = `${res.nests_known} enemy nests and worms known to you inside that range (only what you have looked at: the range is not surveyed, there may be many more)`;
     }
   } catch (e) {
     nests = `the nests known inside that range could not be counted (${(e as Error).message})`;

@@ -69,7 +69,7 @@ test('a dry run states shells, automatic range and the nests known inside it, ea
   const nests = async () => [{ x: 225, y: 2 }, { x: 225, y: 2 }, { x: 11, y: 2 }, { x: 226, y: 2 }];
   const r = await artilleryAuto(gun().h, { at, nests });
   assert.deepEqual([r.shells, r.range, r.nests_known], [4, 224, 2]);
-  assert.match(r.line!, /4 shells in it, shoots by itself to 224 tiles, 2 enemy nests and worms known inside that range/);
+  assert.match(r.line!, /4 shells in it, shoots by itself to 224 tiles, 2 enemy nests and worms known to you inside that range \(only what you have looked at/);
   const lost = await artilleryAuto(gun().h, { at, nests: async () => { throw new Error('no map'); } });
   assert.deepEqual([lost.ok, lost.nests_known], [true, undefined]);
   assert.match(lost.line!, /could not be counted \(no map\)/);
