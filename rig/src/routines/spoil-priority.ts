@@ -12,7 +12,7 @@ export type FreshnessResult = ({ ok: true } & Spoilage) | { ok: false; reason: s
 export type PriorityResult = { ok: true; name: string; position: Pos; spoil_priority: SpoilPriority } | { ok: false; reason: string; spoil_priority?: SpoilPriority };
 
 /** Nothing of these opens a window: what they carry shows on hovering. */
-const HOVERED = /(transport-belt|underground-belt|splitter)$/;
+export const HOVERED = /(transport-belt|underground-belt|splitter)$/;
 const same = (s: Spoilage | null, e: Target): s is Spoilage => !!s && s.name === e.name && Math.abs(s.position.x - e.position.x) < 1.5 && Math.abs(s.position.y - e.position.y) < 1.5;
 
 export async function checkFreshness(h: SpoilHands, e: Target): Promise<FreshnessResult> {

@@ -1,6 +1,6 @@
 // check_freshness and set_spoil_priority as tools (the gestures are rig/src/routines/spoil-priority.ts; the guard checks the setting).
 import { buildHands, spoilPriority } from './hands-guard.ts';
-import { checkFreshness, type SpoilHands } from '../../rig/src/routines/spoil-priority.ts';
+import { checkFreshness, HOVERED, type SpoilHands } from '../../rig/src/routines/spoil-priority.ts';
 import { fromHere, GROUND_DEADLINE_SECONDS, type GroundHands } from '../../rig/src/routines/ground-view.ts';
 import type { Tool } from './tools.ts';
 
@@ -10,11 +10,15 @@ export const checkFreshnessTool: Tool = {
   name: 'check_freshness',
   description: 'Freshness (percent) and seconds until spoiling of what a chest or machine (opens its window) or a belt piece (hovers it) holds. Items that do not spoil are left out.',
   input_schema: { type: 'object', additionalProperties: false, required: ['name', 'x', 'y'], properties: thing },
-  effect: { at: 'xy' },
   deadlineSeconds: () => GROUND_DEADLINE_SECONDS,
   async run(h, i) {
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
     try {
+      // A belt is only hovered, which the map does not serve: "off screen" has walkingFirst walk there.
+      if (HOVERED.test(e.name)) {
+        const map = await h.closeMap();
+        return map.ok ? await checkFreshness(buildHands(h) as unknown as SpoilHands, e) : map;
+      }
       return await fromHere(buildHands(h) as unknown as SpoilHands & GroundHands, h.looks, e, (x) => checkFreshness(x, e));
     } finally {
       h.looks.changed('inventory'); // opening empties the hand into the bag
