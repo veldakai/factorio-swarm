@@ -52,7 +52,7 @@ export function stopRows(v: unknown): { stops: Stop[] } | { error: string } {
 export function onItsWay(platform: string, r: { state?: string; km_to_go?: number; speed_km_s?: number; next?: string }): string | undefined {
   if (r.state !== 'on_the_path') return r.next;
   const eta = r.km_to_go && r.speed_km_s && r.speed_km_s >= 1 ? ` (${r.km_to_go} km to go, about ${Math.ceil(r.km_to_go / r.speed_km_s)} s at the speed now)` : '';
-  const text = `it has left${eta}: do other work now, not wait_until; look later with ship_status ${platform}`;
+  const text = `it has left${eta}: do other work now; \`wait_until\` platform only if none; look later with ship_status ${platform}`;
   const old = 'call platform_go with dry_run true to see where it is';
   return r.next?.includes(old) ? r.next.replace(old, text) : [text, r.next].filter(Boolean).join('. ');
 }
