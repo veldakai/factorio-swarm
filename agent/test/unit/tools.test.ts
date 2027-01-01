@@ -972,3 +972,8 @@ test('look_soil warns that a truncated read may count taken cells as free', asyn
   assert.match(String(cut.warning), /cells counted free may be taken/);
   assert.equal((await run('look_soil', fakeHands({}, { soil: soil(false) }).hands, { x: 1, y: 2 })).warning, undefined);
 });
+
+test('a waiting chat line cuts ship_status as it cuts platform_go', async () => {
+  const watch = defaultTools({ interrupted: async () => true }).get('ship_status')!.watch!;
+  assert.equal(await watch(fakeHands().hands)(), 'chat');
+});

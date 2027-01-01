@@ -129,13 +129,14 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
   },
 });
 
-export const shipStatusTool = (go: typeof platformGo = platformGo): Tool => ({
+export const shipStatusTool = (watch: Tool['watch'], go: typeof platformGo = platformGo): Tool => ({
   name: 'ship_status',
   description: 'The whole state of your space platform before a flight, from the ground: hub contents and free slots, every turret with its ammunition, fluids, reactor, spares, requests, what the landing pad below would take, and the departure gates as have/need. Changes nothing.',
   input_schema: { type: 'object', additionalProperties: false, required: ['platform'], properties: { platform: { type: 'string', description: 'Empty when there is one.' } } },
   routine: { name: 'ship_status', version: 1 },
   effect: 'global',
   deadlineSeconds: () => GO_SECONDS,
+  watch,
   async run(h, i) {
     try {
       const r = await go(powerHands(h) as unknown as GoHands, { platform: String(i.platform ?? '').trim() || undefined, ledgerOnly: true });

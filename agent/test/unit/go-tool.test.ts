@@ -228,7 +228,7 @@ test('the field hold says that the whole wait starts anew, also the long one ove
 
 test('ship_status only reads: it asks the routine for the ledger alone and passes it on', async () => {
   const seen: unknown[] = [], changed: string[] = [];
-  const tool = shipStatusTool((async (_h: unknown, o: unknown) => { seen.push(o); return { ok: true, platform: 'Pelican', line: 'l', ledger: ['hub: 1'], fuel: 3 }; }) as never);
+  const tool = shipStatusTool(undefined, (async (_h: unknown, o: unknown) => { seen.push(o); return { ok: true, platform: 'Pelican', line: 'l', ledger: ['hub: 1'], fuel: 3 }; }) as never);
   const r = await tool.run({ looks: { changed: (k: string) => changed.push(k) } } as never, { platform: '' });
   assert.deepEqual(seen, [{ platform: undefined, ledgerOnly: true }]);
   assert.deepEqual(r, { ok: true, platform: 'Pelican', line: 'l', ledger: ['hub: 1'] });
