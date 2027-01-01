@@ -5305,7 +5305,7 @@
           "title": "Research duty puts the wish first when spoiling packs land",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "duty looks for arrived spoiling packs once a minute"
+          "note": "fix: compare with lowest count since last put first, not previous look"
         }
       ]
     },

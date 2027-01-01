@@ -2464,3 +2464,5 @@
 {"at":"2027-01-01T00:41:07.772Z","item":"research-sees-landed-packs","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fresh store look before a wish is held for an empty store"}
 {"at":"2027-01-01T00:46:30.320Z","item":"research-sees-landed-packs","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 2384ece6"}
 {"at":"2027-01-01T01:17:43.735Z","item":"research-duty-first-at-landing","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"duty looks for arrived spoiling packs once a minute"}
+{"at":"2027-01-01T01:23:01.615Z","item":"research-duty-first-at-landing","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ce0da3b5"}
+{"at":"2027-01-01T01:24:55.174Z","item":"research-duty-first-at-landing","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix: compare with lowest count since last put first, not previous look"}
