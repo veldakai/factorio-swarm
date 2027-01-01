@@ -27,6 +27,7 @@ Flight: ship-flight. Road after it: road-to-the-edge.
 | substation (count untried) | 20 |
 | storage-chest, requester-chest, passive-provider-chest | 10, 10, 4 |
 | fast-inserter, long-handed-inserter | 22, 2 |
+| bulk-inserter (ice overflow, untried) | 2 |
 | ice, rocket-fuel, solid-fuel | 350, 360, 20 |
 
 Also a few pumpjack, burner-inserter, stone-furnace, assembling-machine-2.
