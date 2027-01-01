@@ -2313,7 +2313,8 @@ Magazines a leg, least to most: Vulcanus 150 to 170, Fulgora 240 to 310, Gleba 1
 
 ### Ship ledger
 
-Tool `ship_status` `{platform}` reads it from the ground and changes nothing. A line each:
+Tool `ship_status` `{platform}` reads it from the ground and changes nothing. With several ships and an empty `platform` it opens the
+map and gives the list instead: one line a ship, where it is and what holds it. For one ship, a line each:
 
 | Line | Holds |
 |---|---|

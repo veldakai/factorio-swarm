@@ -130,7 +130,7 @@ async function nestsSeen(h: Hands, from: { x: number; y: number }): Promise<stri
     ? `Charted nests you or the team have seen on this planet, nearest first: ${nests.slice(0, NESTS_SHOWN).map((n) => `${label(n)} at ${Math.round(n.x)}, ${Math.round(n.y)} (${Math.round(far(n))} tiles)`).join('; ')}${nests.length > NESTS_SHOWN ? `; ${nests.length - NESTS_SHOWN} more` : ''}`
     : 'No nest on this planet has been seen by you or the team';
   const gleba = memory?.surface === 'gleba' || nests.some((n) => n.name?.startsWith('gleba-'));
-  return `This is no scan: do not try dry runs at guessed points, look_threats shows the nests on the map. ${list}.${gleba ? ' Egg rafts: for small ones clear_nest dry_run at their place gives the turret creep; bigger ones only artillery (playbook gleba-base, Pentapods).' : ''}`;
+  return `This is no scan: do not try dry runs at guessed points, look_threats shows the nests on the map. ${list}.${gleba ? ' Egg rafts: for small ones clear_nest dry_run at their place gives the turret creep; bigger ones only artillery (playbook gleba-base, When it stands).' : ''}`;
 }
 
 /** The tool; interrupted tells when a chat line is waiting; note, for tests, gets the routine's steps. */

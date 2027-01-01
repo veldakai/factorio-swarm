@@ -234,12 +234,18 @@ test('ship_status only reads: it asks the routine for the ledger alone and passe
   assert.deepEqual(r, { ok: true, platform: 'Pelican', line: 'l', ledger: ['hub: 1'] });
 });
 
-test('ship_status with no name and several ships lists each with where it is and what holds it', async () => {
+test('ship_status with no name and several ships opens the map, reads the list and closes it', async () => {
   const ship = (name: string, location: string | null, state: string, hub = true) => ({ index: 1, name, location, state, hub });
-  const tool = shipStatusTool(undefined, (async () => ({ ok: false, reason: 'name one platform: Pelican, Heron' })) as never,
-    async () => ({ here: 'nauvis', list: [ship('Pelican', 'nauvis', 'waiting_at_station'), ship('Heron', null, 'paused'), ship('Wreck', null, 'paused', false)] }));
-  const r = await tool.run({ looks: { changed() {} } } as never, { platform: '' });
-  assert.deepEqual(r, { ok: true, ships: ['Pelican at nauvis: waits for the conditions of its stop', 'Heron travelling: paused (platform_go with start true lets it go)'], next: 'call ship_status with platform set to a name for its numbers' });
+  const calls: string[] = [];
+  const h = { looks: { changed() {} }, openMap: async () => { calls.push('open'); return { ok: true }; }, closeMap: async () => { calls.push('close'); return { ok: true }; } } as never;
+  const go = (async () => ({ ok: false, reason: 'name one platform: Pelican, Heron' })) as never;
+  const tool = shipStatusTool(undefined, go, async () => { calls.push('read'); return { here: 'nauvis', list: [ship('Pelican', 'nauvis', 'waiting_at_station'), ship('Heron', null, 'on_the_path'), ship('Wreck', null, 'paused', false)] }; });
+  assert.deepEqual(await tool.run(h, { platform: '' }), { ok: true, ships: ['Pelican waits at nauvis, see ship_status Pelican for what is unmet', 'Heron travelling: on its way'], next: 'call ship_status with platform set to a name for its numbers' });
+  assert.deepEqual(calls, ['open', 'read', 'close']);
+  calls.length = 0;
+  const failing = shipStatusTool(undefined, go, async () => { throw new Error('dead'); });
+  assert.deepEqual(await failing.run(h, { platform: '' }), { ok: false, reason: 'the list of platforms could not be read: dead' });
+  assert.deepEqual(calls, ['open', 'close']);
 });
 
 test('min_rockets and min_railgun_ammo reach the routine; 0 is not given, a fraction changes nothing', async () => {

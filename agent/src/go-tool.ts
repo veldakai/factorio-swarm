@@ -132,11 +132,13 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
 
 /** What holds a ship, by the state the list of platforms shows. */
 const HOLDS: Record<string, string> = {
-  paused: 'paused (platform_go with start true lets it go)', waiting_at_station: 'waits for the conditions of its stop', waiting_for_departure: 'waits to depart',
-  on_the_path: 'nothing, it is on its way', no_schedule: 'has no stops', no_path: 'no path to its next stop',
+  paused: 'paused (platform_go with start true lets it go)', waiting_for_departure: 'waits to depart',
+  on_the_path: 'on its way', no_schedule: 'has no stops', no_path: 'no path to its next stop',
   waiting_for_starter_pack: 'waits for its starter pack', starter_pack_requested: 'waits for its starter pack', starter_pack_on_the_way: 'its starter pack is on the way',
 };
-const shipLine = (p: Platform): string => `${p.name} ${p.location ? `at ${p.location}` : 'travelling'}: ${HOLDS[p.state] ?? p.state.replaceAll('_', ' ')}`;
+const shipLine = (p: Platform): string => (p.state === 'waiting_at_station' && p.location
+  ? `${p.name} waits at ${p.location}, see ship_status ${p.name} for what is unmet`
+  : `${p.name} ${p.location ? `at ${p.location}` : 'travelling'}: ${HOLDS[p.state] ?? p.state.replaceAll('_', ' ')}`);
 
 export const shipStatusTool = (watch: Tool['watch'], go: typeof platformGo = platformGo, platforms: typeof readPlatforms = readPlatforms): Tool => ({
   name: 'ship_status',
@@ -151,8 +153,17 @@ export const shipStatusTool = (watch: Tool['watch'], go: typeof platformGo = pla
       const hands = powerHands(h) as unknown as GoHands, platform = String(i.platform ?? '').trim() || undefined;
       const r = await go(hands, { platform, ledgerOnly: true });
       if (!platform && r.reason?.startsWith('name one platform')) {
-        const ships = (await platforms(hands)).list.filter((p) => p.hub).map(shipLine);
-        return { ok: true, ships, next: 'call ship_status with platform set to a name for its numbers' } as unknown as ToolResult;
+        // The list of surfaces beside the remote view names the platforms: looked at, then read.
+        const m = await hands.openMap();
+        if (!m.ok) return { ok: false, reason: `could not look at the list of platforms: ${m.reason}. Next: close_gui, then call again` };
+        try {
+          const ships = (await platforms(hands)).list.filter((p) => p.hub).map(shipLine);
+          return { ok: true, ships, next: 'call ship_status with platform set to a name for its numbers' } as unknown as ToolResult;
+        } catch (e) {
+          return { ok: false, reason: `the list of platforms could not be read: ${(e as Error).message}` };
+        } finally {
+          await hands.closeMap();
+        }
       }
       return { ok: r.ok, platform: r.platform, line: r.line, ledger: r.ledger, ...(r.reason ? { reason: r.reason } : {}), ...(r.warning ? { warning: r.warning } : {}), ...(r.next ? { next: r.next } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}) } as unknown as ToolResult;
     } finally {
