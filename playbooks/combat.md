@@ -1,6 +1,6 @@
 ---
 name: combat
-version: 7
+version: 8
 description: Load when you hold the combat role or are to clear a biter nest (the border, tank_nest, clear_nest, artillery).
 applies: starter-base-60, builder
 ---
@@ -18,7 +18,7 @@ For you this playbook replaces the section "Clearing a small nest" of playbook d
 | big / behemoth biter | each hit -8 / -12 bullet, then 90 % (behemoth also blast) | lasers, or piercing and better |
 | biter and spitter nest | fire -3, then 40 %; bullets -2, then 85 %; blast -5 | lasers or piercing, no flame |
 | medium worm | laser 80 %; fire 50 %; blast 85 %; bullets -5 | lasers, piercing; no flame |
-| big worm | laser 50 %; fire 31 %; blast 70 %; bullets -10 | twice the lasers, or artillery; no flame |
+| big worm | laser 50 %; fire -3, then 30 %; blast 70 %; bullets -10 | twice the lasers, or artillery; no flame |
 | behemoth worm | laser 20 %; fire, blast, bullets as big | artillery, not lasers |
 
 No biter, nest or worm above cuts electric or poison damage.
@@ -34,6 +34,7 @@ that none of us saw are never counted. Order of work, each step whole before the
 3. Protection on every side, with power (next section). 4. The gun. 5. Shells, last, by day.
 6. A gun that is there and still has nests in range comes before a new one: protection, power, shells.
 7. Numbers falling: prepare the next place while this gun fires. At 0 do the team's work; the map is watched on.
+New nests come by themselves: parties of 5 to 10 settle every 10 to 60 minutes. Call `look_threats` on cleared sides every 30 minutes.
 Keep the line whole: lost lasers, poles and walls go up again, repair-pack in every network of it. Take away what guards
 nothing any more: guns, lasers, poles, chests. A nest no gun can reach: `laser_strike`.
 
@@ -51,7 +52,7 @@ nests and worms (not biters) within 224 tiles with nobody there. For one near ne
 - New ore field: protection first (above), then gun within 224 of it, Auto targeting on (`artillery_auto`), chest fed with 20 shells; the gun picks worms and spawners. `artillery_aim` only for a nest beyond 224. Drills go in when no nest is within 100 of the ore.
 - Before the first ghost, check that all exist: gun, radar, 20+ lasers (8 per nest side, 4 per other), substations, roboport, 40 shells (or tungsten-plate, explosives, calcite, radar for them). Request what lacks first.
 - Working: nests fall (`look_threats` counts only nests in sight) and the shell chest refills. A silent gun has no nest in range or no shell.
-- Then queue artillery-shell-range-1 and artillery-shell-speed-1 with spare science packs, or move or add a gun toward the next nests.
+- Then queue artillery-shell-range-1, artillery-shell-speed-1 and artillery-shell-damage-1 (1000 units, metallurgic among the packs) with spare science packs, or move or add a gun toward the next nests.
 - Clear away what is no longer needed: take back the gun, chest, inserter and lasers that guard nothing now (owner).
 
 ## The kit for `tank_nest`

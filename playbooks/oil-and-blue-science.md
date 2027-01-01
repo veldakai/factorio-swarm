@@ -1,7 +1,7 @@
 ---
 name: oil-and-blue-science
-version: 3
-description: "Load before anything with oil: pumpjacks, refinery, plastic, sulfur, advanced (red) circuits, engines, chemical (blue) science. Numbers for 30 and 60 packs a minute and three layouts to paste with build_plan."
+version: 4
+description: "Load before anything with oil: pumpjacks, refinery, cracking, plastic, sulfur, advanced (red) circuits, engines, chemical (blue) science. Numbers for 30 and 60 packs a minute and three layouts to paste with build_plan."
 applies: starter-base-60, builder
 ---
 # Oil to blue science
@@ -27,7 +27,7 @@ A1 = assembling machine 1, A2 = assembling machine 2. A pair is A1 / A2 for the 
 | green circuit (1 iron, 3 cable) | 90: 2 / 1 | 180: 3 / 2 | A1 60, A2 90 |
 | cable for both circuits | 450: 4 / 3 | 900: 8 / 5 | A1 120, A2 180 |
 | gear; pipe (1 machine each at 30) | 30; 60: 1 + 1 | 60; 120: 2 + 2 | A1 60; A1 60 |
-| plastic bar: chemical plants | 90: 2 | 180: 3 | 75 |
+| plastic bar: chemical plants | 90: 2 | 180: 3 | 120 (72 in the layout below: its long-handed output inserter) |
 | sulfur: chemical plants | 15: 1 | 30: 1 | 120 |
 | steel plate: stone furnaces (electric) | 30: 8 (4) | 60: 16 (8) | 3.75 (7.5) |
 
@@ -40,7 +40,8 @@ A1 = assembling machine 1, A2 = assembling machine 2. A pair is A1 / A2 for the 
 | refineries (each 20 crude/s in, 9 gas/s = 540/min out) | 3 | 5 |
 | crude per second | 42 | 84 |
 
-A pumpjack gives 10 crude/s on a 100% patch, in proportion below (50%: 5/s), and falls with time to a fifth.
+A pumpjack gives 10 crude/s on a 100% patch, in proportion below (50%: 5/s), loses 1 point of yield per 5 minutes of pumping and never
+gives under 2/s. Read the jacks again every 2 hours and size refineries on what they give now.
 Count: crude per second needed / (yield% / 10). One offshore pump is plenty of water. 2 refineries feed
 plastic for 90 a minute, not also sulfur: build the third for 30 blue.
 
@@ -54,6 +55,16 @@ plastic for 90 a minute, not also sulfur: build the third for 30 blue.
   lines keep a free tile between them.
 - Cross paths and belts with pipe-to-ground pairs, so people can pass and lines do not touch.
 - After joining, `look_at` **both ends**: the fluid named at the machine and at the source is the one you meant.
+
+## Advanced oil (once `advanced-oil-processing` is researched)
+
+- One refinery, 5 s: 100 crude + 50 water -> 25 heavy, 45 light, 55 petroleum gas. With all cracked that is 19.5 gas/s, basic gives 9.
+- Each chemical plant cracks, 2 s: 40 heavy + 30 water -> 30 light; 30 light + 30 water -> 20 gas. For 8 refineries: 2 heavy and 7 light
+  plants, one offshore pump for their water.
+- One full output stops the whole refinery: give heavy, light and gas each a taker (tank, cracker) before `set_recipe`.
+- Take lubricant (10 heavy -> 10) off the heavy line before the heavy crackers.
+- Solid fuel from light oil (10 a piece), not from gas or heavy (20).
+- Keep one pipeline within 320 x 320 tiles.
 
 ## Layouts
 
@@ -120,7 +131,7 @@ output leaves on y 7.
 | --- | --- |
 | chemical plant: fluid ingredient missing | refineries short, or the pipe is not joined; look at the pipe at both ends |
 | refinery: no crude | pumpjacks fallen or unpowered: add jacks |
-| refinery: output full | nothing takes the gas; fine until plastic stands |
+| refinery: output full | basic: nothing takes the gas, fine until plastic stands. Advanced: `look_at` the tanks and crackers, one full fluid stops all |
 | plant or machine: item ingredient missing | follow that belt back: coal, plastic, steel first |
 | blue pack machine waits | engines (steel) or red circuits (copper) are short, in that order: add their machines |
 

@@ -1,6 +1,6 @@
 ---
 name: build-standards
-version: 6
+version: 7
 description: "Load whenever you place buildings: how to lay out a small base that humans can read and extend."
 applies: burner-city, builder
 ---
@@ -30,6 +30,13 @@ it. Each rule has its reason after the dash.
 
 - One line, one item; two only as one per lane. Put nothing else on it, and drop nothing onto it that its machines do not take.
   - What does not belong blocks everything behind it: the belt stands, and the machines and boilers it feeds starve.
+
+- An inserter puts onto the far lane only: to fill a belt, feed it from both sides, and look at both lanes after building.
+  - A half-used belt looks full.
+- An underground pair skips at most 4 tiles (yellow), 6 (fast), 8 (express), 10 (turbo).
+  - A longer gap does not join.
+- To pull one item off a mixed belt, filter a splitter's side (`set_filter`): that item goes only there, all else the other way.
+  - One stray item stops a machine row.
 
 ## Speed
 

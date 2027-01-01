@@ -1,6 +1,6 @@
 ---
 name: robots
-version: 10
+version: 11
 description: Load once construction or logistic robotics is researched, and before building anything with roboports or robots. Parts, where roboports go, construction and repair first, then the mall by logistic chests.
 applies: starter-base-60, builder
 ---
@@ -28,6 +28,8 @@ First set: 1 roboport, 10 construction robots, 2 passive provider chests, 1 stor
 - One roboport builds in a square of 110 x 110 tiles and carries for logistic chests in 50 x 50.
 - Ports join into one network when their logistic squares touch: centres at most 50 apart. For construction only that is still the rule, for a port off the network has no robots of yours and no storage.
 - It draws 50 kW at rest and up to 5 MW while robots charge: check the power before the second one.
+- Robots wait in line to charge (4 slots a roboport): then add roboports along the way or shorten trips, not robots. Keep trips under 100 tiles.
+- Before a roboport first works or anything is marked for removal, set 2 storage chests without a filter in its network.
 - Load it: insert_into roboport construction-robot (7 slots), repair-pack (7 slots). look_robots shows what is free.
 
 Settings, requests, filters, recipes and ghosts are done from where you stand: call the tool, do not walk there. Walk only to carry items, or to build where no robots reach.
@@ -39,7 +41,7 @@ Settings, requests, filters, recipes and ghosts are done from where you stand: c
 3. Robots rebuild what was destroyed (a ghost stands there) and build drawn ghosts from the stock. rebuild_losses and build_ghosts leave such places to them for 2 minutes: do other work and call again.
 4. Defend with laser-turrets: they need power only. Take gun turrets down with `robot_remove` once the lasers there have power; their rounds go to military science.
 5. New things in danger or far away, inside a roboport's square: `robot_build` draws them on the map and robots build them; you never walk there. It says which item to bring into which chest. Near your feet and safe: `build_plan`.
-6. `laser_strike`: robots place a block of lasers beside a nest and take it back later (playbook defence). `remove_ghosts` takes ghosts off the map; other deconstruction is still a human's tool.
+6. `laser_strike`: robots place a block of lasers beside a nest and take it back later (playbook defence). `remove_ghosts` takes ghosts off the map; other things of ours go by `robot_remove`: free storage must hold what comes back.
 
 ## Then the mall by logistic chests: the owner's cell
 
@@ -73,6 +75,8 @@ Why it is so:
 - Modules: speed into the bottleneck, unless its recipe takes productivity: then productivity, and more machines or a beacon with speed.
 
 ## Check
+
+- On Aquilo robots use 5 times the energy: heat every roboport, keep trips under 40 tiles.
 
 - look_robots: few_robots names what the cell of construction-robot lacks: mend that first. Free robots in the network, chests' contents and requests, roboports without power.
 - Robots fill only requester and buffer chests and empty only provider, storage and buffer chests. A machine fed by robots takes from a requester chest; its product goes into a provider chest. `rebuild_losses` refuses for lack of parts: `bag_request` them or walk into a roboport's square first, never call it again unchanged.

@@ -1,6 +1,6 @@
 ---
 name: smelting-array
-version: 6
+version: 7
 description: "The owner's standard smelting array: one module of 48 stone furnaces fed with ore and coal by belt, copied southwards. Load when plates are to be made in quantity."
 applies: starter-base-60, builder
 ---
@@ -12,7 +12,8 @@ a finished module makes the plates for the next one.
 
 ## Its ore: a new mine
 
-Hours left = ore under the drills (mean of `look_patch_richness` on a few of their tiles x tile count) / (electric drills x 30 + big drills x 75) / 60; mining productivity does not change the drain.
+Hours left = ore under the drills (mean of `look_patch_richness` on a few of their tiles x tile count) / (electric drills x 30 + big drills x 75) / 60; mining productivity does not change the drain, speed modules raise it.
+Other ores, drain a minute (electric; big): uranium 15; 37.5. Scrap 60; 150. Tungsten: big only, 15. Use the same hours rule on every mine.
 Check once an hour and on any idle furnace. Under 6 h: start the next mine now (clear, power, belt or rail), say so on the board.
 Under 2 h and no new ore: all ore goes to foundries (1 ore = 2.25 plates, in furnaces 1); cut the furnace feed.
 Keep 500 calcite on the planet whenever a foundry casts; request it before it is under 500.
@@ -79,7 +80,7 @@ Give each burner inserter 2 coal once; after that it feeds itself.
 
 ## Feeding and checking
 
-- A full module eats 900 ore a minute: 30 electric drills in two rows facing one ore belt. It works with fewer; add drills until the ore belt is full.
+- A full module eats 900 ore a minute: 30 electric drills (or 6 big ones) in two rows facing one ore belt. It works with fewer; add drills until the ore belt is full.
 - Coal: 65 a minute for each module, 2 to 3 electric drills on coal; four modules want 9.
 - After building: `look_at` the first and the last furnace of both rows (working), and the feed belt: ore on one lane, coal on the other.
   Ore on both lanes stops the coal: check that the feed belt starts a tile before the ore joins it.

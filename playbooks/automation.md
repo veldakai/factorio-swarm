@@ -1,6 +1,6 @@
 ---
 name: automation
-version: 13
+version: 14
 description: "Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, what to upgrade to what and when it is worth it, modules, chest limits, taking down dead builds."
 applies: starter-base-60, builder
 ---
@@ -31,7 +31,7 @@ applies: starter-base-60, builder
 1. `look_production`, then `gap_report`: the first item short while all it is made of is fine. `look_by_hand`: what hands still feed.
 2. `look_at` its machines: waiting for input means widen the step before; all working means add machines or modules here. A step that is not short only fills chests.
    Hoarding: thousands of a module or intermediate in store while its machines take an input others lack: limit or stop them.
-3. A rate flat within 1 % for 30 minutes while drills or machines before it wait is a full belt (yellow 900, red 1,800, blue 2,700 a minute): lay a second line or a faster kind of belt; more drills or machines before it do nothing.
+3. A rate flat within 1 % for 30 minutes while drills or machines before it wait is a full belt (yellow 900, red 1,800, blue 2,700, turbo 3,600 a minute): lay a second line or a faster kind of belt; more drills or machines before it do nothing.
 
 ## Upgrades
 | Older | Newer | Gain | Costs (each) | Worth it |
@@ -39,8 +39,8 @@ applies: starter-base-60, builder
 | stone-furnace | steel-furnace | speed 1 to 2, same 90 kW: half the fuel a plate | 6 steel-plate, 10 stone-brick | first: same 2x2, `upgrade` |
 | stone-furnace, steel-furnace | electric-furnace | speed 2, no fuel, 2 module slots | 10 steel-plate, 5 advanced-circuit, 10 stone-brick; 180 kW | new arrays, or where fuel is the trouble; 3x3: rebuild |
 | assembling-machine-1 | -2, then -3 | speed 0.5, 0.75, 1.25; slots 0, 2, 4 | -2: 2 steel-plate, 3 electronic-circuit, 5 gear; -3: two -2, 4 speed-module; 75, 150, 375 kW | `upgrade` at the bottleneck first |
-| belt, underground, splitter | fast, express | 15, 30, 45 items a second; underground 5, 7, 9 tiles | fast belt: 5 gear; express: 10 gear, 20 lubricant | `upgrade` one whole run at a named place, only where it is full and what follows waits; else last |
-| inserter | fast-inserter, then bulk-inserter | turns 0.84, 2.4, 2.4 a second; bulk takes more at a time | fast: 2 electronic-circuit, 2 iron-plate; bulk: 15 gear, 15 electronic-circuit, 1 advanced-circuit | `upgrade` where a machine waits for its inserter; bulk at chests and trains |
+| belt, underground, splitter | fast, express, turbo | 15, 30, 45, 60 items a second; underground skips 4, 6, 8, 10 tiles | fast belt: 5 gear; express: 10 gear, 20 lubricant | `upgrade` one whole run at a named place, only where it is full and what follows waits; else last |
+| inserter | fast-inserter, then bulk-inserter | turns 0.84, 2.4, 2.4 a second; bulk takes more at a time; long-handed 1.2, too slow for cable or gear plates | fast: 2 electronic-circuit, 2 iron-plate; bulk: 15 gear, 15 electronic-circuit, 1 advanced-circuit | `upgrade` where a machine waits for its inserter; bulk at chests and trains |
 | electric-mining-drill | big-mining-drill | speed 0.5 to 2.5, half the ore used, reach 5x5 to 13x13, 4 slots | 20 tungsten-carbide, 10 electric-engine-unit, 10 advanced-circuit, 200 molten-iron, made on Vulcanus only; 300 kW | every new field, then fields that run low; 5x5: rebuild |
 | module | tier 2 | speed +20 to +30 %, productivity +4 to +6 %, efficiency -30 to -40 % | 4 of tier 1, 5 advanced-circuit, 5 processing-unit | full slots at the bottleneck and in labs; empty slots get tier 1 first |
 | gun-turret | laser-turret | range 18 to 24, no ammunition | table above | where attacks come and power has room; the gun stays until the laser has power, then `robot_remove` |
@@ -68,13 +68,13 @@ Spare things go into a chest nothing takes from. Machines wait beside a full che
 | productivity-module | +4 % output, -5 % speed, +40 % power | labs, costly intermediates (packs, circuits, engines, frames, rocket parts); not buildings or belts |
 | efficiency-module | -30 % power (never below 20 %) | where power is short, electric drills first |
 
-Slots: lab, pumpjack, centrifuge 2; electric drill, chemical plant, refinery 3; silo, foundry 4; electromagnetic plant 5; others above. AM1, stone and steel furnaces: none.
+Slots: lab, pumpjack, centrifuge 2; electric drill, chemical plant, refinery 3; silo, foundry 4; electromagnetic plant 5; biolab, biochamber 4; cryogenic plant 8; others above. AM1, stone and steel furnaces: none.
 Fill: `insert_into` the machine with the module's name, no count (further ones in `also`); a higher module takes the place of a lower one of its kind; or `put_in_slot` with role "modules". On a platform: `platform_build` `modules`.
 Empty slots: `look_around` names them by kind (`module_slots`), `look_at` for one machine. The first modules go:
-1. speed into the bottleneck, unless its recipe takes productivity: then productivity, and more machines or a beacon with speed.
-2. productivity into labs, then the rocket silo, then pack machines. When they fall behind, add a machine or a beacon with speed.
+1. productivity into labs, then the rocket silo, then pack machines: it saves every pack and rocket part. When they fall behind, add a machine or a beacon with speed.
+2. speed into the bottleneck, unless its recipe takes productivity: then productivity, and more machines or a beacon with speed.
 3. The first few by hand; the supply is a `mall_cell` for each module in use.
-Beacon (20 green, 20 red, 10 steel-plate, 10 copper-cable; 480 kW): 2 modules, speed or efficiency only, at 1.5 strength to machines in its 9x9; with n beacons on a machine each counts 1/√n.
+Beacon (20 green, 20 red, 10 steel-plate, 10 copper-cable; 480 kW): 2 modules, speed or efficiency only, at 1.5 strength to machines in its 9x9; with n beacons on a machine each counts 1/√n: one with 2 speed-module gives +60 %, four give +120 %. Share beacons among machines.
 
 ## Chest limits
 Slots = what the users of the chest take in 30 minutes / stack size, up, at least 1: `limit_chest`. Stacks: belt, plate, gear, magazine 100; circuit 200; inserter, turret 50. A reserve for a fight is exempt.

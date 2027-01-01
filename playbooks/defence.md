@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 26
+version: 27
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -41,9 +41,12 @@ Lasers or poles under a nest are bait, meant to be shot at: do not go there; an 
   worms resist fire: no flame on them. Big and behemoth worms resist lasers too. Table: playbook combat.
 
 ## Why attacks come
-Pollution (per minute: boiler 30, burner drill 12, electric drill 10, assembler 4, furnace 2) spreads, and a nest the
+Pollution (per minute: heating tower 100, big mining drill 40, boiler 30, burner drill 12, electric drill 10, pumpjack 10, assembling
+machine 1 4, furnace 2) spreads, and a nest the
 cloud reaches sends biters. `look_threats` says where cloud and nests are and where turrets go: call it about every
 10 minutes and after adding drills or boilers. Tell the human.
+Efficiency modules in drills facing nests cut their pollution: put them in first (`insert_into`).
+Each destroyed nest raises evolution as much as 2222 pollution: kill those the cloud reaches or that block, not every one.
 
 ## Gun turrets fed by machine (only before `laser-turret` is researched)
 - One assembling machine on a plate belt (the mall's, or one by the turrets), recipe firearm-magazine (4 iron plates): 24 a minute with two input inserters (12 with one), 96 plates.
@@ -63,6 +66,8 @@ killed 164 and 180 without losing one; 86 walked through a side with no block an
 lines of 7 were overrun.
 - One block on each side of what must not stop (power plant, refinery, smelters, science): with `laser-turret`, laser turrets
   on power; before it, 12 to 16 gun turrets in 3 to 4 rows, 3 tiles apart, 20 or more magazines in each. First the side where the last wave walked in.
+- Every defence roboport keeps 20 construction-robot and 50 repair-pack in its network, and spare laser-turrets in a chest.
+- A firing laser draws 1.2 MW, more with each laser-shooting-speed: add no row the network cannot feed.
 - A finished block beats three half ones: place, power (or load), then the next. A turret without power or ammunition is worth nothing.
 - Turrets come from machines into a chest, all the time, before they are needed.
 - Never walk to a crowd. Stand behind the nearest block or loaded turrets and `fight` from there, together.
