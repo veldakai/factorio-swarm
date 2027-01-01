@@ -489,7 +489,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (hands.looks && memory && gameTick) (hands.looks as Pick<Looks, 'labPacks'>).labPacks = async () => heldPacks({ agent: a.agent, memory, tick: await gameTick(), ...(d.board && a.team ? { team: d.board } : {}) });
     if (hands.looks && memory && gameTick) (hands.looks as Pick<Looks, 'labSupply'>).labSupply = async (packs) => labSupply({ packs, hands, agent: a.agent, memory, tick: await gameTick(), away: where.place.surface !== HOME, ...(d.board && a.team ? { team: d.board } : {}) });
     // No screen is opened while the agent is called to an attack or an urgent order (a line, a new first job) waits.
-    const free = () => screenFree({ self: () => hands.self(), trouble: () => recentTrouble(), ...(read ? { combat: read } : {}),
+    const free = (mapShut = false) => screenFree({ mapShut, self: () => hands.self(), trouble: () => recentTrouble(), ...(read ? { combat: read } : {}),
       urgent: async () => !!(await ears?.urgent()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
     const near = read ? closeAlarm(read) : undefined;
     const labCount = async () => (conn.memory && conn.tick ? machineFacts(conn.memory, await conn.tick()).filter((h) => h.type === 'lab').length : 0)
@@ -554,7 +554,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       },
       labsSeen: async () => labsSeen,
       arrived: async (packs: string[]) => {
-        if (where.place.surface !== HOME || !(await free())) return undefined;
+        if (where.place.surface !== HOME || !(await free(true))) return undefined; // the agent's own map view stays open
         const v = await coded(() => lookAtStore(hands));
         return v && Object.fromEntries(packs.map((p) => [p, v.networks.reduce((n, net) => n + net.items.reduce((m, i) => m + (i.name === p ? i.count : 0), 0), 0)]));
       },
@@ -966,13 +966,13 @@ const DARK_TICKS = 5 * 3600;
 /** An attack on the screen: something bites this agent, or a fresh alert is on. */
 const attackOn = (c: Combat): boolean => !!attacker(c, false) || c.alerts.some((a) => a.type !== 'turret_fire' && c.tick - a.tick <= NEW_ALERT_TICKS);
 
-/** Whether the research duty may open a screen now: no fight, no attack alert, no urgent order, no window open or item in the cursor. */
-export async function screenFree(o: { self: () => Promise<Pick<SelfState, 'opened' | 'cursor' | 'cursor_ghost'>>; trouble: () => boolean; combat?: () => Promise<Combat>; urgent?: () => Promise<boolean> }): Promise<boolean> {
+/** Whether the research duty may open a screen now: no fight, no attack alert, no urgent order, no window open or item in the cursor; with mapShut also no map view, for a look that closes the map after. */
+export async function screenFree(o: { self: () => Promise<Pick<SelfState, 'opened' | 'cursor' | 'cursor_ghost' | 'render_mode'>>; trouble: () => boolean; combat?: () => Promise<Combat>; urgent?: () => Promise<boolean>; mapShut?: boolean }): Promise<boolean> {
   if (o.trouble() || await o.urgent?.()) return false;
   const c = await o.combat?.();
   if (c && attackOn(c)) return false;
   const s = await o.self(); // last: nearest to the look itself
-  return s.opened === 'none' && !s.cursor && !s.cursor_ghost;
+  return s.opened === 'none' && !s.cursor && !s.cursor_ghost && !(o.mapShut && s.render_mode !== 'game');
 }
 
 /** Closes the telemetry (one bounded flush) and says how much of the run reached the collector. */

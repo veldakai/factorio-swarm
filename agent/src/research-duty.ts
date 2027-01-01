@@ -427,8 +427,8 @@ export function researchDuty(o: DutyOptions) {
   };
   /**
    * A wish kept for want of a pack that spoils: the robot store is looked at once a LAND_MS, and newly arrived packs
-   * put it first at once (no wait of CHANGE_MS or BACK_MS: they lose worth). New: SOME_STOCK more than at the look before,
-   * so packs that lie there and reach no lab bring it forward once only. True: something was put first, or tried.
+   * put it first at once (no wait of CHANGE_MS or BACK_MS: they lose worth). New: over SOME_STOCK more than the lowest count
+   * seen since packs last put a wish first, so a slow arrival adds up and packs that lie there and reach no lab bring it forward once only. True: something was put first, or tried.
    */
   const arrived = async (c: NonNullable<Current>): Promise<boolean> => {
     const got = await record((x) => {
@@ -447,7 +447,8 @@ export function researchDuty(o: DutyOptions) {
     const net = await o.arrived!(packs);
     if (!net) return false;
     const count = Object.fromEntries(packs.map((p) => [p, net[p] ?? 0]));
-    const note = () => record((x) => { x.net = { ...x.net, ...count }; });
+    /** The counts to compare with: the present one of a pack that put a wish first, else the lowest seen. */
+    const note = (put: string[] = []) => record((x) => { x.net = { ...x.net, ...Object.fromEntries(packs.map((p) => [p, put.includes(p) ? count[p]! : Math.min(x.net?.[p] ?? count[p]!, count[p]!)])) }; });
     const fresh = packs.filter((p) => count[p]! > SOME_STOCK && count[p]! > (got.net[p] ?? 0) + SOME_STOCK);
     if (!fresh.length) { await note(); return false; }
     const made = await o.rates!();
@@ -463,7 +464,7 @@ export function researchDuty(o: DutyOptions) {
       delete x.stood?.[chosen.name];
       x.arrived = { at: now(), packs: Object.fromEntries(fresh.map((p) => [p, count[p]!])) };
     }, true);
-    if (ok !== undefined) await note(); // a failure is not tried again before more arrive
+    if (ok !== undefined) await note(fresh); // a failure is not tried again before more arrive
     return true;
   };
   /** The labs work: an ordered technology, or the one that waits, goes first again once its packs suffice for some minutes. */

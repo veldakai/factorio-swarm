@@ -164,7 +164,7 @@ const AGRI = 'agricultural-science-pack', SPACE = 'space-science-pack';
 
 /** mining runs while carbon-fiber is an ordered wish kept for want of agricultural packs; `landed` is what the robot networks hold. */
 function wishGame() {
-  let t = 0, landed = 0, progress = 0.1, jobs = 0, views = 0;
+  let t = 0, landed = 0, stalled = false, progress = 0.1, jobs = 0, views = 0;
   const looks: number[] = [], starts: number[] = [], queue = ['mining', 'carbon-fiber'];
   const topics = [tech('mining', [SPACE]), tech('carbon-fiber', [SPACE, AGRI])].map((x) => ({ ...x, units: 1000 }));
   const d = researchDuty({
@@ -179,10 +179,10 @@ function wishGame() {
   const run = async (ms: number) => {
     for (const end = t + ms; t < end; t += 10_000) {
       if (await d.job()) jobs++;
-      if (queue[0] === 'mining' || landed > 0) progress += 0.005;
+      if (queue[0] === 'mining' || (landed > 0 && !stalled)) progress += 0.005;
     }
   };
-  return { run, land: (n: number) => { landed = n; }, queue, looks, starts, jobs: () => jobs, views: () => views, now: () => t };
+  return { run, land: (n: number) => { landed = n; }, stall: (v: boolean) => { stalled = v; }, queue, looks, starts, jobs: () => jobs, views: () => views, now: () => t };
 }
 
 test('a kept wish for a pack that spoils: packs in the robot networks put it first within one look; used up, the stand-in moves on', async () => {
@@ -223,4 +223,35 @@ test('packs that lie in the networks and reach no lab bring the wish forward onc
   g.queue.reverse(); // moved back, the packs lie where they lay
   await g.run(9 * 60_000);
   assert.equal(g.starts.length, 1);
+});
+
+test('packs arriving 15 a minute put the wish first within 3 looks; lying there, they do not again', async () => {
+  const g = wishGame();
+  for (let n = 15; n <= 45 && g.queue[0] === 'mining'; n += 15) { g.land(n); await g.run(LAND_MS); }
+  assert.equal(g.queue[0], 'carbon-fiber');
+  assert.ok(g.looks.length <= 3, String(g.looks.length));
+  g.stall(true); // they reach no lab: the stand-in takes over
+  await g.run(5 * 60_000);
+  assert.equal(g.queue[0], 'mining');
+  const looked = g.looks.length, starts = g.starts.length;
+  await g.run(9 * 60_000);
+  assert.ok(g.looks.length > looked, 'unchanged packs were looked at again');
+  assert.deepEqual([g.queue[0], g.starts.length], ['mining', starts]);
+});
+
+test('after the packs fell, a fresh load puts the wish first once', async () => {
+  const g = wishGame();
+  g.land(500);
+  await g.run(LAND_MS);
+  g.stall(true);
+  await g.run(5 * 60_000);
+  assert.equal(g.queue[0], 'mining');
+  const looked = g.looks.length, starts = g.starts.length;
+  g.land(100); // used up for the most part: the count to compare with falls too
+  await g.run(5 * LAND_MS);
+  assert.ok(g.looks.length > looked, 'the fallen count was looked at');
+  assert.equal(g.starts.length, starts);
+  g.land(130);
+  await g.run(LAND_MS);
+  assert.deepEqual([g.queue[0], g.starts.length], ['carbon-fiber', starts + 1]);
 });

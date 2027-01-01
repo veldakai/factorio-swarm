@@ -167,3 +167,11 @@ test('an alert, a fight or an urgent order during a wanted look: the screen stay
   assert.match((await duty.job()) ?? '', /JOB \(research\)/);
   assert.equal(opened, 1);
 });
+
+test('mapShut: a look that closes the map is not taken while the agent has the map view open', async () => {
+  for (const [render_mode, free] of [['game', true], ['chart', false], ['chart_zoomed_in', false]] as const) {
+    const self = async () => ({ opened: 'none', cursor: undefined, cursor_ghost: undefined, render_mode }) as never;
+    assert.equal(await screenFree({ self, trouble: () => false, mapShut: true }), free, render_mode);
+    assert.equal(await screenFree({ self, trouble: () => false }), true, 'other looks as before');
+  }
+});
