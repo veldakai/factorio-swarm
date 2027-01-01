@@ -1,7 +1,7 @@
 // Unit: the research job (when it is given, to whom, what it offers), the state line, and what ends a nearOnly tool.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGAIN_MS, closeAlarm, researchDuty, researchState, STUCK_MS, type DutyOptions } from '../../src/research-duty.ts';
+import { AGAIN_MS, closeAlarm, LAND_MS, researchDuty, researchState, STUCK_MS, type DutyOptions } from '../../src/research-duty.ts';
 import { callTool } from '../../src/loop.ts';
 import { startResearch } from '../../src/tools.ts';
 import type { ResearchView } from '../../../rig/src/research.ts';
@@ -158,4 +158,69 @@ test('store 0: no switch while a lab holds the pack, a switch when no lab holds 
     for (let i = 0; i < 3; i++) { await d.job(); t += 30_000; progress += 0.01; }
     assert.deepEqual(puts, held ? [] : ['steel-axe'], `held: ${held}`);
   }
+});
+
+const AGRI = 'agricultural-science-pack', SPACE = 'space-science-pack';
+
+/** mining runs while carbon-fiber is an ordered wish kept for want of agricultural packs; `landed` is what the robot networks hold. */
+function wishGame() {
+  let t = 0, landed = 0, progress = 0.1, jobs = 0, views = 0;
+  const looks: number[] = [], starts: number[] = [], queue = ['mining', 'carbon-fiber'];
+  const topics = [tech('mining', [SPACE]), tech('carbon-fiber', [SPACE, AGRI])].map((x) => ({ ...x, units: 1000 }));
+  const d = researchDuty({
+    now: () => t, labs: async () => 4, goals: async () => [], packs: async () => [SPACE, AGRI],
+    glance: async () => ({ name: queue[0]!, progress }),
+    view: async () => { views++; return { current: { name: queue[0]!, progress }, queue: [...queue], available: topics, by_action: [], researched: [] }; },
+    rates: async () => ({ [SPACE]: 60 }), store: async () => ({ [AGRI]: 0 }), // the team's reading is from before the landing
+    wishes: async () => ({ names: ['carbon-fiber'], at: 1, ordered: ['carbon-fiber'] }),
+    arrived: async () => { looks.push(t); return { [AGRI]: landed }; },
+    start: async (name) => { starts.push(t); queue.splice(queue.indexOf(name), 1); queue.unshift(name); progress = 0.1; return { ok: true, queue: [...queue] }; },
+  });
+  const run = async (ms: number) => {
+    for (const end = t + ms; t < end; t += 10_000) {
+      if (await d.job()) jobs++;
+      if (queue[0] === 'mining' || landed > 0) progress += 0.005;
+    }
+  };
+  return { run, land: (n: number) => { landed = n; }, queue, looks, starts, jobs: () => jobs, views: () => views, now: () => t };
+}
+
+test('a kept wish for a pack that spoils: packs in the robot networks put it first within one look; used up, the stand-in moves on', async () => {
+  const g = wishGame();
+  await g.run(5 * LAND_MS);
+  assert.equal(g.queue[0], 'mining');
+  const at = g.now();
+  g.land(1000);
+  await g.run(LAND_MS);
+  assert.equal(g.queue[0], 'carbon-fiber');
+  assert.equal(g.starts.length, 1);
+  assert.ok(g.starts[0]! - at <= LAND_MS);
+  await g.run(5 * 60_000);
+  assert.equal(g.starts.length, 1, 'the store reading of before the landing does not move it off');
+  g.land(0);
+  await g.run(5 * 60_000);
+  assert.equal(g.queue[0], 'mining');
+  assert.equal(g.starts.length, 2);
+  g.land(800); // the next load, right after the switch: no wait
+  await g.run(LAND_MS);
+  assert.equal(g.queue[0], 'carbon-fiber');
+});
+
+test('packs that never come: one look a minute at most, over an hour, and nothing else', async () => {
+  const g = wishGame();
+  await g.run(60 * 60_000);
+  assert.equal(g.looks.length, 60);
+  assert.ok(g.looks.every((at, i) => !i || at - g.looks[i - 1]! >= LAND_MS));
+  assert.deepEqual([g.starts.length, g.jobs()], [0, 0]);
+  assert.ok(g.views() <= 1); // the queue's first look, as before
+});
+
+test('packs that lie in the networks and reach no lab bring the wish forward once only', async () => {
+  const g = wishGame();
+  g.land(500);
+  await g.run(LAND_MS);
+  assert.equal(g.queue[0], 'carbon-fiber');
+  g.queue.reverse(); // moved back, the packs lie where they lay
+  await g.run(9 * 60_000);
+  assert.equal(g.starts.length, 1);
 });

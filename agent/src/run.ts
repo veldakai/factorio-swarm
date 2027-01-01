@@ -553,6 +553,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         return seen.packs;
       },
       labsSeen: async () => labsSeen,
+      arrived: async (packs: string[]) => {
+        if (where.place.surface !== HOME || !(await free())) return undefined;
+        const v = await coded(() => lookAtStore(hands));
+        return v && Object.fromEntries(packs.map((p) => [p, v.networks.reduce((n, net) => n + net.items.reduce((m, i) => m + (i.name === p ? i.count : 0), 0), 0)]));
+      },
       ...(d.board && a.team ? { store: async () => storedPacks(d.board!.dir, gameId ?? '', HOME) } : {}),
       ...(d.board && a.team ? { board: d.board, record: <T>(f: (r: Switch) => T) => d.board!.researchRecord(f) } : {}),
       ...(d.board && a.team ? { stuck: async (s: Stuck | undefined) => {
