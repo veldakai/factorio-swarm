@@ -137,7 +137,7 @@ or, for 200, needs 5 units; no change to belts or inserters.
 | fast inserter | 85 | 5 |
 | long-handed inserter | 28 | 3 |
 | fast belt, fast underground belt | 390, 20 | 5263, 40 |
-| substation | 4 | 87 |
+| substation | 8 | 87 |
 | requester chest, passive provider chest | 9, 3 | 35, 68 |
 | productivity module | 70 | 0 |
 

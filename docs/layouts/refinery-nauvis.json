@@ -4,7 +4,7 @@
  "area": {"left_top":[-240,168],"right_bottom":[-183,198]},
  "conventions": "x,y = entity centre. direction = the entity direction: inserter = side it picks from; pipe-to-ground = side of its open end.",
  "chest_requests": "each of the 6 requester-chests: coal 50 (set by hand, build_layout does not set requests). plastic-bar and sulfur leave through passive-provider-chests",
- "parts": {"substation":7,"roboport":1,"oil-refinery":3,"chemical-plant":11,"requester-chest":6,"fast-inserter":14,"passive-provider-chest":8,"pipe":181,"pipe-to-ground":92},
+ "parts": {"substation":8,"roboport":1,"oil-refinery":3,"chemical-plant":11,"requester-chest":6,"fast-inserter":14,"passive-provider-chest":8,"pipe":181,"pipe-to-ground":92},
  "groups": [
   {"name": "power", "note": "substations first; the east one reaches the small pole at -178.5,196.5", "entities": [
    {"name":"substation","x":-232,"y":177},
@@ -14,7 +14,8 @@
    {"name":"substation","x":-194,"y":196},
    {"name":"substation","x":-185,"y":196},
    {"name":"roboport","x":-214,"y":173},
-   {"name":"substation","x":-199,"y":177}
+   {"name":"substation","x":-199,"y":177},
+   {"name":"substation","x":-121,"y":93}
   ]},
   {"name": "refineries", "entities": [
    {"name":"oil-refinery","x":-234.5,"y":188.5,"direction":"north","recipe":"advanced-oil-processing"},

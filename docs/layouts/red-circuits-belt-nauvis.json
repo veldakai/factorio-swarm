@@ -3,7 +3,7 @@
  "surface": "nauvis",
  "area": {"left_top":[-234,157],"right_bottom":[-130,214]},
  "conventions": "x,y = entity centre. direction of an inserter = side it picks from, of a belt = where it goes.",
- "parts": {"substation":4,"assembling-machine-2":35,"fast-inserter":85,"long-handed-inserter":28,"fast-underground-belt":20,"fast-transport-belt":390,"passive-provider-chest":3,"requester-chest":9},
+ "parts": {"substation":8,"assembling-machine-2":35,"fast-inserter":85,"long-handed-inserter":28,"fast-underground-belt":20,"fast-transport-belt":390,"passive-provider-chest":3,"requester-chest":9},
  "needs_a_minute": {"at":"200 advanced-circuit, all modules in","electronic-circuit":370,"plastic-bar":370,"copper-plate":343,"note":"the electronic circuits take 370 iron-plate and 555 copper-plate where they are made; about 240 electronic-circuit a minute are missing today, see README.md"},
  "by_hand": "have in your bag 20 fast-underground-belt and 70 productivity-module: build_layout lays and sets them, and also sets chest_requests and chest_limits",
  "chest_requests": [
@@ -28,7 +28,11 @@
    {"name":"substation","x":-172,"y":206},
    {"name":"substation","x":-154,"y":206},
    {"name":"substation","x":-136,"y":206},
-   {"name":"substation","x":-154,"y":188}
+   {"name":"substation","x":-154,"y":188},
+   {"name":"substation","x":-190,"y":167},
+   {"name":"substation","x":-172,"y":167},
+   {"name":"substation","x":-208,"y":167},
+   {"name":"substation","x":-226,"y":167}
   ]},
   {"name": "unit 1", "note": "4 circuit machines round 1 for cable", "entities": [
    {"name":"assembling-machine-2","x":-174.5,"y":205.5,"recipe":"copper-cable"},

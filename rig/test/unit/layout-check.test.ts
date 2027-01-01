@@ -4,26 +4,7 @@ import assert from 'node:assert/strict';
 import { checkAll, checkLayout, type File } from '../../src/layout-check.ts';
 
 /** "layout rule where". This list may only shrink: a new fault is fixed, not added. */
-const KNOWN: string[] = [
-  // Lines that the block takes from far off, on poles that stand already.
-  'foundry-iron-nauvis power fast-inserter -69.5,134.5',
-  'foundry-iron-nauvis power fast-inserter -69.5,136.5',
-  'liquefaction-nauvis power roboport -178,71',
-  'red-circuits-belt-nauvis power fast-inserter -170.5,158.5',
-  'red-circuits-belt-nauvis power fast-inserter -169.5,158.5',
-  'red-circuits-belt-nauvis power fast-inserter -168.5,158.5',
-  'red-circuits-belt-nauvis power fast-inserter -167.5,160.5',
-  'red-circuits-belt-nauvis power fast-inserter -168.5,160.5',
-  'red-circuits-belt-nauvis power fast-inserter -174.5,160.5',
-  'red-circuits-belt-nauvis power fast-inserter -175.5,160.5',
-  'red-circuits-belt-nauvis power fast-inserter -233.5,169.5',
-  'red-circuits-belt-nauvis power fast-inserter -229.5,169.5',
-  'red-circuits-belt-nauvis power fast-inserter -225.5,169.5',
-  'red-circuits-belt-nauvis power fast-inserter -221.5,169.5',
-  'red-circuits-belt-nauvis power fast-inserter -217.5,169.5',
-  'red-circuits-belt-nauvis power fast-inserter -201.5,169.5',
-  'refinery-nauvis power fast-inserter -116.5,93.5',
-];
+const KNOWN: string[] = [];
 
 test('no layout file has a fault beyond the known ones, and each known one is still there', () => {
   const found = checkAll();

@@ -4,14 +4,15 @@
  "area": {"left_top":[-212,68],"right_bottom":[-178,94]},
  "conventions": "x,y = entity centre. direction = the entity direction: inserter = side it picks from; pipe-to-ground = side of its open end; belt = way of travel; underground-belt type input/output.",
  "chest_requests": "none: coal comes by belt; plastic-bar and sulfur leave through passive-provider-chests",
- "parts": {"substation":4,"roboport":1,"oil-refinery":2,"fast-inserter":6,"pipe":157,"pipe-to-ground":68,"boiler":1,"chemical-plant":6,"passive-provider-chest":2,"transport-belt":86,"underground-belt":8,"fast-underground-belt":2,"fast-splitter":1},
+ "parts": {"substation":5,"roboport":1,"oil-refinery":2,"fast-inserter":6,"pipe":157,"pipe-to-ground":68,"boiler":1,"chemical-plant":6,"passive-provider-chest":2,"transport-belt":86,"underground-belt":8,"fast-underground-belt":2,"fast-splitter":1},
  "groups": [
   {"name": "power", "note": "substations; the north one wires itself to the medium pole at -186.5,62.5", "entities": [
    {"name":"substation","x":-190,"y":70},
    {"name":"substation","x":-195,"y":84},
    {"name":"substation","x":-199,"y":91},
    {"name":"substation","x":-183,"y":89},
-   {"name":"roboport","x":-178,"y":71}
+   {"name":"roboport","x":-178,"y":71},
+   {"name":"substation","x":-172,"y":70}
   ]},
   {"name": "refineries", "entities": [
    {"name":"oil-refinery","x":-206.5,"y":83.5,"direction":"north","recipe":"coal-liquefaction"},
