@@ -81,10 +81,34 @@ processing unit.
 | Sent and left over | 60 | 0 (the 60 go into the first 12 modules) |
 | Made in the spare recycler | 200, from 400 gears | 150, from 30 processing units |
 
-The 25 plates still short, and about 300 plates and 170 green circuits for the science block, come from the sort
-chests. The gear chest is limited to 5 slots for that: without a limit it would swallow 4,800 gears before the surplus
-recyclers get one. The spare recycler stands at -78, 57, a place of `fulgora-scrap`, so nothing has to be moved but its
-chest at -75.5, 56.5, where the mine belt comes. **Not tested in the game.**
+The sort chests give no iron plates or green circuits: scrap does not drop them and `fulgora-scrap` has no return
+belt. The 25 plates still short, and about 300 plates and 170 green circuits for the science block, come from the spare
+recycler, fed by hand. It stands at -78, 57, a place of `fulgora-scrap`, so nothing has to be moved but its chest at
+-75.5, 56.5, where the mine belt comes. **Not tested in the game.**
+
+## Surplus: the destroyers of `fulgora-scrap`
+
+The sort belt ends in no return belt. Each of the 12 things has a station; all but holmium-ore go into an active provider,
+so robots carry them to storage (put enough storage chests in the network). Above its cap a kind is destroyed by two
+recyclers pouring into each other, fed by one inserter from a requester chest.
+
+| Step, per destroyer | Call |
+|---|---|
+| 1. wire first | `wire` the inserter to the roboport (or to a wired neighbour), KIND > cap |
+| 2. then ask | `chest_request` 100 of KIND into its requester chest |
+
+An inserter that is not wired takes everything: never request first. Caps: in the group notes of the file.
+
+| Lab, a copy of the live save, game 2.1.28 (`rig/lab/fulgora-surplus.ts`) | Result |
+|---|---|
+| Wire to a roboport with `wire` | accepted; the inserter's signal equalled the network's count in every sample; reach 9 |
+| Cap above the stock | the inserter is disabled and takes nothing |
+| Cap 150 under the stock | it runs, and stops when the count passes under the cap (67127 < 67128) |
+| iron-gear-wheel pair, 10.3 game min | 5319 crafts, no 20 s sample without one |
+| concrete pair, 10.3 game min | 5285 crafts, no 20 s sample without one; one recycler now and then waits, then goes on |
+
+**Not tested:** the other nine kinds in a pair, a wire from inserter to inserter, the ground of the north row
+(y 28..36), and the whole layout built with `build_layout`.
 
 ## The base, measured
 

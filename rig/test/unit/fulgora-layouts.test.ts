@@ -59,7 +59,7 @@ test('what is built first of the scrap line has power: each roboport and station
   const substations = start.groups.flatMap((g) => g.entities).filter((e) => e.name === 'substation');
   const powered = (e: Row) => { const [w, h] = size(e); return substations.some((s) => Math.abs(e.x - s.x) < REACH + w / 2 && Math.abs(e.y - s.y) < REACH + h / 2); };
   const users = scrap.groups.filter((g) => g.name === 'roboport' || g.name === 'stations').flatMap((g) => g.entities).filter((e) => e.name === 'roboport' || e.name === 'fast-inserter');
-  assert.equal(users.length, 17);
+  assert.equal(users.length, 13);
   for (const e of users) assert.ok(powered(e), `${e.name} at ${e.x}, ${e.y}`);
 });
 
@@ -70,9 +70,41 @@ test('the spare recycler stands on its place in the scrap line and drops into it
   assert.ok(scrap.some((e) => e.name === 'fast-transport-belt' && e.x === -75.5 && e.y === 56.5));
 });
 
-test('16 filters, one item each, on as many inserters', () => {
-  assert.equal(rows.filter((e) => e.filter).length, 16);
-  assert.equal(new Set(rows.flatMap((e) => (e.filter ? [e.filter] : []))).size, 16);
+test('12 filters, one for each thing scrap gives; all but the holmium chest are emptied by robots', () => {
+  assert.equal(rows.filter((e) => e.filter).length, 12);
+  assert.equal(new Set(rows.flatMap((e) => (e.filter ? [e.filter] : []))).size, 12);
+  const stations = raw[1]!.groups.find((g) => g.name === 'stations')!.entities;
+  assert.deepEqual(stations.filter((e) => e.name === 'passive-provider-chest').map((e) => `${e.x}, ${e.y}`), ['-88.5, 42.5']);
+  assert.equal(stations.filter((e) => e.name === 'active-provider-chest').length, 11);
+});
+
+test('no return belt: the only belt row north of the mine belt is the sort belt', () => {
+  const belts = raw[1]!.groups.find((g) => g.name === 'sort belt')!.entities;
+  assert.ok(belts.length > 0 && belts.every((e) => e.name === 'fast-transport-belt' && e.y === 44.5 && e.direction === 'east'));
+});
+
+test('11 destroyers: two recyclers pouring into each other, one inserter from a requester chest that asks for nothing yet', () => {
+  const groups = raw[1]!.groups.filter((g) => g.name.startsWith('destroyers'));
+  const parts = groups.flatMap((g) => g.entities);
+  const at = (name: string, x: number, y: number) => parts.find((e) => e.name === name && e.x === x && e.y === y);
+  const tops = parts.filter((e) => e.name === 'recycler' && e.direction === 'south');
+  assert.equal(tops.length, 11);
+  for (const a of tops) {
+    assert.ok(at('recycler', a.x, a.y + 4)?.direction === 'north', `partner of ${a.x}, ${a.y}`);
+    const ins = parts.filter((e) => e.name === 'fast-inserter' && Math.abs(e.x - a.x) === 1.5 && Math.abs(e.y - a.y) === 0.5);
+    assert.equal(ins.length, 1);
+    const side = Math.sign(ins[0]!.x - a.x);
+    assert.equal(ins[0]!.direction, side > 0 ? 'east' : 'west');
+    assert.ok(at('requester-chest', ins[0]!.x + side, ins[0]!.y));
+  }
+  assert.ok(parts.every((e) => !e.requests), 'a request before the wire would destroy without a cap');
+});
+
+test('the inserters of the first two destroyers are within wire reach of the roboport', () => {
+  const port = raw[1]!.groups[0]!.entities[0]!;
+  const near = raw[1]!.groups.find((g) => g.name.startsWith('destroyers: gears'))!.entities.filter((e) => e.name === 'fast-inserter');
+  assert.equal(near.length, 2);
+  for (const e of near) assert.ok(Math.hypot(e.x - port.x, e.y - port.y) <= 9, `${e.x}, ${e.y}`);
 });
 
 test('the playbook names every group of the science block and leaves to build_layout what it sets', () => {
@@ -80,6 +112,6 @@ test('the playbook names every group of the science block and leaves to build_la
   for (const e of rows.filter((r) => r.requests)) assert.equal(e.name, 'requester-chest');
   assert.doesNotMatch(playbook, /`(set_filter|chest_request|limit_chest)`/);
   const slots = (at: string) => rows.find((r) => `${r.x}, ${r.y}` === at)?.slots;
-  assert.deepEqual(['-82.5, 42.5', '-60.5, 47.5', '-64.5, 47.5'].map(slots), [5, 1, 1]);
+  assert.deepEqual(['-60.5, 47.5', '-64.5, 47.5'].map(slots), [1, 1]);
   assert.ok(playbook.split(/\s+/).length < 1050);
 });
