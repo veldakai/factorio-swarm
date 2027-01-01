@@ -2509,3 +2509,18 @@
 {"at":"2027-01-01T13:20:41.012Z","item":"playbooks-from-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"Fulgora playbook changes from the study"}
 {"at":"2027-01-01T13:20:41.791Z","item":"playbooks-from-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"Nauvis playbook changes from the study"}
 {"at":"2027-01-01T13:21:57.464Z","item":"playbooks-from-study","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"ship and flight playbook changes"}
+{"at":"2027-01-01T13:27:06.709Z","item":"plan-once","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"keep launch records when a rocket blocks departure"}
+{"at":"2027-01-01T13:27:07.593Z","item":"wait-for-event","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing review: refuse repeat once, exempt repeats, aborted waits, doc paragraph"}
+{"at":"2027-01-01T13:27:08.210Z","item":"playbooks-from-study","phase":"review","note":"review pb-gleba"}
+{"at":"2027-01-01T13:27:08.653Z","item":"idle-beside-order","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing rv findings: side turns must not ask for a waiting order"}
+{"at":"2027-01-01T13:27:09.520Z","item":"playbooks-from-study","phase":"review","note":"review Nauvis part"}
+{"at":"2027-01-01T13:27:11.234Z","item":"playbooks-from-study","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ships and flights part (pb-space)"}
+{"at":"2027-01-01T13:28:14.183Z","item":"playbooks-from-study","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review Fulgora playbook part"}
+{"at":"2027-01-01T13:30:06.736Z","item":"playbooks-from-study","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"nauvis playbook review fixes"}
+{"at":"2027-01-01T13:30:07.045Z","item":"idle-beside-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix round"}
+{"at":"2027-01-01T13:30:07.908Z","item":"playbooks-from-study","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fulgora surplus rule review fixes"}
+{"at":"2027-01-01T13:30:08.541Z","item":"playbooks-from-study","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"space: fix ship-flight lines 24 and 33 from review"}
+{"at":"2027-01-01T13:30:09.274Z","item":"wait-for-event","phase":"review","note":"re-review of 08b92b40"}
+{"at":"2027-01-01T13:30:18.675Z","item":"playbooks-from-study","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"gleba-eggs: fresh shell eggs, pack timing, rocket-fuel feed, wire end"}
+{"at":"2027-01-01T13:36:02.696Z","item":"effort-on-dashboard","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-6","note":"effort on model spans, metrics and dashboards"}
+{"at":"2027-01-01T13:39:32.038Z","item":"effort-setting","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"effort settings file for game agents' models"}

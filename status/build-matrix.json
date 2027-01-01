@@ -4283,11 +4283,11 @@
         {
           "id": "artillery-auto-switch",
           "title": "An agent switches an artillery gun's automatic targeting off or on",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "rebasing on main, resolving docs conflicts",
           "loadable": true,
-          "loadableAt": "a7279e8d24426a0bd4e1f9907ad2ccd96b300feb"
+          "loadableAt": "0e98b842a507a1eb2c1644aaf11e6470baea964b"
         },
         {
           "id": "turret-targets",
@@ -5365,14 +5365,16 @@
           "title": "platform_go sends only the differences of a flight plan and treats a loading rocket as set, not failed",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "reviewing flight plan diffing and rocket-loading answer"
+          "note": "keep launch records when a rocket blocks departure"
         },
         {
           "id": "wait-for-event",
           "title": "wait_until waits for a request or a rocket; an identical failed call is refused at once; the board says how many requests are left",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "wait_until request/rocket, repeat-failure refusal, board requests left"
+          "note": "re-review of 08b92b40",
+          "loadable": true,
+          "loadableAt": "0e98b842a507a1eb2c1644aaf11e6470baea964b"
         }
       ]
     },
@@ -5455,7 +5457,7 @@
           "title": "Playbook lines from the 1 Jan study of our play and the wiki: Fulgora surplus, Gleba restart, Nauvis ore and packs, flights",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "ship and flight playbook changes"
+          "note": "gleba-eggs: fresh shell eggs, pack timing, rocket-fuel feed, wire end"
         }
       ]
     },
@@ -5563,6 +5565,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "reviewing 535f4d1..143e658 fixes (record phase review)"
+        },
+        {
+          "id": "effort-setting",
+          "title": "The agents' thinking effort is a setting that can be changed while the game runs",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "effort settings file for game agents' models"
         }
       ]
     },
@@ -5665,6 +5674,13 @@
           "note": "host sampler: restart a dead or silent top with back-off, SIGKILL stuck helpers",
           "loadable": true,
           "loadableAt": "9418d10404690fcc964eaf539c8dba512fdca56b"
+        },
+        {
+          "id": "effort-on-dashboard",
+          "title": "The thinking effort of every model call is recorded and shown on the dashboard beside the model",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "effort on model spans, metrics and dashboards"
         }
       ]
     },
@@ -5900,7 +5916,9 @@
           "title": "An agent works on other things while its open order waits; an order reported done is not handed out again",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "reviewing idle-beside-order"
+          "note": "re-review of fix round",
+          "loadable": true,
+          "loadableAt": "0e98b842a507a1eb2c1644aaf11e6470baea964b"
         },
         {
           "id": "order-park",
