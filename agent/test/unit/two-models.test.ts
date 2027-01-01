@@ -56,7 +56,7 @@ test('a failed call is answered by the everyday model and the stronger one rests
 
 test('through the telemetry wrapper of a run the id and the calls follow the choice', async () => {
   const { m, st } = rig();
-  const wrapped = telemetryModel(m, { noteModelText: () => {}, noteTaskStart: () => {} } as never);
+  const wrapped = telemetryModel(m, { noteModelText: () => {}, noteModelEffort: () => {}, noteTaskStart: () => {} } as never);
   m.begin('Your FIRST job, before your goal: x');
   assert.equal(wrapped.id, 'claude-sonnet-5-6');
   await wrapped.call(req, signal);

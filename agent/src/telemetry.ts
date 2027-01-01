@@ -59,6 +59,7 @@ export class Telemetry {
   private contexts = new Map<string, Hist>();
   private goalStates = new Map<string, string>();
   private pendingText = '';
+  private pendingEffort = '';
   private timer?: ReturnType<typeof setInterval>;
   private flushing?: Promise<void>;
   private closed = false;
@@ -80,13 +81,16 @@ export class Telemetry {
     if (this.closed) return;
     try {
       if (!this.traceIds.includes(r.traceId)) this.traceIds.push(r.traceId);
-      this.queue(this.spans, r);
-      this.derive(r);
+      const span = this.withEffort(r);
+      this.queue(this.spans, span);
+      this.derive(span);
     } catch { /* telemetry must not break the run */ }
   };
 
   /** The model's own words from the call that just returned; attached to the chat span that ends next. */
   noteModelText(text: string): void { this.pendingText = text; }
+  /** The effort of the call that just returned; put on the next model span that is neither a reflex nor a plan (those are not wrapped). */
+  noteModelEffort(effort: string): void { this.pendingEffort = effort; }
   /** The hands used a measured GUI table instead of finding the control on screen (rig/src/layout.ts): counted, so it shows. */
   noteLayoutFallback(what: string): void { this.count('swarm.agent.gui_layout_fallbacks', { agent: this.o.agent, what }); }
 
@@ -102,6 +106,15 @@ export class Telemetry {
       this.queue(this.logs, { atMs: Date.now(), severity: 'INFO', body: `task goal: ${cut(goal, 300)}${check ? ` | done when ${cut(check, 300)}` : ''}`, traceId: this.traceIds[0] ?? '', spanId: '',
         attrs: { 'swarm.agent': this.o.agent, 'swarm.run': this.o.run, 'swarm.kind': 'task', 'swarm.job': j.job, ...(j.order ? { 'swarm.order': j.order } : {}), 'swarm.goal': cut(goal, 300), 'swarm.check': cut(check, 300) } });
     } catch { /* telemetry must not break the run */ }
+  }
+
+  /** A copy: the record is shared with the trace file's writer. */
+  private withEffort(r: SpanRecord): SpanRecord {
+    const rung = r.attributes['swarm.rung'];
+    if (!this.pendingEffort || !r.name.startsWith('chat ') || rung === 'reflex' || rung === 'planner') return r;
+    const effort = this.pendingEffort;
+    this.pendingEffort = '';
+    return { ...r, attributes: { ...r.attributes, 'swarm.effort': effort } };
   }
 
   private queue<T>(q: T[], item: T): void {
@@ -144,7 +157,7 @@ export class Telemetry {
     this.queue(this.logs, { atMs: Number(BigInt(r.endTimeUnixNano) / 1_000_000n), severity, body, traceId: r.traceId, spanId: r.spanId, attrs: { 'swarm.agent': this.o.agent, 'swarm.run': this.o.run, ...attrs } });
   }
 
-  /** Metrics and log lines from one finished span. Labels: agent, model, rung, tool, ok, charter, state, kind. */
+  /** Metrics and log lines from one finished span. Labels: agent, model, effort, rung, tool, ok, charter, state, kind. */
   private derive(r: SpanRecord): void {
     const a = r.attributes;
     const agent = this.o.agent;
@@ -153,7 +166,8 @@ export class Telemetry {
       const model = str(a['gen_ai.response.model']) || str(a['gen_ai.request.model']);
       const rung = str(a['swarm.rung']);
       const failed = r.status.code === 'ERROR';
-      this.count('swarm.agent.model_calls', { agent, model, rung, ok: !failed });
+      const effort = str(a['swarm.effort']);
+      this.count('swarm.agent.model_calls', { agent, model, rung, ok: !failed, ...(effort ? { effort } : {}) });
       const tokens: [string, number][] = [['input', num(a['gen_ai.usage.input_tokens'])], ['output', num(a['gen_ai.usage.output_tokens'])],
         ['cache_read', num(a['gen_ai.usage.cache_read.input_tokens'])], ['cache_write', num(a['gen_ai.usage.cache_creation.input_tokens'])]];
       for (const [kind, n] of tokens) if (n) this.count('swarm.agent.tokens', { agent, model, rung, kind }, n);
@@ -163,7 +177,7 @@ export class Telemetry {
       const stop = str(a['swarm.stop_reason']);
       this.log(r, failed ? 'ERROR' : 'INFO',
         failed ? `model call failed: ${cut(r.status.message ?? '', 300)}`
-          : `model ${model} stop=${stop} in=${tokens[0][1]} out=${tokens[1][1]} cache_read=${tokens[2][1]} cost=$${usd.toFixed(4)} ${ms(r)}ms`,
+          : `model ${model}${effort ? ` effort=${effort}` : ''} stop=${stop} in=${tokens[0][1]} out=${tokens[1][1]} cache_read=${tokens[2][1]} cost=$${usd.toFixed(4)} ${ms(r)}ms`,
         { 'swarm.kind': 'model', 'gen_ai.request.model': model, 'swarm.stop_reason': stop, 'swarm.cost_usd': usd });
       const text = this.pendingText;
       this.pendingText = '';
@@ -326,7 +340,9 @@ export function telemetryModel(m: Model, t: Telemetry): Model {
       // A task begins: nothing answered yet. Its prompt may be followed by lines of the coded rungs. An answer to a chat line (only the chat tool) is no task.
       const first = req.messages[0], chatOnly = req.tools.length > 0 && req.tools.every((x) => x.name === 'chat');
       if (first !== noted && !chatOnly && typeof first?.content === 'string' && req.messages.every((x) => x.role === 'user')) { noted = first; t.noteTaskStart(first.content); }
+      t.noteModelEffort(''); // a call that failed or was left behind leaves nothing for the next one
       const res = await m.call(req, signal);
+      t.noteModelEffort(res.effort ?? '');
       t.noteModelText(textOf(res.content));
       return res;
     },

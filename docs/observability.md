@@ -78,8 +78,13 @@ answers.
 | Store | What | Labels |
 | --- | --- | --- |
 | Tempo | the span tree: task, step, chat, tool (charter, evaluate) | trace id |
-| Prometheus | `swarm_agent_model_calls`, `_tokens` (kind), `_cost_usd`, `_tool_calls` (ok), `_steps`, `_tasks` (outcome), `_budget_pauses`, `_gui_layout_fallbacks` (what: slot, picker, research, modal), `_goals` (gauge by state), `_telemetry_dropped`, and the context metrics below | agent, model, rung, tool, ok, kind, charter, state, what, part |
+| Prometheus | `swarm_agent_model_calls`, `_tokens` (kind), `_cost_usd`, `_tool_calls` (ok), `_steps`, `_tasks` (outcome), `_budget_pauses`, `_gui_layout_fallbacks` (what: slot, picker, research, modal), `_goals` (gauge by state), `_telemetry_dropped`, and the context metrics below | agent, model, effort, rung, tool, ok, kind, charter, state, what, part |
 | Loki | one line per tool call, model call, task start (goal and check), goal change, claim, task and charter outcome, chat heard, rule added, and the model's own words (`says: ...`) | `service_name`, structured metadata `trace_id`, `swarm_kind`, `swarm_agent`, `swarm_run` |
+
+**Effort.** Operator model spans carry `swarm.effort` (low, medium, high, xhigh or max),
+`swarm_agent_model_calls` the label `effort`, and the model log line `effort=`. Live and Cost
+list calls by agent, model and effort. Reflex and plan calls do not record it yet, and the
+trace file and Postgres have no effort.
 
 **Context size.** The context of a call is its input, cache read and cache write tokens.
 Only operator calls count: the planner, reflexes and chat-only steps do not change it.
@@ -205,7 +210,7 @@ page and sit after the variables. To add a dashboard, add it to `TABS` and run
 | Dashboard | URL | Refresh | Answers |
 | --- | --- | --- | --- |
 | Swarm (home) | http://127.0.0.1:3030/d/swarm-home | 15 s | progress, current stage and goal, items in flow, blocked items with notes, servers and agent clients (profile, CPU, memory, fps, budget), the Machine row, cost, commits, latest events |
-| Live | /d/swarm-live | 5 s | one card per running agent: model, goal, last words, last tool calls, goal tiles, steps and cost, idle share (green under 25 percent, amber to 40, red above), longest stall (red above 30 s), filler steps and seconds, spend this hour against the play cap, last chat heard; then play session (human online, game paused, cap reached), the team (requests open and met, claims, refused calls, joined tasks per agent), the feed of goals, claims, chat heard and rules, the team board events ([Stream](#stream)) |
+| Live | /d/swarm-live | 5 s | one card per running agent: model and effort, goal, last words, last tool calls, goal tiles, steps and cost, idle share (green under 25 percent, amber to 40, red above), longest stall (red above 30 s), filler steps and seconds, spend this hour against the play cap, last chat heard; then play session (human online, game paused, cap reached), the team (requests open and met, claims, refused calls, joined tasks per agent), the feed of goals, claims, chat heard and rules, the team board events ([Stream](#stream)) |
 | Build matrix | /d/swarm-matrix | 15 s | every track by stage with done/total, blocked items with notes, every item of the current stage, all items with state, phase and note |
 | Development flow | /d/swarm-flow | 15 s | done by stage and track, items being worked on (brief, build, review, fix, blocked: title, agent, model, time in phase, time left, cost, note), phase timeline (items active in the range, newest first, at most 30, coloured by phase name), rounds, events, commits |
 | Cost | /d/swarm-cost | 30 s | session, today and total cost, lead share, cost per accepted item and per commit (with and without the lead), running totals by role, model and kind, per item, per session |

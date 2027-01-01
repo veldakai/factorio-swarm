@@ -201,7 +201,7 @@ class Conversation {
       const stop = (c.stop ?? 'end_turn') as StopReason;
       this.closing = stop === 'end_turn';
       const usage: Usage = { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 };
-      waiter.ok({ content, stopReason: stop, usage, model: c.model, ...(c.details ? { stopDetails: c.details } : {}) });
+      waiter.ok({ content, stopReason: stop, usage, model: c.model, effort: this.o.effort ?? 'medium', ...(c.details ? { stopDetails: c.details } : {}) });
       // After any other end (max_tokens, a refusal) the program would try again by itself.
       if (stop !== 'tool_use' && stop !== 'end_turn') this.end(new ModelError('unknown', `ended after ${stop}`));
     }

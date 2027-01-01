@@ -94,7 +94,7 @@
     {
       "id": 102,
       "type": "stat",
-      "title": "Model",
+      "title": "Model and effort",
       "transparent": true,
       "datasource": {
         "type": "datasource",
@@ -113,10 +113,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (model) (swarm_agent_model_calls_total{agent=\"$agent\", rung!=\"reflex\"})",
+          "expr": "max by (model, effort) (swarm_agent_model_calls_total{agent=\"$agent\", rung!=\"reflex\"})",
           "instant": true,
           "range": false,
-          "legendFormat": "{{model}}"
+          "legendFormat": "{{model}} {{effort}}"
         }
       ],
       "options": {
@@ -135,7 +135,7 @@
         "wideLayout": true,
         "showPercentChange": false,
         "text": {
-          "valueSize": 32,
+          "valueSize": 22,
           "titleSize": 14
         }
       },
@@ -1342,6 +1342,74 @@
             ]
           }
         ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 122,
+      "type": "row",
+      "title": "Model and effort",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 123,
+      "type": "table",
+      "title": "Model calls by agent, model and effort",
+      "transparent": true,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 8
+      },
+      "description": "Calls in the chosen time range. Effort is empty for reflex and plan calls, which do not record it.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sort_desc(sum by (agent, model, effort) (increase(swarm_agent_model_calls_total[$__range])) > 0)",
+          "instant": true,
+          "range": false,
+          "legendFormat": "",
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "calls"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "no model call in this time",
+          "decimals": 0
+        },
+        "overrides": []
       },
       "options": {
         "showHeader": true,

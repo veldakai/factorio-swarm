@@ -21,6 +21,8 @@ export type ModelResponse = {
   usage: Usage;
   /** The model that produced the answer (differs from the requested one after a refusal fallback). */
   model: string;
+  /** The thinking effort this call was made at (low to max); absent when the model takes none. */
+  effort?: string;
   stopDetails?: { category: string | null; explanation?: string | null };
 };
 
@@ -103,6 +105,7 @@ export class AnthropicModel implements Model {
       stopReason: res.stop_reason ?? 'end_turn',
       usage: { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 },
       model: res.model,
+      effort: this.effort,
       stopDetails: res.stop_details ? { category: res.stop_details.category, explanation: res.stop_details.explanation } : undefined,
     };
   }

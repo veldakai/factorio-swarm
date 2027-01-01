@@ -66,6 +66,25 @@ test('spans leave in one batch with the same trace and span ids as the file, und
   }
 });
 
+test("a call's effort reaches its emitted span and the model-call metric, and no reflex span in between", async () => {
+  const dir = tmp();
+  try {
+    const f = fakeFetch();
+    const tele = new Telemetry({ agent: 'a1', run: 'r1', fetch: f.fetch, flushMs: 0 });
+    await play(tele, new ScriptedModel([say('done here', { effort: 'low' })]), dir);
+    tele.noteModelEffort('high');
+    tele.onSpan(span('chat h', 1, { 'swarm.rung': 'reflex' }));
+    await tele.flush();
+    const spans = f.sent.find((s) => s.path === '/v1/traces')!.body.resourceSpans[0].scopeSpans[0].spans;
+    const chats = spans.filter((s: any) => s.name.startsWith('chat'));
+    assert.deepEqual(chats.map((s: any) => attr(s.attributes, 'swarm.effort')), ['low', undefined]);
+    const points = metricsOf(f.sent).find((m: any) => m.name === 'swarm.agent.model_calls').sum.dataPoints;
+    assert.deepEqual(points.map((p: any) => attr(p.attributes, 'effort')), ['low', undefined]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the queue is bounded: the oldest are dropped and counted', () => {
   const tele = new Telemetry({ agent: 'a1', run: 'r1', fetch: fakeFetch().fetch, flushMs: 0, maxQueue: 3 });
   for (let i = 0; i < 10; i++) tele.onSpan(span('step 1', i));

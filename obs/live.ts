@@ -148,7 +148,7 @@ export function liveDashboard(): Json {
   const y = 3;
   const card = [
     row('$agent', 2, 'agent'),
-    who({ x: 0, y, w: 4, h: 4, text: 32 }),
+    who({ x: 0, y, w: 4, h: 4, text: 22, title: 'Model and effort', targets: [prom('max by (model, effort) (swarm_agent_model_calls_total{agent="$agent", rung!="reflex"})', '{{model}} {{effort}}')] }),
     doing({ x: 4, y, w: 9, h: 4, text: 18 }),
     why({ x: 13, y, w: 7, h: 4, text: 18 }),
     numbers({ x: 20, y, w: 4, h: 4, text: 20 }),
@@ -165,10 +165,21 @@ export function liveDashboard(): Json {
   const d = base('swarm-live', 'Live', '5s', [agentVar(true)], [...card,
     row('Play session and team', t), humanOnline({ x: 0, y: t + 1, w: 5 }), requests({ x: 5, y: t + 1, w: 5 }), teamTable({ x: 10, y: t + 1, w: 14, h: 6 }),
     row('Events across agents', t + 7), logs('Goals done, tasks, claims, what owners said, rules added', feedExpr, { x: 0, y: t + 8, w: 24, h: 10 }),
-    row('Team board', t + 18), boardEvents({ x: 0, y: t + 19, w: 24, h: 8 })]);
+    row('Team board', t + 18), boardEvents({ x: 0, y: t + 19, w: 24, h: 8 }),
+    row('Model and effort', t + 27), effortCalls({ x: 0, y: t + 28, w: 24, h: 8 })]);
   applyNav(d as never);
   return d;
 }
+
+/** Calls over the chosen time. Reflex and plan calls carry no effort label and show an empty effort. */
+const effortCalls = (gridPos: Json): Json => ({
+  id: id(), type: 'table', title: 'Model calls by agent, model and effort', transparent: true, datasource: PROM, gridPos,
+  description: 'Calls in the chosen time range. Effort is empty for reflex and plan calls, which do not record it.',
+  targets: [{ ...prom('sort_desc(sum by (agent, model, effort) (increase(swarm_agent_model_calls_total[$__range])) > 0)', ''), format: 'table' }],
+  transformations: [{ id: 'organize', options: { excludeByName: { Time: true }, renameByName: { Value: 'calls' } } }],
+  fieldConfig: { defaults: { noValue: 'no model call in this time', decimals: 0 }, overrides: [] },
+  options: { showHeader: true, cellHeight: 'sm' },
+});
 
 export function streamAgentDashboard(): Json {
   nextId = 200;
