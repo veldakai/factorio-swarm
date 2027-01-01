@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 17
+version: 18
 description: "Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, the numbers of a starter base that makes 60 red and 60 green science a minute, and the last stretch: technologies to the edge and the ship that got there."
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -91,6 +91,7 @@ electromagnetic and 5500 cryogenic packs; the limit is making and shipping packs
   uses only packs the labs hold) is queued behind the road.
 - Put 2 productivity-module in every lab (`insert_into`): 8 % more research from each pack.
 - Agricultural packs rot in 60 minutes: send a load as soon as it is there, stock none for later.
+- A stale pack is not worth a rocket: `check_freshness` the chest, ship only above 70 %.
 - A production-science-pack takes 10 rail: keep rail supplied by belt.
 - Start making and packing the Aquilo ship's kit (playbook aquilo-base) when
   `planet-discovery-aquilo` starts; nothing flies there before it is researched.

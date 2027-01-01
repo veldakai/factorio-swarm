@@ -20,6 +20,10 @@ Read it with gleba-base.
   1 time in 4.
 - Above that seed, never stop or cap the egg consumer unless surplus eggs can burn: the breeder's own
   eggs then age and hatch (2 % to 58-73 % spoiled in 6 minutes).
+- `set_spoil_priority`: "fresh" on the inserters feeding the pack biochamber and any lab,
+  "spoiled" on those feeding a heating-tower or taking spoilage out.
+- Before a ship takes agricultural-science-pack, `check_freshness` the source chest: ship
+  only above 70 %.
 - Breeder: no productivity modules (four productivity-module-2 cost 30 % of the eggs),
   a fast-inserter for its nutrients. Two breeders hand each other an egg
   (long-handed-inserter both ways).

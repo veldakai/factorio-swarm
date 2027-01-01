@@ -1,6 +1,6 @@
 ---
 name: gleba-base
-version: 16
+version: 17
 description: "Load on Gleba or packing for it: first base step by step, base_layout cell, rot, pentapods, faults."
 applies: starter-base-60, builder
 ---
@@ -159,18 +159,16 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 1. Defend the soil first (see Lasting base).
 2. `craft` 2 agricultural-tower, mid soil: 15 yumako-seed, 7 jellynut-seed. Inserter out to provider chest. Keep 200+ seeds in each tower's feed chest (old: 200 to 480 worked; 20 is too few); burn only the surplus.
 3. `craft` artificial-jellynut-soil (2 jellynut-seed, 50 nutrients, 5 landfill → 10) for wetland.
-- A plot: 50 fruit in 5 minutes. A bioflux biochamber eats 10 yumako, 4 jellynut plots.
 - Each harvest adds 15 spores: build only the towers the packs need, and `wire` each tower's output inserter to its chest, ITEM < 100: a full tower stops.
 - `carbon-fiber` (for the edge): biochamber, 10 yumako-mash, 1 carbon (burnt-spoilage), 36 a minute.
 ## Home
 - `silo_auto` on, `ship_request` agricultural-science-pack from gleba, `smallest_load` 150 to 500, never 1000; never then launch by hand or switch off. Nauvis: `pad_request`, spoilage way out at each lab.
-- Packs lose 1 %/36 s: own ship. Fly only with a rocket ready at Gleba and 1050 packs standing; the ship waits there 2 to 4 minutes (`ship_wait`, old).
+- Packs lose 1 %/36 s: own ship, source chest `check_freshness` above 70 %. Fly only with a rocket ready at Gleba and 1050 packs standing; the ship waits there 2 to 4 minutes (`ship_wait`, old).
 ## Lasting base (old)
 - Each biochamber: its own spoilage inserter, no condition (200 in the burnt slot stops it).
 - Each fruit biochamber: its own nutrients assembler, direct insertion (robots have no priority).
-- No productivity modules on the limiting machine.
+- `set_spoil_priority` on inserters: "fresh" into S and labs, "spoiled" into a tower or taking spoilage out.
 - Before leaving: 2000 magazines or local magazine making, every turret fed.
-- tesla-turret: 1 MW idle: power before turrets.
 - artillery-turret: before its first shell `artillery_auto` on false (auto hits every nest
   within 224, all armies come). Only `artillery_aim` (560), one nest group, its turrets
   standing; no more shells in robots' reach than you mean to fire.
