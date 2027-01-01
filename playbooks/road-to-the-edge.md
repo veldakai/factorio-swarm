@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 15
+version: 16
 description: "Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, the numbers of a starter base that makes 60 red and 60 green science a minute, and the last stretch: technologies to the edge and the ship that got there."
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -110,8 +110,8 @@ layout; re-check every number):
   (no crusher aboard: without these two, advanced fuel and oxidizer stop and the ship is lost),
   repair-pack 300. Used on the leg: about 1550 rockets, 540 railgun rounds, 730 magazines.
 - Targets, on every turret, ignoring the rest: guns medium and small, rocket turrets big only,
-  railguns huge and big. A turret rebuilt from a ghost has none. If the tool `turret_targets` is in your tool list, use
-  it; if not, tell the lead before the flight.
+  railguns huge and big. A turret rebuilt from a ghost has none: set them with
+  `turret_targets` (its `dry_run` true names the empty lists) before the flight.
 - No ship is measured on the edge leg. `platform_go` refuses it for a ready-layout ship; a
   hand-built one it only warns ("no ship was measured") and flies. Tell the lead before the
   flight and never ask for `go_anyway`. The earlier ships were lost for lack of supply.

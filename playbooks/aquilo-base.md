@@ -1,6 +1,6 @@
 ---
 name: aquilo-base
-version: 1
+version: 2
 description: "Load before packing for or working on Aquilo: kit list, heat rule, power core start order, ice, fuel, lithium, coolant, science, silo, black start."
 applies: starter-base-60, builder
 ---
@@ -10,6 +10,10 @@ Flight: ship-flight. Road after it: road-to-the-edge.
 
 ## Before you go
 - `platform_go` refuses a first flight to Aquilo (no ship of ours is measured): tell the lead.
+- Ship to Aquilo (untried, no ready layout): 6 `rocket-turret` (targets big only), `gun-turret`
+  small and medium, a rocket assembler (`explosives` and `iron-plate` aboard), 2 tanks a fluid
+  behind pumps. Leave with fuel and oxidizer full, `rocket` 1800 or more, `firearm-magazine` 1500
+  or more, ice aboard. Stay under 10 minutes unless over 1600 rockets are left.
 - `board_platform` keeps armour and guns only: the kit rides in the hub, down by `orbital_drop`.
 - Aquilo gives ice, ammoniacal ocean, lithium brine, fluorine, crude oil. No iron, copper, stone,
   coal, processing-unit or low-density-structure. It cannot refuel or rearm a ship.
