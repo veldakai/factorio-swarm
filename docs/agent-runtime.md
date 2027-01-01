@@ -138,6 +138,7 @@ the agent.
 | Nobody has opened a lab | A technology without one of the current one's packs is tried. Each of its packs must lie somewhere seen or be made |
 | Which pack is short | The one the fewest labs seen inside hold; without that, the one with the least lying about and made |
 | Nothing can run | No change. One line on the board, at most every 20 minutes: the technology that stands, the pack it is missing and the machine known to make it. With no lab seen inside and several of its packs nowhere, all of these are named; with none nowhere, the scarcest |
+| The labs stand, the duty moved nothing, the first one needs a pack the labs' robot network holds none of, and a later queued one has all of its packs there | One agent gets the job, once until this changes: "queue head X lacks pack P (0 in store); Y and Z can run: put them first". Unit-tested only |
 | The labs seen last had no power, or the hands failed | Nothing is changed; after a failure the model gets the job |
 
 `start_research` says in `note` which packs the technology lacks and what runs meanwhile. Trace: a

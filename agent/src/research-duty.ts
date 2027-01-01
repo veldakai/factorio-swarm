@@ -9,7 +9,7 @@ import type { ToolRegistry } from './tools.ts';
 import { HUMAN_PREFIX } from './board.ts';
 import { afterAct } from './after-act.ts';
 import type { Running, TeamFlow } from './science-team.ts';
-import { CHANGE_MS, comesBack, isDry, SOME_STOCK, scarcest, shortOf, standIn, standsOn, there, type First, type Stood, type Supply, type Wish, type Wished } from './research-order.ts';
+import { CHANGE_MS, comesBack, headBlocked, isDry, SOME_STOCK, scarcest, shortOf, standIn, standsOn, there, type First, type Stood, type Supply, type Wish, type Wished } from './research-order.ts';
 
 const NOT_QUEUED = 'technology was not queued';
 /** The glance is taken at most this often. */
@@ -175,6 +175,7 @@ export type Switch = {
   /** What the labs stood still on lately. */ stood?: Record<string, Stood>;
   /** When it was last looked whether the packs suffice again. */ checked?: number;
   /** No look at a standstill before this: nothing can run. */ rest?: number;
+  /** The head of the queue that cannot run: when the network was last read for it, and the job already given (headBlocked). */ head?: { at?: number; net?: Record<string, number>; said?: string };
   /** The level rule's last look; name: the research that is to be first while spoiling packs are there; none: none were. */ level?: { at: number; name?: string; none?: boolean; /** The networks at that look. */ net?: Record<string, number>; /** The hold was released: what spoiling packs labs hold are leftovers until more land. */ left?: boolean };
   /** For the science line of all agents (science-team.ts): the newest ten minutes of production on Nauvis, and the research that runs. */ flow?: TeamFlow; run?: Running;
 };
@@ -563,6 +564,34 @@ export function researchDuty(o: DutyOptions) {
       if (x.waits === chosen.name) { delete x.waits; delete x.waitsNow; if (r.was) x.first = { ...r.was, name: chosen.name }; }
     });
   };
+  /**
+   * The labs stand still and the duty moved nothing: when the head lacks a pack the network holds none of and a later entry
+   * can run, that is the job. Given once for the whole team, again only when the head, its lack or the entries change.
+   */
+  const blockedHead = async (c: NonNullable<Current>): Promise<string | undefined> => {
+    const got = await record((r) => ({ level: r.level, head: r.head, topics: r.topics ?? [], queue: r.queue ?? [], queueAt: r.queueAt ?? -Infinity }));
+    let all = [...topics, ...got.topics.filter((t) => !topics.some((x) => x.name === t.name))], queue = got.queue;
+    const look = async (): Promise<boolean> => {
+      const view = await o.view(goal);
+      if (!view) return false;
+      topics = all = view.available; seen = queue = view.queue; last = view.current;
+      await record((r) => { r.topics = view.available; r.queue = view.queue; r.queueAt = now(); });
+      return view.current?.name === c.name;
+    };
+    const old = now() - got.queueAt >= LOOK_MS || !all.some((t) => t.name === c.name);
+    if (old && !(await look())) return undefined;
+    // the level rule's reading where it is fresh, else one of our own, once a LAND_MS
+    let net = got.level?.net && now() - got.level.at < LAND_MS ? got.level.net : got.head?.at !== undefined && now() - got.head.at < LAND_MS ? got.head.net : undefined;
+    if (!net) {
+      if (now() - (got.head?.at ?? -Infinity) < LAND_MS) return undefined;
+      net = (await o.arrived!([...new Set(all.flatMap((t) => Object.keys(t.packs)))])) ?? undefined;
+      if (!net) return undefined;
+      await record((r) => { r.head = { ...r.head, at: now(), net }; });
+    }
+    const job = headBlocked(c.name, queue, all, net);
+    if (!job) { await record((r) => { delete r.head?.said; }); return undefined; }
+    return (await record((r) => { if (r.head?.said === job.key) return false; r.head = { ...r.head, said: job.key }; return true; })) ? job.text : undefined;
+  };
   /** The job that puts faster topics first; undefined: none is due (or only the team's line was). */
   const putAhead = async (): Promise<string | undefined> => {
     const stock = await stockNow(); // every stalled agent, so that the one that looks has what the others saw
@@ -635,6 +664,8 @@ export function researchDuty(o: DutyOptions) {
           if (slow || empty) {
             const ahead = o.start ? await instead(current!, empty) : await putAhead();
             if (ahead) return ahead;
+            const blocked = slow && o.arrived && last?.name === current!.name ? await blockedHead(current!) : undefined;
+            if (blocked) return blocked;
           } else if (!held && current && o.start) await backAgain(current);
         }
         if (now() < notBefore) return undefined;

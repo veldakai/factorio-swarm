@@ -207,6 +207,22 @@ export function comesBack(targets: { tech: Tech; stood?: Stood; fresh?: boolean 
 /** Packs of a technology that are short now: under a quarter of what the labs would use, or under one a minute. */
 export const shortOf = (packs: string[], s: Supply, labs = 4): string[] => packs.filter((p) => (s.made[p] ?? 0) + (s.stock[p] ?? 0) / WORK_MIN < Math.max(1, labs / 4));
 
+/**
+ * The head of the queue lacks a pack the labs' robot network holds none of, while a later entry has all of its packs there:
+ * the fact as a job. undefined: the head lacks none, or nothing later can run. net: packs counted in the network.
+ */
+export function headBlocked(head: string, queue: string[], topics: Tech[], net: Packs): { key: string; text: string } | undefined {
+  const packs = (n: string) => Object.keys(topics.find((t) => t.name === n)?.packs ?? {});
+  const lacks = packs(head).filter((p) => net[p] === 0);
+  const can = queue.filter((n) => n !== head && packs(n).length && packs(n).every((p) => (net[p] ?? 0) > 0));
+  if (!lacks.length || !can.length) return undefined;
+  const list = can.length > 1 ? `${can.slice(0, -1).join(', ')} and ${can.at(-1)}` : can[0]!;
+  return {
+    key: `${head}|${lacks.join()}|${can.join()}`,
+    text: `JOB (research), when your hands are free: queue head ${head} lacks ${lacks.join(' and ')} (0 in store); ${list} can run: put ${can.length > 1 ? 'them' : 'it'} first, in ONE start_research call with first: true.`,
+  };
+}
+
 /** Notes that the labs stood still on it. misled: it was put first because its packs seemed to suffice, so none of those seen counts any more. */
 export function standsOn(tech: Tech, s: Supply, now: number, labs?: number, misled?: boolean): Stood {
   const all = Object.keys(tech.packs), some = shortOf(all, s, labs);
