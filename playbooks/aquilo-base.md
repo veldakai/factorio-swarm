@@ -47,7 +47,7 @@ electric-engine-unit, 100 pipe, plus 50 heat-pipe.
 Anything that freezes needs a heat-pipe or heat source on a tile directly beside it (4 sides).
 An underground pipe needs it at its two ends only.
 
-| Heat draw (kW) | pipe 1, belt 10, underground 50, inserter 30, pumpjack 50, tank 100, chemical or cryogenic plant 100, pipe-to-ground 150, roboport 300 |
+| Heat draw (kW) | pipe 1, belt 10, underground 50, inserter 30, pumpjack 50, tank 100, chemical or cryogenic plant 100, pipe-to-ground 150, roboport 300, long-handed or bulk inserter 50, steam-turbine 50, assembling-machine 100, recycler 100, rocket-silo 300 |
 |-|-|
 | Never freezes | poles, chests, cargo-landing-pad, heating-tower, heat-pipe, heat-exchanger, solar-panel, accumulator, offshore-pump, burner-inserter |
 
