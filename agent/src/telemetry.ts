@@ -98,8 +98,10 @@ export class Telemetry {
    * The first request of a task: its kind (swarm.job), the goal it works on and what counts as done, for the live view (a task span only ends
    * with the task). Viewers see this line: an order is said as a short phrase (obs/tile-jobs.ts), never as the owner's side wrote it.
    */
-  noteTaskStart(prompt: string): void {
+  noteTaskStart(first: string): void {
     try {
+      // The run's own head (run.ts: the name of an agent without a team, the owners' rules) is no part of the job.
+      const prompt = first.replace(/^(?:You are [\w-]+, one of the players on this team\.\n\n)?(?:Rules from the owners\..*\n(?:- .*\n)*\n)?/, '');
       const j = jobOf(prompt);
       const goal = j.job === 'order' ? orderPhrase(orderIn(prompt) ?? '') : j.job === 'goal' ? j.title! : j.job === 'base' && !/^(?:You are |Your FIRST job)/m.test(prompt) ? cut(prompt.slice(j.at).replace(/\s+/g, ' '), 200) : JOB_WORDS[j.job].now;
       const check = (/^It counts as done when (.+)$/m.exec(prompt)?.[1] ?? '').replace(/\s*Only what you have looked at counts.*$/, '');

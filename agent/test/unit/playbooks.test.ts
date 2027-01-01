@@ -109,7 +109,7 @@ test('--playbook repeats and the task span records name@version#hash', async () 
     const x = await run(['b', 'a'], 'r1');
     const y = await run(['a', 'b'], 'r2');
     assert.equal(x.system, y.system);
-    assert.ok(x.system.endsWith('\n\nYou are a1, one of the players on this team.')); // last, after the text all agents share
+    assert.ok(!x.system.includes('You are a1')); // nothing of this agent in the text all agents share
     assert.ok(x.system.includes(OPERATOR_PROMPT));
     assert.deepEqual(x.task.attributes['swarm.playbooks'], [playbookId(loadPlaybook('a', pdir)), playbookId(loadPlaybook('b', pdir))]);
     assert.deepEqual(y.task.attributes['swarm.playbooks'], x.task.attributes['swarm.playbooks']);

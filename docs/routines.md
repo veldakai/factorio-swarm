@@ -1509,7 +1509,7 @@ wins; an emptied chest goes off. Machines' own inventories are not stocks.
 | Biters seen, an alert or a loss in the last minute | no walk to a stock at them or with them on the way |
 | No stock known | hovers up to 3 chests it knows, those beside assembling machines first; a search that finds nothing doubles its wait |
 | Rebuilding turrets | fetches the job's turrets and 10 magazines each before the model gets the job; for a job outside the loaded turrets 40 more for the agent itself (below) |
-| Every model step | one line: own magazines, stocks with place and count |
+| A model step | one line: own magazines, stocks with place and count. Without a call to an attack at most every 60 s |
 
 **A job outside the loaded turrets** (`agent/src/arms-first.ts`) is a rebuild or a gap whose straight way has more than 60 tiles in a row with
 no loaded turret within 18. It is for an agent with a gun other than the pistol and 40 magazines beyond what the job loads into turrets.

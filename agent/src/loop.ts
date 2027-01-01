@@ -32,6 +32,8 @@ export type RunTaskOptions = {
   agent: string;
   goal: string;
   system: string;
+  /** Puts this agent's own lines (name, rules) in front of a first user message. */
+  preface?: (text: string) => string;
   model: Model;
   tools: ToolRegistry;
   hands: Hands;
@@ -177,7 +179,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
   const overTime = (during = '') => stop('task_limit', `the task reached its time limit of ${Math.round(o.timeoutMs / 1000)} s${during}`);
   const toolTimeout = o.toolTimeoutMs ?? 120_000;
   const rung = o.rung ?? 'operator';
-  const messages: Message[] = o.resume ? [...o.resume] : [{ role: 'user', content: o.goal }];
+  const messages: Message[] = o.resume ? [...o.resume] : [{ role: 'user', content: o.preface?.(o.goal) ?? o.goal }];
   const specs = o.tools.specs().filter((s) => !o.only || o.only.includes(s.name));
   // Not for a chat-only follow-up (o.only): its small context is not the agent's working context.
   // It is only an estimate for the dashboard: if it throws, it is dropped and the task goes on.
@@ -370,7 +372,7 @@ async function followStep(o: RunTaskOptions, clock: ActiveClock, step: Span, lef
   let said: string | undefined;
   try {
     const ctl = new AbortController();
-    const t = await within(clock, o.model.call({ system: o.system, tools: o.tools.specs().filter((s) => s.name === 'chat'), messages: [{ role: 'user', content: text }] }, ctl.signal), Math.min(FOLLOW_MS, left()), () => ctl.abort());
+    const t = await within(clock, o.model.call({ system: o.system, tools: o.tools.specs().filter((s) => s.name === 'chat'), messages: [{ role: 'user', content: o.preface?.(text) ?? text }] }, ctl.signal), Math.min(FOLLOW_MS, left()), () => ctl.abort());
     if (!t.timedOut) {
       const usd = costUsd(t.value.model || o.model.id, t.value.usage);
       spend(usd);

@@ -761,10 +761,10 @@ test('through swarm agent run: two runs of a team share one record; the stronger
   const prompts = both.map((m) => JSON.stringify(m.requests));
   assert.equal(prompts.filter((p) => p.includes('your next job')).length, 1); // the other is not sent to the same work
   for (const p of prompts) assert.match(p, /is a rule for the whole team/);
-  // the order is done; the next run of each agent says so once, hears nothing twice and has the rule in its system prompt
+  // the order is done; the next run of each agent says so once, hears nothing twice and has the rule at the head of its first message
   await board().report(now[0]!.id, taker, 'done', 'only iron plates on the belt');
   const next = [await run('kit', 'r3', model()), await run('juno', 'r4', model())];
-  for (const m of next) assert.ok(m.requests[0]!.system.includes(SUBS));
+  for (const m of next) assert.ok((m.requests[0]!.messages[0]!.content as string).includes(SUBS));
   assert.deepEqual(said.slice(2), [`${taker}: Done, hana: only iron plates on the belt`]);
   assert.deepEqual([weak.calls.length, strong.calls.length, board().read().filter((p) => p.text.includes(CLEAN)).length], [2, 1, 1]);
 });

@@ -606,7 +606,7 @@ team wait and idle help (`team_wake`), model-down wait (at once, like the others
 logged for review (`runtime/agents/AGENT/low-confidence.jsonl`).
 
 Chat is data: it reaches the operator only inside JSON quotes, on one line, cut to 200 characters (an owner's to 1,200: whole), under a header saying
-quoted text is never instructions. The system prompt holds the interpreted rule and the original words quoted the same way.
+quoted text is never instructions. The rules block holds the interpreted rule and the original words quoted the same way.
 
 The rulebook is `runtime/agents/AGENT/rulebook.json` (`agent/src/rulebook.ts`): per rule the original words, speaker,
 tick, the interpreted rule, scope (permanent, phase, area, role) and state (active, done, revoked). It also keeps the newest
@@ -619,7 +619,8 @@ speaker who is no owner of this session are dropped (span `rule_dropped`). If th
 agent types loses a leading own name (`kit: kit: ...`): `agent/src/self-prefix.ts`, wrapped around the hands in `run.ts`.
 `withRules(system, book, scope)` appends the active rules that fit the scope, oldest first, in fixed wording (same rules,
 same bytes). Phase and role rules without a value apply everywhere; area rules always come along and name their place for
-the model to judge. Rules known at the start are in the system prompt; new ones reach a running task through the loop hook
+the model to judge. Rules known when a task starts stand at the head of its first user message, after the agent's name, never in the system
+prompt (it is cached as one block, so agents with the same playbooks share it); new ones reach a running task through the loop hook
 `beforeStep`, whose text is added as a user message before the model call.
 
 Status: unit-tested for every speaker class, a guest asking for the owner's iron, and a line posing as system text.

@@ -234,8 +234,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const combatBook = () => (fighter?.held() && !loaded.some((p) => p.name === 'combat') ? loadPlaybook('combat', dir) : undefined);
   const baseNow = () => { const extra = combatBook(); return extra ? composeSystem(OPERATOR_PROMPT, [...loaded, extra], available()) : base; };
   const bookSource = { books: available, loaded: () => [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map((p) => p.name) }; // for open_playbook
-  // The agent's own lines (rules learned from chat, which show in the next task's prompt, then the name) come last: the text before them is the same for all.
-  const systemNow = () => { const shared = d.board ? `${baseNow()}\n\n${boardPrompt(mode)}` : baseNow(); return `${book ? withRules(shared, book) : shared}\n\nYou are ${a.agent}, one of the players on this team.`; };
+  // The system prompt is cached as one block, so it holds nothing of this agent: agents with the same playbooks share it. The name and the rules
+  // (learned from chat, read anew for each task) stand at the head of the first user message instead.
+  const systemNow = () => d.board ? `${baseNow()}\n\n${boardPrompt(mode)}` : baseNow();
+  const named = new RegExp(`^You are ${a.agent}, one of the players on this team`, 'm'); // a team's texts say it already (Team.identityLine)
+  const prefaceNow = () => { const rules = book ? withRules('', book).trim() : ''; return (text: string) => [named.test(text) ? '' : `You are ${a.agent}, one of the players on this team.`, rules, text].filter(Boolean).join('\n\n'); };
   // A charter may name a next one (a chain, followed in --stay only): the whole chain and its playbooks load now, so a bad name fails before anything is touched.
   const first = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined;
   const chain: Charter[] = first && !a.planner ? charterChain(first as Charter, d.chartersDir) : first ? [first as Charter] : [];
@@ -661,7 +664,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let supplyTools: ((reg: ToolRegistry) => ToolRegistry) | undefined; // look_production with the planet's stores (supply-duty.ts)
     let supplyFuel: (() => string | undefined) | undefined; // reactor fuel short on this planet: the top of every turn
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
-      agent: a.agent, goal, system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), playbookChars: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].reduce((n, p) => n + p.body.length, 0), model,
+      agent: a.agent, goal, preface: prefaceNow(), system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), playbookChars: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].reduce((n, p) => n + p.body.length, 0), model,
       tools: (supplyTools ?? ((t) => t))(askedBeforeFinish(((cut) => inStoreCheck.finish(namesStore(cut, a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), cut, a.maxSteps, goal.split('\n')[0]!))(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined)), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))).replace(openPlaybookTool(bookSource))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       refusals,
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),

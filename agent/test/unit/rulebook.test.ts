@@ -253,13 +253,13 @@ test('swarm agent run wiring: heard chat reaches the operator before its first c
     assert.equal(low[0].reflex, 'chat-line');
     assert.equal(low[0].input.line, 'hmm');
     assert.equal(low[0].confidence, 0.3);
-    // the next run starts with the stored rule in its system prompt
+    // the next run starts with the stored rule at the head of its first message
     const model2 = new ScriptedModel([say('done')]);
     await executeRun({ agent: 'a1', goal: 'g', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 5 }, {
       model: model2, run: 'r2', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'agents', 'a1', 'spend.json'), lockFile: path.join(dir, 'agents', 'a1', 'run.lock'),
       agentDir: path.join(dir, 'agents', 'a1'), reflexProvider, connect: async () => ({ hands: base.hands, close: () => {}, heard: async (s: number) => lines.filter((l) => l.tick > s) }),
     });
-    assert.ok(model2.requests[0].system.includes('- [r1] Use yellow belts only.'));
+    assert.ok((model2.requests[0].messages[0]!.content as string).includes('- [r1] Use yellow belts only.'));
     assert.equal(model2.requests[0].messages.length, 1); // old lines are not heard again
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -360,4 +360,27 @@ test('chat bridge: the refusal never starts with the stranger\'s name and a lead
   assert.equal(r.said.length, 1);
   assert.match(r.said[0], /^Sorry, /);
   assert.ok(!r.said[0].includes('/'), r.said[0]);
+});
+
+test('two agents with different rulebooks share a byte-identical system prompt; each sees its own name and rules first, the name once', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-shared-'));
+  try {
+    const run = async (agent: string, rule: string, goal: string) => {
+      const agentDir = path.join(dir, 'agents', agent);
+      new Rulebook(path.join(agentDir, 'rulebook.json')).add({ ...base, words: rule, rule });
+      const model = new ScriptedModel([say('done')]);
+      await executeRun({ agent, goal, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 5 }, {
+        model, run: agent, tracesDir: path.join(dir, 'traces'), spendFile: path.join(agentDir, 'spend.json'), lockFile: path.join(agentDir, 'run.lock'),
+        agentDir, reflexProvider: provider({}), connect: async () => ({ hands: fakeHands().hands, close: () => {} }),
+      });
+      return { system: model.requests[0]!.system, first: model.requests[0]!.messages[0]!.content as string };
+    };
+    const a = await run('a1', 'Use yellow belts only.', 'g'); // no team: the run adds the name
+    const b = await run('a2', 'Leave the lake alone.', 'You are a2, one of the players on this team; your teammate is a1.\ng'); // a team's text has it
+    assert.equal(a.system, b.system);
+    assert.ok(a.first.startsWith('You are a1, one of the players on this team.\n\n'));
+    assert.ok(a.first.includes('- [r1] Use yellow belts only.') && !a.first.includes('lake'));
+    assert.ok(b.first.includes('- [r1] Leave the lake alone.') && !b.first.includes('yellow'), b.first);
+    assert.equal(b.first.split('You are a2').length, 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
