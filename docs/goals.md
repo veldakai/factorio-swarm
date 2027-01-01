@@ -271,7 +271,7 @@ exists, and `swarm.goal.ID` and the result's `goals` show the same. Goals that a
 **Watch rounds.** While a sustained working goal is open, upkeep tours the machines it names between model steps so the window
 is sampled regularly, whoever placed the machine (rules in [routines.md](routines.md#refuel_round); span `upkeep` with `swarm.watch`, `swarm.watch_rounds` on the charter span).
 
-**Fuel upkeep.** Before a task's first model step, and then at most every 30 seconds, the driver reads a fuel estimate per burner machine the agent has looked at
+**Fuel upkeep.** Before a task's first model step, and then at most every 30 seconds (before every step while watch rounds are wanted), the driver reads a fuel estimate per burner machine the agent has looked at
 (the look's fuel less the burning since; a machine seen idle burns nothing for 5 minutes; see [routines.md](routines.md#refuel_round)).
 When one has under 2 minutes left and the bag or a remembered coal chest can supply it, the driver runs the refuel round
 itself (`agent/src/upkeep.ts`): walking to the chest and `take_from` it first when the bag is short, then walking, inserting

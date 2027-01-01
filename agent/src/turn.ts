@@ -47,7 +47,7 @@ export type TurnKind = 'work' | 'look' | 'final' | 'unblock' | 'help' | 'wait_wo
 /** The span a turn is wrapped in; a goal turn has only the task span the runner opens. */
 /** How often a fuel round looks whether somebody wrote in chat or an urgent order came. */
 const UPKEEP_CHAT_MS = 1000;
-/** Within a task the upkeep runs before the first step, then this long after the last time. */
+/** Within a task the upkeep runs before the first step, then this long after the last time, unless a watch round is wanted. */
 export const UPKEEP_STEP_MS = 30_000;
 /** An upkeep step slower than this is written to the trace, report or none. */
 const TRIP_MS = 2000;
@@ -188,7 +188,8 @@ export class Turns {
     let step = 0, lost: string | undefined, lostAt = 0;
     const askLost = async (): Promise<void> => { lostAt = Date.now(); try { lost ??= await o.lost?.(); } catch { /* no verdict either way: the next tool asks again */ } };
     this.inflight = 0;
-    const stepUpkeep = whenDue({ everyMs: UPKEEP_STEP_MS, run: async () => (await this.upkeep({ boundary: step === 1, signal: stepSignal, goal, read: true, ...(o.ordered ? { ordered: o.ordered } : {}) }))?.line });
+    // With machines to watch every step asks: the upkeep spaces the watch rounds itself, by game ticks.
+    const stepUpkeep = whenDue({ everyMs: (watching) => (watching ? 0 : UPKEEP_STEP_MS), key: async () => !!(await goal?.watch())?.machines.length, run: async () => (await this.upkeep({ boundary: step === 1, signal: stepSignal, goal, read: true, ...(o.ordered ? { ordered: o.ordered } : {}) }))?.line });
     const out = await d.runOne(text, this.tracer, {
       ...(o.ordered ? { ordered: o.ordered } : {}),
       ...(o.finish ? { finish: (claim, maxSteps) => o.finish!(claim, step, maxSteps) } : {}),

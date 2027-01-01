@@ -495,7 +495,7 @@ test('in a run (run.ts): with artillery researched the holder gets the border as
   assert.match(order.text, /Your task now is this order.*build the wall/);
   assert.doesNotMatch(order.text, /Combat role, yours alone/);
   const none = await firstPrompt({ researched: all.slice(0, 2) });
-  assert.doesNotMatch(none.text, /the border/);
+  assert.doesNotMatch(none.text, /Combat role, yours alone/); // the playbook in the message names the border too
   assert.deepEqual(none.looks, []);
 });
 

@@ -141,7 +141,7 @@ test('the run tells the context estimate how much of the system prompt is playbo
   const dir = tmp();
   try {
     const f = fakeFetch();
-    await executeRun({ agent: 'a1', goal: 'g', model: 'claude-sonnet-5-6', capUsdPerHour: 1, maxSteps: 5, playbooks: ['combat'] }, {
+    await executeRun({ agent: 'a1', goal: 'g', model: 'claude-sonnet-5-6', capUsdPerHour: 1, maxSteps: 5, playbooks: ['mall'] }, {
       model: new ScriptedModel([say('all done')]) as any, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 's.json'), lockFile: path.join(dir, 'l.lock'),
       connect: async () => ({ hands: fakeHands().hands, close: () => {} }), telemetry: new Telemetry({ agent: 'a1', run: 'r1', fetch: f.fetch, flushMs: 0 }),
     });
