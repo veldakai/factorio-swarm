@@ -5381,9 +5381,11 @@
         {
           "id": "wire-signals",
           "title": "wire tool sets fluid, temperature and logistic-network conditions (cracking pumps, heating towers, capped production)",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "review fixes: smoke reads, test input, picker retry, guard, lab proof"
+          "note": "review fixes: smoke reads, test input, picker retry, guard, lab proof",
+          "loadable": true,
+          "loadableAt": "41ccd234339e471652d6139c3a164a235614bf26"
         },
         {
           "id": "freshness-read",
