@@ -160,7 +160,7 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 2. `craft` 2 agricultural-tower, mid soil: 15 yumako-seed, 7 jellynut-seed. Inserter out to provider chest. Keep 200+ seeds in each tower's feed chest (old: 200 to 480 worked; 20 is too few); burn only the surplus.
 3. `craft` artificial-jellynut-soil (2 jellynut-seed, 50 nutrients, 5 landfill → 10) for wetland.
 - Each harvest adds 15 spores: build only the towers the packs need, and `wire` each tower's output inserter to its chest, ITEM < 100: a full tower stops.
-- `carbon-fiber` (for the edge): biochamber, 10 yumako-mash, 1 carbon (burnt-spoilage), 36 a minute.
+- `carbon-fiber` (for the edge): playbook gleba-carbon-fiber.
 ## Home
 - `silo_auto` on, `ship_request` agricultural-science-pack from gleba, `smallest_load` 150 to 500, never 1000; never then launch by hand or switch off. Nauvis: `pad_request`, spoilage way out at each lab.
 - Packs lose 1 %/36 s: own ship, source chest `check_freshness` above 70 %. Fly only with a rocket ready at Gleba and 1050 packs standing; the ship waits there 2 to 4 minutes (`ship_wait`, old).

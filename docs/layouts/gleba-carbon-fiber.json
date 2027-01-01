@@ -1,0 +1,52 @@
+{
+ "name": "gleba-carbon-fiber",
+ "surface": "gleba",
+ "area": {"left_top":[-35,-83],"right_bottom":[-17,-74]},
+ "conventions": "x,y = entity centre. direction of an inserter = side it picks from. filter, requests, slots: build_layout sets them once the group stands. The site is not checked on any map: dry_run first; to move it add the same whole number to every x, or to every y.",
+ "parts": {"substation":1,"biochamber":4,"requester-chest":4,"passive-provider-chest":11,"fast-inserter":17},
+ "groups": [
+  {"name": "power", "entities": [
+   {"name":"substation","x":-26,"y":-82}
+  ]},
+  {"name": "chambers and chests", "note": "dry ground, no farm soil under any part; needs a powered roboport's logistic square and bioflux, yumako and spoilage in that network", "entities": [
+   {"name":"biochamber","x":-33.5,"y":-77.5,"direction":"north","recipe":"burnt-spoilage"},
+   {"name":"biochamber","x":-29.5,"y":-77.5,"direction":"north","recipe":"carbon-fiber"},
+   {"name":"biochamber","x":-25.5,"y":-77.5,"direction":"north","recipe":"yumako-processing"},
+   {"name":"biochamber","x":-19.5,"y":-77.5,"direction":"north","recipe":"nutrients-from-bioflux"},
+   {"name":"requester-chest","x":-33.5,"y":-80.5,"requests":{"spoilage":100,"nutrients":10}},
+   {"name":"requester-chest","x":-29.5,"y":-80.5,"requests":{"nutrients":10}},
+   {"name":"requester-chest","x":-25.5,"y":-80.5,"requests":{"yumako":50,"nutrients":10}},
+   {"name":"requester-chest","x":-19.5,"y":-80.5,"requests":{"bioflux":10,"nutrients":5}},
+   {"name":"passive-provider-chest","x":-27.5,"y":-80.5},
+   {"name":"passive-provider-chest","x":-23.5,"y":-80.5},
+   {"name":"passive-provider-chest","x":-17.5,"y":-80.5},
+   {"name":"passive-provider-chest","x":-33.5,"y":-74.5},
+   {"name":"passive-provider-chest","x":-29.5,"y":-74.5,"slots":5},
+   {"name":"passive-provider-chest","x":-28.5,"y":-74.5},
+   {"name":"passive-provider-chest","x":-25.5,"y":-74.5},
+   {"name":"passive-provider-chest","x":-24.5,"y":-74.5},
+   {"name":"passive-provider-chest","x":-22.5,"y":-74.5},
+   {"name":"passive-provider-chest","x":-20.5,"y":-74.5,"slots":1},
+   {"name":"passive-provider-chest","x":-19.5,"y":-74.5}
+  ]},
+  {"name": "inserters", "entities": [
+   {"name":"fast-inserter","x":-31.5,"y":-77.5,"direction":"west","filter":"carbon"},
+   {"name":"fast-inserter","x":-27.5,"y":-77.5,"direction":"east","filter":"yumako-mash"},
+   {"name":"fast-inserter","x":-33.5,"y":-79.5,"direction":"north"},
+   {"name":"fast-inserter","x":-29.5,"y":-79.5,"direction":"north"},
+   {"name":"fast-inserter","x":-25.5,"y":-79.5,"direction":"north"},
+   {"name":"fast-inserter","x":-19.5,"y":-79.5,"direction":"north"},
+   {"name":"fast-inserter","x":-28.5,"y":-80.5,"direction":"west","filter":"spoilage"},
+   {"name":"fast-inserter","x":-24.5,"y":-80.5,"direction":"west","filter":"spoilage"},
+   {"name":"fast-inserter","x":-18.5,"y":-80.5,"direction":"west","filter":"spoilage"},
+   {"name":"fast-inserter","x":-33.5,"y":-75.5,"direction":"north","filter":"spoilage"},
+   {"name":"fast-inserter","x":-29.5,"y":-75.5,"direction":"north","filter":"carbon-fiber"},
+   {"name":"fast-inserter","x":-28.5,"y":-75.5,"direction":"north","filter":"spoilage"},
+   {"name":"fast-inserter","x":-25.5,"y":-75.5,"direction":"north","filter":"yumako-seed"},
+   {"name":"fast-inserter","x":-24.5,"y":-75.5,"direction":"north","filter":"spoilage"},
+   {"name":"fast-inserter","x":-20.5,"y":-75.5,"direction":"north","filter":"nutrients"},
+   {"name":"fast-inserter","x":-19.5,"y":-75.5,"direction":"north","filter":"spoilage"},
+   {"name":"fast-inserter","x":-21.5,"y":-74.5,"direction":"east","filter":"spoilage"}
+  ]}
+ ]
+}

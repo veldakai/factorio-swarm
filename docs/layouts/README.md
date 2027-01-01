@@ -221,3 +221,6 @@ ground on the map of 18:53, 26 December: melting foundry -155.5,68.5 (north), ca
 -165.5, -160.5 and -155.5 at y 62.5 (north), pipes y 65.5 from x -166.5 to -153.5, ore by inserters
 at -156.5 and -155.5, y 71.5 from the copper ore belt y 72.5, plates on a belt at y 58.5,
 substations -160,57 and -159,71.
+
+`gleba-carbon-fiber.json`: 4 biochambers fed by robots for carbon-fiber on Gleba (`playbooks/gleba-carbon-fiber.md`). Not built in
+any game, and its place is checked on no map.
