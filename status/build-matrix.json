@@ -5643,9 +5643,11 @@
         {
           "id": "layout-faults",
           "title": "Layouts pass the validator: unpowered inserters and parts outside rod cover fixed",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "fix layout power and lightning faults"
+          "note": "fix layout power and lightning faults",
+          "loadable": true,
+          "loadableAt": "4b0b30af21b4f8d9678c6db6e0d4eea6fc5045e7"
         }
       ]
     },
