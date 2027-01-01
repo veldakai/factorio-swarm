@@ -4850,9 +4850,11 @@
         {
           "id": "speed-rest",
           "title": "Agents do not rest or wait idle while other work exists",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "no rest while work exists: look rounds chain, 30 s first rest and seconds wait"
+          "note": "no rest while work exists: look rounds chain, 30 s first rest and seconds wait",
+          "loadable": true,
+          "loadableAt": "bb51a84dd44d6a7ec26a25b80009b8c500c83ae1"
         },
         {
           "id": "speed-ship",
