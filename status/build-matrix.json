@@ -4859,9 +4859,11 @@
         {
           "id": "speed-ship",
           "title": "A ship flight does not block its captain",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "platform_go: after departure, say the flight time and to work meanwhile"
+          "note": "platform_go: after departure, say the flight time and to work meanwhile",
+          "loadable": true,
+          "loadableAt": "7a0d1f63bf7f9ce0959cd0c82f5ada59c27c0b17"
         },
         {
           "id": "speed-gaps",
