@@ -72,17 +72,18 @@ processing unit.
 
 | For | Iron plates | Green circuits |
 |---|---|---|
-| 26 fast inserters | 78 | 78 |
-| 89 fast belts | 45 | |
-| 16 provider chests, 1 storage chest | | 51 |
+| 27 fast inserters, with the inserter in each | 81 | 81 |
+| 62 fast belts | 31 | |
+| 2 passive, 13 active provider, 15 requester, 7 storage chests | | 111 |
 | 81 accumulators | 162 | |
-| **Needed** | **285** | **129** |
+| **Needed** | **274** | **192** |
 | Sent and left over | 60 | 0 (the 60 go into the first 12 modules) |
-| Made in the spare recycler | 200, from 400 gears | 150, from 30 processing units |
+| Made in the spare recycler | 250 on average, from 500 gears | 200, from 40 processing units |
+| **Spare** | **36** | **8** |
 
 Once robots run, the group `plates and circuits` of `fulgora-scrap` supplies iron plates, circuits, copper and plastic
 (**not tested**). The sort chests give no iron plates or green circuits: scrap does not drop them and `fulgora-scrap` has no return
-belt. The 25 plates still short, and about 300 plates and 170 green circuits for the science block, come from the spare
+belt. About 300 plates and 170 green circuits for the science block come from the spare
 recycler, fed by hand. It stands at -78, 57, a place of `fulgora-scrap`, so nothing has to be moved but its chest at
 -75.5, 56.5, where the mine belt comes. **Not tested in the game.**
 

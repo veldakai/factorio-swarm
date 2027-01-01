@@ -143,3 +143,24 @@ test('the playbook names every group of the science block and leaves to build_la
   assert.deepEqual(['-60.5, 47.5', '-64.5, 47.5'].map(slots), [1, 1]);
   assert.ok(playbook.split(/\s+/).length < 1050);
 });
+
+test('the spare recycler is fed enough for the iron plates and green circuits of all parts crafted by hand', () => {
+  const b = playbook.slice(playbook.indexOf('## B.'));
+  const crafted = (name: string) => [...playbook.matchAll(new RegExp(`(\\d+) ${name}\\b`, 'g'))].reduce((n, m) => n + Number(m[1]), 0);
+  const inB = (name: string) => [...b.matchAll(new RegExp(`(\\d+) ${name}\\b`, 'g'))].reduce((n, m) => n + Number(m[1]), 0);
+  const storage = Number(/(\d+) storage-chest, 1 cargo-landing-pad/.exec(playbook)![1]);
+  // Recipes of 2.1.28: a fast inserter with its inserter takes 3 plates and 3 circuits, two fast belts 1 plate, a logistic chest 3 circuits, an accumulator 2 plates.
+  const inserters = inB('fast-inserter');
+  const chests = inB('passive-provider-chest') + inB('active-provider-chest') + inB('requester-chest') + storage;
+  const plates = 3 * inserters + Math.ceil(inB('fast-transport-belt') / 2) + 2 * inB('accumulator');
+  const circuits = 3 * inserters + 3 * chests;
+  assert.deepEqual([plates, circuits], [274, 192]);
+  const gears = /(\d+) iron-gear-wheel (\w+) times/.exec(playbook)!;
+  const fed = Number(gears[1]) * ({ four: 4, five: 5, six: 6 } as Record<string, number>)[gears[2]!]!;
+  const units = Number(/then (\d+) processing-unit/.exec(playbook)![1]);
+  // Recycling gives back a quarter: half a plate for a gear, five circuits for a processing unit.
+  const sent = crafted('iron-plate') - Number(/\((\d+) iron-plate\)/.exec(playbook)![1]);
+  assert.equal(sent, 60);
+  assert.ok(sent + fed / 2 >= plates, `${sent + fed / 2} plates for ${plates}`);
+  assert.ok(units * 5 >= circuits, `${units * 5} circuits for ${circuits}`);
+});

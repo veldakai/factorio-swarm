@@ -1,6 +1,6 @@
 ---
 name: fulgora-base
-version: 11
+version: 12
 description: "Load when you stand on Fulgora, or pack for it: the first base there step by step, up to electromagnetic science and the silo for the way home; lightning, power for the dark, cargo of three rockets."
 applies: starter-base-60, builder
 ---
@@ -26,7 +26,7 @@ All else: scrap; mall (playbook mall) fed by sort chests. **Each load**: `orbita
 5. `craft` scrap-recycling, 100 a call, until you hold 40 concrete, 80 gears, 40 steel-plate. `craft` 2 recycler.
 6. `craft` a second steel-chest, `place` both at -75.5, 51.5 and 52.5. `build_layout` fulgora-start, `from` "3", `groups` 2: drills fill them, half dark.
 7. First 60 advanced-circuit: `craft` 12 efficiency-module, `insert_into` 3 in each drill and recycler: never dark; 10 minutes: 550 gears, 100 steel, 150 concrete, 50 processing-unit, 70 advanced-circuit.
-8. No iron-plate or electronic-circuit in scrap: `craft` 1 recycler, 1 steel-chest; `place` the recycler at -78, 57, direction east, the chest at -75.5, 56.5: it empties there. `insert_into` it 100 iron-gear-wheel four times (200 iron-plate), then 30 processing-unit (150 electronic-circuit); `take_from` the chest.
+8. No iron-plate or electronic-circuit in scrap: `craft` 1 recycler, 1 steel-chest; `place` the recycler at -78, 57, direction east, the chest at -75.5, 56.5: it empties there. `insert_into` it 100 iron-gear-wheel five times (250 iron-plate), then 40 processing-unit (200 electronic-circuit); `take_from` the chest.
 9. `craft` 7 substation, `build_layout` fulgora-start, `from` "5", `groups` 1 (roboport and station power). `craft` 4 substation, 1 roboport, 7 storage-chest, 1 cargo-landing-pad.
 ## B. Robots, with rocket 2
 1. `build_layout` fulgora-scrap, `from` "1", `groups` 1: one roboport; `insert_into` it the robots. `place` storage-chest at -67.5, 45.5, put all parts in, the 6 drills and 2 rods too: robots build from there.
