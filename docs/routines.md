@@ -43,7 +43,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `robot_remove` | 1 | standing things taken down or turned by robots, from the map; see [robot_remove](#robot_remove) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 22 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids). The ship ledger and the gates on every turret, free hub slots, rockets and railgun rounds are unit tested only (their reactor and landing pad reads: sense smoke on a copy of the play save, 1 Jan 2027); see [platform_go](#platform_go) |
+| `platform_go` | 23 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids). The ship ledger and the gates on every turret, free hub slots, rockets and railgun rounds are unit tested only (their reactor and landing pad reads: sense smoke on a copy of the play save, 1 Jan 2027); see [platform_go](#platform_go) |
 | `ship_status` | 1 | unit tested only: the ship ledger of a platform, changes nothing; see [Ship ledger](#ship-ledger) |
 | `base_layout` | 5 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
@@ -2247,6 +2247,11 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `min_rockets`, `min_railgun_ammo` | rockets (any kind) or `railgun-ammo` the hub must hold to depart; 0: not judged |
 | `turn_round` | true: a ship between planets flies back to the first stop named, see [Staying longer](#staying-longer-and-turning-round) |
 | `dry_run` | only look |
+
+| Writing the plan | |
+|---|---|
+| Only differences are clicked | stops that already wait as wanted stay: after the current stop in a same-round change, from the first stop when it is the next one. So a repeat of a cut-off call goes on where it stopped (a half-typed stop is typed anew) |
+| A rocket for the ship is loading or rising | the answer is ok: `set, leaves when the rocket is in and this call is made again`. The game does not start a touched plan by itself |
 
 | Result | Seen where |
 |---|---|

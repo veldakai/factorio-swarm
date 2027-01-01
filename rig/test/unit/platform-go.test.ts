@@ -253,6 +253,29 @@ test('a new plan replaces the old one while paused, with every kind of condition
   ended(f);
 });
 
+test('after a cut-off call only what is missing is clicked: stops that stand as wanted stay', async () => {
+  const opts = { places: ['nauvis', 'vulcanus', 'gleba'] }, stops: Stop[] = [{ planet: 'vulcanus', wait_seconds: 45 }, { planet: 'gleba', wait_seconds: 40 }, { planet: 'nauvis', wait_seconds: 30 }];
+  const whole = fake(opts);
+  assert.equal((await platformGo(whole.h, { stops, start: true })).ok, true);
+  // Cut off while the second stop was typed.
+  const f = fake({ ...opts, stops: [whole.s.stops[0], { planet: 'gleba', conditions: [] }] }), r = await platformGo(f.h, { stops, start: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(f.s.stops, whole.s.stops);
+  assert.deepEqual(f.s.history, ['removed gleba', 'added gleba', 'added nauvis', 'automatic']);
+});
+
+test('a same-round change keeps the following stops that already wait as wanted', async () => {
+  const opts = { places: ['nauvis', 'vulcanus', 'gleba'], at: 'vulcanus' }, stops: Stop[] = [{ planet: 'vulcanus', wait_seconds: 45 }, { planet: 'gleba', wait_seconds: 40 }, { planet: 'nauvis', wait_seconds: 30 }];
+  const whole = fake(opts);
+  assert.equal((await platformGo(whole.h, { stops, start: true })).ok, true);
+  const old = structuredClone(whole.s.stops);
+  old[2]!.conditions.push({ type: 'all_requests_satisfied', mode: 'and' }); // one too many: that stop is typed anew
+  const f = fake({ ...opts, stops: old, automatic: true }), r = await platformGo(f.h, { stops, start: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(f.s.stops, whole.s.stops);
+  assert.deepEqual(f.s.history.filter((x) => /removed|added/.test(x)), ['removed nauvis', 'added nauvis']);
+});
+
 test('the same plan again only moves the switch', async () => {
   const f = fake({ stops: HERE, automatic: true });
   assert.match((await platformGo(f.h, { stops: [NAUVIS, VULCANUS], start: false })).line!, /^the plan was set already, paused/);
@@ -1341,12 +1364,13 @@ test('a plan touched while a silo below loads a rocket: the game does not take i
   assert.doesNotMatch((await platformGo((await loading({})).h, { stops: ROUND, start: true })).note ?? '', /no schedule/);
 });
 
-test('a plan not taken up at once is tried again and then starts without a refusal; one never taken up is refused with the time tried (2026-12-30)', async () => {
+test('a plan not taken up at once is tried again and then starts without a refusal; one never taken up is answered as set, with the time tried (2026-12-30)', async () => {
   const late = await loading({ loading: true, rising: true, risen: 2, groups: [] }), ok = await platformGo(late.h, { stops: ROUND, start: true });
   assert.deepEqual([ok.ok, ok.reason, late.s.blocked, late.s.history.filter((x) => x === 'automatic').length], [true, undefined, false, 3]); // the start, then two tries
   const never = await loading({ loading: true, rising: true, groups: [] }), no = await platformGo(never.h, { stops: ROUND, start: true });
-  assert.equal(no.ok, false);
-  assert.match(no.reason!, /has not taken it up: .*\(tried for (4\d|5\d) s\)/);
+  assert.equal(no.ok, true, no.reason);
+  assert.match(no.line!, /^set, leaves when the rocket is in and this call is made again\. /);
+  assert.match(no.note!, /tried for (4\d|5\d) s\)\. It does not move by itself/);
 });
 
 test('a look at a hanging ship begins with SCHEDULE NOT RUNNING and the call that starts it; a flying or waiting one has no such line (2026-12-30)', async () => {
@@ -1378,8 +1402,8 @@ test('go_anyway while a silo below loads a rocket: the requests go off for the m
   // Its rocket is on the way up, or no group to switch: automatic, and it says for what it waits.
   for (const o of [{ groups: [true], rising: true }, { groups: [], rising: true }] as Options[]) {
     const g = await loading({ loading: true, ...o }), x = await platformGo(g.h, ask);
-    assert.deepEqual([x.ok, g.s.automatic, g.s.groups], [false, true, o.groups]);
-    assert.match(x.reason!, /the game has not taken it up: a rocket for the ship is on its way up, or is being loaded.*start true again in half a minute, without that it stays over vulcanus/);
+    assert.deepEqual([x.ok, g.s.automatic, g.s.groups], [true, true, o.groups], x.reason);
+    assert.match(x.note!, /a rocket for the ship is on its way up, or is being loaded.*start true once more then start it, without that it stays over vulcanus/);
   }
   const deaf = await loading({ loading: true, groups: [true], deafBox: true });
   assert.match((await platformGo(deaf.h, ask)).reason!, /could not be switched on again.*request groups of the hub are off.*the next call of platform_go or ship_request switches them on again/);
@@ -1395,13 +1419,13 @@ test('a stop that waits for all requests, touched while a silo loads for it: the
   assert.deepEqual([held.ok, h.s.left, h.s.blocked, h.s.history.slice(-4)], [true, false, false, taken], held.reason);
   // The silo loads again at once: the requests go off once, not every four seconds, and neither the answer nor a repeat empties the silo again. When its cargo has come the same call starts the plan.
   const p = await loading({ loading: true, groups: [true], prompt: true }), x = await platformGo(p.h, { stops, start: true });
-  assert.deepEqual([x.ok, p.s.left, p.s.automatic, p.s.groups, p.s.history.filter((y) => y === 'group 1 off').length], [false, false, true, [true], 1]);
-  const helps = /the game has not taken it up: a silo below loads for the requests of this stop, .*The silo is not emptied again, .*Next: other work until ship_request shows the requests in the hub, then the same call starts the plan\. To send the ship off without them: the same stops with nauvis first and go_anyway true$/;
-  assert.match(x.reason!, helps);
+  assert.deepEqual([x.ok, p.s.left, p.s.automatic, p.s.groups, p.s.history.filter((y) => y === 'group 1 off').length], [true, false, true, [true], 1]);
+  assert.match(x.note!, /it does not move yet: a silo below/);
+  assert.match(x.note!, /The silo is not emptied again/);
   for (const call of [{ stops, start: true }, { stops: [stops[0]], hold: true }] as GoOptions[]) {
     const y = await platformGo(p.h, call);
     assert.deepEqual([p.s.automatic, p.s.blocked, p.s.left, p.s.groups, p.s.history.filter((z) => z === 'group 1 off').length], [true, true, false, [true], 1], y.reason);
-    assert.match(y.reason ?? y.note!, /not taken (it )?up.*The silo is not emptied again/);
+    assert.match(y.reason ?? y.note!, /(not taken (it )?up|does not move yet).*The silo is not emptied again/);
     assert.doesNotMatch(y.reason ?? y.note!, /half a minute/);
   }
   assert.match((await platformGo(p.h, { dryRun: true })).note!, /shows no schedule: .*The silo is not emptied again/);
