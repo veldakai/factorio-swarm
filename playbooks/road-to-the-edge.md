@@ -87,12 +87,13 @@ agricultural, electromagnetic.
 Promethium is not needed. This table takes 11500 agricultural, 8500 metallurgic and 8500
 electromagnetic and 5500 cryogenic packs; the limit is making and shipping packs, not labs.
 - Queue `rocket-turret`, `advanced-asteroid-processing`, `planet-discovery-aquilo` at the head
-  (`start_research` with `first` true); research off this path waits, and a filler never uses the
-  missing pack.
+  (`start_research` with `first` true); research off this path waits. A filler research (one that
+  uses only packs the labs hold) is queued behind the road.
 - Put 2 productivity-module in every lab (`insert_into`): 8 % more research from each pack.
 - Agricultural packs rot in 60 minutes: send a load as soon as it is there, stock none for later.
 - A production-science-pack takes 10 rail: keep rail supplied by belt.
-- Start the Aquilo shipments when `planet-discovery-aquilo` starts, not when it ends.
+- Start making and packing the Aquilo ship's kit (playbook aquilo-base) when
+  `planet-discovery-aquilo` starts; nothing flies there before it is researched.
 Then one ship flies Aquilo to the edge (100000 km) and the map is won. Railgun turrets are made
 only in a cryogenic-plant on Aquilo: the ship flies there without them.
 
