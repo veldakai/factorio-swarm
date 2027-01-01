@@ -50,3 +50,6 @@ together with its test, in the same commit; a number is re-checked against game 
 | `rocket-and-platform` | `list-args.test.ts`, `rig/test/unit/` `platform-layout`, `platform-build`, `launch-rocket` | plan table, sentences, line count |
 | `oil-and-blue-science` | `rig/test/live/oil-layouts.test.ts` (live) | entity lists |
 | names in charter lists | `charter-chain.test.ts`, `robots.test.ts`, `base-tool.test.ts`, `go-tool.test.ts` | the file exists and is listed |
+| `burner-city` (the default) | `rig/test/unit/play.test.ts` | `swarm play` passes it to every agent |
+| names in tool texts: `combat`, `defence` | `combat`, `threats`, `nest-tool`, `border`, `order-needs`, `reflect`, `run`, `projects` tests | the tool text names the playbook |
+| names in tool texts: `gleba-base`, `ship-flight` | `threats`, `nest-tool` tests; `rig/test/unit/platform-build.test.ts` | the tool text names the playbook |
