@@ -14,12 +14,12 @@ import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { calls } from '../../src/model.ts';
 import { Ownership } from '../../src/ownership.ts';
-import { BLOCK_REST_TICKS, gotSomethingDone, linesFree, linesLeft, missingIn, namesGoal, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, PARK_TICKS, sameThing } from '../../src/order-pace.ts';
+import { BLOCK_REST_TICKS, gotSomethingDone, linesFree, linesLeft, MAX_CHAINED_ROUNDS, missingIn, namesGoal, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, PARK_TICKS, sameThing } from '../../src/order-pace.ts';
 import { executeRun } from '../../src/run.ts';
 import { madeAChange, Team } from '../../src/team.ts';
 import { loadCharter } from '../../src/goals.ts';
 import { rememberByHand } from '../../src/by-hand-tool.ts';
-import { LOOK_TOOLS, WORK_TOOLS } from '../../src/tool-work.ts';
+import { LOOK_TOOLS, newWork, WORK_TOOLS } from '../../src/tool-work.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import { Whereabouts } from '../../src/whereabouts.ts';
@@ -554,7 +554,7 @@ test('an hour with an order that can never be met, work done in each task: a shi
   assert.ok(g[1]! >= 1 && g[2]! >= 1, `the second rests it: ${g}`);
   assert.equal(own.length, 5, 'one as a ship order goes on, three blocks: parked, then one try');
   assert.ok(g[3]! >= 30, `${g}`);
-  assert.ok(r.tasks.filter((x) => !x.order).length > 50, 'side work that does something goes on without waits');
+  assert.ok(r.tasks.filter((x) => !x.order).length <= 50, 'the same side work again: at its pace');
 });
 
 test('an urgent ship order blocked again and again for one thing never rests', async (t) => {
@@ -743,12 +743,44 @@ test('a simulated hour with an order that can never be met: turns by kind and mo
   }
 });
 
-test('away, while the order rests, work that goes on leaves no idle time; with nothing to do it keeps the slow pace', async (t) => {
-  const r = await restHour(t, true), idle = 60 - r.tasks.reduce((n, x) => n + Math.min(60, x.to) - x.from, 0);
-  assert.ok(idle < 5, `idle ${idle} min`);
-  assert.ok(r.of('p1').length >= 4, 'the order comes back when its rest ends');
-  const none = await restHour(t, false);
-  assert.ok(none.tasks.length - none.of('p1').length <= 30, 'no more calls when there is nothing');
+test('away, while the order rests, new work follows at once; the same work again or nothing keeps the slow pace', async (t) => {
+  const idle = (r: Awaited<ReturnType<typeof restHour>>) => 60 - r.tasks.reduce((n, x) => n + Math.min(60, x.to) - x.from, 0);
+  let n = 0;
+  const fresh = await play(t, { orders: ['send steel to the moon'], place: VULCANUS, minutes: 60, act: (order) => (order ? HELD : { s: 60, steps: 4, claim: ['done', 'looked'], messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'w', name: 'insert_into', input: { entity: `furnace ${++n}` } }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w', content: '{"ok":true}' }] }] }) });
+  const same = await restHour(t, true), none = await restHour(t, false);
+  t.diagnostic(`idle minutes: new ${idle(fresh).toFixed(0)}, same ${idle(same).toFixed(0)}, none ${idle(none).toFixed(0)}`);
+  assert.ok(idle(fresh) < idle(same) - 5, `${idle(fresh)} ${idle(same)}`);
+  let run = 0, longest = 0, to = -1;
+  for (const x of fresh.tasks) { run = x.order ? 0 : x.from - to < 0.01 ? run + 1 : 1; to = x.to; longest = Math.max(longest, run); }
+  assert.ok(longest > 1 && longest <= MAX_CHAINED_ROUNDS + 1, `${longest} look rounds back to back`);
+  assert.ok(fresh.of('p1').length >= 4, 'the order comes back when its rest ends');
+  for (const r of [same, none]) assert.ok(r.tasks.length - r.of('p1').length <= 30, `${r.tasks.length - r.of('p1').length} side turns`);
+});
+
+/** Model calls in a simulated hour with two orders, by what the other (side) tasks do. */
+const hourCalls = async (t: Parameters<typeof play>[0], kind: 'new' | 'none' | 'same' | 'goes_on') => {
+  let n = 0;
+  const call = (entity: string) => [{ role: 'assistant', content: [{ type: 'tool_use', id: 'w', name: 'insert_into', input: { entity, item: 'coal', count: 5 } }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w', content: '{"ok":true}' }] }];
+  const side = (): Act => ({ s: 60, steps: 4, claim: ['done', 'looked'], ...(kind === 'new' ? { messages: call(`furnace ${++n}`) } : kind === 'same' ? { messages: call('furnace') } : {}) });
+  const r = kind === 'goes_on'
+    ? await play(t, { orders: ['build the gears', 'paint the wall'], minutes: 60, act: (order) => (order ? { s: 30, steps: 3, claim: ['goes_on', 'a part stands'] } : side()) })
+    : await play(t, { orders: ['send steel to the moon'], minutes: 60, act: (order) => (order ? { s: 60, steps: 6 } : side()) });
+  return r.calls;
+};
+
+/** The same four hours on main before look rounds followed one another. */
+const BASE = { new: 116, none: 116, same: 116, goes_on: 150 };
+test('model calls in a simulated hour: only new work adds any; no work, the same work again and two goes_on orders stay at the baseline', async (t) => {
+  const got = {} as typeof BASE;
+  for (const k of ['new', 'none', 'same', 'goes_on'] as const) { got[k] = await hourCalls(t, k); t.mock.restoreAll(); }
+  t.diagnostic(`model calls in an hour: ${JSON.stringify(got)}`);
+  assert.ok(got.new > BASE.new * 1.2 && got.new <= BASE.new * 2, `new work: ${got.new}`);
+  for (const k of ['none', 'same', 'goes_on'] as const) assert.ok(got[k] <= BASE[k] + 10, `${k}: ${got[k]}`);
+});
+
+test('work is new once: other counts of the same call are a repeat', () => {
+  const seen = new Set<string>(), fuel = (entity: string, count: number, ok = true) => [{ role: 'assistant', content: [{ type: 'tool_use', id: 'w', name: 'insert_into', input: { entity, count } }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w', content: `{"ok":${ok}}` }] }] as any;
+  assert.deepEqual([newWork(fuel('a', 5), seen), newWork(fuel('a', 9), seen), newWork(fuel('b', 5), seen), newWork(fuel('a', 5), seen), newWork(fuel('c', 5, false), seen)], [true, false, true, false, false]);
 });
 
 /** A team on a real board with one project at a place, on the planet or at home. */

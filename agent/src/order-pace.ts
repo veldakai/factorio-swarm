@@ -31,8 +31,10 @@ export const PARK_BLOCKS = 3;
 export const PARK_TICKS = 3 * ORDER_REST_TICKS;
 /** While every order rests after a block, an agent on another planet that just did something there gets its next such turn this long after it, not at the stand-by pace. */
 export const REST_WORK_MS = 60_000;
-/** A look round that did work and took at least this long had a job, not a touch-up: the next one follows at once (driver.ts). */
+/** A look round that did new work and took at least this long had a job, not a touch-up: the next one follows at once (driver.ts). */
 export const REAL_WORK_MS = 20_000;
+/** So many look rounds at most follow one another at once; the next keeps the stand-by pace. */
+export const MAX_CHAINED_ROUNDS = 3;
 
 /** So near a place the order names, in tiles, is there. */
 export const THERE_TILES = 5;

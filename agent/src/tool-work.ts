@@ -28,3 +28,15 @@ const gotPart = (out: Record<string, unknown>): boolean => GAINS.some((k) => som
 /** This call did work: it succeeded, or it failed with part of it done, and it was no dry run or look by its arguments. */
 const worked = (c: ToolCall): boolean => WORK_TOOLS.has(c.name) && !onlyLooked(c) && !((c.name === 'pad_request' || c.name === 'chest_request') && !String(c.input.item ?? '').trim() && !Number(c.input.radius)) && (c.ok || gotPart(c.out));
 export const didWork = (messages: Message[]): boolean => toolCalls(messages).some(worked);
+
+/** So many work calls are remembered to tell new work from a repeat. */
+const REMEMBERED_WORK = 500;
+/** A work call without what differs between two tries of the same job. */
+const signature = (c: ToolCall): string => `${c.name} ${Object.entries(c.input).filter(([k]) => k !== 'count' && k !== 'max_seconds').map(([k, v]) => `${k}=${JSON.stringify(v)}`).sort().join(' ')}`;
+/** Whether these messages hold a work call that is not in `seen`; all of them are remembered there, the oldest dropped. */
+export function newWork(messages: Message[], seen: Set<string>): boolean {
+  let fresh = false;
+  for (const s of toolCalls(messages).filter(worked).map(signature)) { fresh ||= !seen.has(s); seen.delete(s); seen.add(s); }
+  for (const s of seen) { if (seen.size <= REMEMBERED_WORK) break; seen.delete(s); }
+  return fresh;
+}

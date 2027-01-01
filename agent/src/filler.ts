@@ -146,8 +146,6 @@ export const MAX_REFUSALS_OF_WAITS = 60;
  * new job appears.
  */
 export const REFUSED_WAIT_SECONDS = [10, 20, 40, 60];
-/** So many open jobs are named when a wait on plain time ends. */
-const OPEN_NAMED = 3;
 
 export type FillerKind = 'fuel' | 'watch' | 'collect' | 'gather' | 'craft' | 'walk';
 export type Step = { kind: FillerKind; ok: boolean; line: string; seconds: number };
@@ -212,11 +210,11 @@ export function makeWaiter(o: WaiterOptions): Waiter {
   let refusals = 0, shortAt = -Infinity;
   const cuts = new Map<string, number>(); // job key -> waits cut short for it in a row
   /** offer: the job that refuses this wait; open: the keys of the open work, offered before or not. */
-  const jobFor = async (): Promise<{ offer?: Job; open: string[]; jobs?: Job[] }> => {
+  const jobFor = async (): Promise<{ offer?: Job; open: string[] }> => {
     try {
       const jobs = await o.jobs?.() ?? [];
       const offer = refusals >= MAX_REFUSALS_OF_WAITS ? undefined : jobs.find((j) => now() - (refusedAt.get(j.key) ?? -Infinity) >= REOFFER_MS);
-      return { ...(offer ? { offer } : {}), open: jobs.map((j) => j.key), jobs };
+      return { ...(offer ? { offer } : {}), open: jobs.map((j) => j.key) };
     } catch { return { open: [] }; }
   };
   let recipes: ((i: string) => boolean) | undefined;
@@ -495,14 +493,12 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const waited = Math.round((now() - t0) / 100) / 10;
     const idle = Math.round(idleMs / 100) / 10;
     const ended = held ? 'held' : job ? 'open_work' : blocked || halted ? 'blocked' : 'max';
-    // Plain time: the answer names what else is open, so the next call is work and not another wait.
-    const others = cond.kind === 'seconds' && !job && !interrupted ? ((await jobFor()).jobs ?? []).slice(0, OPEN_NAMED).map((j) => cut(j.job, 120)) : [];
     const machine = (cond.kind === 'status' || (cond.kind === 'items' && cond.at !== 'inventory')) ? (cond as { at: Machine }).at : undefined;
     const what = cond.kind === 'seconds' ? 'time to pass' : cond.kind === 'research' ? `${cond.tech} to finish` : cond.kind === 'platform' ? `the platform ${cond.name} to stand over ${cond.planet}` : cond.kind === 'status' ? `the ${cond.at.name} at ${at2(cond.at.position)} to be ${cond.status}` : `${cond.count} ${cond.item} in ${cond.at === 'inventory' ? 'your inventory' : `the ${cond.at.name} at ${at2(cond.at.position)}`}`;
     const l1 = interrupted === 'chat' ? `Waited ${waited} s${held ? ` for ${what}: it holds now (${seen})` : ''}: stopped because a chat line is waiting for you.`
       : interrupted ? `Waited ${waited} s: stopped because ${STOP_WORDS[interrupted]}.`
       : job ? `Waited ${waited} s and stopped: do not wait, there is open work you can do. Job: ${job.job}. First step: ${job.step}`
-      : cond.kind === 'seconds' ? `Waited ${waited} s (plain time).${others.length ? ` Also open: ${others.join('; ')}. Do one of these instead of waiting again.` : ''}`
+      : cond.kind === 'seconds' ? `Waited ${waited} s (plain time).`
       : held ? `Waited ${waited} s for ${what}: it holds now (${seen}).`
       : halted ? `Waited ${waited} s for ${what}: ended early: ${halted}.`
       : blocked && machine ? `Waited ${waited} s for ${what}: ended early because it cannot happen now: the ${machine.name} at ${at2(machine.position)} ${blocked.why}.`

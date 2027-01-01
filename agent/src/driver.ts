@@ -28,12 +28,12 @@ import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
-import { blockedText, goOnText, gotSomethingDone, linesFree, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, sameReason, SIDE_EVERY_TICKS, SideTurns, REST_WORK_MS, REAL_WORK_MS, type Seen } from './order-pace.ts';
+import { blockedText, goOnText, gotSomethingDone, linesFree, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, sameReason, SIDE_EVERY_TICKS, SideTurns, REST_WORK_MS, REAL_WORK_MS, MAX_CHAINED_ROUNDS, type Seen } from './order-pace.ts';
 import { LEASH_TILES } from './trips.ts';
 import { FIRST, isMet, needIn, needLine, needRule, needWords, type Known, type Need, type NeedRule } from './needs.ts';
 import type { Wanted } from './projects.ts';
 import { headline, shortNote, type Msg, type Proposal } from './board.ts';
-import { didWork } from './tool-work.ts';
+import { didWork, newWork } from './tool-work.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { stillAboard, type Away } from './whereabouts.ts';
 import { names, tellsToTravel } from './passenger-tool.ts';
@@ -986,9 +986,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const restBegan = (): boolean => restFrom === turns.tasks;
   /** Whether the last turn away during the current rest did something; unset: none has run. Kept for this run only. */
   let restDid: boolean | undefined;
-  /** The turns there were after a look round that did real work (REAL_WORK_MS): until there is another, the next comes at once. */
-  let workedAt: number | undefined;
-  const looked = (r: TurnResult, since: number): void => { workedAt = ranItsCourse(r) && gotSomethingDone(r.messages) && Date.now() - since >= REAL_WORK_MS ? turns.tasks : undefined; };
+  /**
+   * The turns there were after a look round that did new work and took REAL_WORK_MS: until there is another, the next comes at once,
+   * MAX_CHAINED_ROUNDS times in a row. A repeat of work already done (newWork) chains nothing. lookNew: the last round's work was new.
+   */
+  let workedAt: number | undefined, chained = 0, lookNew: boolean | undefined;
+  const seenWork = new Set<string>();
+  const looked = (r: TurnResult, since: number, atOnce: boolean): void => {
+    lookNew = ranItsCourse(r) && newWork(r.messages, seenWork);
+    chained = atOnce ? chained + 1 : 0;
+    workedAt = lookNew && chained < MAX_CHAINED_ROUNDS && Date.now() - since >= REAL_WORK_MS ? turns.tasks : undefined;
+  };
   const justWorked = (): boolean => workedAt === turns.tasks;
   /** Where the agent stood when the current rest began, and on which planet. */
   let restStood: (Pos & { surface: string }) | undefined;
@@ -1037,9 +1045,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     calledOut = false;
     if (killed || (!chat && !call && (out || !wakeDue() || !await sideDue()))) return false;
     const held = where === 'order' ? [await restLine(await orderTexts(), await gameTick()), leash(HOME, await orderTexts()).trim()].filter((x): x is string => !!x) : [];
-    const since = Date.now(), r = await modelTurn('wake', out ? [await answerOnly(chat), ...(call ? [call] : [])].join('\n') : [...held, `${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, build what is missing (a job below, a belt or inserter where something is still carried by hand); only when nothing can be built now, fuel the machines that run dry, whoever placed them, or do one useful thing for your partner. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'),
+    const since = Date.now(), atOnce = justWorked(), r = await modelTurn('wake', out ? [await answerOnly(chat), ...(call ? [call] : [])].join('\n') : [...held, `${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, build what is missing (a job below, a belt or inserter where something is still carried by hand); only when nothing can be built now, fuel the machines that run dry, whoever placed them, or do one useful thing for your partner. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'),
       { attributes: { 'swarm.team_wake_where': where, 'swarm.team_wake_reason': chat ? 'chat' : call ? 'attack' : 'timer' } });
-    looked(r, since);
+    looked(r, since, atOnce);
     if (!chat && !call) await sideTook();
     if (!killed) await check();
     return true;
@@ -1161,7 +1169,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const places = placesIn(`${text} ${claim?.reason ?? ''} ${claim?.waits_for ?? ''}`), had = (rests || lacks) && want?.kind === 'item' ? await stockOf(want.what, places).catch(() => undefined) : undefined, there = rests && had !== undefined && had >= (want!.count ?? 1), key = `${text} ${want?.what}`;
     const blocked = rests && !(there && !fetched.has(key));
     if (there) fetched.add(key);
-    if (blocked || !did) { restFrom = turns.tasks; restDid = undefined; restStood = stoodAt(); } // blocked or cooling: other work comes at once
+    if (blocked) { restFrom = turns.tasks; restDid = undefined; restStood = stoodAt(); }
+    else if (!did && lookNew !== false) restFrom = turns.tasks; // cooling: a look round at once, unless the last one found nothing new
     // Each order keeps its own block, also one that does not rest by itself: a tie shares only the rest.
     const block: Block | undefined = blocked || lacks ? { open: new Set((await orderTexts(), allOpen).map(textOf)), tick: over, looked: over, places, chat: Math.max(blockOf.get(text)?.chat ?? 0, ...(await o.humansSaid?.(0).catch(() => []) ?? []).map((l) => l.tick)), ...(want ? { want } : {}), broken: brokenIn(`${claim!.reason} ${claim!.waits_for ?? ''}`, want), ...(had === undefined ? {} : { had }) } : undefined;
     if (lacks) wanted.set(text, block!); else if (r.kind === 'claim') wanted.delete(text);
@@ -1350,9 +1359,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const near = resting.length || (!held && orders.length) ? leash(here.surface, orders) : '';
       const turn = async () => modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : note ? 'A message to you is on the board (board_list): read it, and answer it or do what it asks. Then look at what stands round you and at the board, and do the most useful thing there is to do on this planet.' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now.${near} Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...(rest ? [rest] : []), ...(here.aboard || held ? [] : goals.length ? goals : await goalsHere(here.surface)), ...await firstJobs()].join('\n'),
         { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': why } });
-      const since = Date.now(), r = held || here.aboard ? await turn() : await beside(turn);
+      const since = Date.now(), atOnce = justWorked(), r = held || here.aboard ? await turn() : await beside(turn);
       if (resting.length) restDid = ranItsCourse(r) && gotSomethingDone(r.messages);
-      looked(r, since);
+      looked(r, since, atOnce);
       const idle = standingBy && (r.kind === 'done' || (r.kind === 'claim' && r.claim.status !== 'blocked')) && !didWork(r.messages);
       Object.assign(workless, { n: idle ? row + 1 : 0, at: turns.tasks, mail: seen });
       return;

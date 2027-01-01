@@ -37,14 +37,6 @@ test('a research or seconds wait ends at once and names the job; the same wait a
   }
 });
 
-test('a wait on plain time that runs out names what else is open', async () => {
-  const r = idle(() => [turrets]);
-  await r.waiter.wait({ kind: 'seconds' }, 30); // refused for the job
-  const out = await r.waiter.wait({ kind: 'seconds' }, 30);
-  assert.equal(out.ended, 'max');
-  assert.match(out.lines[0], /Also open: The first turrets\. Do one of these instead of waiting again\./);
-});
-
 test('one short wait a minute passes; a second one does not; an items wait is never questioned', async () => {
   const r = idle(() => [turrets]);
   assert.equal((await r.waiter.wait({ kind: 'seconds' }, 15)).waited, 15);
