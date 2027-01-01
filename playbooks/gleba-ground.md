@@ -16,7 +16,7 @@ Read it with gleba-base.
 | No 3x3 machine fits beside a biochamber standing in wetland without landfill | Check the ground before the first biochamber: leave a dry 3x3 beside it, one tile apart, for the machine that makes nutrients |
 | 50 stone make 1 landfill | Copper stromatolites give some stone when mined; stone ore is rare |
 
-Never overlap two towers' reach: no more fruit.
+Two towers' shared reach gives no more fruit; a partial overlap still adds the unshared plots.
 
 ## Nutrients and fruit
 | Fact | Number |

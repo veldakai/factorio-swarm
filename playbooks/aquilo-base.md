@@ -91,8 +91,8 @@ Then roboport, construction-robot, mark icebergs, storage-chest that feeds the m
 ## Fluorine and fluoroketone
 - pumpjack on the fluorine vent; build the plants there with their own tower, exchanger and
   turbine. Fluoroketone can be barrelled; fluorine and ammonia cannot.
-- fluoroketone: 50 fluorine, 50 ammonia, 1 solid-fuel, 1 lithium give 50 hot in 10 s;
-  fluoroketone-cooling turns 10 hot into 10 cold in 5 s. Cool every hot output.
+- fluoroketone, in a cryogenic-plant: 50 fluorine, 50 ammonia, 1 solid-fuel, 1 lithium give 50 hot in 5 s;
+  fluoroketone-cooling turns 10 hot into 10 cold in 2.5 s. Cool every hot output.
 - **Coolant gate:** the fluoroketone plant takes input only while cold fluoroketone is under
   100, or hot and cold lines fill and all stall. A pack uses 6 cold and returns 3 hot.
 
