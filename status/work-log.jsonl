@@ -2502,3 +2502,10 @@
 {"at":"2027-01-01T13:01:15.168Z","item":"wait-for-event","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"wait_until request/rocket, repeat-failure refusal, board requests left"}
 {"at":"2027-01-01T13:01:15.307Z","item":"order-park","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"park an order blocked 3x on the same waits_for"}
 {"at":"2027-01-01T13:01:16.893Z","item":"plan-once","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"platform_go: click only plan differences"}
+{"at":"2027-01-01T13:20:13.115Z","item":"idle-beside-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing idle-beside-order"}
+{"at":"2027-01-01T13:20:14.601Z","item":"wait-for-event","phase":"review"}
+{"at":"2027-01-01T13:20:15.546Z","item":"plan-once","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing flight plan diffing and rocket-loading answer"}
+{"at":"2027-01-01T13:20:39.150Z","item":"playbooks-from-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"Gleba playbook changes from the study"}
+{"at":"2027-01-01T13:20:41.012Z","item":"playbooks-from-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"Fulgora playbook changes from the study"}
+{"at":"2027-01-01T13:20:41.791Z","item":"playbooks-from-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"Nauvis playbook changes from the study"}
+{"at":"2027-01-01T13:21:57.464Z","item":"playbooks-from-study","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"ship and flight playbook changes"}

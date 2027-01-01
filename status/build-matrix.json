@@ -4357,11 +4357,11 @@
         {
           "id": "playbooks-late-game",
           "title": "Playbooks for Gleba recovery, the Aquilo base and the flight to the edge, from the old play",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "rebasing on main, resolving playbook conflicts",
           "loadable": true,
-          "loadableAt": "a7279e8d24426a0bd4e1f9907ad2ccd96b300feb"
+          "loadableAt": "ba34e23032c0d6952c05f736e32b23505d5b9ded"
         }
       ]
     },
@@ -5365,7 +5365,7 @@
           "title": "platform_go sends only the differences of a flight plan and treats a loading rocket as set, not failed",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "platform_go: click only plan differences"
+          "note": "reviewing flight plan diffing and rocket-loading answer"
         },
         {
           "id": "wait-for-event",
@@ -5449,6 +5449,13 @@
           "state": "done",
           "changed": "2027-01-01",
           "note": "d4a0a85c: gleba-base v13 (cold-start device first), new gleba-eggs v1 (seed hold, restart from one egg, egg requests, hatching), ship-flight v32 (hub requests drive Nauvis waits), science-line v11 (packs stay in the pad; trace iron to the ore). Doc-only, lead read the diff"
+        },
+        {
+          "id": "playbooks-from-study",
+          "title": "Playbook lines from the 1 Jan study of our play and the wiki: Fulgora surplus, Gleba restart, Nauvis ore and packs, flights",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "ship and flight playbook changes"
         }
       ]
     },
@@ -5893,7 +5900,7 @@
           "title": "An agent works on other things while its open order waits; an order reported done is not handed out again",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "side work while orders wait; no re-run of reported orders"
+          "note": "reviewing idle-beside-order"
         },
         {
           "id": "order-park",
