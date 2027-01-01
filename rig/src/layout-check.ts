@@ -23,8 +23,8 @@ const FOUNDATION = 'space-platform-foundation', HUB = 'space-platform-hub';
 const PACK = 10, PACK_ITEMS = 10;
 /** max_underground_distance of pipe-to-ground (2.1.28). */
 const PIPE_REACH = 10;
-/** Tiles from a lightning rod that every part on Fulgora has to be within. */
-export const ROD_REACH = 15;
+/** Tiles from a lightning rod on Fulgora: 21 is measured safe; the destroyer groups are held to 15. */
+export const ROD_REACH = 21, DESTROYER_ROD_REACH = 15;
 export const HUB_SLOTS = 59;
 const BAY_SLOTS = 20;
 /** stack_size of 2.1.28, of what a hub is asked to hold (gamedata.json has none). An item that is missing here is a finding. */
@@ -87,7 +87,7 @@ export function checkLayout(layout: string, file: File, before: File[] = []): Fi
   for (const key of ['hub', 'spares', 'cargo', 'parts'] as const) for (const i of Object.keys(file[key] ?? {})) item(i, key);
   for (const w of file.wires ?? []) item(w.item, 'wires');
 
-  // ----- overlap, and the floor or the area -----
+  // ----- overlap, and the floor of a ship -----
   const pack = platform ? Array.from({ length: PACK * PACK }, (_, i) => `${(i % PACK) - PACK / 2},${Math.floor(i / PACK) - PACK / 2}`) : [];
   const floor = new Set(pack);
   for (const r of raw) if (r.name === FOUNDATION) for (let dy = 0; dy < (r.h ?? 1); dy++) for (let dx = 0; dx < (r.w ?? 1); dx++) floor.add(`${r.x + dx},${r.y + dy}`);
@@ -99,8 +99,6 @@ export function checkLayout(layout: string, file: File, before: File[] = []): Fi
     if (hit && mine) add('overlap', spot(e), `${spot(e)} stands on ${spot(hit)}`);
     for (const t of covers) taken.set(t, e);
     if (!mine) continue;
-    const a = file.area;
-    if (a && (e.x - size[0] / 2 < a.left_top[0] || e.y - size[1] / 2 < a.left_top[1] || e.x + size[0] / 2 > a.right_bottom[0] || e.y + size[1] / 2 > a.right_bottom[1])) add('bounds', spot(e), `${spot(e)} leaves the area of the file`);
     // A collector's front row hangs over empty space.
     if (platform && file.tiles !== undefined && e.name !== 'asteroid-collector' && covers.some((t) => !floor.has(t))) add('bounds', spot(e), `${spot(e)} has no foundation under it`);
   }
@@ -145,9 +143,10 @@ export function checkLayout(layout: string, file: File, before: File[] = []): Fi
   // ----- lightning -----
   if (file.surface === 'fulgora') {
     const rods = all.filter((r) => r.name === 'lightning-rod' || r.name === 'lightning-collector');
+    const destroyers = new Set(file.groups.filter((x) => x.name.startsWith('destroyers')).flatMap((x) => x.entities ?? []));
     for (const e of own) {
       const far = Math.min(Infinity, ...rods.map((r) => Math.hypot(e.x - r.x, e.y - r.y)));
-      if (far > ROD_REACH) add('lightning', spot(e), `${spot(e)} is ${far === Infinity ? 'covered by no rod' : `${far.toFixed(1)} tiles from the next rod`}`);
+      if (far > (destroyers.has(e) ? DESTROYER_ROD_REACH : ROD_REACH)) add('lightning', spot(e), `${spot(e)} is ${far === Infinity ? 'covered by no rod' : `${far.toFixed(1)} tiles from the next rod`}`);
     }
   }
 

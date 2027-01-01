@@ -1,6 +1,7 @@
 // build_layout: the real plan file loads, standing entries are skipped, a failure stops the call, the next call goes on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { buildLayout, layoutLine, loadLayout, parseLayout, ranges, type LayoutHands, type LayoutOptions } from '../../src/routines/build-layout.ts';
 import type { PlanEntry, PlanResult } from '../../src/routines/build-plan.ts';
 import { endingSoon, endWanted } from '../../src/cancel.ts';
@@ -80,6 +81,14 @@ test('dry_run builds nothing and lists what the bag is short of for all open gro
   assert.equal(parts.pipe, undefined);
   assert.equal(parts.substation, undefined);
   assert.deepEqual(parts['oil-refinery'], [2, 1]);
+});
+
+test('dry_run stays ok when the check of the file fails, and says so', async (t) => {
+  const w = world();
+  t.mock.method(fs, 'readFileSync', () => { throw new Error('no such file'); });
+  const r = await w.run({ dryRun: true });
+  assert.equal(r.ok, true);
+  assert.ok(r.notes?.includes('the file could not be checked: no such file'), JSON.stringify(r.notes));
 });
 
 test('from takes a number or a name; a wrong one is refused', async () => {

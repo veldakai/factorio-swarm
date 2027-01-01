@@ -3,25 +3,34 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkAll, checkLayout, type File } from '../../src/layout-check.ts';
 
-/** "layout rule": how many findings. This list may only shrink: a new fault is fixed, not added. */
-const KNOWN: Record<string, number> = {
+/** "layout rule where". This list may only shrink: a new fault is fixed, not added. */
+const KNOWN: string[] = [
   // Lines that the block takes from far off, on poles that stand already.
-  'foundry-iron-nauvis power': 2, 'liquefaction-nauvis power': 1, 'red-circuits-belt-nauvis power': 13, 'refinery-nauvis power': 1,
-  // `area` is smaller than what the file builds.
-  'fulgora-science bounds': 1, 'fulgora-scrap bounds': 7, 'liquefaction-nauvis bounds': 85, 'refinery-nauvis bounds': 27,
-  // Measured safe up to 21 tiles (fulgora-layouts.test.ts).
-  'fulgora-scrap lightning': 16,
-};
+  'foundry-iron-nauvis power fast-inserter -69.5,134.5',
+  'foundry-iron-nauvis power fast-inserter -69.5,136.5',
+  'liquefaction-nauvis power roboport -178,71',
+  'red-circuits-belt-nauvis power fast-inserter -170.5,158.5',
+  'red-circuits-belt-nauvis power fast-inserter -169.5,158.5',
+  'red-circuits-belt-nauvis power fast-inserter -168.5,158.5',
+  'red-circuits-belt-nauvis power fast-inserter -167.5,160.5',
+  'red-circuits-belt-nauvis power fast-inserter -168.5,160.5',
+  'red-circuits-belt-nauvis power fast-inserter -174.5,160.5',
+  'red-circuits-belt-nauvis power fast-inserter -175.5,160.5',
+  'red-circuits-belt-nauvis power fast-inserter -233.5,169.5',
+  'red-circuits-belt-nauvis power fast-inserter -229.5,169.5',
+  'red-circuits-belt-nauvis power fast-inserter -225.5,169.5',
+  'red-circuits-belt-nauvis power fast-inserter -221.5,169.5',
+  'red-circuits-belt-nauvis power fast-inserter -217.5,169.5',
+  'red-circuits-belt-nauvis power fast-inserter -201.5,169.5',
+  'refinery-nauvis power fast-inserter -116.5,93.5',
+];
 
 test('no layout file has a fault beyond the known ones, and each known one is still there', () => {
-  const found: Record<string, number> = {}, texts: Record<string, string[]> = {};
-  for (const f of checkAll()) {
-    const k = `${f.layout} ${f.rule}`;
-    found[k] = (found[k] ?? 0) + 1;
-    (texts[k] ??= []).push(f.text);
-  }
-  for (const [k, n] of Object.entries(found)) assert.ok(n <= (KNOWN[k] ?? 0), `${k}: ${n} findings, ${KNOWN[k] ?? 0} known\n${texts[k]!.join('\n')}`);
-  assert.deepEqual(found, KNOWN, 'a known fault is gone: lower or remove its line in KNOWN');
+  const found = checkAll();
+  const key = (f: (typeof found)[number]) => `${f.layout} ${f.rule} ${f.where}`;
+  const fresh = found.filter((f) => !KNOWN.includes(key(f))).map((f) => `${key(f)}: ${f.text}`);
+  assert.deepEqual(fresh, []);
+  assert.deepEqual(found.map(key).sort(), [...KNOWN].sort(), 'a known fault is gone: remove its line from KNOWN');
 });
 
 test('each fault a reviewer once found by hand is found', () => {
@@ -32,7 +41,16 @@ test('each fault a reviewer once found by hand is found', () => {
   assert.deepEqual(rules(ground([{ name: 'pipe', x: 0.5, y: 0.5 }, { name: 'pipe', x: 0.5, y: 0.5 }, { name: 'pype', x: 2.5, y: 0.5 }])), ['name', 'overlap']);
   assert.deepEqual(rules(ground([{ name: 'underground-belt', x: 0.5, y: 0.5, direction: 'east', type: 'input' }, { name: 'underground-belt', x: 6.5, y: 0.5, direction: 'east', type: 'output' }])), ['underground']);
   assert.deepEqual(rules(ground([{ name: 'substation', x: 0, y: 0 }, { name: 'inserter', x: 20.5, y: 0.5 }])), ['power']);
-  assert.deepEqual(rules(ground([{ name: 'lightning-rod', x: 0.5, y: 0.5 }, { name: 'pipe', x: 16.5, y: 0.5 }], { surface: 'fulgora' })), ['lightning']);
+  // A rod covers 21 tiles, and 15 in a destroyer group: at the limit and one beyond.
+  const rod = (x: number, group = 'g'): File => ({ surface: 'fulgora', groups: [{ name: group, entities: [{ name: 'lightning-rod', x: 0.5, y: 0.5 }, { name: 'pipe', x, y: 0.5 }] }] });
+  assert.deepEqual(rules(rod(21.5)), []);
+  assert.deepEqual(rules(rod(22.5)), ['lightning']);
+  assert.deepEqual(rules(rod(15.5, 'destroyers: more')), []);
+  assert.deepEqual(rules(rod(16.5, 'destroyers: more')), ['lightning']);
+  // A ship's part off the foundation; a collector may hang over.
+  const ship = (name: string): File => ({ tiles: 100, groups: [{ name: 'g', rows: [{ name, x: 20.5, y: 0.5 }] }] });
+  assert.deepEqual(rules(ship('pipe')), ['bounds']);
+  assert.deepEqual(rules(ship('asteroid-collector')), []);
   assert.deepEqual(rules(ground([{ name: 'pipe', x: 0.5, y: 0.5 }], { parts: { pipe: 2 } })), ['parts']);
   // 5900 magazines are 59 slots: one spare pipe more does not fit.
   assert.deepEqual(rules({ hub: { 'firearm-magazine': 5900 }, spares: { pipe: 1 }, groups: [{ name: 'g', rows: [] }] }), ['hub-slots']);

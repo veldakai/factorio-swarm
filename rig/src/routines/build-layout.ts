@@ -468,7 +468,10 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
 
     if (o.dryRun) {
       lackInNetwork();
-      if (!o.layout) notes.push(...checkNamed(o.name).slice(0, LIST).map((f) => `the file: ${f.text}`));
+      if (!o.layout) {
+        try { notes.push(...checkNamed(o.name).slice(0, LIST).map((f) => `the file: ${f.text}`)); }
+        catch (e) { notes.push(`the file could not be checked: ${textOf(e)}`); }
+      }
       const need = tally(open.filter((k) => !unseen.has(k)).flatMap((k) => missingOf(k).filter((e) => !reached(k) || byHandOnly(e.name)).map((e) => e.name)));
       if (!notRead) for (const k of all.filter((k) => !leftOut.has(k))) for (const s of openSettings(k)) if (s.kind === 'modules') need[s.item!] = (need[s.item!] ?? 0) + lack(k, s);
       const bag = counted((await h.self()).inventory);

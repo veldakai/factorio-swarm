@@ -13,7 +13,7 @@ order (at most 60 a group). `build_layout` builds the rows and sets what they ca
 | `modules` | machines | module names with counts: `{"productivity-module": 2}` |
 | `requests` | requester and buffer chests | item names with counts: `{"ice": 50}` |
 
-`rig/src/layout-check.ts` checks every layout file and ship offline (names, overlap, `area`, recipes, underground
+`rig/src/layout-check.ts` checks every layout file and ship offline (names, overlap, ship foundation, recipes, underground
 pairs, power from the file's own poles, lightning rods on Fulgora, hub slots, `parts`); `rig/test/unit/layout-check.test.ts`
 holds the known faults, a list that only shrinks. A dry run of `build_layout` names the first findings in `notes`.
 
