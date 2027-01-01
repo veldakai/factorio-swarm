@@ -6,7 +6,7 @@ import { Bridge, READ_ONLY, type Step } from './bridge.ts';
 import { Cancelled, CLEANUP_MS, cleanup, givenUp, inCleanup, inputStop, type StopReason } from './cancel.ts';
 import { MAGAZINES, betterAmmo } from './routines/arm.ts';
 import * as senses from './senses.ts';
-import { describeRing, findSafeWay, KEEP, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
+import { describeRing, findSafeWay, KEEP, openings, readBlock, readRing, searchArea, type Way } from './wayfind.ts';
 import { knownTo, readThreats, seenSoFar } from './threats.ts';
 import { BODY_PLAN_TILES, BODY_TILES, demolisherAreas, inAreas, readDemolishers, type Areas } from './demolishers.ts';
 import { leave, readVehicle, restingPlace, type Vehicle } from './drive.ts';
@@ -1159,8 +1159,9 @@ export class Player {
           }
           if (way.foes) return { ...last, reason: `${last.reason}; no way there keeps ${this.shy ? 'clear of the demolishers' : `${least} tiles from the nests and worms`}` };
           if (!way.closed || !way.ring.length) return last;
-          const ring = describeRing(at, way.ring, await readNames(this.bridge, this.name, way.ring));
-          return { ...last, reason: `walled in, no path: the ring round you is ${ring}` };
+          const found = await readRing(this.bridge, this.name, way.ring);
+          const out = await openings((x, y) => blocks.get(`${x},${y}`) ?? read(x, y), at, target, tolerance, way, found);
+          return { ...last, reason: `walled in, no path: the ring round you is ${describeRing(at, way.ring, found.names)}`, openings: out };
         }
       } catch (e) {
         if (e instanceof Cancelled) throw e;

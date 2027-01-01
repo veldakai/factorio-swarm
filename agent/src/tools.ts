@@ -3,6 +3,7 @@
 // Facts come from look tools, each paired with the visible gesture a human would make and remembered with an age;
 // the glance tool shows only what the HUD always shows.
 import type { Player } from '../../rig/src/player.ts';
+import type { Opening } from '../../rig/src/wayfind.ts';
 import { FEW_SLOTS, PLANT_FRUIT } from '../../rig/src/player.ts';
 import { aboutRange, exactByNature, waitsForAll } from '../../rig/src/transfer-plan.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
@@ -905,6 +906,23 @@ export const gapReport = gapReportTool();
 
 /** A walk whose time ran out and that came at least this much nearer is worth the same call again. */
 const NEARER_TILES = 5;
+/** The advice after "walled in": the first opening outside others' claims, one of our own before the rest. Nothing is done here. */
+async function wayOut(h: Hands, open: Opening[], target: { x: number; y: number }): Promise<string> {
+  const { claimOn } = h as Partial<GuardedHands>, places = (h as PlacedHands).places;
+  const free: (Opening & { ours: boolean })[] = [];
+  for (const o of open) {
+    const { x, y } = o.position;
+    if (await claimOn?.([{ x1: x, y1: y, x2: x, y2: y }]).catch(() => undefined)) continue;
+    const ours = !!(await places?.own(o.name, { x, y }).catch(() => false));
+    free.push({ ...o, ours });
+    if (ours) break;
+  }
+  const best = free.find((o) => o.ours) ?? free[0];
+  if (!best) return 'no single pipe, wall, pole, belt or chest outside a teammate\'s claim opens a way out. Other ways: landfill with place (water only), cliff-explosives for cliffs (no tool of yours throws them), else ask with board_message to "all"';
+  const { x, y, direction } = best.position, t = best.through;
+  return `way out: 1) pick_up_entity name "${best.name}" at ${x}, ${y}${best.ours ? '' : ' (not known as yours)'}; 2) walk_to ${t.x}, ${t.y}; 3) place item "${best.name}" at ${x}, ${y} direction "${direction}" to put it back${/chest$/.test(best.name) ? ', and insert_into what came out of it' : ''}; then walk_to ${target.x}, ${target.y}`;
+}
+
 export const walkTo: Tool = {
   name: 'walk_to',
   description:
@@ -929,6 +947,7 @@ export const walkTo: Tool = {
       const n = await h.walkTo(target, wide, Math.min(50000, left));
       if (n.ok) r = { ...n, note: `${target.x}, ${target.y} itself is not reachable from here (${why}): stopped at ${round(n.position.x)}, ${round(n.position.y)}, ${round(Math.hypot(n.position.x - target.x, n.position.y - target.y))} tiles from it` } as typeof n;
     }
+    if (!r.ok && /^walled in/.test(r.reason)) { const { openings, ...rest } = r as typeof r & { openings?: Opening[] }; r = { ...rest, reason: `${r.reason}; ${await wayOut(h, openings ?? [], target)}` }; }
     if (!r.ok && NO_WAY_ROUND.test(r.reason)) noteRefused(h.looks.memory, target);
     const left = (p: { x: number; y: number }) => Math.hypot(target.x - p.x, target.y - p.y), stop = r.position as { x: number; y: number } | undefined;
     if (!r.ok && from && stop && /^timeout/.test(r.reason) && left(from) - left(stop) >= NEARER_TILES) r = { ...r, reason: `${r.reason}; the same call goes on from here` };

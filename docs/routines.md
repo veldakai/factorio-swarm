@@ -145,6 +145,7 @@ How it works:
 
 Not handled: enemies not seen as nests (the routine does not fight or flee; a threat that stops it ends the call as
 interrupted), water-locked patches.
+A body walled in by buildings: `walk_to` answers with the one piece to pick up, step past and put back, or says there is none ([environment](environment.md)).
 
 Measured (Factorio 2.1.25, 1280x720, GUI scale 1.25, zoom 1.5, several clients running at once,
 live test `rig/test/live/gather.test.ts`, run on a server created with the peaceful map files, `swarm server create NAME --map-gen-settings eval/maps/eval-gen.json --map-settings eval/maps/eval-settings.json`):

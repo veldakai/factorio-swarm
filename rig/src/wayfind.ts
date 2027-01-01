@@ -19,7 +19,7 @@ export type Way =
   | { ok: true; points: Pos[] } // way points from the start (not included) to the end of the way
   // closed: the start is walled in; ring: the blocked tiles round it; foes: a nest circle stood in the search's way;
   // near: the reachable spot nearest the aim, gap tiles from it, and the way there
-  | { ok: false; closed: boolean; ring: Pos[]; foes?: boolean; near?: { gap: number; points: Pos[] } };
+  | { ok: false; closed: boolean; ring: Pos[]; /** Per ring tile: an open tile on its far side. */ beyond?: (Pos | undefined)[]; foes?: boolean; near?: { gap: number; points: Pos[] } };
 
 /** Tiles kept from nests and worms: the first that has a way. */
 export const KEEP = [45, 25];
@@ -80,22 +80,53 @@ export const readBlock = (b: Bridge, player: string): ReadBlock => async (bx, by
 const NAMES = `local P = game.get_player(A.player)
 local S = P.surface
 ` + CHARTED + `
-local out = {}
+local out, at = {}, {}
+local dirs = {[0] = 'north', [4] = 'east', [8] = 'south', [12] = 'west'}
 for k, t in ipairs(A.tiles) do
+  at[k] = false
   local name = 'obstacle'
   if charted(t.x, t.y) then
     local tile = S.get_tile(t.x, t.y)
     if tile.collides_with('player') then name = tile.name:find('water') and 'water' or tile.name end
     for _, e in ipairs(S.find_entities_filtered{area = {{t.x + 0.3, t.y + 0.3}, {t.x + 0.7, t.y + 0.7}}, collision_mask = 'player'}) do
-      if e.type ~= 'character' and shown(e) then name = e.name break end
+      if e.type ~= 'character' and shown(e) then name, at[k] = e.name, {x = e.position.x, y = e.position.y, direction = e.supports_direction and dirs[e.direction] or ''} break end
     end
   end
   out[k] = name
 end
-return helpers.table_to_json{names = out}`;
+return helpers.table_to_json{names = out, at = at}`;
 
-export async function readNames(b: Bridge, player: string, tiles: Pos[]): Promise<string[]> {
-  return (await query(b, NAMES, { player, tiles })).names as string[];
+/** The entity on a tile: its centre and the way it faces ('' for one that does not turn). */
+export type At = Pos & { direction: string };
+export async function readRing(b: Bridge, player: string, tiles: Pos[]): Promise<{ names: string[]; at: (At | false)[] }> {
+  const r = await query(b, NAMES, { player, tiles });
+  return { names: r.names as string[], at: (r.at ?? []) as (At | false)[] };
+}
+export const readNames = async (b: Bridge, player: string, tiles: Pos[]): Promise<string[]> => (await readRing(b, player, tiles)).names;
+
+/** One tile things that go back as they were, the cheapest to take out first. Not machines, and no chest that keeps requests. */
+const REMOVABLE = [/^pipe$/, /^stone-wall$/, /^(medium|small)-electric-pole$/, /^(fast-|express-|turbo-)?transport-belt$/, /^(wooden-chest|iron-chest|steel-chest|passive-provider-chest|storage-chest)$/];
+/** So many ring pieces at most are tried, and so many that open a way are kept. */
+const MAX_TRIED = 24, MAX_OPENINGS = 8;
+/** `through`: the free tile beyond the piece, to walk to before it is put back. */
+export type Opening = { name: string; position: At; through: Pos };
+
+/** The ring pieces whose removal alone opens a way from `from` towards `target`, cheapest first (then nearest). */
+export async function openings(read: ReadBlock, from: Pos, target: Pos, radius: number, way: Way, found: { names: string[]; at: (At | false)[] }, foes: Foe[] = []): Promise<Opening[]> {
+  if (way.ok || !way.beyond) return [];
+  const rank = (n: string) => REMOVABLE.findIndex((r) => r.test(n));
+  const d = (p: Pos) => Math.hypot(p.x - from.x, p.y - from.y);
+  const pieces = (way.ring.map((t, i) => ({ name: found.names[i]!, position: found.at[i], beyond: way.beyond![i] }))
+    .filter((p) => p.position && p.beyond && rank(p.name) >= 0) as { name: string; position: At; beyond: Pos }[])
+    .sort((a, b) => rank(a.name) - rank(b.name) || d(a.position) - d(b.position));
+  const out: Opening[] = [];
+  for (const p of pieces.slice(0, MAX_TRIED)) {
+    // From the far side: open when the search from there is not shut in as well (a second wall behind the first).
+    const past = await findWay(read, p.beyond, target, radius, foes, KEEP[1]!);
+    if (past.ok || !past.closed) out.push({ name: p.name, position: p.position, through: p.beyond });
+    if (out.length >= MAX_OPENINGS) break;
+  }
+  return out;
 }
 
 /** "pipe from -20,-58 to 6,-57; water on the west": what closes the ring, the nearest to `from` first. */
@@ -274,8 +305,19 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
   if (goal < 0) {
     const d = (k: number) => Math.hypot(at(k).x - from.x, at(k).y - from.y);
     const tiles = open ? [] : [...ring].sort((a, b) => d(a) - d(b)).slice(0, 400).map((k) => ({ x: at(k).x - 0.5, y: at(k).y - 0.5 }));
+    const beyond: (Pos | undefined)[] = [];
+    for (const t of tiles) {
+      const i = Math.floor(t.x) - x0, j = Math.floor(t.y) - y0;
+      let out: Pos | undefined;
+      if (i >= 2 && j >= 2 && i < w - 2 && j < h - 2) {
+        await around(i, j);
+        const m = [j * w + i - 1, j * w + i + 1, (j - 1) * w + i, (j + 1) * w + i].find((m) => !done[m] && cells[m] !== SOLID);
+        if (m !== undefined) out = at(m);
+      }
+      beyond.push(out);
+    }
     const near = { gap: gap(best % w, Math.floor(best / w)), points: await straighten(best) };
-    return { ok: false, closed: !open, ring: tiles, foes: hit, near };
+    return { ok: false, closed: !open, ring: tiles, beyond, foes: hit, near };
   }
   return { ok: true, points: await straighten(goal) };
 }

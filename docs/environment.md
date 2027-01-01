@@ -540,7 +540,11 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     under fog are those of the agent's last `look_threats`, less the nests seen to be gone
     since (`clear_nest` or its look at the map). The nests near a target are read once for the
     retries of a `walk_to` (kept 10 s). A really walled-in start gets `walled in, no path: the
-    ring round you is NAME from X,Y to X,Y; water on the west`. Measured (2.1.25, background
+    ring round you is NAME from X,Y to X,Y; water on the west`. `walk_to` adds the way out: the one
+    pipe, wall, pole, belt or plain chest whose removal alone opens a path (cheapest first, never in a
+    teammate's claim, one known as its own first) with `pick_up_entity`, `walk_to` past it and `place` to
+    put it back; or that there is none (landfill, cliff explosives, `board_message`). Nothing is done
+    by itself; the driver also puts the ring on the board once. Measured (2.1.25, background
     client, live check): reads of one 64 x 64 block median 1.6 ms, max 6.4 ms round trip, all 100
     blocks of 640 x 640 tiles 190 ms; a walk out of a pocket of walls 60 x 44 tiles open away
     from the target arrived in 22 s; a closed ring was named in 1.9 s.

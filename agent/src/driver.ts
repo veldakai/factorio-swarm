@@ -26,7 +26,7 @@ import type { FinishClaim, StopCause } from './loop.ts';
 import type { Attrs, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import { ORDER_STOP, type Upkeep } from './upkeep.ts';
-import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
+import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, toolCalls, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
 import { blockedText, goOnText, gotSomethingDone, linesFree, ofShip, OrderPace, orderLines, placesOf, refuseBlocked, sameReason, SIDE_EVERY_TICKS, SideTurns, REST_WORK_MS, REAL_WORK_MS, MAX_CHAINED_ROUNDS, type Seen } from './order-pace.ts';
 import { LEASH_TILES } from './trips.ts';
@@ -445,6 +445,16 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   if (o.signal?.aborted) onAbort(); else o.signal?.addEventListener('abort', onAbort, { once: true });
   const drop = () => { o.signal?.removeEventListener('abort', onAbort); o.filler?.setFocus(undefined); o.filler?.setJobs?.(undefined); };
   /** A model turn (turn.ts). After a result with which the run cannot go on it ends here, the same for every kind of turn. */
+  // A walk of the task that found the body walled in, with no walk arriving after it: the team is told, once for each ring.
+  const walledSaid = new Set<string>();
+  const sayWalledIn = async (messages: Parameters<typeof toolCalls>[0] = []): Promise<void> => {
+    const last = toolCalls(messages).filter((c) => c.name === 'walk_to').at(-1), why = String(last && !last.ok ? last.out.reason : '');
+    const ring = /walled in, no path: (the ring round you is [^;]*)/.exec(why)?.[1];
+    if (!ring || walledSaid.has(ring)) return;
+    walledSaid.add(ring);
+    try { await o.team?.['board']?.message(o.agent, 'all', `I am walled in: ${ring}. I need a way out.`); } catch { walledSaid.delete(ring); }
+  };
+
   const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions & { /** The order this task is for ("ID: text"). */ order?: string; /** A wait of the task was ended or refused for a newer order. */ onNamed?: () => void; /** Nothing of the last look back stands in it. */ bare?: boolean } = {}): Promise<TurnResult> => {
     const posted = o.posted ?? o.orders, note = orderNote, { order: own, onNamed, bare, ...rest } = opts, seen = o.stay && !bare && kind !== 'stuck_chat' && !o.stay.stopped?.() ? o.reflect?.lines() ?? [] : [], full = [...(note ? [note] : []), text, ...dropLines(memory), ...seen].join('\n');
     orderNote = undefined;
@@ -458,6 +468,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       return over = x && `Your order ${idOf(x)} may go on now: this other work ends, the order goes first.`;
     });
     const r = await turns.modelTurn(kind, full, { ...rest, ...(ordered ? { ordered } : {}) });
+    await sayWalledIn(r.messages);
     if (r.kind === 'ordered') orderNote = r.why;
     else if (note && !r.steps) orderNote = note; // the model was not called: still to be said
     taskEnded = true;
