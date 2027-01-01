@@ -30,18 +30,17 @@ A rocket-silo fits on both isles (it weighs 10 t, so it is made there).
 Five rods: **-88.5, 49.5; -62.5, 49.5; -88.5, 75.5; -62.5, 75.5; -74.5, 88.5**. Without the fifth the pump at
 the south shore was destroyed.
 
-## Trip 1: one rocket, 985 kg
+## Trip 1: one rocket, 947 kg
 
 | Item | Count | kg | For |
 |---|---|---|---|
 | accumulator | 20 | 400 | with the rods: 2 drills and 2 recyclers: dark about half the time without modules, never after the first night with 12 efficiency modules |
 | big-mining-drill | 2 | 100 | made on Vulcanus only |
 | substation | 3 | 60 | |
-| steel-plate | 40 | 100 | five rods, 8 each |
-| copper-cable | 60 | 15 | 12 each |
-| stone-brick | 20 | 40 | 4 each |
+| steel-plate | 56 | 140 | seven rods, 8 each |
+| copper-cable | 84 | 21 | 12 each |
+| stone-brick | 28 | 56 | 4 each |
 | processing-unit | 12 | 40 | 2 recyclers, 6 each |
-| concrete | 10 | 100 | reserve, a recycler takes 20 |
 | electronic-circuit | 60 | 30 | the first 12 efficiency modules, 5 each |
 | iron-plate | 60 | 60 | belts, inserters |
 | iron-gear-wheel | 20 | 20 | |
@@ -81,15 +80,16 @@ processing unit.
 | Sent and left over | 60 | 0 (the 60 go into the first 12 modules) |
 | Made in the spare recycler | 200, from 400 gears | 150, from 30 processing units |
 
-The sort chests give no iron plates or green circuits: scrap does not drop them and `fulgora-scrap` has no return
+Once robots run, the group `plates and circuits` of `fulgora-scrap` supplies iron plates, circuits, copper and plastic
+(**not tested**). The sort chests give no iron plates or green circuits: scrap does not drop them and `fulgora-scrap` has no return
 belt. The 25 plates still short, and about 300 plates and 170 green circuits for the science block, come from the spare
 recycler, fed by hand. It stands at -78, 57, a place of `fulgora-scrap`, so nothing has to be moved but its chest at
 -75.5, 56.5, where the mine belt comes. **Not tested in the game.**
 
 ## Surplus: the destroyers of `fulgora-scrap`
 
-The sort belt ends in no return belt. Each of the 12 things has a station; all but holmium-ore go into an active provider,
-so robots carry them to storage (put enough storage chests in the network). Above its cap a kind is destroyed by two
+The sort belt ends in no return belt. Each of the 12 things has a station, copper plates from the supply a destroyer too; all but holmium-ore go into an active provider,
+so robots carry them to the 6 storage chests. Above its cap a kind is destroyed by two
 recyclers pouring into each other, fed by one inserter from a requester chest.
 
 | Step, per destroyer | Call |
@@ -107,7 +107,7 @@ An inserter that is not wired takes everything: never request first. Caps: in th
 | iron-gear-wheel pair, 10.3 game min | 5319 crafts, no 20 s sample without one |
 | concrete pair, 10.3 game min | 5285 crafts, no 20 s sample without one; one recycler now and then waits, then goes on |
 
-**Not tested:** the other nine kinds in a pair, a wire from inserter to inserter, the ground of the north row
+Two more rods and four substations serve the north row. **Not tested:** the other ten kinds in a pair, the supply recyclers, a wire from inserter to inserter, the ground of the north row
 (y 28..36), and the whole layout built with `build_layout`.
 
 ## The base, measured

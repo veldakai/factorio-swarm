@@ -70,7 +70,7 @@ test('the spare recycler stands on its place in the scrap line and drops into it
   assert.ok(scrap.some((e) => e.name === 'fast-transport-belt' && e.x === -75.5 && e.y === 56.5));
 });
 
-test('12 filters, one for each thing scrap gives; all but the holmium chest are emptied by robots', () => {
+test('12 filters, one for each thing scrap gives; all but the holmium chest of the sort are emptied by robots', () => {
   assert.equal(rows.filter((e) => e.filter).length, 12);
   assert.equal(new Set(rows.flatMap((e) => (e.filter ? [e.filter] : []))).size, 12);
   const stations = raw[1]!.groups.find((g) => g.name === 'stations')!.entities;
@@ -83,12 +83,12 @@ test('no return belt: the only belt row north of the mine belt is the sort belt'
   assert.ok(belts.length > 0 && belts.every((e) => e.name === 'fast-transport-belt' && e.y === 44.5 && e.direction === 'east'));
 });
 
-test('11 destroyers: two recyclers pouring into each other, one inserter from a requester chest that asks for nothing yet', () => {
+test('12 destroyers: two recyclers pouring into each other, one inserter from a requester chest that asks for nothing yet', () => {
   const groups = raw[1]!.groups.filter((g) => g.name.startsWith('destroyers'));
   const parts = groups.flatMap((g) => g.entities);
   const at = (name: string, x: number, y: number) => parts.find((e) => e.name === name && e.x === x && e.y === y);
   const tops = parts.filter((e) => e.name === 'recycler' && e.direction === 'south');
-  assert.equal(tops.length, 11);
+  assert.equal(tops.length, 12);
   for (const a of tops) {
     assert.ok(at('recycler', a.x, a.y + 4)?.direction === 'north', `partner of ${a.x}, ${a.y}`);
     const ins = parts.filter((e) => e.name === 'fast-inserter' && Math.abs(e.x - a.x) === 1.5 && Math.abs(e.y - a.y) === 0.5);
@@ -105,6 +105,34 @@ test('the inserters of the first two destroyers are within wire reach of the rob
   const near = raw[1]!.groups.find((g) => g.name.startsWith('destroyers: gears'))!.entities.filter((e) => e.name === 'fast-inserter');
   assert.equal(near.length, 2);
   for (const e of near) assert.ok(Math.hypot(e.x - port.x, e.y - port.y) <= 9, `${e.x}, ${e.y}`);
+});
+
+test('lightning rods: the destroyers and the supply within 15 tiles of one, all else of start and scrap within the 21 measured safe', () => {
+  const both = raw.slice(0, 2).flatMap((l) => l.groups.flatMap((g) => g.entities));
+  const rods = both.filter((e) => e.name === 'lightning-rod');
+  const north = raw[1]!.groups.filter((g) => g.name === 'destroyers: the other ten' || g.name === 'plates and circuits').flatMap((g) => g.entities);
+  assert.equal(north.length, 58);
+  for (const e of both) assert.ok(rods.some((r) => Math.hypot(e.x - r.x, e.y - r.y) <= (north.some((n) => n.x === e.x && n.y === e.y) ? 15 : 21)), `${e.name} at ${e.x}, ${e.y}`);
+});
+
+test('the destroyers and the supply lie in the logistic square of the roboport, and storage chests are built before any belt', () => {
+  const groups = raw[1]!.groups;
+  const port = groups[0]!.entities[0]!;
+  const served = groups.flatMap((g) => g.entities).filter((e) => e.name.endsWith('-chest'));
+  for (const e of served) assert.ok(Math.abs(e.x - port.x) < 25 && Math.abs(e.y - port.y) < 25, `${e.name} at ${e.x}, ${e.y}`);
+  const first = (name: string) => groups.findIndex((g) => g.entities.some((e) => e.name === name));
+  assert.ok(first('storage-chest') >= 0 && first('storage-chest') < first('fast-transport-belt'));
+});
+
+test('the playbook crafts the parts of the scrap layout that the start does not already have', () => {
+  const crafted = (name: string) => [...playbook.slice(playbook.indexOf('## B.')).matchAll(new RegExp(`(\\d+) ${name}\\b`, 'g'))].reduce((n, m) => n + Number(m[1]), 0);
+  const parts = raw[1]!.parts;
+  for (const name of ['fast-inserter', 'passive-provider-chest', 'active-provider-chest', 'requester-chest', 'accumulator']) assert.equal(crafted(name), parts[name], name);
+  assert.equal(crafted('recycler'), parts.recycler! - 1, 'the spare recycler stands already');
+  assert.equal(crafted('fast-transport-belt'), parts['fast-transport-belt']);
+  assert.ok(playbook.includes(`4 substation, 1 roboport, ${parts['storage-chest']! + 1} storage-chest`), 'and one for the parts');
+  assert.equal(parts.substation, 4);
+  assert.equal(raw[0]!.parts['lightning-rod']! + parts['lightning-rod']!, Number(/lightning-rod (\d+)/.exec(playbook)![1]));
 });
 
 test('the playbook names every group of the science block and leaves to build_layout what it sets', () => {

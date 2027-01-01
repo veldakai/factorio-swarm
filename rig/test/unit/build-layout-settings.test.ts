@@ -300,7 +300,7 @@ test('a plan without settings is not read for any and its answer has no settings
 test('the fields of the files: rows, and the lists of a whole file by place and by machine', () => {
   const scrap = loadLayout('fulgora-scrap')!, science = loadLayout('fulgora-science')!;
   const kinds = (l: typeof scrap) => l.groups.flatMap((g) => g.settings ?? []).reduce<Record<string, number>>((n, s) => ({ ...n, [s.kind]: (n[s.kind] ?? 0) + 1 }), {});
-  assert.deepEqual(kinds(scrap), { filter: 12 });
+  assert.deepEqual(kinds(scrap), { filter: 12, requests: 1, slots: 1 });
   assert.equal(kinds(science).slots, 4);
   assert.deepEqual(kinds(loadLayout('foundry-iron-nauvis')!), { requests: 4 });
   assert.ok(kinds(science).requests! >= 13);
