@@ -1,6 +1,6 @@
 ---
 name: mall
-version: 11
+version: 12
 description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand, and on any planet when a part is missing.
 applies: starter-base-60, builder
 ---
@@ -51,6 +51,10 @@ run slower until the machines before them are full. That is fine.
 A chest without a limit fills all 16 slots: 6400 iron plates of magazines, 3200 of inserters, 2400 of belts, 1600 of
 pipes. Set `limit_chest` on every output chest: the slots that what is taken in 30 minutes fills, at least 1. With no
 output inserter the machine holds one stack and stops; take it with `take_from` and it fills again.
+
+Where robots carry the product (output inserter into a passive provider chest, inside a roboport's 50 x 50), stop it by the network's
+stock: `wire` with `logistic` true, both ends the output inserter, `item` the product, `comparator` `<`, `count` N. N is what is taken
+in 30 minutes, at least one stack. The count is that network only, not bags or belts. A `mall_cell` has its own wired stop: leave it.
 
 What feeds something is not taken by hand. Green science gets its belts and inserters by inserter only: machine to
 machine, or onto a belt that ends at the green row. Never through a chest. A second machine of the product then holds

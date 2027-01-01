@@ -1,6 +1,6 @@
 ---
 name: oil-and-blue-science
-version: 4
+version: 5
 description: "Load before anything with oil: pumpjacks, refinery, cracking, plastic, sulfur, advanced (red) circuits, engines, chemical (blue) science. Numbers for 30 and 60 packs a minute and three layouts to paste with build_plan."
 applies: starter-base-60, builder
 ---
@@ -63,6 +63,9 @@ plastic for 90 a minute, not also sulfur: build the third for 30 blue.
   plants, one offshore pump for their water.
 - One full output stops the whole refinery: give heavy, light and gas each a taker (tank, cracker) before `set_recipe`.
 - Take lubricant (10 heavy -> 10) off the heavy line before the heavy crackers.
+- Control cracking before the first refinery switches over (needs `circuit-network`). Put a tank (25,000) on heavy and one on light, and a
+  powered pump between each tank and its crackers. `wire` each pump to its own tank: heavy pump `heavy-oil > 15000`, light pump `light-oil > 15000`.
+  Lubricant and solid fuel tap before the pump: they get the first 15,000, only the surplus is cracked, the rest of the tank is headroom.
 - Solid fuel from light oil (10 a piece), not from gas or heavy (20).
 - Keep one pipeline within 320 x 320 tiles.
 
