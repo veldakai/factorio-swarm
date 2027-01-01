@@ -5,13 +5,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board, type BoardEvent } from '../../src/board.ts';
 import { boardTools } from '../../src/board-tools.ts';
 import { checkGoal, checkOrder, productionOf, type ShowProduction } from '../../src/goal-check.ts';
 import { goalRates } from '../../src/goal-rate.ts';
 import { calls, say } from '../../src/model.ts';
-import { executeRun } from '../../src/run.ts';
+import { executeRun, numberBusy } from '../../src/run.ts';
 import { fakeHands } from './helpers.ts';
 
 const temp = (t: { after: (f: () => void) => void }): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'goal-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
@@ -194,4 +195,15 @@ test('a whole run: finish_task done on an order below its number leaves it open,
     connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => (tick += 600), place: async () => ({ surface: 'nauvis' }), onPlace: () => {} }) } as any); } finally { clearTimeout(stop); }
   assert.equal(asked.length, 1);
   assert.equal((await new Board(boardDir).orders('ada')).length, 1);
+});
+
+test('the number of an order waits for an attack alert near the body, not for one far off', async () => {
+  const p = { id: 'o', text: PURPLE, surface: 'nauvis' }, board = { read: () => [p] } as unknown as Board;
+  const at = (x: number) => numberBusy(() => false, async () => ({ tick: 100, position: { x: 0, y: 0 }, enemies: [], alerts: [{ type: 'entity_destroyed', name: 'stone-wall', x, y: 0, tick: 100 }] }) as unknown as Combat);
+  const frames: string[] = [], show = shows({ 'production-science-pack': [25, 25] }, 'nauvis', frames);
+  await checkOrder(board, 'o', show, at(900));
+  assert.ok(frames.length, 'a far alert: the window is looked at');
+  frames.length = 0;
+  await assert.rejects(checkOrder(board, 'o', show, at(30)), /an attack is on/);
+  assert.equal(frames.length, 0);
 });
