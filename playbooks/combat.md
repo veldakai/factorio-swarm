@@ -1,6 +1,6 @@
 ---
 name: combat
-version: 6
+version: 7
 description: Load when you hold the combat role or are to clear a biter nest (the border, tank_nest, clear_nest, artillery).
 applies: starter-base-60, builder
 ---
@@ -29,6 +29,7 @@ before the cloud arrives. Code looks at the map window by window and gives you a
 the next one each time: a proposal, you decide. Sides not looked at yet are named: 0 counted is not safe there. Nests under fog
 that none of us saw are never counted. Order of work, each step whole before the next:
 1. Place: beside a roboport of ours, nearest nest 80 to 115 tiles away, as many spawners as possible within 220. The ground was not checked: look for a free 3x3. None there: build that roboport first.
+   Read the map around the ore itself for spawners and worms before choosing a field; write the counts on the board. A survey without counts is not one.
 2. Robots and power there: `look_robots` shows free construction robots in its network; substation on the power network.
 3. Protection on every side, with power (next section). 4. The gun. 5. Shells, last, by day.
 6. A gun that is there and still has nests in range comes before a new one: protection, power, shells.
@@ -44,11 +45,12 @@ Better than lasers or walking when many nests or big worms stand around ground y
 nests and worms (not biters) within 224 tiles with nobody there. For one near nest without shells, `laser_strike`.
 - Where: inside standing roboports, behind the front line, not on it; as many nests as possible in range.
   Turret (60 tungsten-plate, 60 refined-concrete, 10 processing-unit, 40 iron-gear-wheel), 3x3: `place` or `robot_build`.
-- Feed it without a hand: requester chest and inserter into the gun. Shells stack to 1: `chest_request` a few (5), no more.
+- Feed it without a hand: requester chest and inserter into the gun. Shells stack to 1: `chest_request` 20, no more.
   `insert_into` with artillery-shell and a count loads the first ones.
 - A chest of your own keeps the gun firing when the protection falls: then take the inserter's power or the shells away.
-- Working: `look_threats` shows fewer nests, but only nests in sight (radar), and the makers of shells keep refilling the chest.
-  A gun firing nothing has no nest left in range, or no shell.
+- New ore field: gun within 224 of it, Auto targeting on (`artillery_auto`), chest fed with 20 shells; the gun picks worms and spawners. `artillery_aim` only for a nest beyond 224. Drills go in when no nest is within 100 of the ore.
+- Before the first ghost, check that all exist: gun, radar, 16+ lasers, substations, roboport, 40 shells (or tungsten-plate, explosives, calcite, radar for them). Request what lacks first.
+- Working: nests fall (`look_threats` counts only nests in sight) and the shell chest refills. A silent gun has no nest in range or no shell.
 - Then queue artillery-shell-range-1 and artillery-shell-speed-1 with spare science packs, or move or add a gun toward the next nests.
 - Clear away what is no longer needed: take back the gun, chest, inserter and lasers that guard nothing now (owner).
 

@@ -1,6 +1,6 @@
 ---
 name: automation
-version: 12
+version: 13
 description: "Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, what to upgrade to what and when it is worth it, modules, chest limits, taking down dead builds."
 applies: starter-base-60, builder
 ---
@@ -11,7 +11,7 @@ applies: starter-base-60, builder
 2. First remove the need (lasers, a cleared nest, electric machines), then automate the carry that is left.
 3. Newly researched: decide where it helps the factory that stands (section Upgrades), use it there now, and replace the older kind step by step. Nothing to do: widen the bottleneck, then scale, then rebuild better.
 4. Stock is a buffer: limit a chest to what its users take in about 30 minutes (reserves for a fight exempt); take down what is dead.
-5. By hand is right only: a gun turret empty under attack before `laser-turret` is researched (load, then build), less hand work left than the build takes (first parts, one-off repair, first machines of a planet), a step that is not short.
+5. By hand is right only: a gun turret empty under attack before `laser-turret` is researched (load, then build), less hand work left than the build takes (first parts, one-off repair, first machines of a planet), a step that is not short. Never `wait_until` seconds over 30: name the items, machine status or platform you wait for, or do another step.
 
 ## Hand work, and the build that ends it
 | By hand | Build | Parts | Room; power | Needs |
@@ -48,6 +48,7 @@ applies: starter-base-60, builder
 | build bent round a cliff | cliff-explosives | takes away cliffs within 1.5 tiles | 10 explosives, 10 calcite, 1 grenade, 1 barrel | when a straight build needs the ground; no tool throws them yet: ask the human |
 | heavy-armor | power-armor and gear | exoskeleton +30 % speed; energy-shield; personal-roboport | armour: 40 processing-unit, 20 electric-engine-unit, 40 steel-plate | one set a player, after rocket parts and modules; `gear_up` wears it |
 
+- Ore chain at the bottleneck: foundry casting (plates, gears, steel, sticks) before any new furnace; productivity modules in melting and casting foundries.
 - Order: what relieves the bottleneck, saves fuel or ends hand work and is covered by the chests; an older tier that limits nothing comes last.
 - The old one is mostly a part of the new one: swapped ones go back to the mall cell.
 - One kind at a time, about 20 machines a batch, until 0 are left. Orders, defence and a stopped science line come first.
@@ -58,7 +59,7 @@ applies: starter-base-60, builder
 Ask once with the whole number (`insert_into`, `take_from`), never in portions; no count (or 0) is all. Round numbers (a stack, half a stack) are one click; `exact` true only when just that many matter.
 Several machines of one kind: one `insert_into`, the others in `also`.
 A chest that feeds a line gets a filter on its inserter (`set_filter`): one stray item stops every machine behind it.
-Spare things go into a chest nothing takes from. Machines wait beside a full chest: `look_at` one, `held_up` names what blocks the feed.
+Spare things go into a chest nothing takes from. Machines wait beside a full chest: `look_at` one, `held_up` names what blocks the feed. A call failed: change the place, the item or the tool before you call again; the same call twice with the same answer means report it blocked.
 
 ## Modules and beacons
 | Module (5 green, 5 red circuit) | Effect | Put it |

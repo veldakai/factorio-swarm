@@ -1,6 +1,6 @@
 ---
 name: smelting-array
-version: 5
+version: 6
 description: "The owner's standard smelting array: one module of 48 stone furnaces fed with ore and coal by belt, copied southwards. Load when plates are to be made in quantity."
 applies: starter-base-60, builder
 ---
@@ -12,8 +12,11 @@ a finished module makes the plates for the next one.
 
 ## Its ore: a new mine
 
-Open the next mine while the old one still runs: when `look_patch_richness` and the drills on it say less than one hour is left
-(ore left divided by drills times 30 a minute, 75 with big drills, over the drills' tiles).
+Hours left = ore under the drills / (electric drills x 30 + big drills x 75) / 60; mining productivity does not change the drain.
+Check once an hour and on any idle furnace. Under 6 h: start the next mine now (clear, power, belt or rail), say so on the board.
+Under 2 h and no new ore: all ore goes to foundries (1 ore = 2.25 plates, in furnaces 1); cut the furnace feed.
+Keep 500 calcite on the planet whenever a foundry casts; request it before it is under 500.
+Never remove or move a drill before its replacement mines onto the belt.
 
 Big mining drills first, wherever you have them: one brings as much as five electric ones and uses up half the ore. They are made in a foundry
 on Vulcanus and come by platform. Have them in the bag before the call; `big_drills_missing` says how many to fetch.

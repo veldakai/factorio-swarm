@@ -1,6 +1,6 @@
 ---
 name: science-line
-version: 11
+version: 12
 description: "Load after electric-start: a second engine, electric drills on a belt to furnaces, a red science line of two assembling machines and inserters, turrets with ammunition, then green science."
 applies: science-line-1, builder
 ---
@@ -41,5 +41,7 @@ Goal: packs made by machines, a research queue that never starves, turrets befor
 - A second boiler placed but not joined to the pump: it never gets water; the second engine idles.
 - An inserter that carries the wrong way (it takes from the machine it should fill): call `rotate` with the way it should carry.
 - After building, `look_by_hand` lists what still depends on hands. Done means that list is empty.
-- "No iron plate": trace to the ore before building taps. Provider chests at the furnaces empty, foundries without molten iron, melters without ore and 0 ore in the network mean the ore patch is the brake.
+- "No iron plate": read ore/min and ore left before anything else. Foundries without molten iron and 0 ore mean the field; ore on the belt and melters waiting mean furnaces eat it first (give foundries priority) or calcite is 0.
+- Labs waiting: `look_production` 10m, take every pack with made < used, and fix the one with the smallest stock first. A maker standing on a full or limited chest is not a brake.
+- Before queueing, count the packs the next researches take; stop a pack chain no queued or later research takes (military once rocket-turret is done).
 - The same failure twice means change the plan, not the arguments.

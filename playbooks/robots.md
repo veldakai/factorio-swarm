@@ -1,6 +1,6 @@
 ---
 name: robots
-version: 9
+version: 10
 description: Load once construction or logistic robotics is researched, and before building anything with roboports or robots. Parts, where roboports go, construction and repair first, then the mall by logistic chests.
 applies: starter-base-60, builder
 ---
@@ -75,5 +75,5 @@ Why it is so:
 ## Check
 
 - look_robots: few_robots names what the cell of construction-robot lacks: mend that first. Free robots in the network, chests' contents and requests, roboports without power.
-- Robots fill only requester and buffer chests and empty only provider, storage and buffer chests. A machine fed by robots takes from a requester chest; its product goes into a provider chest.
+- Robots fill only requester and buffer chests and empty only provider, storage and buffer chests. A machine fed by robots takes from a requester chest; its product goes into a provider chest. `rebuild_losses` refuses for lack of parts: `bag_request` them or walk into a roboport's square first, never call it again unchanged.
 - A request not met: no free logistic robot, chest outside the logistic square, or nothing in any provider or storage chest.
