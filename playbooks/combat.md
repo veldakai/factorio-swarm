@@ -1,6 +1,6 @@
 ---
 name: combat
-version: 8
+version: 9
 description: Load when you hold the combat role or are to clear a biter nest (the border, tank_nest, clear_nest, artillery).
 applies: starter-base-60, builder
 ---
@@ -50,10 +50,20 @@ nests and worms (not biters) within 224 tiles with nobody there. For one near ne
   `insert_into` with artillery-shell and a count loads the first ones.
 - A chest of your own keeps the gun firing when the protection falls: then take the inserter's power or the shells away.
 - New ore field: protection first (above), then gun within 224 of it, Auto targeting on (`artillery_auto`), chest fed with 20 shells; the gun picks worms and spawners. `artillery_aim` only for a nest beyond 224. Drills go in when no nest is within 100 of the ore.
+  Shells scarce: Auto targeting off and aim only at what blocks you (next section).
 - Before the first ghost, check that all exist: gun, radar, 20+ lasers (8 per nest side, 4 per other), substations, roboport, 40 shells (or tungsten-plate, explosives, calcite, radar for them). Request what lacks first.
 - Working: nests fall (`look_threats` counts only nests in sight) and the shell chest refills. A silent gun has no nest in range or no shell.
 - Then queue artillery-shell-range-1, artillery-shell-speed-1 and artillery-shell-damage-1 (1000 units, metallurgic among the packs) with spare science packs, or move or add a gun toward the next nests.
 - Clear away what is no longer needed: take back the gun, chest, inserter and lasers that guard nothing now (owner).
+
+## Big worms guarding a field
+- A big or behemoth worm alone is no reason to wait for shells: `laser_strike` with `dry_run` true first. It reaches 38
+  tiles and a laser 24, so it shoots back, but robots set the block down and 8 powered lasers at laser damage 6 kill a big
+  worm in about 4 s (computed; not tried on a worm without spawners). A behemoth cuts 80 % of laser: artillery.
+- By hand: one artillery-shell kills a big worm (1683 after resistances, 1500 health), a behemoth takes 2. So 4 shells
+  for 4 big worms: ask for the worms plus 3 spare, not a full load. `artillery_aim` with `shots` 1 at each (`shots` 0 fires
+  3), then `look_threats`. It reaches 560 tiles, the gun by itself 224.
+- Before a scarce load arrives: `artillery_auto` `on` false, or the gun spends it on nearer nests.
 
 ## The kit for `tank_nest`
 Counted by spawners and worms together. `dry_run` names what is lacking.

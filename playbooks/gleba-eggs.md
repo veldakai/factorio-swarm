@@ -1,6 +1,6 @@
 ---
 name: gleba-eggs
-version: 5
+version: 6
 description: "Load on Gleba before any work on pentapod eggs: the seed, the egg hold, restarting from one egg, blackout restart, fuel and egg sink, egg requests, hatching."
 applies: starter-base-60, builder
 ---
@@ -47,7 +47,19 @@ A dead stomper leaves a shell (small-stomper-shell, medium-stomper-shell,
 big-stomper-shell) that does not decay. `mine` it: stone, spoilage and, about every second
 time, a half-spoiled pentapod-egg: leave it if home is over 6 min away. No egg left:
 chamber ready first, then `look_around` where stompers died (`find_on_map` lists only our
-things). Try shells before any raft and before asking the team.
+things). About
+every second shell gives one; a lone small raft is the sure source (below).
+
+## No egg left: sources in this order
+Ready the chamber first (a biochamber, water, 30 nutrients). Keeping the seed afterwards: "Keep the seed".
+1. A lone small egg raft (gleba-spawner-small): 1 to 3 eggs. Check with `look_threats` before any shot: no strafer,
+   stomper or other raft within 100 tiles. `clear_nest` with `dry_run` true gives the turret creep (4 gun-turret; it does
+   not clear it itself). One loaded gun-turret within 18 kills the raft in about 5 s. Wait 50 s, its 5 small premature
+   wrigglers die alone; then walk over the drop to pick it up.
+2. Old stomper shells still standing (above).
+3. A spare biochamber in a recycler: the egg comes back 1 time in 4, one at a time, never the last. The recycler is
+   made on Fulgora only.
+Not a big raft, not another planet's eggs (they spoil in 15 min on the way). Biochambers, water and nutrients make no egg.
 
 ## Restart after a blackout (untried)
 In this order, each step read before the next:

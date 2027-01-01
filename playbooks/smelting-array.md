@@ -1,6 +1,6 @@
 ---
 name: smelting-array
-version: 7
+version: 8
 description: "The owner's standard smelting array: one module of 48 stone furnaces fed with ore and coal by belt, copied southwards. Load when plates are to be made in quantity."
 applies: starter-base-60, builder
 ---
@@ -85,3 +85,13 @@ Give each burner inserter 2 coal once; after that it feeds itself.
 - After building: `look_at` the first and the last furnace of both rows (working), and the feed belt: ore on one lane, coal on the other.
   Ore on both lanes stops the coal: check that the feed belt starts a tile before the ore joins it.
 - The plate belt leads on to where plates are used; until then it ends in a chest with an inserter.
+
+## Nauvis ore out of reach: import
+- Ship by weight, one rocket each: steel-plate 400 (= 2000 iron plates, best), iron-plate 1000, processing-unit 300 and
+  low-density-structure 200 (rocket parts). Never gears for science: they cannot become plates, and recycling gives back
+  a quarter.
+- `ship_request` with `from` and a count in multiples of a rocket, `silo_auto` on there, `platform_go`; down by one
+  standing `pad_request`. Steel goes straight to rails and furnaces: smelt none from imported iron.
+- Later option (untested): an iron platform parked over Nauvis. Only chunks come there, so no guns; use
+  metallic-asteroid-crushing (20 iron-ore a chunk; the advanced recipe gives 10). Two collectors caught 3 metallic chunks
+  a minute, about 86 ore; throw carbonic and oxide chunks overboard.
