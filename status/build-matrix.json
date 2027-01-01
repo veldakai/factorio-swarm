@@ -5610,9 +5610,11 @@
         {
           "id": "effort-setting",
           "title": "The agents' thinking effort is a setting that can be changed while the game runs",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "fixing: effort must follow the current task, not message count"
+          "note": "fixing: effort must follow the current task, not message count",
+          "loadable": true,
+          "loadableAt": "d2170510ac65dba9a4938a887f42dbc613737453"
         }
       ]
     },
