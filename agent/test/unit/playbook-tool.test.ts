@@ -55,6 +55,7 @@ test('the planet line names base and ground together, or the one not loaded', ()
   assert.equal(planetBookLine('gleba', real), 'Playbooks gleba-base and gleba-ground are there: open_playbook them first');
   assert.equal(planetBookLine('gleba', { ...real, loaded: () => ['gleba-base'] }), 'Playbook gleba-ground is there: open_playbook first');
   assert.ok(fs.readFileSync(new URL('../../../playbooks/gleba-ground.md', import.meta.url), 'utf8').length < 2500);
+  assert.equal(planetBookLine('aquilo', real), 'Playbook aquilo-base is there: open_playbook first');
 });
 
 test('it is the last default tool, and the loop does not cut a long playbook', async () => {

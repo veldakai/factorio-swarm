@@ -1,7 +1,7 @@
 ---
 name: road-to-the-edge
-version: 14
-description: "Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute."
+version: 15
+description: "Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, the numbers of a starter base that makes 60 red and 60 green science a minute, and the last stretch: technologies to the edge and the ship that got there."
 applies: electric-start-1, starter-base-60, builder
 ---
 # Road to the edge
@@ -68,3 +68,42 @@ Order that works: power with a coal feed, iron smelting, copper smelting, gears 
 
 A belt with gears on one lane and copper plates on the other passes the row; each machine has one inserter in from
 that belt and one out to a pack belt that ends at the labs. Labs pass packs on by inserters from lab to lab.
+
+## The last stretch
+| Technology, in order | Units | Needs |
+|-|-|-|
+| rocket-turret | 1000 | carbon-fiber (Gleba), rocketry, stronger-explosives-2; military and agricultural packs |
+| advanced-asteroid-processing | 2000 | purple, yellow, space and agricultural packs |
+| planet-discovery-aquilo | 3000 | the two above, asteroid-reprocessing, heating-tower; metallurgic, agricultural and electromagnetic packs |
+| lithium-processing, cryogenic-plant, cryogenic-science-pack | by doing | on Aquilo (aquilo-base) |
+| quantum-processor | 500 | cryogenic packs |
+| railgun, fusion-reactor | 2000 each | every planet's pack |
+| stellar-discovery-solar-system-edge | 1000 | both of the above |
+
+Promethium is not needed. About 5500 cryogenic packs; the limit is shipping packs, not labs.
+Then one ship flies Aquilo to the edge (100000 km) and the map is won. Railgun turrets are made
+only in a cryogenic-plant on Aquilo: the ship flies there without them.
+
+The one hull that reached the edge (an earlier campaign on 2.1.25, never built by us, no ready
+layout; re-check every number):
+
+| Part | Count |
+|-|-|
+| space-platform-foundation (plus 150 spare aboard) | about 1400 |
+| railgun-turret, front-most, nothing ahead of them | 2 |
+| rocket-turret (behind them, both sides) | 6 |
+| gun-turret (behind the rocket turrets and on the flank) | 12 |
+| cargo-bay (all inside turret cover) | 12 |
+| storage-tank (5 fuel, 5 oxidizer, 1 water) | 11 |
+| thruster, nuclear-reactor, heat-exchanger, steam-turbine | 1, 1, 1, 2 |
+| chemical-plant (advanced fuel, advanced oxidizer, ice-melting) | 3 |
+| assembling-machine-3 (2 railgun-ammo, 1 rocket) | 3 |
+| solar-panel, accumulator (cold start) | 8, 10 |
+| asteroid-collector, crusher | 0, all ingredients carried |
+
+- Carried at departure: rocket about 3000, railgun-ammo 900 or more, firearm-magazine
+  (uranium) 1300, ice 2000 to 3000, uranium-fuel-cell 30, calcite 200, repair-pack 300. Used
+  on the leg: about 1550 rockets, 540 railgun rounds, 730 magazines.
+- Targets, on every turret, ignoring the rest: guns medium and small, rocket turrets big only,
+  railguns huge and big. A turret rebuilt from a ghost has none.
+- Fly it first on a lab copy; the earlier ships were lost for lack of supply.
