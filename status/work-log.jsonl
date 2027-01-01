@@ -2583,3 +2583,11 @@
 {"at":"2027-01-01T18:00:38.336Z","item":"skills-layout","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"loader finds playbooks in sub-folders"}
 {"at":"2027-01-01T18:03:18.061Z","item":"skills-layout","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of skill-step1 (21163339)"}
 {"at":"2027-01-01T18:05:59.580Z","item":"skills-content","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of nauvis-a and nauvis-b (recorded late)"}
+{"at":"2027-01-01T18:06:48.569Z","item":"skills-content","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"planet playbooks content clean-up from audit"}
+{"at":"2027-01-01T18:06:52.974Z","item":"skills-content","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"part space: apply content audit to ship playbooks, road-to-the-edge, steam engine recipe"}
+{"at":"2027-01-01T18:07:02.401Z","item":"skills-content","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"correcting six playbook lines"}
+{"at":"2027-01-01T18:07:14.926Z","item":"skills-layout","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix: eval ab refuses charters with own playbooks; correct precedence texts"}
+{"at":"2027-01-01T18:15:15.815Z","item":"skills-content","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing planets part c20f7ed8: accept with fixes"}
+{"at":"2027-01-01T18:15:55.882Z","item":"skills-content","phase":"review"}
+{"at":"2027-01-01T18:16:43.646Z","item":"skills-content","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"applying space review findings 1-5 to three playbooks"}
+{"at":"2027-01-01T18:17:02.481Z","item":"skills-content","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"planet playbooks: six review findings"}

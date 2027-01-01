@@ -5390,11 +5390,11 @@
         {
           "id": "freshness-read",
           "title": "Agents read freshness and time to spoil of items in a chest, machine or belt they look at; inserters get spoil priority",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "playbook lines: fresh/spoiled priority and check_freshness before shipping",
           "loadable": true,
-          "loadableAt": "19e54bcefe6839aa9f60d4ce4e48d87780b28c2c"
+          "loadableAt": "8448786ee24a6c6eff475ed6c8e1f3a3996ccb60"
         },
         {
           "id": "ship-stalled",
@@ -5408,25 +5408,29 @@
         {
           "id": "area-status",
           "title": "One look tells which machines in an area stand still and why (recyclers, biochambers, drills, frozen)",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "say uncharted chunks; register area_status in GOES_ON, KEEPS_CUT, LOOKS"
+          "note": "say uncharted chunks; register area_status in GOES_ON, KEEPS_CUT, LOOKS",
+          "loadable": true,
+          "loadableAt": "8448786ee24a6c6eff475ed6c8e1f3a3996ccb60"
         },
         {
           "id": "tool-answers-2",
           "title": "Tool answers from the play study: nests listed, ships listed, finish_task survives a bracket",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "review fixes: map around ship list, artillery citation, ship state wording, doc",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "8448786ee24a6c6eff475ed6c8e1f3a3996ccb60"
         },
         {
           "id": "build-refusal-place",
           "title": "A refused build names a place that would work",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "four review findings: verified shift advice, zoom check, long-belt wording",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "8448786ee24a6c6eff475ed6c8e1f3a3996ccb60"
         }
       ]
     },
@@ -5572,14 +5576,14 @@
           "title": "Playbooks loaded by planet, stage and role: small core, planet book by code, index, the rest on demand",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "review of skill-step1 (21163339)"
+          "note": "fix: eval ab refuses charters with own playbooks; correct precedence texts"
         },
         {
           "id": "skills-content",
           "title": "Playbook content audit applied: wrong lines fixed, dead and duplicate lines cut",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "review of nauvis-a and nauvis-b (recorded late)"
+          "note": "planet playbooks: six review findings"
         }
       ]
     },
