@@ -5393,6 +5393,20 @@
           "state": "doing",
           "changed": "2027-01-01",
           "note": "check_freshness: a read that walks to distant belts"
+        },
+        {
+          "id": "ship-stalled",
+          "title": "The captain hears when a ship stands still: which wait is unmet and since when",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "stall rule for a ship waiting at a stop"
+        },
+        {
+          "id": "area-status",
+          "title": "One look tells which machines in an area stand still and why (recyclers, biochambers, drills, frozen)",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "area_status sense and tool"
         }
       ]
     },
@@ -5505,6 +5519,27 @@
           "note": "nauvis: defence, labs and pumpjack lines",
           "loadable": true,
           "loadableAt": "4446e1480a29590b0f433f8b1b8a1c61cb1a8bbb"
+        },
+        {
+          "id": "layout-validator",
+          "title": "Every layout is checked offline before a click: overlap, recipes, power and rod cover, slots, materials",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "offline layout validator and its test"
+        },
+        {
+          "id": "uranium-and-foundries",
+          "title": "Playbooks for uranium mining and for Nauvis iron through foundries with productivity",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "playbooks: Nauvis foundry metal and uranium"
+        },
+        {
+          "id": "carbon-fiber-cell",
+          "title": "Gleba carbon fiber cell: layout and playbook lines",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "layout and playbook for a Gleba carbon-fiber cell"
         }
       ]
     },
@@ -5982,9 +6017,18 @@
         {
           "id": "order-park",
           "title": "An order blocked three times for the same thing rests until somebody names it",
+          "state": "done",
+          "changed": "2027-01-01",
+          "note": "timed retry for parked orders, lead message wakes them",
+          "loadable": true,
+          "loadableAt": "c20cf1f7f7a34c625bc5ad6c741798ba0f5dd8de"
+        },
+        {
+          "id": "side-turn-words",
+          "title": "Side work beside a waiting order no longer makes agents report the order as out of reach",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "timed retry for parked orders, lead message wakes them"
+          "note": "reword side-turn prompt so it is not a limit on the order"
         }
       ]
     },

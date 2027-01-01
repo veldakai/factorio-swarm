@@ -2550,3 +2550,9 @@
 {"at":"2027-01-01T16:20:49.110Z","item":"order-park","phase":"review"}
 {"at":"2027-01-01T16:33:58.422Z","item":"freshness-read","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"check_freshness: a read that walks to distant belts"}
 {"at":"2027-01-01T16:36:26.236Z","item":"order-park","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"timed retry for parked orders, lead message wakes them"}
+{"at":"2027-01-01T16:55:22.075Z","item":"area-status","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"area_status sense and tool"}
+{"at":"2027-01-01T16:55:23.163Z","item":"carbon-fiber-cell","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"layout and playbook for a Gleba carbon-fiber cell"}
+{"at":"2027-01-01T16:55:26.602Z","item":"uranium-and-foundries","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"playbooks: Nauvis foundry metal and uranium"}
+{"at":"2027-01-01T16:55:28.575Z","item":"layout-validator","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"offline layout validator and its test"}
+{"at":"2027-01-01T16:55:47.845Z","item":"ship-stalled","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"stall rule for a ship waiting at a stop"}
+{"at":"2027-01-01T16:57:01.383Z","item":"side-turn-words","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"reword side-turn prompt so it is not a limit on the order"}
