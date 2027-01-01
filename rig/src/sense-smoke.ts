@@ -84,6 +84,7 @@ import { readStrikeDim } from './in-sight.ts';
 import { readStrikeNear, readStrikeNow, readStrikePower, readStrikeSite } from './routines/laser-strike.ts';
 import { readGhostsIn, readHeld } from './routines/remove-ghosts.ts';
 import * as go from './routines/platform-go.ts';
+import { readPadAsks as readShipPadAsks } from './routines/ship-ledger.ts';
 import { readPlanets, readSilos, readTrip, readWorn } from './routines/passenger.ts';
 import * as platformLook from './routines/platform-look.ts';
 import { parkedNear, peopleNear, readTrunk, readVehicle, touched } from './drive.ts';
@@ -387,6 +388,7 @@ export const READS: SenseRead[] = [
   read('routines/platform-go.ts', 'readAsked', (s) => go.readAsked(hands(s)), () => 'only with the hub window open'),
   read('routines/platform-go.ts', 'readBelow', (s) => go.readBelow(hands(s)), () => 'only with the hub window open'),
   read('routines/ship-groups.ts', 'readGroups', (s) => readGroups(hands(s)), () => 'only with the hub window open'),
+  read('routines/ship-ledger.ts', 'readPadAsks', (s) => readShipPadAsks(hands(s)), () => 'only with the remote view on an own platform over a planet'),
   read('routines/platform-go.ts', 'readHover', (s) => go.readHover(hands(s)), () => 'only with the cursor on a thruster, tank or turret'),
   read('routines/passenger.ts', 'readTrip', (s) => readTrip(hands(s))),
   read('routines/passenger.ts', 'readWorn', (s) => readWorn(hands(s))),
