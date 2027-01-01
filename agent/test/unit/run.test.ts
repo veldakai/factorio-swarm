@@ -369,3 +369,15 @@ test('every task says where the agent stands, with the planet', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the tool texts name the items the team has asked tools for', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    const board = new Board(path.join(dir, 'board'), { now: () => 1e9 });
+    await executeRun(args, { ...deps(dir, new ScriptedModel([say('all done')])).d, board });
+    const unnamed = ['foundry', 'substation', 'chemical-plant', 'flamethrower-turret', 'heat-exchanger', 'artificial-soil', 'overgrowth-soil'].filter((item) => !board.toolFor(item));
+    assert.deepEqual(unnamed, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

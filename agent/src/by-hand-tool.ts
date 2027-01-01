@@ -64,7 +64,7 @@ const FEED_WAITS = new Set(['no_fuel', 'no_ingredients', 'item_ingredient_shorta
 
 export const byHandTool = (read: typeof readByHand = readByHand, back: typeof feedBack = feedBack, find: typeof readStops = readStops): Tool => ({
   name: 'look_by_hand',
-  description: `Audit an area for machines that still need hands: inputs, fuel, ammunition and output not moved automatically. Use it after building a block and before reporting it done. radius up to 200 tiles round x, y; radius 0 = the whole base you know (may be cut short on a big base: use 60). Rows are worst first with position and missing link; "Stopped:" rows are shared causes, fix those first. Power and most fluid faults are not checked (area_status shows them). Charted land only.`,
+  description: `Audit an area for machines that still need hands: inputs, fuel, ammunition and output not moved automatically. Use it after building a block and before reporting it done. radius up to 200 tiles round x, y; radius 0 = the whole base you know (may be cut short on a big base: use 60). Rows are worst first with position and missing link; "Stopped:" rows are shared causes, fix those first. Power is not checked, of fluids only that a boiler, heat exchanger, turbine or machine has none (area_status shows more). Charted land only.`,
   input_schema: { type: 'object', properties: {
     x: { type: 'number', description: 'Centre of the area.' }, y: { type: 'number', description: 'Centre of the area.' },
     radius: { type: 'number', description: `Tiles round the centre, at most ${MAX_RADIUS}; 0 for the whole base you know.` },
