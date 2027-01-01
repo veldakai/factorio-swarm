@@ -5363,9 +5363,11 @@
         {
           "id": "plan-once",
           "title": "platform_go sends only the differences of a flight plan and treats a loading rocket as set, not failed",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "keep launch records when a rocket blocks departure"
+          "note": "keep launch records when a rocket blocks departure",
+          "loadable": true,
+          "loadableAt": "304d4dfa8f58b7e51cf0b44ae5930fb8738eb2c4"
         },
         {
           "id": "wait-for-event",
@@ -5458,6 +5460,20 @@
           "state": "doing",
           "changed": "2027-01-01",
           "note": "gleba-eggs: fresh shell eggs, pack timing, rocket-fuel feed, wire end"
+        },
+        {
+          "id": "aquilo-ship",
+          "title": "A ship layout that can fly to Aquilo: rocket turrets with target lists, fuel and ammunition made aboard, gates",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "aquilo-ship layout from the flown old design"
+        },
+        {
+          "id": "fulgora-surplus",
+          "title": "Fulgora surplus is destroyed by a wired recycler pair; the scrap layout has no belt that can lock",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "lab proof of wired destroyer pair, then scrap layout"
         }
       ]
     },

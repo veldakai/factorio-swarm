@@ -2524,3 +2524,5 @@
 {"at":"2027-01-01T13:30:18.675Z","item":"playbooks-from-study","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"gleba-eggs: fresh shell eggs, pack timing, rocket-fuel feed, wire end"}
 {"at":"2027-01-01T13:36:02.696Z","item":"effort-on-dashboard","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-6","note":"effort on model spans, metrics and dashboards"}
 {"at":"2027-01-01T13:39:32.038Z","item":"effort-setting","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"effort settings file for game agents' models"}
+{"at":"2027-01-01T13:42:02.415Z","item":"fulgora-surplus","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"lab proof of wired destroyer pair, then scrap layout"}
+{"at":"2027-01-01T13:44:18.193Z","item":"aquilo-ship","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"aquilo-ship layout from the flown old design"}
