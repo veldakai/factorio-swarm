@@ -177,7 +177,7 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 | stomper | 3500 / 8000 | -2, then half | 20 % |
 | nest (gleba-spawner) | 500 | -2, then 85 % | full |
 
-- Electric, blast, fire, poison: full; rafts: fire 40 %, blast 85 %. Best: tesla-, rocket-turret (guide): ask. No laser-turret, except over eggs. Strafers (range 25) outrange gun-turret (18): carry repair-pack.
+- Electric, blast, fire, poison: full; rafts: fire 40 %, blast 85 %. Best: tesla-, rocket-turret (guide): ask. No laser-turret, except over eggs. Strafers (medium 28) outrange gun-turret (18): tesla-turret (30), artillery.
 - Spores: 15 a tree, 4/min a tower, none from machines; at a nest (`look_threats`): artillery, or no seeds. 12 gun-turret: 2 at E, 10 round cell, power (untried).
 ## When it stands
 | You see | It is | Do |
