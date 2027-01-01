@@ -38,7 +38,7 @@ export type Order = { id: string; at: number; text: string };
 /** What humans want first. at: when it was ordered. ordered: whatever any open order names, also an older one. */
 export type Wished = { names: string[]; at: number; ordered: string[] };
 /** The first technology of the queue: since when, and who put it there (absent: by hand or by the queue itself). */
-export type First = { name: string; at: number; by?: 'duty' | 'order' | 'own'; /** Nobody noted who put it there: the one that was first before. It may be done, or still queue behind. */ after?: string };
+export type First = { name: string; at: number; by?: 'duty' | 'order' | 'own'; /** Packs start_research found on a fresh look while the team's store reading held none: the duty counts them too. */ found?: Packs; /** Nobody noted who put it there: the one that was first before. It may be done, or still queue behind. */ after?: string };
 
 export const short = (p: string): string => p.replace(/-science-pack$/, '');
 const packsOf = (t: Tech) => Object.entries(t.packs);
@@ -250,13 +250,25 @@ export function withResearchWish(reg: ToolRegistry, o: WishOptions): ToolRegistr
     // The duty's rule: none in store and hardly any made is at 0. Of a pack whose store is not known, what was seen counts. No production known: nothing does.
     const store = (await o.store?.().catch(() => undefined)) ?? {};
     // A pack a lab holds is not at 0, whatever the robots' store says of it (labSupply for no packs reads only the record of labs, no screen).
-    const inLabs = Object.values(store).includes(0) ? (await (h.looks as Pick<Looks, 'labSupply'> | undefined)?.labSupply?.([]).catch(() => undefined))?.inLabs ?? [] : [];
-    const zeros = (t: Tech): Packs => Object.fromEntries(Object.keys(t.packs).map((p) => [p, inLabs.includes(p) ? Math.max(1, supply?.stock[p] ?? 0) : store[p] ?? supply?.stock[p] ?? 0]));
+    const labsOf = async (packs: string[]) => (h.looks as Pick<Looks, 'labSupply'> | undefined)?.labSupply?.(packs).catch(() => undefined);
+    const inLabs = Object.values(store).includes(0) ? (await labsOf([]))?.inLabs ?? [] : [];
+    const found: Packs = {};
+    const zeros = (t: Tech): Packs => Object.fromEntries(Object.keys(t.packs).map((p) => [p, inLabs.includes(p) ? Math.max(1, supply?.stock[p] ?? 0) : found[p] ?? store[p] ?? supply?.stock[p] ?? 0]));
     const atZero = (n: string): string[] => {
       const x = view?.available.find((a) => a.name === n);
       return x && supply && Object.keys(supply.made).length ? dry(Object.keys(x.packs), supply.made, zeros(x), noneLimit(x, labs)) : [];
     };
     const wishes = want.names, asked = names.filter((n) => mine.includes(n) || wishes.includes(n)), others = names.filter((n) => !asked.includes(n));
+    // The store's reading may be minutes old, from before packs landed: before a wish is put back for an empty store, the
+    // robots' store (the landing pad is in it) is looked at again, with the map open, and the chests seen.
+    const lacking = input.first ? [...new Set([...asked, ...wishes].flatMap(atZero))] : [];
+    if (lacking.length) {
+      const now = await labsOf(lacking);
+      for (const p of lacking) if ((now?.stock?.[p] ?? 0) > 0) found[p] = now!.stock[p]!;
+    }
+    // Packs in store are at hand also for the lines below, not only those seen in labs, on belts and in chests.
+    const have: Supply | undefined = supply && { made: supply.made, stock: { ...supply.stock } };
+    for (const [p, n] of [...Object.entries(store), ...Object.entries(found)]) if (have) have.stock[p] = Math.max(have.stock[p] ?? 0, n);
     // a wish whose pack is at 0 is kept, but goes behind what was chosen
     const wanted = asked.filter((n) => !atZero(n).length), held = asked.filter((n) => atZero(n).length);
     // what a human ordered comes before this agent's own choice, also within the call
@@ -265,24 +277,24 @@ export function withResearchWish(reg: ToolRegistry, o: WishOptions): ToolRegistr
     const { packs = {}, ...out } = r, queue = r.queue ?? [], at = (o.now ?? Date.now)();
     const head = queue[0], put = head && (names.includes(head) || head in packs) && (input.first || !r.already?.includes(head)) ? head : undefined;
     const got = order && input.first ? queue.filter((n) => mine.includes(n) || (!others.length && n in packs)) : [];
-    if (put || got.length) await o.note(put ? { name: put, at, by: mine.length && !others.includes(put) ? 'order' : 'own' } : undefined, order && got.length ? { names: got, by: o.agent, at, order: order.id } : undefined).catch(() => {});
+    if (put || got.length) await o.note(put ? { name: put, at, by: mine.length && !others.includes(put) ? 'order' : 'own', ...(Object.keys(found).length ? { found } : {}) } : undefined, order && got.length ? { names: got, by: o.agent, at, order: order.id } : undefined).catch(() => {});
     const said: string[] = [];
     const ahead = after.filter((n) => queue.includes(n) && names.some((x) => queue.indexOf(x) > queue.indexOf(n)));
     if (ahead.length) said.push(`${ahead.join(', ')} stays ahead: a human ordered it.`);
     const kept = [...new Set([...held, ...(input.first ? wishes.filter((n) => !names.includes(n) && atZero(n).length) : [])])];
     for (const n of kept) said.push(`${n} is a wish that is kept, not put first while there are no ${atZero(n).map(short).join(' or ')} science packs; it comes back to first place when they are there.`);
     // refused: name one that can run
-    if ((r.ok === false || ahead.length) && view && supply) {
+    if ((r.ok === false || ahead.length) && view && have) {
       const open = view.available.filter((x) => r.ok !== false || !names.includes(x.name));
-      const can = standIn({ view: { available: open, queue }, current: '', supply, store: Object.assign({}, ...open.map(zeros)), now: 0, ...(labs ? { labs } : {}), queueMax: Infinity, ...(o.endless ? { endless: o.endless } : {}) });
+      const can = standIn({ view: { available: open, queue }, current: '', supply: have, store: Object.assign({}, ...open.map(zeros)), now: 0, ...(labs ? { labs } : {}), queueMax: Infinity, ...(o.endless ? { endless: o.endless } : {}) });
       if (can) said.push(`${can.name} can run now.`);
     }
-    const first = names.find((n) => queue.includes(n) && packs[n] && supply && shortOf(packs[n]!, supply, labs).length);
-    if (first && supply) {
+    const first = names.find((n) => queue.includes(n) && packs[n] && have && shortOf(packs[n]!, have, labs).length);
+    if (first && have) {
       const cur = r.current?.name, runs = view?.available.find((x) => x.name === cur);
-      const stands = !cur || cur === first || (!!runs && shortOf(Object.keys(runs.packs), supply, labs).length > 0); // the current one waits for packs too
-      const next = view && cur && stands ? standIn({ view: { available: view.available, queue }, current: cur, supply, now: 0, ...(labs ? { labs } : {}), wishes, queueMax: o.queueMax, keep: want.ordered, ...(o.endless ? { endless: o.endless } : {}) }) : undefined;
-      said.push(lackLine(first, packs[first]!, supply, { ...(labs ? { labs } : {}), ...(stands ? {} : { current: cur }), ...(next && next.name !== first ? { next: next.name } : {}) })!);
+      const stands = !cur || cur === first || (!!runs && shortOf(Object.keys(runs.packs), have, labs).length > 0); // the current one waits for packs too
+      const next = view && cur && stands ? standIn({ view: { available: view.available, queue }, current: cur, supply: have, now: 0, ...(labs ? { labs } : {}), wishes, queueMax: o.queueMax, keep: want.ordered, ...(o.endless ? { endless: o.endless } : {}) }) : undefined;
+      said.push(lackLine(first, packs[first]!, have, { ...(labs ? { labs } : {}), ...(stands ? {} : { current: cur }), ...(next && next.name !== first ? { next: next.name } : {}) })!);
     }
     return { ...out, ...(said.length ? { note: said.join(' ') } : {}) } as ToolResult;
   };

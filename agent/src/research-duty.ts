@@ -40,6 +40,8 @@ export const STAND_MS = LOOK_MS + 60_000;
 export const FINISHED_MS = 15 * 60_000;
 /** A pack with an empty store that was found to be made (belt-fed) is not asked about again by the team for this long. */
 export const NOT_DRY_MS = 30 * 60_000;
+/** Packs a start_research found (First.found) count this long: by then the team has read the store again. */
+export const FOUND_MS = 10 * 60_000;
 /** While nothing changes, the goal is read from the board at most this often. */
 export const GOAL_MS = 60_000;
 /** A technology name the screen's search did not find is not tried again for this long, by anybody. */
@@ -264,15 +266,21 @@ export function researchDuty(o: DutyOptions) {
     if (now() - goalAt >= GOAL_MS) { goal = await o.goal?.(); goalAt = now(); }
     return goal;
   };
+  /** Packs found in store after the team's last reading of it, by the start_research that put the first one first. */
+  const found = async (): Promise<Record<string, number>> => {
+    const f = await record((r) => r.first);
+    return f?.found && now() - f.at < FOUND_MS ? f.found : {};
+  };
   /** The packs to be had besides those made: what was seen lying (stock), and what stands in store. */
   const stockNow = async (): Promise<Record<string, number>> => {
     const all = { ...(await o.stock?.()) };
-    for (const [p, n] of Object.entries((await o.store?.().catch(() => undefined)) ?? {})) all[p] = Math.max(all[p] ?? 0, n);
+    for (const [p, n] of [...Object.entries((await o.store?.().catch(() => undefined)) ?? {}), ...Object.entries(await found())]) all[p] = Math.max(all[p] ?? 0, n);
     return all;
   };
   /** The store's counts, without a 0 for a pack a lab holds: it is not at 0 (as research-order.ts does). */
   const storeNow = async (): Promise<Record<string, number>> => {
-    const store = (await o.store?.().catch(() => undefined)) ?? {};
+    const store = { ...((await o.store?.().catch(() => undefined)) ?? {}) };
+    for (const [p, n] of Object.entries(await found())) if (store[p] === 0) store[p] = n;
     if (!Object.values(store).includes(0)) return store;
     const labs = Object.values((await record((r) => r.labs)) ?? {});
     return Object.fromEntries(Object.entries(store).filter(([p, n]) => n !== 0 || !labs.some((l) => (l.items[p] ?? 0) > 0)));
