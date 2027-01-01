@@ -1229,7 +1229,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     /** The plan waits for fluids it does not see: true of a look, and of a call that changed nothing. */
     const blind = !wires || !s.stops.some((x) => x.fluid) || (wirable(wires) && !open.length) ? '' : `its plan waits for fuel it does not see, so it may never leave by itself: ${!wires.tanks.length ? 'it has no storage-tank' : open.length ? `the tank at ${open.map(at).join(' and the one at ')} has no wire to the hub` : 'the hub does not send its signals to the plan'}. ${wirable(wires) ? `The same stops with start true ${now.at === null ? 'over the next planet ' : ''}draw the wire again` : `${wires.tanks.length ? 'Wire it to the hub again' : 'Build the tank again with platform_build'}, or go_anyway true with the next planet first sends it off (another planet than ${HOME} only with fluids and vital parts in order)${MAY}`}`;
     const spares = flies ? lowSpares(stock, now.at, !cutOff) : '', first = flies ? firstFlights(stops, ship, s.stops, now.at) : [];
-    const unknown = !first.length ? '' : ship ? `${ship.name} was flown only between ${ship.proven!.join(' and ')}, never to ${first.join(', ')}: the asteroids there may break it` : `no ship was measured on a flight to ${first.join(', ')}: the asteroids there may break it`;
+    const unproven = !!ship && !ship.proven!.length;
+    const unknown = !first.length ? '' : unproven ? `${ship.name} has no proven route yet: no flight of it to ${first.join(', ')} is on record, and the asteroids there may break it` : ship ? `${ship.name} was flown only between ${ship.proven!.join(' and ')}, never to ${first.join(', ')}: the asteroids there may break it` : `no ship was measured on a flight to ${first.join(', ')}: the asteroids there may break it`;
     const anyway = `go_anyway true lets it fly all the same${MAY}`, gambleOnly = `only go_anyway with min_magazines ${LOSE_SHIP} flies all the same, and the ship may be lost${MAY}`;
     /** The plan this order finds: after a stopped call the one the ship had before that, for what it waited for is not dropped by an order that never came to its end. */
     const had = stood(s, now.at, cut), before: Schedule = { automatic: !!had.ran, current: 1, stops: had.was ?? [], interrupts: 0 };
@@ -1427,7 +1428,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (s.stops.length > 1) taken();
       return;
     }
-    if (unknown && ship && !gamble && !(o.start === false && first.every((p) => s.stops.some((x) => x.planet === p)))) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}; ${gambleOnly}`);
+    if (unknown && ship && !gamble && !(o.start === false && first.every((p) => s.stops.some((x) => x.planet === p)))) refuse(`${unknown}; nothing was changed. Next: ${unproven ? `for its first flight load it in full, then ${gambleOnly}` : `stops among ${ship.proven!.join(', ')}; ${gambleOnly}`}`);
     if (turned) refuse(`${turned}. Nothing was changed`);
     const doneAlready = (): void => {
       const next = s.stops[(i + 1) % s.stops.length].planet;

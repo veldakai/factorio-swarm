@@ -6,12 +6,12 @@ old project's `courier4` design (game 2.1.25) without its 22 medium poles.
 
 | Part | What it has |
 |---|---|
-| Size | 736 tiles, x -14..17, collectors at the front, one thruster at the back |
+| Size | 808 tiles, x -14..17, collectors at the front, one thruster at the back |
 | Turrets | 6 rocket turrets in front (both sides), 14 gun turrets in front and on both flanks |
 | Made aboard | thruster fuel and oxidizer (basic recipes), water, iron ore, iron plates, magazines, rockets |
 | Carried | explosives (1 a rocket); nothing else the guns need |
 | Tanks | 2 a fluid (50k each), with 3 pumps in front of the thruster |
-| Power | 12 solar panels. Aquilo gives 60 % against Nauvis 300 %: expect low power there, so leave with the ammo aboard |
+| Power | 20 solar panels. Aquilo gives 60 % against Nauvis 300 %: expect low power there, so leave with the ammo aboard |
 
 ## What the old design did (old project, 2.1.25, not re-measured)
 
@@ -28,7 +28,7 @@ processing and basic fuel are kept because they are what flew. Advanced processi
 
 1. **Wires** (`wires` in the file, tool `wire`, `platform` set), in the order of the file. They hold back the
    collectors and crushers so that chunks, ore and plates do not fill the hub, and stop ammo making at
-   1000 magazines in the hub and 3000 rockets.
+   1000 magazines in the hub and 1500 rockets.
 2. **Turret targets** (`turret_targets` in the file), each with "ignore unprioritised". Never change them in flight.
 
 | Turret | Targets |
@@ -44,11 +44,13 @@ The magazine wire stops the assembler at 1000 in the hub, below the 1500 to leav
 
 | What | At least | Gate in `platform_go` |
 |---|---|---|
-| rockets in the hub | 2200 | `min_rockets` of the call; the layout holds no such field |
+| rockets in the hub | 1500 | `min_rockets` of the call; the layout holds no such field |
 | firearm magazines | 1500 | `depart` |
 | thruster fuel, oxidizer | 45000 each | `depart_fluid` |
 | rocket turrets standing, with targets | 6 | not gated: look |
 | ice | 50 | not gated |
+
+Do not wait in Aquilo orbit: a round trip used 1000 to 1100 rockets, with 5 minutes there up to 2200.
 
 The way home alone took 430 to 600 rockets, 400 to 500 magazines and 17 to 26k of each fluid; Aquilo cannot rearm it.
 With `proven` empty, `platform_go` refuses every flight to a planet it does not stand at, also to Nauvis or
@@ -58,17 +60,20 @@ Vulcanus; only `go_anyway` with `min_magazines` 1 flies, and that drops the maga
 
 | Cargo | Count | Rockets |
 |---|---|---|
-| space-platform-foundation (626) and 100 spare | 726 | 15 |
+| space-platform-foundation (698) and 100 spare | 798 | 16 |
 | rocket-turret | 6 (2 spare) | 1 |
 | other parts of the layout, mixed | see `parts` | about 4 |
 | firearm-magazine | 1500 | 15 |
-| explosives, for 2200 rockets | 2200 | 5 |
-| iron-plate, for those rockets (the ship makes some itself) | up to 4400 | 5 |
+| explosives, for 1500 rockets | 1500 | 3 |
+| iron-plate, for those rockets (the ship makes some itself) | up to 3000 | 3 |
 
-Weights: `rocket-turret` 100 kg, `firearm-magazine` 10 kg, `explosives` 2 kg, `rocket` 40 kg (so 2200
-ready rockets would be 88 rocket launches). `platform_build` asks only for the 500 explosives and 500
-plates in `hub`: send more as the assembler uses them. It makes about 19 rockets a minute, so 2200 take
-about 2 hours. The hub has 59 slots: 2200 rockets take 22, 1500 magazines 15.
+Weights: `rocket-turret` 100 kg, `firearm-magazine` 10 kg, `explosives` 2 kg, `rocket` 40 kg (so 1500
+ready rockets would be 60 rocket launches). `platform_build` asks only for the 200 explosives and 200
+plates in `hub`: send more, a little at a time, as the assembler uses them. It makes about 19 rockets a
+minute, so 1500 take about 80 minutes.
+
+The hub has 59 slots. At the most it holds 58: 15 rockets, 15 magazines, 12 spares, 6 chunks, 4
+explosives, 2 plates, 2 iron ore, 1 carbon, 1 ice. So never send much more than the `hub` amounts at once.
 
 ## What a lab test must show
 

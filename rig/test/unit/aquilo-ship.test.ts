@@ -88,11 +88,34 @@ test('each wire joins things of the plan within 9 tiles, and reaches the hub', (
 /** Recipes of 2.1.28 (data/space-age/prototypes/recipe.lua, data/base/prototypes/recipe.lua): what goes in. */
 const RECIPES: Record<string, string[]> = {
   'carbonic-asteroid-crushing': ['carbonic-asteroid-chunk'], 'oxide-asteroid-crushing': ['oxide-asteroid-chunk'], 'metallic-asteroid-crushing': ['metallic-asteroid-chunk'],
-  'thruster-fuel': ['carbon', 'water'], 'thruster-oxidizer': ['iron-ore', 'water'], 'ice-melting': ['ice'], 'iron-plate': ['iron-ore'],
+  'thruster-fuel': ['carbon', 'water'], 'thruster-oxidizer': ['iron-ore', 'water'], 'ice-melting': ['ice'],
   'firearm-magazine': ['iron-plate'], rocket: ['iron-plate', 'explosives'],
 };
 test('every recipe is one of those checked in the game data', () => {
   assert.deepEqual([...new Set(plan.things.flatMap((t) => t.recipe ?? []))].sort(), Object.keys(RECIPES).sort());
+});
+
+test('only assemblers, chemical plants and crushers have a recipe, and each of them has one', () => {
+  for (const t of plan.things) assert.equal(!!t.recipe, /^(assembling-machine-\d|chemical-plant|crusher)$/.test(t.name), t.name + ' ' + t.x + ',' + t.y);
+});
+
+/** Rockets to leave with: a call argument of platform_go (min_rockets), so it is stated in the doc, not in the file. */
+const MIN_ROCKETS = 1500;
+/** stack_size of 2.1.28 (data/base and data/space-age item.lua). */
+const STACKS: Record<string, number> = {
+  rocket: 100, 'firearm-magazine': 100, explosives: 50, 'iron-plate': 100, 'iron-ore': 50, carbon: 50, ice: 50, 'metallic-asteroid-chunk': 1, 'carbonic-asteroid-chunk': 1, 'oxide-asteroid-chunk': 1,
+  'space-platform-foundation': 100, 'rocket-turret': 10, 'gun-turret': 50, thruster: 10, 'asteroid-collector': 10, 'storage-tank': 50, pipe: 100, 'transport-belt': 100, inserter: 50, 'fast-inserter': 50, 'solar-panel': 50, 'repair-pack': 100,
+};
+const HUB_SLOTS = 59;
+
+test('the rockets and magazines to leave with, the spares and what the wires let pile up fit the hub', () => {
+  // Of each item the most the hub holds: what it is loaded with, or where a wire stops the inserter that fills it.
+  const most: Record<string, number> = { ...ship.hub, rocket: MIN_ROCKETS, 'firearm-magazine': ship.depart! };
+  for (const w of ship.wires) if (w.comparator === '<') most[w.item] = Math.max(most[w.item] ?? 0, w.count);
+  const slots = [...Object.entries(most), ...Object.entries(ship.spares)].reduce((sum, [item, n]) => sum + Math.ceil(n / STACKS[item]), 0);
+  assert.ok(slots <= HUB_SLOTS, slots + ' slots');
+  assert.equal(ship.wires.find((w) => w.item === 'rocket')!.count, MIN_ROCKETS);
+  assert.equal(ship.depart, 1500);
 });
 
 test('the parts list adds up and the loads fit rockets; it is not proven anywhere', () => {
@@ -105,4 +128,5 @@ test('the parts list adds up and the loads fit rockets; it is not proven anywher
   for (const r of list) assert.ok(r.kg <= 1000, JSON.stringify(r));
   assert.deepEqual(counts(list.flatMap((r) => r.cargo.map((c) => ({ item: c.item, count: c.count * r.rockets })))), counts(items));
   assert.deepEqual(ship.proven, []);
+  assert.equal(count['solar-panel'], 20);
 });
