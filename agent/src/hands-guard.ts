@@ -32,6 +32,8 @@ import type { SmelterHands } from '../../rig/src/routines/smelter.ts';
 import type { MineHands } from '../../rig/src/routines/mine.ts';
 import type { FeedHands } from '../../rig/src/routines/coal-feed.ts';
 import { limitChest, type LimitHands, type LimitResult } from '../../rig/src/chest-limit.ts';
+import { setSpoilPriority, type PriorityResult, type SpoilHands } from '../../rig/src/routines/spoil-priority.ts';
+import type { SpoilPriority } from '../../rig/src/spoilage.ts';
 import { wireThings, type WireHands, type WireOptions, type WireResult } from '../../rig/src/routines/wire.ts';
 import { fromHere, type GroundHands } from '../../rig/src/routines/ground-view.ts';
 import { VEHICLES } from '../../rig/src/drive.ts';
@@ -111,7 +113,7 @@ const POLE_CARRIES = new Set(['transport-belt', 'underground-belt', 'splitter', 
 /** Changing acts that only take items: recorded, but not worth a line in chat. */
 const TAKES = new Set(['take_from', 'pick_from_slot']);
 /** Changing acts told in chat only after they worked. */
-const LATE = ['set_limit_on', 'set_filter_on', 'set_wire'];
+const LATE = ['set_limit_on', 'set_filter_on', 'set_spoil_on', 'set_wire'];
 export const MAX_REFUSALS = 40;
 
 const SIZE: Record<string, number> = {
@@ -377,6 +379,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     // The red X of a chest (limitSlots below): a change like the others. No method of the Player, so it is added here.
     const limit = gate('set_limit_on', 'changing')((e: Ent, slots: number | 'none') => limitFromHere(raw as Hands, e, slots));
     const filter = gate('set_filter_on', 'changing')((e: Ent, wish: FilterWish) => filterFromHere(raw as Hands, e, wish));
+    const spoil = gate('set_spoil_on', 'changing')((e: Ent, p: SpoilPriority) => spoilFromHere(raw as Hands, e, p));
     // A wire has two ends: each is judged, and one line and one record name both. The logistic condition has one.
     const wire = async (w: WireOptions) => {
       await flushNotice();
@@ -410,7 +413,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       where: () => { stepped(); return o.own.placesOf(VEHICLES); },
       gone: (name, at) => o.own.carGone(name, at),
     };
-    return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : k === 'limitChest' ? limit : k === 'setItemFilter' ? filter : k === 'wireThings' ? wire : k === 'cars' ? cars : undefined));
+    return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : k === 'limitChest' ? limit : k === 'setItemFilter' ? filter : k === 'spoilPriority' ? spoil : k === 'wireThings' ? wire : k === 'cars' ? cars : undefined));
   };
   const claimOn = async (rects: Rect[]) => { const c = await o.board.check(o.agent, rects, 'build', { probe: true }); return c.ok ? undefined : { owner: c.owner as string | undefined, reason: c.reason }; };
   const removal: Removal = async (e) => {
@@ -456,7 +459,7 @@ export function readOnlyHands(raw: Hands): GuardedHands {
     },
   });
   const looks = raw.looks ? mk(raw.looks, { setRecipe: 'set_recipe', feedLab: 'feed_lab' }) : undefined;
-  return hide(mk(raw, { mine: 'mine', place: 'place', insertInto: 'insert_into', takeFrom: 'take_from', pickFromSlot: 'pick_from_slot', putInSlot: 'put_in_slot', stashInto: 'stash_into', rotateEntity: 'rotate', replaceEntity: 'upgrade', pickUpEntity: 'pick_up_entity', limitChest: 'set_limit_on', setItemFilter: 'set_filter_on', wireThings: 'wire' }, looks)) as unknown as GuardedHands;
+  return hide(mk(raw, { mine: 'mine', place: 'place', insertInto: 'insert_into', takeFrom: 'take_from', pickFromSlot: 'pick_from_slot', putInSlot: 'put_in_slot', stashInto: 'stash_into', rotateEntity: 'rotate', replaceEntity: 'upgrade', pickUpEntity: 'pick_up_entity', limitChest: 'set_limit_on', setItemFilter: 'set_filter_on', spoilPriority: 'set_spoil_on', wireThings: 'wire' }, looks)) as unknown as GuardedHands;
 }
 
 /** Whose a parked car is and where it was left (drive_to). */
@@ -486,6 +489,11 @@ export function filterItems(h: Hands, e: { name: string; position: Pos }, wish: 
   const own = (h as any).setItemFilter as ((e: unknown, wish: unknown) => Promise<FilterResult>) | undefined;
   return own ? own(e, wish) : filterFromHere(h, e, wish);
 }
+/** set_spoil_priority: as limitSlots below. */
+export function spoilPriority(h: Hands, e: { name: string; position: Pos }, wish: SpoilPriority): Promise<PriorityResult> {
+  const own = (h as any).spoilPriority as ((e: unknown, wish: unknown) => Promise<PriorityResult>) | undefined;
+  return own ? own(e, wish) : spoilFromHere(h, e, wish);
+}
 /** wire: as limitSlots below; a dry run changes nothing and is not gated. */
 export function wireHands(h: Hands, o: WireOptions): Promise<WireResult> {
   const own = (h as any).wireThings as ((o: WireOptions) => Promise<WireResult>) | undefined;
@@ -499,6 +507,7 @@ export function limitSlots(h: Hands, e: { name: string; position: Pos }, slots: 
 /** In reach by hand, else from the map (ground-view.ts). */
 const wireFromHere = (h: Hands, o: WireOptions): Promise<WireResult> => wireThings(buildHands(h) as unknown as WireHands, h.looks, o);
 const filterFromHere = (h: Hands, e: Ent, wish: FilterWish): Promise<FilterResult> => fromHere(buildHands(h) as unknown as FilterHands & GroundHands, h.looks, e, (x) => setItemFilter(x, e, wish));
+const spoilFromHere = (h: Hands, e: Ent, wish: SpoilPriority): Promise<PriorityResult> => fromHere(buildHands(h) as unknown as SpoilHands & GroundHands, h.looks, e, (x) => setSpoilPriority(x, e, wish));
 const limitFromHere = (h: Hands, e: Ent, slots: number | 'none'): Promise<LimitResult> => fromHere(buildHands(h) as unknown as LimitHands & GroundHands, h.looks, e, (x) => limitChest(x, e, slots));
 /** The same hands, routines' full set included, that tell of every item they put down. */
 export function watchPlace(h: Hands, placed: (item: string, at: { x: number; y: number }) => Promise<void>, pickedUp?: (e: { name: string; position: { x: number; y: number } }) => Promise<void>): Hands {

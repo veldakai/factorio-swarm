@@ -25,6 +25,7 @@ import { readSteam } from './routines/fix-plant.ts';
 import { readCuts } from './line-cuts.ts';
 import { readMakers as readRobotMakers, readRobots } from './robots.ts';
 import { readOpened } from './machines.ts';
+import { readSpoilage, readSpoilPriority } from './spoilage.ts';
 import { readModuleFit, readModuleGroups } from './module-slots.ts';
 import { AIM, AMMO_SLOTS, BLUEPRINT_NAMED, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, readFuelling, SELECTED_GUN, SLOTS, TILE_HERE } from './player.ts';
 import { readWindow } from './production.ts';
@@ -239,6 +240,8 @@ export const READS: SenseRead[] = [
   read('player.ts', 'readFuelling', (s) => readFuelling(s.b, s.player, s.pos, 'solid-fuel'), () => 'a locomotive there, if any'),
   read('routines/train-schedule.ts', 'readTrain', (s) => readTrain(hands(s)), () => "the open locomotive's window, if any"),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
+  read('spoilage.ts', 'readSpoilage', (s) => readSpoilage(s.b, s.player), () => 'the open window or hovered entity, if any'),
+  read('spoilage.ts', 'readSpoilPriority', (s) => readSpoilPriority(s.b, s.player), () => 'the open or hovered inserter, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
   read('ore-falls.ts', 'readDiggers', async (s) => [await readDiggers(hands(s), 'coal'), await readDiggers(hands(s), 'crude-oil', { box: s.box })], () => 'the drills, pumpjacks and pumps that exist'),
   read('ore-falls.ts', 'readMines', (s) => readMines(hands(s))),

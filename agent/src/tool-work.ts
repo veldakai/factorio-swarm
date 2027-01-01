@@ -7,7 +7,7 @@ import { onlyLooked, toolCalls, type ToolCall } from './team.ts';
 /** Success changes the world, the bag, a machine's setting or the research queue. */
 export const WORK_TOOLS: ReadonlySet<string> = new Set([
   'mine', 'gather', 'craft', 'cancel_craft', 'gear_up', 'insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'feed_lab', 'refuel_round',
-  'place', 'place_inserter', 'lay_belt', 'clear_belt', 'pick_up_entity', 'rotate', 'set_recipe', 'set_filter', 'limit_chest', 'wire', 'upgrade', 'start_research',
+  'place', 'place_inserter', 'lay_belt', 'clear_belt', 'pick_up_entity', 'rotate', 'set_recipe', 'set_filter', 'set_spoil_priority', 'limit_chest', 'wire', 'upgrade', 'start_research',
   'build_plan', 'build_layout', 'build_ghosts', 'route_belt', 'long_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power',
   'base_layout', 'rebuild_losses', 'repair_area', 'fight', 'clear_nest', 'tank_nest', 'kill_demolisher',
   'launch_rocket', 'platform_build', 'platform_go', 'orbital_drop', 'pad_request', 'ship_request', 'ship_wait', 'silo_auto', 'artillery_auto', 'turret_targets', 'chest_request', 'mall_cell', 'robot_build', 'laser_strike', 'remove_ghosts', 'robot_remove', 'train', 'drive_to', 'board_platform', 'drop_to_planet', 'rail_bridge', 'artillery_aim',

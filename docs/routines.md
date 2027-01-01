@@ -1971,6 +1971,8 @@ that a setting is made from where the character stands. Status: proven against a
 | `look_at` | read by its own look at the map (`seen_on_map`) |
 | `open_entity` | the contents are read, then the window is closed |
 | `pad_request`, `chest_request` (also with `radius`), `limit_chest`, `set_filter`, `set_recipe`, `silo_auto` | the setting is made and read back |
+| `check_freshness` | a chest or machine is read in its window; a belt piece is hovered on screen only, never from the map |
+| `set_spoil_priority` | the setting is made and read back |
 | `launch_rocket` with `dry_run` | the silo is read; a real launch walks there |
 
 | Rule | Detail |
@@ -1982,6 +1984,15 @@ that a setting is made from where the character stands. Status: proven against a
 | Time | 40 s for one try (`set_recipe` 20 s), two tries |
 | Time after a stop | `limit_chest` and `set_recipe` have up to 9 s to put back and report (other tools 2 s): from the map the window is opened anew for that |
 | Not from the map | whatever moves items between bag and thing; `rotate`, `upgrade`; a thing on another planet |
+
+## Freshness and spoil priority
+
+`rig/src/spoilage.ts` (reads) and `rig/src/routines/spoil-priority.ts` (gestures). Tools: `check_freshness`, `set_spoil_priority`.
+
+| What | How |
+|---|---|
+| Freshness | A chest or machine is opened, a belt, underground or splitter is hovered. One line per spoiling item: count, freshness in percent (stalest and freshest stack), seconds until the first spoils. Items that do not spoil are left out |
+| Spoil priority | The inserter window's "Spoiled priority" box and its "Spoiled first" and "Fresh first" buttons; `none` unticks the box. Read back after each click |
 
 ## wire
 
