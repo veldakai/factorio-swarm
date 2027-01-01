@@ -94,8 +94,8 @@ test('without the combat role the prompt does not name playbook combat', async (
     const model = new ScriptedModel([say('all done')]);
     await executeRun(args, deps(dir, model).d);
     const seen = JSON.stringify(model.requests[0]!.system);
-    assert.match(seen, /- defence:/);
-    assert.doesNotMatch(seen, /- combat:|playbook combat/);
+    assert.match(seen, /combat: defence[;.]/); // the index line: folder, then names
+    assert.doesNotMatch(seen, /combat: combat|, combat[,;.]|playbook combat/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

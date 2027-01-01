@@ -167,7 +167,7 @@ test('a run survives a broken playbook file: one warning on stderr line, the run
     assert.match(lines[0], /^done/);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /^warning: playbook "bad": .*skipped in the catalogue\)$/);
-    assert.ok((model.requests[0] as any).system.includes('- good: '));
+    assert.match((model.requests[0] as any).system, /Other playbooks .*: good\./); // the index names it
     await assert.rejects(executeRun(parseRunArgs(['a1', '--goal', 'g', '--playbook', 'bad']), { ...base, model: new ScriptedModel([say('x')]) }), /playbook "bad": front matter missing/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

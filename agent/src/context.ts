@@ -41,14 +41,15 @@ export function messageChars(m: Message): number {
  * The parts of one task's calls. The fixed parts are measured once; each message is counted once, when a call first carries it
  * (the loop only ever appends to the history).
  */
-export function contextMeter(o: { system: string; playbookChars?: number; tools: unknown }): (messages: Message[]) => Record<string, number> {
+export function contextMeter(o: { system: string; playbookChars?: number; /** Characters of playbooks inside the first message. */ messageBookChars?: number; tools: unknown }): (messages: Message[]) => Record<string, number> {
   const playbooks = Math.min(o.playbookChars ?? 0, o.system.length);
   const fixed = { system: o.system.length - playbooks, playbooks, tools: JSON.stringify(o.tools).length };
   let task: number | undefined, history = 0, counted = 1;
   return (messages) => {
     task ??= messages[0] ? messageChars(messages[0]) : 0;
     for (; counted < messages.length; counted++) history += messageChars(messages[counted]);
-    const chars: Chars = { ...fixed, task, history };
+    const inTask = Math.min(o.messageBookChars ?? 0, task);
+    const chars: Chars = { ...fixed, playbooks: fixed.playbooks + inTask, task: task - inTask, history };
     return Object.fromEntries(PARTS.map((p) => [partAttr(p), chars[p]]));
   };
 }

@@ -1,6 +1,7 @@
 // Playbooks: written know-how a model loads when relevant, one Markdown file each in playbooks/ or a folder below it.
 // Pure file reading. The version and content hash are recorded on every run's task span.
 import fs from 'node:fs';
+import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { PLAYBOOKS_DIR, playbookFiles, playbookPath } from '../../rig/src/playbook-files.ts';
 
@@ -93,5 +94,52 @@ export function composeSystem(base: string, loaded: Playbook[], available: Playb
  */
 export const ROLE_PLAYBOOKS = ['combat'];
 export const roleText = (loaded: Playbook[]): string => byName(loaded.filter((p) => ROLE_PLAYBOOKS.includes(p.name))).map(block).join('\n\n');
+
+// Load by planet (docs/agent-runtime.md, Playbooks): the folder says where a book belongs. Switch: GAME/playbooks/settings.json
+// {"by_planet": false}, read before every task; no file: on. Anything but true for by_planet, or no JSON: off.
+export function byPlanetOn(gameDir: string | undefined): boolean {
+  if (!gameDir) return true;
+  let text: string;
+  try { text = fs.readFileSync(path.join(gameDir, 'playbooks', 'settings.json'), 'utf8'); } catch { return true; }
+  try { return Object(JSON.parse(text)).by_planet === true; } catch { return false; }
+}
+const PLANET_FOLDERS = ['vulcanus', 'fulgora', 'gleba', 'aquilo'];
+const HOME_FOLDERS = ['nauvis', 'early'];
+const folderOf = (name: string, dir: string): string => path.relative(dir, path.dirname(playbookPath(name, dir)));
+/** A book every agent of the stage carries wherever it stands, so it may be in the shared system prompt. */
+const everywhere = (p: Playbook, dir: string): boolean => { const f = folderOf(p.name, dir); return !PLANET_FOLDERS.includes(f) && !HOME_FOLDERS.includes(f); };
+
+/** The system prompt by planet: the same bytes for every planet. Books that depend on the planet are in the index only. */
+export function composeByPlanet(base: string, loaded: Playbook[], available: Playbook[], dir: string): string {
+  const shared = byName(loaded.filter((p) => !ROLE_PLAYBOOKS.includes(p.name) && everywhere(p, dir)));
+  const rest = available.filter((p) => !ROLE_PLAYBOOKS.includes(p.name) && !shared.some((l) => l.name === p.name));
+  const parts = [base];
+  if (rest.length) {
+    const folders = new Map<string, string[]>();
+    for (const p of byName(rest)) { const f = folderOf(p.name, dir); folders.set(f, [...folders.get(f) ?? [], p.name]); }
+    const line = [...folders].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, n]) => `${f ? `${f}: ` : ''}${n.join(', ')}`).join('; ');
+    parts.push(`Other playbooks (open_playbook opens one; open it before the first act of such work, unless your first message already holds it): ${line}.`);
+  }
+  return [...parts, ...shared.map(block)].join('\n\n');
+}
+
+/**
+ * The books of one task that depend on where the agent stands, for the first user message. surface: nauvis, a planet, or platform-N.
+ * On Nauvis the stage's home books; on another planet that planet's base and ground books and the stage's books of its folder;
+ * aboard a platform the books of space/ that the system prompt does not hold.
+ */
+export function planetBooks(surface: string, loaded: Playbook[], available: Playbook[], dir: string): Playbook[] {
+  const aboard = /^platform-/.test(surface), own = (p: Playbook) => {
+    const f = folderOf(p.name, dir);
+    return HOME_FOLDERS.includes(f) ? surface === 'nauvis' : f === surface;
+  };
+  const stage = loaded.filter((p) => !ROLE_PLAYBOOKS.includes(p.name) && !everywhere(p, dir) && own(p));
+  const more = available.filter((p) => (aboard ? folderOf(p.name, dir) === 'space' && !loaded.some((l) => l.name === p.name)
+    : PLANET_FOLDERS.includes(surface) && (p.name === `${surface}-base` || p.name === `${surface}-ground`) && !stage.some((l) => l.name === p.name)));
+  return byName([...stage, ...more]);
+}
+/** The shared system prompt's part of the loaded books. */
+export const sharedBooks = (loaded: Playbook[], dir: string): Playbook[] => loaded.filter((p) => !ROLE_PLAYBOOKS.includes(p.name) && everywhere(p, dir));
+export const booksText = (books: Playbook[]): string => books.map(block).join('\n\n');
 const byName = (books: Playbook[]) => [...books].sort((a, b) => (a.name < b.name ? -1 : 1));
 const block = (p: Playbook) => `# Playbook: ${p.name} (version ${p.version})\n\n${p.body}`;

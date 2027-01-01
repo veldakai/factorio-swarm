@@ -21,13 +21,16 @@ moving a file changes nothing else. This README is not a playbook.
 
 | When | What | Set by |
 | --- | --- | --- |
-| In every call, by charter stage | The stage's `playbooks` list; it replaces `--playbook` | `charters/*.json` |
-| In every call, stage without a list or no charter | The playbooks given with `--playbook` (`swarm play` default: burner-city) | the session |
+| In every call, by charter stage | The stage's `playbooks` list (without one: the `--playbook` books, default burner-city): those of `space/` and `combat/` in the system prompt | `charters/*.json`, the session |
+| In the task message, on Nauvis | The list's books of `nauvis/` and `early/` | code |
+| In the task message, on a planet | `PLANET-base`, `PLANET-ground`, and the list's books of that folder | code |
+| In the task message, aboard a ship | The books of `space/` not in the system prompt | code |
 | In every call, combat role holder | combat | code |
-| Off Nauvis | The task message names `PLANET-base` and `PLANET-ground` to open, if not loaded | code |
-| On demand | Anything else, listed by name and description; `open_playbook NAME` | the agent |
+| On demand | Anything else, named in one index line; `open_playbook NAME` | the agent |
 
-The folder does not decide what is loaded.
+The planet is the one the body stands on at the start of each task. The system prompt is the same on every planet.
+Switch back to loading the whole list in the system prompt, whatever the planet: `{"by_planet": false}` in
+`runtime/games/GAME/playbooks/settings.json` (read before every task, no restart).
 
 ## Size budgets
 
@@ -45,7 +48,7 @@ Several playbooks are over these today. Tests enforce some limits, among them
 1. Write `FOLDER/NAME.md` with the front matter `name` (the file name), `version` and
    `description` (when to open it); `applies` is optional. Format:
    [agent-runtime.md](../docs/agent-runtime.md#playbooks).
-2. To have it always loaded in a stage, add `NAME` to that charter's `playbooks`.
+2. To have it loaded in a stage, add `NAME` to that charter's `playbooks` (planet books load by folder).
 3. Follow the writing rules in the
    [playbooks skill](../.claude/skills/playbooks/SKILL.md).
 4. Run `node --test agent/test/unit/playbooks.test.ts`.

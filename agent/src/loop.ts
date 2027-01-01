@@ -58,6 +58,8 @@ export type RunTaskOptions = {
   playbooks?: string[];
   /** Characters of those playbooks inside the system prompt, for the context estimate (context.ts). */
   playbookChars?: number;
+  /** Characters of playbooks inside the first message, for the same estimate. */
+  messageBookChars?: number;
   /** Asked before every step and while a tool runs (agent/src/order-watch.ts): a line means the task ends, with that line as its detail. */
   ordered?: (inFight?: boolean, idle?: boolean) => Promise<string | undefined>;
   /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
@@ -185,7 +187,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
   // It is only an estimate for the dashboard: if it throws, it is dropped and the task goes on.
   let meter: ReturnType<typeof contextMeter> | undefined;
   try {
-    if (!o.only) meter = contextMeter({ system: o.system, tools: specs, ...(o.playbookChars ? { playbookChars: o.playbookChars } : {}) });
+    if (!o.only) meter = contextMeter({ system: o.system, tools: specs, ...(o.playbookChars ? { playbookChars: o.playbookChars } : {}), ...(o.messageBookChars ? { messageBookChars: o.messageBookChars } : {}) });
   } catch { /* no estimate for this task */ }
   let cost = 0;
   let steps = 0;

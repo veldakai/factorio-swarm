@@ -16,7 +16,7 @@ import type { Model } from './model.ts';
 import { claudeFor, type Claude } from './billing.ts';
 import { TwoModels } from './two-models.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
-import { composeSystem, listPlaybooks, loadPlaybook, playbookId, roleText, PLAYBOOKS_DIR, ROLE_PLAYBOOKS } from './playbooks.ts';
+import { booksText, byPlanetOn, composeByPlanet, composeSystem, planetBooks, sharedBooks, listPlaybooks, loadPlaybook, playbookId, roleText, PLAYBOOKS_DIR, ROLE_PLAYBOOKS, type Playbook } from './playbooks.ts';
 import { DEATH_KIND, makeDeathWatch, type DeathFact, type DeathHands } from './death.ts';
 import { noteAttackSide } from './safe-side.ts';
 import { openPlaybookTool, planetBookLine } from './playbook-tool.ts';
@@ -230,15 +230,20 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // The combat role (combat.ts): its playbook is in the prompt of the holder only.
   let fighter: CombatLoop | undefined;
   // Playbook combat is in the catalogue of the combat role's holder only.
-  const available = () => listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)).filter((p) => p.name !== 'combat' || !!fighter?.held());
+  const warned = new Set<string>(); // a broken file is said once, not at every task
+  const available = () => listPlaybooks(dir, (m) => { if (!warned.has(m)) { warned.add(m); (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`); } }).filter((p) => p.name !== 'combat' || !!fighter?.held());
   const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
   const combatBook = () => (fighter?.held() && !loaded.some((p) => p.name === 'combat') ? loadPlaybook('combat', dir) : undefined);
-  const bookSource = { books: available, loaded: () => [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map((p) => p.name) }; // for open_playbook
+  // Load by planet (playbooks.ts): what the current task carries; decided at the start of each task from where the body stands.
+  let byPlanet = byPlanetOn(d.board?.dir), hereBooks: Playbook[] = [];
+  const inSystem = () => (byPlanet ? sharedBooks(loaded, dir) : loaded.filter((p) => !ROLE_PLAYBOOKS.includes(p.name)));
+  const inPrompt = () => [...inSystem(), ...hereBooks, ...loaded.filter((p) => ROLE_PLAYBOOKS.includes(p.name)), ...[combatBook()].flatMap((p) => p ?? [])];
+  const bookSource = { books: available, loaded: () => inPrompt().map((p) => p.name) }; // for open_playbook
   // The system prompt is cached as one block, so it holds nothing of this agent: agents with the same playbooks share it. The name and the rules
   // (learned from chat, read anew for each task) stand at the head of the first user message instead.
-  const systemNow = () => d.board ? `${base}\n\n${boardPrompt(mode)}` : base;
+  const systemNow = () => { const s = byPlanet ? composeByPlanet(OPERATOR_PROMPT, loaded, available(), dir) : base; return d.board ? `${s}\n\n${boardPrompt(mode)}` : s; };
   const named = new RegExp(`^You are ${a.agent}, one of the players on this team`, 'm'); // a team's texts say it already (Team.identityLine)
-  const prefaceNow = () => { const rules = book ? withRules('', book).trim() : '', role = roleText([...loaded, ...[combatBook()].flatMap((p) => p ?? [])]); return (text: string) => [role, named.test(text) ? '' : `You are ${a.agent}, one of the players on this team.`, rules, text].filter(Boolean).join('\n\n'); };
+  const prefaceNow = () => { const rules = book ? withRules('', book).trim() : '', role = roleText([...loaded, ...[combatBook()].flatMap((p) => p ?? [])]); return (text: string) => [role, booksText(hereBooks), named.test(text) ? '' : `You are ${a.agent}, one of the players on this team.`, rules, text].filter(Boolean).join('\n\n'); };
   // A charter may name a next one (a chain, followed in --stay only): the whole chain and its playbooks load now, so a bad name fails before anything is touched.
   const first = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined;
   const chain: Charter[] = first && !a.planner ? charterChain(first as Charter, d.chartersDir) : first ? [first as Charter] : [];
@@ -666,7 +671,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let supplyTools: ((reg: ToolRegistry) => ToolRegistry) | undefined; // look_production with the planet's stores (supply-duty.ts)
     let supplyFuel: (() => string | undefined) | undefined; // reactor fuel short on this planet: the top of every turn
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
-      agent: a.agent, goal, preface: prefaceNow(), system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), playbookChars: loaded.filter((p) => !ROLE_PLAYBOOKS.includes(p.name)).reduce((n, p) => n + p.body.length, 0), model,
+      agent: a.agent, goal, preface: prefaceNow(), system: systemNow(), playbooks: inPrompt().map(playbookId).sort(), playbookChars: inSystem().reduce((n, p) => n + p.body.length, 0), messageBookChars: hereBooks.reduce((n, p) => n + p.body.length, 0), model,
       tools: (supplyTools ?? ((t) => t))(askedBeforeFinish(((cut) => inStoreCheck.finish(namesStore(cut, a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), cut, a.maxSteps, goal.split('\n')[0]!))(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined)), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))).replace(openPlaybookTool(bookSource))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       refusals,
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
@@ -699,6 +704,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // From the self read alone: a failed read names no planet (where.place starts at Nauvis).
       const me = where.aboard ? undefined : await hands.self().catch(() => undefined);
       const stand = me?.body_surface ? `You stand ${placeOf(me.body_surface, me.position, me.body_platform)}.` : undefined;
+      byPlanet = byPlanetOn(d.board?.dir);
+      const surface = where.aboard ? where.place.surface : me?.body_surface ?? where.place.surface;
+      hereBooks = byPlanet ? planetBooks(surface, loaded, available(), dir) : [];
       const state = [stand, where.home ? await research?.line() : where.away()!.text, goal.startsWith('Combat role') ? undefined : fighter?.besides(), where.aboard ? undefined : planetBookLine(where.place.surface, bookSource)].filter(Boolean).join('\n');
       try { return await runTask(taskOpts([supplyFuel?.(), goal, state].filter(Boolean).join('\n'), t, hooks)); }
       finally {
