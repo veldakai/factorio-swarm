@@ -3,7 +3,7 @@
  "surface": "nauvis",
  "area": {"left_top":[-170,76],"right_bottom":[-69,138]},
  "conventions": "x,y = entity centre. direction of an inserter = side it picks from, of a belt = where it goes, of a pipe-to-ground = side of its open end, of a foundry = as the game shows it.",
- "parts": {"fast-transport-belt":60,"fast-inserter":13,"requester-chest":4,"substation":5,"foundry":8,"passive-provider-chest":2,"pipe":42,"pipe-to-ground":2,"long-handed-inserter":1,"fast-underground-belt":8},
+ "parts": {"fast-transport-belt":60,"fast-inserter":13,"requester-chest":4,"substation":10,"foundry":8,"passive-provider-chest":2,"pipe":42,"pipe-to-ground":2,"long-handed-inserter":1,"fast-underground-belt":8},
  "by_hand": "group 1 and all underground pieces: 2 fast-inserter, 2 requester-chest, 2 pipe-to-ground, 8 fast-underground-belt and 10 fast-transport-belt in the bag; robots build the rest",
  "chest_requests": [{"x":-69.5,"y":133.5,"request":{"steel-plate":300}},{"x":-69.5,"y":137.5,"request":{"steel-plate":300}},{"x":-164.5,"y":83.5,"request":{"calcite":100}},{"x":-164.5,"y":98.5,"request":{"calcite":100}}],
  "before": "take up the fast-transport-belt at -78.5,113.5 (end of a dead line that carries nothing)",
@@ -17,11 +17,16 @@
    {"name":"requester-chest","x":-69.5,"y":133.5},
    {"name":"requester-chest","x":-69.5,"y":137.5}
   ]},
-  {"name": "power", "note": "joins the medium poles at -161.5,76.5 and -148.5,86.5, which stay", "entities": [
+  {"name": "power", "note": "joins the medium poles at -161.5,76.5 and -148.5,86.5, which stay; from -150,93 a line of substations runs to -73,135 for the steel inserters (-121,93 is also in refinery-nauvis)", "entities": [
    {"name":"substation","x":-166,"y":82},
    {"name":"substation","x":-166,"y":99},
    {"name":"substation","x":-150,"y":93},
    {"name":"substation","x":-148,"y":80},
+   {"name":"substation","x":-136,"y":93},
+   {"name":"substation","x":-121,"y":93},
+   {"name":"substation","x":-109,"y":104},
+   {"name":"substation","x":-97,"y":115},
+   {"name":"substation","x":-85,"y":125},
    {"name":"substation","x":-73,"y":135}
   ]},
   {"name": "melting foundries", "note": "direction = side the molten iron leaves", "entities": [

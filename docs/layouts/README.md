@@ -199,7 +199,7 @@ An earlier form with 7 foundries for iron plates and none for steel, on an older
 - **Group 1 needs no new foundry**, and is only for a base whose steel lies in the robots' store while
   its steel belt is short. The old foundry at -146.5,108.5 made 104 steel a minute, then stood behind
   4800. The group brings steel to the steel belt (`build_layout` asks for 300 steel-plate in both chests; check
-  that both inserters have power: the layout brings no pole there); after 25 minutes the stone furnaces had fallen from
+  that both inserters have power: their substations, from -150,93 to -73,135, are in the "power" group); after 25 minutes the stone furnaces had fallen from
   105 to 28 a minute. That frees about 5 plates for each steel.
 - 1000 calcite last the block 70 minutes: about 850 an hour. Without calcite it stops and the ore
   goes on to the furnaces.

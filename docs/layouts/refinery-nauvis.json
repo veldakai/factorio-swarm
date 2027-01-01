@@ -6,7 +6,7 @@
  "chest_requests": "each of the 6 requester-chests: coal 50 (set by hand, build_layout does not set requests). plastic-bar and sulfur leave through passive-provider-chests",
  "parts": {"substation":8,"roboport":1,"oil-refinery":3,"chemical-plant":11,"requester-chest":6,"fast-inserter":14,"passive-provider-chest":8,"pipe":181,"pipe-to-ground":92},
  "groups": [
-  {"name": "power", "note": "substations first; the east one reaches the small pole at -178.5,196.5", "entities": [
+  {"name": "power", "note": "substations first; the east one reaches the small pole at -178.5,196.5; -121,93 gets power over the substation -136,93 of foundry-iron-nauvis", "entities": [
    {"name":"substation","x":-232,"y":177},
    {"name":"substation","x":-216,"y":177},
    {"name":"substation","x":-228,"y":194},

@@ -24,7 +24,7 @@
  ],
  "modules": {"assembling-machine-2":{"productivity-module":2}},
  "groups": [
-  {"name": "power", "note": "the first joins the standing substation at -185,196", "entities": [
+  {"name": "power", "note": "the first joins the standing substation at -185,196; the four at y 167 get power only through substation -199,177 of refinery-nauvis, so build that first", "entities": [
    {"name":"substation","x":-172,"y":206},
    {"name":"substation","x":-154,"y":206},
    {"name":"substation","x":-136,"y":206},
