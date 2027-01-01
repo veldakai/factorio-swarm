@@ -5425,11 +5425,11 @@
         {
           "id": "ship-stalled",
           "title": "The captain hears when a ship stands still: which wait is unmet and since when",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
           "note": "re-review of 89b74e2b",
           "loadable": true,
-          "loadableAt": "8ab1bd46b4febf4256465544f15e5ea66577e02e"
+          "loadableAt": "276db00233b0b922737e91bf49138c061a78671b"
         },
         {
           "id": "area-status",
