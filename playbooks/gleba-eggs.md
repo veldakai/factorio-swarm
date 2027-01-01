@@ -1,7 +1,7 @@
 ---
 name: gleba-eggs
-version: 3
-description: "Load on Gleba before any work on pentapod eggs: the seed, the egg hold, restarting from one egg, egg requests, hatching."
+version: 4
+description: "Load on Gleba before any work on pentapod eggs: the seed, the egg hold, restarting from one egg, blackout restart, fuel and egg sink, egg requests, hatching."
 applies: starter-base-60, builder
 ---
 # Pentapod eggs (2.1.28)
@@ -25,8 +25,15 @@ Read it with gleba-base.
   (long-handed-inserter both ways).
 - Under 20 eggs in stock, only the egg cell's feed chest requests pentapod-egg: every
   other egg request is 0.
-- Cell running and science not eating: eggs pile up and hatch. Cap the feed chest's
-  request at 14 and keep science's request on.
+- Surplus eggs always have a way out (untried): a fast-inserter from the egg chest into a
+  heating-tower (burns even at full heat; a boiler only for used steam), `wire` it: enabled
+  when pentapod-egg > 20. Never cap science without that way out.
+- Keep 2 egg chambers, each with an output inserter (untried).
+- Keep 2 spare biochambers in a chest, and parts for one more (20 iron-plate, 5
+  electronic-circuit, 1 landfill, 5 nutrients): one egg becomes a new chamber at once.
+- Packs only while a ship that requests them is under 20 min away (untried): else the eggs
+  go to the sink.
+- A read of an egg chest older than 15 min says nothing: `look_at` it before you request.
 
 ## Hatching
 - Eggs hatch after 15 min, also in bags, chests and stopped machines: the wriggler (400
@@ -37,9 +44,34 @@ Read it with gleba-base.
   seed, `insert_into` the boiler. Restart in 15 min or burn the seed.
 
 ## Old shells
-A dead stomper leaves a shell (small-stomper-shell, medium-, big-) that does not decay.
-`mine` it: stone, spoilage and, about every second time, a fresh pentapod-egg. For a
-restart, fetch eggs from old shells before you attack a raft.
+A dead stomper leaves a shell (small-stomper-shell, medium-stomper-shell,
+big-stomper-shell) that does not decay. `mine` it: stone, spoilage and, about every second
+time, a fresh pentapod-egg. No egg left: chamber ready first, then `look_around` where
+stompers died (`find_on_map` lists only our things), home in 8 min. Try shells before any
+raft and before asking the team.
+
+## Restart after a blackout (untried)
+In this order, each step read before the next:
+1. Power: accumulators and boiler fuel. Boiler empty: `insert_into` 20 rocket-fuel, once.
+2. assembling-machine-2 on nutrients-from-spoilage runs: requester asks spoilage 400, output
+   to a provider.
+3. Fruit chambers have fruit: tower holds seeds and has free soil.
+4. Fuel every biochamber in one round: jellynut-processing, yumako-processing, bioflux,
+   nutrients-from-bioflux.
+5. Egg chamber last: 30 nutrients, water, then 1 egg.
+6. Leave only when each step runs from its inserter, not from your bag.
+
+## Power and spoilage
+- Boiler or heating-tower fuel, first to last: eggs, spoilage, spare fruit and seeds,
+  rocket-fuel.
+- One inserter keeps feeding rocket-fuel from a requester (10), so power lives when the
+  chain stops (untried).
+- Keep one heating-tower as the surplus sink: it burns even when nothing draws.
+- Every biochamber and requester chest: one fast-inserter, `set_filter` spoilage, out to a
+  provider chest. Input inserters: whitelist their item only. Never carry spoilage by hand:
+  add the inserter.
+- Rocket fuel cell (rocket-fuel-from-jelly): jelly, bioflux AND a water pipe. Done only when
+  rocket-fuel arrives in a provider chest.
 
 ## Fetching eggs
 - The 15 min run from the raft's death, on the ground too. Take them at once; if home is

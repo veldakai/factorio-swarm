@@ -1,15 +1,15 @@
 ---
 name: gleba-base
-version: 14
+version: 15
 description: "Load on Gleba or packing for it: first base step by step, base_layout cell, rot, pentapods, faults."
 applies: starter-base-60, builder
 ---
 # The first base on Gleba (2.1.28)
 No mark = game files; (untried) our plan; (old) earlier campaign.
 ## Build first: cold start
-Before the first biochamber chain: one assembling-machine-2 set to nutrients-from-spoilage; a requester-chest asking 400 spoilage and a fast-inserter in; a fast-inserter out to a passive-provider-chest. It restarts the farm after any stop.
+Before the first chain: one assembling-machine-2 set to nutrients-from-spoilage; a requester-chest asking 400 spoilage and a fast-inserter in; a fast-inserter out to a passive-provider-chest. It restarts the farm after any stop.
 
-Eggs: gleba-eggs.
+Eggs, restart, fuel: gleba-eggs.
 ## Cargo
 | Rocket | Load | kg |
 |-|-|-|
@@ -63,7 +63,7 @@ Hand: biochamber = 1 pentapod-egg, 5 nutrients, 20 iron-plate, 5 electronic-circ
 
 60 packs: 4 cells, 11 yumako-tree, 5 jellystem, a tower per soil.
 ## Smallest self-running loop
-- agricultural-tower, biochamber (yumako-processing) 1 tile apart: inserters fruit in, yumako-seed back, mash to a chest; an assembling-machine makes its fuel from that spoilage. ~1.5 seeds a tree: process all.
+- Tower, biochamber (yumako-processing) 1 apart: fruit in, seed back, mash to a chest; an assembling-machine makes fuel from its spoilage. ~1.5 seeds a tree: process all.
 ## The first hour, alone (untried)
 1. `drop_to_planet`, both rockets down. **First `gather` 10 stone by hand**. `craft` offshore-pump, 2 boiler, 3 steam-engine, 8 medium-electric-pole, 1 steel-chest. `place` pump, boiler 1 and two engines at the water, `insert_into` the boiler 4 rocket-fuel: 22 min of the drill, later jellynut. Drill onto stone, steel-chest where it drops, poles as below: 150/min.
 2. `mine` an iron-stromatolite, a copper-stromatolite, 20 yumako-tree, 10 jellystem: fruit for 45 minutes. `gather` both, count = trees.
@@ -170,11 +170,10 @@ The shorter wire counts. One net: `look_at` drill and inserter.
   limiting machine.
 - Before leaving: 2000 magazines or local magazine making, every turret fed.
 - Roboports are most of the load: accumulators for the night before more robots.
-- tesla-turret: 1 MW idle (four blacked out a 3 MW base). After a blackout nutrients spoil:
-  re-read every biochamber first.
-- artillery-turret fires alone at every raft within 224 and all their armies come to it (20
-  shells cost a base): never load one without defence for each group in range, keep no spare
-  shells here. `artillery_aim` by hand reaches 2.5 times as far.
+- tesla-turret: 1 MW idle (four blacked out a 3 MW base): power before turrets.
+- artillery-turret: before its first shell `artillery_auto` on false (auto hits every nest
+  within 224, all armies come). Only `artillery_aim` (560), one nest group, its turrets
+  standing; no more shells in robots' reach than you mean to fire.
 ## Pentapods
 | | Health small / medium | Bullets | Laser |
 |-|-|-|-|
@@ -183,7 +182,9 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 | stomper | 3500 / 8000 | -2, then half | 20 % |
 | nest (gleba-spawner) | 500 | -2, then 85 % | full |
 
-- Electric, blast, fire, poison: full; rafts: fire 40 %, blast 85 %. No laser-turret, except over eggs. Strafers outrange gun-turret.
+- Electric, blast, fire, poison: full; rafts: fire 40, blast 85 %. No laser-turret, except over eggs. Strafers outrange gun-turret.
+- Stompers: tesla- or rocket-turret, not gun-turret.
+- Spores come from farms: only the towers the packs need.
 - 12 gun-turret: 2 at E, 10 round cell (untried).
 ## When it stands
 | You see | It is | Do |
@@ -191,7 +192,7 @@ The shorter wire counts. One net: `look_at` drill and inserter.
 | biochamber: no fuel | all burn nutrients | `craft` nutrients-from-spoilage (10 give 1), 5 to 10 a fuel slot: processing, bioflux, nutrients. Cell: N gets 40 mash and 5 nutrients. |
 | tower: no_spot_seedable_by_inputs | wrong seed, no free soil | each seed on its own soil (or artificial), own tower |
 | no fruit tree | nests guard (100 tiles) | artillery, by the rules |
-| gleba-spawner rafts, 1500 health, 240 tiles | artillery-turret in gun ring | turrets and 1000 piercing rounds first, then shells, 1 a nest |
+| gleba-spawner rafts, 1500 health, 240 tiles | artillery-turret in gun ring | aimed shells only, auto off, defence at the gun |
 | full output, spoilage | no drain | requester asks spoilage 2000, inserter into a boiler or heating-tower. No sink: inserters and steel-chests lead **out of roboport range** |
 | a chest silts, its maker stops | spoilage | every chest: fast-inserter, `set_filter` spoilage, to a passive-provider-chest. Requesters: 20 to 30 |
 | mash stops, then all | nutrients from mash | nutrients-from-bioflux, chest asks bioflux, nutrients |
