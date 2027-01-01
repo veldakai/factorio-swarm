@@ -2611,3 +2611,4 @@
 {"at":"2027-01-01T20:54:28.406Z","item":"speed-gaps","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of d646d5eb"}
 {"at":"2027-01-01T20:55:24.240Z","item":"inserter-controls","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"controls of wired windows"}
 {"at":"2027-01-01T20:56:29.346Z","item":"speed-gaps","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"verdict: accept with fixes (name at end shares no cache; routines.md stale)"}
+{"at":"2027-01-01T22:04:20.360Z","item":"tool-texts","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"audit step 1: tool description texts"}
