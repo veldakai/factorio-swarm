@@ -2166,7 +2166,8 @@ slot in a list reads as `""`.
 | `dry_run` | reads each list and box, and names the turrets with no list |
 
 Refused: a name the game does not know, more than 10 targets, no such turret, and any change while the platform is between
-planets (reading is allowed). A call that ran out of time says what it did; the same call again goes on.
+planets (reading is allowed). A call that ran out of time or was stopped says what it did and leaves out the turrets not tried;
+the same call again goes on. A wrong entry left by a failed choice is emptied from its slot.
 
 Smoked on 2.1.28: a gun and a rocket turret on Nauvis, six gun turrets of a platform (about 6 s each with four names). Not run
 live: the refusal in flight, dragging to a turret off screen, a platform with rocket turrets.

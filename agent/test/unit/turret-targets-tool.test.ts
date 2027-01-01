@@ -91,6 +91,12 @@ test('the arguments of a call reach the routine; a bad one changes nothing', asy
   const bad = await t.run(h, { platform: 'S', turret: 'rocket-turret', targets: 'x', ignore_unprioritised: true, dry_run: false });
   assert.equal(bad.ok, false);
   assert.equal(got.length, 0);
+  await t.run(h, { platform: ' S ', turret: 'rocket-turret', targets: [' big-oxide-asteroid'], ignore_unprioritised: true, dry_run: false });
+  await t.run(h, { platform: '', turret: '-9,3.5', targets: [], ignore_unprioritised: false, dry_run: true });
+  assert.deepEqual(got, [
+    { platform: 'S', turret: 'rocket-turret', dryRun: false, want: { targets: ['big-oxide-asteroid'], ignore_unprioritised: true } },
+    { turret: { x: -9, y: 3.5 }, dryRun: true, want: { targets: [], ignore_unprioritised: false } },
+  ]);
 });
 
 test('turret_targets is a changing tool; its dry run is not', () => {

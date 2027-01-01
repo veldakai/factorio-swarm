@@ -13,7 +13,7 @@ export function turretOf(v: unknown): string | { x: number; y: number } {
 export const turretTargetsTool = (run: typeof turretTargets = turretTargets): Tool => ({
   name: 'turret_targets',
   description:
-    'Set the target priority list of turrets and the box "ignore unlisted targets", in their windows; only what differs is clicked. With platform: every turret of that kind on it (or one at x,y), at a stop only. Without platform: one turret at x,y on your planet. Asteroids are {small,medium,big,huge}-{metallic,carbonic,oxide,promethium}-asteroid. A turret built from a ghost has no list. dry_run true only reads each list and box.',
+    'Set the target priority list of turrets and the box "ignore unlisted targets", in their windows; only what differs is clicked. Use it after placing turrets and before a ship\'s first flight: a turret built from a ghost has no list, and dry_run true only reads, naming the empty lists. On ships: gun-turret lists the small and medium asteroids, rocket-turret the big, railgun-turret the huge, each with ignore on. Asteroids are {small,medium,big,huge}-{metallic,carbonic,oxide,promethium}-asteroid. With platform: every turret of that kind on it (or one at x,y), at a stop only (reading is allowed in flight). Without platform: one turret at x,y on your planet. Returns was and now (list and box) per turret; ok false comes with a reason.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'turret', 'targets', 'ignore_unprioritised', 'dry_run'],
     properties: {
