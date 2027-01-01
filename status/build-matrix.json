@@ -5312,14 +5312,17 @@
           "title": "Research duty missed a live pack landing",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "reading live trace of research duty"
+          "note": "reading live trace of research duty",
+          "loadable": true,
+          "loadableAt": "484195315fd678651f10019dd9dcfc505669a95d"
         },
         {
           "id": "research-perishable-first-level-rule",
           "title": "Research duty: one level rule for spoiling packs",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "replacing arrival logic with a level rule"
+          "note": "round 1: minute kept after map opening, crawl release of the hold, stuck line for the short pack",
+          "loadable": false
         }
       ]
     },
