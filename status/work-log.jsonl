@@ -2540,3 +2540,8 @@
 {"at":"2027-01-01T14:59:49.779Z","item":"knowledge-into-playbooks","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"make Aquilo kit line actionable, define filler research"}
 {"at":"2027-01-01T15:01:41.177Z","item":"fulgora-surplus","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: rods, storage, substations, plate supply, splitting kinds, productivity"}
 {"at":"2027-01-01T15:02:07.012Z","item":"knowledge-into-playbooks","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"nauvis: defence, labs and pumpjack lines"}
+{"at":"2027-01-01T15:12:59.182Z","item":"wire-signals","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of edcb275b, 060d34ae: tests and code read"}
+{"at":"2027-01-01T15:19:17.645Z","item":"effort-on-dashboard","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-6","note":"model tables with role, short model name, effort"}
+{"at":"2027-01-01T15:21:46.832Z","item":"wire-signals","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: smoke reads, test input, picker retry, guard, lab proof"}
+{"at":"2027-01-01T15:22:17.242Z","item":"order-park","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"wiring order parking into the driver"}
+{"at":"2027-01-01T15:22:43.288Z","item":"freshness-read","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"spoilage read and inserter spoil priority"}
