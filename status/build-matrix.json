@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2027-01-01",
+  "updated": "2027-01-02",
   "states": [
     "todo",
     "doing",
@@ -4896,7 +4896,7 @@
           "id": "speed-hooks",
           "title": "Slow step hooks run only when due; kit shares the prompt cache; long_belt names a way",
           "state": "doing",
-          "changed": "2027-01-01",
+          "changed": "2027-01-02",
           "note": "throttle slow before_step hooks, shared prompt prefix for kit, idle waits"
         }
       ]
@@ -5506,8 +5506,10 @@
           "id": "tool-texts",
           "title": "Tool descriptions: short, truthful, limits stated; fixed subsets per place and role",
           "state": "doing",
-          "changed": "2027-01-01",
-          "note": "fix committed, not landed"
+          "changed": "2027-01-02",
+          "note": "step 2: fixed tool subsets",
+          "loadable": true,
+          "loadableAt": "648460397033a3a55ed63afa337573de0fd096be"
         }
       ]
     },

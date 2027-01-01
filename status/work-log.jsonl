@@ -2617,3 +2617,7 @@
 {"at":"2027-01-01T22:46:46.276Z","item":"speed-hooks","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"throttle slow before_step hooks, shared prompt prefix for kit, idle waits"}
 {"at":"2027-01-01T22:46:47.180Z","item":"tool-texts","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix review: false lines, restore warning and item names"}
 {"at":"2027-01-01T22:50:52.056Z","item":"tool-texts","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix committed, not landed"}
+{"at":"2027-01-01T23:01:04.452Z","item":"speed-hooks","phase":"review"}
+{"at":"2027-01-01T23:01:28.490Z","item":"tool-texts","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"step 2: fixed tool subsets"}
+{"at":"2027-01-01T23:15:30.611Z","item":"tool-texts","phase":"review"}
+{"at":"2027-01-01T23:17:47.460Z","item":"tool-texts","phase":"review"}
