@@ -1,19 +1,17 @@
 ---
 name: aquilo-base
-version: 3
+version: 4
 description: "Load before packing for or working on Aquilo: kit list, heat rule, power core start order, ice, fuel, lithium, coolant, science, silo, black start."
 applies: starter-base-60, builder
 ---
 # The first base on Aquilo (2.1.28)
 (old) = an earlier campaign on 2.1.25, not yet run by us: check each number where you can.
 Flight: ship-flight. Road after it: road-to-the-edge.
+Anything that freezes needs heat beside it: build concrete, then the heat core, first.
 
 ## Before you go
 - `platform_go` refuses a first flight to Aquilo (no ship of ours is measured): tell the lead.
-- Ship to Aquilo (untried, no ready layout): 6 `rocket-turret` (targets big only), `gun-turret`
-  small and medium, a rocket assembler (`explosives` and `iron-plate` aboard), 2 tanks a fluid
-  behind pumps. Leave with fuel and oxidizer full, `rocket` 1800 or more, `firearm-magazine` 1500
-  or more, ice aboard. Stay under 10 minutes unless over 1600 rockets are left.
+- Ship: `platform_build` layout aquilo-ship (never flown by us), then its wires and turret targets (docs/layouts/aquilo-ship.md). Leave with fuel and oxidizer full, `rocket` 1800 or more, `firearm-magazine` 1500 or more, ice aboard. Stay under 10 minutes unless over 1600 rockets are left.
 - `board_platform` keeps armour and guns only: the kit rides in the hub, down by `orbital_drop`.
 - Aquilo gives ice, ammoniacal ocean, lithium brine, fluorine, crude oil. No iron, copper, stone,
   coal, processing-unit or low-density-structure. It cannot refuel or rearm a ship.
@@ -44,18 +42,17 @@ electric-engine-unit, 100 pipe, plus 50 heat-pipe.
 - Snow takes buildings. Ice tiles melt under heated machines: concrete first. Ocean needs
   ice-platform first; landfill and foundation do not work there. Icebergs give ice,
   ice-platform and lithium. Nothing can be drilled.
-- Floor: `place` with concrete or ice-platform, direction "", lays one tile a call at x, y; read
-  the result's "tile".
 
 ## The heat rule
 Anything that freezes needs a heat-pipe or heat source on a tile directly beside it (4 sides).
 An underground pipe needs it at its two ends only.
 
-| Heat draw (kW) | pipe 1, belt 10, underground 50, inserter 30, pumpjack 50, tank 100, chemical or cryogenic plant 100, pipe-to-ground 150, roboport 300, long-handed or bulk inserter 50, steam-turbine 50, assembling-machine 100, recycler 100, rocket-silo 300, pump 30, splitter 40, fast or express underground 100 or 150, gun or laser turret 50, oil-refinery 200, radar 300, beacon 400 |
+| Heat draw (kW) | pipe 1, belt 10, underground 50, inserter 30, pumpjack 50, tank 100, chemical or cryogenic plant 100, pipe-to-ground 150, roboport 300, long-handed or bulk inserter 50, steam-turbine 50, assembling-machine 100, recycler 100, rocket-silo 300, pump 30, splitter 40, fast or express underground 100 or 150, gun or laser turret 50, electric furnace or drill 100, lab 100, oil-refinery 200, radar 300, beacon 400 |
 |-|-|
-| Never freezes | poles, chests, cargo-landing-pad, heating-tower, heat-pipe, heat-exchanger, solar-panel, accumulator, offshore-pump, burner-inserter |
+| Never freezes | poles, chests, cargo-landing-pad, heating-tower, heat-pipe, heat-exchanger, solar-panel, accumulator, offshore-pump, burner-inserter, boiler, nuclear-reactor, lamp |
 
 ## Power core, in this order
+Ratio: 1 heating-tower, 4 heat-exchanger, 7 steam-turbine, 41 water a second. The kit starts with half.
 1. heating-tower, heat-exchanger, steam-turbine, a chemical-plant on ice-melting, heat-pipes, all on
    concrete.
 2. 20 rocket-fuel into the tower: it heats tower, exchanger and 4 heat-pipe to 500 degrees, each
@@ -70,6 +67,7 @@ Then roboport, construction-robot, mark icebergs, storage-chest that feeds the m
 - offshore-pump on the ammonia ocean, ammoniacal-solution-separation, ice-melting.
 - A full ice chest stops separation, then ammonia, then fuel: recycler on the overflow (ice over
   1200), fed by bulk-inserter.
+- A full ammonia tank stops separation the same way: give it an outlet (solid-fuel-from-ammonia).
 - The melter never runs dry: a requester-chest 400 ice, 5 solid-fuel, fed by burner-inserter.
 
 ## Fuel, early
@@ -114,7 +112,8 @@ superconductor, 1 carbon-fiber, 2 lithium-plate, 10 cold fluoroketone). railgun-
 - One rocket (1000 packs) takes 50 of each of those three: bring processing-unit and
   low-density-structure from Fulgora or Nauvis.
   Bring holmium-plate (0.2 a pack), superconductor, robots; tungsten from Vulcanus,
-  carbon-fiber from Gleba.
+  carbon-fiber from Gleba. A rocket lifts 300 processing-unit, 200 low-density-structure, 1000
+  holmium-plate, 500 carbon-fiber or 250 tungsten-plate.
 
 ## Black start
 Dead grid: disconnect the link poles and roboports, let the solar-panels run the melter, then

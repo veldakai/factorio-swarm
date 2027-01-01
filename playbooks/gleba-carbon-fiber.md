@@ -44,7 +44,7 @@ The file's place (x -35..-17, y -83..-74) is on no checked map: move the cell wi
 1. `bag_request` the parts and 1 roboport.
 2. `build_layout` with `groups` 1 (the substation), then `place` the roboport at x -26 + offset_x, y -85 + offset_y, above the substation. Join the substation to the grid; `look_at` the roboport shows it powered, `look_robots` one network with the base.
 3. `build_layout` with the same offset until open is none and settings.open is 0.
-4. The first nutrients: the cold-start assembler (gleba-base, "Build first"), or `insert_into` 10 in each biochamber.
+4. The first nutrients: the cold-start assembler on nutrients-from-spoilage (gleba-base, top), or `insert_into` 10 in each biochamber.
 
 ## Done: it runs alone for 10 minutes
 `look_at` the carbon-fiber provider chest, wait 10 minutes (`wait_until`), look again. Done only if:
