@@ -887,7 +887,7 @@ export function productionLook(o: { self: () => Promise<Pick<SelfState, 'opened'
   const busy = async (): Promise<boolean> => {
     if (o.routine() || o.trouble()) return true;
     const c = await o.combat?.();
-    if (c && attackOn(c)) return true;
+    if (c && attackNear(c)) return true;
     const s = await o.self(); // last: nearest to the look itself
     return s.opened !== 'none' || !!s.cursor || !!s.cursor_ghost || o.routine();
   };
@@ -980,13 +980,16 @@ const attackOn = (c: Combat): boolean => !!attacker(c, false) || c.alerts.some((
 /** An attack alert this near the body keeps the research duty's screens shut; far outposts are nearly always alerting. */
 const ALERT_TILES = 100;
 
+/** attackOn, with alerts counted only near the body. */
+const attackNear = (c: Combat): boolean => attackOn({ ...c, alerts: c.alerts.filter((a) => Math.hypot(a.x - c.position.x, a.y - c.position.y) <= ALERT_TILES) });
+
 /** Whether the research duty may open a screen now: no fight, no attack alert near the body, no urgent order, no window open or item in the cursor; with mapShut also no map view, for a look that closes the map after. */
 export async function screenFree(o: { self: () => Promise<Pick<SelfState, 'opened' | 'cursor' | 'cursor_ghost' | 'render_mode'>>; trouble: () => boolean; combat?: () => Promise<Combat>; urgent?: () => Promise<boolean>; mapShut?: boolean; why?: (refused: string) => void }): Promise<boolean> {
   const no = (why: string) => { o.why?.(why); return false; };
   if (o.trouble()) return no('own trouble');
   if (await o.urgent?.()) return no('urgent order');
   const c = await o.combat?.();
-  if (c && attackOn({ ...c, alerts: c.alerts.filter((a) => Math.hypot(a.x - c.position.x, a.y - c.position.y) <= ALERT_TILES) })) return no('attack');
+  if (c && attackNear(c)) return no('attack');
   const s = await o.self(); // last: nearest to the look itself
   if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return no('window open or item in hand');
   return o.mapShut && s.render_mode !== 'game' ? no('map view open') : true;

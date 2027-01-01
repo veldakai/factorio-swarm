@@ -6,7 +6,7 @@ import { NEW_ALERT_TICKS } from '../../src/fight-tool.ts';
 
 type Opts = Parameters<typeof productionLook>[0];
 const free = { opened: 'none', cursor: null, cursor_ghost: null };
-const calm = { tick: 100_000, health: 250, enemies: [], alerts: [] } as any;
+const calm = { tick: 100_000, health: 250, position: { x: 0, y: 0 }, enemies: [], alerts: [] } as any;
 const item = { name: 'iron-plate', count: 1, quality: 'normal' };
 
 async function looks(o: Partial<Opts>): Promise<string[]> {
@@ -40,6 +40,12 @@ test('not during an attack alert, up to its age limit', async () => {
   assert.deepEqual(await looks({ combat: alert('entity_destroyed', 0) }), []);
   assert.deepEqual(await looks({ combat: alert('entity_under_attack', NEW_ALERT_TICKS + 1) }), ['1m', '10m']);
   assert.deepEqual(await looks({ combat: alert('turret_fire', 0) }), ['1m', '10m']);
+});
+
+test('an alert far from the body does not stop the look, a near one does', async () => {
+  const alert = (x: number) => async () => ({ ...calm, alerts: [{ type: 'entity_under_attack', name: 'pipe', x, y: 0, tick: calm.tick }] });
+  assert.deepEqual(await looks({ combat: alert(100) }), []);
+  assert.deepEqual(await looks({ combat: alert(101) }), ['1m', '10m']);
 });
 
 test('not while a coded routine runs, also one that starts between two frames', async () => {
