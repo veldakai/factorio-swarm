@@ -1371,6 +1371,7 @@ test('a plan not taken up at once is tried again and then starts without a refus
   assert.equal(no.ok, true, no.reason);
   assert.match(no.line!, /^set, leaves when the rocket is in and this call is made again\. /);
   assert.match(no.note!, /tried for (4\d|5\d) s\)\. It does not move by itself/);
+  assert.equal(no.cargo_checked, undefined); // it has not left: the launch records stay
 });
 
 test('a look at a hanging ship begins with SCHEDULE NOT RUNNING and the call that starts it; a flying or waiting one has no such line (2026-12-30)', async () => {

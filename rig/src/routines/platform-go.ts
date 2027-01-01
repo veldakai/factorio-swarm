@@ -1500,6 +1500,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (!taken) rocket = loadsAgain ? `it does not move yet: ${loadsAgain}` : `a rocket for the ship is on its way up, or is being loaded (tried for ${Math.round((Date.now() - since) / 1000)} s). It does not move by itself when that is in: the same stops with start true once more then start it, without that it stays over ${over}`;
       if (loads && taken) cargo = stop === over && f.at === null ? `it left ${over} without the rocket a silo below was loading for it: what else its stop there waits for let it go (the latest time, magazines that run low)` : stop === over ? 'a silo below was loading a rocket for the ship: that cargo went back into the silo for a moment, or the game would not take up the plan; it is loaded again' : 'it left without the rocket a silo below was loading for it: that cargo lies in the silo, the requests stay';
     }
+    if (rocket) delete res.cargo_checked; // it has not left: the launch records stay
     tell(f, s);
     res.line = `${rewired}${under ? `${under}, ${known ? 'nothing was changed' : 'only what its stops wait for was changed'}. ` : ''}${rocket ? 'set, leaves when the rocket is in and this call is made again. ' : ''}${known ? 'the plan was set already' : 'plan set'}${go ? ', automatic' : ', paused'}. ${res.line}`;
     const little = low(over, !go ? '' : f.at === null ? 'next' : 'here'); // it may have left within this call
