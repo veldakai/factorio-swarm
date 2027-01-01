@@ -16,7 +16,7 @@ You are given the brief the worker received and its report. Your job is to find 
 5. Check the standing rules below.
 6. Look for what the tests do not cover: the new behaviour's failure paths, a second player online, an unknown window size, a different seed.
 
-7. With verdict ACCEPT, run ./swarm work loadable ITEM yes (no when it must not reach a running session): swarm play candidate leaves out every item without it.
+7. Do not run ./swarm work loadable yourself: the mark records the main commit of that moment, which is before the landing, so it would not cover the change. The lead's land step records it after landing. Say in the report if the change must NOT reach a running session.
 
 ## Standing rules to check
 - Fair play: agent-side code uses only bridge input ops to act; no RCON or server files outside tests and operator tools; Lua queries are read-only; senses limited to what the player could know.
