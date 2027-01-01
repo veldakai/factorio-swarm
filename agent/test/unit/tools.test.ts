@@ -894,6 +894,16 @@ test('build_layout asks for the claim on the ground of every entity, as the guar
   assert.deepEqual(got, { owner: 'a2', reason: 'claimed' });
 });
 
+test('build_layout moves its claim cells and the plan by offset_x and offset_y', async () => {
+  let got: unknown;
+  const tool = buildLayoutTool(undefined, (async (_h: unknown, o: any) => { got = o.offset; return { ok: true }; }) as never);
+  const cells = (i: object) => (tool.effect as { cells: (i: any) => { x1: number; y1: number; x2: number; y2: number }[] }).cells(i);
+  const name = 'liquefaction-nauvis';
+  assert.deepEqual(cells({ name, offset_x: 7, offset_y: -3 }), cells({ name }).map((c) => ({ x1: c.x1 + 7, y1: c.y1 - 3, x2: c.x2 + 7, y2: c.y2 - 3 })));
+  await tool.run(fakeHands().hands, { name, offset_x: 7, offset_y: -3 });
+  assert.deepEqual(got, { x: 7, y: -3 });
+});
+
 /** A game where taking up the inserter leaves what `supply` says. */
 const supplied = (supply: unknown, over: Parameters<typeof fakeHands>[0] = {}) => {
   const f = fakeHands({ pickUpEntity: async () => ({ ok: true }), ...over });

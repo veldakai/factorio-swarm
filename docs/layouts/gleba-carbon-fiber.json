@@ -2,13 +2,13 @@
  "name": "gleba-carbon-fiber",
  "surface": "gleba",
  "area": {"left_top":[-35,-83],"right_bottom":[-17,-74]},
- "conventions": "x,y = entity centre. direction of an inserter = side it picks from. filter, requests, slots: build_layout sets them once the group stands. The site is not checked on any map: dry_run first; to move it add the same whole number to every x, or to every y.",
+ "conventions": "x,y = entity centre. direction of an inserter = side it picks from. filter, requests, slots: build_layout sets them once the group stands. The site is not checked on any map: move it with build_layout's offset_x and offset_y, and dry_run first.",
  "parts": {"substation":1,"biochamber":4,"requester-chest":4,"passive-provider-chest":11,"fast-inserter":17},
  "groups": [
   {"name": "power", "entities": [
    {"name":"substation","x":-26,"y":-82}
   ]},
-  {"name": "chambers and chests", "note": "dry ground, no farm soil under any part; needs a powered roboport's logistic square and bioflux, yumako and spoilage in that network", "entities": [
+  {"name": "chambers and chests", "note": "dry ground, no farm soil under any part; needs a powered roboport's logistic square (its place: playbooks/gleba-carbon-fiber.md) and bioflux, yumako and spoilage in that network", "entities": [
    {"name":"biochamber","x":-33.5,"y":-77.5,"direction":"north","recipe":"burnt-spoilage"},
    {"name":"biochamber","x":-29.5,"y":-77.5,"direction":"north","recipe":"carbon-fiber"},
    {"name":"biochamber","x":-25.5,"y":-77.5,"direction":"north","recipe":"yumako-processing"},

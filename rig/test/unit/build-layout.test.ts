@@ -274,3 +274,27 @@ test('a real run counts what it placed, and names at most 8 places', async () =>
   const many = await world({ standing: layout.groups.flatMap((g) => g.entities).slice(0, -1) }).run({ dryRun: true });
   assert.equal(many.stands_at!.length, 8);
 });
+
+test('offset moves every entity by whole tiles: looked at, built and claimed there; the loaded plan stays', async () => {
+  const w = world(), claimed: PlanEntry[] = [], first = layout.groups[0]!.entities[0]!;
+  const r = await w.run({ offset: { x: 7, y: -3 }, claimed: async (l) => { claimed.push(...l); return undefined; }, robots: async () => view(), draw: robots(w, true).draw });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const everywhere = new Set(layout.groups.flatMap((g) => g.entities).map((e) => key({ ...e, x: e.x + 7, y: e.y - 3 })));
+  const moved = layout.groups[0]!.entities.map((e) => key({ ...e, x: e.x + 7, y: e.y - 3 }));
+  assert.ok(claimed.length && claimed.every((e) => everywhere.has(key(e))), JSON.stringify(claimed.slice(0, 3)));
+  assert.deepEqual(loadLayout(NAME)!.groups[0]!.entities[0], first);
+  assert.equal((await w.run({ offset: { x: 0.5, y: 0 } })).ok, false);
+  const hand = world();
+  await hand.run({ groups: 1, offset: { x: 7, y: -3 } });
+  assert.deepEqual(hand.log, moved.map((k) => `build ${k}`));
+});
+
+test('dry_run of a moved plan names the places the game refuses; an unmoved one answers as before', async () => {
+  const build = (async (_h: unknown, p: { entities: PlanEntry[] }) => ({ ok: false, reason: 'not started: 1 of 2 entries cannot be built', already: [],
+    failed: [{ index: 0, name: p.entities[0]!.name, position: { x: p.entities[0]!.x, y: p.entities[0]!.y }, reason: 'water there' }] })) as unknown as LayoutOptions['build'];
+  const w = world(), e = layout.groups[0]!.entities[0]!;
+  const r = await w.run({ dryRun: true, build, offset: { x: 2, y: 0 } });
+  assert.deepEqual([r.failed![0]!.position, r.failed!.length], [{ x: e.x + 2, y: e.y }, layout.groups.length], JSON.stringify(r.failed![0]));
+  assert.match(r.reason!, /move the offset/);
+  assert.equal((await w.run({ dryRun: true, build })).failed, undefined);
+});

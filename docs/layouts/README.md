@@ -223,4 +223,4 @@ at -156.5 and -155.5, y 71.5 from the copper ore belt y 72.5, plates on a belt a
 substations -160,57 and -159,71.
 
 `gleba-carbon-fiber.json`: 4 biochambers fed by robots for carbon-fiber on Gleba (`playbooks/gleba-carbon-fiber.md`). Not built in
-any game, and its place is checked on no map.
+any game, and its place is checked on no map: agents site it with `build_layout`'s `offset_x`, `offset_y`.

@@ -44,7 +44,7 @@ import { MAGAZINES } from '../../rig/src/routines/arm.ts';
 import { gearUp, gearHandsOf, CRAFT_WAIT_MS, DEAR } from '../../rig/src/routines/gear-up.ts';
 import { queuedNote, readyIn } from '../../rig/src/craft-queue.ts';
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
-import { buildLayout, BUILD_LAYOUT, DEFAULT_GROUPS, LAYOUT_SECONDS, loadLayout, type LayoutHands } from '../../rig/src/routines/build-layout.ts';
+import { buildLayout, BUILD_LAYOUT, DEFAULT_GROUPS, LAYOUT_SECONDS, loadLayout, movedLayout, type LayoutHands } from '../../rig/src/routines/build-layout.ts';
 import { drawnForRobots } from './robots-wait.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { BACK_SECONDS, layLongBelt, LEAST_MAGAZINES, LONG_BELT, LONG_MAX, LONG_SECONDS } from '../../rig/src/routines/long-belt.ts';
@@ -1513,6 +1513,8 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
   },
 }, ['inventory', 'around', 'at']); // builds, turns and sets recipes; ore and map facts are unchanged
 
+const offsetOf = (i: Record<string, unknown>) => ({ x: Number(i.offset_x) || 0, y: Number(i.offset_y) || 0 });
+
 /** The build_layout tool: a ready-made plan of docs/layouts, group by group (rig/src/routines/build-layout.ts). */
 export const buildLayoutTool = (interrupted?: () => Promise<boolean>, build: typeof buildLayout = buildLayout): Tool => changing({
   name: 'build_layout',
@@ -1521,24 +1523,26 @@ export const buildLayoutTool = (interrupted?: () => Promise<boolean>, build: typ
     'Groups in reach of a powered roboport\'s network are drawn as ghosts for the construction robots; the rest, and all undergrounds, splitters and boilers, you build by hand from your bag, starting with the power. ' +
     'It also sets the filters, chest limits, modules (from your bag) and requests the plan names, each group\'s before the next: do not set them by hand. ' +
     'What stands or is set already is skipped, so call it again with the same name until open is none and settings.open is 0 (settings.not_set names what could not be set and why); drawn groups are the robots\' work. ' +
-    'Start with dry_run true: parts is what your bag must hold (ask with bag_request), network is what the robots\' chests lack. On a layout that stands in part, stands, not_standing and stands_at say what is there already: look at your ghosts before you fetch a missing part, robots may have set it. Read the note of the next group: some carry a condition. An unknown name lists the layouts.',
+    'Start with dry_run true: parts is what your bag must hold (ask with bag_request), network is what the robots\' chests lack. On a layout that stands in part, stands, not_standing and stands_at say what is there already: look at your ghosts before you fetch a missing part, robots may have set it. Read the note of the next group: some carry a condition. offset_x and offset_y build the whole plan that many tiles away: give the same ones in every call; a dry_run then lists in failed the places the game refuses. An unknown name lists the layouts.',
   input_schema: schema({
     name: { type: 'string', description: 'Layout name, for example liquefaction-nauvis.' },
     from: { type: 'string', description: 'Group number or name to start at. Empty: the first group not standing.' },
     groups: loose(zeroWhenMissing({ type: 'integer', description: `Groups taken at most in this call. 0: ${DEFAULT_GROUPS} built by hand and every group the robots can take.` })),
     dry_run: { type: 'boolean', description: 'true: only look and list, build nothing.' },
+    offset_x: loose(zeroWhenMissing({ type: 'integer', description: 'Whole tiles to move the plan east (negative: west). 0: where the file has it.' })),
+    offset_y: loose(zeroWhenMissing({ type: 'integer', description: 'Whole tiles to move the plan south (negative: north). 0: where the file has it.' })),
   }),
   routine: { name: BUILD_LAYOUT.name, version: BUILD_LAYOUT.version },
   deadlineSeconds: () => LAYOUT_SECONDS + DEADLINE_MARGIN_SECONDS,
   // the ground of each group of the named layout; an unknown name touches nothing
-  effect: { cells: (i) => (loadLayout(String(i.name ?? ''))?.groups ?? []).map((g) => {
+  effect: { cells: (i) => { const l = loadLayout(String(i.name ?? '')); return (l ? movedLayout(l, offsetOf(i)).groups : []).map((g) => {
     const xs = g.entities.map((e) => e.x), ys = g.entities.map((e) => e.y);
     return { x1: Math.min(...xs) - 2.5, y1: Math.min(...ys) - 2.5, x2: Math.max(...xs) + 2.5, y2: Math.max(...ys) + 2.5 };
-  }) },
+  }); } },
   watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
     const { claimOn } = h as Partial<GuardedHands>; // a run without a board has none
-    const r = await build(planHands(h) as LayoutHands, { name: String(i.name ?? ''), from: String(i.from ?? ''), groups: Number(i.groups) || 0, dryRun: i.dry_run === true, drawing: (ghosts) => drawnForRobots(h.looks, ghosts), ...ctx,
+    const r = await build(planHands(h) as LayoutHands, { name: String(i.name ?? ''), from: String(i.from ?? ''), groups: Number(i.groups) || 0, dryRun: i.dry_run === true, offset: offsetOf(i), drawing: (ghosts) => drawnForRobots(h.looks, ghosts), ...ctx,
       setFilter: (e, item) => filterItems(h, e, { items: [item], mode: 'whitelist' }), limit: (e, slots) => limitSlots(h, e, slots),
       // the ghost clicks are not gated: the ground of each entity is asked for here, as the guard does for robot_build
       ...(claimOn ? { claimed: (list: PlanEntry[]) => claimOn(list.map((e) => { const half = sizeOf(e.name) / 2 + 0.5; return { x1: e.x - half, y1: e.y - half, x2: e.x + half, y2: e.y + half }; })) } : {}) });

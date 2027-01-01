@@ -134,6 +134,10 @@ export function loadLayout(name: string): Layout | null {
   if (!l) loaded.set(name, l = parseLayout(JSON.parse(readFileSync(new URL(`${name}.json`, DIR), 'utf8')), name));
   return l;
 }
+/** The plan moved by whole tiles (a copy: the loaded plan is shared). The settings go by entry index and move along. */
+export function movedLayout(l: Layout, by: Pos): Layout {
+  return by.x || by.y ? { ...l, groups: l.groups.map((g) => ({ ...g, entities: g.entities.map((e) => ({ ...e, x: e.x + by.x, y: e.y + by.y })) })) } : l;
+}
 /** What a plan makes, in one line. */
 export function layoutLine(l: Layout): string {
   const all = l.groups.flatMap((g) => g.entities);
@@ -187,6 +191,8 @@ export type LayoutHands = PlanHands & Pick<Player, 'freeSlots' | 'insertInto'>;
 type Done = { ok: boolean; reason?: string };
 export type LayoutOptions = {
   name: string; from?: string; groups?: number; dryRun?: boolean; signal?: AbortSignal;
+  /** Build the whole plan this many whole tiles away; the same on every call. A dry run of a moved plan also lists in failed what the game refuses. */
+  offset?: Pos;
   now?: () => number; build?: typeof buildPlan; /** For tests: this plan instead of the file. */ layout?: Layout;
   /** The belts standing around a place (a read of what is on screen). */
   beltsAt?: (at: Pos) => Promise<{ name: string; position: Pos; direction: number }[]>;
@@ -243,8 +249,11 @@ const tilesOf = (e: PlanEntry): Pos[] => (e.direction === 'east' || e.direction 
   ? [{ x: e.x, y: e.y - 0.5 }, { x: e.x, y: e.y + 0.5 }] : [{ x: e.x - 0.5, y: e.y }, { x: e.x + 0.5, y: e.y }]);
 
 export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<LayoutResult> {
-  const layout = o.layout ?? loadLayout(o.name);
-  if (!layout) return { ok: false, reason: `there is no layout "${o.name}"`, layouts: layoutNames().map((n) => layoutLine(loadLayout(n)!)) };
+  const found = o.layout ?? loadLayout(o.name);
+  if (!found) return { ok: false, reason: `there is no layout "${o.name}"`, layouts: layoutNames().map((n) => layoutLine(loadLayout(n)!)) };
+  const by = o.offset ?? { x: 0, y: 0 };
+  if (!Number.isInteger(by.x) || !Number.isInteger(by.y)) return { ok: false, reason: 'the offset is whole tiles' };
+  const layout = movedLayout(found, by), refused: Problem[] = [];
   const { groups } = layout;
   const wanted = (o.from ?? '').trim().toLowerCase();
   let start = 0;
@@ -437,6 +446,7 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
           if (r.ok && r.interrupted) return { ok: false, reason: 'stopped while looking: call again', interrupted: r.interrupted };
           if (!r.ok && !r.reason.startsWith('not started')) { why = r.reason; continue; }
           stands[k] = new Set(r.already.map((a) => a.index));
+          if (!r.ok) refused.push(...r.failed);
           why = '';
           break;
         } catch (e) { why = e instanceof Error ? e.message : String(e); }
@@ -477,7 +487,9 @@ export async function buildLayout(h: LayoutHands, o: LayoutOptions): Promise<Lay
       const bag = counted((await h.self()).inventory);
       await h.closeMap();
       if (open.some(isPower)) notes.push('the power group does not stand yet: once it does, its roboport may bring robots to the site; dry_run again then');
-      return result({ parts: short(need, bag) });
+      // only for a moved plan: the caller is choosing the site
+      const bad = (by.x || by.y) && refused.length ? { failed: refused, reason: 'the game refuses the failed places: move the offset' } : {};
+      return result({ parts: short(need, bag), ...bad });
     }
 
     // from holds for building only: what is open on a group that stands before it is set too

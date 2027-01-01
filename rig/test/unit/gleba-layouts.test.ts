@@ -77,6 +77,13 @@ test('the playbook names the place, cap and amounts of the file and the game', (
   const [[x1, y1], [x2, y2]] = [file.area.left_top, file.area.right_bottom] as [[number, number], [number, number]];
   assert.ok(playbook.includes(`x ${x1}..${x2}, y ${y1}..${y2}`));
   assert.ok(playbook.includes('cap of 500'));
+  // the look and the roboport the playbook names: the square of the look covers cell and roboport; the roboport (4 x 4) stands free and in the substation's supply
+  const [lx, ly, radius] = playbook.match(/`look_soil` at x (-?\d+) \+ offset_x, y (-?\d+) \+ offset_y with radius (\d+)/)!.slice(1).map(Number) as [number, number, number];
+  const [rx, ry] = playbook.match(/roboport at x (-?\d+) \+ offset_x, y (-?\d+) \+ offset_y/)!.slice(1).map(Number) as [number, number];
+  assert.ok(x1 >= lx - radius && x2 <= lx + radius + 1 && ry - 2 >= ly - radius && y2 <= ly + radius + 1);
+  for (const e of rows) assert.ok(Math.abs(e.x - rx) >= 2 + size(e) / 2 || Math.abs(e.y - ry) >= 2 + size(e) / 2, `${e.name} at ${e.x}, ${e.y}`);
+  const pole = rows.find((e) => e.name === 'substation')!;
+  assert.ok(Math.abs(rx - pole.x) < 11 && Math.abs(ry - pole.y) < 11);
   for (const item of ['rocket-turret', 'railgun-turret', 'quantum-processor']) {
     const n = game.recipes[item]!.ingredients.find((p) => p.name === 'carbon-fiber')!.amount;
     assert.match(playbook, new RegExp(`\\| ${item}[^|]*\\| ${n} \\|`));

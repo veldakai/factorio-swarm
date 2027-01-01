@@ -408,9 +408,10 @@ Measured (Factorio 2.1.25, background client, three runs, the last on a client t
 
 ## build_layout
 
-`buildLayout(hands, {name, from, groups, dryRun})` (`rig/src/routines/build-layout.ts`, tool
+`buildLayout(hands, {name, from, groups, dryRun, offset})` (`rig/src/routines/build-layout.ts`, tool
 `build_layout`) builds a plan file of `docs/layouts`: by construction robots (`robot_build`) where they reach, by
-hand (`build_plan`) for the rest.
+hand (`build_plan`) for the rest. `offset` (tool: `offset_x`, `offset_y`) moves the whole plan and its claims by whole tiles,
+the same on every call; a dry run of a moved plan also lists in `failed` the places the game refuses. Unit tested only.
 Lab run (2.1.28, copy of the live save, all parts in stock): 29 of 29 groups stood after 6 calls,
 about 7 minutes of tool time; 85 entities by hand, 259 by robots. Not yet used in a play session.
 Settings, lab run on a copy of the live save (2.1.28): the stations of `fulgora-scrap`, 32 entities by hand with 16 filters and
