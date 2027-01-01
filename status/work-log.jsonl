@@ -2546,3 +2546,7 @@
 {"at":"2027-01-01T15:22:17.242Z","item":"order-park","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"wiring order parking into the driver"}
 {"at":"2027-01-01T15:22:43.288Z","item":"freshness-read","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"spoilage read and inserter spoil priority"}
 {"at":"2027-01-01T15:57:49.801Z","item":"fulgora-surplus","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"raise A8 plate and circuit feed, recount budget, add test"}
+{"at":"2027-01-01T16:20:47.358Z","item":"freshness-read","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing freshness reads and spoil priority"}
+{"at":"2027-01-01T16:20:49.110Z","item":"order-park","phase":"review"}
+{"at":"2027-01-01T16:33:58.422Z","item":"freshness-read","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"check_freshness: a read that walks to distant belts"}
+{"at":"2027-01-01T16:36:26.236Z","item":"order-park","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"timed retry for parked orders, lead message wakes them"}

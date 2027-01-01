@@ -5392,7 +5392,7 @@
           "title": "Agents read freshness and time to spoil of items in a chest, machine or belt they look at; inserters get spoil priority",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "spoilage read and inserter spoil priority"
+          "note": "check_freshness: a read that walks to distant belts"
         }
       ]
     },
@@ -5491,9 +5491,11 @@
         {
           "id": "fulgora-surplus",
           "title": "Fulgora surplus is destroyed by a wired recycler pair; the scrap layout has no belt that can lock",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "raise A8 plate and circuit feed, recount budget, add test"
+          "note": "raise A8 plate and circuit feed, recount budget, add test",
+          "loadable": true,
+          "loadableAt": "dd7e4556128e446fedfda4d3e9c129051b0eefd4"
         },
         {
           "id": "knowledge-into-playbooks",
@@ -5982,7 +5984,7 @@
           "title": "An order blocked three times for the same thing rests until somebody names it",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "wiring order parking into the driver"
+          "note": "timed retry for parked orders, lead message wakes them"
         }
       ]
     },
