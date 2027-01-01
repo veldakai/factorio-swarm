@@ -969,13 +969,16 @@ const DARK_TICKS = 5 * 3600;
 /** An attack on the screen: something bites this agent, or a fresh alert is on. */
 const attackOn = (c: Combat): boolean => !!attacker(c, false) || c.alerts.some((a) => a.type !== 'turret_fire' && c.tick - a.tick <= NEW_ALERT_TICKS);
 
-/** Whether the research duty may open a screen now: no fight, no attack alert, no urgent order, no window open or item in the cursor; with mapShut also no map view, for a look that closes the map after. */
+/** An attack alert this near the body keeps the research duty's screens shut; far outposts are nearly always alerting. */
+const ALERT_TILES = 100;
+
+/** Whether the research duty may open a screen now: no fight, no attack alert near the body, no urgent order, no window open or item in the cursor; with mapShut also no map view, for a look that closes the map after. */
 export async function screenFree(o: { self: () => Promise<Pick<SelfState, 'opened' | 'cursor' | 'cursor_ghost' | 'render_mode'>>; trouble: () => boolean; combat?: () => Promise<Combat>; urgent?: () => Promise<boolean>; mapShut?: boolean; why?: (refused: string) => void }): Promise<boolean> {
   const no = (why: string) => { o.why?.(why); return false; };
   if (o.trouble()) return no('own trouble');
   if (await o.urgent?.()) return no('urgent order');
   const c = await o.combat?.();
-  if (c && attackOn(c)) return no('attack');
+  if (c && attackOn({ ...c, alerts: c.alerts.filter((a) => Math.hypot(a.x - c.position.x, a.y - c.position.y) <= ALERT_TILES) })) return no('attack');
   const s = await o.self(); // last: nearest to the look itself
   if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return no('window open or item in hand');
   return o.mapShut && s.render_mode !== 'game' ? no('map view open') : true;

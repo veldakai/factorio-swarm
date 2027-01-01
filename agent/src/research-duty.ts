@@ -14,9 +14,9 @@ import { CHANGE_MS, comesBack, isDry, SOME_STOCK, scarcest, shortOf, standIn, st
 const NOT_QUEUED = 'technology was not queued';
 /** The glance is taken at most this often. */
 export const GLANCE_MS = 10_000;
-/** While a wish is kept for want of a pack that spoils, the robot store is looked at this often (the team's rate, the map opens). */
+/** The level rule for packs that spoil: the robot store is looked at this often (the team's rate, the map opens). */
 export const LAND_MS = 60_000;
-/** Packs that spoil: their research is put first as soon as they are seen to have arrived. */
+/** Packs that spoil: while they are there, the queued research that needs them is first (`level`). */
 export const PERISHABLE = ['agricultural-science-pack'];
 /** The same agent is given the job again this much later at the earliest; a teammate's claim lasts as long. */
 export const AGAIN_MS = 90_000;
@@ -175,8 +175,7 @@ export type Switch = {
   /** What the labs stood still on lately. */ stood?: Record<string, Stood>;
   /** When it was last looked whether the packs suffice again. */ checked?: number;
   /** No look at a standstill before this: nothing can run. */ rest?: number;
-  /** The last look for arrived packs (arrived), and the count of each pack then. */ netAt?: number; net?: Record<string, number>;
-  /** Arrived packs a research was put first for: they count for FOUND_MS, as First.found does. */ arrived?: { at: number; packs: Record<string, number> };
+  /** The level rule's last look; name: the research that is to be first while spoiling packs are there; none: none were. */ level?: { at: number; name?: string; none?: boolean };
   /** For the science line of all agents (science-team.ts): the newest ten minutes of production on Nauvis, and the research that runs. */ flow?: TeamFlow; run?: Running;
 };
 /** Reads and changes the record in one step. */
@@ -193,7 +192,7 @@ export type DutyOptions = {
   store?: () => Promise<Record<string, number>>;
   /** These packs in the robot networks of the labs' planet, looked at with the map open; undefined: not now. */
   arrived?: (packs: string[]) => Promise<Record<string, number> | undefined>;
-  /** For the trace: a look for arrived packs that was taken up (netAt) and came to nothing, and at which step. */
+  /** For the trace: a look of the level rule that came to nothing, and at which step; it is tried again at the next turn. */
   missed?: (why: string) => void;
   /** After stock: has anyone seen inside a lab? If not, a pack neither made nor in stock is unknown, not 0. Absent: yes. */
   labsSeen?: () => Promise<boolean>;
@@ -278,8 +277,8 @@ export function researchDuty(o: DutyOptions) {
   };
   /** Packs found in store after the team's last reading of it, by the start_research that put the first one first. */
   const found = async (): Promise<Record<string, number>> => {
-    const { f, a } = await record((r) => ({ f: r.first, a: r.arrived }));
-    return { ...(f?.found && now() - f.at < FOUND_MS ? f.found : {}), ...(a && now() - a.at < FOUND_MS ? a.packs : {}) };
+    const f = await record((r) => r.first);
+    return f?.found && now() - f.at < FOUND_MS ? f.found : {};
   };
   /** The packs to be had besides those made: what was seen lying (stock), and what stands in store. */
   const stockNow = async (): Promise<Record<string, number>> => {
@@ -428,47 +427,66 @@ export function researchDuty(o: DutyOptions) {
     return { only, targets, wanted: [...wishes, ...(r.waits ? [r.waits] : [])] };
   };
   /**
-   * A wish kept for want of a pack that spoils: the robot store is looked at once a LAND_MS, and newly arrived packs
-   * put it first at once (no wait of CHANGE_MS or BACK_MS: they lose worth). New: over SOME_STOCK more than the lowest count
-   * seen since packs last put a wish first, so a slow arrival adds up and packs that lie there and reach no lab bring it forward once only. True: something was put first, or tried.
+   * The level rule, once a LAND_MS: while packs that spoil are in the labs' robot network or in the labs, the first queued
+   * research that needs them and has its other packs is first. 'first': it was put there now. 'hold': it is first, or it
+   * could not be looked at: nothing else the duty does moves another ahead. A refused look does not use up the minute.
    */
-  const arrived = async (c: NonNullable<Current>): Promise<boolean> => {
-    const got = await record((x) => {
-      if (now() - (x.netAt ?? -Infinity) < LAND_MS) return undefined;
-      const first = { ...firstOf(x, c) };
-      return { first, fill: x.fill ?? [], queue: x.queue ?? [], topics: x.topics ?? [], waits: x.waits, was: x.waitsNow, stood: { ...x.stood }, gone: x.gone ?? [], net: { ...x.net }, put: x.put };
-    });
-    if (!got || got.first.after !== undefined) return false; // who put the current one first is not known: backAgain looks
-    const all = [...topics, ...got.topics.filter((t) => !topics.some((x) => x.name === t.name))];
-    const want = (await o.wishes?.([...(seen ?? []), ...all.map((t) => t.name)])) ?? NONE;
-    const store = await storeNow();
-    const kept = ahead(c, got.first, got, want, all, got.queue).targets.filter(({ tech, stood }) => PERISHABLE.some((p) => p in tech.packs && (stood?.had[p] !== undefined || !store[p])));
-    const packs = PERISHABLE.filter((p) => kept.some(({ tech }) => p in tech.packs));
-    if (!packs.length || await o.dark?.()) return false;
-    if (!(await record((x) => { if (now() - (x.netAt ?? -Infinity) < LAND_MS) return false; x.netAt = now(); return true; }))) return false;
-    const net = await o.arrived!(packs);
-    if (!net) { o.missed?.('store not looked at'); return false; }
-    const count = Object.fromEntries(packs.map((p) => [p, net[p] ?? 0]));
-    /** The counts to compare with: the present one of a pack that put a wish first, else the lowest seen. */
-    const note = (put: string[] = []) => record((x) => { x.net = { ...x.net, ...Object.fromEntries(packs.map((p) => [p, put.includes(p) ? count[p]! : Math.min(x.net?.[p] ?? count[p]!, count[p]!)])) }; });
-    const fresh = packs.filter((p) => count[p]! > SOME_STOCK && count[p]! > (got.net[p] ?? 0) + SOME_STOCK);
-    if (!fresh.length) { await note(); return false; }
-    const made = await o.rates!();
-    if (!made) { o.missed?.('production not looked at'); return false; } // not the moment: the count is not noted, so they are still new at the next look
-    const stock = await stockNow(), labs = await o.labs?.(), held = { ...store };
-    for (const p of fresh) { stock[p] = Math.max(stock[p] ?? 0, count[p]!); held[p] = count[p]!; }
-    const current = all.find((t) => t.name === c.name) ?? (got.put?.name === c.name ? got.put : undefined);
-    const chosen = comesBack(kept.filter(({ tech }) => fresh.some((p) => p in tech.packs)).map(({ tech }) => ({ tech, fresh: true })),
-      { supply: { made, stock }, store: held, now: now(), ...(labs ? { labs } : {}), ...(current ? { current } : {}) });
-    if (!chosen) { o.missed?.('arrived, but no kept one has every pack'); return false; } // looked at again
-    const ok = await putFirst(chosen, c.name, undefined, [...want.ordered, ...(got.waits ? [got.waits] : [])], 'its packs arrived', (x) => {
-      if (x.waits === chosen.name) { delete x.waits; delete x.waitsNow; if (got.was) x.first = { ...got.was, name: chosen.name }; }
-      delete x.stood?.[chosen.name];
-      x.arrived = { at: now(), packs: Object.fromEntries(fresh.map((p) => [p, count[p]!])) };
+  const level = async (c: NonNullable<Current>): Promise<'first' | 'hold' | undefined> => {
+    const got = await record((r) => ({ was: r.level, topics: r.topics ?? [], queue: r.queue ?? [], queueAt: r.queueAt ?? -Infinity }));
+    const joined = (x: Tech[]) => [...x, ...got.topics.filter((t) => !x.some((y) => y.name === t.name))];
+    const spoils = (t?: Tech) => !!t && PERISHABLE.some((p) => p in t.packs);
+    let all = joined(topics), queue = got.queue;
+    const cur = all.find((t) => t.name === c.name);
+    const holds = got.was?.name === c.name ? 'hold' : undefined;
+    if (!all.some(spoils) || await o.dark?.()) return holds; // nothing known needs one: no look
+    const before = await record((r) => { if (now() - (r.level?.at ?? -Infinity) < LAND_MS) return undefined; const at = r.level?.at ?? 0; r.level = { ...r.level, at: now() }; return { at }; });
+    if (!before) return holds;
+    const miss = async (why: string) => {
+      await record((r) => { r.level = { ...r.level, at: before.at }; });
+      o.missed?.(why);
+      return holds ?? (spoils(cur) && !got.was?.none ? 'hold' as const : undefined);
+    };
+    const net = await o.arrived!([...new Set([...PERISHABLE, ...all.flatMap((t) => Object.keys(t.packs))])]);
+    if (!net) return miss('store not looked at');
+    await o.stock?.(); // brings the record of what lies in the labs up to date
+    const labs = Object.values((await record((r) => r.labs)) ?? {});
+    const inLabs = (p: string) => labs.some((l) => (l.items[p] ?? 0) > 0);
+    const here = PERISHABLE.filter((p) => (net[p] ?? 0) > SOME_STOCK || inLabs(p));
+    if (!here.length) { await record((r) => { r.level = { at: now(), none: true }; }); return undefined; }
+    if (!cur || now() - got.queueAt >= LOOK_MS) { // others may have queued something since
+      const view = await o.view(goal);
+      if (!view) return miss('technology screen not looked at');
+      topics = view.available; seen = view.queue; last = view.current; queue = view.queue; all = joined(topics);
+      await record((r) => { r.topics = view.available; r.queue = view.queue; r.queueAt = now(); });
+      if (view.current?.name !== c.name) return undefined;
+    }
+    const store = await storeNow(), gone = (await record((r) => r.gone)) ?? [];
+    const have = (p: string) => here.includes(p) || inLabs(p) || (net[p] ?? 0) > SOME_STOCK || (store[p] ?? 0) > SOME_STOCK;
+    let made: Record<string, number> | undefined, chosen: Tech | undefined;
+    for (const name of [c.name, ...queue.filter((n) => n !== c.name)]) {
+      const t = gone.includes(name) ? undefined : all.find((x) => x.name === name);
+      if (!t || !here.some((p) => p in t.packs)) continue;
+      const lack = Object.keys(t.packs).filter((p) => !have(p));
+      if (lack.length) {
+        made ??= await o.rates!();
+        if (!made) return miss('production not looked at');
+        if (!lack.every((p) => there(p, { made: made!, stock: {} }))) continue;
+      }
+      chosen = t;
+      break;
+    }
+    await record((r) => { r.level = { at: now(), ...(chosen ? { name: chosen.name } : {}) }; });
+    if (!chosen) return undefined;
+    if (chosen.name === c.name) return 'hold';
+    const want = (await o.wishes?.([...queue, ...all.map((t) => t.name)])) ?? NONE;
+    const waits = await record((r) => r.waits);
+    const name = chosen.name;
+    const ok = await putFirst(chosen, c.name, undefined, [...want.ordered, ...(waits ? [waits] : [])], 'its spoiling packs are here', (r) => {
+      if (r.waits === name) { delete r.waits; delete r.waitsNow; }
+      delete r.stood?.[name];
     }, true);
-    if (ok !== undefined) await note(fresh); // a failure is not tried again before more arrive
-    else o.missed?.('not put first');
-    return true;
+    if (ok === undefined) return miss('not put first');
+    return ok ? 'first' : spoils(cur) ? 'hold' : undefined;
   };
   /** The labs work: an ordered technology, or the one that waits, goes first again once its packs suffice for some minutes. */
   const backAgain = async (c: NonNullable<Current>): Promise<void> => {
@@ -579,13 +597,15 @@ export function researchDuty(o: DutyOptions) {
       try {
         if (o.rates) {
           const current = await glance();
-          if (current && o.start && o.arrived && await arrived(current)) return undefined;
-          const slow = current !== undefined && await crawls(current);
-          const empty = !slow && !!current && !!o.start && await emptyStore(current);
+          const rule = current && o.start && o.arrived ? await level(current) : undefined;
+          if (rule === 'first') return undefined;
+          const held = rule === 'hold'; // no stand-in, no comes-back
+          const slow = !held && current !== undefined && await crawls(current);
+          const empty = !held && !slow && !!current && !!o.start && await emptyStore(current);
           if (slow || empty) {
             const ahead = o.start ? await instead(current!, empty) : await putAhead();
             if (ahead) return ahead;
-          } else if (current && o.start) await backAgain(current);
+          } else if (!held && current && o.start) await backAgain(current);
         }
         if (now() < notBefore) return undefined;
         if (holding && now() < holding.full) {

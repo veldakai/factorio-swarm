@@ -163,14 +163,15 @@ test('store 0: no switch while a lab holds the pack, a switch when no lab holds 
 const AGRI = 'agricultural-science-pack', SPACE = 'space-science-pack';
 
 /** mining runs while carbon-fiber is an ordered wish kept for want of agricultural packs; `landed` is what the robot networks hold. */
-function wishGame() {
+function wishGame(o: { labs?: number; gain?: number; inLabs?: number; needs?: string[] } = {}) {
+  const rec: Parameters<Parameters<NonNullable<DutyOptions['record']>>[0]>[0] = { labs: { '1,1': { tick: 1, items: { [AGRI]: o.inLabs ?? 0 } } } };
   let blind = false;
   const missed: string[] = [];
-  let t = 0, landed = 0, stalled = false, progress = 0.1, jobs = 0, views = 0;
+  let t = 0, landed = 0, progress = 0.1, jobs = 0, views = 0;
   const looks: number[] = [], starts: number[] = [], queue = ['mining', 'carbon-fiber'];
-  const topics = [tech('mining', [SPACE]), tech('carbon-fiber', [SPACE, AGRI])].map((x) => ({ ...x, units: 1000 }));
+  const topics = [tech('mining', [SPACE]), tech('carbon-fiber', o.needs ?? [SPACE, AGRI])].map((x) => ({ ...x, units: 1000 }));
   const d = researchDuty({
-    now: () => t, labs: async () => 4, goals: async () => [], packs: async () => [SPACE, AGRI],
+    now: () => t, record: async (f) => f(rec), labs: async () => o.labs ?? 4, goals: async () => [], packs: async () => [SPACE, AGRI],
     glance: async () => ({ name: queue[0]!, progress }),
     view: async () => { views++; return { current: { name: queue[0]!, progress }, queue: [...queue], available: topics, by_action: [], researched: [] }; },
     rates: async () => ({ [SPACE]: 60 }), store: async () => ({ [AGRI]: 0 }), // the team's reading is from before the landing
@@ -182,10 +183,11 @@ function wishGame() {
   const run = async (ms: number) => {
     for (const end = t + ms; t < end; t += 10_000) {
       if (await d.job()) jobs++;
-      if (queue[0] === 'mining' || (landed > 0 && !stalled)) progress += 0.005;
+      if (queue[0] === 'mining') progress += 0.005;
+      else if (landed > 0) progress += o.gain ?? 0.005;
     }
   };
-  return { run, missed, blind: (v: boolean) => { blind = v; }, land: (n: number) => { landed = n; }, stall: (v: boolean) => { stalled = v; }, queue, looks, starts, jobs: () => jobs, views: () => views, now: () => t };
+  return { run, missed, blind: (v: boolean) => { blind = v; }, land: (n: number) => { landed = n; }, queue, looks, starts, jobs: () => jobs, views: () => views, now: () => t };
 }
 
 test('a kept wish for a pack that spoils: packs in the robot networks put it first within one look; used up, the stand-in moves on', async () => {
@@ -209,15 +211,19 @@ test('a kept wish for a pack that spoils: packs in the robot networks put it fir
   assert.equal(g.queue[0], 'carbon-fiber');
 });
 
-test('a look for arrived packs that is refused is reported, once for each look taken up', async () => {
+test('a refused look does not use up the minute: tried again at every turn, and reported', async () => {
   const g = wishGame();
   await g.run(LAND_MS);
   assert.deepEqual(g.missed, [], 'a look that finds nothing new is no miss');
+  await g.run(LAND_MS - 10_000);
   g.blind(true); g.land(900);
-  await g.run(3 * LAND_MS);
-  assert.deepEqual(g.missed, Array(3).fill('store not looked at'));
+  const looked = g.looks.length;
+  await g.run(2 * LAND_MS);
+  assert.ok(g.looks.length - looked >= 6, 'tried each turn, not once a minute');
+  assert.equal(g.missed.length, g.looks.length - looked);
+  assert.equal(g.missed[0], 'store not looked at');
   g.blind(false);
-  await g.run(LAND_MS);
+  await g.run(10_000);
   assert.equal(g.queue[0], 'carbon-fiber');
 });
 
@@ -230,43 +236,42 @@ test('packs that never come: one look a minute at most, over an hour, and nothin
   assert.ok(g.views() <= 1); // the queue's first look, as before
 });
 
-test('packs that lie in the networks and reach no lab bring the wish forward once only', async () => {
+test('first and only a few labs at work: 10 minutes on, it is still first; packs used up, the stand-in moves on', async () => {
+  for (const gain of [0.00087, 0]) { // 5 of 29 labs of 1000 units of 30 s, and none at all
+    const g = wishGame({ labs: 29, gain });
+    g.land(436);
+    await g.run(LAND_MS);
+    assert.equal(g.queue[0], 'carbon-fiber');
+    await g.run(10 * 60_000);
+    assert.deepEqual([g.queue[0], g.starts.length], ['carbon-fiber', 1], `gain ${gain}`);
+    g.land(0);
+    await g.run(5 * 60_000);
+    assert.equal(g.queue[0], 'mining');
+  }
+});
+
+test('packs that lie there and are moved off by somebody: first again within a minute', async () => {
   const g = wishGame();
   g.land(500);
   await g.run(LAND_MS);
-  assert.equal(g.queue[0], 'carbon-fiber');
-  g.queue.reverse(); // moved back, the packs lie where they lay
-  await g.run(9 * 60_000);
-  assert.equal(g.starts.length, 1);
-});
-
-test('packs arriving 15 a minute put the wish first within 3 looks; lying there, they do not again', async () => {
-  const g = wishGame();
-  for (let n = 15; n <= 45 && g.queue[0] === 'mining'; n += 15) { g.land(n); await g.run(LAND_MS); }
-  assert.equal(g.queue[0], 'carbon-fiber');
-  assert.ok(g.looks.length <= 3, String(g.looks.length));
-  g.stall(true); // they reach no lab: the stand-in takes over
-  await g.run(5 * 60_000);
-  assert.equal(g.queue[0], 'mining');
-  const looked = g.looks.length, starts = g.starts.length;
-  await g.run(9 * 60_000);
-  assert.ok(g.looks.length > looked, 'unchanged packs were looked at again');
-  assert.deepEqual([g.queue[0], g.starts.length], ['mining', starts]);
-});
-
-test('after the packs fell, a fresh load puts the wish first once', async () => {
-  const g = wishGame();
-  g.land(500);
+  g.queue.reverse();
   await g.run(LAND_MS);
-  g.stall(true);
-  await g.run(5 * 60_000);
-  assert.equal(g.queue[0], 'mining');
-  const looked = g.looks.length, starts = g.starts.length;
-  g.land(100); // used up for the most part: the count to compare with falls too
+  assert.deepEqual([g.queue[0], g.starts.length], ['carbon-fiber', 2]);
+});
+
+test('20 packs in the networks are none; any in a lab count', async () => {
+  const few = wishGame();
+  few.land(20);
+  await few.run(5 * LAND_MS);
+  assert.equal(few.queue[0], 'mining');
+  const inLab = wishGame({ inLabs: 1 });
+  await inLab.run(2 * LAND_MS);
+  assert.equal(inLab.queue[0], 'carbon-fiber');
+});
+
+test('a queued research that lacks another pack is not put first', async () => {
+  const g = wishGame({ needs: [SPACE, AGRI, 'production-science-pack'] });
+  g.land(500);
   await g.run(5 * LAND_MS);
-  assert.ok(g.looks.length > looked, 'the fallen count was looked at');
-  assert.equal(g.starts.length, starts);
-  g.land(130);
-  await g.run(LAND_MS);
-  assert.deepEqual([g.queue[0], g.starts.length], ['carbon-fiber', starts + 1]);
+  assert.deepEqual([g.queue[0], g.starts.length], ['mining', 0]);
 });

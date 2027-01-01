@@ -168,6 +168,14 @@ test('an alert, a fight or an urgent order during a wanted look: the screen stay
   assert.equal(opened, 1);
 });
 
+test('an attack alert farther than 100 tiles from the body does not shut the screen', async () => {
+  const self = async () => ({ opened: 'none', cursor: undefined, cursor_ghost: undefined }) as never;
+  for (const [x, free] of [[100, false], [101, true]] as const) {
+    const combat = async () => ({ tick: 100, health: 250, position: { x: 0, y: 0 }, enemies: [], alerts: [{ type: 'entity_destroyed', tick: 100, x, y: 0 }] }) as unknown as Combat;
+    assert.equal(await screenFree({ self, trouble: () => false, combat }), free, String(x));
+  }
+});
+
 test('mapShut: a look that closes the map is not taken while the agent has the map view open', async () => {
   for (const [render_mode, free] of [['game', true], ['chart', false], ['chart_zoomed_in', false]] as const) {
     const self = async () => ({ opened: 'none', cursor: undefined, cursor_ghost: undefined, render_mode }) as never;

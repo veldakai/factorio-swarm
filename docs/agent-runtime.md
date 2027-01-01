@@ -122,7 +122,8 @@ When nothing can be started, the whole team waits 5 minutes.
 
 **The first technology is changed without a model** (`agent/src/research-order.ts`; unit-tested, seen live in a lab of
 4 labs with a scripted model, not yet with four agents). Between two steps of any agent, one for the team, with
-the clicks and drags of `start_research`; never in a fight, with a window open or an item in hand.
+the clicks and drags of `start_research`; never in a fight, with a window open or an item in hand, or with an attack alert within 100 tiles of
+the agent.
 
 | Case | What happens |
 | --- | --- |
@@ -131,8 +132,8 @@ the clicks and drags of `start_research`; never in a fight, with a window open o
 | The packs of the one that waits, or of an ordered one, suffice | It goes first again: each pack is made at three quarters of the labs' use, or lasts 5 minutes with what lies about. Looked at every 3 minutes |
 | Put first with the mouse or for an order | It stays while the labs work; only a later order goes ahead of it. When the labs stand still another runs, and it comes back |
 | One the duty put in only to fill in (endless, or not queued before) | A queued one goes ahead of it as soon as its packs suffice, whatever way the filler came to be first. The queue is read again every 6 minutes. Put first by a human or with `first`, it stays |
-| A wish waits for packs that spoil (agricultural) | The one that waits, or an ordered one: the robot networks of Nauvis are looked at once a minute (the map opens, no model call). More than 20 packs above the lowest count since packs last put a wish first put it first at once; not looked at while the agent has the map view open. Unit-tested, not yet seen live |
-| Between two changes | At least 3 minutes, for the team, also after a restart (`research.json` beside the board); arrived packs that spoil do not wait |
+| Packs that spoil (agricultural) lie in Nauvis's robot networks (over 20) or in a lab | The first queued technology that needs them and has its other packs (in a lab, over 20 in store, or made) is first, and no stand-in or comes-back replaces it while they are there. Looked at once a minute (the map opens, no model call); a refused look is tried at the next turn. Not looked at while the agent has the map view open. Unit-tested, not yet seen live |
+| Between two changes | At least 3 minutes, for the team, also after a restart (`research.json` beside the board); the rule for packs that spoil does not wait |
 | Ordered | What the newest open order or plan of a human that names technologies wants ("pause X", "instead of X", "X can wait" do not count), or what an agent put first with `first` for an order that asks for research in words. It ends when the order is closed, a later one names another, or it is researched. `first` of any other agent goes behind it |
 | Nobody has opened a lab | A technology without one of the current one's packs is tried. Each of its packs must lie somewhere seen or be made |
 | Which pack is short | The one the fewest labs seen inside hold; without that, the one with the least lying about and made |
@@ -140,7 +141,7 @@ the clicks and drags of `start_research`; never in a fight, with a window open o
 | The labs seen last had no power, or the hands failed | Nothing is changed; after a failure the model gets the job |
 
 `start_research` says in `note` which packs the technology lacks and what runs meanwhile. Trace: a
-`research_put_first` span with the name, what it replaced, and why; a look for arrived packs that came
+`research_put_first` span with the name, what it replaced, and why; a look for packs that spoil that came
 to nothing leaves a `research_arrived_missed` span with the step and, when the screen was not free, the reason.
 
 **A research goal** narrows the job. A plan or order of a human on the board with `research goal NAME`
