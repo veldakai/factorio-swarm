@@ -48,8 +48,8 @@ nests and worms (not biters) within 224 tiles with nobody there. For one near ne
 - Feed it without a hand: requester chest and inserter into the gun. Shells stack to 1: `chest_request` 20, no more.
   `insert_into` with artillery-shell and a count loads the first ones.
 - A chest of your own keeps the gun firing when the protection falls: then take the inserter's power or the shells away.
-- New ore field: gun within 224 of it, Auto targeting on (`artillery_auto`), chest fed with 20 shells; the gun picks worms and spawners. `artillery_aim` only for a nest beyond 224. Drills go in when no nest is within 100 of the ore.
-- Before the first ghost, check that all exist: gun, radar, 16+ lasers, substations, roboport, 40 shells (or tungsten-plate, explosives, calcite, radar for them). Request what lacks first.
+- New ore field: protection first (above), then gun within 224 of it, Auto targeting on (`artillery_auto`), chest fed with 20 shells; the gun picks worms and spawners. `artillery_aim` only for a nest beyond 224. Drills go in when no nest is within 100 of the ore.
+- Before the first ghost, check that all exist: gun, radar, 20+ lasers (8 per nest side, 4 per other), substations, roboport, 40 shells (or tungsten-plate, explosives, calcite, radar for them). Request what lacks first.
 - Working: nests fall (`look_threats` counts only nests in sight) and the shell chest refills. A silent gun has no nest in range or no shell.
 - Then queue artillery-shell-range-1 and artillery-shell-speed-1 with spare science packs, or move or add a gun toward the next nests.
 - Clear away what is no longer needed: take back the gun, chest, inserter and lasers that guard nothing now (owner).

@@ -43,5 +43,5 @@ Goal: packs made by machines, a research queue that never starves, turrets befor
 - After building, `look_by_hand` lists what still depends on hands. Done means that list is empty.
 - "No iron plate": read ore/min and ore left before anything else. Foundries without molten iron and 0 ore mean the field; ore on the belt and melters waiting mean furnaces eat it first (give foundries priority) or calcite is 0.
 - Labs waiting: `look_production` 10m, take every pack with made < used, and fix the one with the smallest stock first. A maker standing on a full or limited chest is not a brake.
-- Before queueing, count the packs the next researches take; stop a pack chain no queued or later research takes (military once rocket-turret is done).
+- Before queueing, count the packs the next researches take; stop a pack chain no queued or later research takes.
 - The same failure twice means change the plan, not the arguments.

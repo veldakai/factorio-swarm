@@ -12,7 +12,7 @@ a finished module makes the plates for the next one.
 
 ## Its ore: a new mine
 
-Hours left = ore under the drills / (electric drills x 30 + big drills x 75) / 60; mining productivity does not change the drain.
+Hours left = ore under the drills (mean of `look_patch_richness` on a few of their tiles x tile count) / (electric drills x 30 + big drills x 75) / 60; mining productivity does not change the drain.
 Check once an hour and on any idle furnace. Under 6 h: start the next mine now (clear, power, belt or rail), say so on the board.
 Under 2 h and no new ore: all ore goes to foundries (1 ore = 2.25 plates, in furnaces 1); cut the furnace feed.
 Keep 500 calcite on the planet whenever a foundry casts; request it before it is under 500.
