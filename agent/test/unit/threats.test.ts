@@ -194,7 +194,7 @@ test('look_threats names every nest group, nearest first: so many with a line ea
   assert.match(full[0]!, /^Nest at 100, 0,/);
   assert.ok(lines.includes('3 more nest groups farther off, at 2500, 0; 2600, 0; 2700, 0.'));
   const many = Array.from({ length: LISTED + PLACED + 2 }, (_, i) => ({ x: 100 * (i + 1), y: 0, worm: false }));
-  assert.match(threatLines(assess({ ...read, nests: many }, origin), 320).join('\n'), /^62 more nest groups farther off, at .* and 2 more\.$/m);
+  assert.match(threatLines(assess({ ...read, nests: many }, origin), 320).join('\n'), /^62 more nest groups farther off, at .* and 2 more \(walk towards them and call look_threats again after 5 minutes to see those\)\.$/m);
   // on gleba a group of only small rafts has its line however far it is
   const named = nests.map((n, i) => ({ ...n, name: i === LISTED + 2 ? 'gleba-spawner-small' : 'gleba-spawner' }));
   const gleba = threatLines(t, 320, 'defence', false, named).join('\n');
@@ -210,4 +210,13 @@ test('look_threats lists nests remembered outside what the map showed, says thei
   const lines = (await lookThreats.run(f.hands, {}) as unknown as { lines: string[] }).lines;
   assert.ok(lines.some((l) => /^Nest at 5000, 0, .*remembered, pollution there not read\.$/.test(l)), lines.join('\n'));
   assert.doesNotMatch(lines.join('\n'), /nest at 5000/);
+});
+
+test('a group polluted in view keeps its advice when its centre lies outside what the map showed', () => {
+  const nests = [310, 345, 380].map((x) => ({ x, y: 0, worm: false }));
+  const t = assess({ ...read, nests, polluted: [{ cx: 9, cy: 0, p: 1 }] }, origin);
+  const text = threatLines(t, 320, 'defence', false, undefined, (p) => p.x >= 320).join('\n');
+  assert.match(text, /^Nest at 345, 0, .*pollution is on it\.$/m);
+  assert.match(text, /attacks come/);
+  assert.doesNotMatch(text, /not read|No attack expected/);
 });

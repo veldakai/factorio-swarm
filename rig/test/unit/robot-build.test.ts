@@ -249,6 +249,9 @@ test('a wider look that stays zoomed out names no shift', async () => {
 test('a list too wide to see is told its span, the limit and the most of it one call takes', () => {
   const at = (x: number, y: number) => ({ x, y });
   assert.equal(tooFar([at(0, 0), at(10, 10), at(20, SPAN.y), at(20, SPAN.y + 4)]),
-    'nothing was drawn: the list reaches too far to see it at once: it spans 20 tiles east to west and 60 north to south, and one call takes at most 100 by 56. Next: send the 3 of 4 entries with x 0 to 20 and y 0 to 56, then the rest');
+    'nothing was drawn: the list reaches too far to see it at once: it spans 20 tiles east to west and 60 north to south, and one call takes about 100 by 56. Next: send the 3 of 4 entries with x 0 to 20 and y 0 to 56, then the rest');
   assert.match(tooFar([at(0, 0), at(SPAN.x, SPAN.y)]), /Next: split it into parts$/);
+  // within the rough limit the map's zoom refused it: no limit is said
+  assert.equal(tooFar([at(0, 0), at(9, 8)]),
+    'nothing was drawn: the list reaches too far to see it at once: it spans 9 tiles east to west and 8 north to south. Next: split it into parts');
 });

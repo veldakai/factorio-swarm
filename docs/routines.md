@@ -493,7 +493,7 @@ Code: `agent/src/threats-tool.ts`, the read in `rig/src/threats.ts`.
 | Part of the answer | What it holds |
 | --- | --- |
 | Nest groups | all that the map shows, and those you or the team saw before, nearest first: 24 with a line each, up to 60 more by position, then the count |
-| Outside what the map showed | remembered: its pollution is not said and nothing is advised for it |
+| Outside what the map showed | remembered; a group centred there with no pollution read near it is said to be unread and gets no advice |
 | Gleba | each group says whether its rafts are only small; those have a line however far |
 
 ## long_belt
@@ -3553,8 +3553,8 @@ robots build them; the character stays where it is, anywhere on the planet. Code
 | One call takes | |
 | --- | --- |
 | Entries | at most 60 |
-| Span | 100 tiles east to west, 56 north to south (what the zoomed-in map showed at once in the recorded calls, 1280x720 window); a wider list is refused with the most of it that would pass |
-| Reach | every entry in the square of a powered roboport with construction robots (55 tiles to each side) |
+| Span | about 100 tiles east to west, 56 north to south. Nothing enforces these numbers: the zoomed-in map has to show the list, else it is refused; past them the answer names the most of it to send first |
+| Reach | every entry in the square of a powered roboport (55 tiles to each side); refused when no network has construction robots |
 
 | Refused | Only said |
 | --- | --- |

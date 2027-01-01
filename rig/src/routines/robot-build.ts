@@ -20,8 +20,8 @@ export const ROBOT_BUILD = { name: 'robot_build', version: 1 } as const;
 export const WATCH_SECONDS = 60;
 /** The whole call: drawing takes about a second for each thing. */
 export const ROBOT_BUILD_SECONDS = 170;
-/** The widest list (middle to middle) the zoomed-in map has shown at once: tiles east to west and north to south. Measured from
- *  the calls in runtime/traces up to 1 Jan 2027: 100 and 59 drew, 118 and 60 were refused. */
+/** About the widest list (middle to middle) the zoomed-in map shows at once: tiles east to west and north to south. Nothing
+ *  enforces these numbers: the map's zoom decides (the render_mode check in robotBuild). They guide how to split a list. */
 export const SPAN = { x: 100, y: 56 };
 /** An attack this near the body ends the call. The place itself may be under fire: that is what this tool is for. */
 const BODY_TILES = 25;
@@ -173,7 +173,7 @@ export function tooFar(parts: Pos[]): string {
   }
   const next = best.length === parts.length ? 'split it into parts'
     : `send the ${best.length} of ${parts.length} entries with x ${ends(best, 'x').join(' to ')} and y ${ends(best, 'y').join(' to ')}, then the rest`;
-  return `nothing was drawn: the list reaches too far to see it at once: it spans ${Math.ceil(wide('x'))} tiles east to west and ${Math.ceil(wide('y'))} north to south, and one call takes at most ${SPAN.x} by ${SPAN.y}. Next: ${next}`;
+  return `nothing was drawn: the list reaches too far to see it at once: it spans ${Math.ceil(wide('x'))} tiles east to west and ${Math.ceil(wide('y'))} north to south${wide('x') > SPAN.x || wide('y') > SPAN.y ? `, and one call takes about ${SPAN.x} by ${SPAN.y}` : ''}. Next: ${next}`;
 }
 
 /** A refused list is looked for this far off, each way. */

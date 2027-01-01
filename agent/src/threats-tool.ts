@@ -58,8 +58,10 @@ function membersOf(b: NestBase, nests: ThreatRead['nests']): ThreatRead['nests']
 
 /** lasers: laser turrets are researched, so no advice sends ammunition to a gun turret. pentapods: the nests of the read with
  *  their names, given on gleba only: no laser advice there, and the advice for a near nest is that of playbook gleba-base.
- *  unread: places this look did not reach, known from before: their pollution is not said and nothing is advised for them. */
+ *  unread: places this look did not reach. A group with its centre there and no pollution read near any of its nests is said to
+ *  be unread, and nothing is advised for it. */
 export function threatLines(t: Threats, radius: number, book = 'defence', lasers = false, pentapods?: ThreatRead['nests'], unread: (p: { x: number; y: number }) => boolean = () => false): string[] {
+  const notRead = (b: NestBase) => b.pollution === 'no' && unread(b.center);
   if (pentapods) lasers = false;
   const lines: string[] = [];
   const reach = COMPASS.filter((d) => t.reach[d] !== undefined).map((d) => `${d} ${t.reach[d]}`);
@@ -75,11 +77,11 @@ export function threatLines(t: Threats, radius: number, book = 'defence', lasers
   const nearest = [...t.bases].sort((a, b) => a.distance - b.distance);
   const full = nearest.filter((b, i) => i < LISTED || rafts(b) === 'only small egg rafts; '), rest = nearest.filter((b) => !full.includes(b));
   for (const b of full) {
-    const state = unread(b.center) ? 'remembered, pollution there not read' : b.pollution === 'on' ? 'pollution is on it' : b.pollution === 'near' ? 'pollution is near it' : 'no pollution near it';
+    const state = notRead(b) ? 'remembered, pollution there not read' : b.pollution === 'on' ? 'pollution is on it' : b.pollution === 'near' ? 'pollution is near it' : 'no pollution near it';
     lines.push(`Nest at ${at(b.center)}, ${b.direction}, ${Math.round(b.distance)} tiles from your machines: ${nestName(b)}; ${rafts(b)}${state}.`);
   }
-  if (rest.length) lines.push(`${rest.length} more nest groups farther off, at ${rest.slice(0, PLACED).map((b) => at(b.center)).join('; ')}${rest.length > PLACED ? ` and ${rest.length - PLACED} more` : ''}.`);
-  const threat = t.bases.filter((b) => b.pollution !== 'no' && !unread(b.center));
+  if (rest.length) lines.push(`${rest.length} more nest groups farther off, at ${rest.slice(0, PLACED).map((b) => at(b.center)).join('; ')}${rest.length > PLACED ? ` and ${rest.length - PLACED} more (walk towards them and call look_threats again after 5 minutes to see those)` : ''}.`);
+  const threat = t.bases.filter((b) => b.pollution !== 'no');
   for (const b of threat.slice(0, 2)) {
     const why = b.pollution === 'on' ? 'Pollution reaches' : 'Pollution is close to';
     const spot = turretSpot(b), side = direction(t.base, b.nearestNest);
@@ -92,7 +94,7 @@ export function threatLines(t: Threats, radius: number, book = 'defence', lasers
     lines.push(`${why} the nest at ${at(b.center)} (${b.direction})${b.pollution === 'on' ? ': attacks come' : ''}. ${advice}`);
   }
   if (!threat.length) lines.push(t.bases.length ? 'No attack expected from these yet.' : `Nothing near: no nest charted within about ${radius} tiles.`);
-  const small = t.bases.filter((b) => b.spawners <= SMALL.spawners && b.worms <= SMALL.worms && b.distance <= SMALL.distance && !unread(b.center)).sort((a, b) => a.distance - b.distance)[0];
+  const small = t.bases.filter((b) => b.spawners <= SMALL.spawners && b.worms <= SMALL.worms && b.distance <= SMALL.distance && !notRead(b)).sort((a, b) => a.distance - b.distance)[0];
   if (small && pentapods) lines.push(`Pentapod nest at ${at(small.center)} (${nestName(small)}): ${pentapodAdvice(membersOf(small, pentapods))}`);
   else if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: ${lasers ? `call laser_strike at ${at(small.center)} with dry_run true` : 'turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat'} (playbook ${book}).`);
   lines.push('Places outside your view are as the map shows them.');
