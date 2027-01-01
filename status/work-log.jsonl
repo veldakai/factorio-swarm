@@ -2575,3 +2575,11 @@
 {"at":"2027-01-01T17:25:56.549Z","item":"tool-answers-2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: map around ship list, artillery citation, ship state wording, doc"}
 {"at":"2027-01-01T17:25:56.692Z","item":"build-refusal-place","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"four review findings: verified shift advice, zoom check, long-belt wording"}
 {"at":"2027-01-01T17:26:19.908Z","item":"freshness-read","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"playbook lines: fresh/spoiled priority and check_freshness before shipping"}
+{"at":"2027-01-01T17:53:33.534Z","item":"carbon-fiber-cell","phase":"review"}
+{"at":"2027-01-01T17:56:02.301Z","item":"ship-stalled","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 89b74e2b"}
+{"at":"2027-01-01T17:56:31.774Z","item":"skills-content","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"nauvis-b: apply content audit to 6 playbooks"}
+{"at":"2027-01-01T17:56:35.032Z","item":"skills-content","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"content audit fixes, nauvis-a playbooks"}
+{"at":"2027-01-01T17:56:35.560Z","item":"skills-layout","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"step 1: unload unused playbooks"}
+{"at":"2027-01-01T18:00:38.336Z","item":"skills-layout","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"loader finds playbooks in sub-folders"}
+{"at":"2027-01-01T18:03:18.061Z","item":"skills-layout","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of skill-step1 (21163339)"}
+{"at":"2027-01-01T18:05:59.580Z","item":"skills-content","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of nauvis-a and nauvis-b (recorded late)"}

@@ -5401,7 +5401,9 @@
           "title": "The captain hears when a ship stands still: which wait is unmet and since when",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "review fixes: successful platform_go judged, step raises, bound/ends, wording"
+          "note": "re-review of 89b74e2b",
+          "loadable": true,
+          "loadableAt": "8ab1bd46b4febf4256465544f15e5ea66577e02e"
         },
         {
           "id": "area-status",
@@ -5550,16 +5552,34 @@
         {
           "id": "uranium-and-foundries",
           "title": "Playbooks for uranium mining and for Nauvis iron through foundries with productivity",
-          "state": "blocked",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "fix brief 1 does not say which two corrections to make"
+          "note": "fix brief 1 does not say which two corrections to make",
+          "loadable": true,
+          "loadableAt": "8ab1bd46b4febf4256465544f15e5ea66577e02e"
         },
         {
           "id": "carbon-fiber-cell",
           "title": "Gleba carbon fiber cell: layout and playbook lines",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "fix brief 2: build_layout offset so agents can site the cell"
+          "note": "fix brief 2: build_layout offset so agents can site the cell",
+          "loadable": true,
+          "loadableAt": "8ab1bd46b4febf4256465544f15e5ea66577e02e"
+        },
+        {
+          "id": "skills-layout",
+          "title": "Playbooks loaded by planet, stage and role: small core, planet book by code, index, the rest on demand",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "review of skill-step1 (21163339)"
+        },
+        {
+          "id": "skills-content",
+          "title": "Playbook content audit applied: wrong lines fixed, dead and duplicate lines cut",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "review of nauvis-a and nauvis-b (recorded late)"
         }
       ]
     },
