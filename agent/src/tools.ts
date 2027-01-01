@@ -912,7 +912,7 @@ async function wayOut(h: Hands, open: Opening[], target: { x: number; y: number 
   const free: (Opening & { ours: boolean })[] = [];
   for (const o of open) {
     const { x, y } = o.position;
-    if (await claimOn?.([{ x1: x, y1: y, x2: x, y2: y }]).catch(() => undefined)) continue;
+    if (await claimOn?.([{ x1: x, y1: y, x2: x, y2: y }]).catch(() => 'not known')) continue; // an unread claim counts as one
     const ours = !!(await places?.own(o.name, { x, y }).catch(() => false));
     free.push({ ...o, ours });
     if (ours) break;
@@ -920,7 +920,7 @@ async function wayOut(h: Hands, open: Opening[], target: { x: number; y: number 
   const best = free.find((o) => o.ours) ?? free[0];
   if (!best) return 'no single pipe, wall, pole, belt or chest outside a teammate\'s claim opens a way out. Other ways: landfill with place (water only), cliff-explosives for cliffs (no tool of yours throws them), else ask with board_message to "all"';
   const { x, y, direction } = best.position, t = best.through;
-  return `way out: 1) pick_up_entity name "${best.name}" at ${x}, ${y}${best.ours ? '' : ' (not known as yours)'}; 2) walk_to ${t.x}, ${t.y}; 3) place item "${best.name}" at ${x}, ${y} direction "${direction}" to put it back${/chest$/.test(best.name) ? ', and insert_into what came out of it' : ''}; then walk_to ${target.x}, ${target.y}`;
+  return `way out: 1) pick_up_entity name "${best.name}" at ${x}, ${y}${best.ours ? '' : ' (not known as yours)'}; 2) walk_to ${t.x}, ${t.y}; 3) place item "${best.name}" at ${x}, ${y} direction "${direction}" to put it back${/chest$/.test(best.name) ? `, and insert_into what came out of it (picking it up loses its slot limit${best.name === 'storage-chest' ? ' and filter' : ''}: look before step 1 and restore it)` : ''}; then walk_to ${target.x}, ${target.y}`;
 }
 
 export const walkTo: Tool = {

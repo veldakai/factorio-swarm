@@ -53,6 +53,18 @@ test('a ring with a teammate\'s build: a claimed piece is never named; ours come
   assert.ok(r.reason.includes(`name "${mine.name}" at ${mine.position.x}, ${mine.position.y};`), r.reason);
 });
 
+test('a claim that cannot be read: the piece is not named', async () => {
+  const open = await around(() => 'pipe');
+  const claimOn = async () => { throw new Error('board unreadable'); };
+  assert.match((await answer(open, { claimOn })).reason, /no single pipe/);
+});
+
+test('a chest piece: the advice warns that the limit, and a storage chest\'s filter, must be restored', async () => {
+  const limit = (await answer(await around(() => 'iron-chest'), {})).reason;
+  assert.match(limit, /loses its slot limit: look before step 1 and restore it/);
+  assert.match((await answer(await around(() => 'storage-chest'), {})).reason, /slot limit and filter:/);
+});
+
 test('a second wall behind the ring: no single piece opens a way', async () => {
   const twice = async (bx: number, by: number) => {
     let s = '';

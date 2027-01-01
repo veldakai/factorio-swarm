@@ -449,10 +449,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const walledSaid = new Set<string>();
   const sayWalledIn = async (messages: Parameters<typeof toolCalls>[0] = []): Promise<void> => {
     const last = toolCalls(messages).filter((c) => c.name === 'walk_to').at(-1), why = String(last && !last.ok ? last.out.reason : '');
-    const ring = /walled in, no path: (the ring round you is [^;]*)/.exec(why)?.[1];
-    if (!ring || walledSaid.has(ring)) return;
-    walledSaid.add(ring);
-    try { await o.team?.['board']?.message(o.agent, 'all', `I am walled in: ${ring}. I need a way out.`); } catch { walledSaid.delete(ring); }
+    const ring = /walled in, no path: (the ring round you is .*?)(?=; way out|; no single|$)/.exec(why)?.[1];
+    if (!ring) return;
+    // The nearest group comes first and water's side depends on where the body stands: neither makes another ring.
+    const key = ring.replace('the ring round you is ', '').split('; ').map((g) => g.replace(/^water on the \w+$/, 'water')).sort().join('; ');
+    if (walledSaid.has(key)) return;
+    walledSaid.add(key);
+    try { await o.team?.['board']?.message(o.agent, 'all', `I am walled in: ${ring}. I need a way out.`); } catch { walledSaid.delete(key); }
   };
 
   const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions & { /** The order this task is for ("ID: text"). */ order?: string; /** A wait of the task was ended or refused for a newer order. */ onNamed?: () => void; /** Nothing of the last look back stands in it. */ bare?: boolean } = {}): Promise<TurnResult> => {
