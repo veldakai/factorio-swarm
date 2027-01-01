@@ -5390,9 +5390,9 @@
         {
           "id": "freshness-read",
           "title": "Agents read freshness and time to spoil of items in a chest, machine or belt they look at; inserters get spoil priority",
-          "state": "done",
+          "state": "doing",
           "changed": "2027-01-01",
-          "note": "check_freshness: a read that walks to distant belts",
+          "note": "playbook lines: fresh/spoiled priority and check_freshness before shipping",
           "loadable": true,
           "loadableAt": "19e54bcefe6839aa9f60d4ce4e48d87780b28c2c"
         },
@@ -5415,7 +5415,7 @@
           "title": "Tool answers from the play study: nests listed, ships listed, finish_task survives a bracket",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "reviewing three answers",
+          "note": "review fixes: map around ship list, artillery citation, ship state wording, doc",
           "loadable": false
         },
         {
@@ -5423,7 +5423,7 @@
           "title": "A refused build names a place that would work",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "reviewing refusal suggestions",
+          "note": "four review findings: verified shift advice, zoom check, long-belt wording",
           "loadable": false
         }
       ]
@@ -6044,9 +6044,11 @@
         {
           "id": "side-turn-words",
           "title": "Side work beside a waiting order no longer makes agents report the order as out of reach",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-01",
-          "note": "reword side-turn prompt so it is not a limit on the order"
+          "note": "reword side-turn prompt so it is not a limit on the order",
+          "loadable": true,
+          "loadableAt": "eabb38d7e7b95afc62682d897863e3e1618ca0aa"
         }
       ]
     },
