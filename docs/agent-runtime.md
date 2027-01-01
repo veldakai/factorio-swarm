@@ -16,7 +16,7 @@ swarm agent run a1 --goal "mine 10 iron ore" [--model ID] [--cap DOLLARS_PER_HOU
 | `--model` | `claude-sonnet-5-5` | Operator rung model (price table in `agent/src/budget.ts`) |
 | `--cap` | 1 | Spend cap, dollars per rolling hour, per agent. The spend is kept in `runtime/agents/AGENT/spend.json`, so the cap holds across restarts |
 | `--max-steps` | 50 | Model calls before the task stops |
-| `--playbook` | none | Load `playbooks/NAME.md` into the system prompt. Repeatable. See Playbooks |
+| `--playbook` | none | Load `playbooks/NAME.md` into the system prompt. Repeatable. A charter stage with its own list overrides it. See Playbooks |
 | `--billing` | `subscription` | `subscription`: calls through the `claude` program and its login. `api`: the Messages API on API credits. See [below](#claude-through-the-subscription) |
 | `--max-share` | 50 | No calls while this percentage of a window of the plan is used ([play.md](play.md#billing-and-plan-limits)) |
 
@@ -535,10 +535,11 @@ The know-how, written for the model.
 | Part | Behaviour |
 | --- | --- |
 | Loader | `agent/src/playbooks.ts`: `loadPlaybook(name)`, `listPlaybooks()`. Returns name, version, description, applies, body and a short content hash. A front matter value in double quotes is read as the string inside; quote a value that holds `: ` or ` #`, so that it stays valid YAML. A missing file, missing or unclosed front matter, a broken quoted value, a bad version or a name that differs from the file name is a one-line error, raised before the game is touched. The directory is a parameter |
+| Which are loaded | A charter stage with its own `playbooks` list loads only that list. A stage without one, and a run without a charter, loads the `--playbook` list (in a play session the default is `burner-city`). The combat role adds `combat` for its holder. All others stay in the catalogue and the agent opens them with `open_playbook` |
 | System prompt | Operator prompt, then a catalogue (one line per playbook that is available and not already loaded; left out when none), then each loaded playbook, sorted by name. The same set gives the same bytes, so the prompt-cache prefix holds between runs |
 | Trace | The `task` span records `swarm.playbooks`, a list of `name@version#hash` (empty when none). The hash tells apart two edits that kept the same version |
 
-A file that fails to parse is skipped in the catalogue with one `warning:` line on stderr; naming it with `--playbook` still fails with the one-line error. The model cannot load a playbook itself yet: the operator picks them with `--playbook`.
+A file that fails to parse is skipped in the catalogue with one `warning:` line on stderr; naming it with `--playbook` still fails with the one-line error.
 
 ## Rulebook
 

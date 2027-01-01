@@ -313,7 +313,7 @@ test('an agent that joins later starts at the stage its team plays in the same g
 // ----- executeRun: the real caller -----
 const ID = 'localhost:34197|seed 42';
 let runs = 0;
-async function go(dir: string, o: { /** What the agent remembers at the start. */ knows?: (m: Memory) => void; board?: Board; tick: number; /** Game ticks that pass between two reads of the clock. */ step?: number; identity?: string; stay?: boolean; abortMs?: number; charter?: string }) {
+async function go(dir: string, o: { /** What the agent remembers at the start. */ knows?: (m: Memory) => void; board?: Board; tick: number; /** Game ticks that pass between two reads of the clock. */ step?: number; identity?: string; stay?: boolean; abortMs?: number; charter?: string; playbooks?: string[] }) {
   const h = fakeHands();
   h.memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }, { name: 'stone', count: 3 }], { tick: o.tick, wall: 0 });
   o.knows?.(h.memory);
@@ -323,7 +323,7 @@ async function go(dir: string, o: { /** What the agent remembers at the start. *
   const d = { model, run, tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: path.join(dir, 'charters'), agentDir: path.join(dir, 'agent'), signal: ctl.signal, saveEveryMs: 50, ...(o.board ? { board: o.board, agentNames: ['a1'] } : {}),
     connect: async () => ({ hands: h.hands, close() {}, memory: h.memory, tick: async () => (o.tick += o.step ?? 0), identity: async () => o.identity ?? ID }) };
   if (o.stay !== false) setTimeout(() => ctl.abort(), o.abortMs ?? 400);
-  const lines = await executeRun({ agent: 'a1', charter: o.charter ?? 'stage-a', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 3, resume: true, ...(o.board ? { team: true } : {}), ...(o.stay !== false ? { stay: true } : {}) }, d);
+  const lines = await executeRun({ agent: 'a1', charter: o.charter ?? 'stage-a', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 3, resume: true, ...(o.playbooks ? { playbooks: o.playbooks } : {}), ...(o.board ? { team: true } : {}), ...(o.stay !== false ? { stay: true } : {}) }, d);
   const traceFile = path.join(dir, 'traces', run, 'a1.jsonl');
   const spans = fs.existsSync(traceFile) ? fs.readFileSync(traceFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
   return { lines, spans, model };
@@ -364,6 +364,18 @@ test('executeRun --stay: stage A completes and B is played in the same process (
     // an unknown next fails before anything is touched
     writeAll(path.join(dir, 'charters'), { 'stage-a': { ...a, next: 'nowhere' } });
     await assert.rejects(go(dir, { tick: 1000, stay: false }), /next "nowhere" cannot be loaded/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the stage list replaces the session\'s playbooks; a stage without a list gets the session\'s', async () => {
+  const dir = tmp();
+  try {
+    fs.mkdirSync(path.join(dir, 'charters'), { recursive: true });
+    const goals = tree('wood', inv('wood', 99));
+    writeAll(path.join(dir, 'charters'), { listed: mk('listed', 'w', { goals, playbooks: ['science-line'] }), bare: mk('bare', 'w', { goals }) });
+    const used = async (charter: string) => attrs(names((await go(dir, { tick: 1000, stay: false, charter, playbooks: ['burner-city'], identity: 'localhost:1|' + charter })).spans, 'task')[0])['swarm.playbooks'].map((p: string) => p.split('@')[0]);
+    assert.deepEqual(await used('listed'), ['science-line']);
+    assert.deepEqual(await used('bare'), ['burner-city']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

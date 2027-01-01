@@ -222,7 +222,7 @@ export async function executeRun(a: RunArgs, d: RunDeps): Promise<string[]> {
 async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const startedMs = Date.now();
   const dir = d.playbooksDir ?? PLAYBOOKS_DIR;
-  const booksOf = (c?: Charter) => [...new Set([...(a.playbooks ?? []), ...(c?.playbooks ?? [])])].map((n) => loadPlaybook(n, dir)); // the session's playbooks and the stage's own
+  const booksOf = (c?: Charter) => [...new Set(c?.playbooks ?? a.playbooks ?? [])].map((n) => loadPlaybook(n, dir)); // the stage's own playbooks; the session's only for a stage without a list
   if (a.shadowJev && !jevConfigured(d.shadowEnv ?? process.env)) throw new Error(`--shadow-jev needs a Jev key: set one of ${JEV_KEY_VARS.join(', ')}`); // before anything is touched
   if (d.agentDir) hideStoredSeeds(d.agentDir); // before the rulebook reads its file
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
