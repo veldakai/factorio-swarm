@@ -13,7 +13,7 @@ export const MAX_WORKED = 3;
 const OF_SHIP = /\b(?:ship|platform|platform_go|fly)\b/i;
 /** A call this near a place the order names belongs to it. */
 const NEAR_TILES = 3;
-const NO_ACT = /^(board_|look_|walk_|(drive_to|open_map|close_map|open_entity|read_opened|close_gui|glance|gap_report|finish_task|wait_until|chat)$)/;
+const NO_ACT = /^(board_|look_|area_status$|walk_|(drive_to|open_map|close_map|open_entity|read_opened|close_gui|glance|gap_report|finish_task|wait_until|chat)$)/;
 /** What argsOf ends on for a platform_go that sent nothing off. */
 const STAYED = /(hold: not sent off|not started)$/;
 

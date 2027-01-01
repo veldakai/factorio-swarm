@@ -2,6 +2,7 @@
 // counts as done. Unit fakes cannot see it. Reads only: the bridge handed to a read refuses every op but the two that only read, the Lua query and the list of widgets on screen.
 import type { Bridge, Reply, Step } from './bridge.ts';
 import * as senses from './senses.ts';
+import { readAreaStatus } from './area-status.ts';
 import { BLOCK, readBlock, readNames } from './wayfind.ts';
 import * as build from './build.ts';
 import { powerFeeds } from './power-feed.ts';
@@ -134,6 +135,7 @@ export const READS: SenseRead[] = [
   read('senses.ts', 'nearby', (s) => senses.nearby(s.b, s.player, HALF, { reach: true })),
   read('senses.ts', 'resources', (s) => senses.resources(s.b, s.player, s.box)),
   read('senses.ts', 'find', (s) => senses.find(s.b, s.player, s.machine?.name ?? 'assembling-machine-2')),
+  read('area-status.ts', 'readAreaStatus', (s) => readAreaStatus(s.b, s.player, s.box)),
   read('senses.ts', 'entitiesIn', (s) => senses.entitiesIn(s.b, s.player, s.box)),
   read('senses.ts', 'hovered', (s) => senses.hovered(s.b, s.player)),
   read('routines/artillery-aim.ts', 'readAim', (s) => readAim({ bridge: s.b, name: s.player }, s.pos)),

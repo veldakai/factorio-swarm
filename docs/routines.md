@@ -3488,6 +3488,16 @@ board) and forgotten an hour after the last time anyone asked about the place.
 Never ask a network `get_supply_counts` in a read: it changes the network, and the client drops out at the next
 full checksum (`game.force_crc()`, measured 2.1.28). `get_contents` is safe.
 
+## area_status
+
+Status: unit tested; the Lua read was run on a lab copy of the save.
+
+| Piece | What it does |
+| --- | --- |
+| `area_status` | Opens the map over a box of at most 64 by 64 tiles on the planet the agent is on, reads per machine kind (assemblers and the other crafting plants, furnaces, recyclers, drills, labs, inserters) how many work and how many stand still, with the status shown on them and up to 5 places each, then closes the map. |
+| Out of sight | Machines no radar or character sees are only counted. |
+| Memory | The same box is answered from memory for 30 s; `refresh` looks again. |
+
 ## bag_request
 
 Status: live tested on 2.1.28 (`agent/test/live/bag-request.test.ts`). Robots of the network an agent stands in bring what its bag

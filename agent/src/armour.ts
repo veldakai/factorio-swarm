@@ -26,7 +26,7 @@ export const ARMOUR_SECONDS = 80;
 /** The loop's own limit for a tool that names none (loop.ts). */
 const TOOL_SECONDS = 120;
 /** Calls that must not wait: a fight arms by itself (stocks.ts). */
-const AT_ONCE = /^(look_|open_|close_|board_|glance$|chat$|fight$|clear_nest$)/;
+const AT_ONCE = /^(look_|area_status$|open_|close_|board_|glance$|chat$|fight$|clear_nest$)/;
 
 export type ArmourOptions = {
   hands: GearHands; /** For taking from chests. */ take: ArmHands; tick: () => Promise<number>;

@@ -31,7 +31,7 @@ import type { StoreCheck } from './store-check.ts';
  * a tool with neither is refused by the guard, and a unit test fails while any registered tool is unclassified.
  */
 export const EFFECTS: Record<string, Effect> = {
-  glance: 'read', look_inventory: 'read', look_around: 'read', look_at: 'read', check_freshness: 'read', look_map: 'read', find_on_map: 'read', look_robots: 'read', look_patch_richness: 'read', look_crafting: 'read',
+  glance: 'read', look_inventory: 'read', look_around: 'read', look_at: 'read', check_freshness: 'read', look_map: 'read', find_on_map: 'read', area_status: 'read', look_robots: 'read', look_patch_richness: 'read', look_crafting: 'read',
   look_production: 'read', gap_report: 'read', look_research: 'read', look_technologies: 'read', read_opened: 'read', open_map: 'read', close_map: 'read',
   open_entity: 'read', look_by_hand: 'read',
   walk_to: 'global', gear_up: 'global', repair_area: 'global', pick_item: 'global', clear_belt: 'global', craft: 'global', cancel_craft: 'global', chat: 'global', close_gui: 'global', start_research: 'global', finish_task: 'global',
@@ -517,7 +517,7 @@ function refusedBy(i: Record<string, unknown>, r: ToolResult): Filled[] {
 }
 
 /** The way to a load: its time counts to the load. A call that looks changes nothing, any other begins anew. */
-const ON_THE_WAY = /^(walk_to|drive_to|take_from|pick_from_slot)$/, LOOKS = /^(look_|board_|glance|read_opened|open_|close_|chat$)/;
+const ON_THE_WAY = /^(walk_to|drive_to|take_from|pick_from_slot)$/, LOOKS = /^(look_|area_status$|board_|glance|read_opened|open_|close_|chat$)/;
 
 /** The same tools; what went into machines by hand, and the machines just placed, go into the team's ledger (carry.ts). */
 function notesCarries(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
@@ -624,7 +624,7 @@ function keepsOrderWork(reg: ToolRegistry, board: Board, agent: string): ToolReg
 /** The same call twice within this long, with an order open, is taken as the order done over again. */
 export const ORDER_REPEAT_MS = 10 * 60_000;
 /** Calls that are fine to repeat, or are the report itself. */
-const MAY_REPEAT = /^(board_|look_|walk_|(close_gui|finish_task|insert_into|take_from|feed_lab|put_in_slot|refuel_round|fight|gather|mine|wait_until|chat|craft)$)/;
+const MAY_REPEAT = /^(board_|look_|area_status$|walk_|(close_gui|finish_task|insert_into|take_from|feed_lab|put_in_slot|refuel_round|fight|gather|mine|wait_until|chat|craft)$)/;
 
 /** A build result whose list of what it placed is there and empty. */
 const builtNothing = (placed: unknown): boolean => typeof placed === 'object' && placed !== null && !Object.keys(placed).length;

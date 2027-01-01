@@ -104,6 +104,7 @@ import { turretTargetsTool } from './turret-targets-tool.ts';
 import { wireTool } from './wire-tool.ts';
 import { trainTool } from './train-tool.ts';
 import { robotsTool } from './robots-tool.ts';
+import { areaStatusTool } from './area-status-tool.ts';
 import { BLIND_CHEST, blindChestLine, downgradeRefusal, filledChest, filledChests, type Planned } from './blind-chest.ts';
 import { chestTool } from './chest-tool.ts';
 import { chestRequest } from '../../rig/src/routines/chest-request.ts';
@@ -2964,7 +2965,7 @@ export const lookShore: Tool = {
 
 const plainRepair = () => repairTool; // the module's tool, which defaultTools shadows
 
-const ONLY_LOOKS = /^(look_|open_|close_|glance$|read_opened$|gap_report$|finish_task$|wait_until$|chat$)/;
+const ONLY_LOOKS = /^(look_|open_|close_|area_status$|glance$|read_opened$|gap_report$|finish_task$|wait_until$|chat$)/;
 
 /** A call that failed twice this recently with the same reason is not tried a third time. */
 export const REPEAT_MS = 10 * 60_000;
@@ -3025,7 +3026,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const repairTool = fromSafeSide(plainRepair());
   zeroWhenMissing(wireTool.input_schema.properties.logistic!); // required by the schema, a call without it is one with false
   return new ToolRegistry().add(...[
-    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, findOnMap, lookSoil, lookPatchRichness, lookCrafting, lookResearch, lookRecipe,
+    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, findOnMap, areaStatusTool(), lookSoil, lookPatchRichness, lookCrafting, lookResearch, lookRecipe,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(robotsReach(walkingFirst(rotate, REACH_WHYS)), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(robotsReach(pickUpEntity), { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildLayoutTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(checkFreshnessTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setSpoilPriorityTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(wireTool, REACH_WHYS)), keepingOtherLooks(trainTool), robotsTool(),
     walkingFirst(openEntity, REACH_WHYS, WALK_FIRST_MAX_TILES, true), readOpened, rememberingFed(freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), rememberingFed(freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover')), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
