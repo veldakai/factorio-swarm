@@ -73,6 +73,61 @@ if a and b then
 end
 return helpers.table_to_json(o)`;
 
+export type SignalRow = { id: string; kind: 'item' | 'fluid' | 'virtual'; /** What to type into the search. */ text: string; /** The tab of its group, counted from the left. */ tab: number };
+/** The signal a name means (item, fluid:NAME, virtual:NAME, or the bare name of one) and where the selection window has it. */
+export const SIGNAL = `local P = game.get_player(A.player)
+local kind, name = A.name:match('^(%a+):(.+)$')
+name = name or A.name
+local found, k
+for _, t in ipairs({{'item', prototypes.item}, {'fluid', prototypes.fluid}, {'virtual', prototypes.virtual_signal}}) do
+  if not found and (not kind or kind == t[1]) and t[2][name] then found, k = t[2][name], t[1] end
+end
+if not found or found.hidden then return helpers.table_to_json{unknown = true} end
+local groups = {}
+for _, r in pairs(P.force.recipes) do
+  if r.enabled and not r.hidden then for _, p in ipairs(r.products) do
+    local it = p.type == 'item' and prototypes.item[p.name]
+    if it then groups[it.group.name] = it.group.order end
+  end end
+end
+for _, t in ipairs({prototypes.fluid, prototypes.virtual_signal}) do
+  for _, x in pairs(t) do if not x.hidden then groups[x.group.name] = x.group.order end end
+end
+local tab = 0
+for g, order in pairs(groups) do if order < found.group.order then tab = tab + 1 end end
+return helpers.table_to_json{id = k == 'item' and name or k .. ':' .. name, kind = k, tab = tab,
+  text = k == 'virtual' and name:gsub('-', ' '):lower() or name:gsub('-', ' ')}`;
+export async function readSignal(h: Pick<Player, 'bridge' | 'name'>, name: string): Promise<SignalRow | undefined> {
+  const r = await query(h.bridge, SIGNAL, { player: h.name, name });
+  if (r.unknown) return undefined;
+  return r.id ? r : { id: name, kind: 'item', text: '', tab: 0 }; // only an item name passes through as it is
+}
+
+/** The logistic condition of one thing, as its window shows it. */
+export const LOGISTIC = `local P = game.get_player(A.player)
+local q = {name = A.name, position = {A.x, A.y}, force = P.force, limit = 1}
+local e = P.surface.find_entities_filtered(q)[1]
+if not e then q.radius = 0.5 e = P.surface.find_entities_filtered(q)[1] end
+local o = {switchable = false}
+if e then
+  for k, v in pairs(defines.entity_status) do if v == e.status then o.status = k end end
+  local cb = e.get_control_behavior()
+  local ok, on, w = pcall(function() return cb.connect_to_logistic_network, cb.logistic_condition end)
+  if cb and ok and w then
+    local function signal(s) if s and s.name then return (s.type or 'item') == 'item' and s.name or s.type .. ':' .. s.name end end
+    o.switchable = true
+    o.condition = {on = on, item = signal(w.first_signal), second = signal(w.second_signal), comparator = w.comparator, count = w.constant or 0}
+  elseif not cb then
+    -- No behaviour yet: nothing was ever set.
+    o.switchable = ({inserter=true, ['assembling-machine']=true, furnace=true, lamp=true, ['transport-belt']=true, ['mining-drill']=true, pump=true})[e.type] == true
+  end
+end
+return helpers.table_to_json(o)`;
+export async function readLogistic(h: Pick<Player, 'bridge' | 'name'>, from: Thing): Promise<WireState> {
+  const r = await query(h.bridge, LOGISTIC, { player: h.name, name: from.name, x: from.position.x, y: from.position.y });
+  return { wired: false, reach: false, distance: 0, longest: 0, hand: '', ...r };
+}
+
 export async function readWire(h: Pick<Player, 'bridge' | 'name'>, from: Thing, to: Thing | undefined, color: Color): Promise<WireState> {
   const thing = (t: Thing) => ({ name: t.name, x: t.position.x, y: t.position.y });
   const r = await query(h.bridge, LUA, { player: h.name, from: thing(from), ...(to ? { to: thing(to) } : {}), color });

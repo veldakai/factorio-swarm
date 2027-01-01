@@ -1995,7 +1995,8 @@ machine to a buffer chest, by hand and from the map.
 | `to`, `to_x`, `to_y` | the other end |
 | `color` | `red` (default) or `green` |
 | `remove` | takes this wire away; without it a wire that stands is left and the answer says `was there` |
-| `item`, `comparator`, `count` | condition of from: works only while the signal compares so; `item` "" with `count` 0: the condition stays as it is |
+| `item`, `comparator`, `count` | condition of from: works only while the signal compares so. `item` is an item, a fluid (`light-oil`) or a virtual signal (`signal-A`, `signal-T`); `""` with `count` 0: the condition stays as it is |
+| `logistic` | true: the condition counts the logistic network instead. No wire: give the thing as both ends. `remove` true takes it off |
 | `dry_run` | only what stands: wires, condition, distance and reach |
 | `platform` | the name of an own space platform: both ends are there, and the character stays on the ground; `""` = the ground |
 
@@ -2022,7 +2023,13 @@ are places on the ground. An unknown name is refused with the names there are. P
 lab copy of a save: an inserter to the hub with `iron-plate > 400`, also with "read contents" off
 beforehand. Not tried there: removal with a condition standing, an alarm in the middle.
 
-Items only, no virtual signals. Not tried live: lamp, transport belt, a tank (unit test only),
+A fluid or virtual signal is searched in the selection window, in the tab of its group, cell by
+cell until the window holds it. Proven on 2.1.28 on a lab copy of a save: a pump with `light-oil > N`
+from a wired tank stopped and started, `signal-T > 500` and a logistic `iron-plate < 50` on an
+inserter were set, and the logistic one taken off. The tick "read temperature" (heating tower,
+reactor) is not set by this tool.
+
+Not tried live: lamp, transport belt, a tank (unit test only),
 alarm in the middle on the ground (a chat stop was).
 
 ## pad_request

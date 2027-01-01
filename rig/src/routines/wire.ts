@@ -10,7 +10,7 @@ import { query, type Pos } from '../senses.ts';
 import { fromHere, GROUND_SETTLE_MS, withHands, type GroundHands, type MapLook } from './ground-view.ts';
 import { platformView, wait, type ViewResult } from './platform-view.ts';
 import type { StopReason } from '../cancel.ts';
-import { readWire, type WireState } from './wire-sense.ts';
+import { readLogistic, readSignal, readWire, type SignalRow, type WireState } from './wire-sense.ts';
 import type { Player } from '../player.ts';
 
 export type Color = 'red' | 'green';
@@ -18,6 +18,7 @@ export type Thing = { name: string; position: Pos };
 export type Comparator = '<' | '>' | '=' | '>=' | '<=' | '!=';
 export type Condition = { item: string; comparator: Comparator; count: number };
 export type WireOptions = { from: Thing; to: Thing; color?: Color; remove?: boolean; condition?: Condition; dryRun?: boolean;
+  /** The condition against the logistic network instead: no wire, `to` is not looked at; remove takes the condition off. */ logistic?: boolean;
   /** A space platform of ours to wire on, from the ground through its remote view; none: where the character stands. */ platform?: string };
 export type WireResult = {
   ok: boolean; reason?: string; next?: string;
@@ -88,6 +89,56 @@ export async function pickSignal(h: Parameters<typeof readItems>[0] & Pick<Playe
     cell.cell = free(dir) ?? free(-dir) ?? at;
   }
   refuse(`${item} could not be chosen in the selection window`);
+}
+
+/** Cells tried in one tab, and the tabs tried round the guessed one. */
+const CELLS = 6, TABS = [0, 1, -1, 2, -2];
+/** Chooses a fluid or virtual signal: the search, the tab of its group, then cell by cell until the window holds it. */
+export async function pickOther(h: Pick<Player, 'click' | 'type'>, s: SignalRow, o: Parameters<typeof pickSignal>[2]): Promise<void> {
+  const { open, tree, refuse } = o;
+  for (const step of TABS) {
+    for (let n = 0; n < CELLS; n++) {
+      const before = await o.chosen();
+      await o.press();
+      const first = await open(signalPicker, 'the selection window');
+      if (!first.field) await h.click(centre(first.search));
+      await open((t) => (signalPicker(t)?.field ? true : null), 'the search box');
+      await wait(250);
+      await h.type(s.text);
+      await wait(300);
+      let x = await open(signalPicker, 'the search in the selection window');
+      const tab = s.tab + step;
+      if (tab >= 0 && tab < x.tabs.length) {
+        await h.click(centre(x.tabs[tab]));
+        await wait(200);
+        x = await open(signalPicker, 'the tab of the selection window');
+      }
+      if (n >= x.cells.length) break;
+      await h.click(centre(x.cells[n]));
+      await wait(150);
+      const t = await tree(), confirm = t && signalPicker(t)?.confirm;
+      if (confirm) await h.click(centre(confirm));
+      const end = Date.now() + 1000;
+      let got = await o.chosen();
+      while (got === before && got !== s.id && Date.now() < end) { await wait(60); got = await o.chosen(); }
+      if (got === s.id) return;
+    }
+  }
+  refuse(`${s.id} could not be chosen in the selection window`);
+}
+
+/** The logistic panel of an open window: its tick, the signal, the comparison and the number. */
+export function logisticCondition(t: Tree): { tick: Widget; signal: Widget; compare: Widget; number: Widget } | null {
+  const panel = t.widgets.find((x) => /LogisticControlGui$/.test(x.cls) && x.clip);
+  if (!panel) return null;
+  const all = descendants(t, panel.i).filter((x) => x.clip), one = (cls: string) => all.find((x) => x.cls === cls);
+  const tick = one('agui::CheckBox') ?? one('ControlCheckBox'), signal = one('ChooseButton'), compare = one('agui::DropDown'), number = one('ChooseSignalOrNumberButton');
+  return tick && signal && compare && number ? { tick, signal, compare, number } : null;
+}
+/** The button in the title bar that opens the logistic panel: the one next to the close button. */
+export function logisticButton(t: Tree): Widget | null {
+  const close = t.widgets.findLast((x) => x.cls === 'CloseButton' && x.clip);
+  return (close && t.widgets.filter((x) => x.cls === 'IconButton' && x.parent === close.parent && x.clip).at(-1)) ?? null;
 }
 
 /** The enable/disable part of an open window's circuit connection: its box, the signal, the comparison and the number. */
@@ -175,25 +226,24 @@ function report(s: WireState, to: Thing, wire: NonNullable<WireResult['wire']>):
   };
 }
 
-/** Sets the condition in the window of from, which is opened and closed here. */
-async function setCondition(h: WireHands, from: Thing, to: Thing, color: Color, c: Condition): Promise<void> {
-  const read = () => readWire(h, from, to, color);
+type Panel = (t: Tree) => { tick: Widget; signal: Widget; compare: Widget; number: Widget } | null;
+/** Sets the condition in one panel of the open window of from: the circuit's enable/disable or the logistic one. read gives what it holds. */
+async function setCondition(h: WireHands, panel: Panel, what: string, read: () => Promise<WireState>, c: Condition, signal: SignalRow): Promise<void> {
   const tree = (): Promise<Tree | null> => readTree(h.bridge, h.window.pxPerPt);
   const open = async <T>(find: (t: Tree) => T | null, what: string): Promise<T> =>
     (await h.until(async () => { const t = await tree(); return t && find(t); }, (x) => x !== null, 2000)).value ?? no(`${what} did not show`);
   const takes = async (ok: (s: WireState) => boolean, what: string): Promise<void> => { if (!(await h.until(read, ok, 2000)).held) no(`${what} was not taken`); };
-  const opened = await h.openEntity(from);
-  if (!opened.ok) no((opened as { reason: string }).reason);
-  const part = () => open(circuitCondition, `an enable/disable condition in the window of ${from.name}`);
+  const part = () => open(panel, what);
   if (!(await read()).condition?.on) {
     await h.click(centre((await part()).tick.rect));
-    await takes((s) => !!s.condition?.on, 'the tick of enable/disable');
+    await takes((s) => !!s.condition?.on, 'the tick of the condition');
   }
   if ((await read()).condition?.item !== c.item) {
-    await pickSignal(h, c.item, {
+    const how = {
       press: async () => h.click(centre((await part()).signal.rect)), chosen: async () => (await read()).condition?.item,
       refuse: no, tree, open,
-    });
+    };
+    await (signal.kind === 'item' ? pickSignal(h, c.item, how) : pickOther(h, signal, how));
   }
   const now = (await read()).condition!;
   if (now.comparator !== SHOWN[c.comparator] && now.comparator !== c.comparator) {
@@ -217,6 +267,46 @@ async function setCondition(h: WireHands, from: Thing, to: Thing, color: Color, 
   await takes((s) => has(s, c), `the condition ${c.item} ${c.comparator} ${c.count}`);
 }
 
+/** The logistic condition of from, set or taken off in its window. No wire is touched. */
+async function logisticWork(h: WireHands, o: WireOptions): Promise<WireResult> {
+  const opened = await h.openEntity(o.from);
+  if (!opened.ok) return { ok: false, reason: (opened as { reason: string }).reason };
+  const read = () => readLogistic(h, o.from);
+  const tree = () => readTree(h.bridge, h.window.pxPerPt);
+  let was: string | undefined;
+  try {
+    const first = await read();
+    if (!first.switchable) no(`${o.from.name} has no logistic condition`);
+    was = stands(first);
+    const told = (s: WireState, note?: string): WireResult => ({ ok: true, ...(s.condition?.on ? { condition: words(s.condition) } : {}), ...(was ? { was } : {}),
+      works: s.status === 'disabled_by_control_behavior' ? 'waits: its condition does not hold' : s.status, ...(note ? { note } : {}) });
+    if (o.dryRun || (!o.condition && !o.remove)) return { ...told(first), ...(first.condition ? { condition: words(first.condition) } : {}) };
+    if (o.remove && !first.condition?.on) return told(first, 'no logistic condition was on');
+    const signal = o.condition ? await readSignal(h, o.condition.item) : undefined;
+    if (o.condition && !signal) no(`no such item, fluid or signal: ${o.condition.item}`);
+    const c = o.condition && { ...o.condition, item: signal!.id };
+    if (c && has(first, c)) return told(first);
+    if (!(await h.until(async () => { const t = await tree(); return t && logisticCondition(t); }, (x) => x !== null, 500)).held) {
+      const t = await tree(), button = t && logisticButton(t);
+      await h.click(centre((button ?? no(`the window of ${o.from.name} has no logistic button`)).rect));
+    }
+    if (c) await setCondition(h, logisticCondition, `a logistic condition in the window of ${o.from.name}`, read, c, signal!);
+    else {
+      const p = (await h.until(async () => { const t = await tree(); return t && logisticCondition(t); }, (x) => x !== null, 2000)).value ?? no('the logistic panel did not show');
+      await h.click(centre(p.tick.rect));
+      if (!(await h.until(read, (s) => !s.condition?.on, 2000)).held) no('the tick of the logistic condition did not go off');
+    }
+    await wait(150);
+    const end = await read();
+    return told(end, was && c ? `replaced the condition that stood there: ${was}` : undefined);
+  } catch (e) {
+    if (!(e instanceof No)) throw e;
+    return { ok: false, reason: `${e.message}${was ? `; before the call it was: ${was}` : ''}` };
+  } finally {
+    await cleanup(async () => { await h.closeGui(); }, 4000);
+  }
+}
+
 /** Ticks "read contents" in the hub's window (it is on unless somebody took it off); the window is opened and closed here. */
 async function tickContents(h: WireHands, from: Thing, to: Thing, color: Color): Promise<void> {
   const opened = await h.openEntity(to);
@@ -230,6 +320,7 @@ async function tickContents(h: WireHands, from: Thing, to: Thing, color: Color):
 
 /** The gesture itself, with hands that open windows where the things are: beside them, or on the map. */
 async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
+  if (o.logistic) return logisticWork(h, o);
   const color = o.color ?? 'red';
   // Both windows are looked into first: it shows that each end is in reach, and it is the look behind the answer.
   for (const e of [o.to, o.from]) {
@@ -239,6 +330,9 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
     if (!c.ok) return { ok: false, reason: c.reason };
   }
   const read = () => readWire(h, o.from, o.to, color);
+  const signal = o.condition ? await readSignal(h, o.condition.item) : undefined;
+  if (o.condition && !signal) return { ok: false, reason: `no such item, fluid or signal: ${o.condition.item}` };
+  if (signal) o = { ...o, condition: { ...o.condition!, item: signal.id } };
   let s = await read();
   if (!s.from || !s.to) return { ok: false, reason: `there is no own ${!s.from ? o.from.name : o.to.name} at the place given` };
   const was = stands(s), differs = !!was && !!o.condition && !has(s, o.condition);
@@ -276,7 +370,11 @@ async function work(h: WireHands, o: WireOptions): Promise<WireResult> {
       ticked = true;
     }
     if (o.condition) {
-      if (!has(await read(), o.condition)) await setCondition(h, o.from, o.to, color, o.condition);
+      if (!has(await read(), o.condition)) {
+        const opened = await h.openEntity(o.from);
+        if (!opened.ok) no((opened as { reason: string }).reason);
+        await setCondition(h, circuitCondition, `an enable/disable condition in the window of ${o.from.name}`, read, o.condition, signal!);
+      }
       const c = await h.closeGui();
       if (!c.ok) no(c.reason!);
     }
