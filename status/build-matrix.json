@@ -4858,20 +4858,22 @@
           "id": "speed-ship",
           "title": "A ship flight does not block its captain",
           "state": "doing",
-          "changed": "2027-01-01"
+          "changed": "2027-01-01",
+          "note": "platform_go: after departure, say the flight time and to work meanwhile"
         },
         {
           "id": "speed-gaps",
           "title": "Time between tool end and next model call measured and cut",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "spans per beforeStep/afterTool part, one prompt line, agent name at end of system prompt"
+          "note": "spans for beforeStep/afterTool, prompt line, name last"
         },
         {
           "id": "speed-results",
           "title": "Biggest tool results trimmed; laser_strike refuses before it waits",
           "state": "doing",
-          "changed": "2027-01-01"
+          "changed": "2027-01-01",
+          "note": "review of speed-results and speed-ship"
         }
       ]
     },
@@ -5464,6 +5466,13 @@
           "state": "doing",
           "changed": "2027-01-01",
           "note": "walled-in answer names the cheapest way out"
+        },
+        {
+          "id": "inserter-controls",
+          "title": "Filter and spoil priority can be set on long-handed inserters",
+          "state": "doing",
+          "changed": "2027-01-01",
+          "note": "finding why long-handed-inserter window controls are not found"
         }
       ]
     },
@@ -5607,11 +5616,11 @@
         {
           "id": "skills-layout",
           "title": "Playbooks loaded by planet, stage and role: small core, planet book by code, index, the rest on demand",
-          "state": "done",
+          "state": "doing",
           "changed": "2027-01-01",
           "note": "moved, documented, skill added; committed on skills-folders-move, not landed",
           "loadable": true,
-          "loadableAt": "707d6f6eda065569bd2aa5b0f4aad76315ae54e8"
+          "loadableAt": "a7dc4b15e2ae432568d25935682877961e62dbc6"
         },
         {
           "id": "skills-content",

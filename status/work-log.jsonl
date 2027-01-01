@@ -2599,3 +2599,10 @@
 {"at":"2027-01-01T19:10:18.220Z","item":"speed-rest","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"no rest while work exists: look rounds chain, 30 s first rest and seconds wait"}
 {"at":"2027-01-01T19:11:32.841Z","item":"skills-layout","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"move playbooks into folders, README, playbooks skill"}
 {"at":"2027-01-01T19:13:28.309Z","item":"skills-layout","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"moved, documented, skill added; committed on skills-folders-move, not landed"}
+{"at":"2027-01-01T20:22:45.570Z","item":"layout-faults","phase":"review"}
+{"at":"2027-01-01T20:22:47.337Z","item":"speed-results","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"board_list changes only, look_robots summary, laser_strike early refusal"}
+{"at":"2027-01-01T20:23:48.020Z","item":"speed-ship","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"platform_go: after departure, say the flight time and to work meanwhile"}
+{"at":"2027-01-01T20:27:17.546Z","item":"speed-results","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"committed on branch, not landed; unit tests pass"}
+{"at":"2027-01-01T20:28:06.017Z","item":"speed-gaps","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"spans for beforeStep/afterTool, prompt line, name last"}
+{"at":"2027-01-01T20:28:06.939Z","item":"inserter-controls","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"finding why long-handed-inserter window controls are not found"}
+{"at":"2027-01-01T20:32:43.775Z","item":"speed-results","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of speed-results and speed-ship"}
