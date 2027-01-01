@@ -677,6 +677,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
     // follow-up step follows the task, with only the chat tool; when that yields nothing too, the agent types a coded line (Ears.settle, span chat_fallback).
     const task = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
+      wired?.newTask();
       if (d.model instanceof TwoModels) { // d.model: the run's own model is wrapped for telemetry
         const theirs = await d.board?.orderPosters(a.agent).catch(() => undefined);
         d.model.begin(goal, new Set(theirs?.filter((p) => ownerNames.includes(p.by)).map((p) => p.id)));

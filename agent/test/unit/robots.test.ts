@@ -13,7 +13,7 @@ import { nestTeam, useNests } from '../../src/losses-nests.ts';
 import { lossTracker } from '../../src/losses.ts';
 import { rebuildTool } from '../../src/rebuild.ts';
 import { chestTool } from '../../src/chest-tool.ts';
-import { robotsOut, robotsTool } from '../../src/robots-tool.ts';
+import { robotsOut, robotsSummary, robotsTool } from '../../src/robots-tool.ts';
 import { DRAWN_WAIT_MS, drawnForRobots, lacksLine, leftToRobots, FORGET_MS, robotsHave, robotsLine, ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
 import type { Tool } from '../../src/tools.ts';
 import { lastStore } from '../../src/store.ts';
@@ -291,4 +291,16 @@ test('look_robots answers a summary: places and counts, no chest contents until 
   assert.ok(r.networks && r.roboports_by_network && r.chests_by_network);
   assert.deepEqual([r.roboports, r.chests], [undefined, undefined]);
   assert.match(String(r.more), /full true/);
+});
+
+test('the summary marks a roboport out of sight', async () => {
+  const far = { name: 'roboport', position: { x: 200, y: 0 }, construction: 55, logistic: 25, network: 1 };
+  const r = robotsSummary({ ...VIEW, ports: [...VIEW.ports, far] }) as unknown as { roboports_by_network: Record<string, string> };
+  assert.equal(r.roboports_by_network['1'], '2: 0, 0 square 110; 200, 0 square 110 (not in sight)');
+});
+
+test('the summary says when its chest counts are partial, and only then', () => {
+  assert.equal((robotsSummary(VIEW) as unknown as Record<string, unknown>).chests_partial, undefined);
+  const r = robotsSummary({ ...VIEW, omitted: { ports: 0, chests: 7 } }) as unknown as { chests_partial: string };
+  assert.equal(r.chests_partial, 'chests_by_network counts only the 1 chests read; 7 more are not counted');
 });

@@ -305,6 +305,28 @@ test('one memory of refusals for all tasks of a run: a later task hears that the
   }
 });
 
+test('board_list starts anew with each task: a later task is told a message again, its history holds no earlier answer', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'charters'));
+    fs.writeFileSync(path.join(dir, 'charters', 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'g', title: 't', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } }] }));
+    const board = new Board(path.join(dir, 'board')), listed: string[] = [];
+    await board.message('b2', 'a1', 'the ore is north');
+    const answer = (request: any) => {
+      const results = request.messages.flatMap((m: any) => (Array.isArray(m.content) ? m.content : [])).filter((b: any) => b.type === 'tool_result');
+      if (!results.length) return calls([['board_list', { all: false, drop: [] }]]);
+      if (results.length === 1) listed.push(JSON.stringify(results[0]));
+      return calls([['finish_task', { status: 'blocked', reason: 'water there', waits_for: '' }]]);
+    };
+    const t = deps(dir, new ScriptedModel(Array(20).fill(answer)));
+    await executeRun({ ...args, goal: undefined as any, charter: 'c', team: true, maxSteps: 8 }, { ...t.d, board, chartersDir: path.join(dir, 'charters'), connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => 100 }) });
+    assert.ok(listed.length >= 2, `tasks: ${listed.length}`);
+    assert.match(listed[1]!, /the ore is north/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the run wires the science line of the team, with the stock of the robots\' store, and refuses once to end a task for want of what lies there', async (t2) => {
   const real = Date.now;
   t2.mock.method(Date, 'now', () => real() + QUIET_MS); // the attack of the test above is over: with trouble the store is not looked at

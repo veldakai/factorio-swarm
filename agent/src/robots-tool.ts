@@ -45,15 +45,15 @@ export function robotsOut(v: RobotView): ToolResult {
   };
 }
 
-/** What look_robots answers without full: the totals of each network, where its roboports stand, which of them ail, and the chests counted by name. */
+/** What look_robots answers without full: the totals of each network, where its roboports stand with their construction squares, which ail or are out of sight, and the chests counted by name. */
 export function robotsSummary(v: RobotView): ToolResult {
   if (!v.ports.length && !v.chests.length) return robotsOut(v);
   const full = robotsOut(v) as unknown as { networks?: unknown; no_tick?: string };
   const net = (n: number | undefined) => (n === undefined ? 'none' : String(n));
   const ports: Record<string, string[]> = {}, chests: Record<string, Record<string, number>> = {};
   for (const p of v.ports) {
-    const ails = [p.on === false ? 'off' : '', p.waiting ? `${p.waiting} wait to charge` : ''].filter(Boolean);
-    (ports[net(p.network)] ??= []).push(`${at(p.position)}${p.name === 'roboport' ? '' : ` ${p.name}`}${ails.length ? ` (${ails.join(', ')})` : ''}`);
+    const ails = [p.robots ? '' : 'not in sight', p.on === false ? 'off' : '', p.waiting ? `${p.waiting} wait to charge` : ''].filter(Boolean);
+    (ports[net(p.network)] ??= []).push(`${at(p.position)}${p.name === 'roboport' ? '' : ` ${p.name}`} square ${p.construction * 2}${ails.length ? ` (${ails.join(', ')})` : ''}`);
   }
   for (const c of v.chests) { const n = (chests[net(c.network)] ??= {}); n[c.name] = (n[c.name] ?? 0) + 1; }
   const omitted = v.omitted.ports || v.omitted.chests || v.ports.length > MAX_PORTS;
@@ -62,9 +62,10 @@ export function robotsSummary(v: RobotView): ToolResult {
     networks: full.networks,
     roboports_by_network: Object.fromEntries(Object.entries(ports).map(([k, l]) => [k, `${l.length}: ${l.slice(0, MAX_PORTS).join('; ')}`])),
     chests_by_network: chests,
+    ...(v.omitted.chests ? { chests_partial: `chests_by_network counts only the ${v.chests.length} chests read; ${v.omitted.chests} more are not counted` } : {}),
     ...(full.no_tick ? { no_tick: full.no_tick } : {}),
     ...(omitted ? { omitted: v.omitted } : {}),
-    more: 'look_robots with full true lists each roboport (squares, robots inside, repair packs) and each chest (contents, requests, filter)',
+    more: 'look_robots with full true lists each roboport (logistic square, robots inside, repair packs) and each chest (contents, requests, filter)',
   } as ToolResult;
 }
 
@@ -73,7 +74,7 @@ export const robotsTool = (read: typeof readRobots = (b, name) => readRobots(b, 
   description:
     'Open the map and read your robot networks: each roboport with its construction and logistic square, the robots free in each network and what its chests hold, and every logistic chest with its requests or filter. ' +
     'Robots inside, charging and repair packs show only where the place is in sight. Use it before building roboports or waiting for robots. ' +
-    'It answers a summary: each network\'s free robots and items, where its roboports stand and how many chests of each kind; full true lists every roboport and chest.',
+    'It answers a summary: each network\'s free robots and items, where its roboports stand with their construction squares (not in sight: off and charging unknown) and how many chests of each kind; full true lists every roboport and chest.',
   input_schema: { type: 'object', additionalProperties: false, required: ['full'], properties: { full: zeroWhenMissing({ type: 'boolean', description: 'true: every roboport and chest.' }) } },
   async run(h, i): Promise<ToolResult> {
     const eyes = (h.looks as unknown as { p: { bridge: Bridge; name: string } }).p;

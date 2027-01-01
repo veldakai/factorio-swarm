@@ -296,7 +296,7 @@ export function refusingIdleWait(reg: ToolRegistry, board: Board, agent: string,
   return out;
 }
 
-export function boardTools(board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership, stored?: StoreCheck): Tool[] {
+export function boardTools(board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership, stored?: StoreCheck, seen = { listed: new Set<string>() }): Tool[] {
   let posted = 0;
   let hinted = -Infinity; // when a request was last answered with what the agent can fetch itself
   const inStoreSaid = new Map<string, number>(); // request, in its words -> when it was not sent because the robots' store holds it
@@ -319,7 +319,6 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
     sent.push({ key, at, text }); if (sent.length > 3) sent.shift();
     return undefined;
   };
-  let listed = new Set<string>(); // entries the last board_list showed or skipped as seen: what the next one need not repeat
   const noteRequest = (id: string) => { const s = sent[sent.length - 1]; if (s) s.request = id; };
   return [
     {
@@ -341,13 +340,13 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         let unchanged = 0;
         const news = <T,>(list: T[], always: (x: T) => boolean = () => false): T[] => list.filter((x) => {
           const k = entryKey(x);
-          if (all || always(x) || !listed.has(k)) return true;
+          if (all || always(x) || !seen.listed.has(k)) return true;
           now.add(k); unchanged++;
           return false;
         });
         const view = listView({ plans: news(await board.planLines(agent), (l) => orders.some((id) => l.startsWith(id))), own: news(v.tasks.filter((t) => t.agent === agent)), open: news(v.tasks.filter((t) => t.agent !== agent)), claims: news(v.claims.map(claimText)), requests: news(v.requests), rebuild: news(to_rebuild), messages: news(v.messages.map(quoted)) });
         for (const list of Object.values(view)) for (const x of list) now.add(entryKey(x)); // what was cut away stays new
-        listed = now;
+        seen.listed = now; // what this answer showed or skipped as seen: the next one of this task need not repeat it
         return { ok: true, ...(dropped ? { dropped } : {}), ...(unchanged ? { unchanged: `${unchanged} entries are as in your last board_list and not repeated; all true lists them` } : {}), ...view, other_tasks: v.otherTasks };
       },
     },
@@ -487,13 +486,16 @@ export const boardPrompt = (mode: OwnershipMode = 'norm'): string => (mode === '
 export const BOARD_PROMPT = boardPrompt('norm');
 
 /** Everything one agent needs to use the board: the guarded registry with the board tools, and a hook for the prompt. */
-export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership, stored?: StoreCheck): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
+export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership, stored?: StoreCheck): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined>; newTask: () => void } {
   const tools = guardTools(notesCarries(notesTurrets(sharesChests(refusingIdleWait(followsOrders(keepsOrderWork(tellsMachines(travelsOnOrder(reg, board, agent), board, agent), board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent), board, agent), board, agent);
+  const seen = { listed: new Set<string>() };
   const rebuild = guardTools(new ToolRegistry().add(withReason(rebuildTool(board, agent))), board, agent).get('rebuild_losses')!; // it builds, so it is guarded too
-  tools.add(rebuild, ...boardTools(board, agent, gameTick, own, stored));
+  tools.add(rebuild, ...boardTools(board, agent, gameTick, own, stored, seen));
   let lastSummary = '', lastMessage = 0, lastMade = Date.now() - NEWS_MS;
   return {
     tools,
+    /** A new task has no earlier answer in its history: the next board_list lists everything again. */
+    newTask() { seen.listed.clear(); },
     /** The summary when it changed since the last step, plus new messages, quoted. */
     async beforeStep() {
       await board.raiseStalls().catch(() => undefined); // tried again at the next step
