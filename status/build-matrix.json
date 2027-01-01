@@ -5294,9 +5294,18 @@
         {
           "id": "research-sees-landed-packs",
           "title": "start_research counts packs that just landed",
+          "state": "done",
+          "changed": "2027-01-01",
+          "note": "2384ece6: start_research first looks again (map open, network stock incl. the landing pad) when the team store shows 0 of a pack; duty remembers the find 10 min. Review ACCEPT. Limits: an agent off the planet gets no network read; chest records have no age limit",
+          "loadable": true,
+          "loadableAt": "d6e6f59003967f8f429346c83f44c90f94733d14"
+        },
+        {
+          "id": "research-duty-first-at-landing",
+          "title": "Research duty puts the wish first when spoiling packs land",
           "state": "doing",
           "changed": "2027-01-01",
-          "note": "fresh store look before a wish is held for an empty store"
+          "note": "duty looks for arrived spoiling packs once a minute"
         }
       ]
     },

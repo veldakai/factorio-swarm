@@ -2462,3 +2462,5 @@
 {"at":"2026-12-31T22:47:01.052Z","item":"ship-wait-never-leaves-paused","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"verdict: accept with fixes, restore not yet seen in a real game"}
 {"at":"2026-12-31T23:43:56.621Z","item":"playbook-lessons-1231-evening","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"writing the twelve lessons into playbooks"}
 {"at":"2027-01-01T00:41:07.772Z","item":"research-sees-landed-packs","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fresh store look before a wish is held for an empty store"}
+{"at":"2027-01-01T00:46:30.320Z","item":"research-sees-landed-packs","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 2384ece6"}
+{"at":"2027-01-01T01:17:43.735Z","item":"research-duty-first-at-landing","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"duty looks for arrived spoiling packs once a minute"}
