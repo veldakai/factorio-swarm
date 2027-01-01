@@ -112,5 +112,6 @@ layout; re-check every number):
 - Targets, on every turret, ignoring the rest: guns medium and small, rocket turrets big only,
   railguns huge and big. A turret rebuilt from a ghost has none. If the tool `turret_targets` is in your tool list, use
   it; if not, tell the lead before the flight.
-- `platform_go` refuses the edge leg when a gate is short, and the refusal names what is missing:
-  fix that, never ask to fly anyway. The earlier ships were lost for lack of supply.
+- No ship is measured on the edge leg. `platform_go` refuses it for a ready-layout ship; a
+  hand-built one it only warns ("no ship was measured") and flies. Tell the lead before the
+  flight and never ask for `go_anyway`. The earlier ships were lost for lack of supply.
