@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ClaudeCliModel, askJson, clearTemp, type CliOptions } from '../../src/claude-cli.ts';
 import { claudeFor } from '../../src/billing.ts';
+import type { TwoModels } from '../../src/two-models.ts';
 import { Budget } from '../../src/budget.ts';
 import { parseRunArgs } from '../../src/args.ts';
 import { ModelError, toolUses, type Message } from '../../src/model.ts';
@@ -325,4 +326,24 @@ test('temporary directories: the next start of an agent removes those of its kil
   assert.deepEqual(clearTemp('fake-kit'), []);
   s.model.close();
   assert.deepEqual(left(), []);
+});
+
+test('billing: the effort setting changes the next task\'s process, a bad value falls back, and pace still lowers it', async (t) => {
+  const s = setup(t, { answers: Array.from({ length: 4 }, () => ({ content: [text('ok')] })) });
+  const put = (dir: string, text_: string) => { fs.mkdirSync(path.join(s.dir, dir), { recursive: true }); fs.writeFileSync(path.join(s.dir, dir, 'settings.json'), text_); };
+  const planState = path.join(s.dir, 'pace-plan.json');
+  const c = claudeFor({ agent: 'x', billing: 'subscription', maxShare: 95, model: 'claude-haiku-5-5', runtime: s.dir, stay: true, gameDir: s.dir, planState, login: s.login, limit: s.limit });
+  t.after(() => c.close());
+  const model = c.model as TwoModels;
+  const task = async (goal: string) => { model.begin(goal); await model.call({ system: 'SYS', tools: TOOLS, messages: [{ role: 'user', content: goal }] }, never); };
+  const efforts = () => s.starts().map((l) => l.start[l.start.indexOf('--effort') + 1]);
+  put('effort', '{"everyday":"high"}');
+  await task('one');
+  put('effort', '{"everyday":"huge"}');
+  await task('two');
+  put('effort', '{"everyday":"max"}');
+  fs.writeFileSync(planState, JSON.stringify({ windows: { five_hour: { utilization: 0.95, resetsAt: Math.round(Date.now() / 1000) + 3 * 3600 } }, at: Date.now() }));
+  await task('three');
+  assert.equal(model.pace.level, 2);
+  assert.deepEqual(efforts(), ['high', 'medium', 'low']);
 });

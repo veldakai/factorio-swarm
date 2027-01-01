@@ -7,6 +7,7 @@ import { paceOf, paceOn, planFile, PlanLimit, readPlan } from '../../rig/src/pla
 import { Budget, type BudgetHold } from './budget.ts';
 import { askJson, ClaudeCliModel, clearTemp, type CliOptions } from './claude-cli.ts';
 import { STRONG_CAP_USD_PER_HOUR, STRONG_MODEL } from './defaults.ts';
+import { ByEffort, readEffort, type Effort, type EffortSetting } from './effort.ts';
 import { AnthropicModel, textOf, type Model } from './model.ts';
 import { AnthropicPlanModel, PLAN_CALL_MS, PLAN_MAX_TOKENS, PLAN_SCHEMA, PLANNER_MODEL, type PlanModel } from './planner.ts';
 import { ASK_MS, type AskReflect } from './reflect-run.ts';
@@ -53,8 +54,15 @@ export function claudeFor(o: ClaudeOptions): Claude {
   /** Live play on Haiku has a stronger model for some tasks. */
   const mixed = (every: Model, strong: () => Model, hold?: BudgetHold, paced?: Pick<ConstructorParameters<typeof TwoModels>[0], 'pace' | 'low'>): Model => (o.stay && /haiku/.test(every.id)
     ? new TwoModels({ every, strong: strong(), budget: new Budget({ capUsdPerHour: o.strongCapUsdPerHour ?? STRONG_CAP_USD_PER_HOUR, file: path.join(dir, 'strong-spend.json'), ...(hold ? { hold } : {}) }), ...paced }) : every);
+  /** A task model whose effort the game's effort setting may change between tasks; one model object per model and effort, made by make. */
+  const byEffort = (make: (model: string, effort: Effort) => Model) => {
+    const kept = new Map<string, Model>();
+    const at = (model: string, effort: Effort): Model => kept.get(`${model} ${effort}`) ?? kept.set(`${model} ${effort}`, make(model, effort)).get(`${model} ${effort}`)!;
+    return { at, set: (model: string, which: keyof EffortSetting, builtIn: Effort): Model => new ByEffort(() => at(model, readEffort(o.gameDir)[which] ?? builtIn)) };
+  };
   if (o.billing === 'api') {
-    return { model: mixed(new AnthropicModel({ model: o.model }), () => new AnthropicModel({ model: STRONG_MODEL, effort: 'low' })), reflexes: new HaikuProvider(), reflect: apiReflect(o.model),
+    const api = byEffort((model, effort) => new AnthropicModel({ model, effort }));
+    return { model: mixed(api.set(o.model, 'everyday', 'medium'), () => api.set(STRONG_MODEL, 'strong', 'low')), reflexes: new HaikuProvider(), reflect: apiReflect(o.model),
       ...(o.planner ? { planModel: new AnthropicPlanModel() } : {}), ready: async () => {}, lines: () => [], close: () => {} };
   }
   const login = o.login ?? new ClaudeLogin({ configDir: path.join(dir, 'claude') });
@@ -63,7 +71,9 @@ export function claudeFor(o: ClaudeOptions): Claude {
   const made: ClaudeCliModel[] = [];
   const cli = (model: string, effort: CliOptions['effort']): ClaudeCliModel => { const m = new ClaudeCliModel({ model, effort, ...common }); made.push(m); return m; };
   const pace = () => (paceOn(o.gameDir) ? paceOf(readPlan(o.planState ?? planFile()), Date.now()) : { level: 0 as const, reason: 'switched off' });
-  const model = mixed(cli(o.model, 'medium'), () => cli(STRONG_MODEL, 'low'), () => limit.hold(STRONG_MODEL), { pace, low: () => cli(o.model, 'low') });
+  const tasks = byEffort(cli);
+  // Pace at level 2 asks for `low` itself, so it wins over the effort setting.
+  const model = mixed(tasks.set(o.model, 'everyday', 'medium'), () => tasks.set(STRONG_MODEL, 'strong', 'low'), () => limit.hold(STRONG_MODEL), { pace, low: () => tasks.at(o.model, 'low') });
   return {
     model, reflexes: cliReflexes(common), strongReflexes: cliReflexes(common, STRONG_MODEL), reflect: cliReflect(common, o.model), ...(o.planner ? { planModel: cliPlanModel(common) } : {}), hold: () => limit.hold(o.model),
     ready: () => { clearTemp(o.agent); return login.prepare(); },

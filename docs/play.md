@@ -486,6 +486,14 @@ line, and an agent notes a change in its trace. The planner and the second ask a
 chat line keep their models. To switch it off without a restart put `{"on": false}` in
 `runtime/games/NAME/pace/settings.json`. Proven with made-up reports only.
 
+**Effort.** To change how hard the models think while the session runs, put for example
+`{"everyday": "high", "strong": "high"}` in `runtime/games/NAME/effort/settings.json`. Each key
+is optional; the values are `low`, `medium`, `high`, `xhigh` and `max`. A missing file or key,
+or any other value, means the built-in effort (everyday `medium`, strong `low`). An agent takes a
+change at its next task. Pace at level 2 still lowers the everyday model to `low`. The planner,
+reflexes and look back keep their own effort. `play status` shows the setting in the `effort` line.
+Proven with a fake model program only.
+
 **Limits of single models.** The plan may give some models a limit of their own. The program
 names it by an id only; the agents learn from a model's own answers which one is its. Until then
 `play status` shows `a limit of models the agents have not used 25 %`. Proven with made-up
