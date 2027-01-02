@@ -1,8 +1,8 @@
 ---
 name: gleba-ground
 version: 5
-description: "Load on Gleba or when packing for it: free soil for trees, landfill, where biochambers can stand."
-short: short of tree soil or placing biochambers on Gleba
+description: "Load on Gleba or when packing for it: free soil for trees, landfill, where biochambers can stand, fighting pentapods."
+short: short of tree soil, placing biochambers, or fighting pentapods on Gleba
 applies: starter-base-60, builder
 ---
 # Ground and soil on Gleba (2.1.28)
@@ -22,4 +22,4 @@ Two towers' shared reach gives no more fruit; a partial overlap still adds the u
 - Past nests: landfill 1 wide, 54+ tiles off each.
 
 ## Fighting pentapods
-Strafers reach 25/28/31: they outrange gun-turret (18) and laser-turret (24). Kill with rockets from behind a turret line: rocket-launcher range 36, or rocket-turret (blind inside 15).
+Strafers reach 25/28/31: they outrange gun-turret (18) and laser-turret (24). Kill with rocket-turret (range 36, blind inside 15) or tesla-turret (30) behind a turret line. No agent tool fires the hand rocket-launcher.
