@@ -5550,9 +5550,11 @@
         {
           "id": "captain-free",
           "title": "A captain works on the ground while the ship flies and is woken on arrival",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-02",
-          "note": "committed on branch captain-free, not landed; unit tests pass, no live smoke"
+          "note": "committed on branch captain-free, not landed; unit tests pass, no live smoke",
+          "loadable": true,
+          "loadableAt": "86a459b67420f66243caa43f2eb778d4df2624ab"
         }
       ]
     },
