@@ -3802,6 +3802,20 @@
           "note": "look_soil accepted on re-review; live since 00:52 UTC 31 Dec",
           "loadable": true,
           "loadableAt": "7edf60ca96b69f3606cc17bd9626eeefa804c65b"
+        },
+        {
+          "id": "plan-rate",
+          "title": "plan_rate tool: what N a minute of an item takes",
+          "state": "doing",
+          "changed": "2027-01-02",
+          "note": "plan_rate tool: machine counts for N a minute"
+        },
+        {
+          "id": "science-layouts",
+          "title": "Science layouts: production, utility, metallurgic",
+          "state": "doing",
+          "changed": "2027-01-02",
+          "note": "input notes, stone warning, surplus substations"
         }
       ]
     },

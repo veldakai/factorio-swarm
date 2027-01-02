@@ -2636,3 +2636,6 @@
 {"at":"2027-01-02T01:56:15.210Z","item":"look-nearby","phase":"review"}
 {"at":"2027-01-02T02:59:09.946Z","item":"spoilage-jam","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"Gleba jam/egg watch, walk warning, playbook lines"}
 {"at":"2027-01-02T03:16:51.809Z","item":"spoilage-jam","phase":"review"}
+{"at":"2027-01-02T10:13:38.558Z","item":"plan-rate","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"plan_rate tool: machine counts for N a minute"}
+{"at":"2027-01-02T10:13:48.551Z","item":"science-layouts","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"three science layouts"}
+{"at":"2027-01-02T10:21:56.637Z","item":"science-layouts","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"input notes, stone warning, surplus substations"}
