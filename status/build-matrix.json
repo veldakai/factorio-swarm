@@ -4895,9 +4895,18 @@
         {
           "id": "speed-hooks",
           "title": "Slow step hooks run only when due; kit shares the prompt cache; long_belt names a way",
+          "state": "done",
+          "changed": "2027-01-02",
+          "note": "throttle slow before_step hooks, shared prompt prefix for kit, idle waits",
+          "loadable": true,
+          "loadableAt": "fbe3fd2a8f4a7ecc2c1056a4b31b92f0d438d3cf"
+        },
+        {
+          "id": "far-alerts",
+          "title": "A distant attack alert does not stop an agent's checks",
           "state": "doing",
           "changed": "2027-01-02",
-          "note": "throttle slow before_step hooks, shared prompt prefix for kit, idle waits"
+          "note": "rate-order check counts only near alerts"
         }
       ]
     },
@@ -5676,6 +5685,13 @@
           "note": "fix layout power and lightning faults",
           "loadable": true,
           "loadableAt": "4b0b30af21b4f8d9678c6db6e0d4eea6fc5045e7"
+        },
+        {
+          "id": "skills-by-planet",
+          "title": "The planet's playbook is loaded by code where the agent stands; others on demand",
+          "state": "doing",
+          "changed": "2027-01-02",
+          "note": "committed on branch, tsc and unit files pass, not landed, ready for review"
         }
       ]
     },

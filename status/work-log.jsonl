@@ -2621,3 +2621,8 @@
 {"at":"2027-01-01T23:01:28.490Z","item":"tool-texts","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"step 2: fixed tool subsets"}
 {"at":"2027-01-01T23:15:30.611Z","item":"tool-texts","phase":"review"}
 {"at":"2027-01-01T23:17:47.460Z","item":"tool-texts","phase":"review"}
+{"at":"2027-01-01T23:38:31.452Z","item":"skills-by-planet","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"load planet books by planet in code"}
+{"at":"2027-01-01T23:38:41.796Z","item":"far-alerts","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rate-order check counts only near alerts"}
+{"at":"2027-01-01T23:44:14.745Z","item":"skills-by-planet","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"committed on branch, tsc and unit files pass, not landed, ready for review"}
+{"at":"2027-01-01T23:46:54.394Z","item":"skills-by-planet","phase":"review"}
+{"at":"2027-01-02T00:18:30.317Z","item":"far-alerts","phase":"review"}
