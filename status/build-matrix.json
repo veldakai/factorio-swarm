@@ -4913,9 +4913,11 @@
         {
           "id": "spoilage-jam",
           "title": "A feed chest filling with spoilage is seen and said before the chain starves",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-02",
-          "note": "Gleba jam/egg watch, walk warning, playbook lines"
+          "note": "Gleba jam/egg watch, walk warning, playbook lines",
+          "loadable": true,
+          "loadableAt": "4c1e4a4e253e6b5798cc640d1d942ed00dd7b0a8"
         }
       ]
     },
