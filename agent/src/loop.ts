@@ -503,8 +503,10 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
     else {
       try {
         const c = await callTool(tool, o.hands, call.input, { limitMs, clock, ...(o.defence ? { defence: o.defence } : {}), ...(o.duringFight ? { meanwhile: o.duringFight } : {}), ...(o.near ? { near: o.near } : {}), ...(o.ordered ? { ordered: o.ordered } : {}) });
+        const cut = c.result;
+        if (c.why === 'alarm' && !c.result.ok && tool.afterAlarm) c.result = await tool.afterAlarm(o.hands, c.result);
         if (c.why === 'alarm') await o.defence?.defend();
-        if (c.why === 'alarm' && body && !c.result.ok) body.cut = { call, ...(c.said ? { said: c.said } : {}) }; // one that ended ok needs nothing more
+        if (c.why === 'alarm' && body && !c.result.ok && c.result === cut) body.cut = { call, ...(c.said ? { said: c.said } : {}) }; // one that ended ok needs nothing more
         if (c.why) span.setAttributes({ 'swarm.tool.interrupted': c.why });
         if (c.why === 'shutdown' || (c.why === 'timeout' && !c.heeded)) {
           span.setAttributes({ 'swarm.tool.ok': false, 'swarm.tool.reason': c.why });

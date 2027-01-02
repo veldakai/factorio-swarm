@@ -32,7 +32,7 @@ const least = (from: P, points: P[], places: P[]) => {
 };
 const spawners = (nests: Nest[]) => nests.filter((n) => !n.worm);
 
-function world(o: { nests?: Nest[]; own?: Nest[]; from?: P; order?: string } = {}) {
+function world(o: { nests?: Nest[]; own?: Nest[]; from?: P; order?: string; armed?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walk-nests-')), board = new Board(dir), memory = new Memory();
   if (o.nests?.length) { const mate = new Memory(); mate.remember('threats', 'me', { lines: [], radius: 320, nests: o.nests }, { tick: 50, wall: 0 }); new TeamNests(dir).add(mate, 100); }
   if (o.own?.length) memory.remember('threats', 'me', { lines: [], radius: 320, nests: o.own }, { tick: 50, wall: 0 });
@@ -40,7 +40,7 @@ function world(o: { nests?: Nest[]; own?: Nest[]; from?: P; order?: string } = {
   let at = o.from ?? FROM, reads = 0, clock = 1000;
   // the map shows nothing by itself: all is under fog, so only what is told comes back (as the Lua of threats.ts does)
   let told: Nest[] = [];
-  const bridge = { raw: async (q: { code: string }) => { if (/return tostring\(game\.tick\)$/.test(q.code)) return { ok: true, result: String(clock) }; reads++; return { ok: true, result: JSON.stringify({ nests: told }) }; } };
+  const bridge = { raw: async (q: { code: string }) => { if (/return tostring\(game\.tick\)$/.test(q.code)) return { ok: true, result: String(clock) }; reads++; return { ok: true, result: JSON.stringify({ nests: told, ...(o.armed ? { armour: 'heavy-armor', loadedSlot: 1 } : {}) }) }; } };
   const p = new Player(bridge as never, 'mira') as any;
   const legs: P[] = [];
   p.view = async () => ({ position: at, render_mode: 'game' });
@@ -543,7 +543,7 @@ test('loaded turrets over a place open it, an order does not', async (t) => {
 test('no way round: out of every reach the second call goes; in reach it stays refused, after a death it says what works', async () => {
   const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false }));
   for (const [to, barred] of [[{ x: 400, y: 0 }, false], [{ x: 150, y: 0 }, true]] as const) {
-    const w = world({ nests: ring, from: { x: 0, y: 0 } });
+    const w = world({ nests: ring, from: { x: 0, y: 0 }, armed: true });
     await w.sees();
     w.memory.remember(DEATH_KIND, 'past', [{ x: to.x, y: 30, surface: 'nauvis', at: Date.now() - 60_000 }], { tick: 900, wall: 0 });
     const go = async () => await walkTo.run(w.p as Hands, { ...to }) as any;
@@ -553,6 +553,20 @@ test('no way round: out of every reach the second call goes; in reach it stays r
     if (barred) assert.match(second.reason, /so calling again does not pass: place gun or laser turrets.*ask for a new set on the board/);
     w.end();
   }
+});
+
+test('one that cannot fight is not walked where no way keeps clear, however often it asks', async () => {
+  const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false }));
+  const w = world({ nests: ring, from: { x: 0, y: 0 } });
+  await w.sees();
+  w.memory.remember(DEATH_KIND, 'past', [{ x: 400, y: 30, surface: 'nauvis', at: Date.now() - 60_000 }], { tick: 900, wall: 0 });
+  for (let i = 0; i < 2; i++) {
+    const r = await walkTo.run(w.p as Hands, { x: 400, y: 0 }) as any;
+    assert.equal(r.ok, false);
+    assert.match(r.reason, /you cannot fight and no way keeps clear.*the nest at .*look_threats.*walk_to.*gear_up/);
+  }
+  assert.equal(w.legs.length, 0);
+  w.end();
 });
 
 test('a worm only the client remembers: the second call stays refused, with or without a death', async (t) => {

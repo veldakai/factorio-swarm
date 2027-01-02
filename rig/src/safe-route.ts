@@ -3,6 +3,8 @@
 import { wormRange } from './routines/clear-nest.ts';
 import type { Pos } from './senses.ts';
 
+/** An agent that cannot fight (threats.ts Known.wary) goes no nearer a nest than this, nor a seen enemy or a place it died at than SEEN_TILES. */
+export const WARY_TILES = 55, SEEN_TILES = 40;
 /** A walk this short goes straight. */
 export const SHORT_TILES = 60;
 /** Tiles kept from something whose kind is not told, and the least a way keeps from any nest or worm. */

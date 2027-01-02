@@ -13,7 +13,11 @@ export const DEATH_KIND = 'death';
 /** Under the same kind (it goes to every surface): the places of the deaths of the last DIED_MS, key 'past'. */
 export type Died = Pos & { surface: string; /** Wall clock, ms. */ at: number };
 export const DIED_MS = 60 * 60_000, DIED_TILES = 80;
-const diedList = (memory: Memory, now: number): Died[] => (memory.recall<Died[]>(DEATH_KIND, 'past', { tick: 0, wall: 0 })?.value ?? []).filter((d) => now - d.at < DIED_MS);
+/** A walk of an agent that cannot fight keeps clear of its death places this long (walk-nests.ts). */
+export const DIED_WAY_MS = 2 * 60 * 60_000;
+const diedList = (memory: Memory, now: number, within = DIED_MS): Died[] => (memory.recall<Died[]>(DEATH_KIND, 'past', { tick: 0, wall: 0 })?.value ?? []).filter((d) => now - d.at < within);
+/** The agent's own death places on this surface in the last DIED_WAY_MS. */
+export const diedPlaces = (memory: Memory, now = Date.now()): Died[] => diedList(memory, now, DIED_WAY_MS).filter((d) => d.surface === memory.surface);
 /** The agent's own deaths on this surface within DIED_TILES of any of these places, in the last DIED_MS. */
 export const diedNear = (memory: Memory, places: Pos[], now = Date.now()): Died[] =>
   diedList(memory, now).filter((d) => d.surface === memory.surface && places.some((p) => Math.hypot(d.x - p.x, d.y - p.y) <= DIED_TILES));
@@ -191,7 +195,7 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
       const clock = { tick: await o.clock.tick().catch(() => d.tick), wall: Date.now() };
       o.memory.forget('inventory', 'me'); // the bag is gone: what was remembered of it is void
       o.memory.remember(DEATH_KIND, 'me', fact, clock);
-      o.memory.remember(DEATH_KIND, 'past', [...diedList(o.memory, now()), { ...d.at, surface: d.surface ?? HOME, at: now() }].slice(-20), clock);
+      o.memory.remember(DEATH_KIND, 'past', [...diedList(o.memory, now(), DIED_WAY_MS), { ...d.at, surface: d.surface ?? HOME, at: now() }].slice(-40), clock);
       for (const b of fallen) rememberBody(o.memory, b);
       if (fallen.length) void o.share?.().catch(() => undefined); // a busy board: the next look at the bodies puts them there
       fallen = [];

@@ -2,16 +2,18 @@
 // one of the team was killed (losses-nests.ts holds both, safe-route.ts the distances, player.ts walks). A place in reach of a nest is walked
 // to only under loaded turrets of ours: neither calling again nor an order opens it. A place out of every reach with no way round the nests
 // is walked to when the agent calls again or an order names it. What was refused is kept in this process: after a restart it is said once more.
-import type { Combat } from '../../rig/src/combat.ts';
-import { noteWorms, offWay, spot } from '../../rig/src/refuge.ts';
+import type { Bridge } from '../../rig/src/bridge.ts';
+import { readCombat, type Combat } from '../../rig/src/combat.ts';
+import { ARMOUR } from '../../rig/src/routines/clear-nest.ts';
+import { noteWorms, offWay, seenMobs, spot } from '../../rig/src/refuge.ts';
 import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory } from '../../rig/src/memory.ts';
-import { diedNear } from './death.ts';
+import { diedNear, diedPlaces } from './death.ts';
 import { HOME } from '../../rig/src/place.ts';
 import { tick, type Pos } from '../../rig/src/senses.ts';
 import { readThreats, restoreNests, useKnown } from '../../rig/src/threats.ts';
 import { placeKey } from '../../rig/src/place.ts';
-import { nestReach } from '../../rig/src/safe-route.ts';
+import { nestReach, SEEN_TILES, type Danger } from '../../rig/src/safe-route.ts';
 import { dropNests } from './threats-tool.ts';
 import { NEST_TILES } from './trips.ts';
 import { lastSeen, STANDS_MS, standsLoaded, type Board, type LaserFact, type LossBook, type TurretFact } from './board.ts';
@@ -137,6 +139,16 @@ export async function turretsShown(memory: Memory, c: Pick<Combat, 'tick' | 'sur
   if (loaded.length) await team.board.turretLooks?.(team.agent, loaded.map(({ x, y }) => ({ x, y, ammo: 0, tick: c.tick, shown: true })));
 }
 
+/** Can meet what comes on a walk: heavy armour or better, and ammunition. */
+export const canFight = (c: Pick<Combat, 'armour' | 'loadedSlot' | 'magazines' | 'spare'>): boolean => ARMOUR.includes(c.armour ?? '') && (c.loadedSlot !== null || c.magazines + c.spare > 0);
+/** Enemies seen in the last 10 minutes (refuge.ts) and the agent's own death places, as what a walk keeps clear of. tick: now. */
+export function waryOf(bridge: object, memory: Memory, tick: number, now = Date.now()): Danger[] {
+  return [
+    ...seenMobs(bridge, tick).map((u) => ({ x: u.x, y: u.y, tiles: SEEN_TILES, died: `an enemy was seen ${Math.max(0, Math.round((tick - u.tick) / 3600))} min ago` })),
+    ...diedPlaces(memory, now).map((d) => ({ x: d.x, y: d.y, tiles: SEEN_TILES, died: `you died ${Math.round((now - d.at) / 60_000)} min ago` })),
+  ];
+}
+
 /** From here on the walks of this client know what the agent and its team know. */
 export function useWalkNests(bridge: object, memory: Memory): void {
   useKnown(bridge, {
@@ -151,6 +163,11 @@ export function useWalkNests(bridge: object, memory: Memory): void {
       const team = nestTeam(memory), shared = team && new TeamNests(team.board.dir, team.board.surface);
       if (shared) restoreNests(bridge, shared.revived());
       return [...knownNests(memory), ...(shared?.deaths() ?? [])];
+    },
+    wary: async (player) => {
+      if (!seenMobs(bridge, 0).length && !diedPlaces(memory).length) return undefined; // nothing but nests: no look, the walk goes as ever
+      const c = await readCombat(bridge as Bridge, player);
+      return canFight(c) ? undefined : waryOf(bridge, memory, c.tick);
     },
     turrets: () => turrets(memory),
     turretsSeen: (c) => turretsSeen(memory, c),

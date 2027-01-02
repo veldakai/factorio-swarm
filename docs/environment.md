@@ -554,6 +554,14 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     water gets `cannot be reached on foot from here: water in between; nearest point I can
     stand is X, Y, D tiles from it` (checked live on a lake: four starts reach and fuel a
     shore boiler; the message itself is proven by unit test only).
+
+    An agent that cannot fight (no heavy armour or better, or no ammunition) also keeps 40 tiles
+    from the moving enemies it saw in the last 10 minutes and from its own death places of the last
+    2 hours, once it has either. It goes 60 tiles from nests, else 55, and where no way keeps that
+    it does not walk, whatever it asks or an order says; the answer names what the straight way
+    comes nearest to. When the alarm cuts its `walk_to` with an enemy close, it first walks back the
+    way it came, to the last clear point or 60 tiles, and only then is the model asked
+    (`agent/src/walk-retreat.ts`).
   - The bridge client sends a read-only request (lua, console, ping, info) once more when the
     game's main thread did not answer in 5 s; input is never repeated.
 - **Desync soak.** 2,361 state reads at 20 Hz over two minutes of walking: no desync.
