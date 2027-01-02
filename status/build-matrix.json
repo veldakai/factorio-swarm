@@ -5532,9 +5532,11 @@
         {
           "id": "look-nearby",
           "title": "look_at on an empty tile names what stands nearby",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-02",
-          "note": "empty look_at answer names nearby entities"
+          "note": "empty look_at answer names nearby entities",
+          "loadable": true,
+          "loadableAt": "80efa79a320b0f3d724c32dd30ce70411fcf9e32"
         },
         {
           "id": "captain-free",
