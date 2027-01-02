@@ -120,6 +120,22 @@ test('an empty look_at names a ghost as one, and passes over robots, characters 
   assert.equal((await empty(stands).bare(0.5, 0.5)).reason, 'nothing there: near 0.5, 0.5 stands ghost of inserter at 2.5, 0.5');
 });
 
+test('an empty look_at still names a chest when 25 robots nearer than it crowd the list', async () => {
+  // The fake honours the limit as the sense does (default 200): with a smaller limit the robots would take the whole answer.
+  const robots = Array.from({ length: 25 }, (_, k) => ({ name: 'logistic-robot', type: 'logistic-robot', position: { x: 0.5, y: 0.5 + k * 0.01 } }));
+  const stands = [...robots, chest(3.5, 0.5)];
+  const limited = {
+    async nearby(radius: number, o: { center: { x: number; y: number }; names?: string[]; limit?: number }) {
+      const inRange = stands.filter((e) => Math.hypot(e.position.x - o.center.x, e.position.y - o.center.y) <= radius)
+        .sort((a, b) => Math.hypot(a.position.x - o.center.x, a.position.y - o.center.y) - Math.hypot(b.position.x - o.center.x, b.position.y - o.center.y));
+      return inRange.slice(0, o.limit ?? 200);
+    },
+  } as any;
+  const tool = nearTarget({ name: 'look_at', description: '', input_schema: {} as any, run: async () => ({ ok: false, reason: 'nothing there' }) } as Tool);
+  const r = await tool.run(limited, { x: 0, y: 0 }, undefined as any);
+  assert.equal(r.reason, 'nothing there: near 0, 0 stands wooden-chest at 3.5, 0.5');
+});
+
 test('an empty look_at with nothing within 5 tiles of the box says so', async () => {
   // A chest's box reaches 0.35 from its centre.
   assert.match(String((await empty([chest(5.35, 0)]).bare(0, 0)).reason), /stands wooden-chest/);

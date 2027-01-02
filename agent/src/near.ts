@@ -72,8 +72,8 @@ function namingAround(tool: Tool): Tool {
       const asked = { x: i.x as number, y: i.y as number };
       if (r.ok || r.reason !== 'nothing there' || !Number.isFinite(asked.x) || !Number.isFinite(asked.y)) return r;
       let seen: Entity[];
-      // The limit leaves room for what is passed over.
-      try { seen = await h.nearby(EMPTY_TILES, { center: asked, resources: false, limit: 20 }); } catch { return r; }
+      // The default limit (200): robots and characters passing by must not crowd out a chest that stands there.
+      try { seen = await h.nearby(EMPTY_TILES, { center: asked, resources: false }); } catch { return r; }
       const list = seen.filter((e) => !PASSING.has(e.type)).slice(0, EMPTY_LIST).map((e) => `${e.ghost ? `ghost of ${e.ghost}` : e.name} at ${where(e.position)}`);
       return { ...r, reason: list.length ? `nothing there: near ${where(asked)} stands ${list.join('; ')}` : `nothing there: nothing stands within ${EMPTY_TILES} tiles of ${where(asked)}` };
     },
