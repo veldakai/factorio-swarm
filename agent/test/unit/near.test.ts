@@ -25,7 +25,8 @@ function fake(name: string, things: Thing[], reason = 'not found') {
     },
   } as Tool);
   const run = (x: number, y: number, what = 'wooden-chest') => tool.run(hands(things), { name: what, x, y }, undefined as any);
-  return { run, calls };
+  const bare = (x: number, y: number) => tool.run(hands(things), { x, y }, undefined as any);
+  return { run, bare, calls };
 }
 
 const ALL = ['look_at', 'open_entity', 'take_from', 'insert_into', 'put_in_slot', 'pick_from_slot'];
@@ -101,4 +102,33 @@ test('look_at walks 170 tiles, up to its limit', async () => {
   assert.equal((await look.run(h, { x: 170, y: 0 }, undefined as any)).ok, true);
   walked = false;
   assert.match(String((await look.run(h, { x: 251, y: 0 }, undefined as any)).reason), /at most 250/);
+});
+
+const empty = (stands: any[], reason = 'nothing there') => fake('look_at', stands, reason);
+
+test('an empty look_at names at most five things, nearest first, with exact positions, with or without a name', async () => {
+  const six = [1, 2, 3, 4, 4.5, 5].map((d) => chest(0.5 + d, 0.5));
+  const f = empty(six);
+  for (const r of [await f.bare(0.5, 0.5), await f.run(0.5, 0.5, 'stone-furnace')]) {
+    assert.equal(r.reason, 'nothing there: near 0.5, 0.5 stands ' + [1.5, 2.5, 3.5, 4.5, 5].map((x) => `wooden-chest at ${x}, 0.5`).join('; '));
+  }
+});
+
+test('an empty look_at names a ghost as one, and passes over robots, characters and ore', async () => {
+  const stands = [{ name: 'character', type: 'character', position: { x: 0.5, y: 1.5 } }, { name: 'logistic-robot', type: 'logistic-robot', position: { x: 0.5, y: 2 } },
+    { name: 'iron-ore', type: 'resource', position: { x: 1.5, y: 0.5 } }, { name: 'entity-ghost', type: 'entity-ghost', ghost: 'inserter', position: { x: 2.5, y: 0.5 } }];
+  assert.equal((await empty(stands).bare(0.5, 0.5)).reason, 'nothing there: near 0.5, 0.5 stands ghost of inserter at 2.5, 0.5');
+});
+
+test('an empty look_at with nothing within 5 tiles of the box says so', async () => {
+  // A chest's box reaches 0.35 from its centre.
+  assert.match(String((await empty([chest(5.35, 0)]).bare(0, 0)).reason), /stands wooden-chest/);
+  assert.equal((await empty([chest(5.5, 0)]).bare(0, 0)).reason, 'nothing there: nothing stands within 5 tiles of 0, 0');
+});
+
+test('only an empty look is added to, and a failed read leaves it bare', async () => {
+  assert.equal((await empty([chest(1, 0)], 'too far').bare(0, 0)).reason, 'too far');
+  const tool = nearTarget({ name: 'look_at', description: '', input_schema: {} as any, run: async () => ({ ok: false, reason: 'nothing there' }) } as Tool);
+  const h = { nearby: async () => { throw new Error('dead'); } } as any;
+  assert.deepEqual(await tool.run(h, { x: 0, y: 0 }, undefined as any), { ok: false, reason: 'nothing there' });
 });

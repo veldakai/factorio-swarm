@@ -243,7 +243,7 @@ test("a lab's window, opened or read, is remembered with its packs; a chest's is
 
 test('a failed look passes its reason through', async () => {
   const { hands } = fakeHands({}, { at: async () => ({ ok: false, reason: 'nothing there' }) });
-  assert.deepEqual(await run('look_at', hands, { x: 1, y: 1 }), { ok: false, reason: 'nothing there' });
+  assert.deepEqual(await run('look_at', hands, { x: 1, y: 1 }), { ok: false, reason: 'nothing there: nothing stands within 5 tiles of 1, 1' });
 });
 
 test('look_at with nothing there forgets the thing the point lies on, not its same-name neighbour', async () => {

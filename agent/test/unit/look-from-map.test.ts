@@ -27,7 +27,7 @@ test('a pole 40 tiles off that the map shows is read there, without a step', asy
 
 test('nothing there on the map is the answer: no walk to see it again', async () => {
   const { hands, calls } = fakeHands(stands(0, 0), { at: offScreen, atOnMap: async () => ({ ok: false, reason: 'nothing there' }) });
-  assert.deepEqual(await run('look_at', hands, { x: 60, y: 0 }), { ok: false, reason: 'nothing there', seen_on_map: true });
+  assert.deepEqual(await run('look_at', hands, { x: 60, y: 0 }), { ok: false, reason: 'nothing there: nothing stands within 5 tiles of 60, 0', seen_on_map: true });
   assert.equal(walks(calls), 0);
 });
 

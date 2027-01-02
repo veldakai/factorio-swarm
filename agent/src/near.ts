@@ -24,6 +24,12 @@ type Point = { x: number; y: number };
 type Seen = Pick<Entity, 'name' | 'type' | 'position'>;
 const where = (p: Point) => `${p.x}, ${p.y}`;
 
+/** How far round the asked point an empty look_at names what does stand there, and how many of them at most. */
+export const EMPTY_TILES = 5;
+export const EMPTY_LIST = 5;
+/** Not what anybody aims at: people and robots pass by. */
+const PASSING = new Set(['resource', 'character', 'construction-robot', 'logistic-robot']);
+
 /** Given the things of the named kind within NEAR_TILES: the one meant, or why none is chosen. Null: none near. */
 export function pickNear(name: string, asked: Point, near: Seen[]): { at: Point } | { reason: string } | null {
   if (near.length === 0) return null;
@@ -54,11 +60,31 @@ async function unknownName(h: Parameters<Tool['run']>[0], name: string, asked: P
   return { ok: false, reason: `there is no entity called "${name}": ${stands}. Call again with one of these names` };
 }
 
+/**
+ * A look_at that found nothing says what does stand round the point, nearest first, so that the next call can name it. A read of what
+ * was just looked at, no gesture; a look that already says more than "nothing there" is left alone.
+ */
+function namingAround(tool: Tool): Tool {
+  return {
+    ...tool,
+    async run(h, i, ctx) {
+      const r = await tool.run(h, i, ctx);
+      const asked = { x: i.x as number, y: i.y as number };
+      if (r.ok || r.reason !== 'nothing there' || !Number.isFinite(asked.x) || !Number.isFinite(asked.y)) return r;
+      let seen: Entity[];
+      // The limit leaves room for what is passed over.
+      try { seen = await h.nearby(EMPTY_TILES, { center: asked, resources: false, limit: 20 }); } catch { return r; }
+      const list = seen.filter((e) => !PASSING.has(e.type)).slice(0, EMPTY_LIST).map((e) => `${e.ghost ? `ghost of ${e.ghost}` : e.name} at ${where(e.position)}`);
+      return { ...r, reason: list.length ? `nothing there: near ${where(asked)} stands ${list.join('; ')}` : `nothing there: nothing stands within ${EMPTY_TILES} tiles of ${where(asked)}` };
+    },
+  };
+}
+
 /** Wraps a tool of TOOLS or NAME_ONLY (others are returned as they are). A sense that fails changes nothing: the tool then says what is wrong. */
 export function nearTarget(tool: Tool): Tool {
   if (NAME_ONLY.has(tool.name)) return namingNear(tool);
   if (!TOOLS.has(tool.name)) return tool;
-  return {
+  const named: Tool = {
     ...tool,
     async run(h, i, ctx) {
       const name = i.name as string | undefined;
@@ -88,4 +114,5 @@ export function nearTarget(tool: Tool): Tool {
       return other ? { ...r, reason: `${r.reason}: ${other.name} here, not ${name} (at ${where(other.position)})` } : r;
     },
   };
+  return tool.name === 'look_at' ? namingAround(named) : named;
 }
