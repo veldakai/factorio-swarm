@@ -71,6 +71,7 @@ import { lastNotes } from './after-act.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
+import { glebaWatch } from './gleba-watch.ts';
 import { DutyBook, dutyChain, tellMove, type Duty } from './duties.ts';
 import { gearDuty } from './gear.ts';
 import { armourDuty, type ArmourDuty } from './armour.ts';
@@ -668,6 +669,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let jamLine: (() => Promise<string | undefined>) | undefined; // beltOffer, made with a charter's duties below
     let drillLine: (() => Promise<string | undefined>) | undefined; // the same for drills on mined-out ground, on every planet
     let supplyLook: (() => Promise<void>) | undefined; // the team's look at its stores
+    let glebaLook: (() => Promise<string | undefined>) | undefined; // Gleba: jammed feed chests and a lost seed egg (gleba-watch.ts)
     let supplyTools: ((reg: ToolRegistry) => ToolRegistry) | undefined; // look_production with the planet's stores (supply-duty.ts)
     let supplyFuel: (() => string | undefined) | undefined; // reactor fuel short on this planet: the top of every turn
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
@@ -685,7 +687,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         const board = await part('board', () => wired?.beforeStep()), heard = await part('ears', () => ears?.poll());
         if (call) await mender?.drop(); // an attack goes first (as does an urgent order, which the board knows): the next nearest mends the line
         const mended = await part('line_mender', () => mendLine(signal));
-        return [where.news(), cleared, call, await part('science_notice', () => science?.notice()), mended, losses?.told(), await part('arm_lines', () => armLines(call, [order, heard], signal)), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await part('research_job', () => researchDue?.()), call || !where.home || await fighter?.drops() ? undefined : await part('jam', () => jamLine?.().catch(() => undefined)), call || where.aboard ? undefined : await part('supply_watch', () => supplyLook?.()), call || where.aboard || await fighter?.drops() ? undefined : await part('drill', () => drillLine?.().catch(() => undefined)), await part('upkeep', () => hooks?.beforeStep?.(signal))].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [where.news(), cleared, call, await part('science_notice', () => science?.notice()), mended, losses?.told(), await part('arm_lines', () => armLines(call, [order, heard], signal)), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await part('research_job', () => researchDue?.()), call || !where.home || await fighter?.drops() ? undefined : await part('jam', () => jamLine?.().catch(() => undefined)), call || where.aboard ? undefined : await part('supply_watch', () => supplyLook?.()), call || where.aboard ? undefined : await part('gleba_watch', () => glebaLook?.()), call || where.aboard || await fighter?.drops() ? undefined : await part('drill', () => drillLine?.().catch(() => undefined)), await part('upkeep', () => hooks?.beforeStep?.(signal))].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
@@ -790,6 +792,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
           await quietLook(async () => { const v = await hands.looks.production('10m'); if (v.ok) got = v.value.rows.map((r) => ({ item: r.item, made: r.produced, used: r.consumed })); else supplyError(new Error(v.reason)); })(['10m']);
           return got;
         } }) : undefined;
+      const glebaError = duty.failed('gleba watch');
+      const gleba = team_ && conn.memory ? glebaWatch({ agent: a.agent, board: team_, dir: team_.dir, game: gameId ?? '', surface: () => conn.memory!.surface, tick: conn.tick!, free: () => free(),
+        chests: async () => allTeamChests(team_, a.agent, memory, await conn.tick!()),
+        known: () => memory.keys('at').flatMap((k) => memory.recall<Hovered>('at', k, { tick: 0, wall: 0 })?.value ?? []),
+        look: async (at, name) => { const v = await hands.looks.atOnMap({ position: at, ...(name ? { name } : {}) }); return v.ok ? v.value : v.reason === 'nothing there' ? null : undefined; },
+        bag: async () => (await hands.self()).inventory, stored: async () => (await planetStock(['pentapod-egg']))?.['pentapod-egg'] }) : undefined;
+      if (gleba) { moves.push(gleba.moved); glebaLook = async () => { await gleba.watch().catch(glebaError); return gleba.take(); }; }
       supplyTools = supply?.tools;
       heldMakers = supply?.held;
       supplyFuel = supply?.fuel;
@@ -846,7 +855,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); }, ...(team_ ? { share: async () => teamBodies(team_, a.agent, conn.memory!, await conn.tick!()) } : {}) }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text, needs) => board!.orderTaskEnded(id, a.agent, claim, text, needs, () => checkOrder(board!, id, productionOf(hands), numberBusy(() => recentTrouble(), read))), orderNeed: (id) => board!.need(id, a.agent), orderWorked: (id) => board!.workedNote(id, a.agent), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mendLines: async () => { await losses?.fresh(); await mendLine(d.signal); }, mend: async () => losses?.job() } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async (waits: boolean) => (where.aboard ? undefined : await dry.job(waits).catch(() => undefined) ?? falls?.job(waits).catch(fallTold)) } : {}), ...(supply ? { watch: async () => { if (!where.aboard) await supplyLook?.(); } } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text, needs) => board!.orderTaskEnded(id, a.agent, claim, text, needs, () => checkOrder(board!, id, productionOf(hands), numberBusy(() => recentTrouble(), read))), orderNeed: (id) => board!.need(id, a.agent), orderWorked: (id) => board!.workedNote(id, a.agent), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mendLines: async () => { await losses?.fresh(); await mendLine(d.signal); }, mend: async () => losses?.job() } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async (waits: boolean) => (where.aboard ? undefined : gleba?.job() ?? await dry.job(waits).catch(() => undefined) ?? falls?.job(waits).catch(fallTold)) } : {}), ...(supply ? { watch: async () => { if (where.aboard) return; await supplyLook?.(); await gleba?.watch().catch(glebaError); } } : {}), ...(sweep ? { gaps: async () => (where.home && !mender?.called() ? sweep.job() : undefined) } : {}),
         away: () => where.away(),
         ...(fighter ? { combat: fighter } : {}),
         ...(looksBack && team_ ? { reflect: looksBack, powerOut: async () => ((await team_.powerAlarm())?.satisfaction ?? 1) <= NO_POWER } : {}),

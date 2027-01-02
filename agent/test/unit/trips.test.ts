@@ -353,3 +353,9 @@ test('a combat read handed on again later does not renew its alerts', async () =
   w.st.ms += CALM_MS - 29_000 + 1000;
   assert.doesNotMatch(String(await w.trips.barred({ x: 100, y: 50 }, false, { ...w.st.c, alerts: [] })), /an attack/);
 });
+
+test('no coded trip goes past pentapods on Gleba without armour and ammunition', async () => {
+  const w = world();
+  Object.assign(w.st.c, { surface: 'gleba', armour: null, position: { x: 0, y: 0 } });
+  assert.match(String(await w.trips.barred({ x: 400, y: 320 })), /pentapod raft at 200, 160 and you carry no armour/);
+});

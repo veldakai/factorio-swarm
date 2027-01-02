@@ -24,6 +24,7 @@ import { contentsText, ownBodies } from './bodies.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { rest, runningSignal, STOP_WORDS, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
+import { pentapodWay } from './pentapod-way.ts';
 import { allowed, atNest, checkNests, deathBar, nestsFor, noteRefused, outlineTurrets, reachText, HELD_TILES, HELD_TURRETS } from './walk-nests.ts';
 import { NEST_TILES, Trips } from './trips.ts';
 import type { Combat } from '../../rig/src/combat.ts';
@@ -919,14 +920,20 @@ async function wayOut(h: Hands, open: Opening[], target: { x: number; y: number 
 
 export const walkTo: Tool = {
   name: 'walk_to',
-  description: `Walk to x, y, round obstacles and the nests your team knows (from 250 tiles on: drive_to). Most tools walk by themselves: do not walk first for insert_into, take_from, look_at, open_entity, place or build_plan. It refuses a destination in reach of a known nest or worm and says where to stand instead; on "no path" or "walled in" follow the advice or pick another target rather than repeating. tolerance: 3 or more when near is enough. Returns your final position.`,
-  input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20) }, ['x', 'y']),
+  description: `Walk to x, y, round obstacles and the nests your team knows (from 250 tiles on: drive_to). Most tools walk by themselves: do not walk first for insert_into, take_from, look_at, open_entity, place or build_plan. It refuses a destination in reach of a known nest or worm and says where to stand instead; on Gleba without armour or ammunition it warns of pentapods on the way and goes only with accept_danger true; on "no path" or "walled in" follow the advice or pick another target rather than repeating. tolerance: 3 or more when near is enough. Returns your final position.`,
+  input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20),
+    accept_danger: zeroWhenMissing({ type: 'boolean', description: 'false; true only after walk_to warned of pentapods on the way: go all the same.' }) }, ['x', 'y', 'accept_danger']),
   run: async (h, i) => {
     const target = { x: i.x as number, y: i.y as number };
     recallNests(h.looks);
     const near = await atNest(h, target);
     if (near && 'refuse' in near) return { ok: false, reason: near.refuse };
     const { position: from, body_surface, body_platform } = await (async () => await h.self())().catch(() => ({ position: undefined, body_surface: undefined, body_platform: undefined })); // the walk itself answers for a body that cannot be read
+    if (i.accept_danger !== true && body_surface === 'gleba') {
+      const c = await (async () => await h.looks.combat())().catch(() => undefined);
+      const warned = c && pentapodWay(c, nestsFor(h), c.position, target);
+      if (warned) return { ok: false, reason: `not walked yet: ${warned}. Arm first (armour and ammunition from your bag, a chest or a teammate), or call walk_to again with accept_danger true.` };
+    }
     const end = Date.now() + WALK_SECONDS * 1000;
     let r = await h.walkTo(target, i.tolerance as number | undefined);
     // No way to the tile itself (dense buildings, a wall, water): the nearest the path finder reaches, trying wider circles.

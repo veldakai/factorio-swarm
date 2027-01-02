@@ -10,6 +10,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Cancelled, stoppable, STOP_WORDS, type StopHands } from '../../rig/src/cancel.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import { offWay } from '../../rig/src/refuge.ts';
+import { pentapodWay } from './pentapod-way.ts';
 import { ARMOUR } from '../../rig/src/routines/clear-nest.ts';
 import { COVER_TILES, nestInWay, nestNear, label, type Nest } from './losses-nests.ts';
 import type { Pos } from '../../rig/src/senses.ts';
@@ -217,6 +218,8 @@ export class Trips {
     const hot = attacks.find((s) => near(s) <= ATTACK_TILES && !(me && dist(me, s) < dist(to, s) && near(s) >= dist(me, s) - AWAY));
     if (hot) return `not walked to ${at(to)}: an attack ${dist(hot, to) <= ATTACK_TILES ? `${Math.round(dist(hot, to))} tiles from it` : `${Math.round(near(hot))} tiles from the way there`}, at ${at(hot)}, ${Math.round((this.now() - hot.at) / 1000)} s ago`;
     if (!c || !me) return undefined;
+    const pentapods = pentapodWay(c, this.o.nests?.() ?? [], me, to);
+    if (pentapods) return `not walked to ${at(to)}: ${pentapods}`;
     const out = beyondOnWay(me, to, turrets);
     if (out === undefined) return undefined;
     const from = beyondLine(me, turrets)!, end = beyondLine(to, turrets)!, home = from > BESIDE && end <= BESIDE;

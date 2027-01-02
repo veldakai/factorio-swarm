@@ -1432,6 +1432,17 @@ Repair sees only what is on the screen: about 13 tiles to each side in the backg
 
 Turns, the time spent and the counts live in the process: a restart starts them anew.
 
+## The Gleba watch
+
+No model call (`agent/src/gleba-watch.ts`). One agent on Gleba looks every 3 minutes and gets each finding once as a job; the team sees it on the board.
+
+| Finding | When |
+| --- | --- |
+| Jammed feed chest | It feeds a machine, holds spoilage and no inserter takes it out, or (with one) it grew by 10. Again when it holds more, 10 minutes apart at least |
+| No egg left | An egg chamber was seen, and no egg is in the bag, store, chambers, science chambers or egg chests |
+
+It only knows chests and chambers an agent has looked into before. A way on Gleba past pentapods (on screen or a known raft) without armour or ammunition: `walk_to` warns and goes with `accept_danger` true; a coded trip does not go.
+
 ## Unclaimed items
 
 A cargo pod from orbit lands as `cargo-pod-container` where no landing pad stands, and waits until it is emptied. The game
