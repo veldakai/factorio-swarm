@@ -165,17 +165,24 @@ test('a long belt is one line of what the model reads as known; the machines kee
   assert.deepEqual(lines.filter((l) => /belt/.test(l)), ['- long belt 0,0 to 499,0: 500 parts of it stood when you laid or checked it with long_belt (1 tiles away)']);
 });
 
-test('the third dry run like two refused ones gets their answer again without a search; a real call and another end are looked at', async () => {
+test('the third dry run like two refused ones looks at the map again: the same land gets their answer without a search, a changed one is searched', async () => {
   const { h } = land(0);
-  let looks = 0;
-  const map = h.looks.map;
-  h.looks.map = async (a: any) => { looks++; return map(a); };
-  const ask = (more: object) => run(h, { dry_run: true, to_x: 2000, ...more }); // too far: refused
-  const first = await ask({}), second = await ask({ to_x: 2003 });
-  assert.ok(!first.ok && !second.ok && !/you asked this before/.test(second.reason));
-  const third = await ask({ to_x: 2005 });
-  assert.equal(third.reason, `you asked this before: ${second.reason}`);
-  assert.ok(!/you asked this before/.test((await ask({ to_x: 2500 })).reason));
-  assert.ok(!/you asked this before/.test((await ask({ to_x: 2005, dry_run: false })).reason));
-  assert.equal(looks, 0);
+  const raw = h.bridge.raw;
+  let wall = true;
+  // a wall of taken tiles over the whole height at x 250
+  h.bridge.raw = async (r: any) => {
+    const A = JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]);
+    if (!wall || !r.code.includes('string.format')) return raw(r);
+    return { ok: true, result: JSON.stringify(Array.from({ length: A.h }, (_, y) => Array.from({ length: A.w }, (_, x) => (A.x + x >= 240 && A.x + x <= 260 ? '1' : '0')).join(''))) };
+  };
+  const ask = (more: object = {}) => run(h, { dry_run: true, ...more });
+  const first = await ask(), second = await ask({ to_x: 501 });
+  assert.ok(!first.ok && !second.ok && !/you asked this before/.test(second.reason) && !('seen' in second), JSON.stringify(second));
+  const third = await ask({ to_x: 503 });
+  assert.equal(third.reason, `you asked this before, and the map shows nothing changed since: ${second.reason}`);
+  assert.ok(!/you asked this before/.test((await ask({ to_x: 700 })).reason), 'another end is searched');
+  await ask(); await ask();
+  wall = false;
+  const after = await ask();
+  assert.ok(after.ok, JSON.stringify(after));
 });

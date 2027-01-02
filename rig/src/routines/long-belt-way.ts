@@ -90,3 +90,34 @@ export function nearestFree(ground: Ground, at: Pos, max: number, ok: (t: Pos) =
   }
   return best;
 }
+
+const DOWN = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
+type Standing = { x: number; y: number; d: keyof typeof DOWN; kind: number; pair?: string };
+
+/** Belts ("x,y") that nothing feeds and no machine drops on, followed from their start up to where something else joins them: what may
+ *  be lifted out of a way. Never a splitter, nor the run `own`, nor a line that comes in at the edge of the land looked at. */
+export function liftable(at: ReadonlyMap<string, Standing>, drops: ReadonlySet<string>, own: ReadonlySet<string>, edge: (t: Pos) => boolean): string[][] {
+  const next = (p: Standing) => (p.kind === 1 ? p.pair : `${p.x + DOWN[p.d][0]},${p.y + DOWN[p.d][1]}`);
+  const feeders = new Map<string, number>();
+  for (const p of at.values()) {
+    const k = next(p), n = k === undefined ? undefined : at.get(k);
+    const facing = n && DOWN[p.d][0] === -DOWN[n.d][0] && DOWN[p.d][1] === -DOWN[n.d][1];
+    if (n && (p.kind === 1 || !facing)) feeders.set(k!, (feeders.get(k!) ?? 0) + 1);
+  }
+  const out: string[][] = [];
+  for (const [head, p] of at) {
+    if (feeders.has(head) || p.kind === 3 || edge(p)) continue;
+    const line: string[] = [];
+    let dropped = false;
+    for (let k: string | undefined = head, first = true; k !== undefined && !line.includes(k); first = false) {
+      const q: Standing | undefined = at.get(k);
+      if (!q || q.kind === 3 || (!first && (feeders.get(k) ?? 0) > 1) || (!first && !feeders.has(k))) break;
+      dropped ||= drops.has(k);
+      line.push(k);
+      k = next(q);
+    }
+    // what runs on below is worked by a machine: the whole line stays
+    if (!dropped && !line.some((k) => own.has(k))) out.push(line);
+  }
+  return out;
+}

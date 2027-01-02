@@ -5,6 +5,7 @@
 // Pre: a character with health, a gun and magazines, belts in the bag (what is there is laid). Post (through): the belt was followed from
 // the first tile to the last. Enemies near end the call: the body goes back along the belt until nothing follows. Expected situations come
 // back as a result, never a throw.
+import { createHash } from 'node:crypto';
 import { Cancelled, STOP_WORDS, endWanted, rest, runningSignal, stoppable, stopReason, type StopHands, type StopReason } from '../cancel.ts';
 import type { View } from '../player.ts';
 import { readCombat } from '../combat.ts';
@@ -17,7 +18,7 @@ import { atOnce, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, groun
   type Built, type Ground, type Joined, type RouteHands, type Steps } from './belt-route.ts';
 import { stepBack } from './fight.ts';
 import { whatStands } from './pipe-route.ts';
-import { barrierSteps, cutPieces, nearestFree, type Piece as Call } from './long-belt-way.ts';
+import { barrierSteps, cutPieces, liftable, nearestFree, type Piece as Call } from './long-belt-way.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 
 export const LONG_BELT = { name: 'long_belt', version: 4 } as const;
@@ -469,7 +470,7 @@ async function endSaid(h: Pick<RouteHands, 'bridge' | 'name'>, ask: LongAsk, lan
   const there = await whatStands(h, at, (on, under) => { water = !on && /water|wetland/.test(under ?? ''); return on ? `${on.name} at ${on.x},${on.y} stands there` : under ? `${under} is there` : 'nothing stands there, it is kept free in front of a belt, drill or inserter'; });
   // in open water no tile beside it is free: the nearest land farther off
   const shore = !found && water ? await nearestEnd(ask, land, what, 3, planned) : undefined;
-  const next = found ?? (shore ? `${words(shore.to)} (${shore.tiles} tiles off), or put landfill there first` : `choose an end tile farther off: ${none}`);
+  const next = found ?? (shore ? `${words(shore.to)} (${shore.tiles} tiles off)` : `choose an end tile farther off: ${none}`);
   return { reason: `the ${what} tile ${key(at)} is taken: ${there}`, next };
 }
 
@@ -510,7 +511,11 @@ export type LongOptions = {
   defend?: (at: Pos, seconds: number) => Promise<{ ok: boolean; reason?: string }>;
   /** Least magazines (LEAST_MAGAZINES). */ magazines?: number;
   maxSeconds?: number; signal?: AbortSignal; now?: () => number;
+  /** A dry run refused like this before: while the land looked at is still the same, it is answered so without a search. */
+  before?: Seen & { reason: string; next?: string };
 };
+/** The land a refusal was made on: where, and a mark of what the map showed there. */
+export type Seen = { box: Box; print: string };
 /** Enemies that stopped the work: how many, where, when (ms of the caller's clock). */
 export type Crowd = Pos & { count: number; at: number };
 export type LongSummary = {
@@ -528,6 +533,7 @@ export type LongSummary = {
   /** With no way: how far one gets, and how many tiles that is. */ part?: { to: Pos; tiles?: number };
   joined?: Joined; placed: Record<string, number>; cleared: Record<string, number>; failed: Problem[];
   /** The parts of the run that stand (for the caller's memory). */ line?: PlanEntry[];
+  /** With no way: the land it was said on (for the caller's memory). */ seen?: Seen;
   seconds: number;
 };
 export type LongResult = ({ ok: true; interrupted?: StopReason; next?: string } | { ok: false; reason: string; next?: string }) & LongSummary;
@@ -659,12 +665,19 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
       if (s) for (const c of [...known]) if (shown(c) && !s.units.some((u) => dist(u, c) <= FOE_TILES)) known.splice(known.indexOf(c), 1);
       if (!known.length) sum.danger += ', and gone now';
     }
+    if (o.dryRun && o.before) {
+      const l = await lookLand(h, o.before.box, B, A);
+      if (l.ok && printOf(l.land, laid, known) === o.before.print) {
+        sum.seen = { box: o.before.box, print: o.before.print };
+        return fail(`you asked this before, and the map shows nothing changed since: ${o.before.reason}`, o.before.next);
+      }
+    }
     for (let round = 0; ; round++) {
       // ----- look and plan -----
-      let p: LongPlan = { ok: false, reason: 'not planned' }, land: LongLand | undefined, spent = 0;
+      let p: LongPlan = { ok: false, reason: 'not planned' }, land: LongLand | undefined, spent = 0, late = false;
       const far: { at?: Pos } = {};
       /** All the planning of this look together takes PLAN_MS at most. */
-      const planned = async <T>(steps: Steps<T>): Promise<T | undefined> => { const t = performance.now(); try { return await calmly(steps, t + PLAN_MS - spent, signal); } finally { spent += performance.now() - t; } };
+      const planned = async <T>(steps: Steps<T>): Promise<T | undefined> => { const t = performance.now(); try { const r = await calmly(steps, t + PLAN_MS - spent, signal); late ||= r === undefined; return r; } finally { spent += performance.now() - t; } };
       const LATE: LongPlan = { ok: false, reason: `no way found in ${PLAN_MS / 1000} s of planning` };
       for (const grow of STRIPS) {
         const l = await lookLand(h, boxAround([A, B], grow), B, A);
@@ -686,7 +699,7 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
             if (!free) return fail(end.reason, end.next);
             const said = `${end.reason}. The nearest free land is ${key(free)}, ${Math.ceil(dist(free, p.at))} ${Math.ceil(dist(free, p.at)) === 1 ? 'tile' : 'tiles'} off`;
             // a dry run answers for that tile at once
-            if (!o.dryRun || note) return fail(said, `a dry run with ${word}_x ${free.x}, ${word}_y ${free.y} tells the way from there; or put landfill on ${key(p.at)} first, if it is water`);
+            if (!o.dryRun || note) return fail(said, `a dry run with ${word}_x ${free.x}, ${word}_y ${free.y} tells the way from there; choose that end if it serves`);
             note = said;
             ask = { ...ask, [word]: free };
             if (what === 'first') A = free; else B = free;
@@ -699,9 +712,11 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
         }
         // much more of the land known: a way there is told as calls that each find theirs
         spent = 0;
+        late = false;
         const l = await lookLand(h, boxAround([A, B], WIDE), B, A);
         const wide = l.ok ? { ...l.land, laid, nests: [...l.land.nests, ...known] } : undefined;
         if (wide) for (const t of avoid.values()) if (!wide.belts.at.has(key(t))) mark(wide.ground, t, TAKEN);
+        if (wide) sum.seen = { box: boxAround([A, B], WIDE), print: printOf(l.ok ? l.land : wide, laid, known) };
         const round = wide && await planned(planSteps(ask, wide));
         if (round?.ok) {
           const calls = await checked(ask, wide!, round.line, planned);
@@ -713,6 +728,18 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
             return o.dryRun ? { ok: true, next: `${note ? `${note}. ` : ''}${words[0]!.toUpperCase()}${words.slice(1)}. To build, ${next}`, ...summary() } : fail(`${note ? `${note}. ` : ''}${words}`, next);
           }
         }
+        // a search that ran out of time says nothing about the land, and is searched again when asked again
+        const unknown = () => { delete sum.seen; return fail(`${note ? `${note}. ` : ''}the planning time (${PLAN_MS / 1000} s) ran out before the search from ${key(A)} to ${key(B)} was over: whether there is a way is not known. Ask for a shorter stretch`); };
+        if (late) return unknown();
+        if (round?.ok) return fail(`${note ? `${note}. ` : ''}a way of ${lengthOf(round.line)} tiles over the land known was found, but it could not be cut into calls that each find theirs: ask for a shorter stretch`);
+        const stood = standingRun(wide ?? all, A, B);
+        const head = `${note ? `${note}. ` : ''}${stood ? `The run from ${key(A)} stands ${stood.length} ${stood.length === 1 ? 'belt' : 'belts'} to ${key(stood.at(-1)!)}. ` : ''}`;
+        spent = 0;
+        const lift = await liftSaid(ask, wide ?? all, stood, planned);
+        if (lift) return fail(`${head}no way past the loose belts that stand. With ${lift.tiles.length} of them lifted a way was planned: ${lift.length} tiles. Nothing feeds them and no machine drops on them; look that nothing takes from them: ${lift.tiles.join(' ')}`,
+          `lift the belts at ${lift.tiles.join(' ')} (pick_up_entity or robot_remove), then call long_belt with from_x ${A.x} from_y ${A.y} to_x ${B.x} to_y ${B.y} again`);
+        if (late) return unknown();
+        late = false;
         const off = await planned(offSteps(ask, land!)), gets = p.gets ?? far.at;
         let nearer: string | undefined; // the same call to the tile the way gets to, when that has a way
         if (gets && key(gets) !== key(B)) { // the best that can be laid, and what stops it there
@@ -720,11 +747,11 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
           sum.part = { to: gets, ...(short?.ok ? { tiles: lengthOf(short.line) } : {}) };
           if (short?.ok && key(gets) !== key(A) && dist(gets, B) <= SHORT_TILES) nearer = `call long_belt with to_x ${gets.x}, to_y ${gets.y}`;
         }
-        const crossing = wide && !off ? await crossingSaid(h, ask, wide, planned) : undefined;
-        const head = note ? `${note}. ` : '';
+        spent = 0;
+        const crossing = wide && !off ? await crossingSaid(h, ask, wide, stood, planned) : undefined;
         if (off) return fail(`${head}${p.reason}: the land at ${off.x},${off.y} is not on the map yet. Go there first (drive_to or walk_to), then call again${gets && sum.part ? `. A belt over the land known gets as far as ${key(gets)}` : ''}`);
         const got = sum.part ? `. A belt gets as far as ${key(gets!)}${sum.part.tiles ? ` (${sum.part.tiles} tiles)` : ''}, ${Math.round(dist(gets!, B))} tiles short of the end` : '';
-        if (crossing) return fail(`${head}no land way from ${key(A)} to ${key(B)} on the charted land. ${crossing}. Other ends on this side do not help: landfill, clear the nest, or take a train${got}`, nearer);
+        if (crossing) return fail(`${head}no land way from ${key(A)} to ${key(B)} on the charted land. ${crossing}${got}`, nearer);
         return fail(head + (sum.part ? `${p.reason}${got}; ${await stopsIt(h, ask, land!, gets!, B, planned)}${nearer ? '' : '. No call to there is given: that belt would end nowhere. Choose another end, or a way round, or clear what is in the way'}` : p.reason), nearer);
       }
       plan = p;
@@ -967,8 +994,48 @@ async function checked(ask: LongAsk, land: LongLand, line: PlanEntry[], planned:
 }
 
 /** With no way on the wide land: the narrowest water that keeps off the nests, as tiles of landfill, and the nest that blocks. */
-async function crossingSaid(h: LongHands, ask: LongAsk, land: LongLand, planned: Planned): Promise<string | undefined> {
-  const A = tileOf(ask.from), B = tileOf(ask.to), out: string[] = [];
+/** The belts that stand from the first tile on. */
+function standingRun(land: LongLand, A: Pos, B: Pos): Piece[] | undefined {
+  const first = land.belts.at.get(key(A));
+  return first && follow(land.belts, first, B).line;
+}
+/** The loose belts that must go for a way: planned without all of them, then again without only those the way takes. */
+async function liftSaid(ask: LongAsk, land: LongLand, stood: Piece[] | undefined, planned: Planned): Promise<{ tiles: string[]; length: number } | undefined> {
+  const g = land.ground, edge = (t: Pos) => [[-2, 0], [2, 0], [0, -2], [0, 2]].some(([x, y]) => cellAt(g, { x: t.x + x!, y: t.y + y! }) === UNKNOWN);
+  const lines = liftable(land.belts.at, land.belts.drops, new Set(stood?.map(key)), edge);
+  const without = async (tiles: string[]) => {
+    const ground = copyGround(g), at = new Map(land.belts.at);
+    for (const k of tiles) { const p = at.get(k)!; ground.cells[(p.y - g.y) * g.w + p.x - g.x] = 0; at.delete(k); }
+    const r = await planned(planSteps(ask, { ...land, ground, belts: { at, drops: land.belts.drops } }));
+    return r?.ok ? r : undefined;
+  };
+  const all = [...new Set(lines.flat())];
+  if (!all.length) return undefined;
+  const free = await without(all);
+  if (!free) return undefined;
+  const used = new Set(free.parts.map((e) => key(tileOf(e))));
+  const few = all.filter((k) => used.has(k));
+  for (const k of [...few]) { const pair = land.belts.at.get(k)!.pair; if (pair && all.includes(pair) && !few.includes(pair)) few.push(pair); }
+  for (const tiles of [few, [...new Set(lines.filter((l) => l.some((k) => used.has(k))).flat())]]) {
+    const r = tiles.length && tiles.length <= MOST_LIFTED ? await without(tiles) : undefined;
+    if (r) return { tiles, length: lengthOf(r.line) };
+  }
+  return undefined;
+}
+/** More belts than this are a line, not something left lying. */
+const MOST_LIFTED = 60;
+/** What the map showed, as one short mark. */
+function printOf(land: LongLand, laid: ReadonlySet<string>, crowds: Crowd[]): string {
+  const h = createHash('sha1').update(land.ground.cells);
+  h.update(JSON.stringify([[...land.belts.at.values()].map((p) => `${p.x},${p.y},${p.d},${p.kind}`).sort(), [...land.belts.drops].sort(),
+    land.nests.map((n) => `${Math.round(n.x)},${Math.round(n.y)}`).sort(), laid.size, crowds.map(key)]));
+  return h.digest('hex');
+}
+/** What stops a way, measured from where the run ends. */
+async function crossingSaid(h: LongHands, ask: LongAsk, land: LongLand, stood: Piece[] | undefined, planned: Planned): Promise<string | undefined> {
+  const end = stood?.at(-1), front = end && step(end, end.d);
+  const A = front && !(cellAt(land.ground, front) & TAKEN) ? front : end ? { x: end.x, y: end.y } : tileOf(ask.from), B = tileOf(ask.to), out: string[] = [];
+  const from = end ? "the run's end" : 'the first tile';
   const shut = land.nests.map((n) => ({ n, r: keptFrom(n, KEEPS.at(-1)!, [A, B]) }));
   const runs = await planned(barrierSteps(land.ground, A, B, ask.under, (t) => shut.some((s) => dist(middle(t), s.n) < s.r)));
   if (runs?.length) {
@@ -979,14 +1046,14 @@ async function crossingSaid(h: LongHands, ask: LongAsk, land: LongLand, planned:
       const ground = copyGround(land.ground);
       for (const t of wet) ground.cells[(t.y - ground.y) * ground.w + t.x - ground.x] = 0;
       const ok = (await planned(planSteps(ask, { ...land, ground })))?.ok === true;
-      out.push(`Narrowest water to cross: ${where}; landfill on ${wet.length} water tiles ${ok ? 'lets the belt pass (a way was planned so)' : 'alone was not enough to plan a way'}`);
+      out.push(`Narrowest water to cross: ${where}; landfill on ${wet.length} water tiles ${ok ? 'lets the belt pass (a way was planned so)' : 'alone gives no way'}`);
     } else out.push(`Narrowest barrier: ${where} (${[...new Set(read.filter((n) => n !== 'obstacle'))].slice(0, 4).join(', ') || 'things that stand there'})`);
   }
   const open = land.nests.length ? await planned(planSteps(ask, { ...land, nests: [] })) : undefined;
   if (open?.ok) {
     const near = (n: LongNest) => Math.min(...open.line.map((e) => dist(e, n)));
     const by = land.nests.filter((n) => near(n) < keptFrom(n, KEEPS.at(-1)!, [A, B])).sort((a, b) => dist(middle(A), a) - dist(middle(A), b))[0];
-    if (by) out.push(`The nest at ${Math.round(by.x)},${Math.round(by.y)}, ${Math.round(dist(middle(A), by))} tiles from the first tile, blocks: without it a way passes ${Math.floor(near(by))} tiles from it`);
+    if (by) out.push(`The nest at ${Math.round(by.x)},${Math.round(by.y)}, ${Math.round(dist(middle(A), by))} tiles from ${from}, blocks: without it a way passes ${Math.floor(near(by))} tiles from it`);
   }
   return out.length ? out.join('. ') : undefined;
 }

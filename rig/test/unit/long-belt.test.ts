@@ -434,7 +434,7 @@ test('no way, as the caller reads it: how far a belt gets and what is in the way
   box(w.l.ground, 940, -200, 960, 399);
   w.st.beyond = 1; // sea all round
   const r = await w.lay({ dryRun: true });
-  assert.ok(!r.ok && /^no land way from 0,0 to 1000,180 on the charted land\. Narrowest barrier: 21 tiles from 940,\d+ to 960,\d+ \(things that stand there\)\. Other ends on this side do not help: landfill, clear the nest, or take a train\. A belt gets as far as 939,\d+ \(\d+ tiles\), \d+ tiles short of the end$/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+  assert.ok(!r.ok && /^no land way from 0,0 to 1000,180 on the charted land\. Narrowest barrier: 21 tiles from 940,\d+ to 960,\d+ \(things that stand there\)\. A belt gets as far as 939,\d+ \(\d+ tiles\), \d+ tiles short of the end$/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
   assert.ok(r.part!.tiles! > 900);
   assert.equal(r.next, undefined, 'a belt to there would end nowhere');
 });
@@ -467,7 +467,7 @@ test('the last tile lies in open water: the nearest land farther off that a way 
   w.st.wet = 'deepwater';
   const r = await w.lay({ dryRun: true });
   assert.ok(!r.ok);
-  assert.equal(r.next, 'call long_belt with to_x 1000, to_y 176 (4 tiles off), or put landfill there first');
+  assert.equal(r.next, 'call long_belt with to_x 1000, to_y 176 (4 tiles off)');
   assert.ok((await w.lay({ dryRun: true, to: P(1000, 176) })).ok);
 });
 
@@ -740,4 +740,45 @@ test('a remembered nest the map no longer shows blocks no belt; one that is list
   assert.ok(!on.r.ok && /18 tiles from/.test(on.r.reason), JSON.stringify(on.r));
   assert.deepEqual(on.gone, []);
   assert.equal(off.maps, on.maps, 'no gesture of its own: the map shown for the belt is the one read');
+});
+
+/** A wall with one gap, and in the gap a loose stub of belts that nothing feeds. */
+function stubbed(drops: [number, number][] = []) {
+  const w = plain((g) => { box(g, 500, -700, 505, 89); box(g, 500, 91, 505, 999); });
+  for (let x = 496; x <= 507; x++) w.at.set(key(P(x, 90)), { ...P(x, 90), d: 'west', kind: 0, name: 'transport-belt' });
+  w.st.drops = drops;
+  return w;
+}
+
+test('loose belts block the only gap: the answer names those to lift, and with them gone there is the way', async () => {
+  const w = stubbed();
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok && /no way past the loose belts that stand\. With (\d+) of them lifted a way was planned: \d+ tiles/.test(r.reason) && !/no land way|landfill|train/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+  const lift = r.next!.match(/^lift the belts at (.*) \(pick_up_entity/)![1]!.split(' ');
+  assert.ok(lift.length >= 4 && lift.every((k) => /^\d+,90$/.test(k)), r.next);
+  for (const k of lift) w.at.delete(k);
+  assert.ok((await w.lay({ dryRun: true })).ok);
+});
+
+test('belts a machine drops on are never named to lift', async () => {
+  const r = await stubbed([[507, 90]]).lay({ dryRun: true });
+  assert.ok(!r.ok && !/lift/.test(`${r.reason} ${r.next ?? ''}`), JSON.stringify({ ...r, line: 0 }));
+});
+
+test('the standing run is named, what blocks is measured from its end, and landfill that does not help is not advised', async () => {
+  const w = plain((g) => { box(g, 500, -700, 520, 60); box(g, 500, 121, 520, 999); box(g, 800, -700, 801, 999); });
+  w.l.nests.push(P(510, 90));
+  for (let x = 0; x <= 200; x++) w.at.set(key(P(x, 0)), { ...P(x, 0), d: 'east', kind: 0, name: 'transport-belt' });
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok && /^The run from 0,0 stands 201 belts to 200,0\. no land way/.test(r.reason) && !/landfill on \d+ water tiles lets|train/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+  const far = Number(r.reason.match(/(\d+) tiles from the run's end, blocks/)?.[1]);
+  assert.ok(far > 300 && far < 340, r.reason);
+});
+
+test('a search that runs out of time says so, and nothing about the land', async (t) => {
+  const w = plain((g) => box(g, 500, -700, 520, 999));
+  let now = 0;
+  t.mock.method(performance, 'now', () => (now += 6000));
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok && /planning time \(20 s\) ran out.*whether there is a way is not known/.test(r.reason) && !/no land way|landfill/.test(r.reason) && !r.seen, JSON.stringify({ ...r, line: 0 }));
 });
