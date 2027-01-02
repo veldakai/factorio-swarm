@@ -335,3 +335,20 @@ test('the time between a tool and the next model call is on spans: after_tool an
   assert.deepEqual(before.map((s) => s.parentSpanId), [task.spanId, task.spanId]);
   assert.equal(parent, before.at(-1)!.spanId); // what run.ts hangs the spans of the parts on
 });
+
+test('a call cut by the alarm: its afterAlarm (the retreat) runs before the defence, and its answer is the result', async () => {
+  const order: string[] = [];
+  let rung = false;
+  const model = new ScriptedModel([calls([['stroll', {}]]), say('done')]);
+  const t = setup(model, {
+    tools: defaultTools().add({
+      name: 'stroll', description: '', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+      run: async (_h, _i, ctx) => { rung = true; while (!ctx!.signal!.aborted) await sleep(5); return { ok: false, reason: 'stopped' }; },
+      afterAlarm: async () => { order.push('retreat'); return { ok: false, reason: 'walked back' }; },
+    }),
+    defence: { alarm: async () => rung && !order.length, defend: async () => { order.push('defend'); }, lines: () => [], whileIdle: () => undefined, words: () => undefined } as never,
+  });
+  await t.run();
+  assert.deepEqual(order.slice(0, 2), ['retreat', 'defend']);
+  assert.match(JSON.stringify(model.requests[1]!.messages), /walked back/);
+});

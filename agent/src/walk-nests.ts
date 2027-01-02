@@ -139,8 +139,8 @@ export async function turretsShown(memory: Memory, c: Pick<Combat, 'tick' | 'sur
   if (loaded.length) await team.board.turretLooks?.(team.agent, loaded.map(({ x, y }) => ({ x, y, ammo: 0, tick: c.tick, shown: true })));
 }
 
-/** Can meet what comes on a walk: heavy armour or better, and ammunition. */
-export const canFight = (c: Pick<Combat, 'armour' | 'loadedSlot' | 'magazines' | 'spare'>): boolean => ARMOUR.includes(c.armour ?? '') && (c.loadedSlot !== null || c.magazines + c.spare > 0);
+/** Can meet what comes on a walk: heavy armour or better, and a loaded gun. */
+export const canFight = (c: Pick<Combat, 'armour' | 'loadedSlot'>): boolean => ARMOUR.includes(c.armour ?? '') && c.loadedSlot !== null;
 /** Enemies seen in the last 10 minutes (refuge.ts) and the agent's own death places, as what a walk keeps clear of. tick: now. */
 export function waryOf(bridge: object, memory: Memory, tick: number, now = Date.now()): Danger[] {
   return [
@@ -165,7 +165,6 @@ export function useWalkNests(bridge: object, memory: Memory): void {
       return [...knownNests(memory), ...(shared?.deaths() ?? [])];
     },
     wary: async (player) => {
-      if (!seenMobs(bridge, 0).length && !diedPlaces(memory).length) return undefined; // nothing but nests: no look, the walk goes as ever
       const c = await readCombat(bridge as Bridge, player);
       return canFight(c) ? undefined : waryOf(bridge, memory, c.tick);
     },

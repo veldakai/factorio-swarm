@@ -84,7 +84,7 @@ test('a tool that walks first goes round too and says so, a short walk without a
   const near = world({ nests: [{ x: 25, y: 0, worm: false }], from: { x: -40, y: -50 } });
   await near.p.walkTo({ x: -45, y: 5 });
   assert.equal(near.legs.length, 1, 'a short walk with nothing in its way is one straight walk');
-  assert.equal(near.reads(), 0, 'and reads nothing');
+  assert.equal(near.reads(), 1, 'one read: whether it can fight');
   near.end();
 });
 
@@ -128,7 +128,7 @@ test('a target in reach of a nest: refused with a place out of reach, the same o
 
 test('no way round to a place out of every reach: refused with the nest and what to do; the same call again goes, and an order opens it', async () => {
   const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false })), to = { x: 400, y: 0 };
-  const w = world({ nests: ring, from: { x: 0, y: 0 } });
+  const w = world({ armed: true, nests: ring, from: { x: 0, y: 0 } });
   await w.sees();
   const r = await walkTo.run(w.p as Hands, { ...to }) as any;
   assert.equal(r.ok, false);
@@ -138,7 +138,7 @@ test('no way round to a place out of every reach: refused with the nest and what
   assert.equal(again.ok, true, again.reason);
   assert.ok(w.legs.length > 0);
   w.end();
-  const o = world({ nests: ring, from: { x: 0, y: 0 } });
+  const o = world({ armed: true, nests: ring, from: { x: 0, y: 0 } });
   assert.equal((await o.board.postHuman('human:lead', 'mira', ['NOW mira: walk to 400,0 and look there.'])).ok, true);
   await o.sees();
   const sent = await walkTo.run(o.p as Hands, { ...to }) as any;
@@ -173,7 +173,7 @@ test('a client without an agent and no way 60 tiles off goes between the nests 4
 test('once clear_nest refuses every nest, no refusal of a walk advises it', async () => {
   const to = { x: 200, y: 0 }, inside = { x: 70, y: 0 };
   for (const [kind, advised] of [['small-biter', true], ['medium-spitter', false]] as const) {
-    const w = world({ nests: line(105), from: { x: 0, y: 0 } });
+    const w = world({ armed: true, nests: line(105), from: { x: 0, y: 0 } });
     new TeamNests(w.dir).addKinds({ [kind]: 900 }, 900);
     await w.sees();
     for (const [target, says] of [[to, /^no way round the nest .*call walk_to for that place again$/], [inside, /^not walked there, it lies in reach of a nest: .*Calling again or an order does not change that/]] as const) {
@@ -204,7 +204,7 @@ test('walk_to out of time says that the same call goes on from there, when it ca
 });
 
 test('a way point that cannot be reached (the cliffs at -354, 59) does not end in the straight walk past the nest', async () => {
-  const w = world({ nests: REAL });
+  const w = world({ armed: true, nests: REAL });
   await w.sees();
   const asked: P[] = [];
   w.p.steer = async (to: P) => { asked.push(to); return { ok: false, reason: 'enclosed at -354.5,58.9 by cliff', position: FROM, distance: 1 }; };
@@ -559,7 +559,6 @@ test('one that cannot fight is not walked where no way keeps clear, however ofte
   const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false }));
   const w = world({ nests: ring, from: { x: 0, y: 0 } });
   await w.sees();
-  w.memory.remember(DEATH_KIND, 'past', [{ x: 400, y: 30, surface: 'nauvis', at: Date.now() - 60_000 }], { tick: 900, wall: 0 });
   for (let i = 0; i < 2; i++) {
     const r = await walkTo.run(w.p as Hands, { x: 400, y: 0 }) as any;
     assert.equal(r.ok, false);
