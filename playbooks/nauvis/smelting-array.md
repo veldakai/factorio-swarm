@@ -2,6 +2,7 @@
 name: smelting-array
 version: 9
 description: "The owner's standard smelting array: one module of 48 stone furnaces fed with ore and coal by belt, copied southwards. Load when plates are to be made in quantity."
+short: plates are to be made in quantity
 applies: starter-base-60, builder
 ---
 # Smelting array (shown by the owner)

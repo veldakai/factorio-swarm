@@ -7,7 +7,7 @@ import { PLAYBOOKS_DIR, playbookFiles, playbookPath } from '../../rig/src/playbo
 
 export { PLAYBOOKS_DIR, playbookPath };
 
-export type Playbook = { name: string; version: number; description: string; applies: string[]; body: string; hash: string };
+export type Playbook = { name: string; version: number; description: string; short?: string; applies: string[]; body: string; hash: string };
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -51,7 +51,7 @@ export function loadPlaybook(name: string, dir: string = PLAYBOOKS_DIR): Playboo
   if (!/^[1-9]\d*$/.test(fm.version)) throw bad(`version must be a whole number, 1 or more, not "${fm.version}"`);
   const applies = (fm.applies ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const hash = createHash('sha256').update(text).digest('hex').slice(0, 8);
-  return { name, version: Number(fm.version), description: fm.description, applies, body: m[2].trim(), hash };
+  return { name, version: Number(fm.version), description: fm.description, short: fm.short, applies, body: m[2].trim(), hash };
 }
 
 /**
@@ -107,7 +107,8 @@ const PLANET_FOLDERS = ['vulcanus', 'fulgora', 'gleba', 'aquilo'];
 const HOME_FOLDERS = ['nauvis', 'early'];
 const folderOf = (name: string, dir: string): string => path.relative(dir, path.dirname(playbookPath(name, dir)));
 /** A book every agent of the stage carries wherever it stands, so it may be in the shared system prompt. */
-const everywhere = (p: Playbook, dir: string): boolean => { const f = folderOf(p.name, dir); return !PLANET_FOLDERS.includes(f) && !HOME_FOLDERS.includes(f); };
+const EVERYWHERE = ['mall', 'robots']; // home folder, but mall cells and robots are built on every planet
+const everywhere = (p: Playbook, dir: string): boolean => { const f = folderOf(p.name, dir); return EVERYWHERE.includes(p.name) || (!PLANET_FOLDERS.includes(f) && !HOME_FOLDERS.includes(f)); };
 
 /** The system prompt by planet: the same bytes for every planet. Books that depend on the planet are in the index only. */
 export function composeByPlanet(base: string, loaded: Playbook[], available: Playbook[], dir: string): string {
@@ -116,7 +117,7 @@ export function composeByPlanet(base: string, loaded: Playbook[], available: Pla
   const parts = [base];
   if (rest.length) {
     const folders = new Map<string, string[]>();
-    for (const p of byName(rest)) { const f = folderOf(p.name, dir); folders.set(f, [...folders.get(f) ?? [], p.name]); }
+    for (const p of byName(rest)) { const f = folderOf(p.name, dir); folders.set(f, [...folders.get(f) ?? [], p.short ? `${p.name} (${p.short})` : p.name]); }
     const line = [...folders].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, n]) => `${f ? `${f}: ` : ''}${n.join(', ')}`).join('; ');
     parts.push(`Other playbooks (open_playbook opens one; open it before the first act of such work, unless your first message already holds it): ${line}.`);
   }

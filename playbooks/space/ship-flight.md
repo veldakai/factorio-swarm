@@ -2,6 +2,7 @@
 name: ship-flight
 version: 37
 description: "Load when a space platform with a thruster shall fly to another planet, or one is on its way: what it needs before it departs, how platform_go sets its plan, what to do when something goes wrong, and how you travel yourself with board_platform and drop_to_planet."
+short: a ship shall fly or is flying or you travel
 applies: starter-base-60, builder
 ---
 # Flying a space platform (2.1.28)

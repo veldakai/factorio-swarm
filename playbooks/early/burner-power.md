@@ -2,6 +2,7 @@
 name: burner-power
 version: 6
 description: "Load after the burner base runs: steam power for one lab with setup_power, then research."
+short: the burner base runs and you need power for research
 applies: burner-city-3, builder
 ---
 # Burner power

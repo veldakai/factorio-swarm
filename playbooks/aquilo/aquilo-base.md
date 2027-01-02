@@ -2,6 +2,7 @@
 name: aquilo-base
 version: 4
 description: "Load before packing for or working on Aquilo: kit list, heat rule, power core start order, ice, fuel, lithium, coolant, science, silo, black start."
+short: before packing for Aquilo or working there
 applies: starter-base-60, builder
 ---
 # The first base on Aquilo (2.1.28)

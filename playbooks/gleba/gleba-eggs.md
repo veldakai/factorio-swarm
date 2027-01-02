@@ -2,6 +2,7 @@
 name: gleba-eggs
 version: 7
 description: "Load on Gleba before any work on pentapod eggs: the seed, the egg hold, restarting from one egg, blackout restart, fuel and egg sink, egg requests, hatching."
+short: before any work on pentapod eggs
 applies: starter-base-60, builder
 ---
 # Pentapod eggs (2.1.28)

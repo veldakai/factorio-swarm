@@ -2,6 +2,7 @@
 name: nauvis-metal
 version: 1
 description: "Load when Nauvis ore runs short or more iron or copper plate is wanted there: ore through foundries with calcite, ratios per 1000 plate a minute, calcite by ship, big drills on the patch."
+short: Nauvis ore runs short or more plates are wanted there
 applies: starter-base-60, builder
 ---
 # Nauvis metal through foundries

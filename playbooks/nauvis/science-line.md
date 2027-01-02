@@ -2,6 +2,7 @@
 name: science-line
 version: 14
 description: "Load after electric-start: a second engine, electric drills on a belt to furnaces, a red science line of two assembling machines and inserters, turrets with ammunition, then green science."
+short: electric start is done and packs should be machine-made
 applies: science-line-1, builder
 ---
 # Science line

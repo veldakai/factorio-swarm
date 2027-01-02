@@ -2,6 +2,7 @@
 name: build-standards
 version: 8
 description: "Load whenever you place buildings: rows, belts, power, what to check before leaving."
+short: whenever you place buildings
 applies: burner-city, builder
 ---
 # Build standards

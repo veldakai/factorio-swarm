@@ -142,7 +142,7 @@ test('the playbook names every group of the science block and leaves to build_la
   assert.doesNotMatch(playbook, /`(set_filter|chest_request|limit_chest)`/);
   const slots = (at: string) => rows.find((r) => `${r.x}, ${r.y}` === at)?.slots;
   assert.deepEqual(['-60.5, 47.5', '-64.5, 47.5'].map(slots), [1, 1]);
-  assert.ok(playbook.split(/\s+/).length < 1050);
+  assert.ok(playbook.replace(/^short: .*\n/m, '').split(/\s+/).length < 1050); // the index's short line is not counted
 });
 
 test('the spare recycler is fed enough for the iron plates and green circuits of all parts crafted by hand', () => {

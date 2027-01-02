@@ -2,6 +2,7 @@
 name: gleba-ground
 version: 4
 description: "Load on Gleba or when packing for it: free soil for trees, landfill, where biochambers can stand."
+short: short of tree soil or placing biochambers on Gleba
 applies: starter-base-60, builder
 ---
 # Ground and soil on Gleba (2.1.28)

@@ -2,6 +2,7 @@
 name: robots
 version: 13
 description: Load once construction or logistic robotics is researched, and before building anything with roboports or robots. Parts, where roboports go, construction and repair first, then the mall by logistic chests.
+short: before building with roboports or robots
 applies: starter-base-60, builder
 ---
 # Robots

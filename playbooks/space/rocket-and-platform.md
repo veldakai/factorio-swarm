@@ -2,6 +2,7 @@
 name: rocket-and-platform
 version: 29
 description: "Load once the technology rocket-silo is researched or a silo stands: silo, rockets, automatic cargo to a platform, building a platform or a ready ship (`platform_build`)."
+short: rocket-silo is researched or you build or supply a platform
 applies: starter-base-60, builder
 ---
 # Into orbit and building there (2.1.28)

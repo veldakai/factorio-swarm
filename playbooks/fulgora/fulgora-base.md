@@ -2,6 +2,7 @@
 name: fulgora-base
 version: 13
 description: "Load on Fulgora or packing for it: first base to science and silo, lightning, cargo."
+short: on Fulgora or packing for it
 applies: starter-base-60, builder
 ---
 # The first base on Fulgora (2.1.28)

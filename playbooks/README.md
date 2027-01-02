@@ -21,12 +21,12 @@ moving a file changes nothing else. This README is not a playbook.
 
 | When | What | Set by |
 | --- | --- | --- |
-| In every call, by charter stage | The stage's `playbooks` list (without one: the `--playbook` books, default burner-city): those of `space/` and `combat/` in the system prompt | `charters/*.json`, the session |
-| In the task message, on Nauvis | The list's books of `nauvis/` and `early/` | code |
+| In every call, by charter stage | The stage's `playbooks` list (without one: the `--playbook` books, default burner-city): those of `space/` and `combat/`, `mall` and `robots` in the system prompt | `charters/*.json`, the session |
+| In the task message, on Nauvis | The list's other books of `nauvis/` and `early/` | code |
 | In the task message, on a planet | `PLANET-base`, `PLANET-ground`, and the list's books of that folder | code |
 | In the task message, aboard a ship | The books of `space/` not in the system prompt | code |
 | In every call, combat role holder | combat | code |
-| On demand | Anything else, named in one index line; `open_playbook NAME` | the agent |
+| On demand | Anything else, named with its `short` line in one index line; `open_playbook NAME` | the agent |
 
 The planet is the one the body stands on at the start of each task. The system prompt is the same on every planet.
 Switch back to loading the whole list in the system prompt, whatever the planet: `{"by_planet": false}` in
@@ -46,7 +46,8 @@ Several playbooks are over these today. Tests enforce some limits, among them
 ## Add a playbook
 
 1. Write `FOLDER/NAME.md` with the front matter `name` (the file name), `version` and
-   `description` (when to open it); `applies` is optional. Format:
+   `description` (when to open it) and `short` (the same in at most 12 words, no `,;().`: the
+   index shows it); `applies` is optional. Format:
    [agent-runtime.md](../docs/agent-runtime.md#playbooks).
 2. To have it loaded in a stage, add `NAME` to that charter's `playbooks` (planet books load by folder).
 3. Follow the writing rules in the

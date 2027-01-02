@@ -2,6 +2,7 @@
 name: defence
 version: 28
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
+short: biters attack or nests are near or the base pollutes
 applies: starter-base-60, builder
 ---
 # Defence

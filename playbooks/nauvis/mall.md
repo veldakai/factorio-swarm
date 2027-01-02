@@ -2,6 +2,7 @@
 name: mall
 version: 13
 description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand, and on any planet when a part is missing.
+short: a part is missing or you would craft it by hand
 applies: starter-base-60, builder
 ---
 # Mall

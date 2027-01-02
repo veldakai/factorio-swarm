@@ -2,6 +2,7 @@
 name: uranium
 version: 1
 description: "Load before mining uranium-ore or building centrifuges: sulfuric-acid to the drills, uranium-processing, how much ore the road to the edge needs (little), Kovarex skipped."
+short: before mining uranium or building centrifuges
 applies: starter-base-60, builder
 ---
 # Uranium

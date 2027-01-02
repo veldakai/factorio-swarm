@@ -2,6 +2,7 @@
 name: gleba-carbon-fiber
 version: 2
 description: "Load on Gleba when carbon-fiber is needed (rocket turrets, railgun turrets, quantum processors): the robot-fed cell build_layout gleba-carbon-fiber, its inputs, rates and the check that it runs alone."
+short: carbon-fiber is needed and you are on Gleba
 applies: starter-base-60, builder
 ---
 # The carbon-fiber cell (2.1.28)

@@ -2,6 +2,7 @@
 name: combat
 version: 10
 description: Load when you hold the combat role or are to clear a biter nest (the border, tank_nest, clear_nest, artillery).
+short: you hold the combat role or must clear a nest
 applies: starter-base-60, builder
 ---
 # Combat

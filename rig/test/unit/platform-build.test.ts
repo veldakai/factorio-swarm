@@ -614,7 +614,7 @@ test('the playbook says how the cargo is made and that each launch needs a new r
   assert.match(text, /foundation is 20 steel-plate and 20 copper-cable, made by you with `craft` or in an assembling machine/);
   assert.match(text, /next one needs 50 new parts/);
   assert.match(text, /ready: launch now/);
-  assert.equal(text.trimEnd().split('\n').length, 121);
+  assert.equal(text.trimEnd().split('\n').length, 122);
 });
 
 test('the line says the free slots of the hub; at five or fewer also the biggest stacks and how to free them', async () => {

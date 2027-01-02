@@ -2,6 +2,7 @@
 name: burner-city
 version: 15
 description: "Load for the burner phase: from an empty start to a small self-fuelling burner base and first research."
+short: starting from nothing with burner machines
 applies: burner-city, builder
 ---
 # Burner city

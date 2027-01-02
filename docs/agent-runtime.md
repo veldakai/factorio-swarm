@@ -529,6 +529,7 @@ fixture (`agent/test/fixtures/playbooks/example.md`) so it can never reach a rea
 name: example          must equal the file name
 version: 1             whole number, raised on every change of meaning
 description: one line saying when to load it
+short: <when>          optional to the loader, required of every book in playbooks/: when to open it, at most 12 words
 applies: early, builder   optional: phase and role names, comma separated
 ---
 The know-how, written for the model.
@@ -536,9 +537,9 @@ The know-how, written for the model.
 
 | Part | Behaviour |
 | --- | --- |
-| Loader | `agent/src/playbooks.ts`: `loadPlaybook(name)`, `listPlaybooks()`. Returns name, version, description, applies, body and a short content hash. A front matter value in double quotes is read as the string inside; quote a value that holds `: ` or ` #`, so that it stays valid YAML. A missing file, missing or unclosed front matter, a broken quoted value, a bad version or a name that differs from the file name is a one-line error, raised before the game is touched. The directory is a parameter |
-| Which are loaded | A charter stage with its own `playbooks` list replaces the `--playbook` list (default in a play session: `burner-city`). By planet, decided at the start of each task from where the body stands: `space/` and `combat/` books of the list on every planet; `nauvis/` and `early/` books on Nauvis only; on a planet its `PLANET-base`, `PLANET-ground` and the list's books of its folder; aboard also the rest of `space/`. The combat role adds `combat` for its holder. Others are opened with `open_playbook` |
-| System prompt | Operator prompt, an index line naming every book not in it (by folder), then the list's `space/` and `combat/` books. The same bytes on every planet. Planet and home books and `combat` stand at the head of the task's first message |
+| Loader | `agent/src/playbooks.ts`: `loadPlaybook(name)`, `listPlaybooks()`. Returns name, version, description, short, applies, body and a short content hash. A front matter value in double quotes is read as the string inside; quote a value that holds `: ` or ` #`, so that it stays valid YAML. A missing file, missing or unclosed front matter, a broken quoted value, a bad version or a name that differs from the file name is a one-line error, raised before the game is touched. The directory is a parameter |
+| Which are loaded | A charter stage with its own `playbooks` list replaces the `--playbook` list (default in a play session: `burner-city`). By planet, decided at the start of each task from where the body stands: `space/` and `combat/` books and `mall` and `robots` of the list on every planet; other `nauvis/` and `early/` books on Nauvis only; on a planet its `PLANET-base`, `PLANET-ground` and the list's books of its folder; aboard also the rest of `space/`. The combat role adds `combat` for its holder. Others are opened with `open_playbook` |
+| System prompt | Operator prompt, an index line naming every book not in it (by folder, each as `name (short)`), then the list's `space/`, `combat/`, `mall` and `robots` books. The same bytes on every planet. Planet and home books and `combat` stand at the head of the task's first message |
 | Trace | The `task` span records `swarm.playbooks`, a list of `name@version#hash` (empty when none). The hash tells apart two edits that kept the same version |
 
 A file that fails to parse is skipped in the catalogue with one `warning:` line on stderr; naming it with `--playbook` still fails with the one-line error. `{"by_planet": false}` in `runtime/games/GAME/playbooks/settings.json` (read before every task) loads the whole list into the system prompt whatever the planet, with a catalogue of descriptions, as before. Before a step, the research job (`agent/src/research-duty.ts`) runs when the current research changed, else every 3 minutes (every minute while no research is current).

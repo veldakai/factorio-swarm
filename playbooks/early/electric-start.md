@@ -2,6 +2,7 @@
 name: electric-start
 version: 8
 description: "Load after steam power and automation: electric mining drills, a first assembling machine, an inserter and science packs made by a machine."
+short: steam power runs and automation is next
 applies: electric-start, builder
 ---
 # Electric start

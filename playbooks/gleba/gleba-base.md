@@ -2,6 +2,7 @@
 name: gleba-base
 version: 18
 description: "Load on Gleba or packing for it: cargo, first base step by step, the science cell, rot, pentapods, faults."
+short: on Gleba or packing for it
 applies: starter-base-60, builder
 ---
 # The first base on Gleba (2.1.28)
