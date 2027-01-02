@@ -178,7 +178,7 @@ export type WaiterOptions = {
   tick: () => Promise<number>;
   focus?: () => Promise<Focus | undefined> | Focus | undefined;
   /** The open work of the team that this agent could do, most pressing first. Without it no wait is refused. */
-  jobs?: () => Promise<Job[]> | Job[];
+  jobs?: (forFlight?: boolean) => Promise<Job[]> | Job[];
   /** Machines the filler may work on (a team game: only what this agent placed). Without it every remembered machine. */
   owned?: (m: Machine) => boolean;
   /** Places the filler must not work at (refused earlier): a patch there is not gathered from. */
@@ -430,6 +430,8 @@ export function makeWaiter(o: WaiterOptions): Waiter {
             if (c.held) break;
             if (c.halted) { halted = c.halted; break; }
             if (c.flying) { deadline = Math.max(deadline, Math.min(t0 + longest * 1000, now() + FLIGHT_HOLD_MS)); limit = Math.round((deadline - t0) / 1000); }
+            // A captain does not stand through a flight or a loading stop with other work open: she is told when the ship changes (ship-watch.ts).
+            if (cond.kind === 'platform' && !stopping) { const other = await Promise.resolve(o.jobs?.(true)).catch(() => undefined); if (other?.[0]) { job = other[0]; break; } }
             if (c.blocked && !c.blocked.soft) { blocked = c.blocked; break; } // no power, no recipe: nothing the wait does fixes it: end now, say why
             if (!c.blocked) soft = undefined;
             else if (!soft || soft.why !== c.blocked.why) { soft = c.blocked; softFrom = steps.length; }
@@ -497,6 +499,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const what = cond.kind === 'seconds' ? 'time to pass' : cond.kind === 'research' ? `${cond.tech} to finish` : cond.kind === 'platform' ? `the platform ${cond.name} to stand over ${cond.planet}` : cond.kind === 'status' ? `the ${cond.at.name} at ${at2(cond.at.position)} to be ${cond.status}` : `${cond.count} ${cond.item} in ${cond.at === 'inventory' ? 'your inventory' : `the ${cond.at.name} at ${at2(cond.at.position)}`}`;
     const l1 = interrupted === 'chat' ? `Waited ${waited} s${held ? ` for ${what}: it holds now (${seen})` : ''}: stopped because a chat line is waiting for you.`
       : interrupted ? `Waited ${waited} s: stopped because ${STOP_WORDS[interrupted]}.`
+      : job && cond.kind === 'platform' ? `Not waiting: ${seen}. Do other work: you are told on the board when ${cond.name} arrives, leaves or does not move. Job: ${job.job}. First step: ${job.step}`
       : job ? `Waited ${waited} s and stopped: do not wait, there is open work you can do. Job: ${job.job}. First step: ${job.step}`
       : cond.kind === 'seconds' ? `Waited ${waited} s (plain time).`
       : held ? `Waited ${waited} s for ${what}: it holds now (${seen}).`

@@ -167,6 +167,15 @@ The first departure came 66 minutes after the build, with 300 magazines sent up 
 | "Time passed" starts with the plan or the switch to automatic | a ship that stood paused over Nauvis for hours would wait the whole time again. So `platform_go`, called over Nauvis, puts a stop by the clock last: once checked, the ship leaves at once |
 | Paused for hours | the assembler goes on, about 13 magazines a minute, until the hub is full |
 
+## The captain does not wait
+
+| What | How |
+| --- | --- |
+| The wait is remembered | by `platform_go` with a start, and by `wait_until` on a platform |
+| Who looks | code reads the list of platforms every 30 s while she waits, no model call |
+| She is told (board, from `ship-watch`) | arrived, left (its stop condition is met), does not move, a rocket that held it should be in |
+| `wait_until` platform | with other work or an open order it answers at once with the flight time; with nothing else it waits |
+
 ## A stalled ship
 
 A ship that stays at a stop with an unmet condition for 10 minutes (or the longest time the stop itself names, if longer) is told once to its

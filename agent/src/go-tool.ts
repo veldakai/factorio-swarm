@@ -57,6 +57,13 @@ export function onItsWay(platform: string, r: { state?: string; km_to_go?: numbe
   return r.next?.includes(old) ? r.next.replace(old, text) : [text, r.next].filter(Boolean).join('. ');
 }
 
+/** The captain's remembered wait (ship-watch.ts). start: this call set or started the plan; else only the baseline of a standing wait moves. */
+async function noteWait(h: Parameters<Tool['run']>[0], r: { platform?: string; state?: string; at?: string; km_to_go?: number; speed_km_s?: number }, start: boolean): Promise<void> {
+  const team = h.looks.memory && nestTeam(h.looks.memory), board = team?.board as Partial<Board> | undefined;
+  if (!team || !board?.shipWatched || !r.platform || !r.state) return;
+  await board.shipWatched({ platform: r.platform, state: r.state, at: r.at, km_to_go: r.km_to_go, speed_km_s: r.speed_km_s }, start ? team.agent : undefined);
+}
+
 /** Keeps what this look saw of the ship for the stall rule (ship-stall.ts); captain: this call set its stops. Returns what could not be kept. */
 async function sawShip(h: Parameters<Tool['run']>[0], r: Sighting, setStops = false): Promise<string | undefined> {
   const team = h.looks.memory && nestTeam(h.looks.memory), board = team?.board as Partial<Board> | undefined;
@@ -132,6 +139,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       const acted = r as typeof r & { seen_ledger?: string[] }, seenLedger = acted.seen_ledger;
       delete acted.seen_ledger;
       const unkept = await sawShip(h, { ...r, ledger: r.ledger ?? seenLedger }, setStops);
+      await noteWait(h, r, String(i.dry_run) !== 'true' && r.ok).catch((e) => { r.note = [r.note, `this ship is not watched for you (${(e as Error).message})`].filter(Boolean).join('. '); });
       if (unkept) r.note = [r.note, unkept].filter(Boolean).join('. ');
       const taken = r.replaced;
       delete r.replaced;
@@ -187,6 +195,7 @@ export const shipStatusTool = (watch: Tool['watch'], go: typeof platformGo = pla
           await hands.closeMap();
         }
       }
+      await noteWait(h, r, false).catch(() => undefined);
       const unkept = await sawShip(h, r), warning = [r.warning, unkept].filter(Boolean).join('. ');
       return { ok: r.ok, platform: r.platform, line: r.line, ledger: r.ledger, ...(r.reason ? { reason: r.reason } : {}), ...(warning ? { warning } : {}), ...(r.next ? { next: r.next } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}) } as unknown as ToolResult;
     } finally {

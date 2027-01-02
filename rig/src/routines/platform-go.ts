@@ -24,7 +24,7 @@ import { pickSignal, takeWire } from './wire.ts';
 import { ammoGates, ledgerLines, NO_SLOT, RAILGUN_AMMO, ROCKETS, type Reactor, type Weapon } from './ship-ledger.ts';
 import type { Player } from '../player.ts';
 
-export const PLATFORM_GO = { name: 'platform_go', version: 23 } as const;
+export const PLATFORM_GO = { name: 'platform_go', version: 24 } as const;
 /** A plan with facts and latest times over both planets is some 15 conditions, 3 s each, twice that on a loaded machine. */
 export const GO_SECONDS = 180;
 /** A turret with fewer magazines than this keeps the platform from departing. */
@@ -664,8 +664,6 @@ const notRunning = (name: string, over: string, stops: { planet: string }[], lat
   `SCHEDULE NOT RUNNING: ${name} stands over ${over} and will not move. Start it${later ? ' once ship_request shows the requests in its hub' : ''}: platform_go with platform ${name}, the same stops as in its plan (${stops.map((x) => x.planet).join(', ')}) and start true`;
 /** A stop that waits for requests, while a silo loads again after it was emptied once: only its cargo helps. next: the planet to send it to. */
 const AGAIN = (next?: string): string => `a silo below loads for the requests of this stop, or its rocket is on the way up, and until all that has come the plan stands still, its latest time too. The silo is not emptied again, that would only begin the load anew. Next: other work until ship_request shows the requests in the hub, then the same call starts the plan${next ? `. To send the ship off without them: the same stops with ${next} first and go_anyway true` : ''}`;
-/** From the start of a rocket until its cargo is in the hub it takes some 35 s; so long a call goes on trying. */
-const RISE_MS = 50_000;
 /** So long may the load stand still, and so long may it take in all, before a call lets the ship go on without it. */
 const LOAD_TICKS = 180 * 60, LOAD_LATEST = 600 * 60;
 /** Seconds until a call may let the ship go on without the rocket; 0: now. */
@@ -1495,10 +1493,10 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     let cargo = '', rocket = '';
     if (go && hangs(f)) {
       const stop = s.stops[s.current - 1]?.planet, over = f.at, loads = (await readBelow(h)).load;
-      const since = Date.now(), taken = await begin();
+      const taken = await begin();
       s = await plan(); f = await flight();
       // The plan stands as wanted and only a rocket is in the way: success, but the game does not start it by itself afterwards.
-      if (!taken) rocket = loadsAgain ? `it does not move yet: ${loadsAgain}` : `a rocket for the ship is on its way up, or is being loaded (tried for ${Math.round((Date.now() - since) / 1000)} s). It does not move by itself when that is in: the same stops with start true once more then start it, without that it stays over ${over}`;
+      if (!taken) rocket = loadsAgain ? `it does not move yet: ${loadsAgain}` : `a rocket for the ship is on its way up, or is being loaded. It does not move by itself when that is in: the same stops with start true once more then start it, without that it stays over ${over} (look again in about 40 s, do other work until then)`;
       if (loads && taken) cargo = stop === over && f.at === null ? `it left ${over} without the rocket a silo below was loading for it: what else its stop there waits for let it go (the latest time, magazines that run low)` : stop === over ? 'a silo below was loading a rocket for the ship: that cargo went back into the silo for a moment, or the game would not take up the plan; it is loaded again' : 'it left without the rocket a silo below was loading for it: that cargo lies in the silo, the requests stay';
     }
     if (rocket) delete res.cargo_checked; // it has not left: the launch records stay
@@ -1520,7 +1518,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${todo(ready, over, held)}, then call again with the same stops${bare ? '' : `; ${unsafe ? gambleOnly : given.length > 1 && given[0].planet === over ? `go_anyway true with ${given[1].planet} as first stop sends it off all the same${MAY}` : anyway}`}${spares && !wrecked(ready, over) ? `. ${spares}` : ''}`);
     }
     if (go && f.state === 'no_path') refuse('the platform does not leave: the game says no path. Next: call with other stops');
-    res.next = say(rocket ? (loadsAgain ? 'other work until ship_request shows the requests in the hub, then the same call' : 'in half a minute the same stops with start true once more') : go ? 'call platform_go with dry_run true to see where it is' : cutOff ? `${flyHome(now.at!)}, paused it never leaves` : 'call again with the same stops and start true to let it fly', little);
+    res.next = say(rocket ? (loadsAgain ? 'other work until ship_request shows the requests in the hub, then the same call' : 'do other work, and in about 40 s the same stops with start true once more') : go ? 'call platform_go with dry_run true to see where it is' : cutOff ? `${flyHome(now.at!)}, paused it never leaves` : 'call again with the same stops and start true to let it fly', little);
     res.ok = true;
   };
   /** Makes the game take up the plan: the switch off and on, with the requests off meanwhile when a silo loads for them. A rocket on its way up must come first.
@@ -1530,7 +1528,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const key = (await readGroups(h))?.key ?? '';
     let once = asks && wasEmptied(key);
     pausedFor(key, { on: true, ...(hold ? { hold: true } : {}), ...stood({ ...p, automatic: true }, (await flight()).at) });
-    for (const end = Date.now() + RISE_MS; ;) {
+    // Two tries at once, for a silo that had to be emptied first; a rocket on its way up takes some 40 s and is not stayed for.
+    for (let t = 0; t < 2; t++) {
       const free: boolean = !(asks && once) && !!(await readBelow(h)).load && await freed(asks);
       once ||= free;
       if (free && asks) recordEmptied(key, true);
@@ -1545,13 +1544,10 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
         recordPaused(key, undefined); recordEmptied(key, undefined);
         return true;
       }
-      if (Date.now() > end) {
-        recordPaused(key, undefined);
-        if (asks && once) loadsAgain = AGAIN(p.stops.find((x) => x.planet !== p.stops[p.current - 1].planet)?.planet);
-        return false;
-      }
-      await wait(4000);
     }
+    recordPaused(key, undefined);
+    if (asks && once) loadsAgain = AGAIN(p.stops.find((x) => x.planet !== p.stops[p.current - 1].planet)?.planet);
+    return false;
   };
   /** A silo loads a rocket for the requests of the ship, and the game starts no touched plan before that has come (measured: "no schedule", for ever when the cargo is
    *  not to be had). With the requests off for the moment of the switch it goes. A rocket on its way up still holds the ship.

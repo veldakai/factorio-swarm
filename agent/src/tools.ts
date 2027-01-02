@@ -61,6 +61,8 @@ import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../ri
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { RateCheck } from './goals.ts';
+import { lookAtShips } from './ship-watch.ts';
+import type { Board } from './board.ts';
 import { fillerHandsOf, makeWaiter, parseCondition, parsePlace, MAX_WAIT_SECONDS, PLATFORM_WAIT_SECONDS, type Waiter } from './filler.ts';
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
@@ -2447,11 +2449,22 @@ async function waitForEvent(h: Hands, i: Record<string, unknown>, looks: EventLo
     if (signal?.aborted) return ended(false, e.seen); // stopped while waiting: no further look
   }
 }
+/** Starts the remembered wait for a ship for this agent and says how long the flight takes. */
+async function awaitShip(h: Hands, name: string): Promise<string> {
+  const team = h.looks.memory && nestTeam(h.looks.memory), board = team?.board as Partial<Board> | undefined;
+  if (!team || !board?.shipWatched) return '';
+  const ship = (await lookAtShips(powerHands(h) as unknown as Parameters<typeof lookAtShips>[0]))?.find((s) => s.platform === name);
+  h.looks.changed('map');
+  if (!ship) return ' The list of platforms did not show it: look with ship_status later.';
+  const due = board.shipWaits!(team.agent)[name]?.due;
+  await board.shipWatched(ship, team.agent);
+  return ship.at ? ` It stands over ${ship.at}.` : due && due > Date.now() ? ` It arrives in about ${Math.ceil((due - Date.now()) / 1000)} s.` : ' A leg takes about 2 minutes.';
+}
 export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>, longest?: () => number | undefined, events: EventLooks = EVENT_LOOKS, pause: typeof rest = rest, now: () => number = Date.now): Tool {
   let craftWait: { item: string; at: number } | undefined; // the last wait for an own craft that was cut short
   return {
     name: 'wait_until',
-    description: `Wait for a condition, up to max_seconds. Except for request and rocket, which only watch the window, the game code does safe chores for you meanwhile (fuel round, emptying furnaces, crafting queue, hand-mining, walking towards your machines). Use it only when nothing else is useful: waits on seconds or research end at once while other work is open. It ends as soon as the condition holds, or with "blocked" and the reason (no power, fuel, recipe, output full). until: items (count of what in "inventory" or name@x,y), status (machine name@x,y shows what), research (technology), platform (ship what arrives at planet where; waits the whole flight), request (chest or hub has its requests), rocket (silo idle again), seconds (last resort, ${SECONDS_WAIT_S} at most). Close windows and empty your hand first. Returns how it ended and what was done.`,
+    description: `Wait for a condition, up to max_seconds. Except for request and rocket, which only watch the window, the game code does safe chores for you meanwhile (fuel round, emptying furnaces, crafting queue, hand-mining, walking towards your machines). Use it only when nothing else is useful: waits on seconds or research end at once while other work is open. It ends as soon as the condition holds, or with "blocked" and the reason (no power, fuel, recipe, output full). until: items (count of what in "inventory" or name@x,y), status (machine name@x,y shows what), research (technology), platform (ship what arrives at planet where; with other work open it returns at once and you are told), request (chest or hub has its requests), rocket (silo idle again), seconds (last resort, ${SECONDS_WAIT_S} at most). Close windows and empty your hand first. Returns how it ended and what was done.`,
     input_schema: schema({
       until: { type: 'string', description: 'What kind of thing you wait for.', enum: ['items', 'status', 'research', 'platform', 'request', 'rocket', 'seconds'] },
       what: { type: 'string', description: 'The item (iron-plate), the status (working), the technology (automation) or the name of the platform to wait for; for request the item (chest) or the platform (hub). Empty for seconds and rocket.' },
@@ -2492,6 +2505,10 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
             if (line) blocked = line;
           } catch { /* the plain reason stands */ }
         }
+      }
+      if (r.job && p.cond.kind === 'platform') {
+        const eta = await awaitShip(h, p.cond.name).catch((e) => ` The ship could not be noted (${(e as Error).message.slice(0, 80)}): look with ship_status later.`);
+        return { ok: true, held: false, open_work: r.job.job, waited_seconds: r.waited, result: `${r.lines[0]}.${eta}`, meanwhile: r.lines[1] };
       }
       if (r.job) return { ok: true, held: false, open_work: r.job.job, waited_seconds: r.waited, result: r.lines[0], meanwhile: r.lines[1] };
       return { ok: true, held: r.held, ...(crafting && !r.held ? { crafting } : {}), ...(blocked ? { blocked, ended_early: true } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1], ...(forDelivery && !r.held ? { hint: `nothing you started brings ${i.what}: get it yourself now (gather, take_from, craft) or do other work; a teammate's delivery finds you wherever you are` } : {}),

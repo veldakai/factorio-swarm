@@ -1355,7 +1355,7 @@ test('a plan touched while a silo below loads a rocket: the game does not take i
   const h = await loading({ loading: true, groups: [true] }), held = await platformGo(h.h, { stops: [{ planet: 'vulcanus', wait_seconds: 900 }], hold: true });
   assert.deepEqual([held.ok, h.s.blocked, h.s.groups, h.s.history.slice(-4)], [true, false, [true], taken], held.reason);
   // On its way up nothing helps before it has come: then the switch once more does.
-  const up = await loading({ asked: asksFor(20), loading: true, rising: true, risen: 4, groups: [true] }), x = await platformGo(up.h, { stops: ROUND, start: true });
+  const up = await loading({ asked: asksFor(20), loading: true, rising: true, risen: 1, groups: [true] }), x = await platformGo(up.h, { stops: ROUND, start: true });
   assert.deepEqual([x.ok, up.s.automatic, up.s.blocked, up.s.history.includes('group 1 off')], [true, true, false, false], x.reason);
   // Left so by an older call: a look says it, the same stops start it.
   const left = await loading({ loading: true, groups: [true] });
@@ -1364,13 +1364,13 @@ test('a plan touched while a silo below loads a rocket: the game does not take i
   assert.doesNotMatch((await platformGo((await loading({})).h, { stops: ROUND, start: true })).note ?? '', /no schedule/);
 });
 
-test('a plan not taken up at once is tried again and then starts without a refusal; one never taken up is answered as set, with the time tried (2026-12-30)', async () => {
-  const late = await loading({ loading: true, rising: true, risen: 2, groups: [] }), ok = await platformGo(late.h, { stops: ROUND, start: true });
-  assert.deepEqual([ok.ok, ok.reason, late.s.blocked, late.s.history.filter((x) => x === 'automatic').length], [true, undefined, false, 3]); // the start, then two tries
+test('a plan not taken up at once is tried once more and then starts; one still not taken up is answered as set, with when to look again, not stayed for (2027-01-02)', async () => {
+  const late = await loading({ loading: true, rising: true, risen: 1, groups: [] }), ok = await platformGo(late.h, { stops: ROUND, start: true });
+  assert.deepEqual([ok.ok, ok.reason, late.s.blocked, late.s.history.filter((x) => x === 'automatic').length], [true, undefined, false, 2]); // the switch stood on automatic already: two tries
   const never = await loading({ loading: true, rising: true, groups: [] }), no = await platformGo(never.h, { stops: ROUND, start: true });
   assert.equal(no.ok, true, no.reason);
   assert.match(no.line!, /^set, leaves when the rocket is in and this call is made again\. /);
-  assert.match(no.note!, /tried for (4\d|5\d) s\)\. It does not move by itself/);
+  assert.match(no.note!, /It does not move by itself.*look again in about 40 s, do other work until then/);
   assert.equal(no.cargo_checked, undefined); // it has not left: the launch records stay
 });
 

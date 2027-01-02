@@ -52,7 +52,7 @@ function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null;
   };
   const tracer = createTracer({ sink: (r) => st.spans.push(r) });
   const focus: Focus = { checks: [], upkeep: async () => { if (st.upkeepLeft-- > 0) { st.calls.push('upkeep'); cost(3000); return { line: 'Fuel upkeep (done for you, it walked): added 20 coal to 2 machines.', ran: true, ok: true }; } return undefined; }, ...o.focus };
-  const waiter = makeWaiter({ memory, hands, tick: async () => Math.round(st.t * 0.06), now: () => st.t, sleep: async (ms) => { st.t += ms; }, tracer,
+  const waiter = makeWaiter({ memory, hands, ...(o.jobs ? { jobs: o.jobs } : {}), tick: async () => Math.round(st.t * 0.06), now: () => st.t, sleep: async (ms) => { st.t += ms; }, tracer,
     ...(o.focus === null ? {} : { focus: () => focus }), ...(o.owned ? { owned: o.owned } : {}), ...(o.caps ? { caps: o.caps } : {}), canCraft: (i) => i === 'stone-furnace' || i === 'iron-gear-wheel', ...(o.canCraft ? { canCraft: o.canCraft } : {}) });
   return { st, memory, waiter, focus };
 }
@@ -422,4 +422,11 @@ test('platform: a wait that is no use ends at once every time; the words of the 
   assert.ok(tool.deadlineSeconds!(i) > PLATFORM_WAIT_SECONDS);
   const out = await tool.run(fakeHands().hands, i) as Record<string, unknown>;
   assert.deepEqual([out.ok, out.held, out.blocked, out.ended_early], [true, false, 'you have no platform called mike', true]);
+});
+
+test('platform: with other work open a flight or a loading stop is not stood through; with none it is', async () => {
+  const r = rig({ sight: () => flies, jobs: (forFlight) => (forFlight ? [{ key: 'order', job: 'your open order', step: 'go on' }] : []) });
+  const out = await r.waiter.wait(TO, 150);
+  assert.equal(out.waited, 0);
+  assert.match(out.lines[0], /^Not waiting: mike flies to vulcanus.*you are told on the board when mike arrives/);
 });

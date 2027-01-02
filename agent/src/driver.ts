@@ -117,7 +117,9 @@ export type DriverOptions = {
   /** The fuel upkeep rung (agent/src/upkeep.ts): run between model steps, one line to the model when it acted. Without it nothing is refuelled unasked. */
   upkeep?: Upkeep;
   /** wait_until's filler (agent/src/filler.ts): told what the open goals are before every task, and cleared at the end of the run. */
-  filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void; setJobs?(f: (() => Promise<Job[]>) | undefined): void };
+  filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void; setJobs?(f: ((forFlight?: boolean) => Promise<Job[]>) | undefined): void };
+  /** Looks at the ships the agent waits for (ship-watch.ts); true when a message was posted. */
+  ships?: () => Promise<boolean>;
   /** This agent is called to mend a broken line (agent/src/losses-line.ts): a wait ends, mend does it. */
   lineCalled?: () => boolean;
   /** The job of building again what an attack destroyed (agent/src/losses.ts), when it is this agent's turn. Stay mode only. */
@@ -589,7 +591,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   let calledOut = false;
   const attackCall = async (): Promise<boolean> => { const is = !!await o.attack?.wake(); calledOut ||= is; return is; };
   /** One wait (wait.ts): up to 30 s, ended by a chat line, a change of the board or the goals, a blocked goal that is due, or what the caller names. An evaluation run waits for its partner's work on the board alone. */
-  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!o.lineCalled?.() || await attackCall() || !!await w.due?.() || await newOrder() || await orderDue() || (await dueBlocks()).length > 0 });
+  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!o.lineCalled?.() || !!await o.ships?.().catch(() => false) || await attackCall() || !!await w.due?.() || await newOrder() || await orderDue() || (await dueBlocks()).length > 0 });
   const identity = async (): Promise<string> => (o.team ? `${await o.team.identityLine()}\n` : '');
   /** The combat role with a teammate playing: no timed turn, no science, nothing of the base's work is asked. Chat is answered. */
   const dropped = async (): Promise<boolean> => !!o.stay && !!await o.combat?.drops();
@@ -948,7 +950,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   let inHand: { goal: Goal; unit?: Unit } | undefined; // the goal of the model turn that is running
   /** What a waiting agent could do instead (stay mode), for wait_until: the goal in hand, else what it gets next, open duties, a teammate's requests. */
-  const openJobs = async (): Promise<Job[]> => {
+  const openJobs = async (forFlight?: boolean): Promise<Job[]> => {
     if (!o.stay || killed) return [];
     const jobs: Job[] = [], cur = inHand, own = new Map<string, Goal>();
     for (const g of cur ? [cur.goal, ...(cur.unit ? b.open(cur.unit.goal, true) : [])] : []) if (g.check && b.now(g.id).status !== 'done' && !await waitsFor(g)) own.set(g.id, g);
@@ -972,6 +974,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     for (const [i, line] of duty.entries()) if (mine(i) && !await waitsOnResearch(goals[i]!)) jobs.push({ key: `duty:${line.split(':')[0]}`, job: 'an open duty from an earlier stage', step: await starvedLine(goals[i]!) ?? line.slice(2) });
     const requests = o.team ? (await o.team['board'].list(o.agent)).requests.filter((r) => r.state === 'open') : [];
     for (const [i, r] of requests.entries()) if (r.from !== o.agent && mine(i, names.filter((n) => n !== r.from))) jobs.push({ key: `request:${r.id}`, job: `${r.from} asks (data): ${JSON.stringify(r.text.slice(0, 160))}`, step: `bring or fix what is asked, then board_request_met ${r.id}` });
+    if (forFlight && o.orders && (await orderTexts()).length) jobs.push({ key: 'order', job: 'your open order', step: 'do its next step that needs no ship; if only the flight is left, call finish_task status goes_on' });
     return jobs;
   };
   o.filler?.setJobs?.(openJobs);
@@ -1121,7 +1124,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const cameFor = new Map<string, number>(); // order text -> the need (when it was named) whose coming gave it a task: it ends one wait only
   const needCame = async (x: string): Promise<boolean> => { const n = needOf(x); return !!n && cameFor.get(x) !== n.at && isMet(n, await knownNow()); };
   /** What the last report on this order said was missing has come since: in the bag, in a machine or chest, or a teammate writes of it. */
-  const newsFor = async (x: string): Promise<boolean> => await needCame(x) || pace.gotNew(x, goodsNow()) || (await mail()).some((m) => m.id > pace.mail(x) && (pace.isAbout(x, m.text) || (pace.workless(x) && m.to === o.agent)));
+  const newsFor = async (x: string): Promise<boolean> => await needCame(x) || pace.gotNew(x, goodsNow()) || (await mail()).some((m) => m.id > pace.mail(x) && (m.from === 'ship-watch' || pace.isAbout(x, m.text) || (pace.workless(x) && m.to === o.agent)));
   /**
    * An order that had a task goes on: at once when that task got something done, else after its wait or when there is news for it. In flight only
    * an arrival, news or another task that ended counts: the time alone changes nothing there.

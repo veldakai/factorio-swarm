@@ -82,6 +82,7 @@ import { keptChests } from './turret-ammo.ts';
 import { lasersKnown } from './losses-lasers.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { whenDue } from './when-due.ts';
+import { lookAtShips, shipChecker } from './ship-watch.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
 import { wished, withResearchWish, type Order } from './research-order.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
@@ -584,8 +585,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are. It works on every machine this agent has looked at, whoever built it.
     // The research job opens screens and the map: before a step it runs when the research changed, else every RESEARCH_MS (a minute while no research is current).
     const researchDue = research && whenDue({ everyMs: (now) => (now ? RESEARCH_MS : IDLE_RESEARCH_MS), key: () => research.current(), run: () => research.job() });
-    const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
-    const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
+    const focus: { f?: () => Promise<Focus | undefined>; jobs?: (forFlight?: boolean) => Promise<Job[]> } = {};
+    const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: (forFlight) => focus.jobs?.(forFlight) ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ clearingBook: () => (fighter?.held() ? 'combat' : 'defence'), rateGoals: () => charter ? rateChecks(charter) : [], longestWait: () => (fighter?.preparing() ? LONGEST_WAIT_S : undefined), ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered(), assaultInterrupted: endsAssault(ears, () => !!fighter?.held()) } : {}) });
     let toolNames: Set<string> | undefined;
     hasTool = (t) => (toolNames ??= new Set(toolset().specs().map((s) => s.name))).has(t);
@@ -670,6 +671,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let supplyLook: (() => Promise<void>) | undefined; // the team's look at its stores
     let supplyTools: ((reg: ToolRegistry) => ToolRegistry) | undefined; // look_production with the planet's stores (supply-duty.ts)
     let supplyFuel: (() => string | undefined) | undefined; // reactor fuel short on this planet: the top of every turn
+    const ships = d.board && a.team ? shipChecker({ board: d.board, agent: a.agent, hands: () => powerHands(hands) as unknown as Parameters<typeof lookAtShips>[0] }) : undefined;
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, preface: prefaceNow(), system: systemNow(), playbooks: inPrompt().map(playbookId).sort(), playbookChars: inSystem().reduce((n, p) => n + p.body.length, 0), messageBookChars: hereBooks.reduce((n, p) => n + p.body.length, 0), model,
       tools: (supplyTools ?? ((t) => t))(askedBeforeFinish(((cut) => inStoreCheck.finish(namesStore(cut, a.maxSteps, d.board && a.team ? { board: d.board, agent: a.agent } : undefined), cut, a.maxSteps, goal.split('\n')[0]!))(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined)), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))).replace(openPlaybookTool(bookSource))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
@@ -682,6 +684,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         const part = <T>(name: string, fn: () => T | Promise<T>) => timed(t, `hook before_step ${name}`, { parent: span, attributes: { 'swarm.agent': a.agent }, minMs: 1 }, fn);
         const cleared = await part('clear_strikes', () => clearStrikes?.()); // before the walks of the line mender and of arming, and before the order is told
         const call = await part('attack', () => attack?.line()), fresh = await part('orders', newOrders), order = hooks?.ordered ? undefined : fresh;
+        await part('ships', () => (where.aboard ? undefined : ships?.().catch(() => undefined))); // before the board is read, so what it tells is in this step
         const board = await part('board', () => wired?.beforeStep()), heard = await part('ears', () => ears?.poll());
         if (call) await mender?.drop(); // an attack goes first (as does an urgent order, which the board knows): the next nearest mends the line
         const mended = await part('line_mender', () => mendLine(signal));
@@ -836,7 +839,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // Entered now or resumed in it: what the earlier stages left open is nobody's work any more.
       if (stage > 0 && team) await d.board!.closePast(a.agent, chain.slice(stage).flatMap(unitsOf).map(unitText), 'the team plays a later stage').catch((e) => warnLine(`the tasks of earlier stages stay open (${(e as Error).message.slice(0, 80)})`));
       writeStage(d.agentDir, { stage: stage + 1, of: chain.length, charter: cur.name, ...(gameId ? { game: gameId } : {}) });
-      r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; }, setJobs: (f) => { focus.jobs = f; } },
+      r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, ...(ships ? { ships: async () => !where.aboard && ships() } : {}), filler: { setFocus: (f) => { focus.f = f; }, setJobs: (f) => { focus.jobs = f; } },
         lookProduction: coldLook,
         where: async () => (await hands.self()).position,
         outgrown: async () => Math.max(stageOfBase(chain, memory, await tick()), d.agentDir && gameId && a.team ? teamStage(d.agentDir, (d.agentNames ?? []).filter((n) => n !== a.agent), gameId, chain) : 0) > stage,
