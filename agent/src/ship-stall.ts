@@ -63,39 +63,3 @@ export function raise(stalls: Record<string, ShipStall>, captain: (platform: str
     };
   });
 }
-
-// The captain's remembered wait: the ship she last sent or waited for. The driver reads the list of platforms now and then (ship-watch.ts) and
-// she is told when what it shows changes: arrived, left (its stop condition is met), or it does not move.
-export type ShipWatch = { to: string; at: string; stuck: string; /** When it should arrive (flying) or when the start is to be tried again (a rocket held it). */ due?: number };
-/** From the start of a rocket until its cargo is in the hub (platform-go.ts). */
-export const ROCKET_MS = 40_000;
-export type Seen = { platform: string; state: string; at?: string | null; km_to_go?: number; speed_km_s?: number };
-const STUCK = ['no_schedule', 'no_path', 'paused'];
-const watchOf = (to: string, s: Seen, now: number): ShipWatch => {
-  const at = s.at ?? '', stuck = STUCK.includes(s.state) ? s.state : '';
-  const due = !at && s.km_to_go && s.speed_km_s && s.speed_km_s >= 1 ? now + Math.ceil(s.km_to_go / s.speed_km_s) * 1000
-    : at && stuck === 'no_schedule' ? now + ROCKET_MS : undefined;
-  return { to, at, stuck, ...(due ? { due } : {}) };
-};
-
-/** A look by an agent: sets the baseline, so what the agent saw itself is not told again. captain: starts the wait. */
-export function watch(watches: Record<string, ShipWatch>, s: Seen, now: number, captain?: string): void {
-  const to = captain ?? watches[s.platform]?.to;
-  if (to) watches[s.platform] = watchOf(to, s, now);
-}
-
-/** The driver's check: the message when the ship has changed since the baseline, which moves on; undefined when it has not. */
-export function moved(watches: Record<string, ShipWatch>, s: Seen, now: number): { to: string; text: string } | undefined {
-  const old = watches[s.platform];
-  if (!old) return undefined;
-  const next = watchOf(old.to, s, now), name = s.platform;
-  const again = next.at === old.at && next.stuck === 'no_schedule' && old.stuck === 'no_schedule' && old.due !== undefined && now >= old.due;
-  if (next.at === old.at && next.stuck === old.stuck && !again) return undefined; // the baseline and its time stay
-  watches[name] = again ? { ...next, due: undefined } : next;
-  const text = again ? `Ship ${name} still stands over ${next.at} and its plan does not run: the rocket should be in now. platform_go with the same stops and start true.`
-    : next.stuck ? `Ship ${name} does not move${next.at ? `: over ${next.at}` : ''} (${next.stuck.replace('_', ' ')}). Look with ship_status.`
-    : next.at && next.at !== old.at ? `Ship ${name} has arrived over ${next.at}.`
-    : !next.at && old.at ? `Ship ${name} has left ${old.at}: what its stop there waited for is met.`
-    : undefined;
-  return text ? { to: next.to, text } : undefined;
-}

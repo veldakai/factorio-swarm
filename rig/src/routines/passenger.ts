@@ -110,6 +110,11 @@ export function whereabouts(t: Trip): string {
   if (t.aboard) return `you are aboard ${t.aboard.name}, which ${t.aboard.location ? `stands over ${t.aboard.location}` : flight(t.aboard.leg)}`;
   return `you are on the ground of ${t.planet ?? t.surface} at ${at(t)}`;
 }
+/** The numbers of a flight towards its goal: km left and km/s. */
+function toGo(l?: Leg): { km?: number; speed?: number } {
+  const goal = l && (l.target === l.from || l.target === l.to) ? l.target : null;
+  return l && goal && l.state === 'on_the_path' ? { km: Math.round((goal === l.from ? l.distance : 1 - l.distance) * l.length), speed: Math.round(Math.abs(l.speed) * TICKS) } : {};
+}
 /** How far a flying platform still has to go, and how long that takes at its speed now. */
 export function flight(l?: Leg): string {
   if (!l) return 'is between the planets';
@@ -120,7 +125,7 @@ export function flight(l?: Leg): string {
   return `flies to ${goal}, ${km} km left${speed > 1 ? `, about ${Math.ceil(km / speed)} s at ${Math.round(speed)} km/s` : ''}`;
 }
 /** What a look at an own platform says to somebody who waits until it stands over a planet. stopped: it does not come by itself, and why; never: waiting is no use. */
-export type PlatformSight = { there: boolean; flying: boolean; line: string; stopped?: string; never?: boolean };
+export type PlatformSight = { there: boolean; flying: boolean; line: string; stopped?: string; never?: boolean; /** Names this flight or stop, when the ship goes on by itself. */ leg?: string; /** Of a flight, where the view shows them. */ km?: number; speed?: number };
 export type LookHands = Pick<Player, 'bridge' | 'name' | 'openMap' | 'closeMap'>;
 /** On the ground the list of platforms is looked at with the map open: not more often than this. */
 export const SIGHT_MS = 20_000;
@@ -138,9 +143,9 @@ export function platformSight(name: string, planet: string, list: Platform[], pl
   if (STOPPED[p.state]) return { ...not, stopped: p.state + where, line: `${name} ${STOPPED[p.state]}${where}. ${WHO}` };
   if (p.state === 'on_the_path') {
     const to = mine?.leg?.target;
-    return { there: false, flying: true, line: `${name} ${mine?.leg ? flight(mine.leg) : 'is on its way'}${to && to !== planet ? ` (its next stop is not ${planet})` : ''}` };
+    return { there: false, flying: true, leg: `flight${to ? ` to ${to}` : ''}`, ...toGo(mine?.leg), line: `${name} ${mine?.leg ? flight(mine.leg) : 'is on its way'}${to && to !== planet ? ` (its next stop is not ${planet})` : ''}` };
   }
-  return { ...not, line: `${name} ${p.location ? `stands${where} and leaves by itself once what its stop waits for is there` : 'is not ready to fly'} (${p.state.replaceAll('_', ' ')})` };
+  return { ...not, ...(p.location ? { leg: `stop at ${p.location}` } : {}), line: `${name} ${p.location ? `stands${where} and leaves by itself once what its stop waits for is there` : 'is not ready to fly'} (${p.state.replaceAll('_', ' ')})` };
 }
 /** The look for a wait: aboard the view shows the platform, from the ground the list beside the map does. */
 export function platformLook(hands: () => LookHands): (name: string, planet: string) => Promise<PlatformSight> {

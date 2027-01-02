@@ -120,3 +120,17 @@ test('a wait refused for a newer order lets one finish_task blocked end an order
   assert.equal(at[1], 2, 'the wait and one finish_task, then the next task');
   assert.match(prompts[1] ?? '', /Your task now is this order[^\n]*that was fast/);
 });
+
+test('for a ship the order in hand is no other work; a second open order is', async () => {
+  const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] };
+  for (const [orders, want] of [[[OLD], []], [[OLD, NEW], ['order:p2']]] as const) {
+    const ac = new AbortController(), seen: string[][] = [];
+    let jobs: ((forFlight?: boolean) => Promise<{ key: string }[]>) | undefined, tick = 100;
+    await runCharter({
+      agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 10) }, signal: ac.signal,
+      stay: { waitMs: 1 }, orders: async () => [...orders], filler: { setFocus: () => {}, setJobs: (f) => { jobs = f; } },
+      runOne: async () => { seen.push((await jobs!(true)).map((j) => j.key)); ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: '', messages: [] } as never; },
+    });
+    assert.deepEqual(seen[0], want);
+  }
+});

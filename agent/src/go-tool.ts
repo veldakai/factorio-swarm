@@ -57,11 +57,9 @@ export function onItsWay(platform: string, r: { state?: string; km_to_go?: numbe
   return r.next?.includes(old) ? r.next.replace(old, text) : [text, r.next].filter(Boolean).join('. ');
 }
 
-/** The captain's remembered wait (ship-watch.ts). start: this call set or started the plan; else only the baseline of a standing wait moves. */
-async function noteWait(h: Parameters<Tool['run']>[0], r: { platform?: string; state?: string; at?: string; km_to_go?: number; speed_km_s?: number }, start: boolean): Promise<void> {
-  const team = h.looks.memory && nestTeam(h.looks.memory), board = team?.board as Partial<Board> | undefined;
-  if (!team || !board?.shipWatched || !r.platform || !r.state) return;
-  await board.shipWatched({ platform: r.platform, state: r.state, at: r.at, km_to_go: r.km_to_go, speed_km_s: r.speed_km_s }, start ? team.agent : undefined);
+/** What wait_until on the platform tells of a flight from the ground (filler.ts), where the list shows no numbers. */
+function keepFlight(h: Parameters<Tool['run']>[0], r: { platform?: string; km_to_go?: number; speed_km_s?: number }): void {
+  if (r.platform && r.km_to_go && r.speed_km_s) h.looks.memory?.remember('ship', r.platform, { km: r.km_to_go, speed: r.speed_km_s }, { tick: 0, wall: Date.now() });
 }
 
 /** Keeps what this look saw of the ship for the stall rule (ship-stall.ts); captain: this call set its stops. Returns what could not be kept. */
@@ -138,8 +136,8 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       const setStops = read.stops.length > 0 && String(i.dry_run) !== 'true' && String(i.hold) !== 'true' && (r.ok || /The plan is set/.test(r.reason ?? ''));
       const acted = r as typeof r & { seen_ledger?: string[] }, seenLedger = acted.seen_ledger;
       delete acted.seen_ledger;
+      keepFlight(h, r);
       const unkept = await sawShip(h, { ...r, ledger: r.ledger ?? seenLedger }, setStops);
-      await noteWait(h, r, String(i.dry_run) !== 'true' && r.ok).catch((e) => { r.note = [r.note, `this ship is not watched for you (${(e as Error).message})`].filter(Boolean).join('. '); });
       if (unkept) r.note = [r.note, unkept].filter(Boolean).join('. ');
       const taken = r.replaced;
       delete r.replaced;
@@ -195,7 +193,7 @@ export const shipStatusTool = (watch: Tool['watch'], go: typeof platformGo = pla
           await hands.closeMap();
         }
       }
-      await noteWait(h, r, false).catch(() => undefined);
+      keepFlight(h, r);
       const unkept = await sawShip(h, r), warning = [r.warning, unkept].filter(Boolean).join('. ');
       return { ok: r.ok, platform: r.platform, line: r.line, ledger: r.ledger, ...(r.reason ? { reason: r.reason } : {}), ...(warning ? { warning } : {}), ...(r.next ? { next: r.next } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}) } as unknown as ToolResult;
     } finally {

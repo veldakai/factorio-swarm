@@ -424,9 +424,17 @@ test('platform: a wait that is no use ends at once every time; the words of the 
   assert.deepEqual([out.ok, out.held, out.blocked, out.ended_early], [true, false, 'you have no platform called mike', true]);
 });
 
-test('platform: with other work open a flight or a loading stop is not stood through; with none it is', async () => {
-  const r = rig({ sight: () => flies, jobs: (forFlight) => (forFlight ? [{ key: 'order', job: 'your open order', step: 'go on' }] : []) });
-  const out = await r.waiter.wait(TO, 150);
-  assert.equal(out.waited, 0);
-  assert.match(out.lines[0], /^Not waiting: mike flies to vulcanus.*you are told on the board when mike arrives/);
+test('platform: with other work open one answer for each flight or stop, then the wait waits; with none it always waits', async () => {
+  let now: PlatformSight = { ...flies, leg: 'flight to vulcanus' }, other = true;
+  const r = rig({ sight: () => now, jobs: (forFlight) => (forFlight && other ? [{ key: 'order:p2', job: 'your order p2', step: 'go on' }] : []) });
+  r.memory.remember('ship', TO.name, { km: 3000, speed: 20 }, { tick: 0, wall: r.st.t });
+  const first = await r.waiter.wait(TO, 150);
+  assert.equal(first.waited, 0);
+  assert.match(first.lines[0], /^Not waiting: mike flies to vulcanus.*3000 km left at 20 km\/s, arrives about \d\d:\d\d.*look again with ship_status after \d\d:\d\d\. Job: your order p2/);
+  assert.ok((await r.waiter.wait(TO, 150)).waited >= 150, 'asked again: it waits');
+  now = { there: false, flying: false, leg: 'stop at nauvis', line: 'mike stands over nauvis' };
+  assert.equal((await r.waiter.wait(TO, 60)).waited, 0, 'a stop gets its own answer');
+  assert.ok((await r.waiter.wait(TO, 60)).waited >= 60);
+  now = { ...flies, leg: 'flight to vulcanus' }; other = false;
+  assert.ok((await r.waiter.wait(TO, 60)).waited >= 60, 'no other work');
 });

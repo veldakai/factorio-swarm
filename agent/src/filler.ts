@@ -32,6 +32,10 @@ export const MAX_WAIT_SECONDS = 150;
 export const PLATFORM_WAIT_SECONDS = 1500;
 /** A flight seen under way holds the wait for this long, until the next look. */
 const FLIGHT_HOLD_MS = 60_000;
+/** Of a ship whose numbers are not read: a leg, and when a stop is worth another look. */
+const LEG_MS = 2 * 60_000, LOOK_MS = 5 * 60_000;
+/** A flight this long over its time, seen again, is taken for the next one. */
+const LATE_MS = 5 * 60_000;
 /** That a platform does not start by itself ends one wait at once, then not again for this long: who was told it may wait for the start. */
 export const STOPPED_AGAIN_MS = 10 * 60_000;
 /** One filler step: at most this many wall seconds. */
@@ -230,14 +234,26 @@ export function makeWaiter(o: WaiterOptions): Waiter {
 
   // ---------- the condition: the look that fits it ----------
   const stoppedAt = new Map<string, number>(); // platform and state -> when a wait last ended for it
-  const look = async (c: Condition): Promise<{ held: boolean | undefined; seen: string; blocked?: Blocker; halted?: string; flying?: boolean }> => {
+  // A flight or a loading stop is not stood through while other work is open: one answer for each, then the wait is a wait again. Not kept over a restart.
+  const answered = new Map<string, { leg: string; until: number }>(); // platform -> the flight or stop already answered for
+  const clock = (ms: number): string => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const shipNews = (name: string, s: PlatformSight): { text: string; until: number } => {
+    const t = now(), read = memory.recall<{ km: number; speed: number }>('ship', name, { tick: 0, wall: t }); // the last platform_go or ship_status
+    let { km, speed } = s;
+    if (s.flying && km === undefined && read && read.value.speed >= 1) { const left = read.value.km - read.value.speed * (t - read.wall) / 1000; if (left > 0) ({ km, speed } = { km: Math.round(left), speed: read.value.speed }); }
+    const eta = km !== undefined && speed !== undefined && speed >= 1 ? t + Math.ceil(km / speed) * 1000 : undefined, look = eta ?? t + (s.flying ? LEG_MS : LOOK_MS);
+    const numbers = !s.flying ? 'speed 0, no arrival time until it leaves'
+      : eta !== undefined ? `${km} km left at ${speed} km/s, arrives about ${clock(eta)}` : `distance and speed not read, a leg takes about ${LEG_MS / 60_000} min`;
+    return { text: `${s.line}; ${numbers}. It is ${clock(t)} now: do other work; look again with ship_status after ${clock(look + 59_000)}`, until: s.flying ? look + LATE_MS : Infinity };
+  };
+  const look = async (c: Condition): Promise<{ held: boolean | undefined; seen: string; blocked?: Blocker; halted?: string; flying?: boolean; sight?: PlatformSight }> => {
     if (c.kind === 'seconds') return { held: undefined, seen: '' };
     if (c.kind === 'platform') {
       const s = await hands.platform(c.name, c.planet);
-      if (s.there || s.flying) return { held: s.there, seen: s.line, flying: s.flying };
+      if (s.there || s.flying) return { held: s.there, seen: s.line, flying: s.flying, sight: s };
       const key = `${c.name}|${s.stopped}`, told = !!s.stopped && now() - (stoppedAt.get(key) ?? -Infinity) < STOPPED_AGAIN_MS;
       if (s.stopped && !told) stoppedAt.set(key, now());
-      return { held: false, seen: s.line, ...(s.never || (s.stopped && !told) ? { halted: s.line } : {}) };
+      return { held: false, seen: s.line, sight: s, ...(s.never || (s.stopped && !told) ? { halted: s.line } : {}) };
     }
     if (c.kind === 'research') {
       const s = await hands.tech(c.tech);
@@ -430,8 +446,11 @@ export function makeWaiter(o: WaiterOptions): Waiter {
             if (c.held) break;
             if (c.halted) { halted = c.halted; break; }
             if (c.flying) { deadline = Math.max(deadline, Math.min(t0 + longest * 1000, now() + FLIGHT_HOLD_MS)); limit = Math.round((deadline - t0) / 1000); }
-            // A captain does not stand through a flight or a loading stop with other work open: she is told when the ship changes (ship-watch.ts).
-            if (cond.kind === 'platform' && !stopping) { const other = await Promise.resolve(o.jobs?.(true)).catch(() => undefined); if (other?.[0]) { job = other[0]; break; } }
+            const leg = c.sight?.leg, told = cond.kind === 'platform' ? answered.get(cond.name) : undefined;
+            if (cond.kind === 'platform' && leg && !stopping && !(told?.leg === leg && now() < told.until)) {
+              const other = await Promise.resolve(o.jobs?.(true)).catch(() => undefined);
+              if (other?.[0]) { const news = shipNews(cond.name, c.sight!); answered.set(cond.name, { leg, until: news.until }); job = other[0]; seen = news.text; break; }
+            }
             if (c.blocked && !c.blocked.soft) { blocked = c.blocked; break; } // no power, no recipe: nothing the wait does fixes it: end now, say why
             if (!c.blocked) soft = undefined;
             else if (!soft || soft.why !== c.blocked.why) { soft = c.blocked; softFrom = steps.length; }
@@ -499,7 +518,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const what = cond.kind === 'seconds' ? 'time to pass' : cond.kind === 'research' ? `${cond.tech} to finish` : cond.kind === 'platform' ? `the platform ${cond.name} to stand over ${cond.planet}` : cond.kind === 'status' ? `the ${cond.at.name} at ${at2(cond.at.position)} to be ${cond.status}` : `${cond.count} ${cond.item} in ${cond.at === 'inventory' ? 'your inventory' : `the ${cond.at.name} at ${at2(cond.at.position)}`}`;
     const l1 = interrupted === 'chat' ? `Waited ${waited} s${held ? ` for ${what}: it holds now (${seen})` : ''}: stopped because a chat line is waiting for you.`
       : interrupted ? `Waited ${waited} s: stopped because ${STOP_WORDS[interrupted]}.`
-      : job && cond.kind === 'platform' ? `Not waiting: ${seen}. Do other work: you are told on the board when ${cond.name} arrives, leaves or does not move. Job: ${job.job}. First step: ${job.step}`
+      : job && cond.kind === 'platform' ? `Not waiting: ${seen}. Job: ${job.job}. First step: ${job.step}`
       : job ? `Waited ${waited} s and stopped: do not wait, there is open work you can do. Job: ${job.job}. First step: ${job.step}`
       : cond.kind === 'seconds' ? `Waited ${waited} s (plain time).`
       : held ? `Waited ${waited} s for ${what}: it holds now (${seen}).`
