@@ -1,6 +1,6 @@
 ---
 name: build-standards
-version: 9
+version: 10
 description: "Load whenever you place buildings: rows, belts, power, what to check before leaving."
 short: whenever you place buildings
 applies: burner-city, builder
@@ -12,7 +12,7 @@ applies: burner-city, builder
 - Out of your reach but within 55 tiles of a working roboport (each side): `robot_build` instead of walking.
 - `place` takes `direction` (the side a drill drops on); inserters take `carries`.
 - Smelt at the patch edge nearest coal. A drill's whole footprint is on ore, and it drops into a belt, furnace or chest.
-- Building or scaling for a rate: `plan_rate` first; build its counts, not a guess.
+- Building or scaling for a rate: `plan_rate` first, with `machine` set to your assembler tier; build its counts, not a guess.
 
 ## Layout
 - One purpose per row; machines in line at equal spacing; grow one way from one end of the patch.

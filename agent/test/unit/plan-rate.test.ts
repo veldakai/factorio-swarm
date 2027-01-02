@@ -67,3 +67,25 @@ test('unknown item, machine and module are refused; a raw item is sized in drill
 test('every item at the default depth answers under 1500 characters', async () => {
   for (const item of ['fusion-reactor-equipment', 'rocket-silo', 'tesla-turret', 'big-mining-drill']) assert.ok(JSON.stringify(await plan({ item, per_minute: 60 })).length < 1500, item);
 });
+
+// base/prototypes/recipe.lua: uranium-processing and solid-fuel-from-light-oil; oxide-asteroid-crushing (space-age).
+test('items with no recipe of their own name take the usual route; steam is not sized', async () => {
+  const u = await plan({ item: 'uranium-235', per_minute: 1 });
+  assert.match(u.steps[0], / uranium-235 1 .*<- uranium-ore /);
+  assert.match(u.raw.join('|'), /uranium-ore .*, needs sulfuric-acid/);
+  assert.match((await plan({ item: 'uranium-238', per_minute: 60 })).assumed.join('|'), /recipe uranium-processing/);
+  assert.match((await plan({ item: 'ice', per_minute: 60 })).assumed.join('|'), /recipe oxide-asteroid-crushing/);
+  const fuel = await plan({ item: 'rocket-fuel', per_minute: 30, depth: 4 });
+  assert.match(fuel.assumed.join('|'), /solid-fuel-from-light-oil/);
+  assert.doesNotMatch(JSON.stringify(fuel), /ammonia/);
+  assert.deepEqual((await plan({ item: 'steam', per_minute: 60 })).steps, []);
+});
+
+// transport-belts.lua speeds * 480 = items a second on a belt: yellow lane 450 a minute, fast 900, turbo 1800.
+test('the assumed assembler is flagged first, and the belt tiers are stated', async () => {
+  const r = await plan({ item: 'rail', per_minute: 30 });
+  assert.match(r.assumed[0], /^ASSUMED assembling-machine-3: .*assembling-machine-2 needs 1\.67x/);
+  assert.match(r.assumed.join('|'), /yellow 450, fast 900, turbo 1800 a minute a lane/);
+  const named = await plan({ item: 'rail', per_minute: 30, machine: 'assembling-machine-2' });
+  assert.doesNotMatch(named.assumed.join('|'), /ASSUMED/);
+});

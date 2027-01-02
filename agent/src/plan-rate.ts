@@ -7,14 +7,16 @@ import { givesBack, zeroWhenMissing, type Tool } from './tools.ts';
 const DEFAULT_MACHINES = ['assembling-machine-3', 'electric-furnace', 'chemical-plant', 'oil-refinery', 'foundry', 'electromagnetic-plant', 'biochamber', 'cryogenic-plant', 'centrifuge', 'crusher'];
 /** Drawn from the ground by a pump: no recipe to walk down, whatever else can make them. */
 const PUMPED = new Set(['water', 'lava']);
+/** The usual route where no recipe has the item's name. Steam has several sources, so it is not walked. */
+const ROUTE: Record<string, string> = { 'solid-fuel': 'solid-fuel-from-light-oil', 'uranium-235': 'uranium-processing', 'uranium-238': 'uranium-processing', ice: 'oxide-asteroid-crushing' };
 const MAX_DEPTH = 6;
 const MAX_STEPS = 16;
 
 /** The recipe to walk down, or none for what is mined, pumped or gathered. */
 function recipeFor(data: GameData, item: string): { recipe?: Recipe; of: number } {
-  if (PUMPED.has(item)) return { of: 0 };
+  if (PUMPED.has(item) || item === 'steam') return { of: 0 };
   const makes = Object.values(data.recipes).filter((r) => !givesBack(r.name) && r.name !== 'scrap-recycling' && r.results.some((p) => p.name === item));
-  const own = makes.find((r) => r.name === item);
+  const own = makes.find((r) => r.name === (ROUTE[item] ?? item));
   if (!own && Object.values(data.resources).some((r) => r.results.some((p) => p.name === item))) return { of: 0 };
   return { recipe: own ?? makes[0], of: makes.length };
 }
@@ -71,7 +73,9 @@ function plan(data: GameData, item: string, perMinute: number, opts: Opts, lanes
     order.push(...waiting.splice(Math.max(0, i), 1));
   }
 
-  const lane = (data.belts['fast-transport-belt'] ?? 15) * 60;
+  const perLane = (belt: string) => data.belts[belt]! * 60;
+  const lane = perLane('fast-transport-belt');
+  const rates = `yellow ${perLane('transport-belt')}, fast ${lane}, turbo ${perLane('turbo-transport-belt')} a minute a lane`;
   const fluids = new Set(Object.values(data.recipes).flatMap((r) => [...r.results, ...r.ingredients]).filter((p) => p.fluid).map((p) => p.name));
   const flow = (name: string, rate: number) => `${name} ${n1(rate)}${fluids.has(name) ? ' fluid' : lanes ? ` (${n2(rate / lane)})` : ''}`;
   const demand = new Map<string, number>([[item, perMinute]]), lines: string[] = [], leftOut: string[] = [], defaulted = new Set<string>(), noMachine: string[] = [];
@@ -109,18 +113,20 @@ function plan(data: GameData, item: string, perMinute: number, opts: Opts, lanes
     if (!drill) { raw.push(`${flow(name, rate)}: source not sized`); continue; }
     const each = (60 * drill.speed * res.results.find((p) => p.name === name)!.amount) / res.time;
     drilled = true;
-    raw.push(`${flow(name, rate)}: ${up(rate / each)}x ${drill.name} (${n2(rate / each)})`);
+    raw.push(`${flow(name, rate)}: ${up(rate / each)}x ${drill.name} (${n2(rate / each)})${res.fluid ? `, needs ${res.fluid.name}` : ''}`);
   }
 
+  const a3 = data.machines['assembling-machine-3']!, a2 = data.machines['assembling-machine-2']!;
   const assumed = [
+    ...(defaulted.has(a3.name) ? [`ASSUMED ${a3.name}: give machine if yours differ (${a2.name} needs ${n2(a3.speed / a2.speed)}x as many)`] : []),
     'research productivity (recipe, mining) not read: counted 0',
-    lanes ? `(x) after an item = lanes of fast belt (${lane}/min; turbo 2x)` : `belt lanes left out for length: a fast lane carries ${lane}/min`,
+    lanes ? `(x) after an item = lanes of fast belt; ${rates}` : `belt lanes left out for length: ${rates}`,
     'unlocked belts and machines not read',
     'normal quality, no beacons',
     ...(defaulted.size ? [`machine picked by me: ${[...defaulted].join(', ')}`] : []),
     ...(module ? [`${opts.modules} in every slot${leftOut.length ? `, not in: ${leftOut.join(', ')}` : ''}`] : []),
     ...(choices.length ? [choices.join('; ')] : []),
-    ...(drilled ? ['drills without modules; some ores need a fluid'] : []),
+    ...(drilled ? ['drills without modules'] : []),
     ...(noMachine.length ? [`no machine known for: ${noMachine.join(', ')}`] : []),
     ...(omitted ? [`${omitted} more step(s) not walked: ask for one of them alone`] : []),
   ];
