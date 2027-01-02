@@ -1,10 +1,11 @@
 // Unit: repair_area with fake hands: order, crafting, the button let go on every exit, attack, missing packs, claims.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ALERT_TILES } from '../../src/combat.ts';
 import { repairArea, byNeed, underAttack, shortReserve, HIT_TICKS, HIT_TILES, MAX_DAMAGED, type Damaged, type RepairHands } from '../../src/routines/repair-area.ts';
 
 const thing = (name: string, type: string, x: number, health: number, max = 400): Damaged => ({ name, type, position: { x, y: 0 }, health, max });
-const calm = { tick: 10_000, enemies: [], alerts: [] };
+const calm = { tick: 10_000, position: { x: 0, y: 0 }, enemies: [], alerts: [] };
 
 function fake(list: Damaged[], o: { packs?: number; craftFails?: string; attackAfter?: number; sensesThrow?: number; full?: boolean; noWalk?: string } = {}) {
   const world = new Map(list.map((d) => [d.position.x, { ...d }]));
@@ -121,4 +122,13 @@ test('more damaged things than one read holds: said', async () => {
   const run = (n: number) => repairArea(fake(Array.from({ length: n }, (_, i) => thing('gun-turret', 'ammo-turret', i / 10, 399)), { packs: 1 }).h, { ...area, claim: async () => false });
   assert.equal((await run(MAX_DAMAGED)).reason, undefined);
   assert.match((await run(MAX_DAMAGED + 1)).reason!, /only 100 damaged/);
+});
+
+test('an alert counts near the body or near the place worked at, not farther', () => {
+  const c = (x: number) => ({ tick: 100, position: { x: 0, y: 0 }, enemies: [], alerts: [{ type: 'entity_destroyed', name: 'pipe', x, y: 0, tick: 100 }] }) as never;
+  assert.equal(underAttack(c(900)), undefined); // far: the duty runs
+  assert.ok(underAttack(c(ALERT_TILES))); // near the body
+  assert.equal(underAttack(c(ALERT_TILES + 1)), undefined);
+  assert.ok(underAttack(c(900), [{ x: 880, y: 0 }])); // near the place it would work at
+  assert.equal(underAttack(c(900), [{ x: 500, y: 0 }]), undefined);
 });

@@ -39,7 +39,7 @@ import { HOME } from '../../rig/src/place.ts';
 import { BagLog, teamBodies } from './bodies.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
-import { readCombat, type Combat } from '../../rig/src/combat.ts';
+import { alertsNear, readCombat, type Combat } from '../../rig/src/combat.ts';
 import { assess } from '../../rig/src/threats.ts';
 import { CombatLoop, endsAssault, LONGEST_WAIT_S } from './combat.ts';
 import { kitPlaces } from './kit-places.ts';
@@ -394,7 +394,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       look: (chest) => hands.looks.at(chest, { refresh: true }), safe: (from, to) => stocks?.safe(from, to) ?? true, trouble: () => recentTrouble(),
       stash: (chest, item, n) => player.stashInto(chest, item, n) as Promise<{ ok: boolean; reason?: string; moved?: number }>,
       died: () => memory.recall<DeathFact>(DEATH_KIND, 'me', { tick: 0, wall: 0 })?.value.tick,
-      quiet: async () => !(await orders?.())?.length && !(await combat?.())?.alerts.length,
+      quiet: async (at) => { if ((await orders?.())?.length) return false; const c = await combat?.(); return !c || !alertsNear(c, at ? [at] : []).length; },
       record: async (what, work, signal) => { let r: UpkeepReport | undefined; await trips.run(what, (s) => coded(async () => (r = await work(s))?.line), signal, true); return r; },
       ...(team_ ? { claim: (keys: string[], ms: number) => team_.claimFuel(a.agent, keys, ms), turrets: () => teamTurrets(memory), kept: () => keptChests(team_.dir) } : {}),
       ...(combat ? { danger: async () => { const c = await combat(); stocks?.note(c); return c.enemies.some((e) => e.kind !== 'unit-spawner' && e.kind !== 'turret' && e.distance <= DANGER_TILES); } } : {}) });
@@ -990,11 +990,8 @@ const attackOn = (c: Combat): boolean => !!attacker(c, false) || c.alerts.some((
 /** Before a step the research job runs this often while research runs and did not change, and this often while none does. */
 export const RESEARCH_MS = 3 * 60_000, IDLE_RESEARCH_MS = 60_000;
 
-/** An attack alert this near the body keeps screens shut (research duty, production look, an order's number); far outposts are nearly always alerting. */
-const ALERT_TILES = 100;
-
 /** attackOn, with alerts counted only near the body. */
-const attackNear = (c: Combat): boolean => attackOn({ ...c, alerts: c.alerts.filter((a) => Math.hypot(a.x - c.position.x, a.y - c.position.y) <= ALERT_TILES) });
+const attackNear = (c: Combat): boolean => attackOn({ ...c, alerts: alertsNear(c) });
 
 /** Whether the number of an order with a rate waits: own trouble, or a fight or an attack alert near the body. A raid far off does not hold it. */
 export const numberBusy = (trouble: () => boolean, combat?: () => Promise<Combat>) => async (): Promise<boolean> => trouble() || !!(combat && attackNear(await combat()));

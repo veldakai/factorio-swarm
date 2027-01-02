@@ -84,7 +84,10 @@ export function repairDuty(o: DutyOptions): (signal?: AbortSignal) => Promise<Up
       const worst = seen
         .filter((d) => d.type.endsWith('turret') && d.health < d.max * DUTY_HEALTH && Math.hypot(d.position.x - me.position.x, d.position.y - me.position.y) <= DUTY_TILES && !skipped(d))
         .sort((a, b) => a.health / a.max - b.health / b.max);
-      if (!worst.length || underAttack(await o.hands.combat())) return undefined;
+      if (!worst.length) return undefined;
+      const combat = await o.hands.combat();
+      worst.splice(0, worst.length, ...worst.filter((d) => !underAttack(combat, [d.position])));
+      if (!worst.length) return undefined;
       // Materials first: no walk for a turret there is nothing to mend with.
       if (!me.inventory.some((i) => i.name === PACK && i.count > 0)) {
         const at = worst[0]!, near = seen.filter((d) => Math.hypot(d.position.x - at.position.x, d.position.y - at.position.y) <= DUTY_RADIUS);

@@ -57,7 +57,7 @@ export type RearmOptions = {
   /** A fight is on or just over: only a respawned agent begins then. */
   trouble?: () => boolean;
   /** No order, no attack: time for a spare set. */
-  quiet?: () => Promise<boolean>;
+  quiet?: (at?: Pos) => Promise<boolean>;
   /** The game tick of the last death. */
   died?: () => number | undefined;
   /** Looks at a chest again after a take, for what the team knows of it. */
@@ -377,6 +377,7 @@ export function rearmDuty(o: RearmOptions) {
     const rounds = (c: Chest) => MAGAZINES.reduce((n, m) => n + (c.items[m] ?? 0), 0);
     const home = w.chests.filter((c) => !c.feeds && !noSpares.has(keyOf(c))).sort((a, b) => Number(Object.keys(b.items).some((i) => i === GUN || isArmour(i))) - Number(Object.keys(a.items).some((i) => i === GUN || isArmour(i))) || rounds(b) - rounds(a))[0];
     if (!home || (!rounds(home) && !Object.keys(home.items).some((i) => i === GUN || isArmour(i)))) return undefined;
+    if (!(await o.quiet?.({ x: home.x, y: home.y }) ?? true)) return undefined; // nor at the chest
     if (o.claim && !(await o.claim([SPARE_CLAIM], CLAIM_MS)).length) return undefined; // a teammate makes it
     try {
       const craft = make.filter((i) => !count(w.bag, i));

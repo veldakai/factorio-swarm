@@ -228,7 +228,7 @@ export type UpkeepHands = {
   /** The refuel round for these machines (reserve 0: the machines come first). */
   round(o: { machines: Machine[]; priority?: Machine[]; target: number; maxSeconds: number; signal?: AbortSignal; lookOnly?: boolean; collect?: RefuelOptions['collect']; leave?: RefuelOptions['leave'] }): Promise<RefuelResult>;
   /** No fight here: nothing to do with power is begun in one. */
-  calm?(): Promise<boolean>;
+  calm?(at?: Pos): Promise<boolean>;
   /** The nearest electric pole within POLE_TILES, if any. */
   pole?(): Promise<(Machine & { network?: number }) | undefined>;
   /** A power icon over a machine on screen, for when no pole is near. */
@@ -265,7 +265,7 @@ export function upkeepHandsOf(hIn: GuardedHands): UpkeepHands {
     look: async (e) => { await h.looks.at({ name: e.name, position: e.position }, { refresh: true }); },
     mapLook: async (e) => (await h.looks.atOnMap({ name: e.name, position: e.position })).ok,
     changed: (k) => h.looks.changed(k),
-    calm: async () => !underAttack(await h.looks.combat()),
+    calm: async (at) => !underAttack(await h.looks.combat(), at ? [at] : []),
     pole: () => h.looks.powerPole(POLE_TILES, POLE_TILES_UP),
     powerIcon: () => h.looks.powerIcon(POLE_TILES, POLE_TILES_UP),
     powerLook: (pole, plant) => h.looks.power(pole, plant),
@@ -1219,6 +1219,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const hourly = proven && why.startsWith('nobody looked');
       if (hourly && book.hourly !== undefined && Math.abs(tick - book.hourly) < HOURLY_MARK_TICKS) continue; // taken: no claim for it
       if (o.hands.calm && !(await o.hands.calm().catch(() => true))) return undefined; // not into a fight; an unreadable one is the power look's to report
+      if (walked && o.hands.calm && !(await o.hands.calm(b.m.position).catch(() => true))) continue; // nor to a boiler under attack
       // One claim for all of them (the same boiler for every agent): a visit sees its neighbours, so one walker is enough.
       const lead = [...belted].sort((x, y) => keyOf(x.m).localeCompare(keyOf(y.m))).find((x) => dist(x.m.position, b.m.position) <= BELT_VISIT_TILES)!;
       if (tick - (failedAt.get(keyOf(lead.m)) ?? -Infinity) < FAILED_LOOK_TICKS) continue;

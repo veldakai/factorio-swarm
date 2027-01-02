@@ -283,7 +283,9 @@ export function beltJob(o: BeltJobOptions): () => Promise<JamJob | undefined> {
     await note(o.board, o.agent, jams, me, tick, now());
     if (!jams.length) return undefined;
     await tell(o.board, o.agent, jams, tick, now());
+    const combat = await o.hands.combat();
     for (const j of jams) {
+      if (underAttack(combat, [j.at])) continue;
       const report = reportOf(o.board, j);
       const h = history(o.board, where(j), now());
       if (!report || now() - report.at < far(j) * MS_PER_TILE || h.tries >= TRIES || h.resting) continue;
@@ -341,9 +343,11 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
         return undefined;
       }
       const me = await o.hands.self();
-      if (me.opened !== 'none' || me.cursor || underAttack(await o.hands.combat())) return undefined;
+      if (me.opened !== 'none' || me.cursor) return undefined;
+      const combat = await o.hands.combat();
+      if (underAttack(combat)) return undefined;
       const far = (j: Jam) => Math.hypot(j.at.x - me.position.x, j.at.y - me.position.y);
-      const jams = judge(await o.hands.ends()).filter((j) => far(j) <= FAR_TILES && tick >= (skip.get(where(j)) ?? 0)).sort((a, b) => far(a) - far(b));
+      const jams = judge(await o.hands.ends()).filter((j) => far(j) <= FAR_TILES && tick >= (skip.get(where(j)) ?? 0) && !underAttack(combat, [j.from, j.at])).sort((a, b) => far(a) - far(b));
       let jam: Jam | undefined = jams[0];
       if (!jam) { last = tick; return undefined; }
       if (o.board && !(await o.board.claimFuel(o.agent, [CLAIM_KEY], CLAIM_MS)).length) return undefined;

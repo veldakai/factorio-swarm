@@ -166,7 +166,7 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
       if (trouble() || now() - looked < LOOK_MS) return undefined;
       const orders = await o.board.orders(o.agent);
       if (openOrder(o.board, o.agent, orders) || orders.length && (!waits || orders.some((p) => FIGHT.test(p.text))) || underAttack(await o.hands.combat())) return undefined;
-      const { fields, tick } = await due(0), x = fields.find((y) => !spent(y.takes, now()));
+      const { fields, tick } = await due(0), c = await o.hands.combat(), x = fields.find((y) => !spent(y.takes, now()) && !underAttack(c, [y.f.at]));
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
       const say = (rest: string) => o.board.message(o.agent, 'all', `Empty drills at ${place(x.f.at)}: ${rest}`, tick, true);
       await say(`${o.agent} moves them (try ${x.tries + 1} of ${TRIES}).`);
@@ -191,7 +191,7 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
       if (mine || now() - looked < OFFER_LOOK_MS) return undefined; // with a job of its own, the offer below would let go of its claim
       const orders = await o.board.orders(o.agent);
       if (!orders.length || orders.some((p) => FIGHT.test(p.text)) || underAttack(await o.hands.combat())) return undefined;
-      const { fields, tick } = await due(OFFER_MS), x = fields.find((y) => y.offered === undefined || now() - y.offered >= SAY_MS);
+      const { fields, tick } = await due(OFFER_MS), c = await o.hands.combat(), x = fields.find((y) => (y.offered === undefined || now() - y.offered >= SAY_MS) && !underAttack(c, [y.f.at]));
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], LOOK_MS)).length) return undefined;
       await o.board.message(o.agent, 'all', `Empty drills at ${place(x.f.at)}: offered to ${o.agent}.`, tick, true);
       await o.board.claimFuel(o.agent, [JOB_KEY], 0);

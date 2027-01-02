@@ -45,6 +45,12 @@ export type Combat = {
   alerts: Alert[]; // losses, then hits, then turrets that fire; of losses and of hits the newest of each place first, then the others, newest first
 };
 
+/** An alert farther than this from the body and from the place worked at is no matter of theirs: far outposts are nearly always alerting. */
+export const ALERT_TILES = 100;
+/** The alerts within ALERT_TILES of the body or of one of the places. */
+export const alertsNear = (c: Pick<Combat, 'position' | 'alerts'>, places: Pos[] = []): Alert[] =>
+  c.alerts.filter((a) => [c.position, ...places].some((p) => Math.hypot(a.x - p.x, a.y - p.y) <= ALERT_TILES));
+
 export const COMBAT = `local P = game.get_player(A.player)
 local c = P.character
 ${PLACE}

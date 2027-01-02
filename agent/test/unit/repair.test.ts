@@ -122,3 +122,15 @@ test('the duty runs after an upkeep step with nothing to do, and inside a build 
   await up.step({ boundary: false });
   assert.equal(ran, 1);
 });
+
+test('an alert far from the body and the turret does not stop the duty; one near either does', async () => {
+  const run = async (x: number) => {
+    const f = hands([turret(30, 100)], { inventory: [{ name: 'repair-pack', count: 5 }] });
+    f.h.combat = async () => ({ tick: 0, position: { x: 0, y: 0 }, enemies: [], alerts: [{ type: 'entity_destroyed', name: 'pipe', x, y: 0, tick: 0 }] }) as never;
+    await duty(f.h)();
+    return f.seen;
+  };
+  assert.deepEqual(await run(900), ['stand 30']);
+  assert.deepEqual(await run(-90), []); // near the body
+  assert.deepEqual(await run(125), []); // near the turret only
+});

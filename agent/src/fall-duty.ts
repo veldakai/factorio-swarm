@@ -383,7 +383,8 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       await watch();
       // with an order not reported done, only a place close by: the walk there and back is what the order would lose
       const me = openOrder(o.board, o.agent, orders) ? (await o.hands.self()).position : undefined;
-      const x = (await open(0)).find((y) => !spent(y.s.turns, now()) && (!me || Math.hypot(y.report.field.at.x - me.x, y.report.field.at.y - me.y) <= ORDER_TILES));
+      const c = await o.hands.combat();
+      const x = (await open(0)).find((y) => !spent(y.s.turns, now()) && !underAttack(c, [y.report.field.at]) && (!me || Math.hypot(y.report.field.at.x - me.x, y.report.field.at.y - me.y) <= ORDER_TILES));
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
       const trip = trips;
       await say(x.key, `${o.agent} goes there.`);
@@ -406,7 +407,8 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       await watch();
       const orders = await o.board.orders(o.agent);
       if (mine || !orders.length || orders.some((p) => FIGHT.test(p.text))) return undefined; // with a job of its own, the claim below would let go of it
-      const x = (await open(OFFER_MS)).find((y) => !y.s.offered);
+      const c = await o.hands.combat();
+      const x = (await open(OFFER_MS)).find((y) => !y.s.offered && !underAttack(c, [y.report.field.at]));
       if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], ASK_MS)).length) return undefined;
       await say(x.key, `offered to ${o.agent}.`);
       await o.board.claimFuel(o.agent, [JOB_KEY], 0);

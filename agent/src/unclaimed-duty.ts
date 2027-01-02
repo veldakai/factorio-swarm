@@ -147,9 +147,9 @@ export function unclaimedDuty(o: UnclaimedDutyOptions): (signal?: AbortSignal) =
   const safe = async (p: Pos, c: Combat): Promise<boolean> =>
     !c.enemies.some((e) => dist(e.nearest, p) <= ENEMY_TILES) && !(o.nests?.() ?? []).some((n) => dist(n, p) <= NEST_TILES) && !(await hands.hunted(p));
   /** Why nothing more is done now. */
-  const halt = async (signal: AbortSignal | undefined, until: number): Promise<string | undefined> => {
+  const halt = async (signal: AbortSignal | undefined, until: number, at: Pos[] = []): Promise<string | undefined> => {
     if (signal?.aborted || trouble() || await o.interrupt?.()) return 'something else came first';
-    return now() >= until ? 'the time for one trip was over' : underAttack(await hands.combat());
+    return now() >= until ? 'the time for one trip was over' : underAttack(await hands.combat(), at);
   };
 
   /** Brings what is pending into chests; says what went where. halted: it goes on at the next turn. */
@@ -161,7 +161,7 @@ export function unclaimedDuty(o: UnclaimedDutyOptions): (signal?: AbortSignal) =
       const c = await hands.combat(), plan = [...placesFor(Object.keys(pending), chests.filter((x) => dist(x, me.position) <= BASE_TILES), me.position, no).values()];
       const next = plan.sort((a, b) => dist(a.chest, me.position) - dist(b.chest, me.position))[0];
       if (!next) break;
-      const halted = await halt(signal, until);
+      const halted = await halt(signal, until, [next.chest]);
       if (halted) return { put, halted };
       const { chest } = next, key = keyOf(chest), target = { name: chest.name, position: { x: chest.x, y: chest.y } };
       if (!(await safe(target.position, c)) || !(await hands.walkTo(target.position, 5, WALK_MS)).ok) { no.add(key); continue; }
@@ -212,7 +212,7 @@ export function unclaimedDuty(o: UnclaimedDutyOptions): (signal?: AbortSignal) =
       const chests = await o.chests(), lines = o.board?.events('message').filter((m) => now() - m.at < NO_WAY_MS).map((m) => String(m.text)) ?? [];
       for (const p of pods.sort((a, b) => dist(a, me.position) - dist(b, me.position))) {
         if (now() - (unreached.get(noWay(p)) ?? -Infinity) < NO_WAY_MS || lines.some((l) => l.startsWith(noWay(p)))) continue;
-        if (dist(p, me.position) > REACH_TILES || !chests.some((x) => dist(x, p) <= BASE_TILES) || !(await safe(p, c))) continue;
+        if (dist(p, me.position) > REACH_TILES || !chests.some((x) => dist(x, p) <= BASE_TILES) || !(await safe(p, c)) || underAttack(c, [p])) continue;
         if (o.board && !(await o.board.check(o.agent, [{ x1: p.x, y1: p.y, x2: p.x, y2: p.y }], 'take_from', { probe: true })).ok) continue;
         if (await o.waits?.(p)) continue;
         todo.push(p);
@@ -229,12 +229,13 @@ export function unclaimedDuty(o: UnclaimedDutyOptions): (signal?: AbortSignal) =
       let why = '', here = me.position;
       try {
         for (let n = 0; n < MAX_PODS && todo.length; n++) {
-          const stop = await halt(signal, until);
+          const pod = todo.sort((a, b) => dist(a, here) - dist(b, here))[0]!;
+          const stop = await halt(signal, until, [pod]);
           if (stop) { why = stop; break; }
-          const pod = todo.sort((a, b) => dist(a, here) - dist(b, here)).shift()!;
+          todo.shift();
           const w = await hands.walkTo(pod, 4, WALK_MS);
           if (!w.ok) {
-            const cut = await halt(signal, until);
+            const cut = await halt(signal, until, [pod]);
             if (cut) { why = cut; break; } // the walk was ended: that says nothing about the way
             const line = `${noWay(pod)} (${w.reason}): left alone for an hour.`;
             far.push(line);

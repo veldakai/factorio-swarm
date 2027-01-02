@@ -293,7 +293,7 @@ export function ghostSweep(o: SweepOptions) {
     const s = await gaps(combat, me);
     if (combat.enemies.length) return undefined; // on the screen: here, on the way, or at the place
     const left = (g: Gap) => g.parts.every((p) => bookOf(o.memory)?.left(p, combat.tick));
-    let open = s.gaps.filter((g) => (g.tries ?? 0) < TRIES && !left(g) && !taken(s, g, now()) && fits(g, dist(g, me.position)))
+    let open = s.gaps.filter((g) => (g.tries ?? 0) < TRIES && !left(g) && !taken(s, g, now()) && fits(g, dist(g, me.position)) && !underAttack(combat, [g]))
       .sort((a, b) => byStop(a, b) || dist(a, me.position) - dist(b, me.position));
     // a gap at a nest or reached only past one is no job (losses-nests.ts); an order that names it reaches the agent as an order
     const nests = open.length ? new TeamNests(o.board.dir, o.board.surface).list() : [];

@@ -5,7 +5,7 @@ import type { Player } from '../player.ts';
 import type { Memory } from '../memory.ts';
 import { MOUSE } from '../keys.ts';
 import { cleanup, Cancelled } from '../cancel.ts';
-import { readCombat, type Combat } from '../combat.ts';
+import { alertsNear, readCombat, type Combat } from '../combat.ts';
 import { viewRect } from '../looks.ts';
 import { query, type Box, type Pos } from '../senses.ts';
 
@@ -104,11 +104,11 @@ export function repairHandsOf(p: Player): RepairHands {
   };
 }
 
-/** Why the agent must not stand and repair now: a moving enemy near, or a fresh alert of damage. */
-export function underAttack(c: Combat, tick = c.tick): string | undefined {
+/** Why the agent must not stand and repair now: a moving enemy near, or a fresh alert of damage near it or near a place it is to work at. */
+export function underAttack(c: Combat, places: Pos[] = [], tick = c.tick): string | undefined {
   const e = c.enemies.find((x) => x.kind !== 'turret' && x.kind !== 'unit-spawner' && x.distance <= ATTACK_TILES);
   if (e) return `attack: ${e.name} ${Math.round(e.distance)} tiles away`;
-  const a = c.alerts.find((x) => x.type !== 'turret_fire' && tick - x.tick <= ALERT_TICKS);
+  const a = alertsNear(c, places).find((x) => x.type !== 'turret_fire' && tick - x.tick <= ALERT_TICKS);
   return a ? `attack: a ${a.name} at ${Math.round(a.x)}, ${Math.round(a.y)} was hit a moment ago` : undefined;
 }
 
@@ -146,7 +146,7 @@ export async function repairArea(h: RepairHands, o: RepairOptions): Promise<Repa
   const packs = async () => { const s = await h.self(); return s.inventory.reduce((n, i) => n + (i.name === PACK ? i.count : 0), 0) + (s.cursor?.name === PACK ? s.cursor.count : 0); };
   const inArea = (d: { position: Pos }) => dist(d.position, centre) <= radius;
   const stop = async (): Promise<string | undefined> => (o.signal?.aborted ? `stopped: ${String(o.signal.reason)}` : Date.now() > end ? 'time is over' : attacked(await h.combat()));
-  const attacked = (c: Combat) => underAttack({ ...c, alerts: c.alerts.filter((a) => c.tick - a.tick <= HIT_TICKS && dist(a, centre) <= HIT_TILES) });
+  const attacked = (c: Combat) => underAttack({ ...c, alerts: c.alerts.filter((a) => c.tick - a.tick <= HIT_TICKS && dist(a, centre) <= HIT_TILES) }, [centre]);
   const scan = async () => {
     const seen = await h.damaged();
     capped = seen.length > MAX_DAMAGED;
