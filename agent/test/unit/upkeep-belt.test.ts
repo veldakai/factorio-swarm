@@ -21,7 +21,7 @@ const HOMES: Record<string, Pos> = { ada: { x: -10, y: 142 }, mira: { x: 0, y: 1
 const IN_REACH: Record<string, Pos> = { ada: { x: -10, y: 80 }, mira: { x: 0, y: 82 }, pax: { x: 30, y: 80 } };
 
 function setup(homes = HOMES, at = boilers) {
-  const board = new Board(memDir('belt-board-')), tick = { v: 0 }, world = { fight: false, coal: 5, sat: 1, pole: true, icon: false, broken: 0, throwCalm: false, throwPole: false };
+  const board = new Board(memDir('belt-board-')), tick = { v: 0 }, world = { fight: false, coal: 5, sat: 1, pole: true, icon: false, broken: 0, throwCalm: false, throwPole: false, raided: false };
   const team = Object.entries(homes).map(([name, home]) => {
     const memory = new Memory();
     for (const p of at) {
@@ -33,7 +33,7 @@ function setup(homes = HOMES, at = boilers) {
     const hands: UpkeepHands = {
       guiOpen: async () => false, cursor: async () => null, position: async () => home, carried: async () => 200,
       walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'no' }), changed: () => {},
-      calm: async () => { if (world.throwCalm) throw new Error('no combat read'); return !world.fight; }, pole: async () => world.throwPole ? Promise.reject(new Error('no pole read')) : (world.pole ? { name: 'small-electric-pole', position: home, network: 1 } : undefined), powerIcon: async () => (world.icon && !world.coal ? { network: 1, dead: true } : undefined), beltCoal: async () => world.coal > 0,
+      calm: async (at) => { if (world.throwCalm) throw new Error('no combat read'); return !world.fight && !(at && world.raided); }, pole: async () => world.throwPole ? Promise.reject(new Error('no pole read')) : (world.pole ? { name: 'small-electric-pole', position: home, network: 1 } : undefined), powerIcon: async () => (world.icon && !world.coal ? { network: 1, dead: true } : undefined), beltCoal: async () => world.coal > 0,
       powerLook: async () => { st.glances++; return world.coal ? { satisfaction: world.sat, output: 5e6, max: 9e6, demand: 5e6 } : { satisfaction: 0, output: 0, max: 0, demand: 5e6 }; },
       round: async (r) => {
         st.walks++;
@@ -197,6 +197,15 @@ test('an agent passing within 30 tiles looks, one 40 tiles off does not', async 
     s.team[0]!.st.walks = 0;
     await s.run(3600);
     assert.equal(s.sum('walks') > 0 ? 1 : 0, walks, `${dy}`);
+  }
+});
+
+test('"does the belt feed it" 115 tiles off: not walked to while the boiler is under attack, walked to when it is not', async () => {
+  for (const raided of [true, false]) {
+    const s = setup({ ada: { x: -12, y: -58 + 115 } });
+    s.world.raided = raided;
+    await s.run(1800);
+    assert.equal(s.sum('walks') > 0, !raided, `raided ${raided}`);
   }
 });
 

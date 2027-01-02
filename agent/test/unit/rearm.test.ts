@@ -1,4 +1,5 @@
 // The rearming duty (agent/src/rearm.ts) against a fake body, fake chests and a fake clock: walking, windows and crafting take their time.
+import { alertsNear } from '../../../rig/src/combat.ts';
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -380,6 +381,14 @@ test('no spare set: with an order open, with too little material, while a teamma
   await none({ chests: MORNING().slice(1) });
   await none({}, (w) => w.s.claims.set('rearm:spare', { by: 'otto', until: 60_000 }));
   await none({ gear: {}, chests: [] }, (w) => w.duty.step());
+});
+
+test('a spare set and alerts: a raid at the chest holds it back, one far off does not', async () => {
+  for (const [x, y, made] of [[40.5, 101.5, false], [900, 900, true]] as const) {
+    const alerts = [{ type: 'entity_destroyed' as const, name: 'stone-wall', x, y, tick: 0 }];
+    const w = world({ gear: ARMED, chests: MORNING(), over: { quiet: async (at) => !alertsNear({ position: { x: 0, y: 0 }, alerts }, at ? [at] : []).length } });
+    assert.equal(!!await w.duty.spareSet(), made, `alert at ${x}, ${y}`);
+  }
 });
 
 test('a gun the game puts into a free slot of the maker goes to the chest too', async () => {

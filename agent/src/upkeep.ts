@@ -1219,7 +1219,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const hourly = proven && why.startsWith('nobody looked');
       if (hourly && book.hourly !== undefined && Math.abs(tick - book.hourly) < HOURLY_MARK_TICKS) continue; // taken: no claim for it
       if (o.hands.calm && !(await o.hands.calm().catch(() => true))) return undefined; // not into a fight; an unreadable one is the power look's to report
-      if (walked && o.hands.calm && !(await o.hands.calm(b.m.position).catch(() => true))) continue; // nor to a boiler under attack
+      if (far > BELT_PASS_TILES && o.hands.calm && !(await o.hands.calm(b.m.position).catch(() => true))) continue; // nor to a boiler under attack
       // One claim for all of them (the same boiler for every agent): a visit sees its neighbours, so one walker is enough.
       const lead = [...belted].sort((x, y) => keyOf(x.m).localeCompare(keyOf(y.m))).find((x) => dist(x.m.position, b.m.position) <= BELT_VISIT_TILES)!;
       if (tick - (failedAt.get(keyOf(lead.m)) ?? -Infinity) < FAILED_LOOK_TICKS) continue;
