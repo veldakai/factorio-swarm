@@ -3813,9 +3813,11 @@
         {
           "id": "science-layouts",
           "title": "Science layouts: production, utility, metallurgic",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-02",
-          "note": "input notes, stone warning, surplus substations"
+          "note": "input notes, stone warning, surplus substations",
+          "loadable": true,
+          "loadableAt": "5da4a74d0bf5efcfbf2f876ca3b588fa6eb47f88"
         }
       ]
     },
