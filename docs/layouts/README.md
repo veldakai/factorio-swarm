@@ -31,7 +31,7 @@ All machines with productivity modules where the recipe allows. Rates and belt e
 
 | File | Tiles | Machines | Needs from outside | Not in the block |
 |---|---|---|---|---|
-| `production-science-nauvis.json` | 31x28 | 10 assembling-machine-3 | belts from the west: iron-plate 56, stone 129, steel-plate 129 a minute; requester chests: steel-plate 86, advanced-circuit 86, stone-brick 86, electronic-circuit 43 | those last four |
+| `production-science-nauvis.json` | 29x28 | 10 assembling-machine-3 | belts from the west: iron-plate 56, stone 129, steel-plate 129 a minute; requester chests: steel-plate 86, advanced-circuit 86, stone-brick 86, electronic-circuit 43 | those last four |
 | `utility-science-nauvis.json` | 32x22 | 18 assembling-machine-3 | belts from the west: copper-plate 446, plastic-bar 112, steel-plate 45; lubricant pipe 96; requester chests: iron-plate 21, electronic-circuit 35, steel-plate 13, battery 15, processing-unit 17 | battery, processing-unit |
 | `metallurgic-science-vulcanus.json` | 42x18 | 5 foundries, 1 assembling-machine-3, 1 chemical plant | tungsten-ore 180 (belt from the west and from the east), coal 83, acid 1300 and lava 4600 (pipes, west); calcite 9 (requester chests) | mines; the stone (about 230 a minute) leaves by a belt at the south edge: lead it into lava |
 

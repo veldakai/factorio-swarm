@@ -31,7 +31,7 @@ Goal: packs made by machines, a research queue that never starves, turrets befor
 - Its lab feed: lab requester chests ask agricultural-science-pack and the landing pad asks it too. Packs in the cargo landing pad stay there for the robots: never take them into your bag (that feeds one lab and starves 28).
 - Never turn a belt straight into the side of an underground belt: only one lane enters there and the other stands. Put a plain belt that turns in front of it.
 
-- Production or utility packs at 30 a minute: `build_layout` production-science-nauvis or utility-science-nauvis (`dry_run` first; never built in a game yet; inputs: docs/layouts/README.md).
+- Production or utility packs at 30 a minute: `build_layout` production-science-nauvis or utility-science-nauvis (`dry_run` first; never built in a game yet; inputs: the first group's note).
 
 ## Numbers
 

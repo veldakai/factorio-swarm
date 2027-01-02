@@ -14,7 +14,7 @@
   {"x":21.5,"y":1.5,"slots":4}
  ],
  "groups": [
-  {"name": "power", "note": "join one of these substations to your network", "entities": [
+  {"name": "power", "note": "join one of these substations to your network. Inputs a minute. West edge (x offset_x+0.5): sulfuric-acid 1300 pipe on row offset_y+2.5, coal 83 belt on offset_y+4.5, tungsten-ore 94 belt on offset_y+7.5, lava 4600 pipe on offset_y+14.5. East edge (x offset_x+41.5): tungsten-ore 87 belt on offset_y+1.5. By robots: calcite 9. Out: stone about 230 a minute at x offset_x+24.5, south edge; drop it into lava or both lava foundries stop", "entities": [
    {"name":"substation","x":15,"y":5},
    {"name":"substation","x":27,"y":5},
    {"name":"substation","x":40,"y":5},

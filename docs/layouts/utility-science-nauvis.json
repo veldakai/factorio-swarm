@@ -3,7 +3,7 @@
  "surface": "nauvis",
  "area": {"left_top":[-1,-1],"right_bottom":[32,23]},
  "conventions": "x,y = entity centre, from the block's north-west corner: site it with offset_x, offset_y. direction of an inserter = side it picks from, of a belt = where it goes, of a pipe-to-ground = side of its open end.",
- "parts": {"substation":8,"assembling-machine-3":18,"fast-inserter":37,"long-handed-inserter":12,"fast-transport-belt":90,"passive-provider-chest":13,"pipe":8,"requester-chest":12},
+ "parts": {"substation":5,"assembling-machine-3":18,"fast-inserter":37,"long-handed-inserter":12,"fast-transport-belt":90,"passive-provider-chest":13,"pipe":8,"requester-chest":12},
  "needs_a_minute": {"at":"30 utility-science-pack","copper-plate":446,"plastic-bar":112,"steel-plate":58,"iron-plate":21,"electronic-circuit":35,"battery":15,"processing-unit":17,"lubricant":96},
  "by_hand": "have in your bag 68 productivity-module",
  "chest_requests": [
@@ -36,11 +36,9 @@
   {"x":14.5,"y":21.5,"slots":4}
  ],
  "groups": [
-  {"name": "power", "note": "join one of these substations to your network", "entities": [
+  {"name": "power", "note": "join one of these substations to your network. Inputs a minute. West edge (x offset_x+0.5): plastic-bar 112 belt on row offset_y+0.5, copper-plate 446 belt on offset_y+1.5, steel-plate 45 belt on offset_y+8.5, lubricant 96 pipe on offset_y+9.5. By robots into the requester chests: iron-plate 21, electronic-circuit 35, steel-plate 13, battery 15, processing-unit 17", "entities": [
    {"name":"substation","x":2,"y":4},
    {"name":"substation","x":19,"y":4},
-   {"name":"substation","x":2,"y":11},
-   {"name":"substation","x":19,"y":11},
    {"name":"substation","x":2,"y":18},
    {"name":"substation","x":19,"y":18}
   ]},
@@ -172,8 +170,7 @@
    {"name":"fast-transport-belt","x":23.5,"y":7.5,"direction":"east"},
    {"name":"fast-transport-belt","x":24.5,"y":7.5,"direction":"east"},
    {"name":"fast-inserter","x":25.5,"y":7.5,"direction":"west"},
-   {"name":"passive-provider-chest","x":26.5,"y":7.5},
-   {"name":"substation","x":26,"y":4}
+   {"name":"passive-provider-chest","x":26.5,"y":7.5}
   ]},
   {"name": "robot parts", "note": "west edge: lubricant pipe on row y 9.5, into the electric engine units", "entities": [
    {"name":"pipe","x":0.5,"y":9.5},
