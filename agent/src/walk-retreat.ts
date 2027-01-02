@@ -3,7 +3,7 @@
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import type { Combat, Enemy } from '../../rig/src/combat.ts';
 import { isWorm, seenMobs } from '../../rig/src/refuge.ts';
-import { nestReach, SEEN_TILES } from '../../rig/src/safe-route.ts';
+import { nestReach, SEEN_TILES, TURRET_TILES } from '../../rig/src/safe-route.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { powerHands } from './hands-guard.ts';
 import type { Hands, ToolResult } from './tools.ts';
@@ -42,12 +42,14 @@ const nearer = (u: Pos, a: Pos, b: Pos) => {
   return dist(u, { x: a.x + t * dx, y: a.y + t * dy }) < dist(u, a) - 0.5;
 };
 
-/** The answer of a cut walk once the body is out of it; the cut answer as it was when the agent can fight or nothing is at it. */
+/** The answer of a cut walk once the body is out of it; the cut answer as it was when the agent can fight or nothing is at it. With full health, what a loaded turret of ours on the screen covers together with the body is the turret's. */
 export async function retreat(h: Hands, result: ToolResult): Promise<ToolResult> {
   const c: Combat | undefined = await (async () => await h.looks.combat())().catch(() => undefined);
   if (!c || c.health == null || !c.enemies || canFight(c)) return result;
   const movers = c.enemies.filter((e) => (e.kind !== 'turret' && e.kind !== 'unit-spawner') || isWorm(e));
-  const foe: Enemy | undefined = movers.find((e) => e.distance <= CLOSE_TILES) ?? (c.health < (c.maxHealth ?? c.health) ? movers.find((e) => e.distance <= HURT_TILES) : undefined);
+  const whole = c.health >= (c.maxHealth ?? c.health), guns = (c.turrets ?? []).filter((t) => t.loaded);
+  const held = (e: Enemy) => whole && guns.some((t) => dist(t, c.position) <= TURRET_TILES && dist(t, e.nearest) <= TURRET_TILES);
+  const foe: Enemy | undefined = movers.find((e) => e.distance <= CLOSE_TILES && !held(e)) ?? (c.health < (c.maxHealth ?? c.health) ? movers.find((e) => e.distance <= HURT_TILES) : undefined);
   if (!foe) return result;
   const bridge = (h.looks as unknown as { p?: { bridge?: object } }).p?.bridge;
   const here: Pos[] = movers.flatMap((e) => e.groups ?? [e.nearest]);

@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import '../../../rig/test/unit/skip-waits.ts';
 import { Memory } from '../../../rig/src/memory.ts';
+import { inputStop } from '../../../rig/src/cancel.ts';
+import { callTool } from '../../src/loop.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { noteMobs } from '../../../rig/src/refuge.ts';
 import { WARY_TILES, SEEN_TILES, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
@@ -91,7 +93,7 @@ test('who can fight: heavy armour and a loaded gun', () => {
   assert.equal(canFight({ armour: 'heavy-armor', loadedSlot: null, magazines: 0, spare: 1 } as never), false); // spare magazines only
 });
 
-const body = (armour: string | null, foe = (at: number) => at + 8, distance = 8) => {
+const body = (armour: string | null, foe = (at: number) => at + 8, distance = 8, turrets: { x: number; y: number; loaded: boolean }[] = [], health = 100) => {
   let pos = { x: 0, y: 0 };
   const walked: { x: number; y: number }[] = [];
   const h = {
@@ -100,7 +102,7 @@ const body = (armour: string | null, foe = (at: number) => at + 8, distance = 8)
     stopSignal: undefined,
     trail: [] as { x: number; y: number }[],
     looks: {
-      combat: async () => ({ tick: 100, position: pos, health: 100, maxHealth: 250, armour, loadedSlot: 1, magazines: 1, spare: 0,
+      combat: async () => ({ tick: 100, position: pos, health, maxHealth: 250, armour, loadedSlot: 1, magazines: 1, spare: 0, turrets,
         enemies: [{ name: 'medium-wriggler-pentapod', kind: 'unit', count: 2, distance, nearest: { x: foe(pos.x), y: pos.y } }] }),
     },
   };
@@ -140,4 +142,64 @@ test('lost health with the nearest enemy 70 tiles off: no walk', async () => {
   for (let x = 0; x <= 120; x += 5) b.move(x);
   assert.equal(await retreat(b.h, cut), cut);
   assert.deepEqual(b.walked, []);
+});
+
+for (const [what, stays, turret, health] of [
+  ['a loaded turret covers body and enemy', true, { x: 124, y: 0, loaded: true }, 250],
+  ['the turret is empty', false, { x: 124, y: 0, loaded: false }, 250],
+  ['the turret covers the body only', false, { x: 105, y: 0, loaded: true }, 250],
+  ['health was lost', false, { x: 124, y: 0, loaded: true }, 249],
+] as const) {
+  test(`an unarmed agent's cut call where ${what}: ${stays ? 'as it was' : 'walked back'}`, async () => {
+    const b = body(null, undefined, 8, [turret], health);
+    for (let x = 0; x <= 120; x += 5) b.move(x);
+    const r = await retreat(b.h, cut);
+    assert.equal(r === cut, stays);
+    assert.equal(b.walked.length === 0, stays);
+  });
+}
+
+test('through callTool: a cut take_from retreats, and called again it does not walk into reach', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'safe-walk-')), memory = new Memory();
+  useNests(memory, new Board(dir), 'kit');
+  const bridge = { raw: async (q: { code: string }) => ({ ok: true, result: /return tostring\(game\.tick\)$/.test(q.code) ? '1000' : JSON.stringify({ tick: 1000, nests: [], loadedSlot: 1 }) }) };
+  const p = new Player(bridge as never, 'kit') as any;
+  const foe = { x: 100, y: 0 }, chest = { x: 200, y: 0 };
+  let pos = { x: 0, y: 0 };
+  const way = [pos];
+  p.view = async () => ({ position: pos, render_mode: 'game' });
+  p.self = async () => ({ position: pos, tick: 1000 });
+  p.releaseAll = async () => {};
+  p.neutral = async () => ({ ok: true, open: [] });
+  p.steer = async (to: { x: number; y: number }) => {
+    while (dist(pos, to) > 0.5) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (inputStop()) return { ok: false, reason: 'stopped', position: pos };
+      const k = Math.min(1, 5 / dist(pos, to));
+      way.push((pos = { x: pos.x + (to.x - pos.x) * k, y: pos.y + (to.y - pos.y) * k }));
+      p.trail.push(pos);
+    }
+    return { ok: true, position: pos };
+  };
+  p.trail = [];
+  const seen = () => dist(pos, foe) <= 30;
+  p.places = { own: async () => true, nearer: async () => undefined };
+  p.takeFrom = async () => ({ ok: false, reason: 'out of reach' });
+  p.looks = { p, memory, map: async () => ({ ok: false, reason: 'no map here' }), changed: () => {}, at: async () => ({ ok: false, reason: 'not looked' }),
+    combat: async () => {
+      if (seen()) noteMobs(bridge, 1000, [foe], () => false);
+      return { tick: 1000, position: pos, health: 250, maxHealth: 250, armour: null, loadedSlot: 1, turrets: [],
+        enemies: seen() ? [{ name: 'medium-wriggler-pentapod', kind: 'unit', count: 2, distance: dist(pos, foe), nearest: foe }] : [] };
+    } };
+  useWalkNests(bridge, memory);
+  const defence = { alarm: async () => { await p.looks.combat(); return seen(); }, defend: async () => {}, whileIdle: () => async () => {}, lines: () => undefined };
+  const call = () => callTool(defaultTools().get('take_from')!, p as Hands, { name: 'steel-chest', ...chest, count: 0, exact: false }, { limitMs: 600_000, defence });
+  const first = await call();
+  assert.equal(first.retreated, true, JSON.stringify(first.result));
+  assert.ok(dist(pos, foe) > 30, `${dist(pos, foe)}`);
+  const from = way.length - 1;
+  await call();
+  assert.ok(way.length - 1 > from, 'walked on, round it');
+  assert.ok(least(way.slice(from), [foe]) > 30, `${least(way.slice(from), [foe])}`);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

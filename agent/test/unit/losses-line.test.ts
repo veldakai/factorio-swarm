@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
+import { noteMobs } from '../../../rig/src/refuge.ts';
 import { Board, ORDER_HELD_MS, REPORT_KEEP_MS, type LossBook } from '../../src/board.ts';
-import { goClear, TeamNests } from '../../src/losses-nests.ts';
+import { goClear, TeamNests, useNests } from '../../src/losses-nests.ts';
 import { claimGroup, QUIET_MS, type Crew, type Loss } from '../../src/losses.ts';
 import { ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
 import { calls, say, ScriptedModel } from '../../src/model.ts';
@@ -1118,6 +1119,36 @@ for (const [armour, called] of [[null, false], ['heavy-armor', true]] as const) 
       s.clock.t += SURVEY_MS;
       await s.stand('mira', { x: 30, y: 0 });
     }
+    const said = (await s.board.list('juno')).messages.filter((p) => p.text.includes('cannot fight'));
+    assert.equal(said.length, called ? 0 : 1);
+    s.end();
+  });
+}
+
+// The line at 100,0; mira stands at 30,0 unarmed.
+for (const [what, called, turret, nest, mob] of [
+  ['a loaded turret covers it', true, 'gun', undefined, undefined],
+  ['a powered laser covers it', true, 'laser', undefined, undefined],
+  ['the only turret is far off', false, 'far', undefined, undefined],
+  ['a nest reaches the way there', false, 'gun', { x: 60, y: 10 }, undefined],
+  ['an enemy was seen by the line', false, 'gun', undefined, { x: 120, y: 0 }],
+] as const) {
+  test(`one that cannot fight and a broken line where ${what}: ${called ? 'called' : 'left'}`, async () => {
+    const s = setup(), h = hands({ x: 30, y: 0 }, { pipe: 5 }), bridge = {};
+    useNests(h.looks.memory, s.board, 'mira');
+    Object.assign(h.looks, { p: { bridge } });
+    h.looks.combat = (async () => ({ tick: 0, health: 250, armour: null, loadedSlot: 1, enemies: [], alerts: [] })) as never;
+    await s.lose(lost('pipe', 100, 0, s.clock.t, { behind: 1 } as never));
+    if (turret === 'laser') await s.board.laserLooks('lead', [{ x: 105, y: 0, tick: 1, power: true }]);
+    else await s.board.turretLooks('lead', [{ x: turret === 'far' ? 150 : 105, y: 0, ammo: 10, tick: 1 }]);
+    if (nest) new TeamNests(s.dir, s.board.surface).saw([{ ...nest, worm: false }], 1);
+    if (mob) noteMobs(bridge, 10_000, [mob], () => false);
+    s.clock.t += 5 * 60_000;
+    await s.stand('mira', { x: 30, y: 0 });
+    const { m } = mender(s, 'mira', h);
+    await m.survey();
+    await s.board.losses('mira', (b) => m.judge(b));
+    assert.equal(m.calledFor() !== undefined, called);
     const said = (await s.board.list('juno')).messages.filter((p) => p.text.includes('cannot fight'));
     assert.equal(said.length, called ? 0 : 1);
     s.end();

@@ -20,10 +20,12 @@ import { cutLine } from './cut-line.ts';
 import { COVER_TILES, goClear, TeamNests } from './losses-nests.ts';
 import { byRobots, dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank, lossLines, ofLine, planOf, release, type Crew, type Loss, type Worker } from './losses.ts';
 import { buildBack, underAttack, type BuildBack } from './rebuild.ts';
-import { canFight } from './walk-nests.ts';
+import { canFight, nestsFor, turrets as guarding } from './walk-nests.ts';
 import { ToolRegistry, type Hands, type Tool } from './tools.ts';
 import { ROBOT_WAIT_MS, robotsHave } from './robots-wait.ts';
 import { driveTool } from './drive-tool.ts';
+import { offWay, seenMobs } from '../../rig/src/refuge.ts';
+import { nestReach, SEEN_TILES } from '../../rig/src/safe-route.ts';
 import { anyDistance, LEASH_ORDER_TILES, LEASH_TILES, nestBar, tripLimit } from './trips.ts';
 import { TURRETS_HOLD, TURRET_TILES } from './under-fire.ts';
 
@@ -108,6 +110,7 @@ export const LAUNCH_NEXT_MS = 3 * 60_000;
 export const FETCH_TILES = 60;
 export const ON_WAY_TILES = 15;
 const NO_ARMS = 'cannot fight (no heavy armour with a loaded gun)';
+// An agent with NO_ARMS is still called where turrets cover the line (survey).
 /** Chests tried for one kind of part: what a chest holds is known from an earlier look. */
 const CHEST_TRIES = 2;
 
@@ -397,15 +400,20 @@ export function lineMender(o: LineMenderOptions) {
       const { me, chests, bag, combat } = seen;
       const nests = new TeamNests(board.dir, board.surface).list().map((n) => ({ ...n, worm: !!n.worm }));
       const turrets = await board.losses(agent, (book) => book.turrets.filter((t) => !t.dead && t.ammo > 0), { read: true });
-      // one that cannot fight is not called: a look that does not tell the body's health says nothing of it
+      // one that cannot fight is called only under turret cover: a look that does not tell the body's health says nothing of it
       const unarmed = combat?.health != null && !canFight(combat);
+      const cover = unarmed ? await guarding(h.looks.memory) : [], known = unarmed ? [...nests, ...nestsFor(h)] : [];
+      const bridge = (h.looks as unknown as { p?: { bridge?: object } }).p?.bridge, mobs = unarmed && bridge ? seenMobs(bridge, me.tick) : [];
+      /** A turret that can shoot covers the place, no nest reaches the straight way there, and no enemy was seen by the line. */
+      const safe = (g: Loss[], near: Pos) => cover.some((t) => dist(t, near) <= COVER_TILES) && !known.some((n) => offWay(me.position, near, n) <= nestReach(n))
+        && !mobs.some((m) => g.some((l) => dist(l, m) <= SEEN_TILES));
       const found: { g: Loss[]; no?: string; missing?: string }[] = [];
       for (const g of due) {
         const centre = { x: g.reduce((s, l) => s + l.x, 0) / g.length, y: g.reduce((s, l) => s + l.y, 0) / g.length };
         const near = g.reduce((a, b) => (dist(b, centre) < dist(a, centre) ? b : a));
         const had = bag && supply(g, bag, (item, n) => chestFor(chests, item, n, me.position, near, me.tick));
         const missing = had?.no;
-        let no = unarmed ? NO_ARMS : missing ? `the parts are missing: ${missing}` : undefined;
+        let no = unarmed && !safe(g, near) ? NO_ARMS : missing ? `the parts are missing: ${missing}` : undefined;
         if (!no && o.barred && away(g, me.position) > NEAR_TILES * 2) {
           const barred = async (p: Pos) => { const why = await o.barred!(p, combat); return press.has(g) && why && BY_NESTS.test(why) ? undefined : why; };
           const chestsNo: (string | undefined)[] = [];
@@ -423,9 +431,12 @@ export function lineMender(o: LineMenderOptions) {
         }
       });
       if (!unarmed) toldUnarmed = false;
-      else if (!toldUnarmed && found.length) {
-        toldUnarmed = true;
-        await board.message(agent, 'all', `I do not go to the broken line at ${at(middle(found[0]!.g))}: I ${NO_ARMS}. It is left to those who can.`, null, true).catch(() => {});
+      else {
+        const left = found.find((f) => f.no === NO_ARMS);
+        if (left && !toldUnarmed) {
+          toldUnarmed = true;
+          await board.message(agent, 'all', `I do not go to the broken line at ${at(middle(left.g))}: I ${NO_ARMS}. It is left to those who can.`, null, true).catch(() => {});
+        }
       }
     },
     /** While called: the words for the tool that is cut. */

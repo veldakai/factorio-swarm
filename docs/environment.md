@@ -563,7 +563,9 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     itself. When the alarm cuts any tool call (`drive_to` aside) with an enemy close, it first walks back the
     way it came, to the last clear point or 60 tiles (straight away from the attacker where that way
     leads at a moving enemy), and only then is the model asked (`agent/src/walk-retreat.ts`). Lost
-    health alone counts as an attack only with an enemy within 40 tiles.
+    health alone counts as an attack only with an enemy within 40 tiles. With full health, an enemy that one
+    loaded turret on the screen covers together with the body (both within 18 tiles of it) does not send it
+    back.
   - The bridge client sends a read-only request (lua, console, ping, info) once more when the
     game's main thread did not answer in 5 s; input is never repeated.
 - **Desync soak.** 2,361 state reads at 20 Hz over two minutes of walking: no desync.
