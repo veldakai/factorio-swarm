@@ -25,6 +25,30 @@ The plan wins over what somebody set later: another filter, limit or count is se
 items stay, and so do module slots that are full with other modules. No group is begun while a filter of an earlier
 group is not known to be right.
 
+## Science, 30 packs a minute
+Checker-clean; **none has been built in a game**. Each is at the origin: site it with `build_layout`'s `offset_x`, `offset_y`.
+All machines with productivity modules where the recipe allows. Rates and belt edges: each group's `note` and `needs_a_minute`.
+
+| File | Tiles | Machines | Needs from outside | Not in the block |
+|---|---|---|---|---|
+| `production-science-nauvis.json` | 31x28 | 10 assembling-machine-3 | belts from the west: iron-plate 56, stone 129, steel-plate 129 a minute; requester chests: steel-plate 86, advanced-circuit 86, stone-brick 86, electronic-circuit 43 | those last four |
+| `utility-science-nauvis.json` | 32x22 | 18 assembling-machine-3 | belts from the west: copper-plate 446, plastic-bar 112, steel-plate 45; lubricant pipe 96; requester chests: iron-plate 21, electronic-circuit 35, steel-plate 13, battery 15, processing-unit 17 | battery, processing-unit |
+| `metallurgic-science-vulcanus.json` | 42x18 | 5 foundries, 1 assembling-machine-3, 1 chemical plant | tungsten-ore 180 (belt from the west and from the east), coal 83, acid 1300 and lava 4600 (pipes, west); calcite 9 (requester chests) | mines; the stone (about 230 a minute) leaves by a belt at the south edge: lead it into lava |
+
+Counts come from these recipes in `runtime/factorio.app/Contents/data`. Assembling-machine-3 has speed 1.25 and 4 module
+slots, a foundry speed 4, 4 slots and 50 % productivity (`space-age/prototypes/entity/entities.lua:1235`); a
+productivity-module gives +4 % and -5 % speed (`base/prototypes/item.lua:2687`).
+
+| Block | Machines (recipe, `recipe.lua` line in `base/prototypes/` or, marked SA, `space-age/prototypes/`) |
+|---|---|
+| production | 4 pack (2001), 2 rail (1369, no productivity; 2 for the inserters), 1 iron-stick (732), 1 electric-furnace (2271), 2 productivity-module (`recipe.lua:64`) |
+| utility | 4 pack (2020), 6 low-density-structure (2437), 3 flying-robot-frame (2337), 2 electric-engine-unit (2322), 1 engine-unit (1125), 1 gear (765), 1 pipe (865) |
+| metallurgic | 1 pack (SA 777), 2 tungsten-plate (SA 1681), 1 molten-copper and 1 molten-iron from lava (SA 1418, 1396), 1 tungsten-carbide (SA 1354), 1 carbon (SA 1329) |
+
+Unverified in the game: the builds themselves, inserter throughput (counted as 2.4 a second fast and 1.2 long-handed, no stack
+bonus; the rail machines' output is the tightest at 2.15), which foundry output the molten metal leaves by (the pipes touch both
+ports), stone from lava with productivity, and that assembling-machine-3 can be had.
+
 `liquefaction-nauvis.json`: coal liquefaction on Nauvis at x -212..-178, y 68..94, every entity
 in build order (groups of at most 18), with its water, coal and priming lines. Built and run
 on a lab copy of the live save (game 2.1.28). Agents build it with the tool `build_layout`

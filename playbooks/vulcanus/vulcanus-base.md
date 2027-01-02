@@ -1,6 +1,6 @@
 ---
 name: vulcanus-base
-version: 15
+version: 16
 description: "Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, plastic (a small group or a block of 60 to 180 a minute), structures and rocket fuel from Vulcanus coal, where not to build (demolishers, lava), and where the cargo lists are."
 short: on Vulcanus or packing for it
 applies: starter-base-60, builder
@@ -9,13 +9,13 @@ applies: starter-base-60, builder
 `base_layout` builds this base; do not design your own. With `group` "" it lists the `cargo` of each trip, the stages, their groups, parts and what the bag lacks. Pack exactly that `cargo`: trip 1 carries you to the first ten packs.
 **Mine one calcite before `power`.** Never build in the area of a living demolisher.
 ## One group
-1. `find` true near where you want it: up to three places, outside the claims of others, with the reason. Take one where all groups of that anchor fit; a note says where to search on.
-2. `board_claim_area` round the place before you build, so that no teammate builds there: tiles from the anchor, x -12 to 12, y -23 to 9 at the geyser (stages A and B), x -17 to 26, y -20 to 10 at the block, x -2 to 8, y -2 to 7 at a mine, x -6 to 16, y -19 to 12 at the chemistry, x -8 to 10, y -3 to 19 at a cell of stage G. A claim ends after 5 minutes without work in it: claim again when you come back from gathering.
+1. `find` true near where you want it: up to three places outside others' claims, with reasons. Take one where all groups of that anchor fit; a note says where to search on.
+2. `board_claim_area` round the place before you build, so that no teammate builds there: tiles from the anchor, x -12 to 12, y -23 to 9 at the geyser (stages A and B), x -17 to 26, y -20 to 10 at the block, x -2 to 8, y -2 to 7 at a mine, x -6 to 16, y -19 to 12 at the chemistry, x -8 to 10, y -3 to 19 at a cell of stage G. A claim ends after 5 idle minutes: claim again after gathering.
 3. The same group at that place, `dry_run` true, then `dry_run` false: it builds what the bag has parts for. Do what `next` says, then the same call again; x 0, y 0 is the place it has, also after a restart in the middle of a call.
 4. Do the hand work that `next` names. Lay its `lines` with `route_belt` and `route_pipe`, the ends exactly as given. Carry a big pole for every 25 tiles: with them it joins a group to the network. `stage` with `group` "" checks the whole stage: do its `next` until it is finished. Vulcanus needs its own mall (playbook mall), fed from the block's chests.
 ## Hand work: rocks, ash trees, calcite
 - `gather` collects them in bulk: resource "calcite", "rock" (volcanic rocks: tungsten ore, iron and copper ore, stone) or "ash-tree" (2 carbon each). Call it again until the bag has the carbon and ore of the table below.
-- It finds rocks and ash trees on the screen and on the charted map. When it finds none: walk on 100 tiles over free land, which charts more, then `gather` again there.
+- When it finds no rocks or ash trees: walk 100 tiles over free land to chart more, then `gather` again.
 - Never `mine` an ashland-lichen-tree-flaming (spreading fire). Walk away from anything burning. Gather before you build; rocks inside the place of a group are mined by `base_layout` itself.
 ## What unlocks what
 No packs are needed; each act opens the next. Big or huge rock mined: carbon, tungsten carbide. Calcite mined: steam from acid. One tungsten carbide made: the foundry and all lava and casting recipes. One foundry: the big mining drill. One big drill, made in a foundry: tungsten plates. One tungsten plate: metallurgic science.
@@ -36,7 +36,7 @@ No packs are needed; each act opens the next. Big or huge rock mined: carbon, tu
 - Load in parts (a machine takes only part of a big load); a full output is not a shortage. Until belts run: a fast-inserter and chest at each foundry output.
 - Productivity modules in pack, plate and casting foundries and the silo; speed only where a machine count is short. Cast plates, gears, pipes, steel and low-density structure in foundries: no metal furnaces after the first foundry.
 - Keep 500 calcite in the chest at power; check it before you add a foundry.
-- Science that runs alone, per 60 packs a minute, no modules: 15 big drills on tungsten, 240 coal a minute, 60 acid a second, 2 pack and 3 plate foundries, 2 assembling-machine-3 on carbide, 2 chemical plants on carbon, 2 copper and 1 iron lava foundries. 1 lava foundry feeds 3.75 casting ones, 1 calcite makes 56 plates. Once turbines can be made, `power-turbines` replaces `power-engines` (3 times the power from the same acid). Ship at 1000 packs.
+- 30 packs a minute in one call: `build_layout` metallurgic-science-vulcanus (never built yet). Science that runs alone, per 60 packs a minute, no modules: 15 big drills on tungsten, 240 coal a minute, 60 acid a second, 2 pack and 3 plate foundries, 2 assembling-machine-3 on carbide, 2 chemical plants on carbon, 2 copper and 1 iron lava foundries. 1 lava foundry feeds 3.75 casting ones, 1 calcite makes 56 plates. Once turbines can be made, `power-turbines` replaces `power-engines` (3 times the power from the same acid). Ship at 1000 packs.
 ## Demolishers
 - Never build in the area of a living demolisher, not one pole or belt tile: it comes within minutes and destroys the whole group, also what stands outside. `look_map` names the areas in its picture (demolisher_areas). All build tools refuse a place in one and name the nearest free ground; `route_belt` and `route_pipe` go round.
 - Refused by `walk_to` because one is near: wait a minute, it moves on.

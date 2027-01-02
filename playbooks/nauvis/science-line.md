@@ -1,6 +1,6 @@
 ---
 name: science-line
-version: 14
+version: 15
 description: "Load after electric-start: a second engine, electric drills on a belt to furnaces, a red science line of two assembling machines and inserters, turrets with ammunition, then green science."
 short: electric start is done and packs should be machine-made
 applies: science-line-1, builder
@@ -30,6 +30,8 @@ Goal: packs made by machines, a research queue that never starves, turrets befor
 - A pack that rots (agricultural-science-pack): before it lands, put the research that takes it first in the queue (`start_research`, `remove`: [names] takes a stalled one out): labs holding it stand idle while a stalled research heads the queue.
 - Its lab feed: lab requester chests ask agricultural-science-pack and the landing pad asks it too. Packs in the cargo landing pad stay there for the robots: never take them into your bag (that feeds one lab and starves 28).
 - Never turn a belt straight into the side of an underground belt: only one lane enters there and the other stands. Put a plain belt that turns in front of it.
+
+- Production or utility packs at 30 a minute: `build_layout` production-science-nauvis or utility-science-nauvis (`dry_run` first; never built in a game yet; inputs: docs/layouts/README.md).
 
 ## Numbers
 
