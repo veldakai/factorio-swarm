@@ -394,7 +394,7 @@ async function cutRun(tool: string, input: Record<string, unknown>, ms = 60_000,
     // the first walk is the model's; the second is the coded one
     walkTo: async (p: Pos) => { walks.push(p); if (more && walks.length > 1 && p.x === input.x) { await new Promise((r) => setTimeout(r, 800)); return { ok: false, reason: 'ran to its end' }; } if (walks.length > 1) return { ok: false, reason: 'no path' }; await breaks(); let timer; const why = await Promise.race([new Promise<string>((r) => { end = () => r('released'); }), new Promise<string>((r) => { timer = setTimeout(r, ms, 'a cliff'); })]); clearTimeout(timer); return { ok: false, reason: why }; },
   });
-  const combat = async () => ({ tick: 100, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 50, loadedSlot: 1, selectedSlot: 1, spare: 50, armour: null, alerts: [], turrets: [], enemies: [] });
+  const combat = async () => ({ tick: 100, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 50, loadedSlot: 1, selectedSlot: 1, spare: 50, armour: 'heavy-armor', alerts: [], turrets: [], enemies: [] });
   Object.assign(h.looks as object, { combat }); // the call looks for biters
   const heard: string[] = [];
   const last = async (m: { messages: { content: unknown }[] }) => { heard.push(JSON.stringify(m.messages)); return say('done'); };
@@ -1100,3 +1100,26 @@ test('a missing, empty or damaged line-calls.json starts empty: the cut is still
     s.end();
   }
 });
+
+for (const [armour, called] of [[null, false], ['heavy-armor', true]] as const) {
+  test(`${called ? 'an armed agent is called to a broken line as before' : 'one that cannot fight is not called, its walk is not cut, and the board says why once'}`, async () => {
+    const s = setup(), h = hands({ x: 30, y: 0 }, { pipe: 5 });
+    h.looks.combat = (async () => ({ tick: 0, health: 250, armour, loadedSlot: 1, enemies: [], alerts: [] })) as never;
+    await s.lose(lost('pipe', 10, 0, s.clock.t, { behind: 1 } as never));
+    s.clock.t += 5 * 60_000;
+    await s.stand('mira', { x: 30, y: 0 });
+    const { m } = mender(s, 'mira', h);
+    for (let i = 0; i < 2; i++) {
+      await m.survey();
+      await s.board.losses('mira', (b) => m.judge(b));
+      assert.equal(m.calledFor() !== undefined, called);
+      assert.equal(m.due(), called && i === 0); // one cut for a model step
+      assert.equal(m.cut() !== undefined, called && i === 0);
+      s.clock.t += SURVEY_MS;
+      await s.stand('mira', { x: 30, y: 0 });
+    }
+    const said = (await s.board.list('juno')).messages.filter((p) => p.text.includes('cannot fight'));
+    assert.equal(said.length, called ? 0 : 1);
+    s.end();
+  });
+}

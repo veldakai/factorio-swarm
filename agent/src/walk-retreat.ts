@@ -1,4 +1,4 @@
-// A walk_to cut by the alarm, by an agent that cannot fight: it walks back the way it came (or straight away, where that way leads at a mover) before the model is asked, so that it does not
+// A tool call cut by the alarm (loop.ts callTool), of an agent that cannot fight: it walks back the way it came (or straight away, where that way leads at a mover) before the model is asked, so that it does not
 // stand in reach while the model thinks. The way is the one the walking keys noted (player.ts trail); nothing is read that the fight does not read.
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import type { Combat, Enemy } from '../../rig/src/combat.ts';
@@ -44,8 +44,8 @@ const nearer = (u: Pos, a: Pos, b: Pos) => {
 
 /** The answer of a cut walk once the body is out of it; the cut answer as it was when the agent can fight or nothing is at it. */
 export async function retreat(h: Hands, result: ToolResult): Promise<ToolResult> {
-  const c: Combat | undefined = await h.looks.combat().catch(() => undefined);
-  if (!c || c.health === null || canFight(c)) return result;
+  const c: Combat | undefined = await (async () => await h.looks.combat())().catch(() => undefined);
+  if (!c || c.health == null || !c.enemies || canFight(c)) return result;
   const movers = c.enemies.filter((e) => (e.kind !== 'turret' && e.kind !== 'unit-spawner') || isWorm(e));
   const foe: Enemy | undefined = movers.find((e) => e.distance <= CLOSE_TILES) ?? (c.health < (c.maxHealth ?? c.health) ? movers.find((e) => e.distance <= HURT_TILES) : undefined);
   if (!foe) return result;

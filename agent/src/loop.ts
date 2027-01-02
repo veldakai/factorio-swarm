@@ -10,6 +10,7 @@ import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable
 import { requestHash, timed, type Span, type Tracer } from './trace.ts';
 import { withoutFuelLine } from './supply-duty.ts';
 import { okGate } from './needs.ts';
+import { retreat } from './walk-retreat.ts';
 import { saysUrgent } from './order-watch.ts';
 import { BoardBusy } from './board-file.ts';
 import type { Defence } from './self-defence.ts';
@@ -432,13 +433,22 @@ export type ToolCall = {
   heeded: boolean;
   /** Stopped, not done: the reason the tool itself gave. */
   said?: string;
+  /** The result is the retreat's answer, not the cut call's: nothing is left to take up again. */
+  retreated?: boolean;
 };
 /**
  * Runs one tool call that can be stopped: at limitMs, by a signal given here, by the hands' own stop signal (the process is stopping) or by
  * the tool's own watch (a chat line, a death). A stopped call's result says why (interrupted) and what was done; when this returns the
  * hands are free: no key held, no window open, nothing on the cursor, and the call can send nothing any more. Throws what the tool throws.
+ * A call of any tool that the alarm cut is walked out of reach when the agent cannot fight (walk-retreat.ts), whoever made the call.
  */
-export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence; meanwhile?: () => void; near?: RunTaskOptions['near']; ordered?: RunTaskOptions['ordered']; farWaitMs?: number }): Promise<ToolCall> {
+export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: Parameters<typeof cutCall>[3]): Promise<ToolCall> {
+  const c = await cutCall(tool, hands, input, o);
+  if (c.why !== 'alarm' || c.result.ok || tool.name === 'drive_to') return c; // a driver stays in the car
+  const result = await (tool.afterAlarm ?? retreat)(hands, c.result);
+  return result === c.result ? c : { ...c, result, retreated: true };
+}
+async function cutCall(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence; meanwhile?: () => void; near?: RunTaskOptions['near']; ordered?: RunTaskOptions['ordered']; farWaitMs?: number }): Promise<ToolCall> {
   const { defence, meanwhile, near, ordered, farWaitMs = FAR_WAIT_MS, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) && !tool.ownAlarm ? defence : undefined;
   const close = tool.nearOnly ? near?.() : undefined, alarm = close ?? (guard ? () => guard.alarm() : undefined);
   const through = SEEN_THROUGH.has(tool.name), order = through || NOT_INTERRUPTED.has(tool.name) ? undefined : ordered, urgent = through ? ordered : undefined;
@@ -503,10 +513,8 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
     else {
       try {
         const c = await callTool(tool, o.hands, call.input, { limitMs, clock, ...(o.defence ? { defence: o.defence } : {}), ...(o.duringFight ? { meanwhile: o.duringFight } : {}), ...(o.near ? { near: o.near } : {}), ...(o.ordered ? { ordered: o.ordered } : {}) });
-        const cut = c.result;
-        if (c.why === 'alarm' && !c.result.ok && tool.afterAlarm) c.result = await tool.afterAlarm(o.hands, c.result);
         if (c.why === 'alarm') await o.defence?.defend();
-        if (c.why === 'alarm' && body && !c.result.ok && c.result === cut) body.cut = { call, ...(c.said ? { said: c.said } : {}) }; // one that ended ok needs nothing more
+        if (c.why === 'alarm' && body && !c.result.ok && !c.retreated) body.cut = { call, ...(c.said ? { said: c.said } : {}) }; // one that ended ok needs nothing more
         if (c.why) span.setAttributes({ 'swarm.tool.interrupted': c.why });
         if (c.why === 'shutdown' || (c.why === 'timeout' && !c.heeded)) {
           span.setAttributes({ 'swarm.tool.ok': false, 'swarm.tool.reason': c.why });

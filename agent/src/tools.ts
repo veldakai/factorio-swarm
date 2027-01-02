@@ -25,7 +25,6 @@ import { markFed, unfed } from '../../rig/src/fed.ts';
 import { rest, runningSignal, STOP_WORDS, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
 import { pentapodWay } from './pentapod-way.ts';
-import { retreat } from './walk-retreat.ts';
 import { allowed, atNest, checkNests, deathBar, diedAt, nestsFor, noteRefused, outlineTurrets, reachText, HELD_TILES, HELD_TURRETS } from './walk-nests.ts';
 import { NEST_TILES, Trips } from './trips.ts';
 import type { Combat } from '../../rig/src/combat.ts';
@@ -199,7 +198,7 @@ export type Tool = {
   whole?: boolean;
   /** An attack does not end the call, near or far: its own watch says when one must (drive_to: a car outruns it). */
   ownAlarm?: boolean;
-  /** Run when the alarm cut the call, before the defence and the model: the answer to give instead (walk-retreat.ts). */
+  /** Run instead of the retreat (walk-retreat.ts) when the alarm cut the call. */
   afterAlarm?(h: Hands, result: ToolResult): Promise<ToolResult>;
   /**
    * ctx.signal is aborted when the call must stop (rig/src/cancel.ts): the tool ends within 2 s (or settleMs) and returns what it did so far. The hands
@@ -926,7 +925,6 @@ export const walkTo: Tool = {
   description: `Walk to x, y, round obstacles and the nests your team knows (from 250 tiles on: drive_to). Most tools walk by themselves: do not walk first for insert_into, take_from, look_at, open_entity, place or build_plan. It refuses a destination in reach of a known nest or worm and says where to stand instead; on Gleba, with neither armour nor ammunition or past a group you died at, it warns of pentapods on the way (not on the way home or away) and goes only with accept_danger true; on "no path" or "walled in" follow the advice or pick another target rather than repeating. Without heavy armour and a loaded gun it also keeps clear of enemies seen in the last 10 minutes and of places you died at in the last 2 hours, does not walk when no way keeps clear, and walks back the way it came (or straight away from the attacker) when attacked. tolerance: 3 or more when near is enough. Returns your final position.`,
   input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20),
     accept_danger: zeroWhenMissing({ type: 'boolean', description: 'false; true only after walk_to warned of pentapods on the way: go all the same.' }) }, ['x', 'y', 'accept_danger']),
-  afterAlarm: retreat,
   run: async (h, i) => {
     const target = { x: i.x as number, y: i.y as number };
     recallNests(h.looks);

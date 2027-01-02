@@ -8,11 +8,11 @@ import '../../../rig/test/unit/skip-waits.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { noteMobs } from '../../../rig/src/refuge.ts';
-import { WARY_TILES, SEEN_TILES } from '../../../rig/src/safe-route.ts';
+import { WARY_TILES, SEEN_TILES, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
 import { Board } from '../../src/board.ts';
 import { DEATH_KIND } from '../../src/death.ts';
 import { useNests } from '../../src/losses-nests.ts';
-import { walkTo } from '../../src/tools.ts';
+import { defaultTools, walkTo } from '../../src/tools.ts';
 import { canFight, useWalkNests } from '../../src/walk-nests.ts';
 import { retreat, BACK_TILES } from '../../src/walk-retreat.ts';
 import type { Hands } from '../../src/tools.ts';
@@ -23,7 +23,8 @@ const UNITS = pts('163,48 167,48 171,48 188,61');
 const DEATHS = pts('213,91 116,48 89,70 166,65 100,44 159,65 -82,364 89,41 352,269 157,67 128,58 94,41 135,61 88,38 65,29 127,56 99,43 197,69 204,81 162,70 194,67');
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
-test('walk_to, with kit\'s nests, seen units and death places, goes west and keeps clear', async () => {
+/** kit on Gleba: unarmed, its nests, seen units and death places; `walk` runs a tool from 0,0. Returns its answer and the way walked. */
+async function kit(walk: (h: any, to: { x: number; y: number }) => Promise<any>) {
   const from = { x: 0, y: 0 }, to = { x: 200, y: 300 };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'safe-walk-')), memory = new Memory();
   const nests = NESTS.map((n) => ({ ...n, worm: false }));
@@ -41,10 +42,24 @@ test('walk_to, with kit\'s nests, seen units and death places, goes west and kee
   p.looks = { p, memory };
   useWalkNests(bridge, memory);
   noteMobs(bridge, 1000, UNITS, () => false);
-  const r = await walkTo.run(p as Hands, { ...to }) as any;
+  const r = await walk(p, { ...to });
   fs.rmSync(dir, { recursive: true, force: true });
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(way.at(-1), to);
+  return { r, way };
+}
+/** The least distance of the way to any of these. */
+const least = (way: { x: number; y: number }[], of: { x: number; y: number }[]) => {
+  let min = Infinity;
+  for (let i = 1; i < way.length; i++) {
+    const a = way[i - 1]!, b = way[i]!, n = Math.ceil(dist(a, b));
+    for (let k = 0; k <= n; k++) for (const m of of) min = Math.min(min, dist({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }, m));
+  }
+  return min;
+};
+
+test('walk_to, with kit\'s nests, seen units and death places, goes west and keeps clear', async () => {
+  const { way } = await kit((h, to) => walkTo.run(h as Hands, to));
   for (let i = 1; i < way.length; i++) {
     const a = way[i - 1]!, b = way[i]!, n = Math.ceil(dist(a, b));
     for (let k = 0; k <= n; k++) {
@@ -54,6 +69,20 @@ test('walk_to, with kit\'s nests, seen units and death places, goes west and kee
     }
   }
   assert.ok(Math.min(...way.map((q) => q.x)) < 0 || Math.max(...way.map((q) => q.x)) > 240, 'round, not through');
+});
+
+test('take_from, which walks there itself, takes the same way as walk_to', async () => {
+  const walked = await kit((h, to) => walkTo.run(h as Hands, to));
+  const take = defaultTools().get('take_from')!;
+  const taken = await kit((h, to) => {
+    let calls = 0;
+    h.places = { own: async () => true, nearer: async () => undefined }; // a thing of ours: walked to from this far
+    Object.assign(h.looks, { map: async () => ({ ok: false, reason: 'no map here' }), changed: () => {}, at: async () => ({ ok: false, reason: 'not looked' }) });
+    h.takeFrom = async () => (calls++ ? { ok: true, taken: { yumako: 1 } } : { ok: false, reason: 'out of reach' });
+    return take.run(h as Hands, { name: 'requester-chest', ...to, count: 0, exact: false });
+  });
+  assert.deepEqual(taken.way.slice(0, -1), walked.way.slice(0, -1));
+  assert.ok(least(taken.way, NESTS) >= SPAWNER_TILES - 0.5, /* a straightened leg may cut half a tile */ `${least(taken.way, NESTS)}`);
 });
 
 test('who can fight: heavy armour and a loaded gun', () => {

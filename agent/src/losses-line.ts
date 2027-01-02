@@ -20,6 +20,7 @@ import { cutLine } from './cut-line.ts';
 import { COVER_TILES, goClear, TeamNests } from './losses-nests.ts';
 import { byRobots, dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank, lossLines, ofLine, planOf, release, type Crew, type Loss, type Worker } from './losses.ts';
 import { buildBack, underAttack, type BuildBack } from './rebuild.ts';
+import { canFight } from './walk-nests.ts';
 import { ToolRegistry, type Hands, type Tool } from './tools.ts';
 import { ROBOT_WAIT_MS, robotsHave } from './robots-wait.ts';
 import { driveTool } from './drive-tool.ts';
@@ -106,6 +107,7 @@ export const LAUNCH_NEXT_MS = 3 * 60_000;
 /** Parts that cannot be crafted are fetched from a chest this near, or one that makes the way there at most ON_WAY_TILES longer. */
 export const FETCH_TILES = 60;
 export const ON_WAY_TILES = 15;
+const NO_ARMS = 'cannot fight (no heavy armour with a loaded gun)';
 /** Chests tried for one kind of part: what a chest holds is known from an earlier look. */
 const CHEST_TRIES = 2;
 
@@ -278,6 +280,8 @@ export function lineMender(o: LineMenderOptions) {
   const { board, agent, hands: h, now = Date.now } = o;
   let uncut = 0, launchUntil = -Infinity;
   const busy = (): boolean => uncut > 0 || now() < launchUntil;
+  /** Said on the board why a line is left, since this agent last could fight. */
+  let toldUnarmed = false;
   /** Under the board's lock: the call is over. Its entry stays only when it cut a tool and mended nothing. */
   const settle = (c: Calls, mended: boolean): void => {
     const i = c.cuts.findIndex((x) => x.by === agent && x.at === mine);
@@ -387,19 +391,21 @@ export function lineMender(o: LineMenderOptions) {
         const inventory = (me as { inventory?: { name: string; count: number }[] }).inventory;
         const bag = inventory && new Map<string, number>();
         for (const x of inventory ?? []) bag!.set(x.name, (bag!.get(x.name) ?? 0) + x.count);
-        seen = { me, chests, bag, combat: o.barred ? await h.looks.combat() : undefined };
+        seen = { me, chests, bag, combat: await h.looks.combat() };
       }
       if (!seen) return; // the last look failed: the next one is due in SURVEY_MS
       const { me, chests, bag, combat } = seen;
       const nests = new TeamNests(board.dir, board.surface).list().map((n) => ({ ...n, worm: !!n.worm }));
       const turrets = await board.losses(agent, (book) => book.turrets.filter((t) => !t.dead && t.ammo > 0), { read: true });
+      // one that cannot fight is not called: a look that does not tell the body's health says nothing of it
+      const unarmed = combat?.health != null && !canFight(combat);
       const found: { g: Loss[]; no?: string; missing?: string }[] = [];
       for (const g of due) {
         const centre = { x: g.reduce((s, l) => s + l.x, 0) / g.length, y: g.reduce((s, l) => s + l.y, 0) / g.length };
         const near = g.reduce((a, b) => (dist(b, centre) < dist(a, centre) ? b : a));
         const had = bag && supply(g, bag, (item, n) => chestFor(chests, item, n, me.position, near, me.tick));
         const missing = had?.no;
-        let no = missing ? `the parts are missing: ${missing}` : undefined;
+        let no = unarmed ? NO_ARMS : missing ? `the parts are missing: ${missing}` : undefined;
         if (!no && o.barred && away(g, me.position) > NEAR_TILES * 2) {
           const barred = async (p: Pos) => { const why = await o.barred!(p, combat); return press.has(g) && why && BY_NESTS.test(why) ? undefined : why; };
           const chestsNo: (string | undefined)[] = [];
@@ -416,6 +422,11 @@ export function lineMender(o: LineMenderOptions) {
           (l.fits ??= {})[agent] = { at: book.now, ...(f.no ? { no: f.no } : {}), ...(f.missing ? { missing: f.missing } : {}) };
         }
       });
+      if (!unarmed) toldUnarmed = false;
+      else if (!toldUnarmed && found.length) {
+        toldUnarmed = true;
+        await board.message(agent, 'all', `I do not go to the broken line at ${at(middle(found[0]!.g))}: I ${NO_ARMS}. It is left to those who can.`, null, true).catch(() => {});
+      }
     },
     /** While called: the words for the tool that is cut. */
     calledFor,
