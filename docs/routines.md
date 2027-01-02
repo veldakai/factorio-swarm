@@ -1434,14 +1434,17 @@ Turns, the time spent and the counts live in the process: a restart starts them 
 
 ## The Gleba watch
 
-No model call (`agent/src/gleba-watch.ts`). One agent on Gleba looks every 3 minutes and gets each finding once as a job; the team sees it on the board.
+No model call and no look of its own (`agent/src/gleba-watch.ts`): it goes by the 10-minute numbers the material-store watch reads every 3 minutes. The agent that read gets one job, ahead of its goal; the team sees it on the board.
 
-| Finding | When |
+| Fall, against the last look without one | Level |
 | --- | --- |
-| Jammed feed chest | It feeds a machine, holds spoilage and no inserter takes it out, or (with one) it grew by 10. Again when it holds more, 10 minutes apart at least |
-| No egg left | An egg chamber was seen, and no egg is in the bag, store, chambers, science chambers or egg chests |
+| pentapod-egg made | 0 |
+| agricultural-science-pack made | 0 |
+| nutrients used | under a quarter |
 
-It only knows chests and chambers an agent has looked into before. A way on Gleba past pentapods (on screen or a known raft) without armour or ammunition: `walk_to` warns and goes with `accept_danger` true; a coded trip does not go.
+Once per fall: again only after all three recovered and one fell again.
+
+A way on Gleba past pentapods (on screen or a known raft): `walk_to` warns, and goes with `accept_danger` true; a coded trip does not go. Only with neither armour nor ammunition, or past a group the agent died at in the last hour. Never on the way home (behind the loaded turrets), away from the group, or on a trip for armour or ammunition.
 
 ## Unclaimed items
 

@@ -213,6 +213,9 @@ export async function checkNests(looks: unknown, from: Pos, targets: Pos[], nest
   return due.filter((n) => !tried.includes(n));
 }
 
+/** This agent died round that place lately. */
+export const diedAt = (h: { looks?: unknown }, place: Pos): boolean => { const memory = (h.looks as { memory?: Memory } | undefined)?.memory; return !!memory && diedNear(memory, [place]).length > 0; };
+
 /** For a walk a tool makes by itself (walkingFirst): the refusal when this agent died there lately and nothing opens the place. */
 export async function deathBar(h: Asking, to: Pos): Promise<string | undefined> {
   const { memory } = parts(h);

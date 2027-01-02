@@ -354,8 +354,14 @@ test('a combat read handed on again later does not renew its alerts', async () =
   assert.doesNotMatch(String(await w.trips.barred({ x: 100, y: 50 }, false, { ...w.st.c, alerts: [] })), /an attack/);
 });
 
-test('no coded trip goes past pentapods on Gleba without armour and ammunition', async () => {
+test('no coded trip goes past pentapods on Gleba with neither armour nor ammunition; a trip for arms does', async () => {
   const w = world();
-  Object.assign(w.st.c, { surface: 'gleba', armour: null, position: { x: 0, y: 0 } });
-  assert.match(String(await w.trips.barred({ x: 400, y: 320 })), /pentapod raft at 200, 160 and you carry no armour/);
+  Object.assign(w.st.c, { surface: 'gleba', armour: null, magazines: 0, position: { x: 0, y: 0 } });
+  assert.match(String(await w.trips.barred({ x: 400, y: 320 })), /pentapod raft at 200, 160 and you carry no armour and no ammunition/);
+  for (const kind of ['armour before a trip', 'arming']) {
+    const t = await w.trips.run(kind, async () => String(await w.trips.barred({ x: 400, y: 320 })));
+    assert.doesNotMatch(t.value!, /pentapod/, kind);
+  }
+  w.st.c.magazines = 10;
+  assert.doesNotMatch(String(await w.trips.barred({ x: 400, y: 320 })), /pentapod/);
 });

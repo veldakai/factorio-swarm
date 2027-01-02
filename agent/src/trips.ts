@@ -75,6 +75,8 @@ const REASONS: Record<string, string> = {
 
 /** Arming: recorded, held back by nothing here. stocks.ts and rearm.ts choose the chest and keep off biters themselves. */
 const ARMING = new Set(['magazines before a fight', 'magazines for an attack', 'arming', 'arming after a respawn']);
+/** Trips that fetch armour or ammunition: pentapods on the way bar none of them. */
+const FETCHES = new Set([...ARMING, 'armour', 'armour before a trip', 'armour from the corpse', 'arms', 'gear', 'a spare gun and armour']);
 
 type Seen = Pos & { at: number };
 /** What makes open land unsafe. what: in words. */
@@ -92,6 +94,8 @@ export type TripOptions = {
   /** Those of them seen loaded in the last STANDS_MS. Without it no trip is held back by BEYOND_TILES. */
   fresh?: () => Promise<Pos[]>;
   nests?: () => (Pos & Partial<Pick<Nest, 'worm' | 'name'>>)[];
+  /** This agent died at that place lately (pentapod-way.ts). */
+  died?: (at: Pos) => boolean;
   /** Looks on the map at the nests by these ways before they refuse one: what is gone is then no longer among nests() (walk-nests.ts). */
   recheck?: (from: Pos, targets: Pos[]) => Promise<unknown>;
   /** Default LEASH_TILES; tests of other rules lift it. */
@@ -218,7 +222,7 @@ export class Trips {
     const hot = attacks.find((s) => near(s) <= ATTACK_TILES && !(me && dist(me, s) < dist(to, s) && near(s) >= dist(me, s) - AWAY));
     if (hot) return `not walked to ${at(to)}: an attack ${dist(hot, to) <= ATTACK_TILES ? `${Math.round(dist(hot, to))} tiles from it` : `${Math.round(near(hot))} tiles from the way there`}, at ${at(hot)}, ${Math.round((this.now() - hot.at) / 1000)} s ago`;
     if (!c || !me) return undefined;
-    const pentapods = pentapodWay(c, this.o.nests?.() ?? [], me, to);
+    const pentapods = FETCHES.has(this.here.getStore()?.kind ?? '') ? undefined : pentapodWay(c, this.o.nests?.() ?? [], me, to, { turrets, ...(this.o.died ? { died: this.o.died } : {}) });
     if (pentapods) return `not walked to ${at(to)}: ${pentapods}`;
     const out = beyondOnWay(me, to, turrets);
     if (out === undefined) return undefined;

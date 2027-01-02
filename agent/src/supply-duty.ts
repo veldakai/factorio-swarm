@@ -74,6 +74,8 @@ export type SupplyOptions = {
   lookMs?: number;
   /** The pack that science names as short. */
   short?: () => Promise<string | undefined>;
+  /** Every reading, as it was read: the Gleba watch goes by it (gleba-watch.ts). */
+  read?: (surface: string, rows: Omit<SupplyRow, 'store'>[]) => Promise<void>;
 };
 
 /** True: it ended within ms. It runs on otherwise. */
@@ -121,6 +123,7 @@ export function supplyDuty(o: SupplyOptions) {
     if (!(await o.board.claimFuel(o.agent, ['supply-watch'], WATCH_MS)).length) return;
     const surface = o.surface(), flows = await o.rows();
     if (!flows || surface !== o.surface()) { await o.board.claimFuel(o.agent, ['supply-watch'], 0); return; } // whoever can looks next
+    await o.read?.(surface, flows);
     const used = flows.filter((r) => r.used > 0);
     // told fuel stays looked at when nothing uses it any more: reactors that went out use no fuel
     const idle = (read(surface)?.said[POWER_FUEL]?.step ?? 0) > 0 && !used.some((r) => r.item === POWER_FUEL)

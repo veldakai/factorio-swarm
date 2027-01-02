@@ -6,16 +6,16 @@ short: before any work on pentapod eggs
 applies: starter-base-60, builder
 ---
 # Pentapod eggs (2.1.28)
-Read it with gleba-base.
+Read it with gleba-base. Eggs hatch after 15 min, so the seed and the sink come first.
 
 ## Seed and sink
 - Until a heating-tower stands (rocket 3), never hold or stop science, even if packs rot: there is no sink, kept eggs hatch. The holds and sink below need the tower.
-- Before burning eggs, put one seed egg aside. Never wire an inserter with an always-true condition (>= 0).
+- Before burning eggs, keep one seed egg in a fed breeder (an egg outside one hatches). Never wire an inserter with an always-true condition (>= 0).
 - Science takes eggs at 12 or more; above 20 a fast-inserter burns them in the heating-tower. Wire science's feed inserter to the egg cell's own feed chest (12 or more pentapod-egg there), and the sink inserter to the egg chest (more than 20).
 - Never remove a hold without naming what protects the seed: unheld, science eats it.
 - Never cap science or stop the egg consumer without that sink: the breeder's own eggs then age and hatch. The heating-tower burns even at full heat; a boiler only for used steam.
 - One biochamber and one egg restart everything: 1 pentapod-egg and 30 nutrients in the input slot (not the fuel slot), 60 water, gives 2. Never mine or recycle your last biochamber.
-- `check_freshness` before you carry or request an egg. `set_spoil_priority`: "fresh" on the inserters feeding the pack biochamber and any lab, "spoiled" on those feeding a heating-tower or taking spoilage out.
+- `check_freshness` before you carry or request an egg.
 - Make packs only while a ship requests them; else eggs go to the sink. Before a ship takes agricultural-science-pack, `check_freshness` the source chest: ship only above 70 %.
 - Breeder: no productivity modules, a fast-inserter for its nutrients. Two breeders hand each other an egg (long-handed-inserter both ways). Keep 2 egg chambers, each with an output inserter.
 - Keep 2 spare biochambers in a chest, and parts for one more (20 iron-plate, 5 electronic-circuit, 1 landfill, 5 nutrients): one egg becomes a new chamber at once. A recycler gives a spare's egg back 1 time in 4.
@@ -42,7 +42,8 @@ Not a big raft, not another planet's eggs (they spoil in 15 min on the way). Bio
 - A small raft gives 1 to 3 eggs, a normal one 9.
 - Only a small raft with no strafer or stomper within 100 tiles. A medium strafer reaches 28, a gun-turret 18: such a group needs tesla-turret (30, no resistance) or artillery.
 - rocket-launcher (range 36) from inside a ring of 3 to 4 gun-turret, shooting from about 34 tiles, took lone small rafts. Stand behind the turrets.
-- Plan the way there and home point by point, past no other nest. Turrets of the creep stay.
+- Before a raid: a biochamber, water and 30 nutrients ready at home.
+- Before leaving, have the way there and the way home point by point; no shortcut past another nest. Turrets of the creep stay.
 - The seed chamber burns nutrients too: its fuel requester empty, the seed is lost.
 
 ## Restart after a blackout
@@ -57,4 +58,4 @@ In this order, each step read before the next:
 ## Power and spoilage
 - Build step: feed the boiler from a requester-chest (10 rocket-fuel) by inserter, into the boiler only, so power lives when the chain stops.
 - Boiler or heating-tower fuel, first to last: eggs, spoilage, spare fruit and seeds, rocket-fuel. Eggs and spoilage go to the heating-tower.
-- Every feed chest and biochamber: one fast-inserter, `set_filter` spoilage, out to a provider chest. Input inserters: whitelist their item only. Never carry spoilage by hand: add the inserter.
+- Every biochamber and requester chest: one fast-inserter, `set_filter` spoilage, out to a provider chest. Input inserters: whitelist their item only. Never carry spoilage by hand: add the inserter.
