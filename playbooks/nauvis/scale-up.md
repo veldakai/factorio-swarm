@@ -1,6 +1,6 @@
 ---
 name: scale-up
-version: 1
+version: 2
 description: "Open when a rate is too low, on any planet: find what limits it, size the bigger build, and prove it holds for 10 minutes with nobody carrying."
 short: a rate is too low and production has to grow
 applies: builder
@@ -24,7 +24,7 @@ One brake at a time: read, trace, fix that, read again. Hand-work, upgrade, modu
 
 3. Change that one thing; `look_by_hand` must list nothing for it.
 4. Do other work, read the 10m rate again. Still short: back to step 2, the brake has moved.
-5. Widen only the brake. A bigger chest is no fix: `limit_chest` it. Never carry the same load twice: build the link.
+5. Widen only the brake. A bigger chest is no fix: `limit_chest` it.
 
 ## Size it
 Take seconds, yield and machines from `look_recipe`; count with `plan_rate` (when present), else the formula in automation. Base values, empty slots:
@@ -48,10 +48,10 @@ Belt lanes = items a minute / one lane: yellow 450, red 900, blue 1,350, turbo 1
 Take the first row that fits.
 | When | Do |
 | --- | --- |
+| the bottleneck recipe takes productivity | productivity modules first, then more machines or speed beacons: 4 tier-1 in assembling-machine-3 give 7 % less rate, 16 % more output per input, 975 kW |
 | better machine of the same size in stock (2 to 3: 1.67 x the rate) | `upgrade`, keep the row |
 | machine that does this recipe with built-in output can stand here | rebuild with it: more output from the same inputs |
-| input is the scarce thing and the recipe takes productivity | productivity modules, then add machines: 4 tier-1 in assembling-machine-3 give 7 % less rate, 16 % more output per input, 975 kW |
-| power spare, slots empty, 1.8 x is enough | speed modules: 4 tier-1 in assembling-machine-3 give 1.8 x, 1.1 MW |
+| no productivity for this recipe, power spare, slots empty, 1.8 x is enough | speed modules: 4 tier-1 in assembling-machine-3 give 1.8 x, 1.1 MW |
 | no room for machines, power spare | beacons (automation) |
 | short by more, or slots full | a second block beside the first, own input belts |
 
@@ -61,10 +61,10 @@ Raw supply first; machines added to a starved line add nothing.
 | --- | --- | --- |
 | ore | `build_mine` `dry_run` true; `look_patch_richness` | ore a minute covers the new use; the patch lasts hours |
 | fluids | `look_at` the pipe and the farthest machine | the right fluid reaches it |
-| power | add up the new draw, modules included; `look_at` machines on the network | none reads low power and the generators have that much idle; in doubt build power first |
+| power | add up the new draw, modules included; `look_at` machines on the network | no machine reads low power after building; no tool shows spare power, so in doubt add power first (`setup_power`) |
 | lanes | Size it | every lane has room |
 
-Build: `build_layout` when a layout fits, else `build_assemblers` (no fluids) or `robot_build`; then `set_recipe`.
+Build: `build_layout` when a layout fits, else `build_assemblers` (no fluids; AM1/AM2, 12 a row; more rows for more, `upgrade` for AM3). Otherwise `build_plan`, or `robot_build` in robot range. Then `set_recipe`.
 
 ## Done
 The 10m rate is at the target, `look_by_hand` lists nothing, nobody carried in those 10 minutes. Post in `chat`: item, rate before and after, what was the brake, the place.
