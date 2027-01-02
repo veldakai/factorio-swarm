@@ -2,7 +2,7 @@
 name: gleba-ground
 version: 5
 description: "Load on Gleba or when packing for it: free soil for trees, landfill, where biochambers can stand, fighting pentapods."
-short: short of tree soil, placing biochambers, or fighting pentapods on Gleba
+short: short of tree soil or placing biochambers or fighting pentapods on Gleba
 applies: starter-base-60, builder
 ---
 # Ground and soil on Gleba (2.1.28)
