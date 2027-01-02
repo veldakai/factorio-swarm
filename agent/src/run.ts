@@ -778,7 +778,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const falls = team_ ? fallDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: fallHandsOf(powerHands(hands) as unknown as Parameters<typeof fallHandsOf>[0], flows, conn.memory, researchPacks,
         storeSeen && (async (item, at) => { const v = await storeSeen(); return v && storeAt(v, item, [(await hands.self()).position, at]); })), failed: fallError }) : undefined;
       const glebaError = duty.failed('gleba watch');
-      const gleba = team_ && conn.memory ? glebaWatch({ agent: a.agent, board: team_, dir: team_.dir, game: gameId ?? '', surface: () => conn.memory!.surface, tick: conn.tick! }) : undefined;
+      const gleba = team_ && conn.memory ? glebaWatch({ agent: a.agent, board: team_, dir: team_.dir, game: gameId ?? '', surface: () => conn.memory!.surface, tick: conn.tick!,
+        breeder: () => ['built', 'placed', 'recipe', 'at'].some((kind) => conn.memory!.keys(kind).some((k) => { const v = conn.memory!.recall<{ name?: string; recipe?: string }>(kind, k, { tick: 0, wall: 0 })?.value; return v?.name === 'biochamber' && v.recipe === 'pentapod-egg'; })) }) : undefined;
       if (gleba) moves.push(gleba.moved);
       // a material whose store runs out is told to the team early (supply-duty.ts); look_production shows the same table
       const supplyError = duty.failed('material stores'), supplyTold = (e: unknown) => { supplyError(e); };

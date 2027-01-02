@@ -1439,10 +1439,9 @@ No model call and no look of its own (`agent/src/gleba-watch.ts`): it goes by th
 | Fall, against the last look without one | Level |
 | --- | --- |
 | pentapod-egg made | 0 |
-| agricultural-science-pack made | 0 |
 | nutrients used | under a quarter |
 
-Once per fall: again only after all three recovered and one fell again.
+Once per fall of each row: again only after that row recovered and fell again. At the first look after a start, no eggs made is a job too when a remembered biochamber has the egg recipe. Packs are no sign: they stop whenever no ship asks.
 
 A way on Gleba past pentapods (on screen or a known raft): `walk_to` warns, and goes with `accept_danger` true; a coded trip does not go. Only with neither armour nor ammunition, or past a group the agent died at in the last hour. Never on the way home (behind the loaded turrets), away from the group, or on a trip for armour or ammunition.
 
