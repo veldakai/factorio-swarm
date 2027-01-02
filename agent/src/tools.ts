@@ -1576,10 +1576,32 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
   },
 }, ['inventory', 'around', 'at']);
 
+/** Dry runs of long_belt that were refused, of each agent (by its looks), in memory only. */
+const refusedLong = new WeakMap<object, { ends: number[]; join: boolean; kind: string; reason: string; next?: string; times: number; at: number }>();
+/** Ends this near, both, make a call nearly the same; for this long the land is taken not to have changed. */
+const SAME_TILES = 10, SAME_MS = 3 * 60_000;
+const endsOf = (i: Record<string, unknown>) => ['from_x', 'from_y', 'to_x', 'to_y'].map((n) => Math.floor(i[n] as number));
+const nearEnds = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!) <= SAME_TILES && Math.hypot(a[2]! - b[2]!, a[3]! - b[3]!) <= SAME_TILES;
+/** A third dry run like two refused ones gets their answer again, without a search. One that takes up a tile the answer named is looked at. */
+function askedBefore(agent: object, i: Record<string, unknown>): ToolResult | undefined {
+  const last = refusedLong.get(agent), ends = endsOf(i);
+  if (i.dry_run !== true || !last || last.times < 2 || Date.now() - last.at > SAME_MS || last.join !== (i.join === true) || !nearEnds(last.ends, ends)) return undefined;
+  const named = `${last.reason} ${last.next ?? ''}`, taken = (x: number, y: number) => new RegExp(`_x ${x},? [a-z]+_y ${y}(?!\\d)|(?<![-\\d])${x},${y}(?!\\d)`).test(named);
+  if (ends.some((v, n) => v !== last.ends[n]) && ((ends[0] !== last.ends[0] || ends[1] !== last.ends[1]) && taken(ends[0]!, ends[1]!) || (ends[2] !== last.ends[2] || ends[3] !== last.ends[3]) && taken(ends[2]!, ends[3]!))) return undefined;
+  return { ok: false, reason: `you asked this before: ${last.reason}`, ...(last.next ? { next: last.next } : {}), dry_run: true } as ToolResult;
+}
+function noteRefusal(agent: object, i: Record<string, unknown>, r: { ok: boolean; reason?: string; next?: string }): void {
+  if (r.ok) { refusedLong.delete(agent); return; }
+  if (i.dry_run !== true || !r.reason || /could not look|no character|error:/.test(r.reason)) return;
+  const last = refusedLong.get(agent), ends = endsOf(i), kind = r.reason.replace(/[-\d.,]+/g, '#').slice(0, 40), now = Date.now();
+  const again = !!last && now - last.at <= SAME_MS && last.kind === kind && last.join === (i.join === true) && nearEnds(last.ends, ends);
+  refusedLong.set(agent, { ends, join: i.join === true, kind, reason: r.reason, ...(r.next ? { next: r.next } : {}), times: again ? last.times + 1 : 1, at: now });
+}
+
 /** The long_belt tool: a belt over a long way, laid in legs. */
 export const longBeltTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'long_belt',
-  description: `Lay one belt 100 to ${LONG_MAX} tiles (ore or coal from a far field), items travelling from the first tile to the last, over charted land, round water, cliffs, buildings, ore and the nests you or the team have seen (64 tiles off, less only when nothing else goes: keeps_off_nests says how far), under rivers and belts of up to 4 tiles. Shorter: route_belt. No part or end within ${SPAWNER_TILES} tiles of a nest, or within a worm's range plus ${WORM_MARGIN} (small worm 35, big 48); both ends free (a belt ending just before the first tile feeds it). Steps: (1) dry_run true from anywhere: tiles, needs, missing, next_tile; (2) carry belts and underground belts, all or part, to near next_tile (drive_to); (3) dry_run false: lays for up to ${LONG_SECONDS / 60} minutes; (4) repeat the very same ends until finished (any agent may continue; on a finished belt it checks and mends gaps). Laying needs half health, a gun and ${LEAST_MAGAZINES} magazines (${MEND_MAGAZINES} to mend a belt reported broken); it backs off from enemies. join true lets the last tile feed the standing belt it faces. Two agents share a way as two runs: the first ends on a middle tile with join true and end_direction towards the next tile, the second begins on that tile. Returns finished, parts_left, reached, missing, next.`,
+  description: `Lay one belt 100 to ${LONG_MAX} tiles (ore or coal from a far field), items travelling from the first tile to the last, over charted land, round water, cliffs, buildings, ore and the nests you or the team have seen (64 tiles off, less only when nothing else goes: keeps_off_nests says how far), under rivers and belts of up to 4 tiles. With no straight-enough way, a dry run answers with the calls that lead round, or with the water to landfill and the nest that blocks: follow that, do not try other ends by guess. Shorter: route_belt. No part or end within ${SPAWNER_TILES} tiles of a nest, or within a worm's range plus ${WORM_MARGIN} (small worm 35, big 48); both ends free (a belt ending just before the first tile feeds it). Steps: (1) dry_run true from anywhere: tiles, needs, missing, next_tile; (2) carry belts and underground belts, all or part, to near next_tile (drive_to); (3) dry_run false: lays for up to ${LONG_SECONDS / 60} minutes; (4) repeat the very same ends until finished (any agent may continue; on a finished belt it checks and mends gaps). Laying needs half health, a gun and ${LEAST_MAGAZINES} magazines (${MEND_MAGAZINES} to mend a belt reported broken); it backs off from enemies. join true lets the last tile feed the standing belt it faces. Two agents share a way as two runs: the first ends on a middle tile with join true and end_direction towards the next tile, the second begins on that tile. Returns finished, parts_left, reached, missing, next.`,
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first belt tile, where the items get on.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
     to_x: { type: 'number', description: 'World x of the last belt tile.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
@@ -1598,6 +1620,8 @@ export const longBeltTool = (interrupted?: () => Promise<boolean>): Tool => chan
       return users.reason;
     } : undefined;
     const from = { x: Math.floor(i.from_x as number), y: Math.floor(i.from_y as number) }, to = { x: Math.floor(i.to_x as number), y: Math.floor(i.to_y as number) }, dry = i.dry_run === true, memory = h.looks.memory as Memory;
+    const before = askedBefore(h.looks.memory, i);
+    if (before) return before;
     const way = await takeWay(memory, from, to, dry);
     if (way.by && !dry) return { ok: false, reason: `${way.by} is laying this belt now: nothing was done. Do other work, or lay another stretch of it as a run of its own (dry_run says how)`, laid_by: way.by };
     let whole = false;
@@ -1606,6 +1630,7 @@ export const longBeltTool = (interrupted?: () => Promise<boolean>): Tool => chan
       defend: (target, maxSeconds) => fight(powerHands(h) as unknown as FightHands, { target, maxSeconds, leash: 40, ...(ctx?.signal ? { signal: ctx.signal } : {}) }),
       ...(i.end_direction === 'any' ? {} : { endDirection: i.end_direction as (typeof DIRS)[number] }), ...ctx,
     }).then((x) => { whole = x.ok && x.through; return x; }).finally(() => way.end(whole));
+    noteRefusal(h.looks.memory, i, r);
     if (!dry && r.line?.length) {
       try { // every tile of it is known to be ours; what the model reads of them is one line (known.ts)
         const clock = { tick: (await h.self()).tick, wall: Date.now() }, name = nameOf({ from, to });

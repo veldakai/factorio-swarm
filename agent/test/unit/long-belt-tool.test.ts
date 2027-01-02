@@ -164,3 +164,18 @@ test('a long belt is one line of what the model reads as known; the machines kee
   assert.equal(lines.filter((l) => /stone-furnace/.test(l)).length, 5, lines.join('\n'));
   assert.deepEqual(lines.filter((l) => /belt/.test(l)), ['- long belt 0,0 to 499,0: 500 parts of it stood when you laid or checked it with long_belt (1 tiles away)']);
 });
+
+test('the third dry run like two refused ones gets their answer again without a search; a real call and another end are looked at', async () => {
+  const { h } = land(0);
+  let looks = 0;
+  const map = h.looks.map;
+  h.looks.map = async (a: any) => { looks++; return map(a); };
+  const ask = (more: object) => run(h, { dry_run: true, to_x: 2000, ...more }); // too far: refused
+  const first = await ask({}), second = await ask({ to_x: 2003 });
+  assert.ok(!first.ok && !second.ok && !/you asked this before/.test(second.reason));
+  const third = await ask({ to_x: 2005 });
+  assert.equal(third.reason, `you asked this before: ${second.reason}`);
+  assert.ok(!/you asked this before/.test((await ask({ to_x: 2500 })).reason));
+  assert.ok(!/you asked this before/.test((await ask({ to_x: 2005, dry_run: false })).reason));
+  assert.equal(looks, 0);
+});

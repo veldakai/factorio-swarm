@@ -434,10 +434,9 @@ test('no way, as the caller reads it: how far a belt gets and what is in the way
   box(w.l.ground, 940, -200, 960, 399);
   w.st.beyond = 1; // sea all round
   const r = await w.lay({ dryRun: true });
-  assert.ok(!r.ok && /^no way for a belt from 0,0 to 1000,180\. A belt gets as far as 939,\d+ \(\d+ tiles\), \d+ tiles short of the end; in the way there, on the straight line: things that stand there from 940,/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+  assert.ok(!r.ok && /^no land way from 0,0 to 1000,180 on the charted land\. Narrowest barrier: 21 tiles from 940,\d+ to 960,\d+ \(things that stand there\)\. Other ends on this side do not help: landfill, clear the nest, or take a train\. A belt gets as far as 939,\d+ \(\d+ tiles\), \d+ tiles short of the end$/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
   assert.ok(r.part!.tiles! > 900);
   assert.equal(r.next, undefined, 'a belt to there would end nowhere');
-  assert.match(r.reason, /No call to there is given/);
 });
 
 test('no way: the call to the tile it gets to only when that lies within 10 tiles of the end', async () => {
@@ -488,7 +487,7 @@ test('water too wide to dive under: how many tiles of landfill, said to pass onl
   box(w.l.ground, 500, -200, 508, 399);
   w.st.beyond = 1;
   const r = await w.lay({ dryRun: true });
-  assert.ok(!r.ok && /more than the 4 an underground-belt hides.*Landfill on those 9 water tiles lets the belt pass/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+  assert.ok(!r.ok && /Narrowest water to cross: 9 tiles from 500,(\d+) to 508,\1; landfill on 9 water tiles lets the belt pass/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
 });
 
 test('a belt stands on the last tile: the call that ends before it with join, from behind', async () => {
@@ -533,12 +532,68 @@ test('a taken end behind a wall: no tile two off with a taken tile between is na
     const out = d === 1 ? 1 : d + 5; // thicker than an underground pair passes under
     for (let y = -out; y <= out; y++) for (let x = -out; x <= out; x++) if (Math.max(Math.abs(x), Math.abs(y)) >= d) mark(w.l.ground, P(B.x + x, B.y + y), TAKEN);
     w.st.on = [{ name: 'stone-furnace', ...B }];
-    const r = await w.lay({ dryRun: true });
+    const r = await w.lay({ dryRun: false });
     assert.ok(!r.ok);
-    return r.next;
+    return r;
   };
-  assert.equal(await ring(1), 'choose an end tile farther off: no tile within 2 of it is free with nothing between');
-  assert.equal(await ring(3), 'choose an end tile farther off: no way to the 6 nearest of 24 free tiles within 2 of it with nothing between (no more were tried)');
+  for (const [d, off] of [[1, 2], [3, 1]] as const) {
+    const r = await ring(d);
+    assert.match(r.reason, new RegExp(`^the last tile 1000,180 is taken: stone-furnace at 1000,180 stands there\\. The nearest free land is \\d+,\\d+, ${off} tiles? off$`));
+    assert.match(r.next!, /^a dry run with to_x \d+, to_y \d+ tells the way from there/);
+  }
+});
+
+// ----- one dry run answers with a way, or with what a way would cost -----
+
+/** Open land but for what is drawn: A at 0,0, B at 1000,180. */
+function plain(draw: (g: Ground) => void) {
+  const w = world();
+  w.l.ground = groundOf(-700, -700, 2400, 1700);
+  w.l.nests.length = 0;
+  w.st.beyond = 0;
+  draw(w.l.ground);
+  return w;
+}
+/** The calls an answer gives. */
+const callsOf = (next: string) => [...next.matchAll(/from_x (-?\d+) from_y (-?\d+) to_x (-?\d+) to_y (-?\d+)(?: end_direction (\w+))?/g)].map((m) => ({ from: P(Number(m[1]), Number(m[2])), to: P(Number(m[3]), Number(m[4])), ...(m[5] ? { endDirection: m[5] as Dir } : {}) }));
+
+test('a lake to walk round, farther off than the strips: the dry run gives the calls, and each of them has a way', async () => {
+  const w = plain((g) => box(g, 300, -700, 340, 520));
+  const r = await w.lay({ dryRun: true });
+  assert.ok(r.ok && /^No way within 288 tiles of the straight line, but one over the land known: \d+ tiles, \d+ transport-belt.*To build, lay it as \d+ calls/.test(r.next!), JSON.stringify({ ...r, line: 0 }));
+  assert.ok(r.tiles! > 1500 && r.needs!['transport-belt']! > 1500);
+  const calls = callsOf(r.next!);
+  assert.ok(calls.length >= 2, r.next);
+  assert.deepEqual([calls[0]!.from, calls.at(-1)!.to], [A, B]);
+  for (const [i, c] of calls.entries()) {
+    const next = calls[i + 1];
+    if (next) assert.equal(Math.abs(c.to.x - next.from.x) + Math.abs(c.to.y - next.from.y), 1, 'a piece ends beside the next one');
+    const one = await w.lay({ dryRun: true, ...c });
+    assert.ok(one.ok, `${i}: ${JSON.stringify({ ...one, line: 0 })}`);
+  }
+  assert.equal(w.st.places, 0);
+});
+
+test('a nest in the only gap: no land way, said once, with the nest and how far it is', async () => {
+  const w = plain((g) => { box(g, 500, -700, 520, 60); box(g, 500, 121, 520, 999); });
+  w.l.nests.push(P(510, 90));
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok && /no land way from 0,0 to 1000,180 on the charted land\..*The nest at 510,90, 51\d tiles from the first tile, blocks: without it a way passes \d+ tiles from it/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+  assert.equal(r.reason.match(/no land way/g)!.length, 1);
+});
+
+test('an island: no land way, and the landfill of the narrowest water', async () => {
+  const w = plain((g) => { box(g, 900, 80, 1100, 280); for (let x = 950; x <= 1050; x++) for (let y = 130; y <= 230; y++) g.cells[(y - g.y) * g.w + x - g.x] = 0; });
+  const r = await w.lay({ dryRun: true });
+  assert.ok(!r.ok && /no land way .*Narrowest (water to cross|barrier): 50 tiles from/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+});
+
+test('an end in the middle of a lake: one dry run goes on to the nearest free land and plans to it', async () => {
+  const w = plain((g) => box(g, 970, 150, 1030, 210));
+  w.st.wet = 'deepwater';
+  const r = await w.lay({ dryRun: true });
+  assert.ok(r.ok && /The nearest free land is \d+,\d+, 31 tiles off; this is the plan to there: call long_belt with from_x 0 from_y 0 to_x \d+ to_y \d+$/.test(r.next!), JSON.stringify({ ...r, line: 0 }));
+  assert.ok(r.tiles! > 900);
 });
 
 test('a line of somebody else beside the way, fed by nothing, is not taken in, 1 tile or 10 tiles off; it is told', () => {
