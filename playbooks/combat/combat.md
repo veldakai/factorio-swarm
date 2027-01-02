@@ -1,6 +1,6 @@
 ---
 name: combat
-version: 10
+version: 11
 description: Load when you hold the combat role or are to clear a biter nest (the border, tank_nest, clear_nest, artillery).
 short: you hold the combat role or must clear a nest
 applies: starter-base-60, builder
@@ -12,18 +12,23 @@ The combat role ends the nests in and beside the pollution cloud. `look_threats`
 - laser-turret and construction robots: `laser_strike` (playbook defence); no tank attack starts.
 - before: code picks a nest and starts `tank_nest`; get the kit. Small biters only: `clear_nest`.
 
-Pentapods: no lasers; `clear_nest` only plans small egg rafts; else artillery (playbook gleba-ground). Alone on the map you still do your other work.
+Pentapods: `clear_nest` only plans small egg rafts; else artillery (playbook gleba-ground). Alone, still do other work.
 
-## What they resist
-| Target | What gets through of each hit | So use |
-|-|-|-|
-| big / behemoth biter | each hit -8 / -12 bullet, then 90 % (behemoth also blast) | lasers, or piercing and better |
-| biter and spitter nest | fire -3, then 40 %; bullets -2, then 85 %; blast -5 | lasers or piercing, no flame |
-| medium worm | laser 80 %; fire 50 %; blast 85 %; bullets -5 | lasers, piercing; no flame |
-| big worm | laser 50 %; fire -3, then 30 %; blast 70 %; bullets -10 | twice the lasers, or artillery; no flame |
-| behemoth worm | laser 20 %; fire, blast, bullets as big | artillery, not lasers |
+## Weapon by enemy
+Damage = base x (1 + bonus): read the damage research done. A hit loses the flat part, then the percent.
+| Enemy | Use | Never | Range to keep |
+|-|-|-|-|
+| biter, spitter | lasers; piercing, uranium; flame | firearm-magazine on big, behemoth | spitters 13-16 |
+| biter, spitter nest | lasers, uranium | flame | |
+| small, medium worm | lasers, piercing, rockets | flame on medium | they reach 25, 30 |
+| big, behemoth worm | artillery; big also twice the lasers | flame; lasers on behemoth (20 %) | reach 38, 48; rocket 36 |
+| wriggler | any gun, flame, poison-capsule | | melee |
+| strafer | rocket-launcher, rocket-turret, tesla | gun-turret alone | reach 25/28/31: gun-turret 18, laser 24 |
+| stomper (3500/8000/15000 health) | rockets from behind turrets; tesla, uranium | lasers (20 %) | rocket-turret blind inside 15 |
+| egg raft | artillery, rockets, lasers, tesla | flame | |
+| demolisher (head only) | `kill_demolisher`, railgun | fire, lasers | heals 2400+ a second |
 
-No biter, nest or worm above cuts electric or poison damage.
+Asteroids: ship-flight.
 
 ## The border (standing duty once artillery, laser-turret and construction robots are researched)
 Goal: no nest in the pollution cloud nor within 100 tiles of its edge, so that no attack comes and nobody is called away. Act
