@@ -3806,9 +3806,11 @@
         {
           "id": "plan-rate",
           "title": "plan_rate tool: what N a minute of an item takes",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-02",
-          "note": "plan_rate tool: machine counts for N a minute"
+          "note": "plan_rate tool: machine counts for N a minute",
+          "loadable": true,
+          "loadableAt": "64eb2384fc8f55c8aba55b9cc3438e374a20a3a1"
         },
         {
           "id": "science-layouts",
@@ -3818,6 +3820,13 @@
           "note": "input notes, stone warning, surplus substations",
           "loadable": true,
           "loadableAt": "5da4a74d0bf5efcfbf2f876ca3b588fa6eb47f88"
+        },
+        {
+          "id": "power-guidelines",
+          "title": "per-planet and ship power guidelines",
+          "state": "doing",
+          "changed": "2027-01-02",
+          "note": "per-planet and ship power sections in playbooks"
         }
       ]
     },

@@ -2639,3 +2639,4 @@
 {"at":"2027-01-02T10:13:38.558Z","item":"plan-rate","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"plan_rate tool: machine counts for N a minute"}
 {"at":"2027-01-02T10:13:48.551Z","item":"science-layouts","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"three science layouts"}
 {"at":"2027-01-02T10:21:56.637Z","item":"science-layouts","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"input notes, stone warning, surplus substations"}
+{"at":"2027-01-02T11:07:17.564Z","item":"power-guidelines","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"per-planet and ship power sections in playbooks"}
