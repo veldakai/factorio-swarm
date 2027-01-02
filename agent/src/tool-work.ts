@@ -14,7 +14,7 @@ export const WORK_TOOLS: ReadonlySet<string> = new Set([
 ]);
 /** Looks, windows, a stack taken into the hand, waiting and talk. walk_to: only its first end at a place of the order counts (order-pace.ts). */
 export const LOOK_TOOLS: ReadonlySet<string> = new Set([
-  'glance', 'look_inventory', 'look_around', 'look_at', 'check_freshness', 'look_map', 'find_on_map', 'area_status', 'look_soil', 'look_patch_richness', 'look_crafting', 'look_research', 'look_recipe', 'look_technologies', 'look_production', 'look_shore', 'look_threats', 'look_by_hand', 'ship_status', 'gap_report', 'look_robots', 'open_playbook',
+  'glance', 'look_inventory', 'look_around', 'look_at', 'check_freshness', 'look_map', 'find_on_map', 'area_status', 'look_soil', 'look_patch_richness', 'look_crafting', 'look_research', 'look_recipe', 'plan_rate', 'look_technologies', 'look_production', 'look_shore', 'look_threats', 'look_by_hand', 'ship_status', 'gap_report', 'look_robots', 'open_playbook',
   'bag_request', 'open_map', 'close_map', 'close_gui', 'open_entity', 'read_opened', 'pick_item', 'walk_to', 'wait_until', 'finish_task', 'chat',
   'board_list', 'board_claim_task', 'board_claim_area', 'board_release', 'board_done', 'board_request', 'board_request_met', 'board_share', 'board_plan', 'board_plan_edit', 'board_plan_remove', 'board_message',
 ]);

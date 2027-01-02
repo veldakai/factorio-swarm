@@ -6,8 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { BIN, ROOT, RUNTIME, ensureDataDir } from './paths.ts';
 
 export interface Product { name: string; amount: number; fluid?: boolean }
-export interface Recipe { name: string; categories: string[]; time: number; ingredients: Product[]; results: Product[]; mainProduct?: string }
-export interface Machine { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[]; moduleSlots: number }
+export interface Recipe { name: string; categories: string[]; time: number; ingredients: Product[]; results: Product[]; mainProduct?: string; /** Productivity modules may be used (allow_productivity). */ productive?: true }
+export interface Machine { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[]; moduleSlots: number; /** Productivity the machine has by itself (foundry and the like). */ baseProductivity?: number; /** Module effects it takes. */ effects?: string[] }
 export interface Drill { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[]; fluidInput: boolean }
 export interface Resource { name: string; category: string; time: number; results: Product[]; fluid?: Product; infinite: boolean }
 export interface Tech { name: string; count: number | null; time: number; packs: [string, number][]; prerequisites: string[]; trigger: boolean; /** The items its recipes make, when a player can use them as they are (GameData.tiers). */ gives?: string[] }
@@ -42,6 +42,8 @@ export interface GameData {
   /** By item name. */
   tiers: Record<string, Tier>;
   power: Power;
+  /** Module effects as fractions, at normal quality. */
+  modules: Record<string, { speed?: number; productivity?: number }>;
 }
 
 type Raw = Record<string, any>;
@@ -117,6 +119,7 @@ export function reduce(raw: Raw, version: string): GameData {
     const categories = [...new Set<string>([...(r.category ? [r.category] : arr(r.categories).length ? [] : ['crafting']), ...arr(r.categories)])];
     const rec: Recipe = { name: r.name, categories, time: r.energy_required ?? 0.5, ingredients: products(r.ingredients), results: products(r.results) };
     if (r.main_product) rec.mainProduct = r.main_product;
+    if (r.allow_productivity) rec.productive = true;
     recipes[r.name] = rec;
   }
   const machines: Record<string, Machine> = {};
@@ -124,6 +127,9 @@ export function reduce(raw: Raw, version: string): GameData {
     for (const m of Object.values<Raw>(raw[type] ?? {})) {
       if (!arr(m.crafting_categories).length) continue;
       machines[m.name] = { name: m.name, speed: m.crafting_speed ?? 1, categories: [...m.crafting_categories], watts: energy(m.energy_usage), moduleSlots: m.module_slots ?? 0, ...source(m.energy_source) };
+      const base = m.effect_receiver?.base_effect?.productivity;
+      if (base) machines[m.name]!.baseProductivity = base;
+      if (arr(m.allowed_effects).length) machines[m.name]!.effects = [...m.allowed_effects];
     }
   }
   const drills: Record<string, Drill> = {};
@@ -184,7 +190,12 @@ export function reduce(raw: Raw, version: string): GameData {
     boiler: { name: 'boiler', watts: boilerW, steamPerSecond: boilerW / joulesPerSteam, ...source(boiler.energy_source), effectivity: boiler.energy_source?.effectivity ?? 1 },
     pump: { name: 'offshore-pump', perSecond: pump.pumping_speed * 60 },
   };
-  return { version, recipes: sortKeys(recipes), machines: sortKeys(machines), drills: sortKeys(drills), resources: sortKeys(resources), fuels: sortKeys(fuels), burnt: sortKeys(burnt), belts: sortKeys(belts), labs: sortKeys(labs), techs: sortKeys(techs), tiers: sortKeys(tiers), power };
+  const modules: GameData['modules'] = {};
+  for (const m of Object.values<Raw>(raw.module ?? {})) {
+    const { speed, productivity } = m.effect ?? {};
+    modules[m.name] = { ...(speed ? { speed } : {}), ...(productivity ? { productivity } : {}) };
+  }
+  return { version, modules: sortKeys(modules), recipes: sortKeys(recipes), machines: sortKeys(machines), drills: sortKeys(drills), resources: sortKeys(resources), fuels: sortKeys(fuels), burnt: sortKeys(burnt), belts: sortKeys(belts), labs: sortKeys(labs), techs: sortKeys(techs), tiers: sortKeys(tiers), power };
 }
 
 export const DATA_FILE = path.join(ROOT, 'data/gamedata.json');

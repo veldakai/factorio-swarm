@@ -131,6 +131,7 @@ import { reaching, wormText } from '../../rig/src/danger.ts';
 import { noteWorms } from '../../rig/src/refuge.ts';
 import { standsOn } from './stand-on.ts';
 import { REPEATS } from './refusals.ts';
+import { planRateTool } from './plan-rate.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
@@ -791,7 +792,7 @@ export const lookResearch: Tool = {
 };
 
 /** Self-recycling and unbarrelling give an item back and are no way to make it; scrap-recycling is where Fulgora's things come from. */
-const givesBack = (name: string): boolean => (name.endsWith('-recycling') && name !== 'scrap-recycling') || /^empty-.+-barrel$/.test(name);
+export const givesBack = (name: string): boolean => (name.endsWith('-recycling') && name !== 'scrap-recycling') || /^empty-.+-barrel$/.test(name);
 
 /** The character's own categories: advanced-crafting is for machines only. */
 export const BY_HAND: ReadonlySet<string> = new Set(['crafting', 'hand-crafting']);
@@ -2994,7 +2995,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const repairTool = fromSafeSide(plainRepair());
   zeroWhenMissing(wireTool.input_schema.properties.logistic!); // required by the schema, a call without it is one with false
   return new ToolRegistry().add(...[
-    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, findOnMap, areaStatusTool(), lookSoil, lookPatchRichness, lookCrafting, lookResearch, lookRecipe,
+    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, findOnMap, areaStatusTool(), lookSoil, lookPatchRichness, lookCrafting, lookResearch, lookRecipe, planRateTool(),
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(robotsReach(walkingFirst(rotate, REACH_WHYS)), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(robotsReach(pickUpEntity), { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildLayoutTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(checkFreshnessTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setSpoilPriorityTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(wireTool, REACH_WHYS)), keepingOtherLooks(trainTool), robotsTool(),
     walkingFirst(openEntity, REACH_WHYS, WALK_FIRST_MAX_TILES, true), readOpened, rememberingFed(freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), rememberingFed(freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover')), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
