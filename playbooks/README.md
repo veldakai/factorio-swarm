@@ -9,7 +9,7 @@ moving a file changes nothing else. This README is not a playbook.
 | Folder | Holds | Playbooks |
 | --- | --- | --- |
 | `early/` | The burner and first electric stages | burner-city, burner-power, electric-start |
-| `nauvis/` | Building and running the base at home | automation, build-standards, mall, nauvis-metal, oil-and-blue-science, robots, science-line, smelting-array, uranium |
+| `nauvis/` | Building and running the base at home | automation, build-standards, mall, nauvis-metal, oil-and-blue-science, robots, scale-up, science-line, smelting-array, uranium |
 | `combat/` | Fighting and defence | combat, defence |
 | `vulcanus/` | Vulcanus | vulcanus-base |
 | `fulgora/` | Fulgora | fulgora-base |
