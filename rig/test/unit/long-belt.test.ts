@@ -770,7 +770,7 @@ test('the standing run is named, what blocks is measured from its end, and landf
   w.l.nests.push(P(510, 90));
   for (let x = 0; x <= 200; x++) w.at.set(key(P(x, 0)), { ...P(x, 0), d: 'east', kind: 0, name: 'transport-belt' });
   const r = await w.lay({ dryRun: true });
-  assert.ok(!r.ok && /^The run from 0,0 stands 201 belts to 200,0\. no land way/.test(r.reason) && !/landfill on \d+ water tiles lets|train/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
+  assert.ok(!r.ok && /^The run from 0,0 stands 201 belts to 200,0\. no land way from the run's end 200,0 to 1000,180/.test(r.reason) && !/landfill on \d+ water tiles lets|train/.test(r.reason), JSON.stringify({ ...r, line: 0 }));
   const far = Number(r.reason.match(/(\d+) tiles from the run's end, blocks/)?.[1]);
   assert.ok(far > 300 && far < 340, r.reason);
 });
@@ -781,4 +781,11 @@ test('a search that runs out of time says so, and nothing about the land', async
   t.mock.method(performance, 'now', () => (now += 6000));
   const r = await w.lay({ dryRun: true });
   assert.ok(!r.ok && /planning time \(20 s\) ran out.*whether there is a way is not known/.test(r.reason) && !/no land way|landfill/.test(r.reason) && !r.seen, JSON.stringify({ ...r, line: 0 }));
+});
+
+test('a belt that already stands on a long way round is said to stand: no calls to lay it', async () => {
+  const w = plain((g) => box(g, 300, -700, 340, 520));
+  for (const c of callsOf((await w.lay({ dryRun: true })).next!)) assert.ok((await w.lay(c)).ok);
+  const r = await w.lay({ dryRun: true });
+  assert.ok(r.ok && r.through && r.left === 0 && !r.next, JSON.stringify({ ...r, line: 0 }));
 });

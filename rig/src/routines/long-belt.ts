@@ -718,6 +718,11 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
         if (wide) for (const t of avoid.values()) if (!wide.belts.at.has(key(t))) mark(wide.ground, t, TAKEN);
         if (wide) sum.seen = { box: boxAround([A, B], WIDE), print: printOf(l.ok ? l.land : wide, laid, known) };
         const round = wide && await planned(planSteps(ask, wide));
+        if (round?.ok && !round.parts.length) { // it stands, on a way that leaves the strips
+          Object.assign(sum, { tiles: lengthOf(round.line), stand: round.line.length, left: 0, line: round.line, through: true, needs: {}, missing: {} });
+          delete sum.next_tile;
+          return { ok: true, ...summary() };
+        }
         if (round?.ok) {
           const calls = await checked(ask, wide!, round.line, planned);
           if (calls) {
@@ -737,7 +742,7 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
         spent = 0;
         const lift = await liftSaid(ask, wide ?? all, stood, planned);
         if (lift) return fail(`${head}no way past the loose belts that stand. With ${lift.tiles.length} of them lifted a way was planned: ${lift.length} tiles. Nothing feeds them and no machine drops on them; look that nothing takes from them: ${lift.tiles.join(' ')}`,
-          `lift the belts at ${lift.tiles.join(' ')} (pick_up_entity or robot_remove), then call long_belt with from_x ${A.x} from_y ${A.y} to_x ${B.x} to_y ${B.y} again`);
+          `lift the belts at ${lift.tiles.join(' ')} (pick_up_entity or robot_remove); then a dry run with from_x ${A.x} from_y ${A.y} to_x ${B.x} to_y ${B.y} tells how to lay it`);
         if (late) return unknown();
         late = false;
         const off = await planned(offSteps(ask, land!)), gets = p.gets ?? far.at;
@@ -751,7 +756,7 @@ export async function layLongBelt(h: LongHands, o: LongOptions): Promise<LongRes
         const crossing = wide && !off ? await crossingSaid(h, ask, wide, stood, planned) : undefined;
         if (off) return fail(`${head}${p.reason}: the land at ${off.x},${off.y} is not on the map yet. Go there first (drive_to or walk_to), then call again${gets && sum.part ? `. A belt over the land known gets as far as ${key(gets)}` : ''}`);
         const got = sum.part ? `. A belt gets as far as ${key(gets!)}${sum.part.tiles ? ` (${sum.part.tiles} tiles)` : ''}, ${Math.round(dist(gets!, B))} tiles short of the end` : '';
-        if (crossing) return fail(`${head}no land way from ${key(A)} to ${key(B)} on the charted land. ${crossing}${got}`, nearer);
+        if (crossing) return fail(`${head}no land way from ${stood ? `the run's end ${key(stood.at(-1)!)}` : key(A)} to ${key(B)} on the charted land. ${crossing}${got}`, nearer);
         return fail(head + (sum.part ? `${p.reason}${got}; ${await stopsIt(h, ask, land!, gets!, B, planned)}${nearer ? '' : '. No call to there is given: that belt would end nowhere. Choose another end, or a way round, or clear what is in the way'}` : p.reason), nearer);
       }
       plan = p;
@@ -1009,19 +1014,26 @@ async function liftSaid(ask: LongAsk, land: LongLand, stood: Piece[] | undefined
     const r = await planned(planSteps(ask, { ...land, ground, belts: { at, drops: land.belts.drops } }));
     return r?.ok ? r : undefined;
   };
-  const all = [...new Set(lines.flat())];
-  if (!all.length) return undefined;
-  const free = await without(all);
-  if (!free) return undefined;
-  const used = new Set(free.parts.map((e) => key(tileOf(e))));
-  const few = all.filter((k) => used.has(k));
-  for (const k of [...few]) { const pair = land.belts.at.get(k)!.pair; if (pair && all.includes(pair) && !few.includes(pair)) few.push(pair); }
-  for (const tiles of [few, [...new Set(lines.filter((l) => l.some((k) => used.has(k))).flat())]]) {
-    const r = tiles.length && tiles.length <= MOST_LIFTED ? await without(tiles) : undefined;
-    if (r) return { tiles, length: lengthOf(r.line) };
+  // those near where the run ends first: a far stretch of belt is more likely something that is still wanted
+  const end: Pos = stood?.at(-1) ?? tileOf(ask.from);
+  let tried = 0;
+  for (const near of [...LIFT_NEAR, Infinity]) {
+    const those = lines.filter((l) => l.some((k) => dist(land.belts.at.get(k)!, end) <= near)), all = [...new Set(those.flat())];
+    if (all.length === tried) continue;
+    tried = all.length;
+    const free = await without(all);
+    if (!free) continue;
+    const used = new Set(free.parts.map((e) => key(tileOf(e))));
+    const few = all.filter((k) => used.has(k));
+    for (const k of [...few]) { const pair = land.belts.at.get(k)!.pair; if (pair && all.includes(pair) && !few.includes(pair)) few.push(pair); }
+    for (const tiles of [few, [...new Set(those.filter((l) => l.some((k) => used.has(k))).flat())]]) {
+      const r = tiles.length && tiles.length <= MOST_LIFTED ? await without(tiles) : undefined;
+      if (r) return { tiles, length: lengthOf(r.line) };
+    }
   }
   return undefined;
 }
+const LIFT_NEAR = [20, 60];
 /** More belts than this are a line, not something left lying. */
 const MOST_LIFTED = 60;
 /** What the map showed, as one short mark. */

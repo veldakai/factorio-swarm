@@ -2942,7 +2942,8 @@ export function notAgain(tool: Tool, now: () => number = Date.now): Tool {
       const { reason: _, ...args } = i; // why the model asks is no part of what it asks
       const key = `${tool.name} ${JSON.stringify(Object.entries(args).sort())}`;
       const was = calls.get(key);
-      if (was && was.at.length >= 2 && now() - was.at[0]! < REPEAT_MS) {
+      // a dry run of long_belt looks at the map again by itself (askedBefore): the land may have changed
+      if (was && was.at.length >= 2 && now() - was.at[0]! < REPEAT_MS && !(tool.name === 'long_belt' && i.dry_run === true)) {
         calls.delete(key);
         return { ok: false, reason: `unchanged: ${was.reason}; change the place, the item or the tool` };
       }

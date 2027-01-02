@@ -13,7 +13,7 @@ import { knownLines } from '../../src/known.ts';
 import { addTiles, BUSY_MS, takeWay, TELL_MS, tilesOf } from '../../src/long-ways.ts';
 import { useNests } from '../../src/losses-nests.ts';
 import { lossTracker, QUIET_MS } from '../../src/losses.ts';
-import { defaultTools, validateInput } from '../../src/tools.ts';
+import { defaultTools, notAgain, validateInput } from '../../src/tools.ts';
 
 const input = (more: object = {}) => ({ from_x: 0, from_y: 0, to_x: 499, to_y: 0, end_direction: 'any', dry_run: false, join: false, reason: '', ...more });
 
@@ -175,7 +175,8 @@ test('the third dry run like two refused ones looks at the map again: the same l
     if (!wall || !r.code.includes('string.format')) return raw(r);
     return { ok: true, result: JSON.stringify(Array.from({ length: A.h }, (_, y) => Array.from({ length: A.w }, (_, x) => (A.x + x >= 240 && A.x + x <= 260 ? '1' : '0')).join(''))) };
   };
-  const ask = (more: object = {}) => run(h, { dry_run: true, ...more });
+  const tool = notAgain(defaultTools().get('long_belt')!);
+  const ask = (more: object = {}) => tool.run(h, input({ dry_run: true, ...more }) as any) as Promise<any>;
   const first = await ask(), second = await ask({ to_x: 501 });
   assert.ok(!first.ok && !second.ok && !/you asked this before/.test(second.reason) && !('seen' in second), JSON.stringify(second));
   const third = await ask({ to_x: 503 });
