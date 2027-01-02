@@ -5689,9 +5689,11 @@
         {
           "id": "skills-by-planet",
           "title": "The planet's playbook is loaded by code where the agent stands; others on demand",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-02",
-          "note": "committed on branch, tsc and unit files pass, not landed, ready for review"
+          "note": "committed on branch, tsc and unit files pass, not landed, ready for review",
+          "loadable": true,
+          "loadableAt": "bb35c3b76de984e259a12d34075b33f019e5f10e"
         }
       ]
     },
