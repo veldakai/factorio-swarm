@@ -4904,9 +4904,11 @@
         {
           "id": "far-alerts",
           "title": "A distant attack alert does not stop an agent's checks",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-02",
-          "note": "rate-order check counts only near alerts"
+          "note": "rate-order check counts only near alerts",
+          "loadable": true,
+          "loadableAt": "29e50c0a9157806aa5ce53170941df282f4cd6df"
         }
       ]
     },
@@ -5519,6 +5521,27 @@
           "note": "step 2: fixed tool subsets",
           "loadable": true,
           "loadableAt": "648460397033a3a55ed63afa337573de0fd096be"
+        },
+        {
+          "id": "belt-route",
+          "title": "long_belt finds a way round water and nests, or says what crossing costs",
+          "state": "doing",
+          "changed": "2027-01-02",
+          "note": "replay on lab copy"
+        },
+        {
+          "id": "look-nearby",
+          "title": "look_at on an empty tile names what stands nearby",
+          "state": "doing",
+          "changed": "2027-01-02",
+          "note": "empty look_at answer names nearby entities"
+        },
+        {
+          "id": "captain-free",
+          "title": "A captain works on the ground while the ship flies and is woken on arrival",
+          "state": "doing",
+          "changed": "2027-01-02",
+          "note": "committed on branch captain-free, not landed; unit tests pass, no live smoke"
         }
       ]
     },

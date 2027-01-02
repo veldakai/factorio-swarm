@@ -2626,3 +2626,11 @@
 {"at":"2027-01-01T23:44:14.745Z","item":"skills-by-planet","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"committed on branch, tsc and unit files pass, not landed, ready for review"}
 {"at":"2027-01-01T23:46:54.394Z","item":"skills-by-planet","phase":"review"}
 {"at":"2027-01-02T00:18:30.317Z","item":"far-alerts","phase":"review"}
+{"at":"2027-01-02T01:26:19.469Z","item":"captain-free","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"measuring what holds the captain during flights and loading"}
+{"at":"2027-01-02T01:26:21.040Z","item":"look-nearby","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"empty look_at answer names nearby entities"}
+{"at":"2027-01-02T01:28:04.778Z","item":"belt-route","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"long_belt: one dry run answers with a way or the crossing cost"}
+{"at":"2027-01-02T01:44:44.851Z","item":"captain-free","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"committed on branch captain-free, not landed; unit tests pass, no live smoke"}
+{"at":"2027-01-02T01:45:17.733Z","item":"belt-route","phase":"review"}
+{"at":"2027-01-02T01:45:27.280Z","item":"belt-route","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"replay on lab copy"}
+{"at":"2027-01-02T01:46:12.240Z","item":"captain-free","phase":"review"}
+{"at":"2027-01-02T01:56:15.210Z","item":"look-nearby","phase":"review"}
