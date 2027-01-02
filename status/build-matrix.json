@@ -4909,6 +4909,13 @@
           "note": "rate-order check counts only near alerts",
           "loadable": true,
           "loadableAt": "29e50c0a9157806aa5ce53170941df282f4cd6df"
+        },
+        {
+          "id": "spoilage-jam",
+          "title": "A feed chest filling with spoilage is seen and said before the chain starves",
+          "state": "doing",
+          "changed": "2027-01-02",
+          "note": "Gleba jam/egg watch, walk warning, playbook lines"
         }
       ]
     },
@@ -5525,9 +5532,11 @@
         {
           "id": "belt-route",
           "title": "long_belt finds a way round water and nests, or says what crossing costs",
-          "state": "doing",
+          "state": "done",
           "changed": "2027-01-02",
-          "note": "replay on lab copy"
+          "note": "replay on lab copy",
+          "loadable": true,
+          "loadableAt": "a0db5b110311d8b96e1c7a8ce12e0397f56b82e3"
         },
         {
           "id": "look-nearby",

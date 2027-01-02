@@ -2634,3 +2634,4 @@
 {"at":"2027-01-02T01:45:27.280Z","item":"belt-route","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"replay on lab copy"}
 {"at":"2027-01-02T01:46:12.240Z","item":"captain-free","phase":"review"}
 {"at":"2027-01-02T01:56:15.210Z","item":"look-nearby","phase":"review"}
+{"at":"2027-01-02T02:59:09.946Z","item":"spoilage-jam","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"Gleba jam/egg watch, walk warning, playbook lines"}
